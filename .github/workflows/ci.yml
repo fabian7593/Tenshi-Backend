@@ -86,7 +86,8 @@ jobs:
 
       # npm run setup creates the databases when they are missing (tenshi_ci_e2e), runs the
       # migrations and creates the super admin: the same command a new installation runs.
-      # The sample modules vector and semantic are off by default; the tests use them, so they are installed here
+      # The optional modules below are off by default; the e2e suite calls every route, so they are installed here
+      # (the embeddings use the fake provider: no model is downloaded)
       - name: Setup of the test databases (npm run setup)
         run: |
           TENSHI_DB_NAME=tenshi_ci npm run setup -- --yes
@@ -97,6 +98,11 @@ jobs:
           TENSHI__LOG__LOG_FILE: "false"
           TENSHI__MODULES__vector: "true"
           TENSHI__MODULES__semantic: "true"
+          TENSHI__MODULES__oauth: "true"
+          TENSHI__MODULES__credits: "true"
+          TENSHI__MODULES__embeddings: "true"
+          TENSHI__MODULES__mcp: "true"
+          TENSHI__EMBEDDINGS__PROVIDER: "fake"
 
       - name: Integration tests (MariaDB 11.8)
         run: npm run test:integration

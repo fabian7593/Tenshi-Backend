@@ -112,8 +112,11 @@ Luego deja que Tenshi cree las bases de datos y ejecute las migraciones una vez,
 ```bash
 export TENSHI_DB_HOST=127.0.0.1 TENSHI_DB_PORT=3306 TENSHI_DB_USER=root
 export TENSHI_DB_PASSWORD='<choose-a-throwaway-password>'
-# los módulos de ejemplo vector y semantic vienen apagados; las pruebas los usan, así que instálalos también
-export TENSHI__MODULES__vector=true TENSHI__MODULES__semantic=true
+# estos módulos opcionales vienen apagados; la suite e2e llama a todas las rutas, así que instálalos también
+# (los embeddings usan el proveedor fake: no se descarga ningún modelo)
+export TENSHI__MODULES__vector=true TENSHI__MODULES__semantic=true TENSHI__MODULES__oauth=true
+export TENSHI__MODULES__credits=true TENSHI__MODULES__embeddings=true TENSHI__MODULES__mcp=true
+export TENSHI__EMBEDDINGS__PROVIDER=fake
 TENSHI_DB_NAME=tenshi_test      npm run setup -- --yes
 TENSHI_DB_NAME=tenshi_test_e2e  npm run setup -- --yes
 ```
