@@ -85,7 +85,8 @@ jobs:
         run: npm run test:unit
 
       # npm run setup creates the databases when they are missing (tenshi_ci_e2e), runs the
-      # migrations and creates the super admin: the same command a new installation runs
+      # migrations and creates the super admin: the same command a new installation runs.
+      # The sample modules vector and semantic are off by default; the tests use them, so they are installed here
       - name: Setup of the test databases (npm run setup)
         run: |
           TENSHI_DB_NAME=tenshi_ci npm run setup -- --yes
@@ -94,12 +95,16 @@ jobs:
           TENSHI_DB_HOST: 127.0.0.1
           TENSHI_DB_PORT: "3306"
           TENSHI__LOG__LOG_FILE: "false"
+          TENSHI__MODULES__vector: "true"
+          TENSHI__MODULES__semantic: "true"
 
       - name: Integration tests (MariaDB 11.8)
         run: npm run test:integration
 
       - name: End-to-end tests and journeys (MariaDB 11.8)
         run: npm run test:e2e
+        # About 2 minutes; a suite that leaves a handle open must fail fast, not hold the runner
+        timeout-minutes: 20
 
   # ---------------------------------------------------------------------------------------------
   # DCO: every commit of a pull request is signed off (git commit -s). It only runs git: no service, no account
