@@ -67,8 +67,13 @@ export function createPrompter(input: Readable, output: Writable): Prompter {
     };
 
     const ask = async (question: string, hidden = false): Promise<string | null> => {
-        rl.setPrompt(question);
-        rl.prompt();
+        // Node 24+ throws ERR_USE_AFTER_CLOSE when a closed readline prompts: once the input ended, write the question
+        if (closed) {
+            output.write(question);
+        } else {
+            rl.setPrompt(question);
+            rl.prompt();
+        }
         out.muted = hidden;
         const line = await nextLine();
         out.muted = false;
@@ -93,7 +98,7 @@ export function createPrompter(input: Readable, output: Writable): Prompter {
 
     return {
         say,
-        close: () => rl.close(),
+        close: () => { if (!closed) rl.close(); },
 
         async text(question, fallback = '') {
             const answer = await ask(`? ${question}${fallback !== '' ? ` (${fallback})` : ''}: `);

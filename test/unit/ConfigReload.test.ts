@@ -157,6 +157,9 @@ describe('ConfigManager.reload and watchForChanges (a copy of the configuration)
         manager.watchForChanges((line) => lines.push(line), 50);
         manager.watchForChanges((line) => lines.push(line), 50); // a second call does nothing
         expect(manager.isWatching()).toBe(true);
+        // The watcher takes its first look at the file asynchronously (on newer Node versions after the first interval):
+        // a save made before that look is the starting point, not a change
+        await sleep(300);
 
         writeConfig(c => { c.AI.MAX_TOKENS = 777; });
         for (let i = 0; i < 60 && manager.getConfig().AI.MAX_TOKENS !== 777; i++) await sleep(50);
