@@ -1,3 +1,6 @@
+/*
+    Kit of the generic layer: the types and classes a controller or a route file needs.
+*/
 
 
 export { EntityTarget, FindManyOptions, FindOneOptions, Repository, EntityManager } from "typeorm";

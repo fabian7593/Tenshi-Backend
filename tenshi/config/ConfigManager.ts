@@ -1,4 +1,11 @@
+/*
+    The configuration of Tenshi: the types of tenshi-config.json, its defaults, the TENSHI_* overrides,
+    the validation of unsafe values and the singleton every module reads it from.
+*/
 import fs from 'fs';
+import path from 'path';
+import { applyInPlace, changedKeys, parseCandidate, restartKeysOf } from 'tenshi/config/ConfigReload';
+import { loadEnvFile } from 'tenshi/config/EnvFile';
 
 type DBType = "mysql" | "mariadb" | "postgres" | "mssql" ;
 
@@ -17,8 +24,42 @@ interface CompanyConfig {
 interface HttpRequestConfig {
     PAGE_SIZE: number;
     PAGE_OFFSET: number;
-    REQUEST_WITHOUT_JWT: string[];       
-    REQUEST_WITHOUT_API_KEY: string[];  
+    /**
+     * Routes that do not need a JWT. Each entry is a route as it is written in the code
+     * ("/auth/login", "/refresh_token/:refreshToken") or the same route without its
+     * parameters ("/refresh_token"). Entries ending in "/*" open every route below them.
+     * See tenshi/middlewares/PublicRoutes.ts.
+     */
+    REQUEST_WITHOUT_JWT: string[];
+    /** Routes that do not need the x-api-key header (same format as REQUEST_WITHOUT_JWT). */
+    REQUEST_WITHOUT_API_KEY: string[];
+}
+
+interface RateLimitConfig {
+    /** false = no limit */
+    ENABLED: boolean;
+    /**
+     * Where the counters live: "memory" (default, one process) or "database" (table
+     * tenshi_rate_limits of the same database, shared by every process of a cluster).
+     */
+    STORE?: "memory" | "database";
+    /** Requests allowed per client IP within the window */
+    MAX_REQUESTS: number;
+    /** Window length in seconds */
+    WINDOW_SECONDS: number;
+    /**
+     * Do not count loopback/private/unknown addresses (a reverse proxy without TRUST_PROXY).
+     * Leave it false and set SERVER.TRUST_PROXY when the app runs behind a proxy.
+     */
+    SKIP_PRIVATE_IPS?: boolean;
+}
+
+interface CorsConfig {
+    /** "enforce" (default): only ALLOWED_ORIGINS get CORS headers. "observe": answers every origin (migration aid only). */
+    MODE?: "enforce" | "observe";
+    /** Exact origins: scheme + host + port, without path ("http://localhost:4200") */
+    ALLOWED_ORIGINS: string[];
+    ALLOW_CREDENTIALS?: boolean;
 }
 
 interface ServerConfig {
@@ -29,9 +70,53 @@ interface ServerConfig {
     FAIL_LOGIN_MAX_NUMBER: number;
     DEFAULT_LANGUAGE: string;
     FORMAT_DATE: string;
-    MAX_REQUEST_PER_SECOND: number;
-    CUSTOMER_REGULAR_ROLE: string;
     IN_MAINTENANCE: boolean;
+    /** Role code of the super administrator (the system role super_admin of the database) */
+    SUPER_ADMIN_ROLE: string;
+    /** Express "trust proxy" setting: false, true, a hop count, "loopback", a subnet list... */
+    TRUST_PROXY: boolean | number | string | string[];
+    /** Security headers with helmet (independent of IS_DEBUGGING) */
+    ENABLE_HELMET: boolean;
+    RATE_LIMIT: RateLimitConfig;
+    CORS: CorsConfig;
+    /** Largest page a client can ask for with ?size= (the generic get_all routes). */
+    MAX_PAGE_SIZE: number;
+    /**
+     * Minutes an account stays locked after FAIL_LOGIN_MAX_NUMBER wrong passwords; then it unlocks
+     * by itself. 0 = it stays locked until the user recovers the account (recover_user link).
+     */
+    FAIL_LOGIN_LOCK_MINUTES: number;
+    /** The most a graceful shutdown waits for the requests in course (then it exits anyway). */
+    SHUTDOWN_TIMEOUT_MS: number;
+    /** Optional: the real client IP sent by a trusted front server (see tenshi/utils/trustedClientIp.ts). */
+    TRUSTED_CLIENT_IP?: TrustedClientIpConfig;
+    /** Optional: extra API keys limited to some routes (see tenshi/utils/apiKeyUtils.ts). */
+    SCOPED_API_KEYS?: ScopedApiKeyConfig[];
+    /**
+     * true (default) = the configuration file is watched and applied without a
+     * restart (see ConfigManager.reload). Changing this key itself needs a restart.
+     */
+    CONFIG_HOT_RELOAD: boolean;
+}
+
+export interface TrustedClientIpConfig {
+    /** false (default) = the header is ignored */
+    ENABLED: boolean;
+    /** Header with the client IP sent by the trusted server */
+    HEADER: string;
+    /** Header with the key that proves the request comes from the trusted server */
+    PROXY_KEY_HEADER: string;
+    /** The key of the trusted server (a secret) */
+    PROXY_KEY: string;
+}
+
+export interface ScopedApiKeyConfig {
+    /** A name for the logs ("partner-web") */
+    NAME: string;
+    /** The key (a secret) */
+    KEY: string;
+    /** Routes it opens: exact paths or prefixes ending in "/*" */
+    ROUTES: string[];
 }
 
 interface DbConfig {
@@ -40,8 +125,34 @@ interface DbConfig {
     USER: string;
     PASSWORD: string;
     NAME: string;
+    /** Connections of the pool of this process (TypeORM and the raw SQL adapters share it). */
     CONNECTION_LIMIT: number;
     TYPE: DBType;
+    /**
+     * true = TypeORM changes the schema to match the entities at startup (development only, it can
+     * drop columns). false (default) = the schema is built by the migrations.
+     */
+    SYNCHRONIZE: boolean;
+    /** true = the pending migrations run when the app connects (one process at a time). Default false. */
+    MIGRATIONS_RUN: boolean;
+    /**
+     * Times a transaction is tried again after a deadlock or a lock wait timeout (default 2, at most
+     * 10; 0 = never). Read on every transaction (no restart needed).
+     */
+    TRANSACTION_RETRIES: number;
+    /** Base pause before trying a transaction again, in ms (it grows with each try). Default 50 */
+    TRANSACTION_RETRY_DELAY_MS: number;
+}
+
+/** The simple lists of the module udc (table units_dynamic_central). */
+export interface UdcConfig {
+    /**
+     * The types the application adds to the ones its modules declare (defineModule udcTypes): a
+     * list row must have one of them, or no type. Read on every request.
+     */
+    TYPES: string[];
+    /** Seconds the lists (GET /udc/get_all) are kept in the cache; 0 = every request reads the database */
+    CACHE_SECONDS: number;
 }
 
 interface JwtTokenConfig {
@@ -54,6 +165,13 @@ interface JwtConfig {
     REFRESH_TOKEN: JwtTokenConfig;
     FORGOT_PASS_TOKEN: JwtTokenConfig;
     REGISTER_TOKEN: JwtTokenConfig;
+    /**
+     * Where logout, "close all sessions" and password resets are remembered: "database" (default,
+     * shared by every process and kept across restarts) or "memory" (one process only).
+     */
+    REVOCATION_STORE: "database" | "memory";
+    /** Seconds a process may reuse what it read about the sessions of a user (0 = always ask the database). */
+    REVOCATION_CACHE_SECONDS: number;
 }
 
 interface GeneralFileConfig {
@@ -67,11 +185,101 @@ interface AwsConfig {
     SECRET_ACCESS_KEY: string;
     PUBLIC_FOLDER: string;
     MINUTES_LIMIT_PRIVATE_FILE: number;
+    /** Optional endpoint of an S3-compatible service (MinIO, R2...). Empty = AWS. */
+    ENDPOINT?: string;
+    /** Path-style URLs (http://host/bucket/key), needed by most S3-compatible services */
+    FORCE_PATH_STYLE?: boolean;
+}
+
+interface LocalStorageConfig {
+    /** Folder of the files (relative to the project folder, or absolute). Never inside a public web folder. */
+    PATH: string;
 }
 
 interface FileStorageConfig {
+    /** "local" (default, a folder of this server) or "s3" (AWS S3 or a compatible service) */
+    PROVIDER: "local" | "s3";
     GENERAL: GeneralFileConfig;
+    LOCAL: LocalStorageConfig;
     AWS: AwsConfig;
+}
+
+interface VectorConfig {
+    /** Dimensions of the vectors of the sample module (they come from the app's embedding model). */
+    DIMENSIONS: number;
+    /** Distance of the vector index: "cosine" or "euclidean" */
+    DISTANCE: "cosine" | "euclidean";
+    /** M of the MariaDB vector index (3..200; more = better recall, bigger index) */
+    M: number;
+    /** Largest number of neighbours one search can ask for */
+    MAX_LIMIT: number;
+}
+
+/** The files of the local embedding model (EMBEDDINGS.LOCAL): an ONNX model with its tokenizer. */
+export interface LocalEmbeddingsConfig {
+    /** The name of the model, saved with every vector (a new name re-indexes everything) */
+    MODEL: string;
+    /** The folder with the model files (relative to the project, or absolute): never downloaded by itself */
+    PATH: string;
+    /** The ONNX file inside PATH */
+    MODEL_FILE: string;
+    /** The numbers of each vector the model gives */
+    DIMENSIONS: number;
+    /** Tokens read of each text (longer texts are cut: a chunk should fit) */
+    MAX_TOKENS: number;
+    /** Written before every question and every document (models such as e5 need "query: " and "passage: ") */
+    QUERY_PREFIX: string;
+    DOCUMENT_PREFIX: string;
+    /** Threads of the ONNX runtime (0 = its default) */
+    THREADS: number;
+}
+
+/**
+ * The embeddings (module embeddings): the vectors of the RAG and of the semantic matcher.
+ *
+ *   PROVIDER "local" (default)  free and private: the texts never leave this server. An ONNX model
+ *                               runs inside Node (optional packages onnxruntime-node and
+ *                               @huggingface/tokenizers); its files must be in LOCAL.PATH
+ *                               (npm run embeddings:download, after the owner's OK: ~240 MB).
+ *   PROVIDER "ai"               the embeddings of the AI layer (the profile AI_PROFILE): WARNING, every
+ *                               text is SENT to that provider and SPENDS tokens and AI credits.
+ *   PROVIDER "fake"             deterministic vectors for the tests (refused in production).
+ *
+ * Changing the model (or the provider) re-indexes every vector with a job of the queue: vectors of
+ * two models are never compared. Everything here applies without a restart.
+ */
+export interface EmbeddingsConfig {
+    PROVIDER: "local" | "ai" | "fake";
+    /** Texts embedded in one call */
+    BATCH_SIZE: number;
+    LOCAL: LocalEmbeddingsConfig;
+    /** The profile of AI.PROFILES used by PROVIDER "ai" */
+    AI_PROFILE: string;
+    /** The dimensions of the fake vectors (PROVIDER "fake") */
+    FAKE_DIMENSIONS: number;
+}
+
+/** Two thresholds of a score: "covers" from COVERS up, "partial" from PARTIAL up, else "missing". */
+export interface MatcherThresholds {
+    COVERS: number;
+    PARTIAL: number;
+}
+
+/**
+ * The thresholds of the semantic matcher (tenshi/matching/SemanticMatcher.ts), by profile ("default",
+ * or one per use of the application). The scores of the embeddings (a cosine similarity) and of the
+ * keywords (the part of the words found) have different scales: each one has its own thresholds.
+ * calibrateThresholds() finds them from labelled examples.
+ */
+export interface MatcherConfig {
+    PROFILES: Record<string, { EMBEDDINGS: MatcherThresholds; KEYWORDS: MatcherThresholds }>;
+}
+
+interface JobsConfig {
+    /** false = no scheduled job runs in this process */
+    ENABLED: boolean;
+    /** IANA time zone of the cron expressions ("UTC", "Europe/Madrid"...) */
+    TIMEZONE: string;
 }
 
 interface LogConfig {
@@ -82,11 +290,559 @@ interface LogConfig {
     LOG_MIDDLEWARE: boolean;
 }
 
+/** The email providers Tenshi knows (EMAIL.PROVIDER). */
+export const EMAIL_PROVIDERS = ["smtp", "brevo", "resend", "log"] as const;
+export type EmailProvider = typeof EMAIL_PROVIDERS[number];
+
 interface EmailConfig {
-    SERVICE: string;
+    /**
+     * "smtp" (default: any SMTP server with HOST/PORT/SECURE), "brevo" (Brevo HTTP API, BREVO_API_KEY),
+     * "resend" (Resend HTTP API, RESEND_API_KEY) or "log" (nothing is sent; development and tests).
+     * When the chosen provider has no settings, nothing is sent either (a warning is printed at startup).
+     */
+    PROVIDER: EmailProvider;
+    /** SMTP server, e.g. smtp-relay.brevo.com or the host of your mail provider */
+    HOST: string;
+    PORT: number;
+    /** true = TLS from the start (port 465); false = STARTTLS when the server offers it */
+    SECURE: boolean;
     AUTH_USER: string;
     AUTH_PASSWORD: string;
+    /** API key of Brevo (a secret), only for PROVIDER "brevo" (env TENSHI_EMAIL_BREVO_API_KEY) */
+    BREVO_API_KEY: string;
+    /** API key of Resend (a secret), only for PROVIDER "resend" (env TENSHI_EMAIL_RESEND_API_KEY) */
+    RESEND_API_KEY: string;
     EMAIL_FROM: string;
+    /**
+     * true = EmailService.sendEmail() puts the email in the durable queue (job "email.send", retried
+     * with backoff) and answers at once; false (default) = it is sent during the call.
+     */
+    USE_QUEUE: boolean;
+}
+
+/** The durable job queue in the database (table jobs, see tenshi/queue). Every key is read live. */
+export interface QueueConfig {
+    /** Jobs one process runs at the same time */
+    CONCURRENCY: number;
+    /** How often an idle worker looks for new jobs */
+    POLL_INTERVAL_MS: number;
+    /** How long a taken job belongs to its worker; a worker that died loses it after this */
+    LEASE_SECONDS: number;
+    /** Attempts of a job that does not say otherwise; then it goes to "dead" */
+    MAX_ATTEMPTS: number;
+    /** Wait before the 2nd attempt; it doubles on every attempt (with jitter) up to BACKOFF_MAX_MS */
+    BACKOFF_BASE_MS: number;
+    BACKOFF_MAX_MS: number;
+    /** Finished jobs (succeeded, canceled) are deleted after this many days (0 = keep them) */
+    RETENTION_DAYS: number;
+    /** Dead jobs are deleted after this many days (0 = keep them) */
+    DEAD_RETENTION_DAYS: number;
+}
+
+/** Outgoing webhooks: signed HTTP calls to the endpoints the users register (see tenshi/webhooks). */
+export interface WebhooksConfig {
+    /** The events of the event bus that are offered as webhooks */
+    EVENTS: string[];
+    /** Key that encrypts the secrets of the endpoints (a secret: TENSHI_WEBHOOKS_ENCRYPTION_KEY) */
+    ENCRYPTION_KEY: string;
+    /** The most one delivery may take */
+    TIMEOUT_MS: number;
+    /** Attempts of one delivery (through the queue, with backoff) */
+    MAX_ATTEMPTS: number;
+    /** Bytes of the answer kept in webhook_deliveries (the rest is cut) */
+    MAX_RESPONSE_BYTES: number;
+    /** "auto" (default) = private, loopback and link-local addresses are refused in production only */
+    BLOCK_PRIVATE_NETWORKS: "auto" | boolean;
+    /** Host names or IP addresses allowed even when they are private (an internal service you trust) */
+    ALLOWED_HOSTS: string[];
+    /** Deliveries older than this are deleted by a daily job (0 = keep them) */
+    RETENTION_DAYS: number;
+    /** Endpoints one user may register */
+    MAX_ENDPOINTS_PER_USER: number;
+}
+
+/** The limit of the requests of one user to POST /mcp (MCP.SERVER.RATE_LIMIT). */
+export interface McpRateLimitConfig {
+    ENABLED: boolean;
+    MAX_REQUESTS: number;
+    WINDOW_SECONDS: number;
+}
+
+/** Tenshi as an MCP server: its tools are routes the modules declare (see tenshi/mcp/server). */
+export interface McpServerConfig {
+    /** Requests of one user to POST /mcp in a window (on top of SERVER.RATE_LIMIT) */
+    RATE_LIMIT: McpRateLimitConfig;
+    /** The days an MCP token lives: the default and the most a user may ask for */
+    TOKEN_DAYS: number;
+    /** The MCP tokens one user may have at the same time */
+    MAX_TOKENS_PER_USER: number;
+    /** The most one tool (one route of Tenshi) may take */
+    TIMEOUT_MS: number;
+    /** The longest text of a tool result (the rest is cut) */
+    MAX_RESULT_CHARS: number;
+}
+
+/** Tenshi as an MCP client of the external servers of the allowlist (see tenshi/mcp/client). */
+export interface McpClientConfig {
+    /** The most one call to an external server may take when its row does not say less */
+    TIMEOUT_MS: number;
+    /** Bytes of an answer of an external server that are read (a bigger answer is an error) */
+    MAX_RESPONSE_BYTES: number;
+    /** The longest text of an external tool result given to the model (the rest is cut) */
+    MAX_RESULT_CHARS: number;
+    /** "auto" (default) = private, loopback and link-local addresses are refused in production only */
+    BLOCK_PRIVATE_NETWORKS: "auto" | boolean;
+    /** Host names or IP addresses allowed even when they are private (an internal server you trust) */
+    ALLOWED_HOSTS: string[];
+}
+
+/** The Model Context Protocol (module mcp). Every key is read live. */
+export interface McpConfig {
+    /** Key that encrypts the credentials of the external MCP servers (a secret: TENSHI_MCP_ENCRYPTION_KEY) */
+    ENCRYPTION_KEY: string;
+    SERVER: McpServerConfig;
+    CLIENT: McpClientConfig;
+}
+
+/** One feature flag (FEATURE_FLAGS.<name>). Read on every check: changes apply without a restart. */
+export interface FeatureFlagConfig {
+    /** false = off for everybody (also for the plans that include it) */
+    ENABLED: boolean;
+    /** Role codes that always get it */
+    ROLES: string[];
+    /** User ids that always get it */
+    USERS: string[];
+    /** 0-100: share of the other users that get it (the same user always gets the same answer); null = everybody */
+    PERCENTAGE: number | null;
+    DESCRIPTION?: string;
+}
+
+/** The values the user preferences accept (see tenshi/preferences). */
+export interface PreferencesConfig {
+    /** Languages of the "language" preference (the first one is the default when SERVER.DEFAULT_LANGUAGE is not in the list) */
+    LANGUAGES: string[];
+    /** Values of the "theme" preference (the first one is the default) */
+    THEMES: string[];
+}
+
+/**
+ * The policies of billing. The plans, prices, limits, features and credits are NOT here:
+ * they live in the database (tables plans, plan_prices... of the module billing) and are managed
+ * with the admin routes /plan and /plan_price.
+ */
+export interface PlansConfig {
+    /** Days a subscription stays usable in past_due (a failed renewal) before it expires */
+    GRACE_DAYS: number;
+    /** How often a process compares the stamp "plans" (the cache of the plans, tenshi/billing/PlanCatalog.ts) */
+    CACHE_CHECK_SECONDS: number;
+    /** true (default) = a change to a cheaper plan waits for the end of the period; false = at once, with a credit */
+    DOWNGRADE_AT_PERIOD_END: boolean;
+    /** Days before a prepaid subscription ends when billing.subscription_expiring is published (0 = no notice) */
+    EXPIRY_NOTICE_DAYS: number;
+    /** The time zone of the billing calendar: the ends of month and the 29th of February (default UTC) */
+    TIMEZONE: string;
+}
+
+/**
+ * The credits of the AI (module credits). The packs, their prices and the rates of the
+ * models are NOT here: they live in the database (credit_packs, ai_credit_rates).
+ */
+export interface CreditsConfig {
+    /** false (default) = the credits of a period of the plan expire when the period ends; true = they add up */
+    ROLLOVER: boolean;
+    /** Minutes an AI call may hold its reservation; then the job releases it (a call that never ended) */
+    RESERVATION_MINUTES: number;
+    /** GET /me/credits lists the credits that expire within these days */
+    EXPIRING_SOON_DAYS: number;
+}
+
+/** One rule of CACHE.HTTP.RULES: the Cache-Control and ETag of the answers of a route (see tenshi/middlewares/HttpCacheMiddleware.ts). */
+export interface HttpCacheRule {
+    /** An exact path ("/plans") or a prefix ending in "/*" ("/udc/*") */
+    PATH: string;
+    /** The methods it applies to (default GET and HEAD) */
+    METHODS: string[];
+    /** Seconds a browser or a proxy may reuse the answer (0 = ask every time, with the ETag) */
+    MAX_AGE_SECONDS: number;
+    /** "public" = any cache may keep it (never for a request with a JWT or an API key); "private" = only the browser of the user */
+    SCOPE: "public" | "private";
+    /** Answer 304 to a request whose If-None-Match is the ETag of the answer */
+    ETAG: boolean;
+}
+
+/**
+ * The cache (tenshi/cache): the driver, the names and the HTTP rules. Redis is never
+ * required: without CACHE.DRIVER "redis" its package is not even loaded.
+ */
+export interface CacheConfig {
+    /** "memory" (default): the memory of each process; "redis": one memory shared by every process (needs the package ioredis) */
+    DRIVER: "memory" | "redis";
+    /** The name of the application in the keys: two applications on one Redis never meet */
+    PREFIX: string;
+    /** Seconds an entry lives when the code does not say (0 = never expires) */
+    DEFAULT_TTL_SECONDS: number;
+    /** The most entries the memory driver keeps (0 = no limit); when it is full the oldest ones leave */
+    MAX_KEYS: number;
+    /** How often a process compares the stamps of its namespaces to empty them when another process invalidated them */
+    STAMP_CHECK_SECONDS: number;
+    REDIS: {
+        /** redis://[user:password@]host:port[/db]. A secret: set it with TENSHI_REDIS_URL, not in the file */
+        URL: string;
+    };
+    HTTP: {
+        /** ETag and Cache-Control by route; no rule = the routes answer as before */
+        RULES: HttpCacheRule[];
+    };
+}
+/**
+ * Large files (module uploads): resumable uploads (tus), downloads, CSV imports and text
+ * extraction. The size limit of one file per plan is not here: it is the plan limit
+ * "uploads.max_file_mb" of the database (DEFAULT_MAX_FILE_MB is only for who has no plan limit).
+ */
+export interface UploadsConfig {
+    /** MB of each part a client sends (hot). With FILE_STORAGE.PROVIDER "s3" it must be 5 or more (S3 multipart rule) */
+    CHUNK_SIZE_MB: number;
+    /** From this size (MB) a client should use the resumable upload; below it the normal upload (hot, GET /uploads/settings tells the client) */
+    RESUMABLE_THRESHOLD_MB: number;
+    /** Largest file (MB) of an owner whose plan has no "uploads.max_file_mb" limit (also when billing is off) */
+    DEFAULT_MAX_FILE_MB: number;
+    /** Hours an upload may stay unfinished (and unused) before the cleanup job marks it expired and deletes its pieces */
+    EXPIRATION_HOURS: number;
+    /** Minutes a signed download address works */
+    SIGNED_URL_MINUTES: number;
+    /** Secret of the signed addresses of the local storage. Empty = derived from JWT.MAIN_TOKEN.SECRET_KEY. Set it with TENSHI_UPLOADS_SIGNING_SECRET */
+    SIGNING_SECRET: string;
+    /** Rows of a CSV import saved in one transaction */
+    IMPORT_BATCH_SIZE: number;
+    /** Row errors an import keeps in its report (the count of failed rows is always exact) */
+    IMPORT_MAX_ERRORS: number;
+    /** Largest PDF or DOCX (MB) whose text is extracted (the file is read into memory) */
+    EXTRACT_MAX_MB: number;
+    /** Characters of text kept per extraction */
+    EXTRACT_MAX_CHARS: number;
+}
+/**
+ * The contract of the API (module openapi): GET /openapi.json and the Swagger UI at GET /docs.
+ * With SERVER.IS_DEBUGGING on (development) both are open. In production the document is off (404)
+ * or protected (JWT, API key and the permission "openapi.read"); the Swagger UI is only for development.
+ * Development builds the document from the routes; production NEVER does (building it runs the routes up
+ * to their RequestHandlerBuilder): it serves the file of npm run openapi, filtered to the modules that are on.
+ * Every key is read on every request.
+ */
+export interface OpenApiConfig {
+    /** What GET /openapi.json does while SERVER.IS_DEBUGGING is off: "off" (404, default) or "protected" */
+    PRODUCTION: "off" | "protected";
+    /** The document npm run openapi wrote, which production serves (it never builds one while running); a path from the application folder */
+    FILE: string;
+    /** The title of the document (empty = "<COMPANY.NAME> API") */
+    TITLE: string;
+    /** The version of the API in the document */
+    VERSION: string;
+    DESCRIPTION: string;
+}
+/** One payment provider (PAYMENTS.PROVIDERS.<NAME>). The other keys depend on the provider. */
+export interface PaymentProviderConfig {
+    /** false = this provider answers 404 (read on every request) */
+    ENABLED: boolean;
+    [key: string]: any;
+}
+
+/** Payments (see tenshi/payments). Every key is read live. */
+export interface PaymentsConfig {
+    /** ISO 4217 currency of the amounts that do not say one */
+    DEFAULT_CURRENCY: string;
+    /** Provider used when a request does not name one */
+    DEFAULT_PROVIDER: string;
+    /** Page of the front end where the customer comes back after a hosted checkout */
+    RETURN_URL: string;
+    CANCEL_URL: string;
+    /** The most one call to a provider may take */
+    TIMEOUT_MS: number;
+    /** Pending payments older than this are asked to their provider by the reconciliation job */
+    RECONCILE_AFTER_MINUTES: number;
+    /** Pending payments older than this are canceled (abandoned checkouts; manual ones with a proof are kept) */
+    PENDING_EXPIRE_HOURS: number;
+    /** Largest proof of a manual payment (MB) */
+    PROOF_MAX_MB: number;
+    /** true = test keys (sk_test_, PayPal sandbox) only warn in production instead of stopping the start */
+    ALLOW_TEST_MODE: boolean;
+    /** Limit of POST /payments/webhooks/:provider per client IP */
+    WEBHOOK_RATE_LIMIT: RouteLimitConfig;
+    PROVIDERS: Record<string, PaymentProviderConfig>;
+}
+
+/** A named AI profile (AI.PROFILES.<name>): what is not set comes from the AI section itself. */
+export interface AIProfileConfig {
+    /** "ollama", "openai", "groq", "together", "lmstudio", "vllm", "openai_compatible", "anthropic", "gemini" or "fake" */
+    PROVIDER?: string;
+    MODEL?: string;
+    EMBEDDING_MODEL?: string;
+    TEMPERATURE?: number;
+    MAX_TOKENS?: number;
+}
+
+/** Where a provider lives and its key (AI.PROVIDERS.<NAME>). The key is a secret: TENSHI_AI_<NAME>_API_KEY. */
+export interface AIProviderConnectionConfig {
+    /** Empty = the known address of the provider (see tenshi/ai/AIConfig.ts) */
+    BASE_URL?: string;
+    API_KEY?: string;
+}
+
+/** Price of a model in US dollars per million tokens (AI.PRICES.<model>), for the cost of ai_usage. */
+export interface AIPriceConfig {
+    INPUT_PER_MILLION: number;
+    OUTPUT_PER_MILLION: number;
+}
+
+export interface AIConfig {
+    /** Provider of the default profile (and of every profile without its own PROVIDER) */
+    PROVIDER: string;
+    MODEL: string;
+    /** Model of embed() (empty = the provider has no default: embed() explains what to set) */
+    EMBEDDING_MODEL: string;
+    TEMPERATURE: number;
+    MAX_TOKENS: number;
+    /** Named profiles ("fast", "smart", "embeddings"...): each agent or feature picks one */
+    PROFILES: Record<string, AIProfileConfig>;
+    /** Connection of each provider, by name in capitals (OLLAMA, OPENAI, ANTHROPIC...) */
+    PROVIDERS: Record<string, AIProviderConnectionConfig>;
+    /** A profile used when the provider of a call is down (unreachable, timeout, 5xx). Empty = none */
+    FALLBACK_PROFILE: string;
+    /** The most one HTTP call to a provider may take */
+    TIMEOUT_MS: number;
+    /** Retries of a call answered 429 or 5xx (with exponential backoff) */
+    MAX_RETRIES: number;
+    RETRY_BASE_DELAY_MS: number;
+    /** Calls in flight at the same time to one provider (per process) */
+    MAX_CONCURRENCY: number;
+    /** Prices by model name, for the cost column of ai_usage (unknown models cost 0) */
+    PRICES: Record<string, AIPriceConfig>;
+    /** PERSIST: write one ai_usage row per call (tokens, cost, latency; never the prompt) */
+    USAGE: { PERSIST: boolean };
+    /** Limit of the /ai routes per user (or IP), separate from SERVER.RATE_LIMIT */
+    RATE_LIMIT: { ENABLED: boolean; MAX_REQUESTS: number; WINDOW_SECONDS: number };
+    /**
+     * Size limits of what clients send. MAX_OUTPUT_TOKENS is the most max_tokens one call may ask
+     * for (a bigger value is lowered to it) and MAX_MESSAGES the most messages of one request (OWASP LLM10)
+     */
+    LIMITS: { MAX_INPUT_CHARS: number; MAX_DOCUMENT_CHARS: number; MAX_EMBED_TEXTS: number; MAX_OUTPUT_TOKENS: number; MAX_MESSAGES: number };
+    /** The example chat: how many earlier messages are sent to the model (its system prompt is the prompt "ai.chat", F2b) */
+    CHAT: { HISTORY_MESSAGES: number };
+    /**
+     * Bounds of the agents: rounds of a writer/reviewer loop, steps of a tool loop. F1, the runs of
+     * agents (jobs of the durable queue): STUCK_MINUTES without progress and nobody working on it
+     * pauses a run ("stalled"); GET /ai/runs/:id/events reads the run every EVENTS_POLL_MS and
+     * keeps the stream open at most EVENTS_MAX_SECONDS (the client opens it again).
+     */
+    AGENTS: { MAX_ROUNDS: number; MAX_TOOL_STEPS: number; STUCK_MINUTES: number; EVENTS_POLL_MS: number; EVENTS_MAX_SECONDS: number };
+    /**
+     * A run of agents pauses before the call that would take the credits used in the period of
+     * the plan past PAUSE_AT_PERCENT (1 to 100, default 90). A plan can set its own value in the
+     * database (plan_limits, metric "ai_credits_pause_at_percent"): this is only the default.
+     */
+    CREDITS: { PAUSE_AT_PERCENT: number };
+    /**
+     * Retrieval-augmented generation (module rag): the size of the chunks, how many chunks answer, and
+     * the k of the Reciprocal Rank Fusion that merges the keyword and the vector rankings (with the
+     * module embeddings on; bigger k = the top positions weigh less)
+     */
+    RAG: { CHUNK_SIZE: number; CHUNK_OVERLAP: number; TOP_K: number; RRF_K: number; REQUIRE_CITATIONS: boolean };
+    /** The registry of versioned prompts (tenshi/ai/prompts, module prompts) */
+    PROMPTS: AIPromptsConfig;
+    /** The evals of prompts (npm run evals, tenshi/ai/evals) */
+    EVALS: AIEvalsConfig;
+    /** The guardrails of every AI call (tenshi/ai/guardrails), the safe ones on by default */
+    GUARDRAILS: AIGuardrailsConfig;
+}
+
+/**
+ * F2b, the registry of versioned prompts. SEED_DIRS: folders of prompt files (<key>.md with a
+ * frontmatter) of the application, relative to the project, read after the prompts of Tenshi; their
+ * versions are seeded in the database at every start (module prompts) and used directly without it.
+ * CACHE_SECONDS: how long a process keeps the version it resolved (a change of the admin clears it).
+ */
+export interface AIPromptsConfig {
+    SEED_DIRS: string[];
+    CACHE_SECONDS: number;
+}
+
+/**
+ * F2b, the evals. DIR: the folder of the datasets (<name>.json), relative to the project. MIN_CASES:
+ * fewer cases than this and a metric says "insufficient_data" instead of a number to trust.
+ * BOOTSTRAP_SAMPLES and CONFIDENCE: the interval of every mean (and of a comparison). SEED: the
+ * random numbers of the bootstrap (the same report every run).
+ */
+export interface AIEvalsConfig {
+    DIR: string;
+    MIN_CASES: number;
+    BOOTSTRAP_SAMPLES: number;
+    CONFIDENCE: number;
+    SEED: number;
+}
+
+/** "block" refuses the call; "flag" lets it go and only records what it found. */
+export type GuardrailMode = "block" | "flag";
+
+/**
+ * F2b, the guardrails (OWASP Top 10 for LLM Applications 2025). ENABLED false turns every one off
+ * (not recommended); each one has its own switch. See tenshi/ai/guardrails/Guardrails.ts.
+ */
+export interface AIGuardrailsConfig {
+    ENABLED: boolean;
+    /** LLM01: instructions that try to override the system prompt in what a user writes */
+    PROMPT_INJECTION: { ENABLED: boolean; MODE: GuardrailMode };
+    /** LLM01 (indirect) and LLM08: tool results and retrieved chunks go fenced as data, never as instructions */
+    UNTRUSTED_CONTENT: { ENABLED: boolean };
+    /** LLM02: secrets (keys, tokens, card numbers) removed from what is sent and answered; PII also removes e-mails and phones */
+    SENSITIVE_DATA: { ENABLED: boolean; INPUT: boolean; OUTPUT: boolean; PII: boolean };
+    /** LLM05: images to other hosts (a way to send data out) and javascript:/data: links removed from the answers */
+    OUTPUT_HANDLING: { ENABLED: boolean; ALLOWED_LINK_HOSTS: string[] };
+    /** LLM06: the permission of each tool, and the most calls of one tool in one loop */
+    TOOL_POLICY: { ENABLED: boolean; MAX_CALLS_PER_TOOL: number };
+    /** LLM07: an answer that repeats MIN_WORDS words in a row of the system prompt is replaced */
+    SYSTEM_PROMPT_LEAK: { ENABLED: boolean; MIN_WORDS: number };
+    /** LLM10: max_tokens lowered to AI.LIMITS.MAX_OUTPUT_TOKENS and at most AI.LIMITS.MAX_MESSAGES messages */
+    CONSUMPTION: { ENABLED: boolean };
+}
+
+/** Limit of a group of routes (same shape as AI.RATE_LIMIT, see routeRateLimit). */
+export interface RouteLimitConfig {
+    ENABLED: boolean;
+    MAX_REQUESTS: number;
+    WINDOW_SECONDS: number;
+}
+
+/**
+ * One login provider (OAUTH.PROVIDERS.<NAME>: GOOGLE, GITHUB, LINKEDIN). CLIENT_SECRET is a secret:
+ * set it with TENSHI_OAUTH_<NAME>_CLIENT_SECRET (CLIENT_ID and REDIRECT_URI follow the same pattern).
+ */
+export interface OAuthProviderConfig {
+    /** false (default) = this provider answers 404 (its routes stay mounted; read on every request) */
+    ENABLED: boolean;
+    CLIENT_ID: string;
+    CLIENT_SECRET: string;
+    /** The callback of Tenshi registered at the provider: <backend>/auth/oauth/<name>/callback */
+    REDIRECT_URI: string;
+    /** Empty = the usual ones of the provider (see tenshi/oauth/OAuthConfig.ts) */
+    SCOPES: string[];
+    /** PKCE (S256) in the authorization request. Default true */
+    PKCE?: boolean;
+    /** Optional endpoints; empty = the known ones of the provider (a test server, a regional host) */
+    ISSUER?: string;
+    AUTHORIZATION_URL?: string;
+    TOKEN_URL?: string;
+    JWKS_URL?: string;
+    USERINFO_URL?: string;
+    /** GitHub only: the REST API (https://api.github.com) */
+    API_URL?: string;
+}
+
+/** Social login with OAuth 2.0 / OpenID Connect (see tenshi/oauth). */
+export interface OAuthConfig {
+    /** The page of the front end that receives ?code= (or ?error=) after a social login */
+    FRONTEND_REDIRECT_URL: string;
+    /** Role of the accounts created by a social login ("" = the default role of the database, ROLES.CLIENT_ROLE) */
+    DEFAULT_ROLE: string;
+    /** false = a social login only works for accounts that already exist */
+    ALLOW_SIGNUP: boolean;
+    /** How long the provider has to send the user back (the state) */
+    STATE_TTL_SECONDS: number;
+    /** How long the front end has to exchange the code for the tokens */
+    EXCHANGE_CODE_TTL_SECONDS: number;
+    /** The most one HTTP call to a provider may take */
+    TIMEOUT_MS: number;
+    /** How long the signing keys of a provider (JWKS) are reused before they are read again */
+    JWKS_CACHE_SECONDS: number;
+    RATE_LIMIT: RouteLimitConfig;
+    PROVIDERS: Record<string, OAuthProviderConfig>;
+}
+
+/** Two-factor authentication with TOTP codes (authenticator apps). */
+export interface TwoFactorConfig {
+    /** The name the authenticator app shows ("" = COMPANY.NAME) */
+    ISSUER: string;
+    /**
+     * Key of the AES-256-GCM encryption of the TOTP secrets (a secret: TENSHI_TWO_FACTOR_ENCRYPTION_KEY).
+     * Changing it makes the 2FA of every user unusable (they must set it up again).
+     */
+    ENCRYPTION_KEY: string;
+    /** How long the challenge of a login waiting for the code lives */
+    CHALLENGE_TTL_SECONDS: number;
+    /** Wrong codes allowed for one challenge (then the login must start again) */
+    MAX_ATTEMPTS: number;
+    /** Role codes that must use 2FA: their login asks to set it up, and they cannot turn it off */
+    REQUIRED_ROLES: string[];
+    /** How many recovery codes are created when 2FA is turned on */
+    RECOVERY_CODES: number;
+    /** Limit of POST /auth/2fa/verify (and enroll) per client IP */
+    RATE_LIMIT: RouteLimitConfig;
+}
+
+/** The audit trail (table audit_logs, see tenshi/audit). */
+export interface AuditConfig {
+    /** false = nothing is written to audit_logs (the GET /audit route still answers) */
+    ENABLED: boolean;
+    /** Fields stored as "***" (see tenshi/utils/sensitiveFields.ts for the matching rules) */
+    MASK_FIELDS: string[];
+    /** Rows older than this are deleted by a daily job (0 = keep them forever) */
+    RETENTION_DAYS: number;
+    /**
+     * The security events (logins, revocations, roles, 2FA, passwords, refunds...) are kept longer:
+     * this many days (0 = forever). They are written even with ENABLED=false (see tenshi/audit).
+     */
+    SECURITY_RETENTION_DAYS: number;
+}
+
+/** The roles and their permissions (tables roles, permissions and role_permissions, see tenshi/rbac). */
+export interface RolesConfig {
+    /** The code of the system role admin (created at the first start) */
+    ADMIN_ROLE: string;
+    /** The code of the system role client: the default role of the new accounts (created at the first start) */
+    CLIENT_ROLE: string;
+    /**
+     * How often (seconds) a process compares the version stamp of the permissions in the database
+     * with the one it cached (0 = at every check). The process that changes a permission sees it at once.
+     */
+    CACHE_CHECK_SECONDS: number;
+}
+
+/** The sessions of the users (table user_sessions, see tenshi/builtin/auth). */
+export interface SessionsConfig {
+    /** Sessions that ended (or expired) more than this many days ago are deleted by a daily job (0 = keep them) */
+    RETENTION_DAYS: number;
+    /** An authenticated request writes the last activity of its session at most this often (seconds) */
+    ACTIVITY_WRITE_SECONDS: number;
+}
+
+/**
+ * Multi-tenant (see tenshi/tenancy). Chosen when the project starts (npm run setup prints
+ * it) and read once at start: a change needs a restart.
+ *
+ *   "single" (default)  one organization: everything works as always, at no extra cost.
+ *   "multi"             organizations, members and invitations (module organizations); the token
+ *                       carries the active organization and GenericRepository filters the rows of
+ *                       the tenant entities (defineModule tenantEntities) by it. An existing project
+ *                       moves its data first with npm run tenancy:to-multi.
+ */
+export interface TenancyConfig {
+    MODE: "single" | "multi";
+    /** The code of the system role of the owners of an organization (created in multi mode, level 70) */
+    OWNER_ROLE: string;
+    /** The role of a new member when the invitation does not name one (default: ROLES.CLIENT_ROLE) */
+    MEMBER_ROLE: string;
+    /** Hours an invitation can be accepted (1 to 720) */
+    INVITATION_TTL_HOURS: number;
+}
+
+/** Consents, data export and account deletion (see tenshi/privacy). */
+export interface PrivacyConfig {
+    /** The consent types the API accepts ("terms", "privacy", "marketing"...) */
+    CONSENT_TYPES: string[];
+    /**
+     * Accounts with neither password nor 2FA (social login only) confirm a deletion with a recent
+     * login: the access token must be younger than this many seconds.
+     */
+    REAUTH_MAX_AGE_SECONDS: number;
 }
 
 interface UrlFilesConfig {
@@ -94,7 +850,6 @@ interface UrlFilesConfig {
     REGEX_JSON: string;
     TEMPLATES_PATH: string;
     EMAIL_LANGUAGES_PATH: string;
-    ROLES_JSON: string;
 }
 
 interface SuperAdminConfig {
@@ -103,15 +858,9 @@ interface SuperAdminConfig {
     FIRST_NAME: string;
     LAST_NAME: string;
     USERNAME: string;
-    ROLE_CODE: string;
 }
 
-interface TestConfig {
-    JWT_TEST: string;
-    ROLE_TEST: string;
-}
-
-interface AppConfig {
+export interface AppConfig {
     COMPANY: CompanyConfig;
     SERVER: ServerConfig;
     LOG: LogConfig;
@@ -122,27 +871,1221 @@ interface AppConfig {
     EMAIL: EmailConfig;
     URL_FILES: UrlFilesConfig;
     SUPER_ADMIN: SuperAdminConfig;
-    TEST: TestConfig;
+    VECTOR: VectorConfig;
+    JOBS: JobsConfig;
+    AI: AIConfig;
+    OAUTH: OAuthConfig;
+    TWO_FACTOR: TwoFactorConfig;
+    AUDIT: AuditConfig;
+    PRIVACY: PrivacyConfig;
+    ROLES: RolesConfig;
+    SESSIONS: SessionsConfig;
+    TENANCY: TenancyConfig;
+    QUEUE: QueueConfig;
+    WEBHOOKS: WebhooksConfig;
+    FEATURE_FLAGS: Record<string, FeatureFlagConfig>;
+    PREFERENCES: PreferencesConfig;
+    PLANS: PlansConfig;
+    PAYMENTS: PaymentsConfig;
+    CREDITS: CreditsConfig;
+    CACHE: CacheConfig;
+    UPLOADS: UploadsConfig;
+    OPENAPI: OpenApiConfig;
+    EMBEDDINGS: EmbeddingsConfig;
+    MATCHER: MatcherConfig;
+    MCP: McpConfig;
+    /**
+     * The modules that are on: { "payments": true, "ai": false } (see tenshi/modules). A module it does
+     * not name uses its default. The single place that turns a module on or off.
+     */
+    MODULES: Record<string, boolean>;
+    UDC: UdcConfig;
+}
+
+/** Name of the tracked development configuration (only localhost values, never real secrets). */
+export const DEV_CONFIG_FILE = "tenshi-config.json";
+/** Name of the production configuration (never committed: it is in .gitignore). */
+export const PROD_CONFIG_FILE = "tenshi-config.prod.json";
+
+/**
+ * Root folder of the application: the project folder when running the TypeScript sources,
+ * or the "build" folder when running the compiled JavaScript.
+ */
+export const APP_ROOT = path.resolve(__dirname, "../..");
+
+/** Folders where configuration and data files are searched, in order. */
+export function defaultSearchDirs(): string[] {
+    const dirs = [process.cwd(), APP_ROOT];
+    // Compiled code lives in <project>/build: also look in the project folder
+    if (path.basename(APP_ROOT) === "build") {
+        dirs.push(path.resolve(APP_ROOT, ".."));
+    }
+    return [...new Set(dirs)];
+}
+
+/** A name of an environment: lower case words (local, dev, staging, prod, qa-2...). */
+export const ENVIRONMENT_NAME = /^[a-z][a-z0-9_-]{0,29}$/;
+
+/** The file of an environment: "staging" is tenshi-config.staging.json. */
+export function environmentConfigFile(name: string): string {
+    return `tenshi-config.${name}.json`;
+}
+
+/**
+ * The environment TENSHI_ENV names ("local", "dev", "staging", "prod"...), or null when it is not set.
+ * Throws for a name that is not a plain word, so a value can never point outside the project.
+ */
+export function activeEnvironment(env: NodeJS.ProcessEnv = process.env): string | null {
+    const raw = (env.TENSHI_ENV ?? "").trim().toLowerCase();
+    if (raw === "") {
+        return null;
+    }
+    if (!ENVIRONMENT_NAME.test(raw)) {
+        throw new Error("TENSHI_ENV must be a lower case word such as local, dev, staging or prod (letters, digits, - and _)");
+    }
+    return raw;
+}
+
+/**
+ * Resolves the configuration file to load.
+ *
+ * Order:
+ *  1. the explicit path given to ConfigManager.getInstance(path) (backward compatible);
+ *  2. the TENSHI_CONFIG environment variable (absolute, or relative to the working folder);
+ *  3. TENSHI_ENV: tenshi-config.<environment>.json (tenshi-config.staging.json for TENSHI_ENV=staging);
+ *  4. tenshi-config.prod.json when NODE_ENV=production, tenshi-config.json otherwise.
+ * The files of 3 and 4 are searched in the working folder and then in the application folder.
+ */
+export function resolveConfigPath(explicitPath?: string | null,
+                                  env: NodeJS.ProcessEnv = process.env,
+                                  searchDirs: string[] = defaultSearchDirs()): string {
+    if (explicitPath) {
+        return path.resolve(explicitPath);
+    }
+
+    if (env.TENSHI_CONFIG && env.TENSHI_CONFIG.trim() !== "") {
+        return path.resolve(env.TENSHI_CONFIG.trim());
+    }
+
+    const environment = activeEnvironment(env);
+    const fileName = environment !== null ? environmentConfigFile(environment)
+        : env.NODE_ENV === "production" ? PROD_CONFIG_FILE : DEV_CONFIG_FILE;
+    for (const dir of searchDirs) {
+        const candidate = path.join(dir, fileName);
+        if (fs.existsSync(candidate)) {
+            return candidate;
+        }
+    }
+
+    // Not found: return the first candidate so the error message says where it was expected
+    return path.join(searchDirs[0] ?? process.cwd(), fileName);
+}
+
+/**
+ * Resolves a data file path of the configuration (regex.json...).
+ * Absolute paths are used as they are; relative paths are searched in the working
+ * folder and then in the application folder (so the compiled build finds its copies).
+ */
+export function resolveAppFile(filePath: string, searchDirs: string[] = defaultSearchDirs()): string {
+    if (path.isAbsolute(filePath) && fs.existsSync(filePath)) {
+        return filePath;
+    }
+    // "/tenshi/data/json/regex.json" was historically used as a project-relative path
+    const relative = filePath.replace(/^[\\/]+/, "");
+    for (const dir of searchDirs) {
+        const candidate = path.resolve(dir, relative);
+        if (fs.existsSync(candidate)) {
+            return candidate;
+        }
+    }
+    return path.resolve(searchDirs[0] ?? process.cwd(), relative);
+}
+
+type OverrideType = "string" | "number" | "boolean";
+
+/**
+ * Environment variables that override sensitive or deployment-specific keys.
+ * Values are never logged; only the variable names that were applied.
+ */
+export const ENV_OVERRIDES: ReadonlyArray<[string, string, OverrideType]> = Object.freeze([
+    ["TENSHI_PORT", "SERVER.PORT", "number"],
+    ["TENSHI_SECRET_API_KEY", "SERVER.SECRET_API_KEY", "string"],
+    ["TENSHI_DB_TYPE", "DB.TYPE", "string"],
+    ["TENSHI_DB_HOST", "DB.HOST", "string"],
+    ["TENSHI_DB_PORT", "DB.PORT", "number"],
+    ["TENSHI_DB_USER", "DB.USER", "string"],
+    ["TENSHI_DB_PASSWORD", "DB.PASSWORD", "string"],
+    ["TENSHI_DB_NAME", "DB.NAME", "string"],
+    ["TENSHI_JWT_MAIN_SECRET", "JWT.MAIN_TOKEN.SECRET_KEY", "string"],
+    ["TENSHI_JWT_REFRESH_SECRET", "JWT.REFRESH_TOKEN.SECRET_KEY", "string"],
+    ["TENSHI_JWT_FORGOT_SECRET", "JWT.FORGOT_PASS_TOKEN.SECRET_KEY", "string"],
+    ["TENSHI_JWT_REGISTER_SECRET", "JWT.REGISTER_TOKEN.SECRET_KEY", "string"],
+    ["TENSHI_SUPER_ADMIN_EMAIL", "SUPER_ADMIN.USER_EMAIL", "string"],
+    ["TENSHI_SUPER_ADMIN_PASSWORD", "SUPER_ADMIN.PASSWORD", "string"],
+    ["TENSHI_EMAIL_AUTH_USER", "EMAIL.AUTH_USER", "string"],
+    ["TENSHI_EMAIL_AUTH_PASSWORD", "EMAIL.AUTH_PASSWORD", "string"],
+    ["TENSHI_EMAIL_FROM", "EMAIL.EMAIL_FROM", "string"],
+    ["TENSHI_EMAIL_RESEND_API_KEY", "EMAIL.RESEND_API_KEY", "string"],
+    ["TENSHI_EMAIL_BREVO_API_KEY", "EMAIL.BREVO_API_KEY", "string"],
+    ["TENSHI_TRUSTED_PROXY_KEY", "SERVER.TRUSTED_CLIENT_IP.PROXY_KEY", "string"],
+    ["TENSHI_AWS_BUCKET_NAME", "FILE_STORAGE.AWS.BUCKET_NAME", "string"],
+    ["TENSHI_AWS_ACCESS_KEY", "FILE_STORAGE.AWS.ACCESS_KEY", "string"],
+    ["TENSHI_AWS_SECRET_ACCESS_KEY", "FILE_STORAGE.AWS.SECRET_ACCESS_KEY", "string"],
+    ["TENSHI_TWO_FACTOR_ENCRYPTION_KEY", "TWO_FACTOR.ENCRYPTION_KEY", "string"],
+    ["TENSHI_WEBHOOKS_ENCRYPTION_KEY", "WEBHOOKS.ENCRYPTION_KEY", "string"],
+    ["TENSHI_MCP_ENCRYPTION_KEY", "MCP.ENCRYPTION_KEY", "string"],
+    ["TENSHI_REDIS_URL", "CACHE.REDIS.URL", "string"],
+    ["TENSHI_UPLOADS_SIGNING_SECRET", "UPLOADS.SIGNING_SECRET", "string"],
+]);
+
+function setAtPath(target: any, dottedPath: string, value: unknown): void {
+    const keys = dottedPath.split(".");
+    let current = target;
+    for (let i = 0; i < keys.length - 1; i++) {
+        if (current[keys[i]] === undefined || current[keys[i]] === null || typeof current[keys[i]] !== "object") {
+            current[keys[i]] = {};
+        }
+        current = current[keys[i]];
+    }
+    current[keys[keys.length - 1]] = value;
+}
+
+function getAtPath(source: any, dottedPath: string): unknown {
+    return dottedPath.split(".").reduce((acc: any, key) => (acc == null ? undefined : acc[key]), source);
+}
+
+function convertEnvValue(raw: string, type: OverrideType, envName: string): string | number | boolean {
+    if (type === "number") {
+        const parsed = Number(raw);
+        if (!Number.isFinite(parsed)) {
+            throw new Error(`Environment variable ${envName} must be a number`);
+        }
+        return parsed;
+    }
+    if (type === "boolean") {
+        return /^(1|true|yes|on)$/i.test(raw.trim());
+    }
+    return raw;
+}
+
+/** Type of a generic override, deduced from the value already in the config. */
+function inferType(current: unknown): OverrideType | "json" {
+    if (typeof current === "number") return "number";
+    if (typeof current === "boolean") return "boolean";
+    if (Array.isArray(current) || (current !== null && typeof current === "object")) return "json";
+    return "string";
+}
+
+/**
+ * Applies the environment overrides to [config] (in place):
+ *  - the explicit names of ENV_OVERRIDES (TENSHI_DB_PASSWORD, TENSHI_JWT_MAIN_SECRET...);
+ *  - any key with the generic form TENSHI__SECTION__KEY (double underscore = one level),
+ *    for example TENSHI__LOG__LOG_FILE=false or TENSHI__SERVER__RATE_LIMIT__ENABLED=false.
+ *
+ * @returns the names of the variables that were applied (never their values)
+ */
+/**
+ * TENSHI_AI_<PROVIDER>_API_KEY and TENSHI_AI_<PROVIDER>_BASE_URL set AI.PROVIDERS.<PROVIDER>.API_KEY /
+ * BASE_URL (TENSHI_AI_OPENAI_API_KEY, TENSHI_AI_ANTHROPIC_API_KEY, TENSHI_AI_OPENAI_COMPATIBLE_BASE_URL...).
+ * The provider list is open (any OpenAI-compatible server), so these names are matched by pattern.
+ */
+const AI_PROVIDER_ENV = /^TENSHI_AI_([A-Z0-9_]+?)_(API_KEY|BASE_URL)$/;
+
+/**
+ * TENSHI_OAUTH_<PROVIDER>_CLIENT_ID / _CLIENT_SECRET / _REDIRECT_URI set OAUTH.PROVIDERS.<PROVIDER>.*
+ * (TENSHI_OAUTH_GOOGLE_CLIENT_SECRET...), the same pattern as the keys of the AI providers.
+ */
+const OAUTH_PROVIDER_ENV = /^TENSHI_OAUTH_([A-Z0-9_]+?)_(CLIENT_ID|CLIENT_SECRET|REDIRECT_URI)$/;
+
+/**
+ * The keys of the payment providers: TENSHI_PAYMENTS_<PROVIDER>_<KEY> sets PAYMENTS.PROVIDERS.<PROVIDER>.<KEY>
+ * (TENSHI_PAYMENTS_STRIPE_SECRET_KEY, TENSHI_PAYMENTS_PAYPAL_CLIENT_SECRET, TENSHI_PAYMENTS_TILOPAY_API_PASSWORD...).
+ */
+const PAYMENT_PROVIDER_ENV = /^TENSHI_PAYMENTS_([A-Z0-9]+)_(SECRET_KEY|PUBLISHABLE_KEY|WEBHOOK_SECRET|CLIENT_ID|CLIENT_SECRET|WEBHOOK_ID|API_USER|API_PASSWORD|API_KEY)$/;
+
+export function applyEnvOverrides(config: any, env: NodeJS.ProcessEnv = process.env): string[] {
+    const applied: string[] = [];
+
+    for (const [envName, dottedPath, type] of ENV_OVERRIDES) {
+        const raw = env[envName];
+        if (raw === undefined) continue;
+        setAtPath(config, dottedPath, convertEnvValue(raw, type, envName));
+        applied.push(envName);
+    }
+
+    for (const envName of Object.keys(env).sort()) {
+        const match = envName.match(AI_PROVIDER_ENV);
+        const raw = env[envName];
+        if (!match || raw === undefined) continue;
+        setAtPath(config, `AI.PROVIDERS.${match[1]}.${match[2]}`, raw);
+        applied.push(envName);
+    }
+
+    for (const envName of Object.keys(env).sort()) {
+        const match = envName.match(OAUTH_PROVIDER_ENV);
+        const raw = env[envName];
+        if (!match || raw === undefined) continue;
+        setAtPath(config, `OAUTH.PROVIDERS.${match[1]}.${match[2]}`, raw);
+        applied.push(envName);
+    }
+
+    for (const envName of Object.keys(env).sort()) {
+        const match = envName.match(PAYMENT_PROVIDER_ENV);
+        const raw = env[envName];
+        if (!match || raw === undefined) continue;
+        setAtPath(config, `PAYMENTS.PROVIDERS.${match[1]}.${match[2]}`, raw);
+        applied.push(envName);
+    }
+
+    for (const envName of Object.keys(env).sort()) {
+        if (!envName.startsWith("TENSHI__")) continue;
+        const raw = env[envName];
+        if (raw === undefined) continue;
+        const dottedPath = envName.slice("TENSHI__".length).split("__").filter(Boolean).join(".");
+        if (dottedPath === "") continue;
+
+        const type = inferType(getAtPath(config, dottedPath));
+        let value: unknown;
+        if (type === "json") {
+            try {
+                value = JSON.parse(raw);
+            } catch {
+                throw new Error(`Environment variable ${envName} must be valid JSON`);
+            }
+        } else {
+            value = convertEnvValue(raw, type, envName);
+        }
+        setAtPath(config, dottedPath, value);
+        applied.push(envName);
+    }
+
+    return applied;
+}
+
+/**
+ * The core sections as a small configuration file leaves them out (the installer writes only the core and the
+ * modules that were chosen): every key a core section needs has a default here, and the defaults are the safe ones
+ * (no debugging, no secrets). A key the file has is never changed.
+ */
+export const CORE_DEFAULTS: Readonly<Record<string, Record<string, any>>> = Object.freeze({
+    COMPANY: {
+        NAME: "My App", LOGO: "", BACKEND_HOST: "http://localhost:3000/", FRONT_END_HOST: "http://localhost:3000/",
+        LOGIN_URL: "http://localhost:3000/", RESET_PASSWORD_URL: "password_reset/", MAIN_COLOR: "#0DA5FF",
+        BACKGROUND_COLOR: "#FFFFFF", LANDING_PAGE: "",
+    },
+    SERVER: {
+        PORT: 3000, SECRET_API_KEY: "", VALIDATE_API_KEY: true, IS_DEBUGGING: false, FAIL_LOGIN_MAX_NUMBER: 3,
+        DEFAULT_LANGUAGE: "en", FORMAT_DATE: "en-US", IN_MAINTENANCE: false,
+    },
+    SUPER_ADMIN: { USER_EMAIL: "admin@example.com", PASSWORD: "", FIRST_NAME: "Admin", LAST_NAME: "User", USERNAME: "admin" },
+    DB: { TYPE: "mariadb", HOST: "localhost", PORT: 3306, USER: "root", PASSWORD: "", NAME: "tenshi" },
+    URL_FILES: {
+        SAVE_LOGS: "../../logs", TEMPLATES_PATH: "../templates", EMAIL_LANGUAGES_PATH: "../data/json/emailMessages",
+        REGEX_JSON: "/tenshi/data/json/regex.json",
+    },
+    LOG: { LOG_SERVER: true, LOG_TRACEABILLITY: true, LOG_DATABASE: true, LOG_FILE: true, LOG_MIDDLEWARE: false },
+});
+
+/** The token kinds of JWT and how long each one lasts when the file does not say (their secrets are never defaulted). */
+const JWT_EXPIRES: Readonly<Record<string, string>> = Object.freeze({
+    MAIN_TOKEN: "30000s", REFRESH_TOKEN: "1d", FORGOT_PASS_TOKEN: "900s", REGISTER_TOKEN: "1d",
+});
+
+/** The routes every project needs without a JWT (login, register, recovery...): used when the file has no list at all. */
+export const CORE_ROUTES_WITHOUT_JWT: ReadonlyArray<string> = Object.freeze([
+    "/auth/login", "/auth/register", "/auth/recover_user", "/auth/refresh_token", "/refresh_token/:refreshToken",
+    "/confirmation_register/:registerToken", "/active_user/:registerToken", "/forgot_password",
+    "/verify_forgot_password/:forgotPassToken", "/reset_password/:forgotPassToken",
+]);
+
+/** The routes of the core that also skip the x-api-key header (the links of the emails). */
+export const CORE_ROUTES_WITHOUT_API_KEY: ReadonlyArray<string> = Object.freeze([
+    "/confirmation_register/:registerToken", "/verify_forgot_password/:forgotPassToken", "/active_user/:registerToken",
+]);
+
+/** Fills what a core section lacks (see CORE_DEFAULTS). Keys the file has stay as they are. */
+function fillCoreDefaults(config: any): void {
+    for (const [section, defaults] of Object.entries(CORE_DEFAULTS)) {
+        config[section] = { ...defaults, ...objectOrEmpty(config[section]) };
+    }
+    config.JWT = objectOrEmpty(config.JWT);
+    for (const [kind, expire] of Object.entries(JWT_EXPIRES)) {
+        config.JWT[kind] = { EXPIRE: expire, SECRET_KEY: "", ...objectOrEmpty(config.JWT[kind]) };
+    }
+    // The public routes: a file that has the section keeps its lists as they are (a list it leaves out stays empty)
+    if (Object.keys(objectOrEmpty(config.HTTP_REQUEST)).length === 0) {
+        config.HTTP_REQUEST = { REQUEST_WITHOUT_JWT: [...CORE_ROUTES_WITHOUT_JWT], REQUEST_WITHOUT_API_KEY: [...CORE_ROUTES_WITHOUT_API_KEY] };
+    }
+}
+
+/**
+ * Fills the keys added in newer versions with safe defaults, so older configuration
+ * files keep working. The keys removed in 2.0 are not read (see REMOVED_CONFIG_KEYS).
+ */
+export function normalizeConfig(config: any): AppConfig {
+    fillCoreDefaults(config);
+    config.SERVER = config.SERVER ?? {};
+    config.SUPER_ADMIN = config.SUPER_ADMIN ?? {};
+    config.HTTP_REQUEST = config.HTTP_REQUEST ?? {};
+
+    config.SERVER.SUPER_ADMIN_ROLE = config.SERVER.SUPER_ADMIN_ROLE ?? null;
+
+    config.SERVER.TRUST_PROXY = config.SERVER.TRUST_PROXY ?? false;
+    config.SERVER.CONFIG_HOT_RELOAD = flag(config.SERVER.CONFIG_HOT_RELOAD, true);
+    config.SERVER.ENABLE_HELMET = config.SERVER.ENABLE_HELMET ?? true;
+
+    if (!config.SERVER.RATE_LIMIT) {
+        config.SERVER.RATE_LIMIT = { ENABLED: true, MAX_REQUESTS: 10, WINDOW_SECONDS: 1, SKIP_PRIVATE_IPS: false };
+    }
+
+    if (!config.SERVER.CORS) {
+        config.SERVER.CORS = { MODE: "enforce", ALLOWED_ORIGINS: [], ALLOW_CREDENTIALS: true };
+    }
+
+    // The modules (one switch each)
+    config.MODULES = normalizeModulesConfig(config);
+
+    config.HTTP_REQUEST.REQUEST_WITHOUT_JWT = config.HTTP_REQUEST.REQUEST_WITHOUT_JWT ?? [];
+    config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY = config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY ?? [];
+
+    // Phase 2: pagination cap, lockout, shutdown, rate limit store
+    config.SERVER.MAX_PAGE_SIZE = positiveNumber(config.SERVER.MAX_PAGE_SIZE, 200);
+    config.HTTP_REQUEST.PAGE_SIZE = positiveNumber(config.HTTP_REQUEST.PAGE_SIZE, 50);
+    config.HTTP_REQUEST.PAGE_OFFSET = positiveNumber(config.HTTP_REQUEST.PAGE_OFFSET, 1);
+    config.SERVER.FAIL_LOGIN_LOCK_MINUTES = nonNegativeNumber(config.SERVER.FAIL_LOGIN_LOCK_MINUTES, 15);
+    config.SERVER.SHUTDOWN_TIMEOUT_MS = positiveNumber(config.SERVER.SHUTDOWN_TIMEOUT_MS, 15000);
+    config.SERVER.RATE_LIMIT.STORE = config.SERVER.RATE_LIMIT.STORE === "database" ? "database" : "memory";
+    config.SERVER.SCOPED_API_KEYS = Array.isArray(config.SERVER.SCOPED_API_KEYS) ? config.SERVER.SCOPED_API_KEYS : [];
+    config.SERVER.TRUSTED_CLIENT_IP = {
+        ENABLED: false, HEADER: "x-client-ip", PROXY_KEY_HEADER: "x-proxy-key", PROXY_KEY: "",
+        ...(config.SERVER.TRUSTED_CLIENT_IP ?? {}),
+    };
+
+    // Database: migrations instead of synchronize (older configs synchronized at every start)
+    config.DB = config.DB ?? {};
+    config.DB.SYNCHRONIZE = flag(config.DB.SYNCHRONIZE, false);
+    config.DB.MIGRATIONS_RUN = flag(config.DB.MIGRATIONS_RUN, false);
+    config.DB.CONNECTION_LIMIT = positiveNumber(config.DB.CONNECTION_LIMIT, 10);
+    // Deadlocks and lock timeouts try the transaction again (tenshi/persistance/Transaction.ts)
+    config.DB.TRANSACTION_RETRIES = Math.min(10, Math.floor(nonNegativeNumber(config.DB.TRANSACTION_RETRIES, 2)));
+    config.DB.TRANSACTION_RETRY_DELAY_MS = nonNegativeNumber(config.DB.TRANSACTION_RETRY_DELAY_MS, 50);
+
+    // Token revocation shared by every process (database) unless asked otherwise
+    config.JWT = config.JWT ?? {};
+    config.JWT.REVOCATION_STORE = config.JWT.REVOCATION_STORE === "memory" ? "memory" : "database";
+    config.JWT.REVOCATION_CACHE_SECONDS = nonNegativeNumber(config.JWT.REVOCATION_CACHE_SECONDS, 5);
+
+    // Files: a local folder unless S3 is configured (older configs only had the AWS block)
+    config.FILE_STORAGE = config.FILE_STORAGE ?? {};
+    config.FILE_STORAGE.GENERAL = config.FILE_STORAGE.GENERAL ?? { MAX_FILE_SIZE: 50 };
+    config.FILE_STORAGE.AWS = config.FILE_STORAGE.AWS ?? {};
+    if (config.FILE_STORAGE.PROVIDER !== "s3" && config.FILE_STORAGE.PROVIDER !== "local") {
+        config.FILE_STORAGE.PROVIDER = config.FILE_STORAGE.AWS.BUCKET_NAME ? "s3" : "local";
+    }
+    config.FILE_STORAGE.LOCAL = { PATH: "storage/files", ...(config.FILE_STORAGE.LOCAL ?? {}) };
+
+    // Email: generic SMTP by default; no provider is assumed
+    config.EMAIL = config.EMAIL ?? {};
+    if (!(EMAIL_PROVIDERS as readonly string[]).includes(config.EMAIL.PROVIDER)) {
+        config.EMAIL.PROVIDER = "smtp";
+    }
+    config.EMAIL.HOST = config.EMAIL.HOST ?? "";
+    config.EMAIL.PORT = positiveNumber(config.EMAIL.PORT, 587);
+    config.EMAIL.SECURE = flag(config.EMAIL.SECURE, false);
+    config.EMAIL.AUTH_USER = config.EMAIL.AUTH_USER ?? "";
+    config.EMAIL.EMAIL_FROM = config.EMAIL.EMAIL_FROM ?? "";
+    config.EMAIL.AUTH_PASSWORD = config.EMAIL.AUTH_PASSWORD ?? "";
+    config.EMAIL.BREVO_API_KEY = config.EMAIL.BREVO_API_KEY ?? "";
+    config.EMAIL.RESEND_API_KEY = config.EMAIL.RESEND_API_KEY ?? "";
+
+    // AI: off unless the configuration turns it on (older configs have no AI section)
+    config.AI = normalizeAIConfig(config.AI);
+
+    // Security and privacy: safe defaults when the sections are missing (1.x and 2.0 configs)
+    config.OAUTH = normalizeOAuthConfig(config.OAUTH);
+    config.TWO_FACTOR = normalizeTwoFactorConfig(config.TWO_FACTOR);
+    config.AUDIT = normalizeAuditConfig(config.AUDIT);
+    config.PRIVACY = normalizePrivacyConfig(config.PRIVACY);
+    // The roles in the database and the sessions of the users
+    config.ROLES = normalizeRolesConfig(config.ROLES);
+    config.SESSIONS = normalizeSessionsConfig(config.SESSIONS);
+    // Single or multi-tenant (after ROLES: the member role defaults to the client role)
+    config.TENANCY = normalizeTenancyConfig(config.TENANCY, config.ROLES);
+    // The public routes of these flows, also for configs written before them (only added when missing)
+    addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_JWT, SECURITY_ROUTES_WITHOUT_JWT);
+    addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY, SECURITY_ROUTES_WITHOUT_API_KEY);
+
+    // Queue, webhooks, feature flags, preferences, plans and payments (safe defaults when missing)
+    config.EMAIL.USE_QUEUE = flag(config.EMAIL.USE_QUEUE, false);
+    config.QUEUE = normalizeQueueConfig(config.QUEUE);
+    config.WEBHOOKS = normalizeWebhooksConfig(config.WEBHOOKS);
+    config.FEATURE_FLAGS = normalizeFeatureFlags(config.FEATURE_FLAGS);
+    config.PREFERENCES = normalizePreferencesConfig(config.PREFERENCES);
+    config.PLANS = normalizePlansConfig(config.PLANS);
+    config.PAYMENTS = normalizePaymentsConfig(config.PAYMENTS);
+    // The credits of the AI
+    config.CREDITS = normalizeCreditsConfig(config.CREDITS);
+    // The cache
+    config.CACHE = normalizeCacheConfig(config.CACHE);
+    // Large files
+    config.UPLOADS = normalizeUploadsConfig(config.UPLOADS);
+    // The contract of the API
+    config.OPENAPI = normalizeOpenApiConfig(config.OPENAPI);
+    // The embeddings and the thresholds of the semantic matcher
+    config.EMBEDDINGS = normalizeEmbeddingsConfig(config.EMBEDDINGS);
+    config.MATCHER = normalizeMatcherConfig(config.MATCHER);
+    // The Model Context Protocol (module mcp)
+    config.MCP = normalizeMcpConfig(config.MCP);
+    addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_JWT, BILLING_ROUTES_WITHOUT_JWT);
+    addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY, BILLING_ROUTES_WITHOUT_API_KEY);
+    addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_JWT, FILE_ROUTES_WITHOUT_JWT);
+    addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY, FILE_ROUTES_WITHOUT_API_KEY);
+    addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_JWT, OPENAPI_ROUTES_WITHOUT_JWT);
+    addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY, OPENAPI_ROUTES_WITHOUT_API_KEY);
+    addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_JWT, MCP_ROUTES_WITHOUT_JWT);
+    addMissingEntries(config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY, MCP_ROUTES_WITHOUT_API_KEY);
+
+    // Optional features
+    config.VECTOR = {
+        DIMENSIONS: 384, DISTANCE: "cosine", M: 8, MAX_LIMIT: 100,
+        ...(config.VECTOR ?? {}),
+    };
+    config.VECTOR.DIMENSIONS = positiveNumber(config.VECTOR.DIMENSIONS, 384);
+    config.VECTOR.M = positiveNumber(config.VECTOR.M, 8);
+    config.VECTOR.MAX_LIMIT = positiveNumber(config.VECTOR.MAX_LIMIT, 100);
+    config.VECTOR.DISTANCE = config.VECTOR.DISTANCE === "euclidean" ? "euclidean" : "cosine";
+    config.JOBS = { ENABLED: true, TIMEZONE: "UTC", ...(config.JOBS ?? {}) };
+    config.JOBS.ENABLED = flag(config.JOBS.ENABLED, true);
+    config.SERVER.TRUSTED_CLIENT_IP.ENABLED = flag(config.SERVER.TRUSTED_CLIENT_IP.ENABLED, false);
+
+    // The types of the UDC lists of the application
+    config.UDC = normalizeUdcConfig(config.UDC);
+
+    return config as AppConfig;
+}
+
+/**
+ * The keys of the configuration that 1.x read and 2.0 does not: key -> what replaces it. Nothing
+ * reads them any more; the start only warns when the file still has one (see removedConfigKeysIn).
+ */
+export const REMOVED_CONFIG_KEYS: Readonly<Record<string, string>> = Object.freeze({
+    "AI.ENABLED": "MODULES.ai",
+    "OAUTH.ENABLED": "MODULES.oauth",
+    "PAYMENTS.ENABLED": "MODULES.payments",
+    "WEBHOOKS.ENABLED": "MODULES.webhooks",
+    "QUEUE.ENABLED": "MODULES.queue",
+    "VECTOR.ENABLED": "MODULES.vector",
+    "SERVER.MAX_REQUEST_PER_SECOND": "SERVER.RATE_LIMIT (MAX_REQUESTS and WINDOW_SECONDS)",
+    "SUPER_ADMIN.ROLE_CODE": "SERVER.SUPER_ADMIN_ROLE",
+    "SERVER.CUSTOMER_REGULAR_ROLE": "ROLES.CLIENT_ROLE (the default role is_default of the database)",
+    "EMAIL.SERVICE": "EMAIL.HOST, EMAIL.PORT and EMAIL.SECURE of your provider",
+    "URL_FILES.ROLES_JSON": "the roles live in the database (npm run roles:import -- <roles.json> brings an old file in)",
+    "ROLES.SOURCE": "nothing: the roles always come from the database",
+    "TEST.ROLE_TEST": "nothing: it was only used by a unit test",
+    "AI.RAG.HYBRID": "nothing: the RAG (module rag) is hybrid whenever the module embeddings is on, and by keywords otherwise",
+    "AI.CHAT.SYSTEM_PROMPT": "the prompt \"ai.chat\" of the registry of prompts (tenshi/ai/prompts/seeds/ai.chat.md, and versions in the database with the module prompts)",
+});
+
+/** The defaults of the modules of the framework when MODULES does not name them. */
+export const DEFAULT_MODULE_SWITCHES: Readonly<Record<string, boolean>> = Object.freeze({
+    ai: false, oauth: false, payments: false, webhooks: false, queue: true, vector: false,
+});
+
+/**
+ * MODULES with lower case names and true/false values ("payments": true). The defaults of the
+ * framework modules fill the ones MODULES does not name. MODULES is the only place that is read.
+ */
+export function normalizeModulesConfig(config: any): Record<string, boolean> {
+    const modules: Record<string, boolean> = {};
+    for (const [name, value] of Object.entries(objectOrEmpty(config?.MODULES))) {
+        // An environment variable gives upper case names (TENSHI__MODULES__PAYMENTS=false)
+        const enabled = flag(value, false);
+        modules[name.toLowerCase()] = typeof value === "boolean" || typeof value === "string" || typeof value === "number" ? enabled : false;
+    }
+    for (const [name, value] of Object.entries(DEFAULT_MODULE_SWITCHES)) {
+        if (modules[name] === undefined) modules[name] = value;
+    }
+    return modules;
+}
+
+/** The removed keys that [raw] (the file as written) still has, with what replaces each one. */
+export function removedConfigKeysIn(raw: any): Array<{ key: string; replacement: string }> {
+    return Object.entries(REMOVED_CONFIG_KEYS)
+        .filter(([dotted]) => getAtPath(raw, dotted) !== undefined)
+        .map(([key, replacement]) => ({ key, replacement }));
+}
+
+/** UDC with every key filled: no extra types when the section is missing. */
+export function normalizeUdcConfig(raw: unknown): UdcConfig {
+    const udc = objectOrEmpty(raw);
+    return {
+        TYPES: textList(udc.TYPES, []).map(type => type.trim()).filter(type => /^[A-Za-z][A-Za-z0-9_]{0,99}$/.test(type)),
+        CACHE_SECONDS: nonNegativeNumber(udc.CACHE_SECONDS, 300),
+    };
+}
+
+/** A plain object (not an array, not null), or an empty one. */
+function objectOrEmpty(value: unknown): Record<string, any> {
+    return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, any> : {};
+}
+
+/** A whole percent of 1 to 100 (anything else is the default, 90). */
+export function pausePercent(value: unknown, fallback: number = 90): number {
+    const percent = Number(value);
+    return Number.isInteger(percent) && percent >= 1 && percent <= 100 ? percent : fallback;
+}
+
+/**
+ * The AI section with every key filled (safe defaults: disabled, local Ollama, no keys).
+ * The profiles and providers are kept as written; tenshi/ai/AIConfig.ts resolves them per call.
+ */
+export function normalizeAIConfig(raw: unknown): AIConfig {
+    const ai = objectOrEmpty(raw);
+    const usage = objectOrEmpty(ai.USAGE);
+    const rateLimit = objectOrEmpty(ai.RATE_LIMIT);
+    const limits = objectOrEmpty(ai.LIMITS);
+    const chat = objectOrEmpty(ai.CHAT);
+    const agents = objectOrEmpty(ai.AGENTS);
+    const rag = objectOrEmpty(ai.RAG);
+    const temperature = Number(ai.TEMPERATURE);
+
+    return {
+        PROVIDER: String(ai.PROVIDER ?? "ollama").trim().toLowerCase() || "ollama",
+        MODEL: String(ai.MODEL ?? "qwen2.5:7b-instruct"),
+        EMBEDDING_MODEL: String(ai.EMBEDDING_MODEL ?? ""),
+        TEMPERATURE: Number.isFinite(temperature) && temperature >= 0 ? temperature : 0.2,
+        MAX_TOKENS: positiveNumber(ai.MAX_TOKENS, 1024),
+        PROFILES: objectOrEmpty(ai.PROFILES),
+        PROVIDERS: objectOrEmpty(ai.PROVIDERS),
+        FALLBACK_PROFILE: String(ai.FALLBACK_PROFILE ?? ""),
+        TIMEOUT_MS: positiveNumber(ai.TIMEOUT_MS, 60000),
+        MAX_RETRIES: nonNegativeNumber(ai.MAX_RETRIES, 2),
+        RETRY_BASE_DELAY_MS: positiveNumber(ai.RETRY_BASE_DELAY_MS, 500),
+        MAX_CONCURRENCY: positiveNumber(ai.MAX_CONCURRENCY, 4),
+        PRICES: objectOrEmpty(ai.PRICES),
+        USAGE: { PERSIST: flag(usage.PERSIST, true) },
+        RATE_LIMIT: {
+            ENABLED: flag(rateLimit.ENABLED, true),
+            MAX_REQUESTS: positiveNumber(rateLimit.MAX_REQUESTS, 30),
+            WINDOW_SECONDS: positiveNumber(rateLimit.WINDOW_SECONDS, 60),
+        },
+        LIMITS: {
+            MAX_INPUT_CHARS: positiveNumber(limits.MAX_INPUT_CHARS, 8000),
+            MAX_DOCUMENT_CHARS: positiveNumber(limits.MAX_DOCUMENT_CHARS, 200000),
+            MAX_EMBED_TEXTS: positiveNumber(limits.MAX_EMBED_TEXTS, 64),
+            MAX_OUTPUT_TOKENS: Math.floor(positiveNumber(limits.MAX_OUTPUT_TOKENS, 4096)),
+            MAX_MESSAGES: Math.floor(positiveNumber(limits.MAX_MESSAGES, 200)),
+        },
+        CHAT: {
+            HISTORY_MESSAGES: nonNegativeNumber(chat.HISTORY_MESSAGES, 20),
+        },
+        AGENTS: {
+            MAX_ROUNDS: positiveNumber(agents.MAX_ROUNDS, 3),
+            MAX_TOOL_STEPS: positiveNumber(agents.MAX_TOOL_STEPS, 5),
+            STUCK_MINUTES: positiveNumber(agents.STUCK_MINUTES, 30),
+            EVENTS_POLL_MS: Math.max(50, positiveNumber(agents.EVENTS_POLL_MS, 500)),
+            EVENTS_MAX_SECONDS: positiveNumber(agents.EVENTS_MAX_SECONDS, 300),
+        },
+        CREDITS: { PAUSE_AT_PERCENT: pausePercent(objectOrEmpty(ai.CREDITS).PAUSE_AT_PERCENT) },
+        RAG: {
+            CHUNK_SIZE: positiveNumber(rag.CHUNK_SIZE, 800),
+            CHUNK_OVERLAP: nonNegativeNumber(rag.CHUNK_OVERLAP, 100),
+            TOP_K: Math.floor(positiveNumber(rag.TOP_K, 4)),
+            RRF_K: positiveNumber(rag.RRF_K, 60),
+            REQUIRE_CITATIONS: flag(rag.REQUIRE_CITATIONS, true),
+        },
+        PROMPTS: normalizePromptsConfig(ai.PROMPTS),
+        EVALS: normalizeEvalsConfig(ai.EVALS),
+        GUARDRAILS: normalizeGuardrailsConfig(ai.GUARDRAILS),
+    };
+}
+
+/** AI.PROMPTS with every key filled (the prompt files of the application are in src/prompts). */
+export function normalizePromptsConfig(raw: unknown): AIPromptsConfig {
+    const prompts = objectOrEmpty(raw);
+    return {
+        SEED_DIRS: textList(prompts.SEED_DIRS, ["src/prompts"]),
+        CACHE_SECONDS: nonNegativeNumber(prompts.CACHE_SECONDS, 30),
+    };
+}
+
+/** AI.EVALS with every key filled (95 % intervals from 1000 bootstrap samples; 10 cases to conclude). */
+export function normalizeEvalsConfig(raw: unknown): AIEvalsConfig {
+    const evals = objectOrEmpty(raw);
+    const confidence = Number(evals.CONFIDENCE);
+    return {
+        DIR: typeof evals.DIR === "string" && evals.DIR.trim() !== "" ? evals.DIR.trim() : "evals",
+        MIN_CASES: Math.floor(positiveNumber(evals.MIN_CASES, 10)),
+        BOOTSTRAP_SAMPLES: Math.floor(positiveNumber(evals.BOOTSTRAP_SAMPLES, 1000)),
+        CONFIDENCE: Number.isFinite(confidence) && confidence > 0 && confidence < 1 ? confidence : 0.95,
+        SEED: Math.floor(nonNegativeNumber(evals.SEED, 42)),
+    };
+}
+
+/** AI.GUARDRAILS with every key filled: every guardrail on, the injections blocked, the PII kept. */
+export function normalizeGuardrailsConfig(raw: unknown): AIGuardrailsConfig {
+    const guardrails = objectOrEmpty(raw);
+    const section = (name: string) => objectOrEmpty(guardrails[name]);
+    const on = (name: string) => flag(section(name).ENABLED, true);
+    const mode = (value: unknown): GuardrailMode => (String(value ?? "").toLowerCase() === "flag" ? "flag" : "block");
+    return {
+        ENABLED: flag(guardrails.ENABLED, true),
+        PROMPT_INJECTION: { ENABLED: on("PROMPT_INJECTION"), MODE: mode(section("PROMPT_INJECTION").MODE) },
+        UNTRUSTED_CONTENT: { ENABLED: on("UNTRUSTED_CONTENT") },
+        SENSITIVE_DATA: {
+            ENABLED: on("SENSITIVE_DATA"),
+            INPUT: flag(section("SENSITIVE_DATA").INPUT, true),
+            OUTPUT: flag(section("SENSITIVE_DATA").OUTPUT, true),
+            PII: flag(section("SENSITIVE_DATA").PII, false),
+        },
+        OUTPUT_HANDLING: {
+            ENABLED: on("OUTPUT_HANDLING"),
+            ALLOWED_LINK_HOSTS: textList(section("OUTPUT_HANDLING").ALLOWED_LINK_HOSTS, []).map(host => host.toLowerCase()),
+        },
+        TOOL_POLICY: { ENABLED: on("TOOL_POLICY"), MAX_CALLS_PER_TOOL: Math.floor(positiveNumber(section("TOOL_POLICY").MAX_CALLS_PER_TOOL, 5)) },
+        SYSTEM_PROMPT_LEAK: { ENABLED: on("SYSTEM_PROMPT_LEAK"), MIN_WORDS: Math.max(4, Math.floor(positiveNumber(section("SYSTEM_PROMPT_LEAK").MIN_WORDS, 12))) },
+        CONSUMPTION: { ENABLED: on("CONSUMPTION") },
+    };
+}
+
+/** The providers of EMBEDDINGS.PROVIDER. */
+export const EMBEDDING_PROVIDERS = ["local", "ai", "fake"] as const;
+
+/** The model of the local provider recommended by default (see EmbeddingsConfig and LocalModelFiles.ts). */
+export const DEFAULT_LOCAL_EMBEDDING_MODEL = "Qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q";
+
+/**
+ * EMBEDDINGS with every key filled: the local provider with the recommended multilingual model
+ * (384 dimensions). An unknown PROVIDER is kept as written: the rules of the modules refuse it with a
+ * clear message (see tenshi/embeddings/EmbeddingsSettings.ts) instead of running another provider.
+ */
+export function normalizeEmbeddingsConfig(raw: unknown): EmbeddingsConfig {
+    const embeddings = objectOrEmpty(raw);
+    const local = objectOrEmpty(embeddings.LOCAL);
+    const text = (value: unknown, fallback: string) => (typeof value === "string" ? value.trim() : fallback);
+    const provider = text(embeddings.PROVIDER, "local").toLowerCase() || "local";
+    return {
+        PROVIDER: provider as EmbeddingsConfig["PROVIDER"],
+        BATCH_SIZE: Math.max(1, Math.floor(positiveNumber(embeddings.BATCH_SIZE, 32))),
+        LOCAL: {
+            MODEL: text(local.MODEL, "") || DEFAULT_LOCAL_EMBEDDING_MODEL,
+            PATH: text(local.PATH, "") || "models/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q",
+            MODEL_FILE: text(local.MODEL_FILE, "") || "model_optimized.onnx",
+            DIMENSIONS: Math.floor(positiveNumber(local.DIMENSIONS, 384)),
+            MAX_TOKENS: Math.floor(positiveNumber(local.MAX_TOKENS, 128)),
+            QUERY_PREFIX: typeof local.QUERY_PREFIX === "string" ? local.QUERY_PREFIX : "",
+            DOCUMENT_PREFIX: typeof local.DOCUMENT_PREFIX === "string" ? local.DOCUMENT_PREFIX : "",
+            THREADS: Math.floor(nonNegativeNumber(local.THREADS, 0)),
+        },
+        AI_PROFILE: text(embeddings.AI_PROFILE, "") || "embeddings",
+        FAKE_DIMENSIONS: Math.floor(positiveNumber(embeddings.FAKE_DIMENSIONS, 384)),
+    };
+}
+
+/** A pair of thresholds between 0 and 1 with COVERS >= PARTIAL (anything else is [fallback]). */
+function matcherThresholds(raw: unknown, fallback: MatcherThresholds): MatcherThresholds {
+    const value = objectOrEmpty(raw);
+    const covers = Number(value.COVERS);
+    const partial = Number(value.PARTIAL);
+    const valid = (number: number) => Number.isFinite(number) && number >= 0 && number <= 1;
+    return valid(covers) && valid(partial) && covers >= partial ? { COVERS: covers, PARTIAL: partial } : { ...fallback };
+}
+
+/** The thresholds used when MATCHER says nothing (calibrate them with labelled examples of the application). */
+export const DEFAULT_MATCHER_THRESHOLDS = Object.freeze({
+    EMBEDDINGS: Object.freeze({ COVERS: 0.75, PARTIAL: 0.5 }),
+    KEYWORDS: Object.freeze({ COVERS: 0.8, PARTIAL: 0.4 }),
+});
+
+/** MATCHER with every profile filled (there is always a "default" one). */
+export function normalizeMatcherConfig(raw: unknown): MatcherConfig {
+    const profiles: MatcherConfig["PROFILES"] = {};
+    const written = objectOrEmpty(objectOrEmpty(raw).PROFILES);
+    for (const name of [...new Set(["default", ...Object.keys(written)])]) {
+        const profile = objectOrEmpty(written[name]);
+        profiles[name] = {
+            EMBEDDINGS: matcherThresholds(profile.EMBEDDINGS, DEFAULT_MATCHER_THRESHOLDS.EMBEDDINGS),
+            KEYWORDS: matcherThresholds(profile.KEYWORDS, DEFAULT_MATCHER_THRESHOLDS.KEYWORDS),
+        };
+    }
+    return { PROFILES: profiles };
+}
+
+/**
+ * Routes of the login flows that work without a JWT: the social login (the browser arrives without
+ * one) and the second step of a login with 2FA (the user has no tokens yet). Each one checks its own
+ * single-use value instead (state, exchange code, challenge).
+ */
+export const SECURITY_ROUTES_WITHOUT_JWT: ReadonlyArray<string> = Object.freeze([
+    "/auth/oauth/:provider/start",
+    "/auth/oauth/:provider/callback",
+    "/auth/oauth/exchange",
+    "/auth/2fa/verify",
+    "/auth/2fa/enroll",
+    "/auth/2fa/enroll/confirm",
+]);
+
+/** The social login pages are opened by the browser (a link, the provider's redirect): no x-api-key. */
+export const SECURITY_ROUTES_WITHOUT_API_KEY: ReadonlyArray<string> = Object.freeze([
+    "/auth/oauth/:provider/start",
+    "/auth/oauth/:provider/callback",
+]);
+
+function addMissingEntries(list: string[], entries: ReadonlyArray<string>): void {
+    for (const entry of entries) {
+        if (!list.includes(entry)) list.push(entry);
+    }
+}
+
+/** A list of texts (a JSON array, or one text with commas from an environment variable). */
+function textList(value: unknown, fallback: ReadonlyArray<string>): string[] {
+    if (Array.isArray(value)) return value.map(item => String(item).trim()).filter(item => item !== "");
+    if (typeof value === "string") return value.split(",").map(item => item.trim()).filter(item => item !== "");
+    return [...fallback];
+}
+
+function routeLimit(raw: unknown, maxRequests: number, windowSeconds: number): RouteLimitConfig {
+    const limit = objectOrEmpty(raw);
+    return {
+        ENABLED: flag(limit.ENABLED, true),
+        MAX_REQUESTS: positiveNumber(limit.MAX_REQUESTS, maxRequests),
+        WINDOW_SECONDS: positiveNumber(limit.WINDOW_SECONDS, windowSeconds),
+    };
+}
+
+/** OAUTH with every key filled: disabled and without providers by default. */
+export function normalizeOAuthConfig(raw: unknown): OAuthConfig {
+    const oauth = objectOrEmpty(raw);
+    const providers: Record<string, OAuthProviderConfig> = {};
+    for (const [name, value] of Object.entries(objectOrEmpty(oauth.PROVIDERS))) {
+        const provider = objectOrEmpty(value);
+        providers[name] = {
+            ...provider,
+            ENABLED: flag(provider.ENABLED, false),
+            CLIENT_ID: String(provider.CLIENT_ID ?? ""),
+            CLIENT_SECRET: String(provider.CLIENT_SECRET ?? ""),
+            REDIRECT_URI: String(provider.REDIRECT_URI ?? ""),
+            SCOPES: textList(provider.SCOPES, []),
+            PKCE: flag(provider.PKCE, true),
+        } as OAuthProviderConfig;
+    }
+    return {
+        FRONTEND_REDIRECT_URL: String(oauth.FRONTEND_REDIRECT_URL ?? ""),
+        DEFAULT_ROLE: String(oauth.DEFAULT_ROLE ?? ""),
+        ALLOW_SIGNUP: flag(oauth.ALLOW_SIGNUP, true),
+        STATE_TTL_SECONDS: positiveNumber(oauth.STATE_TTL_SECONDS, 600),
+        EXCHANGE_CODE_TTL_SECONDS: positiveNumber(oauth.EXCHANGE_CODE_TTL_SECONDS, 60),
+        TIMEOUT_MS: positiveNumber(oauth.TIMEOUT_MS, 10000),
+        JWKS_CACHE_SECONDS: positiveNumber(oauth.JWKS_CACHE_SECONDS, 3600),
+        RATE_LIMIT: routeLimit(oauth.RATE_LIMIT, 30, 60),
+        PROVIDERS: providers,
+    };
+}
+
+/** TWO_FACTOR with every key filled. Without ENCRYPTION_KEY the 2FA routes say what to set. */
+export function normalizeTwoFactorConfig(raw: unknown): TwoFactorConfig {
+    const twoFactor = objectOrEmpty(raw);
+    return {
+        ISSUER: String(twoFactor.ISSUER ?? ""),
+        ENCRYPTION_KEY: String(twoFactor.ENCRYPTION_KEY ?? ""),
+        CHALLENGE_TTL_SECONDS: positiveNumber(twoFactor.CHALLENGE_TTL_SECONDS, 300),
+        MAX_ATTEMPTS: positiveNumber(twoFactor.MAX_ATTEMPTS, 5),
+        REQUIRED_ROLES: textList(twoFactor.REQUIRED_ROLES, []),
+        RECOVERY_CODES: Math.min(50, positiveNumber(twoFactor.RECOVERY_CODES, 10)),
+        RATE_LIMIT: routeLimit(twoFactor.RATE_LIMIT, 10, 60),
+    };
+}
+
+/**
+ * The fields the audit and the entity events mask when AUDIT.MASK_FIELDS is missing (the matching
+ * rules are in tenshi/utils/sensitiveFields.ts).
+ */
+export const DEFAULT_AUDIT_MASK_FIELDS: ReadonlyArray<string> = Object.freeze([
+    "password", "token", "secret", "api_key", "apikey", "authorization", "code_hash", "cookie", "two_factor_*",
+]);
+
+/** AUDIT with every key filled: on, with the default masked fields, one year of retention. */
+export function normalizeAuditConfig(raw: unknown): AuditConfig {
+    const audit = objectOrEmpty(raw);
+    return {
+        ENABLED: flag(audit.ENABLED, true),
+        MASK_FIELDS: textList(audit.MASK_FIELDS, DEFAULT_AUDIT_MASK_FIELDS),
+        RETENTION_DAYS: nonNegativeNumber(audit.RETENTION_DAYS, 365),
+        SECURITY_RETENTION_DAYS: nonNegativeNumber(audit.SECURITY_RETENTION_DAYS, 730),
+    };
+}
+
+/** ROLES with every key filled: the roles of the database, "admin" and "client" as system roles. */
+export function normalizeRolesConfig(raw: unknown): RolesConfig {
+    const roles = objectOrEmpty(raw);
+    const code = (value: unknown, fallback: string) => {
+        const text = typeof value === "string" ? value.trim() : "";
+        return text !== "" ? text.slice(0, 100) : fallback;
+    };
+    return {
+        ADMIN_ROLE: code(roles.ADMIN_ROLE, "admin"),
+        CLIENT_ROLE: code(roles.CLIENT_ROLE, "client"),
+        CACHE_CHECK_SECONDS: nonNegativeNumber(roles.CACHE_CHECK_SECONDS, 1),
+    };
+}
+
+/** SESSIONS with every key filled: half a year of history, the activity written every 5 minutes at most. */
+export function normalizeSessionsConfig(raw: unknown): SessionsConfig {
+    const sessions = objectOrEmpty(raw);
+    return {
+        RETENTION_DAYS: nonNegativeNumber(sessions.RETENTION_DAYS, 180),
+        ACTIVITY_WRITE_SECONDS: nonNegativeNumber(sessions.ACTIVITY_WRITE_SECONDS, 300),
+    };
+}
+
+/**
+ * TENANCY with every key filled. MODE keeps an unknown value as it was written (in lower case), so
+ * the start refuses it with a clear message (tenancyProblems in tenshi/tenancy/Tenancy.ts) instead of
+ * quietly running a typo like "mutli" as single.
+ */
+export function normalizeTenancyConfig(raw: unknown, roles: RolesConfig): TenancyConfig {
+    const tenancy = objectOrEmpty(raw);
+    const code = (value: unknown, fallback: string) => {
+        const text = typeof value === "string" ? value.trim() : "";
+        return text !== "" ? text.slice(0, 100) : fallback;
+    };
+    const mode = typeof tenancy.MODE === "string" && tenancy.MODE.trim() !== "" ? tenancy.MODE.trim().toLowerCase() : "single";
+    return {
+        MODE: mode as TenancyConfig["MODE"],
+        OWNER_ROLE: code(tenancy.OWNER_ROLE, "org_owner"),
+        MEMBER_ROLE: code(tenancy.MEMBER_ROLE, roles.CLIENT_ROLE),
+        INVITATION_TTL_HOURS: Math.min(720, positiveNumber(tenancy.INVITATION_TTL_HOURS, 72)),
+    };
+}
+
+/** PRIVACY with every key filled. */
+export function normalizePrivacyConfig(raw: unknown): PrivacyConfig {
+    const privacy = objectOrEmpty(raw);
+    return {
+        CONSENT_TYPES: textList(privacy.CONSENT_TYPES, ["terms", "privacy", "marketing"]),
+        REAUTH_MAX_AGE_SECONDS: positiveNumber(privacy.REAUTH_MAX_AGE_SECONDS, 300),
+    };
+}
+
+/**
+ * Public routes of billing: the plans are shown before a login; the webhooks of the payment
+ * providers arrive without JWT nor API key (they prove who they are with their signature).
+ */
+export const BILLING_ROUTES_WITHOUT_JWT: ReadonlyArray<string> = Object.freeze(["/plans", "/payments/webhooks/:provider"]);
+export const BILLING_ROUTES_WITHOUT_API_KEY: ReadonlyArray<string> = Object.freeze(["/payments/webhooks/:provider"]);
+
+/** The download with a signed address is its own proof (an HMAC with an expiry): no JWT and no API key, so a browser or a player can open it. */
+export const FILE_ROUTES_WITHOUT_JWT: ReadonlyArray<string> = Object.freeze(['/document/signed/:token']);
+export const FILE_ROUTES_WITHOUT_API_KEY: ReadonlyArray<string> = FILE_ROUTES_WITHOUT_JWT;
+
+/**
+ * The document and the Swagger UI are public routes of the middleware; the module openapi decides
+ * itself who may read them (open in development, off or protected with JWT, API key and permission in production).
+ */
+export const OPENAPI_ROUTES_WITHOUT_JWT: ReadonlyArray<string> = Object.freeze(["/openapi.json", "/docs", "/docs/*"]);
+export const OPENAPI_ROUTES_WITHOUT_API_KEY: ReadonlyArray<string> = OPENAPI_ROUTES_WITHOUT_JWT;
+
+/**
+ * The endpoint of the MCP server is a protocol route: an MCP client sends its MCP token (not a JWT
+ * nor the API key), and the module mcp checks it by itself (tenshi/mcp/server/McpTokens.ts).
+ */
+export const MCP_ROUTES_WITHOUT_JWT: ReadonlyArray<string> = Object.freeze(["/mcp"]);
+export const MCP_ROUTES_WITHOUT_API_KEY: ReadonlyArray<string> = MCP_ROUTES_WITHOUT_JWT;
+
+/** MCP with every key filled: tokens of 90 days, 60 requests a minute, external calls of 15 s at most. */
+export function normalizeMcpConfig(raw: unknown): McpConfig {
+    const mcp = objectOrEmpty(raw);
+    const server = objectOrEmpty(mcp.SERVER);
+    const client = objectOrEmpty(mcp.CLIENT);
+    const rateLimit = objectOrEmpty(server.RATE_LIMIT);
+    const block = client.BLOCK_PRIVATE_NETWORKS;
+    return {
+        ENCRYPTION_KEY: String(mcp.ENCRYPTION_KEY ?? ""),
+        SERVER: {
+            RATE_LIMIT: {
+                ENABLED: flag(rateLimit.ENABLED, true),
+                MAX_REQUESTS: positiveNumber(rateLimit.MAX_REQUESTS, 60),
+                WINDOW_SECONDS: positiveNumber(rateLimit.WINDOW_SECONDS, 60),
+            },
+            TOKEN_DAYS: Math.min(3650, Math.floor(positiveNumber(server.TOKEN_DAYS, 90))),
+            MAX_TOKENS_PER_USER: Math.floor(positiveNumber(server.MAX_TOKENS_PER_USER, 10)),
+            TIMEOUT_MS: positiveNumber(server.TIMEOUT_MS, 120000),
+            MAX_RESULT_CHARS: Math.floor(positiveNumber(server.MAX_RESULT_CHARS, 100000)),
+        },
+        CLIENT: {
+            TIMEOUT_MS: positiveNumber(client.TIMEOUT_MS, 15000),
+            MAX_RESPONSE_BYTES: Math.floor(positiveNumber(client.MAX_RESPONSE_BYTES, 1_000_000)),
+            MAX_RESULT_CHARS: Math.floor(positiveNumber(client.MAX_RESULT_CHARS, 8000)),
+            BLOCK_PRIVATE_NETWORKS: block === undefined || block === null || block === "auto" ? "auto" : flag(block, true),
+            ALLOWED_HOSTS: textList(client.ALLOWED_HOSTS, []).map(host => host.toLowerCase()),
+        },
+    };
+}
+
+/** OPENAPI with every key filled: nothing is served in production. */
+export function normalizeOpenApiConfig(raw: unknown): OpenApiConfig {
+    const openapi = objectOrEmpty(raw);
+    const text = (value: unknown, fallback: string) => (typeof value === "string" ? value.trim() : fallback);
+    return {
+        PRODUCTION: openapi.PRODUCTION === "protected" ? "protected" : "off",
+        FILE: text(openapi.FILE, "") || "openapi.json",
+        TITLE: text(openapi.TITLE, ""),
+        VERSION: text(openapi.VERSION, "") || "1.0.0",
+        DESCRIPTION: text(openapi.DESCRIPTION, ""),
+    };
+}
+
+/** QUEUE with every key filled: the worker on, 2 jobs at a time, 5 attempts. */
+export function normalizeQueueConfig(raw: unknown): QueueConfig {
+    const queue = objectOrEmpty(raw);
+    return {
+        CONCURRENCY: Math.min(50, positiveNumber(queue.CONCURRENCY, 2)),
+        POLL_INTERVAL_MS: Math.max(50, positiveNumber(queue.POLL_INTERVAL_MS, 1000)),
+        LEASE_SECONDS: Math.max(5, positiveNumber(queue.LEASE_SECONDS, 60)),
+        MAX_ATTEMPTS: positiveNumber(queue.MAX_ATTEMPTS, 5),
+        BACKOFF_BASE_MS: positiveNumber(queue.BACKOFF_BASE_MS, 2000),
+        BACKOFF_MAX_MS: positiveNumber(queue.BACKOFF_MAX_MS, 3_600_000),
+        RETENTION_DAYS: nonNegativeNumber(queue.RETENTION_DAYS, 7),
+        DEAD_RETENTION_DAYS: nonNegativeNumber(queue.DEAD_RETENTION_DAYS, 30),
+    };
+}
+
+/** The events offered as webhooks when WEBHOOKS.EVENTS is missing. */
+export const DEFAULT_WEBHOOK_EVENTS: ReadonlyArray<string> = Object.freeze([
+    "payment.succeeded", "payment.failed", "payment.refunded",
+    "subscription.activated", "subscription.renewed", "subscription.past_due", "subscription.canceled", "subscription.expired",
+]);
+
+/** WEBHOOKS with every key filled: off when the section is missing. */
+export function normalizeWebhooksConfig(raw: unknown): WebhooksConfig {
+    const webhooks = objectOrEmpty(raw);
+    const block = webhooks.BLOCK_PRIVATE_NETWORKS;
+    return {
+        EVENTS: textList(webhooks.EVENTS, DEFAULT_WEBHOOK_EVENTS),
+        ENCRYPTION_KEY: String(webhooks.ENCRYPTION_KEY ?? ""),
+        TIMEOUT_MS: positiveNumber(webhooks.TIMEOUT_MS, 10000),
+        MAX_ATTEMPTS: positiveNumber(webhooks.MAX_ATTEMPTS, 6),
+        MAX_RESPONSE_BYTES: positiveNumber(webhooks.MAX_RESPONSE_BYTES, 2048),
+        BLOCK_PRIVATE_NETWORKS: block === undefined || block === null || block === "auto" ? "auto" : flag(block, true),
+        ALLOWED_HOSTS: textList(webhooks.ALLOWED_HOSTS, []).map(host => host.toLowerCase()),
+        RETENTION_DAYS: nonNegativeNumber(webhooks.RETENTION_DAYS, 30),
+        MAX_ENDPOINTS_PER_USER: positiveNumber(webhooks.MAX_ENDPOINTS_PER_USER, 10),
+    };
+}
+
+/** FEATURE_FLAGS with every flag filled (a flag written as true / false is ENABLED for everybody / nobody). */
+export function normalizeFeatureFlags(raw: unknown): Record<string, FeatureFlagConfig> {
+    const flags: Record<string, FeatureFlagConfig> = {};
+    for (const [name, value] of Object.entries(objectOrEmpty(raw))) {
+        const item = typeof value === "boolean" ? { ENABLED: value } : objectOrEmpty(value);
+        const percentage = item.PERCENTAGE === undefined || item.PERCENTAGE === null || item.PERCENTAGE === "" ? null : Number(item.PERCENTAGE);
+        flags[name] = {
+            ENABLED: flag(item.ENABLED, false),
+            ROLES: textList(item.ROLES, []),
+            USERS: textList(item.USERS, []),
+            PERCENTAGE: percentage === null || !Number.isFinite(percentage) ? null : Math.min(100, Math.max(0, percentage)),
+            DESCRIPTION: String(item.DESCRIPTION ?? ""),
+        };
+    }
+    return flags;
+}
+
+/** PREFERENCES with every key filled. */
+export function normalizePreferencesConfig(raw: unknown): PreferencesConfig {
+    const preferences = objectOrEmpty(raw);
+    const languages = textList(preferences.LANGUAGES, ["en", "es"]);
+    const themes = textList(preferences.THEMES, ["system", "light", "dark"]);
+    return {
+        LANGUAGES: languages.length > 0 ? languages : ["en"],
+        THEMES: themes.length > 0 ? themes : ["system"],
+    };
+}
+
+/**
+ * PLANS with every key filled (: the plans themselves live in the database, module billing;
+ * an old PLANS.CATALOG is imported once at the start, see tenshi/billing/PlanSeeder.ts).
+ */
+export function normalizePlansConfig(raw: unknown): PlansConfig {
+    const plans = objectOrEmpty(raw);
+    const timeZone = String(plans.TIMEZONE ?? "UTC").trim() || "UTC";
+    return {
+        GRACE_DAYS: nonNegativeNumber(plans.GRACE_DAYS, 3),
+        CACHE_CHECK_SECONDS: nonNegativeNumber(plans.CACHE_CHECK_SECONDS, 1),
+        DOWNGRADE_AT_PERIOD_END: flag(plans.DOWNGRADE_AT_PERIOD_END, true),
+        EXPIRY_NOTICE_DAYS: nonNegativeNumber(plans.EXPIRY_NOTICE_DAYS, 7),
+        TIMEZONE: isTimeZone(timeZone) ? timeZone : "UTC",
+    };
+}
+
+/** The methods of an HTTP cache rule that make sense: reads only. */
+const HTTP_CACHE_METHODS = ["GET", "HEAD"];
+
+/** One rule of CACHE.HTTP.RULES with every key filled; null when it has no usable PATH. */
+function normalizeHttpCacheRule(raw: unknown): HttpCacheRule | null {
+    const rule = objectOrEmpty(raw);
+    const path = typeof rule.PATH === "string" ? rule.PATH.trim() : "";
+    if (!path.startsWith("/")) return null;
+    const methods = textList(rule.METHODS, HTTP_CACHE_METHODS).map(method => method.toUpperCase()).filter(method => HTTP_CACHE_METHODS.includes(method));
+    return {
+        PATH: path,
+        METHODS: methods.length > 0 ? methods : HTTP_CACHE_METHODS,
+        MAX_AGE_SECONDS: nonNegativeNumber(rule.MAX_AGE_SECONDS, 0),
+        SCOPE: rule.SCOPE === "public" ? "public" : "private",
+        ETAG: flag(rule.ETAG, true),
+    };
+}
+
+/** CACHE with every key filled: the memory of each process, nothing else needed. */
+export function normalizeCacheConfig(raw: unknown): CacheConfig {
+    const cache = objectOrEmpty(raw);
+    const prefix = typeof cache.PREFIX === "string" ? cache.PREFIX.trim() : "";
+    const rules = Array.isArray(objectOrEmpty(cache.HTTP).RULES) ? objectOrEmpty(cache.HTTP).RULES as unknown[] : [];
+    return {
+        DRIVER: cache.DRIVER === "redis" ? "redis" : "memory",
+        PREFIX: /^[A-Za-z0-9_.-]{1,40}$/.test(prefix) ? prefix : "tenshi",
+        DEFAULT_TTL_SECONDS: nonNegativeNumber(cache.DEFAULT_TTL_SECONDS, 300),
+        MAX_KEYS: Math.floor(nonNegativeNumber(cache.MAX_KEYS, 10000)),
+        STAMP_CHECK_SECONDS: nonNegativeNumber(cache.STAMP_CHECK_SECONDS, 1),
+        REDIS: { URL: String(objectOrEmpty(cache.REDIS).URL ?? "") },
+        HTTP: { RULES: rules.map(normalizeHttpCacheRule).filter((rule): rule is HttpCacheRule => rule !== null) },
+    };
+}
+/** UPLOADS with every key filled. */
+export function normalizeUploadsConfig(raw: unknown): UploadsConfig {
+    const uploads = objectOrEmpty(raw);
+    return {
+        CHUNK_SIZE_MB: positiveNumber(uploads.CHUNK_SIZE_MB, 8),
+        RESUMABLE_THRESHOLD_MB: nonNegativeNumber(uploads.RESUMABLE_THRESHOLD_MB, 10),
+        DEFAULT_MAX_FILE_MB: positiveNumber(uploads.DEFAULT_MAX_FILE_MB, 1024),
+        EXPIRATION_HOURS: positiveNumber(uploads.EXPIRATION_HOURS, 24),
+        SIGNED_URL_MINUTES: positiveNumber(uploads.SIGNED_URL_MINUTES, 15),
+        SIGNING_SECRET: typeof uploads.SIGNING_SECRET === "string" ? uploads.SIGNING_SECRET : "",
+        IMPORT_BATCH_SIZE: Math.max(1, Math.floor(positiveNumber(uploads.IMPORT_BATCH_SIZE, 500))),
+        IMPORT_MAX_ERRORS: Math.floor(nonNegativeNumber(uploads.IMPORT_MAX_ERRORS, 500)),
+        EXTRACT_MAX_MB: positiveNumber(uploads.EXTRACT_MAX_MB, 50),
+        EXTRACT_MAX_CHARS: Math.floor(positiveNumber(uploads.EXTRACT_MAX_CHARS, 2_000_000)),
+    };
+}
+/** CREDITS with every key filled (: the credits of a period expire at its end by default). */
+export function normalizeCreditsConfig(raw: unknown): CreditsConfig {
+    const credits = objectOrEmpty(raw);
+    return {
+        ROLLOVER: flag(credits.ROLLOVER, false),
+        RESERVATION_MINUTES: positiveNumber(credits.RESERVATION_MINUTES, 15),
+        EXPIRING_SOON_DAYS: nonNegativeNumber(credits.EXPIRING_SOON_DAYS, 7),
+    };
+}
+
+/** Whether [name] is a time zone this Node.js knows ("UTC", "America/Costa_Rica"). */
+export function isTimeZone(name: string): boolean {
+    try {
+        new Intl.DateTimeFormat("en-US", { timeZone: name });
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/** PAYMENTS with every key filled: off and without providers when the section is missing. */
+export function normalizePaymentsConfig(raw: unknown): PaymentsConfig {
+    const payments = objectOrEmpty(raw);
+    const providers: Record<string, PaymentProviderConfig> = {};
+    for (const [name, value] of Object.entries(objectOrEmpty(payments.PROVIDERS))) {
+        const provider = objectOrEmpty(value);
+        providers[name.toUpperCase()] = { ...provider, ENABLED: flag(provider.ENABLED, false) };
+    }
+    return {
+        DEFAULT_CURRENCY: String(payments.DEFAULT_CURRENCY ?? "USD").trim().toUpperCase() || "USD",
+        DEFAULT_PROVIDER: String(payments.DEFAULT_PROVIDER ?? "").trim().toLowerCase(),
+        RETURN_URL: String(payments.RETURN_URL ?? ""),
+        CANCEL_URL: String(payments.CANCEL_URL ?? ""),
+        TIMEOUT_MS: positiveNumber(payments.TIMEOUT_MS, 15000),
+        RECONCILE_AFTER_MINUTES: positiveNumber(payments.RECONCILE_AFTER_MINUTES, 30),
+        PENDING_EXPIRE_HOURS: positiveNumber(payments.PENDING_EXPIRE_HOURS, 72),
+        PROOF_MAX_MB: positiveNumber(payments.PROOF_MAX_MB, 5),
+        ALLOW_TEST_MODE: flag(payments.ALLOW_TEST_MODE, false),
+        WEBHOOK_RATE_LIMIT: routeLimit(payments.WEBHOOK_RATE_LIMIT, 120, 60),
+        PROVIDERS: providers,
+    };
+}
+
+/** true / false, also from the texts of environment variables ("true", "1", "yes", "on"). */
+function flag(value: unknown, fallback: boolean): boolean {
+    if (typeof value === "boolean") return value;
+    if (typeof value === "string" && value.trim() !== "") return /^(1|true|yes|on)$/i.test(value.trim());
+    if (typeof value === "number") return value !== 0;
+    return fallback;
+}
+
+function positiveNumber(value: unknown, fallback: number): number {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function nonNegativeNumber(value: unknown, fallback: number): number {
+    if (value === undefined || value === null || value === "") return fallback;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
+/** What a reload did, for the log: key names only, never values. */
+export interface ConfigReloadResult {
+    /** true when the new file was taken */
+    applied: boolean;
+    /** The dotted keys that changed ("MODULES.ai") */
+    changed: string[];
+    /** The changed keys that only take effect after a restart (RESTART_KEYS) */
+    needRestart: string[];
+    /** Why the file was not taken (null when it was, or when nothing changed) */
+    problem: string | null;
+}
+
+/** A deep copy of a JSON value (the configuration only holds JSON). */
+function jsonCopy<T>(value: T): T {
+    return JSON.parse(JSON.stringify(value));
 }
 
 class ConfigManager {
-    private static instance: ConfigManager;
+    private static instance: ConfigManager | null = null;
     private config: AppConfig;
+    private readonly configPath: string;
+    private appliedOverrides: string[];
+    /** The file as it was read (before the environment variables and the defaults): a reload compares with it */
+    private fileContent: any;
+    private watching = false;
+    private watchListener: ((current: fs.Stats, previous: fs.Stats) => void) | null = null;
 
     /**
      * Private constructor to ensure a singleton instance of the ConfigManager class.
      * @param {string} configPath - The path to the configuration file.
      */
     private constructor(configPath: string) {
-        // Load the configuration file and store it in the 'config' property
-        this.config = this.loadConfig(configPath);
+        this.configPath = configPath;
+        const loaded = this.loadConfig(configPath);
+        this.fileContent = jsonCopy(loaded);
+        // The .env next to the file (npm run tenshi init writes the secrets there); the tests never read it
+        if (process.env.NODE_ENV !== "test") {
+            loadEnvFile(path.dirname(configPath));
+        }
+        this.appliedOverrides = applyEnvOverrides(loaded);
+        this.config = normalizeConfig(loaded);
     }
 
+    /**
+     * Returns the configuration singleton.
+     * The first call loads the file (see resolveConfigPath for the lookup order);
+     * the path argument is optional and only used by that first call.
+     */
     public static getInstance(configPath?: string): ConfigManager {
         if (!ConfigManager.instance) {
-            ConfigManager.instance = new ConfigManager(configPath!);
+            ConfigManager.instance = new ConfigManager(resolveConfigPath(configPath));
         }
         return ConfigManager.instance;
+    }
+
+    /** Tests only: forget the loaded configuration so the next getInstance() reads it again. */
+    public static resetInstance(): void {
+        ConfigManager.instance = null;
     }
 
     /**
@@ -152,7 +2095,7 @@ class ConfigManager {
      * @returns {AppConfig} - The loaded configuration.
      * @throws {Error} - If the configuration file is not found.
      */
-    private loadConfig(configPath: string): AppConfig {
+    private loadConfig(configPath: string): any {
         // Check if the configuration file exists
         if (!fs.existsSync(configPath)) {
             // Throw an error if the configuration file is not found
@@ -161,7 +2104,7 @@ class ConfigManager {
 
         // Read the configuration file and parse the JSON data
         const configData = fs.readFileSync(configPath, 'utf-8');
-        return JSON.parse(configData) as AppConfig;
+        return JSON.parse(configData);
     }
 
     /**
@@ -172,6 +2115,138 @@ class ConfigManager {
     public getConfig(): AppConfig {
         // Return the loaded configuration
         return this.config;
+    }
+
+    /** The file the configuration was read from. */
+    public getConfigPath(): string {
+        return this.configPath;
+    }
+
+    /** Names of the environment variables that overrode values (never the values). */
+    public getAppliedOverrides(): string[] {
+        return [...this.appliedOverrides];
+    }
+
+    //*************************************** */
+    //   Hot reload (SERVER.CONFIG_HOT_RELOAD)
+    //*************************************** */
+
+    /**
+     * Reads the file in use again and, when it is acceptable, applies it inside the same objects
+     * (see ConfigReload.ts), so every module sees the new values on its next read.
+     *
+     * The new file goes through the same steps as at start: the TENSHI_* and TENSHI__SECTION__KEY
+     * environment variables are applied over it, the defaults are filled, and in production the
+     * startup guard must accept it. When anything fails, the configuration in use stays and the
+     * result says why (key names only, never values).
+     *
+     * When something changed, the event "config.changed" is published (tenshi/events): the
+     * factories with a cache listen to it (see tenshi/config/ConfigReactions.ts).
+     */
+    public async reload(): Promise<ConfigReloadResult> {
+        const refused = (problem: string): ConfigReloadResult => ({ applied: false, changed: [], needRestart: [], problem });
+
+        let text: string;
+        try {
+            text = fs.readFileSync(this.configPath, 'utf-8');
+        } catch (error: any) {
+            return refused(`the file cannot be read (${error?.code ?? "error"})`);
+        }
+
+        const candidate = parseCandidate(text, this.fileContent ?? {});
+        if (candidate.config === null) {
+            return refused(candidate.problem);
+        }
+
+        let next: AppConfig;
+        let overrides: string[];
+        try {
+            const working = jsonCopy(candidate.config);
+            overrides = applyEnvOverrides(working);
+            next = normalizeConfig(working);
+        } catch (error: any) {
+            return refused(String(error?.message ?? error));
+        }
+
+        // In production the new file must pass the same guard as at start (loaded lazily: it reads this module)
+        const { assertSafeProductionConfig } = require("tenshi/config/StartupGuard");
+        try {
+            assertSafeProductionConfig(next, this.configPath);
+        } catch (error: any) {
+            return refused(String(error?.message ?? error).replace(/\s*\n\s*/g, " "));
+        }
+
+        // The rules of the modules: a module that another enabled module needs cannot be turned off
+        // (loaded lazily: the registry reads this module)
+        const { moduleRegistry } = require("tenshi/modules/ModuleRegistry");
+        const moduleProblems: string[] = moduleRegistry.problems(next);
+        if (moduleProblems.length > 0) {
+            return refused(moduleProblems.join("; "));
+        }
+
+        const changed = changedKeys(this.config, next);
+        this.fileContent = jsonCopy(candidate.config);
+        if (changed.length === 0) {
+            return { applied: false, changed, needRestart: [], problem: null };
+        }
+        applyInPlace(this.config as any, next as any);
+        this.appliedOverrides = overrides;
+
+        // A module turned on that this process did not load at start needs a restart too
+        const needRestart: string[] = [...new Set([...restartKeysOf(changed), ...moduleRegistry.restartNeeded(changed, next)])];
+        // Loaded lazily: the event bus logs the errors of its subscribers with logsUtils, which reads this module
+        const { eventBus } = require("tenshi/events/EventBus");
+        await eventBus.publish("config.changed", { file: path.basename(this.configPath), changed, needRestart });
+        return { applied: true, changed, needRestart, problem: null };
+    }
+
+    /**
+     * Watches the file in use and reloads it a moment after the last save. It polls the file
+     * (fs.watchFile, every [intervalMs]) instead of fs.watch: editors that save through a new file
+     * and copies made with scp or a deploy tool are never missed. It never keeps the process alive.
+     * In a PM2 cluster every process watches and reloads on its own.
+     */
+    public watchForChanges(log: (message: string) => void = (message) => console.log(`[config] ${message}`),
+                           intervalMs: number = 2000): void {
+        if (this.watching) return;
+        this.watching = true;
+        const file = path.basename(this.configPath);
+        let timer: NodeJS.Timeout | null = null;
+
+        this.watchListener = (current, previous) => {
+            if (current.mtimeMs === previous.mtimeMs && current.size === previous.size) return;
+            // Several writes of one save become one reload
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => {
+                timer = null;
+                this.reload().then((result) => {
+                    if (result.problem) {
+                        log(`${file} was NOT applied, the configuration in use stays: ${result.problem}`);
+                    } else if (result.applied) {
+                        log(`${file} applied without a restart: ${result.changed.join(", ")}`);
+                        if (result.needRestart.length > 0) {
+                            log(`these keys take effect after a restart (pm2 reload): ${result.needRestart.join(", ")}`);
+                        }
+                    }
+                }).catch((error) => log(`${file} could not be reloaded: ${String(error?.message ?? error)}`));
+            }, 300);
+            timer.unref?.();
+        };
+        fs.watchFile(this.configPath, { interval: Math.max(50, intervalMs), persistent: false }, this.watchListener);
+    }
+
+    /** Stops watching the file (graceful shutdown, tests). */
+    public stopWatching(): void {
+        if (this.watchListener) {
+            fs.unwatchFile(this.configPath, this.watchListener);
+        }
+        this.watchListener = null;
+        this.watching = false;
+    }
+
+    /** Whether the file is being watched. */
+    public isWatching(): boolean {
+        return this.watching;
     }
 }
 

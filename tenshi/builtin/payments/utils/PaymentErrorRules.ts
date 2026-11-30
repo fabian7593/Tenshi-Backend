@@ -1,0 +1,59 @@
+import { ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
+import { RuleTable } from "@TenshiJS/errors/answerRuleError";
+import { PaymentError } from "@TenshiJS/payments/PaymentErrors";
+import { SubscriptionError } from "@TenshiJS/billing/SubscriptionService";
+import { CouponError } from "@TenshiJS/billing/CouponService";
+
+/*
+    The statuses of the errors of payments or subscriptions, the same for every route:
+
+      disabled / unknown_provider / not_found     404  (the message says which key turns it on)
+      invalid_request / flow_not_supported /
+      invalid_amount / invalid_signature          400
+      invalid_transition / refund_not_supported   409
+      idempotency_key_required                    400  (the header Idempotency-Key is missing)
+      idempotency_key_reused                      422  (the same key with another request)
+      payment_being_verified 409 (a payment of the user is "unknown")
+      not_configured                              503  (which key is missing goes only to the log)
+      provider_error / provider_unavailable       502  (the details of the provider only to the log)
+      anything else                               500  (a general error, with a reference)
+
+    The messages of PaymentError and SubscriptionError are written for the client: they say what to
+    do and never carry keys, tokens or the provider's answer.
+*/
+const KEY_REUSED = { status: ConstStatusJson.UNPROCESSABLE_ENTITY, key: ConstMessagesJson.IDEMPOTENCY_KEY_REUSED };
+
+export const PAYMENT_RULES: RuleTable[] = [
+    {
+        errorClass: SubscriptionError,
+        codes: {
+            not_found: { status: ConstStatusJson.NOT_FOUND, key: "SUBSCRIPTION_NOT_FOUND" },
+            already_canceled: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_ALREADY_CANCELED" },
+            idempotency_key_reused: KEY_REUSED,
+        },
+        otherwise: ConstStatusJson.VALIDATIONS,
+    },
+    {
+        errorClass: CouponError,
+        codes: { not_found: ConstStatusJson.NOT_FOUND, idempotency_key_reused: KEY_REUSED },
+        otherwise: ConstStatusJson.CONFLICT,
+    },
+    {
+        errorClass: PaymentError,
+        codes: {
+            disabled: ConstStatusJson.NOT_FOUND,
+            unknown_provider: ConstStatusJson.NOT_FOUND,
+            not_found: ConstStatusJson.NOT_FOUND,
+            invalid_transition: ConstStatusJson.CONFLICT,
+            refund_not_supported: ConstStatusJson.CONFLICT,
+            not_configured: { status: ConstStatusJson.SERVICE_UNAVAILABLE, key: "PAYMENT_PROVIDER_NOT_CONFIGURED", log: true },
+            provider_error: { status: ConstStatusJson.BAD_GATEWAY, key: "PAYMENT_PROVIDER_ERROR", log: true },
+            provider_unavailable: { status: ConstStatusJson.BAD_GATEWAY, key: "PAYMENT_PROVIDER_ERROR", log: true },
+            payment_being_verified: { status: ConstStatusJson.CONFLICT, key: "PAYMENT_BEING_VERIFIED" },
+            idempotency_key_required: { status: ConstStatusJson.VALIDATIONS, key: ConstMessagesJson.IDEMPOTENCY_KEY_REQUIRED },
+            idempotency_key_reused: KEY_REUSED,
+            invalid_signature: { status: ConstStatusJson.VALIDATIONS, key: "PAYMENT_INVALID_SIGNATURE", log: true },
+        },
+        otherwise: ConstStatusJson.VALIDATIONS,
+    },
+];

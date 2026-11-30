@@ -1,0 +1,248 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import {
+    IMPORTS_ANCHOR, MODULES_ANCHOR, moduleSpec, parseFields, planModule, registerModule, roleModuleOf, tableOf, writeModule,
+} from '../../automation/ModuleGenerator';
+import { generateModule, parseCommand, USAGE } from '../../automation/GenerateCommand';
+
+/*
+    The module generator (automation/ModuleGenerator.ts) and its command (automation/Tenshi.ts): what it
+    accepts, what it writes and where it registers the module. That the generated code compiles and its
+    tests pass is checked in test/e2e/ModuleGenerator.e2e.test.ts.
+*/
+
+describe('parseFields', () => {
+    it('reads name:type with ? for optional and ! for unique, in any order', () => {
+        expect(parseFields('title:string!, price:number,notes:text?,code:int!?,on:boolean,day:date?,extra:json')).toEqual([
+            { name: 'title', type: 'string', nullable: false, unique: true },
+            { name: 'price', type: 'number', nullable: false, unique: false },
+            { name: 'notes', type: 'text', nullable: true, unique: false },
+            { name: 'code', type: 'int', nullable: true, unique: true },
+            { name: 'on', type: 'boolean', nullable: false, unique: false },
+            { name: 'day', type: 'date', nullable: true, unique: false },
+            { name: 'extra', type: 'json', nullable: false, unique: false },
+        ]);
+        expect(parseFields('')).toEqual([]);
+        expect(parseFields(' , ')).toEqual([]);
+    });
+
+    it('says what is wrong with a field', () => {
+        expect(() => parseFields('title')).toThrow('not written as name:type');
+        expect(() => parseFields('Title:string')).toThrow('not written as name:type');
+        expect(() => parseFields('title:uuid')).toThrow('the type "uuid"');
+        expect(() => parseFields('id:int')).toThrow('written by the generator');
+        expect(() => parseFields('tenant_id:string')).toThrow('written by the generator');
+        expect(() => parseFields('a:string,a:int')).toThrow('written twice');
+        expect(() => parseFields('on:boolean?')).toThrow('cannot be optional');
+    });
+});
+
+describe('moduleSpec and the names', () => {
+    it('fills the defaults: a folder named like the entity and one field "name"', () => {
+        expect(moduleSpec('Order')).toEqual({ name: 'Order', folder: 'order', tenant: false, fields: [{ name: 'name', type: 'string', nullable: false, unique: false }] });
+        const spec = moduleSpec('ProductCategory', { tenant: true, folder: 'shop', fields: 'title:string' });
+        expect(spec).toMatchObject({ folder: 'shop', tenant: true, fields: [{ name: 'title' }] });
+        expect(tableOf(spec)).toBe('product_categories');
+        expect(roleModuleOf(spec)).toBe('PRODUCT_CATEGORY');
+        expect(tableOf(moduleSpec('Box'))).toBe('boxes');
+        expect(tableOf(moduleSpec('Day'))).toBe('days');
+        expect(tableOf(moduleSpec('Bus'))).toBe('buses');
+    });
+
+    it('refuses a name, a folder or fields that cannot work', () => {
+        expect(() => moduleSpec('order')).toThrow('PascalCase');
+        expect(() => moduleSpec('')).toThrow('PascalCase');
+        expect(() => moduleSpec(undefined as any)).toThrow('PascalCase');
+        expect(() => moduleSpec('Order', { folder: 'Shop Shop' })).toThrow('--folder');
+        expect(() => moduleSpec('Order', { fields: ' , ' })).toThrow('no field');
+    });
+});
+
+describe('planModule', () => {
+    const plain = planModule(moduleSpec('Order', { fields: 'title:string!,price:number,notes:text?,active:boolean' }), { imports: 'alias', migrationId: 1795478409999 });
+    const text = (id: string, files = plain) => files.find(file => file.id === id)!.content;
+
+    it('plans the twelve files in the folders of Tenshi', () => {
+        expect(plain.map(file => file.file)).toEqual([
+            'src/entity/Order.ts', 'src/migrations/order/1795478409999-Order.ts', 'src/modules/order/dtos/OrderDTO.ts',
+            'src/modules/order/validations/OrderValidations.ts', 'src/modules/order/repositories/OrderRepository.ts',
+            'src/modules/order/services/OrderService.ts', 'src/modules/order/controllers/OrderController.ts',
+            'src/modules/order/routers/OrderRoutes.ts', 'src/modules/order/OrderModule.ts',
+            'test/unit/Order.test.ts', 'test/integration/Order.test.ts', 'test/e2e/Order.e2e.test.ts',
+        ]);
+    });
+
+    it('writes the entity and an idempotent migration from the fields', () => {
+        expect(text('entity')).toContain('@Entity("orders")');
+        expect(text('entity')).toContain('@Column({ type: "varchar", length: 255, unique: true })\n  title: string;');
+        expect(text('entity')).toContain('@Column({ type: "double" })\n  price: number;');
+        expect(text('entity')).toContain('@Column({ type: "text", nullable: true, default: null })\n  notes: string | null;');
+        expect(text('entity')).not.toContain('tenant_id');
+        const migration = text('migration');
+        expect(migration).toContain('export class Order1795478409999 implements MigrationInterface');
+        expect(migration).toContain('CREATE TABLE IF NOT EXISTS `orders`');
+        expect(migration).toContain('"`title` varchar(255) NOT NULL, "');
+        expect(migration).toContain('"`notes` text NULL, "');
+        expect(migration).toContain("`active` tinyint NOT NULL DEFAULT '0'");
+        expect(migration).toContain('UNIQUE INDEX `UQ_orders_title` (`title`)');
+        expect(migration).not.toContain('tenant');
+        expect(migration).toContain('DROP TABLE IF EXISTS `orders`');
+    });
+
+    it('imports with the aliases of src/, and the generic classes in the style of Tenshi', () => {
+        expect(text('routes')).toContain('import OrderController from "@modules/order/controllers/OrderController";');
+        expect(text('routes')).toContain('import { requiredBodyList } from "@modules/order/validations/OrderValidations";');
+        expect(text('routes')).toContain('super(new OrderController(), "/order");');
+        expect(text('routes')).toContain('.setRequiredFiles(requiredBodyList(req))');
+        expect(text('routes')).not.toContain('GenericController,');
+        expect(text('controller')).toContain('super(Order, new OrderRepository(), new OrderService());');
+        expect(text('repository')).toContain('extends GenericRepository');
+        expect(text('service')).toContain('extends GenericService');
+        expect(text('validations')).toContain('req.body.title,\n        req.body.price');
+        expect(text('validations')).not.toContain('req.body.notes');
+        expect(text('validations')).not.toContain('req.body.active');
+        expect(text('integrationTest')).toContain('from "../support/testEnv"');
+        expect(text('e2eTest')).toContain('app = await createApp();');
+    });
+
+    it('declares the module: permissions with grantTo, audited actions and its migration folder', () => {
+        const module = text('module');
+        expect(module).toContain('export const orderModule = defineModule({');
+        expect(module).toContain('name: "order"');
+        expect(module).toContain('migrations: [appModuleMigrationsDir("order")]');
+        expect(module).toContain('{ module: "ORDER", actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage Order", grantTo: ["admin"] }');
+        expect(module).toContain('auditedActions: ["order.created", "order.updated", "order.deleted"]');
+        expect(module).not.toContain('tenantEntities');
+    });
+
+    it('--tenant adds the column, its index, the tenant entity of the module and the owner of the organization', () => {
+        const tenant = planModule(moduleSpec('Note', { tenant: true, fields: 'text:text' }), { imports: 'alias', migrationId: 1 });
+        expect(text('entity', tenant)).toContain('tenant_id: string | null;');
+        expect(text('entity', tenant)).toContain('@Index("IDX_notes_tenant", ["tenant_id"])');
+        expect(text('migration', tenant)).toContain('`tenant_id` varchar(36) NULL');
+        expect(text('migration', tenant)).toContain('INDEX `IDX_notes_tenant` (`tenant_id`)');
+        expect(text('module', tenant)).toContain('tenantEntities: [Note],');
+        expect(text('module', tenant)).toContain('grantTo: ["admin", "owner"]');
+    });
+
+    it('relative imports (a temporary folder) point to the files and to the support folder of the repository', () => {
+        const relative = planModule(moduleSpec('Order'), { imports: 'relative', migrationId: 1, supportDir: '../../test/support' }, 'inline');
+        expect(text('controller', relative)).toContain('from "../../../entity/Order"');
+        expect(text('controller', relative)).toContain('from "../repositories/OrderRepository"');
+        expect(text('module', relative)).toContain('from "./routers/OrderRoutes"');
+        expect(text('e2eTest', relative)).toContain('from "../../../../test/support/testEnv"');
+        expect(text('e2eTest', relative)).toContain('createApp({ entities: [Order], routes: [new OrderRoutes()] })');
+        expect(text('integrationTest', relative)).toContain('from "../../../../test/support/testEnv"');
+        // Without the supportDir the default test/support of the same root
+        const defaults = planModule(moduleSpec('Order'), { imports: 'relative', migrationId: 1 });
+        expect(text('unitTest', defaults)).toContain('from "../../src/entity/Order"');
+        expect(text('e2eTest', defaults)).toContain('from "../support/testEnv"');
+    });
+
+    it('uses Date.now() for the id of the migration unless it is given, and a field without text for the edit test', () => {
+        const before = Date.now();
+        const files = planModule(moduleSpec('Counter', { fields: 'total:int!' }));
+        const id = Number(/\/(\d+)-Counter\.ts$/.exec(files[1].file)![1]);
+        expect(id).toBeGreaterThanOrEqual(before);
+        expect(text('integrationTest', files)).toContain('it("updates a row (it has no text field to change');
+        expect(text('e2eTest', files)).toContain('.send({});');
+        // Every field type has a value in the tests
+        const every = planModule(moduleSpec('Everything', { fields: 'a:string,b:text,c:int,d:number,e:boolean,f:date,g:json' }), { imports: 'alias', migrationId: 2 });
+        expect(text('unitTest', every)).toContain('c: 11, d: 11.5, e: true, f: "2026-01-31T12:00:00.000Z", g: { "key": "value" }');
+        expect(text('migration', every)).toContain('`g` json NOT NULL');
+        expect(text('migration', every)).toContain('`d` double NOT NULL');
+        expect(text('migration', every)).toContain('`f` datetime NOT NULL');
+        expect(text('entity', every)).toContain('g: any;');
+    });
+});
+
+describe('writeModule and registerModule', () => {
+    let root: string;
+    const APP_MODULES = `import { a } from './a';\n${IMPORTS_ANCHOR}\n\nexport const APP_MODULES = [\n    a,\n    ${MODULES_ANCHOR}\n];\n`;
+
+    beforeEach(() => {
+        root = fs.mkdtempSync(path.join(os.tmpdir(), 'tenshi-generator-'));
+        fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+        fs.writeFileSync(path.join(root, 'src', 'appModules.ts'), APP_MODULES);
+    });
+
+    afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+    it('writes the files and keeps the ones that exist, also the migration with another id', () => {
+        const files = planModule(moduleSpec('Order'), { imports: 'alias', migrationId: 10 });
+        const first = writeModule(root, files);
+        expect(first.written).toHaveLength(12);
+        expect(fs.readFileSync(path.join(root, 'src/entity/Order.ts'), 'utf8')).toContain('export class Order');
+        fs.writeFileSync(path.join(root, 'src/entity/Order.ts'), 'mine');
+        const again = writeModule(root, planModule(moduleSpec('Order'), { imports: 'alias', migrationId: 11 }));
+        expect(again).toEqual({ written: [], kept: expect.arrayContaining(['src/entity/Order.ts', 'src/migrations/order/11-Order.ts']) });
+        expect(fs.readFileSync(path.join(root, 'src/entity/Order.ts'), 'utf8')).toBe('mine');
+        expect(fs.readdirSync(path.join(root, 'src/migrations/order'))).toEqual(['10-Order.ts']);
+    });
+
+    it('registers the module in APP_MODULES once, with the end of line of the file', () => {
+        const file = path.join(root, 'src', 'appModules.ts');
+        expect(registerModule(file, moduleSpec('Order'))).toBe(true);
+        expect(fs.readFileSync(file, 'utf8')).toBe(
+            `import { a } from './a';\nimport { orderModule } from '@modules/order/OrderModule';\n${IMPORTS_ANCHOR}\n\nexport const APP_MODULES = [\n    a,\n    orderModule,\n    ${MODULES_ANCHOR}\n];\n`);
+        expect(registerModule(file, moduleSpec('Order'))).toBe(false);
+        expect(registerModule(file, moduleSpec('Invoice', { folder: 'billing_docs' }))).toBe(true);
+        expect(fs.readFileSync(file, 'utf8')).toContain("import { invoiceModule } from '@modules/billing_docs/InvoiceModule';");
+
+        fs.writeFileSync(file, APP_MODULES.replace(/\n/g, '\r\n'));
+        expect(registerModule(file, moduleSpec('Line'))).toBe(true);
+        expect(fs.readFileSync(file, 'utf8')).toContain("'@modules/line/LineModule';\r\n" + IMPORTS_ANCHOR);
+    });
+
+    it('asks to add it by hand when the anchors are not in the file', () => {
+        const file = path.join(root, 'src', 'appModules.ts');
+        fs.writeFileSync(file, 'export const APP_MODULES = [];\n');
+        expect(() => registerModule(file, moduleSpec('Order'))).toThrow('add orderModule to APP_MODULES by hand');
+    });
+
+    it('generateModule writes, registers and says what it did', () => {
+        const lines = generateModule(root, moduleSpec('Order'));
+        expect(lines).toHaveLength(13);
+        expect(lines[0]).toBe('created src/entity/Order.ts');
+        expect(lines[12]).toBe('added Order to APP_MODULES in src/appModules.ts');
+        const again = generateModule(root, moduleSpec('Order'));
+        expect(again.filter(line => line.startsWith('kept '))).toHaveLength(12);
+        expect(again[12]).toBe('Order is already in APP_MODULES');
+    });
+});
+
+describe('the command', () => {
+    const common = { dryRun: false, contract: true, tests: true };
+
+    it('reads generate module <Name> with its flags', () => {
+        expect(parseCommand(['generate', 'module', 'Order'], {})).toEqual({ kind: 'module', name: 'Order', tenant: false, folder: null, fields: null, ...common });
+        expect(parseCommand(['generate', 'module', 'Order', '--tenant', '--folder=shop', '--fields=a:string,b:int?', '--no-contract', '--no-tests', '--dry-run'], {}))
+            .toEqual({ kind: 'module', name: 'Order', tenant: true, folder: 'shop', fields: 'a:string,b:int?', dryRun: true, contract: false, tests: false });
+    });
+
+    it('also reads the flags npm keeps for itself (npm_config_*)', () => {
+        expect(parseCommand(['generate', 'module', 'Order'], { npm_config_tenant: 'true', npm_config_folder: 'shop', npm_config_fields: 'a:string', npm_config_contract: 'false' }))
+            .toEqual({ kind: 'module', name: 'Order', tenant: true, folder: 'shop', fields: 'a:string', dryRun: false, contract: false, tests: true });
+        // npm sets a flag without a value to "true": it is not a folder
+        expect(parseCommand(['generate', 'module', 'Order'], { npm_config_folder: 'true', npm_config_fields: '' }))
+            .toMatchObject({ folder: null, fields: null });
+    });
+
+    it('reads generate entity, generate endpoint and generate --spec (with the file after a space or an equals sign)', () => {
+        expect(parseCommand(['generate', 'entity', 'shop', 'Tag', '--fields=name:string', '--belongs-to=Shop,Owner:owner_id:optional', '--many-to-many=Item'], {}))
+            .toEqual({ kind: 'entity', module: 'shop', name: 'Tag', tenant: false, fields: 'name:string', belongsTo: ['Shop', 'Owner:owner_id:optional'], manyToMany: ['Item'], ...common });
+        expect(parseCommand(['generate', 'endpoint', 'shop', 'Tag', 'archive', '--method=POST', '--body=a:int', '--audited', '--grant-to=admin,owner'], {}))
+            .toMatchObject({ kind: 'endpoint', module: 'shop', table: 'Tag', name: 'archive', method: 'POST', body: 'a:int', audited: true, grantTo: 'admin,owner', path: null });
+        expect(parseCommand(['generate', '--spec', 'a.json', '--dry-run'], {})).toEqual({ kind: 'spec', file: 'a.json', ...common, dryRun: true });
+        expect(parseCommand(['generate', '--spec=b.json'], {})).toEqual({ kind: 'spec', file: 'b.json', ...common });
+        expect(parseCommand(['generate'], { npm_config_spec: 'c.json' })).toEqual({ kind: 'spec', file: 'c.json', ...common });
+    });
+
+    it('answers the usage for anything else', () => {
+        for (const args of [[], ['generate'], ['generate', 'module'], ['generate', 'entity', 'Order'], ['generate', 'module', 'A', 'B'], ['build', 'module', 'A'],
+            ['generate', 'endpoint', 'a', 'B'], ['generate', 'module', 'A', '--spec', 'x.json']]) {
+            expect(() => parseCommand(args, {})).toThrow(USAGE);
+        }
+    });
+});

@@ -1,19 +1,19 @@
-import path from 'path';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
-const configPath = path.resolve(__dirname, '../../tenshi-config.json');
-const configManager = ConfigManager.getInstance(configPath);
-const config = configManager.getConfig();
-
 import { RequestHandler } from '@TenshiJS/generics/index';
 import HttpAction from '@TenshiJS/helpers/HttpAction';
-import {FindManyOptions } from "typeorm";
-import GenericValidation from '@TenshiJS/generics/Validation/GenericValidation';
+import { FindManyOptions } from "typeorm";
+import GenericValidation, { getSuperAdminRole, isSuperAdminRole } from '@TenshiJS/generics/Validation/GenericValidation';
 import RequestHandlerBuilder from '@TenshiJS/generics/RequestHandler/RequestHandlerBuilder';
 import { Request, Response } from 'express';
 import Validations from '@TenshiJS/helpers/Validations';
 import JWTObject from '@TenshiJS/objects/JWTObject';
 import { ConstFunctions, ConstGeneral } from '@TenshiJS/consts/Const';
-import { ConstRegex } from '@index/consts/Const';
+import { ConstRegex } from '@TenshiJS/consts/Const';
+import { blockToken, clearTokenCacheForTests, closeSessionsSignedBefore } from '@TenshiJS/utils/nodeCacheUtils';
+import { signAccessToken } from '../support/http';
+import { restoreRoles, useRoles } from '../support/fakeRoles';
+
+const config = ConfigManager.getInstance().getConfig();
 
 describe('GenericValidation', () => {
     let genericValidation: GenericValidation;
@@ -23,10 +23,20 @@ describe('GenericValidation', () => {
     let httpExec: HttpAction;
     let jwtData: JWTObject | null = null;
 
-    const jwt = config.TEST.JWT_TEST;
-    const roleValidate = config.TEST.ROLE_TEST;
+    // The token is signed for each run with the configured secret: nothing stored in the config
+    let jwt = '';
+    const roleValidate = 'TEST';
+
+    // A role that has no module: every permission check of it is denied
+    beforeAll(() => useRoles([{ code: 'CUSTOMER', is_public: true, modules: [] }]));
+    afterAll(() => restoreRoles());
+
+    beforeAll(() => {
+        jwt = signAccessToken({ id: 'a1b2c3', email: 'tester@example.com', role: config.SERVER.SUPER_ADMIN_ROLE });
+    });
 
     beforeEach(async () => {
+        clearTokenCacheForTests();
         req = {
             headers: {
                 'authorization': jwt
@@ -49,7 +59,7 @@ describe('GenericValidation', () => {
     const validateJWT = async () => {
         validation = new Validations(req, httpExec);
         jwtData = await validation.validateRequireJWT();
-        
+
         if (!jwtData) {
             throw new Error('JWT validation failed');
         }
@@ -61,9 +71,6 @@ describe('GenericValidation', () => {
         beforeEach(async () => {
             await validateJWT();
         });
-
-
-
 
 
         //************************************************ */
@@ -78,6 +85,12 @@ describe('GenericValidation', () => {
                 exp: expect.any(Number),
                 iat: expect.any(Number),
             }));
+        });
+
+        it('Should SUCCESS Validate JWT with the Bearer prefix', async () => {
+            req = { headers: { 'authorization': `Bearer ${jwt}` } } as Request;
+            const result = await new Validations(req, httpExec).validateRequireJWT();
+            expect(result?.id).toBe('a1b2c3');
         });
 
         it('Should FAIL Validate JWT', async () => {
@@ -98,7 +111,28 @@ describe('GenericValidation', () => {
             expect(jwtData).toEqual(null);
         });
 
+        it('Should FAIL Validate a blocked JWT, with or without the Bearer prefix', async () => {
+            await blockToken(jwt);
+            for (const header of [jwt, `Bearer ${jwt}`, `bearer  ${jwt}`]) {
+                req = { headers: { 'authorization': header } } as Request;
+                expect(await new Validations(req, httpExec).validateRequireJWT()).toBeNull();
+            }
+        });
 
+        it('Should FAIL Validate a JWT signed before its sessions were closed', async () => {
+            closeSessionsSignedBefore('a1b2c3', Math.floor(Date.now() / 1000) + 5);
+            req = { headers: { 'authorization': jwt } } as Request;
+            expect(await new Validations(req, httpExec).validateRequireJWT()).toBeNull();
+        });
+
+        it('Should SUCCESS and FAIL Validate API key', () => {
+            req = { headers: { 'x-api-key': config.SERVER.SECRET_API_KEY } } as unknown as Request;
+            expect(new Validations(req, httpExec).validateRequireSecretApiKey()).toBe(true);
+            req = { headers: { 'x-api-key': 'wrong' } } as unknown as Request;
+            expect(new Validations(req, httpExec).validateRequireSecretApiKey()).toBeNull();
+            req = { headers: {} } as unknown as Request;
+            expect(new Validations(req, httpExec).validateRequireSecretApiKey()).toBeNull();
+        });
 
 
 
@@ -112,8 +146,6 @@ describe('GenericValidation', () => {
                     .isValidateRole(roleValidate)
                     .build();
 
-                    console.log(jwtData!.role);
-
             const isValid = await genericValidation.validateRole(requestHandler, jwtData!.role, ConstFunctions.GET_ALL, httpExec);
             expect(isValid).toBe(true);
         });
@@ -123,21 +155,38 @@ describe('GenericValidation', () => {
                  new RequestHandlerBuilder(res, req)
                      .isValidateRole("INVALID ROLE")
                      .build();
- 
-             const isValid = await genericValidation.validateRole(requestHandler, jwtData!.role, ConstFunctions.GET_ALL, httpExec);
+
+             // The super admin has every permission, always; another role does not have this module
+             expect(await genericValidation.validateRole(requestHandler, jwtData!.role, ConstFunctions.GET_ALL, httpExec)).toBe(true);
+             const isValid = await genericValidation.validateRole(requestHandler, 'CUSTOMER', ConstFunctions.GET_ALL, httpExec);
              expect(isValid).toBe(undefined);
 
              const requestHandler2: RequestHandler =
                  new RequestHandlerBuilder(res, req)
                      .isValidateRole(roleValidate)
                      .build();
- 
+
              const isValid2 = await genericValidation.validateRole(requestHandler2, "INVALID ROLE", ConstFunctions.GET_ALL, httpExec);
              expect(isValid2).toBe(undefined);
          });
 
+        it('Should FAIL Validate Role without JWT (before, the validation was skipped)', async () => {
+            const requestHandler: RequestHandler = new RequestHandlerBuilder(res, req).isValidateRole(roleValidate).build();
+            expect(await genericValidation.validateRole(requestHandler, null, ConstFunctions.GET_ALL, httpExec)).toBe(undefined);
+            expect(await genericValidation.validateRole(requestHandler, undefined, ConstFunctions.GET_ALL, httpExec)).toBe(undefined);
+            expect(res.status).toHaveBeenLastCalledWith(401);
 
-         
+            // A route without role validation does not need a role
+            const open: RequestHandler = new RequestHandlerBuilder(res, req).build();
+            expect(await genericValidation.validateRole(open, null, ConstFunctions.GET_ALL, httpExec)).toBe(true);
+        });
+
+        it('A7: knows the super admin role from SERVER.SUPER_ADMIN_ROLE', () => {
+            expect(getSuperAdminRole()).toBe(config.SERVER.SUPER_ADMIN_ROLE);
+            expect(isSuperAdminRole(config.SERVER.SUPER_ADMIN_ROLE)).toBe(true);
+            expect(isSuperAdminRole('CUSTOMER')).toBe(false);
+            expect(isSuperAdminRole(null)).toBe(false);
+        });
 
 
         //************************************************ */
@@ -155,10 +204,10 @@ describe('GenericValidation', () => {
                  new RequestHandlerBuilder(res, req)
                      .setRequiredFiles(requiredBodyListTest)
                      .build();
- 
+
              const isValid = await genericValidation.validateRequiredFields(requestHandler, validation);
              expect(isValid).toBe(true);
-             
+
          });
 
 
@@ -173,14 +222,17 @@ describe('GenericValidation', () => {
                  new RequestHandlerBuilder(res, req)
                      .setRequiredFiles(requiredBodyListTest)
                      .build();
- 
+
              const isValid = await genericValidation.validateRequiredFields(requestHandler, validation);
              expect(isValid).toBe(false);
-             
+
          });
 
-
-
+         it('Should validate required fields of bulk items', () => {
+            expect(genericValidation.validateMultipleRequiredFields(['a', 'b'], { a: 1, b: 'x' })).toBe(true);
+            expect(genericValidation.validateMultipleRequiredFields(['a', 'b'], { a: 1, b: '' })).toBe(false);
+            expect(genericValidation.validateMultipleRequiredFields(null, { a: 1 })).toBe(false);
+         });
 
 
         //************************************************ */
@@ -190,15 +242,15 @@ describe('GenericValidation', () => {
 
             const options: FindManyOptions = {};
             options.where = { ...options.where, testFilter: "TEstFilter" };
-            
+
              const requestHandler: RequestHandler =
                  new RequestHandlerBuilder(res, req)
                      .setFilters(options)
                      .build();
- 
+
              const isValid = await genericValidation.validateHaveFilters(requestHandler, httpExec);
              expect(isValid).toBe(true);
-             
+
          });
 
          it('Should FAIL Validate Have Filters', async () => {
@@ -206,10 +258,10 @@ describe('GenericValidation', () => {
              const requestHandler: RequestHandler =
                  new RequestHandlerBuilder(res, req)
                      .build();
- 
+
              const isValid = await genericValidation.validateHaveFilters(requestHandler, httpExec);
              expect(isValid).toBe(undefined);
-             
+
          });
 
 
@@ -219,17 +271,17 @@ describe('GenericValidation', () => {
         it('Should SUCCESS Validate Regex Email', async () => {
 
             const regexValidatorList: [string, string][] = [
-                [ConstRegex.EMAIL_REGEX, 'usuario@example.com']
+                [ConstRegex.EMAIL_REGEX, 'tenshi.user@example.com']
             ];
-            
+
              const requestHandler: RequestHandler =
                  new RequestHandlerBuilder(res, req)
                      .setRegexValidation(regexValidatorList)
                      .build();
- 
+
              const isValid = await genericValidation.validateRegex(requestHandler, validation);
              expect(isValid).toBe(true);
-             
+
          });
 
          it('Should FAIL Validate Regex Email', async () => {
@@ -242,26 +294,26 @@ describe('GenericValidation', () => {
                  new RequestHandlerBuilder(res, req)
                      .setRegexValidation(regexValidatorList)
                      .build();
- 
+
             const isValid = await genericValidation.validateRegex(requestHandler, validation);
              expect(isValid).toBe(false);
          });
 
          it('Should SUCCESS Validate Regex Password', async () => {
 
-            req.body = { 'password': '***ELIMINADO***' };
+            req.body = { 'password': 'Sample#Pass9' };
             const regexValidatorList: [string, string][] = [
                 [ConstRegex.PASSWORD_REQUIRED_REGEX, req.body.password as string]
             ];
-            
+
              const requestHandler: RequestHandler =
                  new RequestHandlerBuilder(res, req)
                      .setRegexValidation(regexValidatorList)
                      .build();
- 
+
             const isValid = await genericValidation.validateRegex(requestHandler, validation);
              expect(isValid).toBe(true);
-             
+
          });
 
          it('Should FAIL Validate Regex Password', async () => {
@@ -273,9 +325,17 @@ describe('GenericValidation', () => {
                  new RequestHandlerBuilder(res, req)
                      .setRegexValidation(regexValidatorList)
                      .build();
- 
+
             const isValid = await genericValidation.validateRegex(requestHandler, validation);
             expect(isValid).toBe(false);
+         });
+
+         it('Should validate the regex of bulk items', () => {
+            const requestHandler: RequestHandler = new RequestHandlerBuilder(res, req)
+                .setRegexValidation([[ConstRegex.EMAIL_REGEX, 'email']])
+                .build();
+            expect(genericValidation.validateMultipleRegexPerItem(requestHandler, validation, { email: 'ok@example.com' })).toBe(true);
+            expect(genericValidation.validateMultipleRegexPerItem(requestHandler, validation, { email: 'bad' })).toBe('Incorrect Email Format');
          });
 
 
@@ -285,7 +345,7 @@ describe('GenericValidation', () => {
 
             // Call the method to be tested
             const result = genericValidation.setUserId(body, id);
-          
+
             // Ensure that 'userId' now exists in the object
             expect(result.hasOwnProperty(ConstGeneral.USER_ID)).toBe(true);
 
@@ -295,17 +355,23 @@ describe('GenericValidation', () => {
 
           it('Should FAIL body.userId exists', () => {
             const body = {"user_id":777}; // Create an empty object without 'userId'
-            
+
             // Call the method to be tested
             const result = genericValidation.setUserId(body, 1);
-          
+
             // Ensure that 'userId' now exists in the object
             expect(result.hasOwnProperty(ConstGeneral.USER_ID)).toBe(true);
 
             // Check that 'userId' was correctly set in the object
             expect(result.user_id).toBe(777);
           });
-          
+
+          it('A2: setUserId does nothing without a JWT id', () => {
+            expect(genericValidation.setUserId({}, null)).toEqual({});
+            expect(genericValidation.setUserId({}, undefined)).toEqual({});
+            expect(genericValidation.setUserId(null, 5)).toBeNull();
+          });
+
 
           it('Should SUCCESS Id From Query', () => {
             req.query = {};
@@ -313,6 +379,8 @@ describe('GenericValidation', () => {
             const result = genericValidation.getIdFromQuery(validation, httpExec);
             expect(result).toBe(777);
 
+            req.query = { id: 'a-uuid-value' };
+            expect(genericValidation.getIdFromQuery(validation, httpExec)).toBe('a-uuid-value');
 
             req.query = {};
             const result2 = genericValidation.getIdFromQuery(validation, httpExec);
@@ -330,6 +398,10 @@ describe('GenericValidation', () => {
             req.query = {};
             const result2 = genericValidation.getCodeFromQuery(validation, httpExec);
             expect(result2).toBe(null);
+          });
+
+          it('Should build nested values for the dynamic role filters', () => {
+            expect(genericValidation.setNestedValueToObjectPath({}, 'owner.id', 5)).toEqual({ owner: { id: 5 } });
           });
     });
 });

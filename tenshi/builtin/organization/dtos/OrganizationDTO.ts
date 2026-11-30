@@ -1,0 +1,50 @@
+import { Organization } from "@TenshiJS/entity/Organization";
+import { Request, IAdapterFromBody } from "@TenshiJS/modules/index";
+
+/**
+ * The body of the routes of Organization as an entity, and the entity as the answer (made with the
+ * generator of automation/, then limited by hand: the body only names the organization; its id,
+ * state and owner are set by the server).
+ */
+export default class OrganizationDTO implements IAdapterFromBody {
+    req: Request;
+
+    constructor(req: Request) {
+        this.req = req;
+    }
+
+    private buildEntity(source: any): Organization {
+        const entity = new Organization();
+        source = source ?? {};
+        entity.name = typeof source.name === "string" ? source.name.trim() : source.name;
+        return entity;
+    }
+
+    // POST
+    entityFromPostBody(): Organization {
+        return this.buildEntity(this.req.body);
+    }
+
+    // PUT
+    entityFromPutBody(): Organization {
+        return this.buildEntity(this.req.body);
+    }
+
+    // GET
+    entityToResponse(entity: Organization): any {
+        return {
+            id: entity.id,
+            name: entity.name,
+            status: entity.status,
+            created_by: entity.created_by,
+            closed_date: entity.closed_date,
+            created_date: entity.created_date,
+            updated_date: entity.updated_date,
+        };
+    }
+
+    entitiesToResponse(entities: Organization[] | null): any[] {
+        if (!entities) return [];
+        return entities.map(entity => this.entityToResponse(entity));
+    }
+}

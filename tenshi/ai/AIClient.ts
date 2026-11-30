@@ -1,0 +1,295 @@
+import { AIPriceConfig } from "tenshi/config/ConfigManager";
+import { AIError, AIGuardrailError, AILimitError, AIStructuredOutputError } from "tenshi/ai/AIErrors";
+import { addUsage, AIChatRequest, AIChatResult, AIEmbedResult, AIMessage, AIUsage, emptyUsage } from "tenshi/ai/AITypes";
+import { JsonSchema } from "tenshi/ai/json/JsonSchema";
+import { parseStructuredAnswer, retryInstructions, structuredInstructions } from "tenshi/ai/json/StructuredOutput";
+import { IAIProvider } from "tenshi/ai/providers/IAIProvider";
+import { AITool, AIToolContext, runToolLoop, ToolLoopOptions, ToolLoopResult } from "tenshi/ai/tools/ToolLoop";
+import { AIUsageEntry, costOf, IAIUsageRecorder, NoopUsageRecorder } from "tenshi/ai/usage/UsageRecorder";
+import { AICallEstimate, AICallOutcome, AICreditHold, currentCreditMeter, estimateInputTokens } from "tenshi/ai/usage/CreditMeter";
+import { AICacheOptions, aiCacheKey, AI_CACHE_OPTIONS, checkedCacheOptions } from "tenshi/ai/AICache";
+import { cacheNamespace } from "tenshi/cache/CacheFactory";
+import { debuggingMessage } from "tenshi/utils/logsUtils";
+import { guardRequest, guardResult, summarizeFindings } from "tenshi/ai/guardrails/Guardrails";
+import type { GuardrailFinding } from "tenshi/ai/guardrails/GuardrailTypes";
+import { recordAudit } from "tenshi/audit/AuditRecorder";
+import { Database } from "tenshi/persistance/TypeORMConnection";
+
+/*
+    The service of the AI layer: what the application calls (never a provider directly).
+
+        const ai = getAIClient("fast");
+        const answer = await ai.chat({ messages: [{ role: "user", content: "Hi" }] }, { purpose: "chat", userId });
+
+    On top of the provider it adds, for every call:
+     - token and cost accounting (one ai_usage row per model call, also for the failed ones);
+     - structured output: JSON validated against a schema, with retries that tell the model what was wrong;
+     - C, the cache of the answers (see AICache.ts): only for a call that asks for it with `cache` in its context;
+     - the bounded tool loop (see tools/ToolLoop.ts);
+     - a guard of the input size (AI.LIMITS.MAX_INPUT_CHARS), checked before anything is sent;
+     - B2, the AI credits (module credits, see usage/CreditMeter.ts): before every model call its
+       estimate is held (not enough = AICreditsError, the call is not made), after it the real usage
+       is charged and the rest freed; a call that fails frees everything;
+     - F2b, the guardrails (tenshi/ai/guardrails, AI.GUARDRAILS): the input steps before anything is
+       sent (prompt injection, secrets, consumption...), the output steps on the answer (secrets, the
+       system prompt repeated, links that send data out); ai_usage says what they did and which
+       version of the registry of prompts the call used (context.prompt).
+    It never logs prompts nor answers: only the provider, the model, the purpose and the numbers.
+*/
+
+/** A call refused by a guardrail is a security event of the audit (when the database is there). */
+async function auditGuardrailBlock(error: AIGuardrailError, context: AICallContext): Promise<void> {
+    if (Database.current() === null) return;
+    await recordAudit({
+        action: "ai.guardrail_blocked", entity: "ai_call", security: true,
+        context: { actorId: context.userId ?? null, actorRole: null, ipAddress: null, requestId: null },
+        changes: { guard: error.guard, risk: error.risk, purpose: context.purpose, prompt: context.prompt ?? null },
+    });
+}
+
+/** Who makes a call and what for (the purpose and the user go to ai_usage). */
+export type AICallContext = AIToolContext;
+
+export interface AIClientOptions {
+    /** The profile of the configuration ("default", "fast"...), recorded in ai_usage */
+    profile: string;
+    recorder?: IAIUsageRecorder;
+    prices?: Record<string, AIPriceConfig>;
+    /** Largest text of one request (system prompt and messages together). 0 = no limit */
+    maxInputChars?: number;
+    /** The max_tokens of the profile (the output part of the credits held before a chat call) */
+    maxOutputTokens?: number;
+}
+
+export interface StructuredOptions {
+    /** Attempts before giving up (default 3) */
+    maxAttempts?: number;
+    /** A short name of the schema (OpenAI asks for one) */
+    schemaName?: string;
+}
+
+export interface StructuredResult<T> {
+    value: T;
+    /** The last answer of the model */
+    result: AIChatResult;
+    attempts: number;
+    /** Tokens of every attempt */
+    usage: AIUsage;
+}
+
+export class AIClient {
+    private readonly recorder: IAIUsageRecorder;
+
+    constructor(readonly provider: IAIProvider, private readonly options: AIClientOptions) {
+        this.recorder = options.recorder ?? new NoopUsageRecorder();
+    }
+
+    /** The profile of this client ("default", "fast"...). */
+    get profile(): string {
+        return this.options.profile;
+    }
+
+    /** One chat call (its answer is kept when the context asks for it: context.cache). */
+    async chat(request: AIChatRequest, context: AICallContext): Promise<AIChatResult> {
+        this.assertInputSize(request);
+        const guarded = await this.guardInput(request, context);
+        if (context.cache === undefined) {
+            return this.modelChat(guarded.request, context, guarded.findings);
+        }
+        return this.cachedChat(guarded.request, context, checkedCacheOptions(context.cache), guarded.findings);
+    }
+
+    /** The call to the model with its accounting; its answer goes through the output guardrails. */
+    private modelChat(request: AIChatRequest, context: AICallContext, findings: GuardrailFinding[]): Promise<AIChatResult> {
+        return this.tracked("chat", context, this.chatEstimate(request), async () => guardResult(await this.provider.chat(request), request, context, findings));
+    }
+
+    /**
+     * The request after the input guardrails (tenshi/ai/guardrails). A refused call never reaches
+     * the provider: its ai_usage row says "guardrail", and the refusal is a security event of the audit.
+     */
+    private async guardInput(request: AIChatRequest, context: AICallContext): Promise<{ request: AIChatRequest; findings: GuardrailFinding[] }> {
+        try {
+            return await guardRequest(request, context, this.options.maxOutputTokens ?? null);
+        } catch (error) {
+            if (error instanceof AIGuardrailError) {
+                await this.record("chat", context, {
+                    provider: this.provider.name, model: request.model || this.provider.defaultModel, usage: emptyUsage(), latencyMs: 0,
+                    status: "error", errorCode: error.code, guardrails: `${error.guard}:blocked`,
+                });
+                await auditGuardrailBlock(error, context);
+            }
+            throw error;
+        }
+    }
+
+    /**
+     * The answer of the cache when the same question (input, model, promptVersion, user and
+     * organization) was answered before; else the model answers and its answer is kept. Callers that ask
+     * the same new question at the same time share one call to the model (single-flight).
+     */
+    private async cachedChat(request: AIChatRequest, context: AICallContext, cache: AICacheOptions, findings: GuardrailFinding[]): Promise<AIChatResult> {
+        const key = aiCacheKey(this.profile, this.provider.name, request.model || this.provider.defaultModel, request, cache, context.userId);
+        let answeredByCache = true;
+        const result = await cacheNamespace("ai", AI_CACHE_OPTIONS).wrap(key, cache.ttlSeconds, async () => {
+            answeredByCache = false;
+            return this.modelChat(request, context, findings);
+        }, { tags: cache.tags });
+        // What the cache gives back cost nothing now: the tokens of the first call are not counted again
+        return answeredByCache ? { ...result, cached: true, usage: emptyUsage(), latencyMs: 0 } : result;
+    }
+
+    /** One chat call streamed piece by piece ([onDelta]); a provider without streaming answers in one piece. */
+    async chatStream(request: AIChatRequest, context: AICallContext, onDelta: (text: string) => void): Promise<AIChatResult> {
+        this.assertInputSize(request);
+        const guarded = await this.guardInput(request, context);
+        // The output guardrails see the whole answer at the end (the pieces already streamed are not changed)
+        return this.tracked("chat", context, this.chatEstimate(guarded.request), async () => {
+            if (this.provider.capabilities.streaming && this.provider.chatStream) {
+                return guardResult(await this.provider.chatStream(guarded.request, onDelta), guarded.request, context, guarded.findings);
+            }
+            const result = guardResult(await this.provider.chat(guarded.request), guarded.request, context, guarded.findings);
+            if (result.text) onDelta(result.text);
+            return result;
+        });
+    }
+
+    /**
+     * A JSON answer that follows [schema], validated by the code. An invalid answer is sent back to
+     * the model with its problems, up to [maxAttempts] attempts (then AIStructuredOutputError).
+     */
+    async structured<T = unknown>(request: AIChatRequest, schema: JsonSchema, context: AICallContext,
+                                  options: StructuredOptions = {}): Promise<StructuredResult<T>> {
+        const maxAttempts = Math.max(1, options.maxAttempts ?? 3);
+        const system = [request.system ?? "", structuredInstructions(schema)].filter(part => part !== "").join("\n\n");
+        let messages: AIMessage[] = [...request.messages];
+        let usage = emptyUsage();
+        let problems: string[] = [];
+
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            const result = await this.chat({
+                ...request, system, messages,
+                responseFormat: { type: "json", schema, name: options.schemaName ?? "answer" },
+            }, context);
+            usage = addUsage(usage, result.usage);
+
+            const parsed = parseStructuredAnswer<T>(result.text, schema);
+            if (parsed.ok) {
+                return { value: parsed.value, result, attempts: attempt, usage };
+            }
+            problems = parsed.problems;
+            messages = [...messages, { role: "assistant", content: result.text }, { role: "user", content: retryInstructions(problems) }];
+        }
+        throw new AIStructuredOutputError(maxAttempts, problems, this.provider.name);
+    }
+
+    /** The bounded tool loop (see tools/ToolLoop.ts); every model call of the loop is accounted. */
+    async runTools(request: AIChatRequest, tools: AITool[], context: AICallContext, options: ToolLoopOptions = {}): Promise<ToolLoopResult> {
+        return runToolLoop(next => this.chat(next, context), request, tools, context, options);
+    }
+
+    /** One vector per text, in the same order. */
+    async embed(texts: string[], context: AICallContext): Promise<AIEmbedResult> {
+        if (this.options.maxInputChars && texts.some(text => text.length > this.options.maxInputChars!)) {
+            throw new AILimitError(`A text to embed is longer than ${this.options.maxInputChars} characters (AI.LIMITS.MAX_INPUT_CHARS).`);
+        }
+        if (texts.length === 0) {
+            return { vectors: [], model: this.provider.defaultEmbeddingModel, provider: this.provider.name, usage: emptyUsage(), latencyMs: 0 };
+        }
+        const estimate: AICallEstimate = {
+            operation: "embed", provider: this.provider.name, model: this.provider.defaultEmbeddingModel,
+            inputTokens: estimateInputTokens(texts.join("").length), outputTokens: 0,
+        };
+        return this.tracked("embed", context, estimate, () => this.provider.embed({ input: texts }));
+    }
+
+    //*************************************** */
+    //   Accounting
+    //*************************************** */
+
+    private assertInputSize(request: AIChatRequest): void {
+        const max = this.options.maxInputChars ?? 0;
+        if (max <= 0) return;
+        const size = (request.system ?? "").length + request.messages.reduce((sum, message) => sum + message.content.length, 0);
+        if (size > max) {
+            throw new AILimitError(`The request has ${size} characters; the limit is ${max} (AI.LIMITS.MAX_INPUT_CHARS).`);
+        }
+    }
+
+    /** What a chat call may use (its text, its tools and its max_tokens), for the credits held before it. */
+    private chatEstimate(request: AIChatRequest): AICallEstimate {
+        const characters = (request.system ?? "").length + JSON.stringify(request.messages).length + JSON.stringify(request.tools ?? []).length;
+        return {
+            operation: "chat", provider: this.provider.name, model: request.model || this.provider.defaultModel,
+            inputTokens: estimateInputTokens(characters), outputTokens: request.maxTokens ?? this.options.maxOutputTokens ?? 0,
+        };
+    }
+
+    /**
+     * Runs a call and records its usage (ok or error). Errors are rethrown as they are. The
+     * credits of [estimate] are held first (AICreditsError when there are not enough: the call is
+     * not made); the real usage is charged after it, or everything is freed when it fails.
+     */
+    private async tracked<T extends { usage: AIUsage; model: string; provider: string; latencyMs: number; guardrails?: GuardrailFinding[] }>(
+        operation: "chat" | "embed", context: AICallContext, estimate: AICallEstimate, call: () => Promise<T>): Promise<T> {
+        const meter = currentCreditMeter();
+        const hold = meter === null ? null : await meter.reserve(estimate, context);
+        const started = Date.now();
+        try {
+            const result = await call();
+            const usageId = await this.record(operation, context, {
+                provider: result.provider, model: result.model, usage: result.usage,
+                latencyMs: result.latencyMs || Date.now() - started, status: "ok", errorCode: null, guardrails: summarizeFindings(result.guardrails),
+            });
+            await this.closeHold(hold, { provider: result.provider, model: result.model, usage: result.usage, usageId });
+            return result;
+        } catch (error) {
+            const code = error instanceof AIError ? error.code : "error";
+            debuggingMessage(`AI ${operation} failed: provider=${this.provider.name} profile=${this.profile} purpose=${context.purpose} code=${code}`);
+            await this.record(operation, context, {
+                provider: this.provider.name, model: operation === "embed" ? this.provider.defaultEmbeddingModel : this.provider.defaultModel,
+                usage: emptyUsage(), latencyMs: Date.now() - started, status: "error", errorCode: code,
+            });
+            await this.closeHold(hold, null);
+            throw error;
+        }
+    }
+
+    /**
+     * Settles the credits of a call that ended ([outcome]) or frees them (null: it failed).
+     * Like the usage, it never breaks the call: when it cannot be written, the reservation is
+     * released by the job when it expires (CREDITS.RESERVATION_MINUTES).
+     */
+    private async closeHold(hold: AICreditHold | null, outcome: AICallOutcome | null): Promise<void> {
+        if (hold === null) return;
+        try {
+            await (outcome === null ? hold.release() : hold.settle(outcome));
+        } catch (error: any) {
+            debuggingMessage(`AI credits were not settled: ${String(error?.message ?? error)}`);
+        }
+    }
+
+    /** Records the usage of a call; answers the id of its ai_usage row (null when there is none). */
+    private async record(operation: "chat" | "embed", context: AICallContext,
+                         call: Pick<AIUsageEntry, "provider" | "model" | "usage" | "latencyMs" | "status" | "errorCode" | "guardrails">): Promise<number | null> {
+        try {
+            const id = await this.recorder.record({
+                userId: context.userId ?? null,
+                purpose: context.purpose,
+                operation,
+                profile: this.profile,
+                runId: context.runId ?? null,
+                costUsd: costOf(call.model, call.usage, this.options.prices ?? {}),
+                // The version of the registry of prompts the call used
+                promptKey: context.prompt?.key ?? null,
+                promptVersion: context.prompt?.version ?? null,
+                ...call,
+            });
+            return typeof id === "number" ? id : null;
+        } catch (error: any) {
+            // The accounting never breaks the call that is being accounted
+            debuggingMessage(`AI usage recorder failed: ${String(error?.message ?? error)}`);
+            return null;
+        }
+    }
+}

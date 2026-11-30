@@ -1,3 +1,7 @@
+/*
+    The constants of the framework: function names, HTTP request kinds, status and message keys, regex
+    keys and enums. Messages are keys of messages.json, never texts.
+*/
 export class ConstFunctions {
     public static readonly CREATE: string = "CREATE";
     public static readonly UPDATE: string = "UPDATE";
@@ -25,12 +29,18 @@ export class ConstHTTPRequest {
 export class ConstStatusJson {
     public static readonly NOT_FOUND: string =  "NOT_FOUND";
     public static readonly UNAUTHORIZED: string =  "UNAUTHORIZED";
+    public static readonly FORBIDDEN: string =  "FORBIDDEN";
+    public static readonly CONFLICT: string =  "CONFLICT";
     public static readonly VALIDATIONS: string =  "VALIDATIONS";
     public static readonly TOO_MANY_REQUESTS: string =  "TOO_MANY_REQUESTS";
     public static readonly ERROR: string =  "ERROR";
     public static readonly SUCCESS: string =  "SUCCESS";
     public static readonly REGEX: string =  "REGEX";
     public static readonly SERVICE_UNAVAILABLE: string =  "SERVICE_UNAVAILABLE";
+    public static readonly UNPROCESSABLE_ENTITY: string =  "UNPROCESSABLE_ENTITY";
+    public static readonly BAD_GATEWAY: string =  "BAD_GATEWAY";
+    public static readonly AI_UNAVAILABLE: string =  "AI_UNAVAILABLE";
+    public static readonly PAYMENT_REQUIRED: string =  "PAYMENT_REQUIRED";
 }
 
 export class ConstMessagesJson {
@@ -57,6 +67,173 @@ export class ConstMessagesJson {
     public static readonly EMAIL_SENT_SUCCESS: string = "EMAIL_SENT_SUCCESS";
     public static readonly REGISTER_CONFIRMATION_SUCCESSFUL: string = "REGISTER_CONFIRMATION_SUCCESSFUL";
     public static readonly EXPECTED_OBJECT_ARRAY: string = "EXPECTED_OBJECT_ARRAY";
+    public static readonly TOO_MANY_REQUESTS: string = "TOO_MANY_REQUESTS";
+    public static readonly INVALID_CREDENTIALS: string = "INVALID_CREDENTIALS";
+    public static readonly RECOVERY_EMAIL_SENT: string = "RECOVERY_EMAIL_SENT";
+    public static readonly UNAUTHORIZED_ITEM: string = "UNAUTHORIZED_ITEM";
+    public static readonly MISSING_ID: string = "MISSING_ID";
+    public static readonly ITEM_ERROR: string = "ITEM_ERROR";
+    public static readonly REGISTER_EMAIL_SENT: string = "REGISTER_EMAIL_SENT";
+    public static readonly ACCOUNT_LOCKED: string = "ACCOUNT_LOCKED";
+    public static readonly SESSIONS_CLOSED: string = "SESSIONS_CLOSED";
+    public static readonly FILE_NOT_FOUND: string = "FILE_NOT_FOUND";
+    public static readonly INVALID_VECTOR: string = "INVALID_VECTOR";
+
+    // Two-factor authentication (TOTP)
+    public static readonly TWO_FACTOR_REQUIRED: string = "TWO_FACTOR_REQUIRED";
+    public static readonly TWO_FACTOR_SETUP_REQUIRED: string = "TWO_FACTOR_SETUP_REQUIRED";
+    public static readonly TWO_FACTOR_SETUP_STARTED: string = "TWO_FACTOR_SETUP_STARTED";
+    public static readonly TWO_FACTOR_ENABLED: string = "TWO_FACTOR_ENABLED";
+    public static readonly TWO_FACTOR_DISABLED: string = "TWO_FACTOR_DISABLED";
+    public static readonly TWO_FACTOR_ALREADY_ENABLED: string = "TWO_FACTOR_ALREADY_ENABLED";
+    public static readonly TWO_FACTOR_NOT_ENABLED: string = "TWO_FACTOR_NOT_ENABLED";
+    public static readonly TWO_FACTOR_NOT_STARTED: string = "TWO_FACTOR_NOT_STARTED";
+    public static readonly TWO_FACTOR_INVALID_CODE: string = "TWO_FACTOR_INVALID_CODE";
+    public static readonly TWO_FACTOR_INVALID_CHALLENGE: string = "TWO_FACTOR_INVALID_CHALLENGE";
+    public static readonly TWO_FACTOR_REQUIRED_BY_ROLE: string = "TWO_FACTOR_REQUIRED_BY_ROLE";
+    public static readonly TWO_FACTOR_NOT_CONFIGURED: string = "TWO_FACTOR_NOT_CONFIGURED";
+
+    // Social login (OAuth 2.0 / OpenID Connect)
+    public static readonly OAUTH_PROVIDER_UNKNOWN: string = "OAUTH_PROVIDER_UNKNOWN";
+    public static readonly OAUTH_INVALID_CODE: string = "OAUTH_INVALID_CODE";
+    public static readonly OAUTH_LINK_STARTED: string = "OAUTH_LINK_STARTED";
+    public static readonly OAUTH_UNLINKED: string = "OAUTH_UNLINKED";
+    public static readonly OAUTH_NOT_LINKED: string = "OAUTH_NOT_LINKED";
+    public static readonly OAUTH_LAST_LOGIN_METHOD: string = "OAUTH_LAST_LOGIN_METHOD";
+
+    // Privacy (consents, export, account deletion)
+    public static readonly REAUTHENTICATION_REQUIRED: string = "REAUTHENTICATION_REQUIRED";
+    public static readonly ACCOUNT_DELETED: string = "ACCOUNT_DELETED";
+    public static readonly CONSENT_GRANTED: string = "CONSENT_GRANTED";
+    public static readonly CONSENT_REVOKED: string = "CONSENT_REVOKED";
+    public static readonly CONSENT_TYPE_UNKNOWN: string = "CONSENT_TYPE_UNKNOWN";
+    public static readonly PRIVACY_EXPORT_SUCCESS: string = "PRIVACY_EXPORT_SUCCESS";
+    public static readonly INVALID_QUERY_PARAMS: string = "INVALID_QUERY_PARAMS";
+    public static readonly UNKNOWN_ROLE: string = "UNKNOWN_ROLE";
+    public static readonly AI_DISABLED: string = "AI_DISABLED";
+    public static readonly OAUTH_DISABLED: string = "OAUTH_DISABLED";
+    public static readonly OAUTH_PROVIDER_DISABLED: string = "OAUTH_PROVIDER_DISABLED";
+    public static readonly OAUTH_PROVIDER_NOT_CONFIGURED: string = "OAUTH_PROVIDER_NOT_CONFIGURED";
+
+    // Modules (tenshi/modules), payments without double charges and the UDC lists
+    public static readonly MODULE_DISABLED: string = "MODULE_DISABLED";
+    public static readonly PAYMENTS_DISABLED: string = "PAYMENTS_DISABLED";
+    public static readonly WEBHOOKS_DISABLED: string = "WEBHOOKS_DISABLED";
+    public static readonly IDEMPOTENCY_KEY_REQUIRED: string = "IDEMPOTENCY_KEY_REQUIRED";
+    public static readonly IDEMPOTENCY_KEY_REUSED: string = "IDEMPOTENCY_KEY_REUSED";
+    public static readonly UDC_TYPE_UNKNOWN: string = "UDC_TYPE_UNKNOWN";
+    public static readonly UDC_METADATA_INVALID: string = "UDC_METADATA_INVALID";
+
+    // The credits of the AI (module credits)
+    public static readonly CREDITS_INSUFFICIENT: string = "CREDITS_INSUFFICIENT";
+    public static readonly CREDITS_DISABLED: string = "CREDITS_DISABLED";
+    public static readonly CACHE_CLEARED: string = "CACHE_CLEARED";
+    public static readonly CACHE_NAMESPACE_NOT_FOUND: string = "CACHE_NAMESPACE_NOT_FOUND";
+    public static readonly CACHE_INVALID_TAG: string = "CACHE_INVALID_TAG";
+
+    // The runs of agents (module ai)
+    public static readonly AI_RUN_STARTED: string = "AI_RUN_STARTED";
+    public static readonly AI_RUN_CONTINUED: string = "AI_RUN_CONTINUED";
+    public static readonly AI_RUN_CLOSED: string = "AI_RUN_CLOSED";
+    public static readonly AI_RUN_CANCELED: string = "AI_RUN_CANCELED";
+    public static readonly AI_RUN_CANCEL_REQUESTED: string = "AI_RUN_CANCEL_REQUESTED";
+    public static readonly AI_RUN_NOT_PAUSED: string = "AI_RUN_NOT_PAUSED";
+    public static readonly AI_RUN_FINISHED: string = "AI_RUN_FINISHED";
+    public static readonly AI_RUN_NO_CREDITS: string = "AI_RUN_NO_CREDITS";
+    public static readonly AI_RUNS_NEED_QUEUE: string = "AI_RUNS_NEED_QUEUE";
+    public static readonly AI_RUN_UNKNOWN_AGENT: string = "AI_RUN_UNKNOWN_AGENT";
+    public static readonly AI_RUN_PAUSED_BUDGET: string = "AI_RUN_PAUSED_BUDGET";
+    public static readonly AI_RUN_PAUSED_NO_CREDITS: string = "AI_RUN_PAUSED_NO_CREDITS";
+    public static readonly AI_RUN_PAUSED_APPROVAL: string = "AI_RUN_PAUSED_APPROVAL";
+    public static readonly AI_RUN_PAUSED_LIMIT: string = "AI_RUN_PAUSED_LIMIT";
+    public static readonly AI_RUN_PAUSED_USER: string = "AI_RUN_PAUSED_USER";
+    public static readonly AI_RUN_PAUSED_STALLED: string = "AI_RUN_PAUSED_STALLED";
+    public static readonly AI_RUN_FAILED: string = "AI_RUN_FAILED";
+
+    // Large files (module uploads)
+    public static readonly UPLOADS_DISABLED: string = "UPLOADS_DISABLED";
+    public static readonly SIGNED_URL_INVALID: string = "SIGNED_URL_INVALID";
+    public static readonly SIGNED_URL_EXPIRED: string = "SIGNED_URL_EXPIRED";
+
+    // The contract of the API (module openapi)
+    public static readonly OPENAPI_NOT_SERVED: string = "OPENAPI_NOT_SERVED";
+    public static readonly OPENAPI_DISABLED: string = "OPENAPI_DISABLED";
+    public static readonly OPENAPI_FILE_MISSING: string = "OPENAPI_FILE_MISSING";
+    public static readonly SWAGGER_UI_MISSING: string = "SWAGGER_UI_MISSING";
+
+    // Embeddings and RAG (modules embeddings and rag)
+    public static readonly EMBEDDINGS_DISABLED: string = "EMBEDDINGS_DISABLED";
+    public static readonly EMBEDDINGS_REINDEX_STARTED: string = "EMBEDDINGS_REINDEX_STARTED";
+    public static readonly EMBEDDINGS_REINDEX_RUNNING: string = "EMBEDDINGS_REINDEX_RUNNING";
+    public static readonly RAG_DISABLED: string = "RAG_DISABLED";
+    public static readonly RAG_DOCUMENT_QUEUED: string = "RAG_DOCUMENT_QUEUED";
+    public static readonly RAG_DOCUMENT_UNCHANGED: string = "RAG_DOCUMENT_UNCHANGED";
+    public static readonly RAG_NOT_FOUND: string = "RAG_NOT_FOUND";
+
+    // The registry of versioned prompts (module prompts)
+    public static readonly PROMPTS_DISABLED: string = "PROMPTS_DISABLED";
+    public static readonly PROMPT_NOT_FOUND: string = "PROMPT_NOT_FOUND";
+    public static readonly PROMPT_CREATED: string = "PROMPT_CREATED";
+    public static readonly PROMPT_UPDATED: string = "PROMPT_UPDATED";
+    public static readonly PROMPT_VERSION_CREATED: string = "PROMPT_VERSION_CREATED";
+    public static readonly PROMPT_VERSION_UPDATED: string = "PROMPT_VERSION_UPDATED";
+    public static readonly PROMPT_VERSION_PUBLISHED: string = "PROMPT_VERSION_PUBLISHED";
+    public static readonly PROMPT_VERSION_ARCHIVED: string = "PROMPT_VERSION_ARCHIVED";
+    public static readonly PROMPT_ACTIVATED: string = "PROMPT_ACTIVATED";
+    public static readonly PROMPT_ROLLED_BACK: string = "PROMPT_ROLLED_BACK";
+    public static readonly PROMPT_EXPERIMENT_STARTED: string = "PROMPT_EXPERIMENT_STARTED";
+    public static readonly PROMPT_EXPERIMENT_STOPPED: string = "PROMPT_EXPERIMENT_STOPPED";
+    public static readonly PROMPT_RENDERED: string = "PROMPT_RENDERED";
+
+    // The Model Context Protocol: Tenshi as an MCP server and as an MCP client (module mcp)
+    public static readonly MCP_DISABLED: string = "MCP_DISABLED";
+    public static readonly MCP_TOOLS: string = "MCP_TOOLS";
+    public static readonly MCP_TOKEN_CREATED: string = "MCP_TOKEN_CREATED";
+    public static readonly MCP_TOKEN_REVOKED: string = "MCP_TOKEN_REVOKED";
+    public static readonly MCP_TOKEN_NOT_FOUND: string = "MCP_TOKEN_NOT_FOUND";
+    public static readonly MCP_SERVER_NOT_FOUND: string = "MCP_SERVER_NOT_FOUND";
+    public static readonly MCP_SERVER_CREATED: string = "MCP_SERVER_CREATED";
+    public static readonly MCP_SERVER_UPDATED: string = "MCP_SERVER_UPDATED";
+    public static readonly MCP_SERVER_DELETED: string = "MCP_SERVER_DELETED";
+    public static readonly MCP_SERVER_SYNCED: string = "MCP_SERVER_SYNCED";
+    public static readonly MCP_NOT_CONFIGURED: string = "MCP_NOT_CONFIGURED";
+
+    // Roles and permissions in the database, sessions
+    public static readonly PERMISSION_SCOPE_UNSUPPORTED: string = "PERMISSION_SCOPE_UNSUPPORTED";
+    public static readonly LAST_SUPER_ADMIN: string = "LAST_SUPER_ADMIN";
+    public static readonly ROLE_RULE_FORBIDDEN: string = "ROLE_RULE_FORBIDDEN";
+    public static readonly ROLE_NOT_FOUND: string = "ROLE_NOT_FOUND";
+    public static readonly ROLE_IN_USE: string = "ROLE_IN_USE";
+    public static readonly ROLE_CODE_TAKEN: string = "ROLE_CODE_TAKEN";
+    public static readonly ROLE_CREATED: string = "ROLE_CREATED";
+    public static readonly ROLE_UPDATED: string = "ROLE_UPDATED";
+    public static readonly ROLE_DELETED: string = "ROLE_DELETED";
+    public static readonly ROLE_PERMISSIONS_UPDATED: string = "ROLE_PERMISSIONS_UPDATED";
+    public static readonly USER_ROLE_CHANGED: string = "USER_ROLE_CHANGED";
+    public static readonly MY_PERMISSIONS: string = "MY_PERMISSIONS";
+    public static readonly SESSION_NOT_FOUND: string = "SESSION_NOT_FOUND";
+    public static readonly SESSION_REVOKED: string = "SESSION_REVOKED";
+    public static readonly SESSIONS_REVOKED: string = "SESSIONS_REVOKED";
+    public static readonly LOGIN_REPORT: string = "LOGIN_REPORT";
+    public static readonly LOGIN_REPORT_RANGE: string = "LOGIN_REPORT_RANGE";
+
+    // Multi-tenant: organizations, members and invitations
+    public static readonly TENANT_REQUIRED: string = "TENANT_REQUIRED";
+    public static readonly ORGANIZATIONS_SINGLE_MODE: string = "ORGANIZATIONS_SINGLE_MODE";
+    public static readonly ROLE_NOT_ORG_ASSIGNABLE: string = "ROLE_NOT_ORG_ASSIGNABLE";
+    public static readonly ORG_ASSIGNABLE_SUPER_ADMIN_ONLY: string = "ORG_ASSIGNABLE_SUPER_ADMIN_ONLY";
+    public static readonly ROLES_KEEP_CLIENT_PERMISSIONS: string = "ROLES_KEEP_CLIENT_PERMISSIONS";
+    public static readonly ORGANIZATION_CREATED: string = "ORGANIZATION_CREATED";
+    public static readonly ORGANIZATION_UPDATED: string = "ORGANIZATION_UPDATED";
+    public static readonly ORGANIZATION_CLOSED: string = "ORGANIZATION_CLOSED";
+    public static readonly ORGANIZATION_SWITCHED: string = "ORGANIZATION_SWITCHED";
+    public static readonly MY_ORGANIZATIONS: string = "MY_ORGANIZATIONS";
+    public static readonly ORGANIZATION_MEMBER_ADDED: string = "ORGANIZATION_MEMBER_ADDED";
+    public static readonly ORGANIZATION_MEMBER_UPDATED: string = "ORGANIZATION_MEMBER_UPDATED";
+    public static readonly ORGANIZATION_MEMBER_REMOVED: string = "ORGANIZATION_MEMBER_REMOVED";
+    public static readonly ORGANIZATION_INVITATION_CREATED: string = "ORGANIZATION_INVITATION_CREATED";
+    public static readonly ORGANIZATION_INVITATION_REVOKED: string = "ORGANIZATION_INVITATION_REVOKED";
+    public static readonly ORGANIZATION_INVITATION_ACCEPTED: string = "ORGANIZATION_INVITATION_ACCEPTED";
 }
 
 export class ConstMessages {
@@ -66,14 +243,12 @@ export class ConstMessages {
     public static readonly INIT_DATASOURCE: string = "Data Source has been initialized!";
 
     //general errors
-    public static readonly ERROR_ROLE_FILE: string = "Error reading roles from file: ";
     public static readonly ERROR_PARSING_DEVIDE_INFO: string = "Error parsing device-info: ";
     public static readonly ERROR_NOT_HAVE_IS_DELETED: string = "Entity does not have an 'is_deleted' property.";
+    public static readonly DEPRECATED_REFRESH_ROUTE: string = "GET /refresh_token/:refreshToken is deprecated: use POST /auth/refresh_token with { \"refresh_token\": \"...\" } in the body.";
 }
 
 export class ConstGeneral {
-    public static readonly GMAIL: string = "gmail";
-   
     //HEADERS
     public static readonly HEADER_TYPE: string = "Content-Type";
     public static readonly HEADER_HTML: string = "text/html";
@@ -105,4 +280,30 @@ export class ConstLogs {
     public static readonly BACKEND: string = "BACKEND";
     public static readonly TRACKING: string = "TRACKING";
     public static readonly LOGIN_TRACKING: string = "LoginTracking";
+    public static readonly JOB: string = "JOB";
+}
+
+
+
+export class ConstRegex {
+    public static readonly EMAIL_REGEX: string = "EMAIL_REGEX";
+    public static readonly DESCRIPTION_REGEX: string = "DESCRIPTION_REGEX";
+    public static readonly PASSWORD_REQUIRED_REGEX: string = "PASSWORD_REQUIRED_REGEX";
+    public static readonly LANGUAGE_MAX_LENGHT_REGEX: string = "LANGUAGE_MAX_LENGHT_REGEX";
+}
+
+
+export class ConstUrls{
+    public static readonly ACTIVE_USER: string = "active_user/";
+    public static readonly CONFIRMATION_REGISTER: string = "confirmation_register/";
+    public static readonly FORGOT_PASSWORD_VERIFICATION: string = "verify_forgot_password/";
+}
+
+export class ConstTemplate{
+    public static readonly REGISTER_EMAIL: string = "registerEmail";
+    public static readonly REGISTER_EXISTING_EMAIL: string = "registerExistingEmail";
+    public static readonly RECOVER_USER_EMAIL: string = "recoverUserByEmail";
+    public static readonly FORGOT_PASSWORD_EMAIL: string = "forgotPasswordEmail";
+    public static readonly GENERIC_TEMPLATE_EMAIL: string = "genericTemplateEmail";
+    public static readonly ACTIVE_ACCOUNT_PAGE: string = "activeAccountPage";
 }

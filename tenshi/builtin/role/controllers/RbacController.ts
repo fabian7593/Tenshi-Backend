@@ -1,0 +1,119 @@
+import { RequestHandler } from "@TenshiJS/modules/index";
+import ActionController from "@TenshiJS/generics/Controller/ActionController";
+import { ConstHTTPRequest, ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
+import { Role } from "@TenshiJS/entity/Role";
+import { eventContextOf } from "@TenshiJS/events/EventContext";
+import { uuidParam } from "@TenshiJS/helpers/RequestParams";
+import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
+import { RoleRuleError, actorOf } from "@TenshiJS/rbac/RoleGuard";
+import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
+import UserDTO from "@TenshiJS/builtin/user/dtos/UserDTO";
+import { RoleService } from "@TenshiJS/builtin/role/services/RoleService";
+import { myPermissionsToResponse, permissionToResponse, roleToResponse } from "@TenshiJS/builtin/role/dtos/RoleDTO";
+import { parsePermissionGrants, parseRoleAssignment, parseRoleInput } from "@TenshiJS/builtin/role/validations/RoleValidations";
+import { ROLE_RULES } from "@TenshiJS/builtin/role/utils/RoleErrorRules";
+
+/*
+    The routes of the roles and permissions (see RbacRoutes.ts). Each route has its permission
+    (requirePermission in the route); the rules of the levels are in RoleService / RoleGuard.
+*/
+export default class RbacController extends ActionController {
+
+    constructor(private readonly roles: RoleService = new RoleService(),
+                private readonly users: UserRepository = new UserRepository()) {
+        super(Role);
+    }
+
+    /** GET /me/permissions: what the front end shows or hides */
+    async myPermissions(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
+            const service = getPermissionService();
+            const roleCode = String(jwt.role ?? "");
+            const answer = myPermissionsToResponse(await service.roleOf(roleCode), roleCode,
+                await service.levelOf(roleCode), await service.permissionsOf(roleCode));
+            return httpExec.successAction(answer, ConstMessagesJson.MY_PERMISSIONS);
+        });
+    }
+
+    /** GET /roles */
+    async listRoles(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ httpExec }) =>
+            httpExec.successAction((await getPermissionService().roles()).map(role => roleToResponse(role)), ConstHTTPRequest.GET_ALL_SUCCESS));
+    }
+
+    /** GET /roles/:code (with its permissions) */
+    async getRole(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ httpExec }) =>
+            httpExec.successAction(roleToResponse(await this.roles.getRole(this.codeParam(reqHandler)), true), ConstHTTPRequest.GET_BY_ID_SUCCESS));
+    }
+
+    /** GET /permissions: the catalog */
+    async listPermissions(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ httpExec }) =>
+            httpExec.successAction((await getPermissionService().catalog()).map(permissionToResponse), ConstHTTPRequest.GET_ALL_SUCCESS));
+    }
+
+    /** POST /roles { code, name, description?, level, is_public?, is_default? } */
+    async createRole(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
+            const input = parseRoleInput(reqHandler.getRequest().body, true);
+            const role = await this.roles.createRole(await actorOf(jwt), input, eventContextOf(reqHandler.getResponse()));
+            return httpExec.successAction(roleToResponse(role, true), ConstMessagesJson.ROLE_CREATED);
+        });
+    }
+
+    /** PUT /roles/:code { name?, description?, level?, is_public?, is_default? } */
+    async updateRole(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
+            const input = parseRoleInput(reqHandler.getRequest().body, false);
+            const role = await this.roles.updateRole(await actorOf(jwt), this.codeParam(reqHandler), input, eventContextOf(reqHandler.getResponse()));
+            return httpExec.successAction(roleToResponse(role, true), ConstMessagesJson.ROLE_UPDATED);
+        });
+    }
+
+    /** DELETE /roles/:code */
+    async deleteRole(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
+            const code = this.codeParam(reqHandler);
+            await this.roles.deleteRole(await actorOf(jwt), code, eventContextOf(reqHandler.getResponse()));
+            return httpExec.successAction({ code }, ConstMessagesJson.ROLE_DELETED);
+        });
+    }
+
+    /** PUT /roles/:code/permissions { permissions: ["x.y", { key, scope }] } */
+    async setPermissions(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
+            const grants = parsePermissionGrants(reqHandler.getRequest().body);
+            const role = await this.roles.setPermissions(await actorOf(jwt), this.codeParam(reqHandler), grants, eventContextOf(reqHandler.getResponse()));
+            return httpExec.successAction(roleToResponse(role, true), ConstMessagesJson.ROLE_PERMISSIONS_UPDATED);
+        });
+    }
+
+    /** PUT /users/:id/role { role_code } */
+    async assignRole(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
+            const id = uuidParam(reqHandler.getRequest());
+            if (id === null) return httpExec.paramsError();
+            const roleCode = parseRoleAssignment(reqHandler.getRequest().body);
+            const user = await this.users.findById(id, true);
+            if (!user) {
+                return httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.DONT_EXISTS);
+            }
+            const updated = await this.roles.assignRole(await actorOf(jwt), user, roleCode, eventContextOf(reqHandler.getResponse()));
+            return httpExec.successAction(new UserDTO(reqHandler.getRequest()).entityToResponse(updated), ConstMessagesJson.USER_ROLE_CHANGED);
+        });
+    }
+
+    /** The :code of the path. */
+    private codeParam(reqHandler: RequestHandler): string {
+        return String(reqHandler.getRequest().params.code ?? "").slice(0, 100);
+    }
+
+    protected async answerError(reqHandler: RequestHandler, error: unknown): Promise<any> {
+        const httpExec = this.httpExec(reqHandler);
+        if (error instanceof RoleRuleError && error.code === "not_found") {
+            return httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.ROLE_NOT_FOUND);
+        }
+        return this.answerRules(reqHandler, error, ROLE_RULES);
+    }
+}

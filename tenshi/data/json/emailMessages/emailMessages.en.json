@@ -1,0 +1,34 @@
+{
+    "activeAccountPageSubject": "Active User",
+    "activeAccountPageTitle": "Account Activated Successfully",
+    "activeAccountPageMessage": "Your account has been successfully activated. You can now access all the features of {{ companyName }}.",
+    "activeAccountPageLogin": "Log in",
+    
+    "forgotPasswordEmailSubject": "Forgot Password",
+    "forgotPasswordEmailTitle": "Password Reset",
+    "forgotPasswordEmailMessage": "We received a request to reset your password for {{ companyName }}. If you did not make this request, you can ignore this email.",
+    "forgotPasswordEmailLink": "To reset your password, please click the following link:",
+    
+    "recoverUserByEmailSubject": "Recover User",
+    "recoverUserByEmailTitle": "Recover User",
+    "recoverUserByEmailMessage": "We received a request to recover your user for {{ companyName }}. If you did not make this request, you can ignore this email.",
+    "recoverUserByEmailLink": "To recover your user, please click the following link:",
+    
+    "registerEmailSubject": "Account Verification",
+    "registerEmailTitle": "Welcome to {{ companyName }}",
+    "registerEmailMessage": "Thank you for registering with {{ companyName }}. We're excited to have you with us.",
+    "registerEmailLink": "Please click the following link to confirm your registration:",
+    "registerEmailConfirmation": "Confirm Registration",
+
+    "registerExistingEmailSubject": "Registration attempt with your email",
+    "registerExistingEmailTitle": "You already have an account",
+    "registerExistingEmailMessage": "Someone tried to create an account on {{ companyName }} with this email, which already has one. If it was you, log in or reset your password. If it was not you, you can ignore this email: your account did not change.",
+    "registerExistingEmailLink": "To log in, please click the following link:",
+    
+    "generalHello":"Hello {{ userName }},",
+    "generalQuestionContact":"If you have any questions, feel free to contact us.",
+    "generalProblemContact":"If you encounter any issues or need further assistance, feel free to contact us.",
+    "generalRegards":"Best regards,",
+    "generalSupport":"{{ companyName }} Support Team",
+    "generalCopyright":"{{ year }} @Copyright - {{ companyName }}"
+  }

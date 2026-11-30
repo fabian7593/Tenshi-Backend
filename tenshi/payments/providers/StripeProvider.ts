@@ -1,0 +1,455 @@
+import { PaymentProviderConfig } from "tenshi/config/ConfigManager";
+import { PaymentError } from "tenshi/payments/PaymentErrors";
+import { callProvider, headerValue, parseJsonBody, PaymentFetch } from "tenshi/payments/PaymentHttp";
+import { timestampedSignatureProblem } from "tenshi/security/HmacSignature";
+import { IPaymentProvider, PaymentProviderOptions } from "tenshi/payments/providers/IPaymentProvider";
+import {
+    CreatePaymentInput, PaymentCapabilities, PaymentLookup, PaymentStatus, ProviderPaymentLookup, ProviderPaymentResult, ProviderPaymentState,
+    ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, WebhookRequest,
+} from "tenshi/payments/PaymentTypes";
+
+/*
+    Stripe (https://docs.stripe.com/api), with its REST API and plain fetch (no SDK dependency).
+
+      direct     a PaymentIntent confirmed at once with the PaymentMethod Stripe.js made in the browser.
+                 If the bank asks for 3-D Secure the PaymentIntent is "requires_action": the front end
+                 finishes it with stripe.handleNextAction({ clientSecret }) (or the redirect url), and the
+                 webhook payment_intent.succeeded confirms it.
+      redirect   a Checkout Session (Stripe's hosted page). With a plan that has PROVIDER_PRICE_IDS.STRIPE
+                 it is a Checkout Session in subscription mode: Stripe renews it by itself (invoice.paid).
+      embedded   a PaymentIntent that is NOT confirmed: its client_secret goes to the Payment Element
+                 (Stripe's widget); the webhook confirms the payment.
+
+    PCI: this class never receives card numbers. The direct flow gets a PaymentMethod id ("pm_...")
+    made by Stripe.js in the customer's browser: the card data goes from the browser to Stripe, never
+    through this server, so the application stays out of most of the PCI DSS scope (SAQ A / A-EP).
+
+    Every create and refund sends an Idempotency-Key: a retry of the same request (a timeout, the
+    queue) never charges or refunds twice. Requests are form-encoded, as the Stripe API expects.
+    Webhooks are checked with the official Stripe-Signature scheme (t=, v1= HMAC-SHA256 of
+    "<t>.<raw body>" with the endpoint secret "whsec_...", and a time tolerance).
+*/
+
+/**
+    The Stripe API version every call is pinned to (header Stripe-Version), so the answers and the webhooks of an
+    account that Stripe upgrades keep the shape this adapter reads. Changelog: https://docs.stripe.com/changelog
+    (PAYMENTS.PROVIDERS.STRIPE.API_VERSION overrides it; set the same version on the webhook endpoint in the dashboard).
+*/
+export const STRIPE_API_VERSION = "2026-11-18.endive";
+
+/** The PaymentIntent statuses of Stripe, as the statuses of Tenshi. */
+const INTENT_STATUS: Record<string, PaymentStatus> = {
+    succeeded: "succeeded",
+    requires_action: "requires_action",
+    requires_source_action: "requires_action",
+    requires_payment_method: "failed",
+    processing: "pending",
+    requires_confirmation: "pending",
+    requires_capture: "pending",
+    canceled: "canceled",
+};
+
+/** The payment_intent.* webhooks and the status each one means. */
+const INTENT_EVENTS: Record<string, PaymentStatus> = {
+    "payment_intent.succeeded": "succeeded",
+    "payment_intent.payment_failed": "failed",
+    "payment_intent.canceled": "canceled",
+    "payment_intent.processing": "pending",
+    "payment_intent.requires_action": "requires_action",
+};
+
+/** An id of a Stripe object that may come expanded ({ id }) or as text. */
+function idOf(value: unknown): string | null {
+    if (typeof value === "string" && value !== "") return value;
+    if (value && typeof value === "object" && typeof (value as any).id === "string") return (value as any).id;
+    return null;
+}
+
+/** A whole amount of minor units, or null. */
+function minorOrNull(value: unknown): number | null {
+    return Number.isSafeInteger(value) ? value as number : null;
+}
+
+export class StripeProvider implements IPaymentProvider {
+    readonly name = "stripe";
+    private readonly apiUrl: string;
+    private readonly apiVersion: string;
+    private readonly timeoutMs: number;
+    private readonly fetchImpl: PaymentFetch;
+    private readonly now: () => number;
+
+    constructor(private readonly settings: PaymentProviderConfig, options: PaymentProviderOptions) {
+        this.apiUrl = String(settings.API_URL || "https://api.stripe.com").replace(/\/+$/, "");
+        this.apiVersion = String(settings.API_VERSION || STRIPE_API_VERSION).trim();
+        this.timeoutMs = options.timeoutMs;
+        this.fetchImpl = options.fetchImpl ?? fetch;
+        this.now = options.now ?? Date.now;
+    }
+
+    capabilities(): PaymentCapabilities {
+        return { flows: ["direct", "redirect", "embedded"], refunds: true, partialRefunds: true,
+                 subscriptions: true, recurringCharges: false, webhooks: "signed" };
+    }
+
+    //*************************************** */
+    //   HTTP
+    //*************************************** */
+
+    /** A call to the Stripe API with the secret key (never in a message: callProvider only reports host and status). */
+    private request(method: "GET" | "POST" | "DELETE", path: string, form?: Record<string, string>, idempotencyKey?: string): Promise<any> {
+        const headers: Record<string, string> = { Authorization: `Bearer ${String(this.settings.SECRET_KEY ?? "")}`, "Stripe-Version": this.apiVersion };
+        if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+        return callProvider(`${this.apiUrl}${path}`, { method, headers, form, timeoutMs: this.timeoutMs, provider: "Stripe" }, this.fetchImpl);
+    }
+
+    /** The metadata every object gets: Stripe sends it back in the webhooks, so we find our payment. */
+    private metadata(input: CreatePaymentInput, prefix: string = "metadata"): Record<string, string> {
+        const fields: Record<string, string> = {
+            [`${prefix}[tenshi_reference]`]: input.reference,
+            [`${prefix}[tenshi_payment_id]`]: String(input.paymentId),
+        };
+        for (const [key, value] of Object.entries(input.metadata ?? {})) {
+            fields[`${prefix}[${key}]`] = String(value);
+        }
+        return fields;
+    }
+
+    //*************************************** */
+    //   Start a payment
+    //*************************************** */
+
+    async createPayment(input: CreatePaymentInput): Promise<ProviderPaymentResult> {
+        switch (input.flow) {
+            case "direct": return this.createDirect(input);
+            case "redirect": return this.createCheckoutSession(input);
+            case "embedded": return this.createEmbedded(input);
+            default: throw new PaymentError("flow_not_supported", `Stripe does not offer the ${input.flow} flow: use direct, redirect or embedded`);
+        }
+    }
+
+    /**
+     * Direct: confirm=true with the PaymentMethod of Stripe.js. payment_method_types[]=card (instead of
+     * automatic_payment_methods) keeps it to cards, the only method a token of the direct flow can be,
+     * and return_url lets Stripe answer a 3-D Secure redirect url when the bank asks for one.
+     */
+    private async createDirect(input: CreatePaymentInput): Promise<ProviderPaymentResult> {
+        const token = String(input.paymentMethodToken ?? "").trim();
+        if (token === "") {
+            throw new PaymentError("invalid_request", "The direct flow of Stripe needs payment_method_token: the PaymentMethod id (pm_...) made by Stripe.js");
+        }
+        const intent = await this.request("POST", "/v1/payment_intents", {
+            amount: String(input.amount),
+            currency: input.currency.toLowerCase(),
+            payment_method: token,
+            [this.cardOnlyField()]: "card",
+            confirm: "true",
+            return_url: input.returnUrl,
+            description: input.description,
+            ...this.metadata(input),
+        }, input.idempotencyKey);
+        return this.intentResult(intent);
+    }
+
+    /**
+     * The field that keeps a PaymentIntent to cards. From API version 2026-09-30.endive Stripe removed
+     * payment_method_types (it answers 400 payment_method_types_no_longer_supported) and offers
+     * allowed_payment_method_types (added in 2026-07-29.dahlia); an older pinned version keeps the old field.
+     */
+    private cardOnlyField(): string {
+        return this.apiVersion.slice(0, 10) >= "2026-07-29" ? "allowed_payment_method_types[0]" : "payment_method_types[0]";
+    }
+
+    /** Embedded: a PaymentIntent the Payment Element confirms in the browser. */
+    private async createEmbedded(input: CreatePaymentInput): Promise<ProviderPaymentResult> {
+        const intent = await this.request("POST", "/v1/payment_intents", {
+            amount: String(input.amount),
+            currency: input.currency.toLowerCase(),
+            "automatic_payment_methods[enabled]": "true",
+            description: input.description,
+            ...this.metadata(input),
+        }, input.idempotencyKey);
+        return {
+            providerPaymentId: String(intent.id),
+            status: "pending",
+            nextAction: {
+                type: "embedded", provider: this.name, client_secret: intent.client_secret ?? null,
+                publishable_key: String(this.settings.PUBLISHABLE_KEY ?? "") || null,
+            },
+        };
+    }
+
+    /** Redirect: a Checkout Session, in subscription mode when the plan has a Stripe price. */
+    private async createCheckoutSession(input: CreatePaymentInput): Promise<ProviderPaymentResult> {
+        const priceId = input.subscription?.providerPriceId ?? null;
+        const form: Record<string, string> = {
+            success_url: input.returnUrl,
+            cancel_url: input.cancelUrl,
+            client_reference_id: input.reference,
+            "line_items[0][quantity]": "1",
+            ...this.metadata(input),
+        };
+        if (input.customer.email) form.customer_email = input.customer.email;
+        if (priceId) {
+            // Stripe renews it by itself every period (invoice.paid / invoice.payment_failed webhooks)
+            form.mode = "subscription";
+            form["line_items[0][price]"] = priceId;
+            Object.assign(form, this.metadata(input, "subscription_data[metadata]"));
+        } else {
+            form.mode = "payment";
+            form["line_items[0][price_data][currency]"] = input.currency.toLowerCase();
+            form["line_items[0][price_data][unit_amount]"] = String(input.amount);
+            form["line_items[0][price_data][product_data][name]"] = input.description;
+            Object.assign(form, this.metadata(input, "payment_intent_data[metadata]"));
+        }
+        const session = await this.request("POST", "/v1/checkout/sessions", form, input.idempotencyKey);
+        if (typeof session.url !== "string" || session.url === "") {
+            throw new PaymentError("provider_error", "Stripe created the checkout session without a url");
+        }
+        return { providerPaymentId: String(session.id), status: "pending", nextAction: { type: "redirect", url: session.url } };
+    }
+
+    /** The answer of a PaymentIntent: its status and what the front end must do. */
+    private intentResult(intent: any): ProviderPaymentResult {
+        const status = INTENT_STATUS[String(intent.status)] ?? "pending";
+        const result: ProviderPaymentResult = { providerPaymentId: String(intent.id), status, nextAction: { type: "none" } };
+        if (status === "requires_action") {
+            result.nextAction = {
+                type: "authenticate", provider: this.name, client_secret: intent.client_secret ?? null,
+                url: intent.next_action?.redirect_to_url?.url ?? null,
+            };
+        }
+        if (status === "failed") {
+            result.failureReason = intent.last_payment_error?.code ?? "payment_failed";
+        }
+        return result;
+    }
+
+    //*************************************** */
+    //   Read, confirm, cancel
+    //*************************************** */
+
+    /** A Checkout Session id starts with "cs_", a PaymentIntent with "pi_". */
+    private isSession(providerPaymentId: string): boolean {
+        return String(providerPaymentId).startsWith("cs_");
+    }
+
+    async retrievePayment(providerPaymentId: string): Promise<ProviderPaymentState> {
+        const id = encodeURIComponent(providerPaymentId);
+        if (this.isSession(providerPaymentId)) {
+            const session = await this.request("GET", `/v1/checkout/sessions/${id}`);
+            return {
+                status: this.sessionStatus(session),
+                amount: minorOrNull(session.amount_total),
+                currency: typeof session.currency === "string" ? session.currency.toUpperCase() : null,
+                providerSubscriptionId: idOf(session.subscription),
+            };
+        }
+        const intent = await this.request("GET", `/v1/payment_intents/${id}`);
+        const result = this.intentResult(intent);
+        return {
+            status: result.status,
+            failureReason: result.failureReason ?? null,
+            amount: minorOrNull(intent.amount_received) || minorOrNull(intent.amount),
+            currency: typeof intent.currency === "string" ? intent.currency.toUpperCase() : null,
+        };
+    }
+
+    /** "paid" (or nothing to pay, a trial) is paid; an expired session is canceled; the rest waits. */
+    private sessionStatus(session: any): PaymentStatus {
+        if (session.payment_status === "paid" || session.payment_status === "no_payment_required") return "succeeded";
+        if (session.status === "expired") return "canceled";
+        return "pending";
+    }
+
+    /** Stripe needs no step after the customer approved: the state is read again. */
+    async confirmPayment(providerPaymentId: string): Promise<ProviderPaymentState> {
+        return this.retrievePayment(providerPaymentId);
+    }
+
+    /**
+     * Cancels a PaymentIntent or expires a Checkout Session. Stripe refuses it when the payment is
+     * already final (it succeeded): that error is NOT hidden, so the caller reads the payment again
+     * instead of marking as canceled something that was paid.
+     */
+    async cancelPayment(providerPaymentId: string): Promise<void> {
+        const id = encodeURIComponent(providerPaymentId);
+        if (this.isSession(providerPaymentId)) {
+            await this.request("POST", `/v1/checkout/sessions/${id}/expire`, {});
+        } else {
+            await this.request("POST", `/v1/payment_intents/${id}/cancel`, {});
+        }
+    }
+
+    //*************************************** */
+    //   Refunds and subscriptions
+    //*************************************** */
+
+    /**
+     * Refunds a PaymentIntent (a Checkout Session is refunded through its PaymentIntent). A full refund
+     * sends no amount: Stripe refunds everything that is left. Stripe only accepts three reasons, so
+     * ours travels in the metadata.
+     */
+    async refund(input: RefundInput): Promise<ProviderRefundResult> {
+        let paymentIntent: string | null = input.providerPaymentId;
+        if (this.isSession(input.providerPaymentId)) {
+            const session = await this.request("GET", `/v1/checkout/sessions/${encodeURIComponent(input.providerPaymentId)}`);
+            paymentIntent = idOf(session.payment_intent);
+            if (paymentIntent === null) {
+                throw new PaymentError("refund_not_supported",
+                    "This Stripe checkout session has no PaymentIntent to refund (a subscription is refunded on its invoice, in the Stripe dashboard)");
+            }
+        }
+        // tenshi_refund_key: findRefund looks the refund up by it when its answer was lost
+        const form: Record<string, string> = { payment_intent: paymentIntent, "metadata[tenshi_reference]": input.reference,
+                                               "metadata[tenshi_refund_key]": input.idempotencyKey };
+        if (!input.full) form.amount = String(input.amount);
+        if (input.reason) form["metadata[tenshi_reason]"] = input.reason.slice(0, 450);
+        const refund = await this.request("POST", "/v1/refunds", form, input.idempotencyKey);
+        return this.refundResult(refund);
+    }
+
+    /** A Stripe refund object as the result of Tenshi. */
+    private refundResult(refund: any): ProviderRefundResult {
+        const status = String(refund.status);
+        if (status === "succeeded") return { providerRefundId: String(refund.id), status: "succeeded" };
+        if (status === "failed" || status === "canceled") {
+            return { providerRefundId: String(refund.id), status: "failed", failureReason: refund.failure_reason ?? status };
+        }
+        // "pending" or "requires_action": Stripe finishes it later
+        return { providerRefundId: String(refund.id), status: "pending" };
+    }
+
+    //*************************************** */
+    //   Reconciliation
+    //*************************************** */
+
+    /**
+     * A payment whose answer was lost: by its id, or with the Search API by the metadata every object
+     * of Tenshi carries (tenshi_reference, also in payment_intent_data of a Checkout Session). A
+     * Checkout Session whose answer was lost never reached the customer (nobody got its url), so it
+     * cannot be paid: not found then is the truth. Stripe indexes the search in about a minute; the
+     * service waits PAYMENTS.RECONCILE_AFTER_MINUTES before it trusts a "not found".
+     */
+    async findPayment(lookup: PaymentLookup): Promise<ProviderPaymentLookup> {
+        if (lookup.providerPaymentId) {
+            return { found: true, providerPaymentId: lookup.providerPaymentId, ...(await this.retrievePayment(lookup.providerPaymentId)) };
+        }
+        const query = encodeURIComponent(`metadata['tenshi_reference']:'${lookup.reference.replace(/'/g, "")}'`);
+        const answer = await this.request("GET", `/v1/payment_intents/search?query=${query}&limit=1`);
+        const intent = Array.isArray(answer.data) ? answer.data[0] : null;
+        if (!intent) return { found: false };
+        const result = this.intentResult(intent);
+        return {
+            found: true, providerPaymentId: String(intent.id), status: result.status, failureReason: result.failureReason ?? null,
+            amount: minorOrNull(intent.amount_received) || minorOrNull(intent.amount),
+            currency: typeof intent.currency === "string" ? intent.currency.toUpperCase() : null,
+        };
+    }
+
+    /** A refund whose answer was lost: by its id, or among the refunds of the PaymentIntent by metadata.tenshi_refund_key. */
+    async findRefund(lookup: RefundLookup): Promise<ProviderRefundLookup> {
+        if (lookup.providerRefundId) {
+            return { found: true, ...this.refundResult(await this.request("GET", `/v1/refunds/${encodeURIComponent(lookup.providerRefundId)}`)) };
+        }
+        let paymentIntent: string | null = lookup.providerPaymentId;
+        if (this.isSession(lookup.providerPaymentId)) {
+            const session = await this.request("GET", `/v1/checkout/sessions/${encodeURIComponent(lookup.providerPaymentId)}`);
+            paymentIntent = idOf(session.payment_intent);
+            if (paymentIntent === null) return { found: false };
+        }
+        const answer = await this.request("GET", `/v1/refunds?payment_intent=${encodeURIComponent(paymentIntent)}&limit=100`);
+        const refund = (Array.isArray(answer.data) ? answer.data : []).find((item: any) => item?.metadata?.tenshi_refund_key === lookup.idempotencyKey);
+        return refund ? { found: true, ...this.refundResult(refund) } : { found: false };
+    }
+
+    /** Ends a subscription that Stripe renews (DELETE /v1/subscriptions/:id cancels it at once). */
+    async cancelSubscription(providerSubscriptionId: string): Promise<void> {
+        await this.request("DELETE", `/v1/subscriptions/${encodeURIComponent(providerSubscriptionId)}`);
+    }
+
+    //*************************************** */
+    //   Webhooks
+    //*************************************** */
+
+    async parseWebhook(request: WebhookRequest): Promise<ProviderWebhookEvent[]> {
+        const tolerance = Number(this.settings.WEBHOOK_TOLERANCE_SECONDS);
+        const problem = timestampedSignatureProblem({
+            payload: request.rawBody,
+            header: headerValue(request.headers, "stripe-signature"),
+            secret: String(this.settings.WEBHOOK_SECRET ?? ""),
+            toleranceSeconds: Number.isFinite(tolerance) && tolerance > 0 ? tolerance : 300,
+            nowSeconds: Math.floor(this.now() / 1000),
+        });
+        if (problem !== null) {
+            throw new PaymentError("invalid_signature", `The Stripe webhook was refused: ${problem}`);
+        }
+        const event = parseJsonBody(request.rawBody, "Stripe");
+        const eventId = String(event.id ?? "");
+        if (eventId === "") {
+            throw new PaymentError("invalid_request", "The Stripe webhook has no event id");
+        }
+        return [this.eventMeaning(eventId, String(event.type ?? ""), event.data?.object ?? {})];
+    }
+
+    /** What one Stripe event means for Tenshi. */
+    private eventMeaning(eventId: string, type: string, object: any): ProviderWebhookEvent {
+        const base: ProviderWebhookEvent = { eventId, type, kind: "ignored" };
+        const currency = typeof object.currency === "string" ? object.currency.toUpperCase() : null;
+
+        if (INTENT_EVENTS[type]) {
+            return {
+                ...base, kind: "payment", status: INTENT_EVENTS[type], providerPaymentId: idOf(object.id),
+                reference: object.metadata?.tenshi_reference ?? null,
+                amount: minorOrNull(object.amount_received) || minorOrNull(object.amount), currency,
+                failureReason: type === "payment_intent.payment_failed" ? (object.last_payment_error?.code ?? "payment_failed") : null,
+            };
+        }
+        if (type.startsWith("checkout.session.")) {
+            return this.sessionEvent(base, type, object, currency);
+        }
+        if (type === "charge.refunded") {
+            // Tenshi registers its own refunds; this event only reports what Stripe has refunded in total
+            return { ...base, kind: "refund", providerPaymentId: idOf(object.payment_intent), currency,
+                     refundAmount: minorOrNull(object.amount_refunded) };
+        }
+        return this.subscriptionEvent(base, type, object, currency);
+    }
+
+    private sessionEvent(base: ProviderWebhookEvent, type: string, session: any, currency: string | null): ProviderWebhookEvent {
+        const paid = session.payment_status === "paid" || session.payment_status === "no_payment_required";
+        const statusByType: Record<string, PaymentStatus> = {
+            "checkout.session.completed": paid ? "succeeded" : "pending",
+            "checkout.session.async_payment_succeeded": "succeeded",
+            "checkout.session.async_payment_failed": "failed",
+            "checkout.session.expired": "canceled",
+        };
+        const status = statusByType[type];
+        if (!status) return base;
+        return {
+            ...base, kind: "payment", status, providerPaymentId: idOf(session.id),
+            reference: session.client_reference_id ?? session.metadata?.tenshi_reference ?? null,
+            amount: minorOrNull(session.amount_total), currency,
+            providerSubscriptionId: idOf(session.subscription),
+            failureReason: status === "failed" ? "async_payment_failed" : null,
+        };
+    }
+
+    /** Renewals of the subscriptions Stripe renews by itself. The first invoice is the checkout itself. */
+    private subscriptionEvent(base: ProviderWebhookEvent, type: string, object: any, currency: string | null): ProviderWebhookEvent {
+        if (type === "customer.subscription.deleted") {
+            return { ...base, kind: "subscription_canceled", providerSubscriptionId: idOf(object.id) };
+        }
+        // Newer API versions moved invoice.subscription to invoice.parent.subscription_details.subscription
+        const subscriptionId = idOf(object.subscription) ?? idOf(object.parent?.subscription_details?.subscription);
+        if (subscriptionId === null) return base;
+        const amount = minorOrNull(object.amount_paid) ?? minorOrNull(object.amount_due);
+        if (type === "invoice.paid" && object.billing_reason === "subscription_cycle") {
+            return { ...base, kind: "subscription_renewed", status: "succeeded", providerSubscriptionId: subscriptionId, amount, currency };
+        }
+        if (type === "invoice.payment_failed") {
+            return { ...base, kind: "subscription_failed", status: "failed", providerSubscriptionId: subscriptionId, amount, currency,
+                     failureReason: "invoice_payment_failed" };
+        }
+        return base;
+    }
+}

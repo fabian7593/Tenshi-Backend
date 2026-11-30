@@ -1,0 +1,206 @@
+import { FindManyOptions } from "typeorm";
+import { User } from "@TenshiJS/entity/User";
+import { RuleError } from "@TenshiJS/errors/RuleError";
+import RequestHandler from "@TenshiJS/generics/RequestHandler/RequestHandler";
+import IGenericService from "@TenshiJS/generics/Services/IGenericService";
+import JWTObject from "@TenshiJS/objects/JWTObject";
+import { withTransaction } from "@TenshiJS/persistance/Transaction";
+import { closeSessionsSignedBefore, markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
+import { hashPassword } from "@TenshiJS/utils/encryptionUtils";
+import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
+import {
+    RoleActor, actorOf, assertCanAssignRole, assertCanManageLevel, assertHoldsPermissionsOf, assertKeepsAnActiveSuperAdmin, permissionsHeldBy,
+} from "@TenshiJS/rbac/RoleGuard";
+import { eventBus } from "@TenshiJS/events/EventBus";
+import { eventContextOf } from "@TenshiJS/events/EventContext";
+import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
+import UserSessionRepository from "@TenshiJS/builtin/auth/repositories/UserSessionRepository";
+
+/*
+    The rules of the accounts (UserController only reads the request and answers). The levels of the
+    roles decide who manages whom (tenshi/rbac/RoleGuard.ts): a user edits its own profile (never its
+    role or status); another account only when its role is below the level of the actor (the super
+    admin manages everybody); a role is given only below the own level; the last active super admin
+    cannot lose the role, be suspended or be deleted.
+
+    A refusal is a UserRuleError (USER_RULES, utils/UserErrorRules.ts) or a RoleRuleError of the guard
+    (ROLE_RULES of the role module).
+*/
+
+export type UserRuleCode =
+    | "invalid_token"    // the request has no JWT
+    | "not_found"        // no account with that id inside the scope of the route
+    | "unknown_role"     // the role of the body does not exist
+    | "role_forbidden";  // the role of the body is not below the level of the actor
+
+export class UserRuleError extends RuleError<UserRuleCode> {}
+
+/** Where a route looks for accounts: its logical delete and its filters. */
+export interface UserScope {
+    logicalDelete: boolean;
+    filters: FindManyOptions | null;
+}
+
+/** The generic events of the entity (entity.created / updated / deleted, the audit writes them). */
+export type EntityNotifier = Pick<IGenericService, "notifyCreated" | "notifyUpdated" | "notifyDeleted">;
+
+/** Fields a user can never change on their own account (only someone of a higher level can). */
+const PRIVILEGED_FIELDS = [
+    "role_code", "account_status", "is_active_from_email", "fail_login_number", "is_deleted",
+    "forgot_password_token", "active_register_token", "verified_at", "locked_until", "sessions_valid_after",
+    "two_factor_enabled", "two_factor_type", "two_factor_secret", "two_factor_last_step", "has_password"
+];
+
+/** Fields nobody changes through this route: 2FA has its own routes, sessions and locks their own flows. */
+const NEVER_FROM_BODY = ["two_factor_enabled", "two_factor_type", "two_factor_secret", "two_factor_last_step", "sessions_valid_after"];
+
+/** Whether a change of [body] leaves the account active (false: suspended, closed or deleted), undefined = not touched. */
+function activeAfter(body: any): boolean | undefined {
+    if (body.is_deleted === true || body.is_deleted === 1) return false;
+    if (typeof body.account_status === "string" && body.account_status !== "active") return false;
+    return undefined;
+}
+
+/** The account a PUT /user/edit changes: ?id= when it is given, else the user of the JWT. */
+function targetIdOf(rawId: unknown, actor: JWTObject): number | string {
+    if (typeof rawId === 'string' && rawId !== '') {
+        return !isNaN(Number(rawId)) ? parseInt(rawId, 10) : rawId;
+    }
+    return actor.id;
+}
+
+export class UserService {
+
+    constructor(private readonly users: UserRepository,
+                private readonly notifier: EntityNotifier,
+                private readonly sessions: UserSessionRepository = new UserSessionRepository()) {}
+
+    /** The level of the role of the account [user]. */
+    private levelOf(user: User): Promise<number> {
+        return getPermissionService().levelOf(user.role_code);
+    }
+
+    /**
+     * PUT /user/edit[?id=]. Without ?id (or with the own id) the user edits its own profile; with the
+     * id of another account, the actor needs a level above the role of that account.
+     *
+     * A change of role closes the sessions of that user in the same transaction: the role travels in
+     * the JWT, so the old tokens would keep the old permissions until they expire.
+     */
+    async update(reqHandler: RequestHandler, jwtData: JWTObject | null, rawTargetId: unknown, userBody: any, scope: UserScope): Promise<User> {
+        if (jwtData == null) {
+            throw new UserRuleError("invalid_token", "The request has no valid token");
+        }
+        const targetId = targetIdOf(rawTargetId, jwtData);
+        const isSelf = String(targetId) === String(jwtData.id);
+
+        for (const field of isSelf ? PRIVILEGED_FIELDS : NEVER_FROM_BODY) {
+            // No privilege escalation through the body (role, status, counters, tokens, 2FA)
+            delete userBody[field];
+        }
+
+        let target: User | null = null;
+        if (!isSelf) {
+            target = await this.users.findById(targetId, scope.logicalDelete, scope.filters);
+            if (!target) {
+                throw new UserRuleError("not_found", "The account does not exist");
+            }
+            const actor = await actorOf(jwtData);
+            const targetLevel = await this.levelOf(target);
+            assertCanManageLevel(actor, targetLevel, "user");
+            if (userBody.role_code !== undefined && userBody.role_code !== null && userBody.role_code !== target.role_code) {
+                // A role that does not exist would leave the user without any permission
+                const role = await getPermissionService().roleOf(userBody.role_code);
+                if (role === null) {
+                    throw new UserRuleError("unknown_role", "The role does not exist");
+                }
+                assertCanAssignRole(actor, String(target.id), targetLevel, role, await permissionsHeldBy(actor));
+            }
+        }
+
+        const passwordChanged = userBody.password !== undefined && userBody.password !== null;
+        if (passwordChanged) {
+            userBody.password = await hashPassword(userBody.password);
+            userBody.has_password = true;
+        }
+
+        // Inside the scope of the route filters, in one transaction with the guard of the last super
+        // admin and the closing of the sessions when the role changes
+        const sessionsFrom = Math.floor(Date.now() / 1000);
+        let endedSessions: string[] = [];
+        const changed = await withTransaction(async (manager) => {
+            if (target !== null) {
+                await assertKeepsAnActiveSuperAdmin(manager, target.id, { roleCode: userBody.role_code, active: activeAfter(userBody) });
+            }
+            const result = await this.users.withManager(manager).updateWithChanges(targetId, userBody, scope.logicalDelete, scope.filters);
+            if (result && result.before.role_code !== result.after.role_code) {
+                await this.users.withManager(manager).markSessionsValidAfter(result.after.id, sessionsFrom);
+                endedSessions = await this.sessions.withManager(manager).endAllOf(String(result.after.id), "role_changed", String(jwtData.id));
+            }
+            return result;
+        });
+        if (changed === null || changed.after === null || changed.after === undefined) {
+            throw new UserRuleError("not_found", "The account does not exist");
+        }
+        const user: User = changed.after;
+
+        // After the commit: the events (the audit writes them) and the sessions cache of this process
+        const context = eventContextOf(reqHandler.getResponse());
+        await this.notifier.notifyUpdated?.(reqHandler, user.id, changed.before, user);
+        if (changed.before.role_code !== user.role_code) {
+            await closeSessionsSignedBefore(user.id, sessionsFrom);
+            await markSessionsEnded(endedSessions);
+            await eventBus.publish("user.role_changed", { userId: String(user.id), from: changed.before.role_code ?? null, to: user.role_code, context });
+        }
+        if (passwordChanged) {
+            await eventBus.publish("user.password_changed", { userId: String(user.id), via: "profile", context });
+        }
+        return user;
+    }
+
+    /** POST /user/add: the new account gets a role below the level of the actor (the super admin: any). */
+    async create(reqHandler: RequestHandler, jwtData: JWTObject, userBody: any): Promise<User> {
+        const role = await getPermissionService().roleOf(userBody.role_code);
+        if (role === null) {
+            throw new UserRuleError("unknown_role", "The role does not exist");
+        }
+        const actor: RoleActor = await actorOf(jwtData);
+        if (!actor.isSuperAdmin && (role.systemKey === "super_admin" || role.level >= actor.level)) {
+            throw new UserRuleError("role_forbidden", "The role is not below the level of the actor");
+        }
+        // Giving a role is giving its permissions (none the actor lacks)
+        assertHoldsPermissionsOf(actor, role, await permissionsHeldBy(actor));
+        userBody.password = await hashPassword(userBody.password);
+        userBody.has_password = true;
+        const user: User = await this.users.add(userBody);
+        await this.notifier.notifyCreated?.(reqHandler, user);
+        return user;
+    }
+
+    /**
+     * DELETE /user/delete?id= (logical): only an account below the level of the actor (the super
+     * admin: any, but never the last active super admin). Its sessions end.
+     */
+    async remove(reqHandler: RequestHandler, jwtData: JWTObject, id: number | string, scope: UserScope): Promise<User> {
+        const target: User | null = await this.users.findById(id, scope.logicalDelete, scope.filters);
+        if (!target) {
+            throw new UserRuleError("not_found", "The account does not exist");
+        }
+        assertCanManageLevel(await actorOf(jwtData), await this.levelOf(target), "user");
+
+        let endedSessions: string[] = [];
+        const deleted = await withTransaction(async (manager) => {
+            await assertKeepsAnActiveSuperAdmin(manager, target.id, { active: false });
+            const removed = await this.users.withManager(manager).logicalRemove(id, scope.filters);
+            endedSessions = await this.sessions.withManager(manager).endAllOf(String(target.id), "account_closed", String(jwtData.id));
+            return removed;
+        });
+        if (deleted === null || deleted === undefined) {
+            throw new UserRuleError("not_found", "The account does not exist");
+        }
+        await this.notifier.notifyDeleted?.(reqHandler, deleted, true);
+        await closeSessionsSignedBefore(target.id, Math.floor(Date.now() / 1000) + 1);
+        await markSessionsEnded(endedSessions);
+        return deleted;
+    }
+}

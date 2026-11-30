@@ -1,0 +1,11 @@
+import { prepareTestEnv } from './testEnv';
+
+prepareTestEnv('e2e');
+// The e2e database is only for these tests: the logs written during the run are removed at the end
+process.env.TENSHI__LOG__LOG_DATABASE = 'true';
+// Many requests in a few seconds from one address: the limiter has its own tests
+process.env.TENSHI__SERVER__RATE_LIMIT__ENABLED = 'false';
+// The limit of the AI routes too (the AI suite turns it on for its own test)
+process.env.TENSHI__AI__RATE_LIMIT__ENABLED = 'false';
+// The modules of the application are registered by tenshi/app/App.ts (every e2e suite imports it). Not
+// here: a suite may point TENSHI_CONFIG to a copy of the configuration before the first import

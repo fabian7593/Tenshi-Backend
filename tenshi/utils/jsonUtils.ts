@@ -1,19 +1,22 @@
-import ConfigManager from "tenshi/config/ConfigManager";
+/*
+    Reads messages.json and statusResponse.json: the text of a message key and the status of a name.
+*/
+import ConfigManager, { resolveAppFile } from "tenshi/config/ConfigManager";
 import { ConstGeneral } from "tenshi/consts/Const";
 const config = ConfigManager.getInstance().getConfig();
 
-// The json files
+// The json files: the messages of the framework, and the ones of the application (src/data/json/messages.json)
 const messages = require(ConstGeneral.MESSAGES_JSON);
-let dynamic_messages: any = [];
+let dynamic_messages: any = {};
 try{
    dynamic_messages = require(ConstGeneral.DYNAMIC_MESSAGES_JSON);
 }catch(error){}
 
 
-//Regexes import
+//Regexes import: absolute path, or relative to the working folder / application folder
 let regexes : any;
 try {
-  regexes = require(config.URL_FILES.REGEX_JSON);
+  regexes = require(resolveAppFile(config.URL_FILES.REGEX_JSON));
 } catch (error) {
   regexes = require(`../..${config.URL_FILES.REGEX_JSON}`);
 }
@@ -36,18 +39,9 @@ export function getMessage(key : string): string {
     return key;
   }
 
-  let message = messages[key];
-
-  // if key entry doesnt exist
-  if (!message) {
-    //return `Message Missed : ${key}`;
-    message = dynamic_messages[key];
-    if(!message){
-      return `Message Missed : ${key}`;
-    }
-  }
-
-  return message;
+  // The application adds its own messages and may rewrite (or translate) the ones of the framework
+  const message = dynamic_messages[key] || messages[key];
+  return message ? message : `Message Missed : ${key}`;
 }
 
 //Get Regex Object
@@ -101,6 +95,12 @@ export function getErrorDBbySqlState(errorMessage: string): ErrorMessage | null 
     }
 }
 
+
+//Get Error DB by driver code (ER_DUP_ENTRY...)
+export function getErrorDBbyCode(code: string): ErrorMessage | null {
+  const errors: ErrorMessage[] = errorDbList;
+  return errors.find(error => error.code === code) ?? null;
+}
 
 //Get Error DB by No
 export function getErrorDBbyNo(errorNo: string): ErrorMessage | null {

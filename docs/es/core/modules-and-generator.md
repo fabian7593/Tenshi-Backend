@@ -1,0 +1,230 @@
+# Módulos y el generador
+
+> **Módulos cubiertos:** `core`
+> **Nivel:** básico  ·  **Tiempo de lectura:** 15 min
+> English: [original](../../en/core/modules-and-generator.md)
+
+## Contenido
+
+- [1. Qué es y para qué sirve](#1-qué-es-y-para-qué-sirve)
+- [2. Un ejemplo pequeño y completo](#2-un-ejemplo-pequeño-y-completo)
+- [3. Cómo funciona por dentro](#3-cómo-funciona-por-dentro)
+- [4. Por qué se hizo así](#4-por-qué-se-hizo-así)
+- [5. Qué protege](#5-qué-protege)
+- [6. Estudia las pruebas](#6-estudia-las-pruebas)
+- [7. Para entrevistas](#7-para-entrevistas)
+- [8. Pruébalo tú](#8-pruébalo-tú)
+
+## 1. Qué es y para qué sirve
+
+Un **módulo** es una función completa con todo lo que trae, declarada en un solo archivo con `defineModule`: rutas, entidades, migraciones, jobs, permisos, acciones auditadas y manejadores de privacidad. Encender o apagar una función es una línea en `MODULES`.
+
+No escribes un módulo a mano. El **generador** (`npm run tenshi generate ...`) escribe los archivos, las pruebas y el registro; después tú completas las reglas del negocio.
+
+## 2. Un ejemplo pequeño y completo
+
+Primero pregúntale al generador qué *escribiría*, sin escribir nada (`--dry-run`). Esta es la salida real para un módulo llamado `DocsDemo` con tres campos:
+
+```bash
+npm run tenshi -- generate module DocsDemo --fields="title:string!,qty:int,note:text?" --dry-run
+```
+
+```text
+would create src/entity/DocsDemo.ts
+would create src/migrations/docsdemo/1795997124077-DocsDemo.ts
+would create src/modules/docsdemo/dtos/DocsDemoDTO.ts
+would create src/modules/docsdemo/validations/DocsDemoValidations.ts
+would create src/modules/docsdemo/repositories/DocsDemoRepository.ts
+would create src/modules/docsdemo/services/DocsDemoService.ts
+would create src/modules/docsdemo/controllers/DocsDemoController.ts
+would create src/modules/docsdemo/routers/DocsDemoRoutes.ts
+would create src/modules/docsdemo/DocsDemoModule.ts
+would create test/unit/DocsDemo.test.ts
+would create test/integration/DocsDemo.test.ts
+would create test/e2e/DocsDemo.e2e.test.ts
+would add DocsDemo to APP_MODULES in src/appModules.ts
+would create src/modules/docsdemo/module.spec.json
+
+Dry run: nothing was written.
+```
+
+Cómo leerla:
+
+| Línea | Qué es |
+|---|---|
+| `src/entity/...` | La entidad de TypeORM (`title` es obligatorio y único: `string!`; `note` es texto opcional: `text?`). |
+| `src/migrations/docsdemo/...` | Una migración **idempotente** (`CREATE TABLE IF NOT EXISTS`) en la carpeta propia del módulo. |
+| `dtos`, `validations`, `repositories`, `services`, `controllers`, `routers` | Las capas de [la guía anterior](request-lifecycle.md), un archivo por cada una. |
+| `DocsDemoModule.ts` | La llamada a `defineModule`: la única fuente de verdad del módulo. |
+| 3 archivos de pruebas | Pruebas unitarias, de integración (con base de datos) y e2e. |
+| `add ... to APP_MODULES` | El registro, hecho en los anclajes `// tenshi:generated-imports` y `// tenshi:generated-modules`. |
+| `module.spec.json` | La especificación del módulo, para que `generate entity` y `generate endpoint` puedan editarlo después. |
+
+Un módulo con varias tablas sale de un archivo de especificación. Este es un dry run real con el ejemplo que viene en el repositorio:
+
+```bash
+npm run tenshi -- generate --spec automation/specs/examples/task-list.json --dry-run
+```
+
+Planea dos tablas (`TaskList`, `Task`), una migración para todo el módulo (`src/migrations/tasks/...-Tasks.ts`), un juego de capas por tabla, **un solo** `TasksModule.ts`, seis archivos de pruebas y la línea en `APP_MODULES`.
+
+El `defineModule` generado se ve así (viene de la plantilla en `automation/ModuleGenerator.ts`; la lista de permisos depende de las opciones):
+
+```ts
+export const docsDemoModule = defineModule({
+    name: "docsdemo",
+    version: "1.0.0",
+    description: "...",
+    enabledByDefault: true,
+    routes: () => [new DocsDemoRoutes()],
+    entities: [DocsDemo],
+    migrations: [appModuleMigrationsDir("docsdemo")],
+    permissions: [ /* módulo + acciones, con grantTo */ ],
+    // Siempre se escriben en el registro de auditoría, aunque AUDIT.ENABLED esté apagado
+    auditedActions: ["docsdemo.created", "docsdemo.updated", "docsdemo.deleted"],
+});
+```
+
+Enciende y apaga módulos desde la CLI. Son mensajes reales, de `automation/ModuleCatalog.ts`:
+
+```bash
+npm run tenshi -- module enable credits
+# credits ... is turned on too: <module> needs it   (una línea por cada dependencia que agrega)
+# Turned on: credits
+# Restart the app, and run npm run setup (or npm run migration:run) so its tables are created. ...
+
+npm run tenshi -- module disable credits
+# Turned off: credits
+# Its routes answer 404 and its jobs stop; its data stays. npm run module:purge -- credits deletes it (with a backup).
+```
+
+`module status` imprime una línea por módulo: su nombre, `on`/`off`, `core`, y `installed <version>` o `not installed` (más `, has data`).
+
+## 3. Cómo funciona por dentro
+
+**Dónde vive cada pieza.**
+
+- `tenshi/modules/defineModule.ts`: el tipo de un módulo y sus validaciones. Una definición incorrecta detiene el arranque con un mensaje que nombra el módulo.
+- `tenshi/modules/ModuleRegistry.ts`: el registro (`moduleRegistry`). Conoce todos los módulos y aplica las reglas de abajo.
+- `src/appModules.ts`: la **composición** de tu aplicación: los módulos incluidos más los tuyos, en el orden en que se montan sus rutas. Al importarlo se registran. El framework lo encuentra por convención (`tenshi/app/Composition.ts`), nunca con un import estático desde `src/`.
+- `tenshi/modules/ModuleStateRepository.ts` y la tabla `tenshi_modules`: el estado *real* (instalado, versión, tiene datos).
+- `tenshi/modules/ModuleRoutes.ts`: monta los routers de cada módulo detrás de una **compuerta** que responde 404 mientras el módulo está apagado.
+
+**Encendido, instalado, cargado, activo.**
+
+| Palabra | Significado | De dónde sale |
+|---|---|---|
+| **On** (encendido) | Tú lo quieres. Los módulos core siempre están encendidos; los demás siguen `MODULES.<name>` y luego `enabledByDefault`. | `tenshi-config.json` → `MODULES` |
+| **Installed** (instalado) | Sus tablas existen. Un módulo con migraciones está instalado cuando una de sus migraciones está registrada en la tabla de migraciones. | base de datos (`tenshi_modules` + migraciones) |
+| **Loaded** (cargado) | Este proceso registró sus entidades y migraciones al arrancar. | arranque del proceso |
+| **Active** (activo) | Cargado **y** encendido: las rutas responden, los jobs corren, los suscriptores escuchan. | ambos |
+
+**Encender no es instalar.** Encender un módulo en el archivo no crea tablas. El arranque carga las entidades y las carpetas de migraciones solo de los módulos que están encendidos o instalados, así que las tablas de un módulo que nunca se encendió no se crean jamás. La primera vez que enciendes uno: edita `MODULES` (o usa `module enable`), ejecuta `npm run setup` (o `npm run migration:run`) y reinicia. Una recarga en caliente del archivo dice "needs a restart" si este proceso no cargó el módulo.
+
+**Apagar es suave.** Las rutas responden 404, los jobs se saltan su ejecución, la cola deja de tomar sus tipos de trabajo y los suscriptores dejan de oír eventos. **Los datos nunca se tocan**, y la exportación y el borrado de privacidad igual los alcanzan. Volver a encenderlo no necesita reinicio si se quedó cargado.
+
+**Reglas que aplica el registro** (`ModuleRegistry.ts`):
+
+- la aplicación no arranca cuando un módulo encendido necesita otro que está apagado o es desconocido (`dependsOn`);
+- una recarga en caliente que apagaría un módulo que otro módulo encendido necesita **no se aplica**;
+- `npm run tenshi module purge <name> --confirm="delete <name>"` borra las tablas. Se niega si el módulo es core, sigue encendido, lo necesita otro módulo, una llave foránea de fuera lo referencia, o falta el texto de confirmación. Primero escribe un respaldo `.sql`, luego elimina las tablas, olvida las migraciones y lo marca como no instalado.
+
+```mermaid
+flowchart LR
+    A["tenshi-config.json<br/>MODULES"] --> R[ModuleRegistry]
+    B["src/appModules.ts<br/>APP_MODULES"] --> R
+    S[("tenshi_modules<br/>+ tabla de migraciones")] --> R
+    R --> L["Carga entidades y<br/>migraciones de módulos encendidos o instalados"]
+    R --> G["Compuerta: las rutas responden 404<br/>mientras está apagado"]
+    R --> J["Jobs, manejadores de cola,<br/>suscriptores solo mientras está activo"]
+```
+
+**Los comandos del generador** (`automation/Tenshi.ts`, `GenerateCommand.ts`, `ModuleGenerator.ts`):
+
+| Comando | Qué hace |
+|---|---|
+| `generate module <Name> [--tenant] [--folder=<f>] [--fields=a:string!,b:int,c:text?]` | Una tabla: todos los archivos de arriba. `--tenant` hace que las filas pertenezcan a una organización. |
+| `generate -- --spec <file.json>` | Varias tablas, relaciones 1-N y N-N, índices, endpoints extra, permisos. Esquema: `automation/specs/tenshi-spec.schema.json`. |
+| `generate entity <module> <Name> [--belongs-to=<Table>] [--many-to-many=<Table>]` | Agrega una tabla (con su propia migración) a un módulo que ya existe. |
+| `generate endpoint <module> <Table> <name> [--method=POST]` | Agrega una ruta con un método de servicio que lanza "not written yet" (un `TODO` que tú completas). |
+| `--dry-run`, `--no-tests`, `--no-contract` | Solo muestra / no ejecuta las pruebas escritas / no ejecuta `npm run contract`. |
+
+Tipos de campo: `string, text, int, number, boolean, date, json`; `?` opcional, `!` único. El generador **nunca sobrescribe** un archivo (avisa `kept`). Al terminar ejecuta `npm run contract` y las pruebas que escribió. `generate entity` y `generate endpoint` necesitan el `module.spec.json` de un módulo creado por el generador; en un módulo hecho a mano lo dicen y no escriben nada (mensaje real: *There is no src/modules/<m>/module.spec.json ... Add the table or the route by hand*).
+
+En PowerShell, `npm.ps1` se come el primer `--`; usa `npm.cmd run tenshi -- ...` o los flags después de `--` como se muestra.
+
+**Configuración.** `MODULES` (un booleano por módulo) y `UDC.TYPES` están en [CONFIGURATION.md](../CONFIGURATION.md). Los módulos generados son `enabledByDefault: true`.
+
+## 4. Por qué se hizo así
+
+- **Una declaración por módulo.** Antes, una función estaba repartida entre el archivo de la aplicación, la lista de entidades, la lista de migraciones y el archivo de permisos. Ahora `defineModule` es el único lugar; la aplicación, la CLI y las pruebas leen la misma lista. Mira el [ADR 0008](../adr/0008-modules-as-single-source-of-truth.md).
+- **Primero el generador.** Un módulo escrito a mano cuesta más tokens y tiene más errores que uno que el generador escribe con sus pruebas incluidas. La regla es: genera, luego adapta. Mira el [ADR 0019](../adr/0019-generator-first.md).
+- **Instalado no es encendido.** Un módulo apagado conserva sus tablas, así que volver a encenderlo no pierde nada, y los derechos de privacidad del usuario siguen alcanzando sus datos. El costo: encenderlo por primera vez necesita `setup` y un reinicio.
+- **El framework nunca importa `src/`.** La composición se encuentra por una convención de rutas, así que el framework sigue siendo reutilizable. Mira el [ADR 0001](../adr/0001-framework-and-app-split.md).
+- **Migraciones idempotentes en una carpeta por módulo**, así un módulo que nunca se enciende nunca crea una tabla.
+
+La alternativa descartada fueron los «feature flags» (interruptores de función: `AI.ENABLED`, `PAYMENTS.ENABLED`...) repartidos en cada sección. Se eliminaron: vivían en muchos lugares y podían contradecir lo que estaba instalado.
+
+## 5. Qué protege
+
+- **Una composición rota falla al arrancar**, con el texto de lo que hay que cambiar (`ModuleConfigurationError`), en vez de fallar en la primera petición.
+- **Los datos nunca se borran por accidente.** Apagar conserva los datos; solo `module purge` borra, con una confirmación escrita y un respaldo antes.
+- **Sin caminos de código ocultos.** Las rutas de un módulo apagado responden 404 aunque el proceso todavía las tenga montadas.
+- **El generador escribe los valores seguros por defecto:** acciones auditadas, permisos con `grantTo` explícito, migraciones idempotentes, clases `RuleError`, un encabezado en cada archivo. `test/unit/Conventions.test.ts` revisa el estándar.
+- **Errores comunes que evita:** un módulo registrado antes de aquel del que depende; una migración que falla en la segunda ejecución; un permiso que nadie recibió.
+
+## 6. Estudia las pruebas
+
+| Archivo | Qué buscar |
+|---|---|
+| `test/unit/ModuleRegistry.test.ts` | `defineModule` (`refuses what cannot work, with a clear message`), `the rules of MODULES` (`a module that needs one that is off (or unknown) cannot start...`, `loads the core, the enabled and the installed modules, dependencies first`), y `the routes of a module answer 404 while it is off (no restart)`. |
+| `test/integration/Modules.test.ts` | `modules: installed only when on, turned off without losing data, and their data deleted only by the purge`: `a module that is off and was never installed: its migrations are not loaded...`, `the purge refuses: a core module, a module that is on...`, `with the confirmation: a backup first...`. |
+| `test/e2e/HotReload.e2e.test.ts` | `A1 modules: one turned off answers 404 at once and works again when it is on; one that others need is never turned off`, y `turning on a module this process did not load at start needs a restart`. |
+| `test/unit/ModuleGenerator.test.ts` | `planModule` (`plans the twelve files in the folders of Tenshi`), `writeModule and registerModule` (`writes the files and keeps the ones that exist`, `registers the module in APP_MODULES once`). |
+| `test/e2e/ModuleGenerator.e2e.test.ts` | `every generated file compiles with the Tenshi of today`, `the migration runs again without harm`, `its routes are in the OpenAPI document...`. |
+| `test/e2e/SpecGenerator.e2e.test.ts` | La especificación de varias tablas con relaciones 1-N y N-N: compila, la migración corre dos veces y las pruebas generadas pasan. |
+| `test/unit/TenshiCli.test.ts` | Cómo `npm run tenshi` delega cada comando. |
+
+## 7. Para entrevistas
+
+**P:** ¿Cuál es la diferencia entre que un módulo esté *encendido* (enabled) y que esté *instalado* (installed)?
+**R:** Encendido es el deseo (`MODULES`); instalado es el hecho (sus tablas existen y sus migraciones corrieron). El arranque carga entidades y migraciones solo de los módulos que están encendidos o instalados, así que encender necesita `setup` y un reinicio la primera vez, pero apagar es instantáneo y conserva los datos.
+
+**P:** ¿Por qué las rutas de un módulo apagado responden 404 en vez de quitarse?
+**R:** Los routers se montan una sola vez al arrancar, detrás de una compuerta que lee `MODULES` en cada petición. Eso permite la recarga en caliente sin reconstruir la aplicación Express.
+
+**P:** ¿Por qué `tenshi/` no puede importar desde `src/`?
+**R:** Para que cualquier proyecto pueda reutilizar el framework. La aplicación le dice al framework cuáles son sus módulos mediante una convención (`src/appModules.ts`), y una prueba de arquitectura falla si un archivo del framework importa código de la aplicación.
+
+**P:** ¿Qué te da `--dry-run` y por qué sirve en un equipo?
+**R:** Imprime los archivos que el generador escribiría y no escribe ninguno. Revisas el plan (y puedes correr el comando en una rama de prueba) antes de tocar el repositorio; además vuelve seguro al generador para hacer demos.
+
+**P:** ¿Cómo borras los datos de un módulo de forma segura?
+**R:** Apágalo, asegúrate de que nada dependa de él y luego ejecuta `module purge <name> --confirm="delete <name>"`. Primero hace un respaldo en un archivo `.sql` y se niega en los casos peligrosos.
+
+## 8. Pruébalo tú
+
+1. Imprime el plan sin escribir nada y luego comprueba que el repositorio no cambió:
+
+   ```bash
+   npm run tenshi -- generate module Widget --fields="title:string!,qty:int" --dry-run
+   git status --short
+   ```
+
+   Deberías ver los archivos listados en la sección 2, más la línea de registro y `Dry run: nothing was written.`; `git status` no muestra ningún archivo nuevo.
+2. Ejecuta lo mismo con el ejemplo de especificación y cuenta las tablas:
+
+   ```bash
+   npm run tenshi -- generate --spec automation/specs/examples/task-list.json --dry-run
+   ```
+
+3. Lee las reglas del registro en una prueba, sin base de datos:
+
+   ```bash
+   npx jest test/unit/ModuleRegistry.test.ts --coverage=false
+   ```
+
+   Observa `a module that needs one that is off (or unknown) cannot start, and the text says what to change`.
+
+---
+**Anterior:** [Capas y una petición de principio a fin](request-lifecycle.md) · **Siguiente:** [Autenticación y OAuth](../modules/auth.md) · **Índice:** [Índice de la documentación](../README.md)

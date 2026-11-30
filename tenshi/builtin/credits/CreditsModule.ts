@@ -1,0 +1,76 @@
+import { defineModule } from "@TenshiJS/modules/defineModule";
+import { coreModuleMigrationsDir } from "@TenshiJS/persistance/MigrationRunner";
+import { isModuleEnabled } from "@TenshiJS/modules/ModuleRegistry";
+import { ConstMessagesJson } from "@TenshiJS/consts/Const";
+import { CreditLedgerEntry, CreditLot, CreditReservation, CreditWallet } from "@TenshiJS/entity/CreditRecords";
+import { CreditPack } from "@TenshiJS/entity/CreditPack";
+import { AiCreditRate } from "@TenshiJS/entity/AiCreditRate";
+import { BillingPeriodEventPayload } from "@TenshiJS/events/TenshiEvents";
+import { useCreditMeter } from "@TenshiJS/ai/usage/CreditMeter";
+import { creditService, setReservationCheck } from "@TenshiJS/credits/CreditService";
+import { runBudgetCheck } from "@TenshiJS/credits/CreditBudget";
+import { DatabaseCreditMeter } from "@TenshiJS/credits/DatabaseCreditMeter";
+import { registerCreditPurchases } from "@TenshiJS/credits/CreditPurchases";
+import { seedCreditRates } from "@TenshiJS/credits/CreditSeeder";
+import CreditRoutes, { CREDITS_ADJUST_PERMISSION, CREDITS_READ_PERMISSION } from "@TenshiJS/builtin/credits/routers/CreditRoutes";
+import CreditPackRoutes, { CREDIT_PACK_MODULE } from "@TenshiJS/builtin/credits/routers/CreditPackRoutes";
+import AiCreditRateRoutes, { AI_CREDIT_RATE_MODULE } from "@TenshiJS/builtin/credits/routers/AiCreditRateRoutes";
+import { creditPrivacyHandler } from "@TenshiJS/builtin/credits/privacy/CreditPrivacy";
+
+/** The credits of the plan for each period that starts (once per period: the key of the ledger is the period). */
+function grantPeriod(event: BillingPeriodEventPayload): Promise<boolean> {
+    return creditService().grantPeriod(event);
+}
+
+/**
+ * Module credits: the AI credits of each owner (the user, or the organization in
+ * multi-tenant mode) in a wallet with an insert-only ledger; the credits of the plan for each
+ * period, packs bought with the payments, a rate in credits for each model, and a reservation
+ * around every call to a model (tenshi/credits). Off: the AI works as before and needs no credits;
+ * the data stays.
+ */
+export const creditsModule = defineModule({
+    name: "credits",
+    version: "2.0.0",
+    description: "AI credits: wallets, ledger, credits of the plans, packs and rates of the models",
+    dependsOn: ["billing"],
+    routes: () => [new CreditRoutes(), new CreditPackRoutes(), new AiCreditRateRoutes()],
+    disabledMessage: ConstMessagesJson.CREDITS_DISABLED,
+    entities: [CreditWallet, CreditLedgerEntry, CreditReservation, CreditLot, CreditPack, AiCreditRate],
+    // Multi-tenant: the wallet and its rows are of the organization (packs and rates are of the platform)
+    tenantEntities: [CreditWallet, CreditLedgerEntry, CreditReservation, CreditLot],
+    migrations: [coreModuleMigrationsDir("credits")],
+    jobs: [
+        // Reservations of calls that never ended are released; what is left of the periods that ended expires
+        { name: "tenshi:credits", cron: "*/5 * * * *", handler: () => creditService().runMaintenance() },
+    ],
+    subscribers: (bus) => {
+        // The durable queue when it is on (retried, it survives a restart); else in the same process
+        if (isModuleEnabled("queue")) {
+            bus.onDurable("billing.period_started", grantPeriod, { name: "credits:period-grant" });
+        } else {
+            bus.on("billing.period_started", grantPeriod, { name: "credits:period-grant" });
+        }
+    },
+    // Every AI call goes through the meter, and a payment of a pack gives its credits. A run of
+    // agents pauses before the call that would pass the percent of the credits of the period
+    onLoad: () => {
+        useCreditMeter(new DatabaseCreditMeter(creditService()));
+        registerCreditPurchases(creditService());
+        setReservationCheck(runBudgetCheck(creditService().repository));
+    },
+    // The default rate of the models without a rate of their own
+    seed: (dataSource) => seedCreditRates(dataSource),
+    privacy: [creditPrivacyHandler],
+    permissions: [
+        { module: CREDIT_PACK_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the packs of AI credits", scoped: false },
+        { module: AI_CREDIT_RATE_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the AI credit rates of the models", scoped: false },
+        { key: CREDITS_READ_PERMISSION, description: "See the AI credit wallet and ledger of any user or organization" },
+        { key: CREDITS_ADJUST_PERMISSION, description: "Add or take AI credits of a wallet (an adjustment, always audited)" },
+    ],
+    auditedActions: [
+        "credit_pack.created", "credit_pack.updated", "credit_pack.deleted",
+        "ai_credit_rate.created", "ai_credit_rate.updated", "ai_credit_rate.deleted",
+        "credits.adjusted",
+    ],
+});

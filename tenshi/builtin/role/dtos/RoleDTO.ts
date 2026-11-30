@@ -1,0 +1,45 @@
+import { PermissionInfo, RoleInfo } from "@TenshiJS/rbac/PermissionService";
+import { PermissionScope, isUiKey } from "@TenshiJS/rbac/PermissionCatalog";
+
+/** A role as the API answers it (with its permissions when [withPermissions]). */
+export function roleToResponse(role: RoleInfo, withPermissions: boolean = false): any {
+    const answer: any = {
+        code: role.code,
+        name: role.name,
+        description: role.description,
+        level: role.level,
+        system_key: role.systemKey,
+        is_public: role.isPublic,
+        is_default: role.isDefault,
+        // The organizations may give it (multi-tenant)
+        is_org_assignable: role.isOrgAssignable === true,
+        permission_count: role.permissions.size,
+    };
+    if (withPermissions) {
+        answer.permissions = [...role.permissions.entries()]
+            .map(([key, scope]) => ({ key, scope }))
+            .sort((a, b) => a.key.localeCompare(b.key));
+    }
+    return answer;
+}
+
+/** A permission of the catalog as the API answers it. */
+export function permissionToResponse(permission: PermissionInfo): any {
+    return {
+        key: permission.key,
+        module: permission.module,
+        description: permission.description,
+        scoped: permission.scoped,
+        is_ui: isUiKey(permission.key),
+    };
+}
+
+/** GET /me/permissions: the role, every permission with its scope, and the "ui.*" keys apart (for the front end). */
+export function myPermissionsToResponse(role: RoleInfo | null, roleCode: string, level: number,
+                                        permissions: Array<{ key: string; scope: PermissionScope }>): any {
+    return {
+        role: { code: roleCode, name: role?.name ?? null, level, system_key: role?.systemKey ?? null },
+        permissions: permissions.filter(permission => !isUiKey(permission.key)),
+        ui: permissions.filter(permission => isUiKey(permission.key)).map(permission => permission.key),
+    };
+}

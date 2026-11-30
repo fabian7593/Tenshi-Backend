@@ -1,0 +1,254 @@
+import { Response } from "express";
+import { config } from "@TenshiJS/index";
+import { GenericController, RequestHandler, JWTObject } from "@TenshiJS/modules/index";
+import HttpAction from "@TenshiJS/helpers/HttpAction";
+import GenericService from "@TenshiJS/generics/Services/GenericService";
+import { isSuperAdminRole } from "@TenshiJS/generics/Validation/GenericValidation";
+import { ConstFunctions, ConstMessagesJson } from "@TenshiJS/consts/Const";
+import { eventContextOf } from "@TenshiJS/events/EventContext";
+import { AIError } from "@TenshiJS/ai/AIErrors";
+import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
+import { AIViewer } from "@TenshiJS/ai/memory/ConversationStore";
+import { readChatInput, readContinueInput, readEmbedInput, readRunStartInput, requiredText, ChatInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
+import { AIChatService } from "@TenshiJS/builtin/ai/services/AIChatService";
+import { AIBasicService } from "@TenshiJS/builtin/ai/services/AIBasicService";
+import { AIRunService } from "@TenshiJS/builtin/ai/services/AIRunService";
+import { AIRecordsService } from "@TenshiJS/builtin/ai/services/AIRecordsService";
+import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
+import { answerRuleErrorOrGeneral } from "@TenshiJS/errors/answerRuleError";
+import { AI_RULES } from "@TenshiJS/builtin/ai/utils/AIErrorRules";
+
+/*
+    The controller of the AI sample module. Like every Tenshi controller it lets GenericService
+    validate first (the role of the token for the module "AI", the required fields, page and size),
+    and then runs the work of the module service inside the callback:
+
+        route → AIController → GenericService (role, fields) → AI*Service → tenshi/ai (AIClient → provider)
+
+    Every answer is the standard envelope of HttpAction; errors go through answerAIError (the right
+    HTTP status for each AIError code, the provider detail only in the log).
+*/
+
+/** Message keys of the answers (src/data/json/messages.json; the ones of the runs are of Tenshi). */
+const AI_SUCCESS = "AI_SUCCESS";
+const { AI_RUN_STARTED, AI_RUN_CONTINUED, AI_RUN_CLOSED, AI_RUN_CANCELED, AI_RUN_CANCEL_REQUESTED } = ConstMessagesJson;
+
+/** What a route that wrote its answer as a stream returns (nothing more is sent). */
+const STREAMED = Symbol("streamed");
+
+/** The user of the token as the AI layer sees it. */
+function viewerOf(jwtData: JWTObject | null): AIViewer {
+    if (!jwtData || jwtData.id === undefined || jwtData.id === null) {
+        // The routes validate roles, so a request without JWT never gets here: refuse anyway
+        throw new AIRequestError("UNAUTHORIZED", "A valid session is required");
+    }
+    return { userId: String(jwtData.id), isAdmin: isSuperAdminRole(jwtData.role), role: jwtData.role ?? null };
+}
+
+export default class AIController extends GenericController {
+    private readonly chatService = new AIChatService();
+    private readonly basicService = new AIBasicService();
+    private readonly runService = new AIRunService();
+    private readonly recordsService = new AIRecordsService();
+
+    constructor() {
+        super(AiConversation);
+    }
+
+    /** Runs [work] and answers its data, or the error the right way. */
+    private async answer(reqHandler: RequestHandler, httpExec: HttpAction, jwtData: JWTObject | null,
+                         work: (viewer: AIViewer) => Promise<unknown>, message: string = AI_SUCCESS) {
+        try {
+            const data = await work(viewerOf(jwtData));
+            return httpExec.successAction(data, message);
+        } catch (error) {
+            return answerRuleErrorOrGeneral(httpExec, error, AI_RULES, { method: reqHandler.getMethod(), controller: this.getControllerName(), userId: jwtData ? String(jwtData.id) : null });
+        }
+    }
+
+    /** POST /ai/chat { message, conversation_id?, stream? } */
+    async chat(reqHandler: RequestHandler): Promise<any> {
+        return this.getService().insertService(reqHandler, async (jwtData, httpExec) => {
+            let input: ChatInput;
+            try {
+                input = readChatInput(reqHandler.getRequest().body, config.AI);
+            } catch (error) {
+                return answerRuleErrorOrGeneral(httpExec, error, AI_RULES, { method: reqHandler.getMethod(), controller: this.getControllerName(), userId: null });
+            }
+            if (input.stream) {
+                return this.streamChat(reqHandler, httpExec, jwtData, input);
+            }
+            return this.answer(reqHandler, httpExec, jwtData, viewer => this.chatService.send(viewer, input));
+        });
+    }
+
+    /**
+     * The chat answer as Server-Sent Events: "delta" events with pieces of text, then one "done"
+     * event with the same data as the JSON answer (or one "error" event). The headers are sent with
+     * the first piece, so an error before it (a conversation that does not exist) is a normal JSON answer.
+     */
+    private async streamChat(reqHandler: RequestHandler, httpExec: HttpAction, jwtData: JWTObject | null, input: ChatInput) {
+        const res: Response = reqHandler.getResponse();
+        const send = (event: string, data: unknown) => {
+            if (!res.headersSent) {
+                res.status(200);
+                res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+                res.setHeader("Cache-Control", "no-cache");
+                res.setHeader("X-Accel-Buffering", "no");
+            }
+            res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        };
+        try {
+            const answer = await this.chatService.sendStream(viewerOf(jwtData), input, text => send("delta", { text }));
+            send("done", answer);
+            res.end();
+        } catch (error) {
+            if (!res.headersSent) {
+                return answerRuleErrorOrGeneral(httpExec, error, AI_RULES, { method: reqHandler.getMethod(), controller: this.getControllerName(), userId: jwtData ? String(jwtData.id) : null });
+            }
+            send("error", { message: error instanceof AIError || error instanceof AIRequestError ? error.message : "The AI answer failed" });
+            res.end();
+        }
+    }
+
+    /** POST /ai/structured { text } → a task validated against TASK_SCHEMA */
+    async structured(reqHandler: RequestHandler): Promise<any> {
+        return this.getService().insertService(reqHandler, async (jwtData, httpExec) =>
+            this.answer(reqHandler, httpExec, jwtData, viewer =>
+                this.basicService.extractTask(viewer, requiredText(reqHandler.getRequest().body, "text", config.AI.LIMITS.MAX_INPUT_CHARS))));
+    }
+
+    /** POST /ai/embed { texts: [...] } */
+    async embed(reqHandler: RequestHandler): Promise<any> {
+        return this.getService().insertService(reqHandler, async (jwtData, httpExec) =>
+            this.answer(reqHandler, httpExec, jwtData, viewer =>
+                this.basicService.embed(viewer, readEmbedInput(reqHandler.getRequest().body, config.AI).texts)));
+    }
+
+    //*************************************** */
+    //   The runs of agents (jobs of the durable queue)
+    //*************************************** */
+
+    /** POST /ai/runs { agent, input, conversation_id? }: a new run, queued (follow it with GET /ai/runs/:id/events) */
+    async startRun(reqHandler: RequestHandler): Promise<any> {
+        return this.getService().insertService(reqHandler, async (jwtData, httpExec) =>
+            this.answer(reqHandler, httpExec, jwtData, viewer =>
+                this.runService.start(viewer, readRunStartInput(reqHandler.getRequest().body), eventContextOf(reqHandler.getResponse())),
+                AI_RUN_STARTED));
+    }
+
+    /** GET /ai/runs?page=&size=&status= (own runs; the super admin sees every run) */
+    async listRuns(reqHandler: RequestHandler): Promise<any> {
+        return this.getService().getAllService(reqHandler, async (jwtData, httpExec, page, size) => {
+            try {
+                const status = reqHandler.getRequest().query.status;
+                const result = await this.runService.page(viewerOf(jwtData), page, size, typeof status === "string" && status !== "" ? status : null);
+                return httpExec.successAction(result.data, AI_SUCCESS, result.pagination);
+            } catch (error) {
+                return answerRuleErrorOrGeneral(httpExec, error, AI_RULES, { method: reqHandler.getMethod(), controller: this.getControllerName(), userId: jwtData ? String(jwtData.id) : null });
+            }
+        });
+    }
+
+    /** GET /ai/runs/:id: the state of the run and its steps (the owner, or the super admin) */
+    async getRun(reqHandler: RequestHandler): Promise<any> {
+        return this.byId(reqHandler, (viewer, id) => this.runService.find(viewer, id));
+    }
+
+    /** POST /ai/runs/:id/continue { approve?, answer? }: a paused run goes on from its last step */
+    async continueRun(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.UPDATE, (viewer, id) =>
+            this.runService.continue(viewer, id, readContinueInput(reqHandler.getRequest().body), eventContextOf(reqHandler.getResponse())), AI_RUN_CONTINUED);
+    }
+
+    /** POST /ai/runs/:id/close: a paused run ends with its partial result */
+    async closeRun(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.UPDATE, (viewer, id) =>
+            this.runService.close(viewer, id, eventContextOf(reqHandler.getResponse())), AI_RUN_CLOSED);
+    }
+
+    /** POST /ai/runs/:id/cancel: the run ends with its partial result (a running one at its next step) */
+    async cancelRun(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.UPDATE, (viewer, id) =>
+            this.runService.cancel(viewer, id, eventContextOf(reqHandler.getResponse())),
+            (run: any) => (run?.status === "completed" ? AI_RUN_CANCELED : AI_RUN_CANCEL_REQUESTED));
+    }
+
+    /**
+     * GET /ai/runs/:id/events?after=<step>: the progress of the run as Server-Sent Events ("step"
+     * for each step, then "pause", "done" or "error", and the stream ends). A run that does not
+     * exist for the user is a normal JSON 404 (the headers of the stream are sent after that check).
+     */
+    async runEvents(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_BY_ID, async (viewer, id) => {
+            await this.runService.find(viewer, id);
+            const res: Response = reqHandler.getResponse();
+            const after = Number(reqHandler.getRequest().query.after);
+            let closed = false;
+            reqHandler.getRequest().on("close", () => { closed = true; });
+            res.status(200);
+            res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+            res.setHeader("Cache-Control", "no-cache");
+            res.setHeader("X-Accel-Buffering", "no");
+            res.flushHeaders?.();
+            try {
+                await this.runService.follow(viewer, id, Number.isInteger(after) ? after : -1, {
+                    send: (event, data, eventId) => { res.write(`${eventId !== undefined ? `id: ${eventId}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); },
+                    comment: (text) => { res.write(`: ${text}\n\n`); },
+                    closed: () => closed || res.writableEnded,
+                });
+            } finally {
+                // The stream always ends (follow() writes its own "error" event)
+                res.end();
+            }
+            return STREAMED;
+        }, AI_SUCCESS);
+    }
+
+    /** GET /ai/conversations/:id (the owner, or the super admin) */
+    async getConversation(reqHandler: RequestHandler): Promise<any> {
+        return this.byId(reqHandler, (viewer, id) => this.recordsService.conversation(viewer, id));
+    }
+
+    /** GET /ai/usage?page=&size= (own rows; the super admin sees all, or one user with ?user_id=) */
+    async usage(reqHandler: RequestHandler): Promise<any> {
+        return this.getService().getAllService(reqHandler, async (jwtData, httpExec, page, size) => {
+            try {
+                const filter = reqHandler.getRequest().query.user_id;
+                const result = await this.recordsService.usagePage(viewerOf(jwtData), page, size, typeof filter === "string" && filter !== "" ? filter : null);
+                return httpExec.successAction(result.data, AI_SUCCESS, result.pagination);
+            } catch (error) {
+                return answerRuleErrorOrGeneral(httpExec, error, AI_RULES, { method: reqHandler.getMethod(), controller: this.getControllerName(), userId: jwtData ? String(jwtData.id) : null });
+            }
+        });
+    }
+
+    /** The GET-by-id routes: role GET_BY_ID of the module, then [work] with the :id of the path. */
+    private async byId(reqHandler: RequestHandler, work: (viewer: AIViewer, id: string) => Promise<unknown>): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_BY_ID, work);
+    }
+
+    /** The routes of one row: the role [action] of the module, then [work] with the :id of the path. */
+    private async withRole(reqHandler: RequestHandler, action: string, work: (viewer: AIViewer, id: string) => Promise<unknown>,
+                           message: string | ((data: unknown) => string) = AI_SUCCESS): Promise<any> {
+        const httpExec: HttpAction = reqHandler.getResponse().locals.httpExec;
+        const jwtData: JWTObject | null = reqHandler.getResponse().locals.jwtData ?? null;
+        try {
+            const service = this.getService() as unknown as GenericService;
+            if (await service.validateRole(reqHandler, jwtData?.role, action, httpExec) !== true) {
+                return;
+            }
+            const id = String(reqHandler.getRequest().params.id ?? "");
+            try {
+                const data = await work(viewerOf(jwtData), id);
+                // The events of a run were already written as a stream
+                if (data === STREAMED) return;
+                return httpExec.successAction(data, typeof message === "function" ? message(data) : message);
+            } catch (error) {
+                return answerRuleErrorOrGeneral(httpExec, error, AI_RULES, { method: reqHandler.getMethod(), controller: this.getControllerName(), userId: jwtData ? String(jwtData.id) : null });
+            }
+        } catch (error) {
+            return httpExec.generalError(error, reqHandler.getMethod(), this.getControllerName());
+        }
+    }
+}

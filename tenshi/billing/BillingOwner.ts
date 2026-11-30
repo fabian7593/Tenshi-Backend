@@ -1,0 +1,45 @@
+import { isMultiTenant } from "tenshi/tenancy/Tenancy";
+import { requiredTenant } from "tenshi/tenancy/TenantContext";
+import { Subscription } from "tenshi/entity/Subscription";
+
+/*
+    Who a subscription, its usage counters, its trial, its changes and its redeemed coupons belong
+    to (following the recommendation of):
+
+      single mode   the user (as always)
+      multi mode    the organization of the request (TenantContext): every member shares its plan;
+                    the member who pays is still recorded (user_id). Without an organization the
+                    request is refused (403 TENANT_REQUIRED: fail closed).
+
+    The jobs and the webhooks have no request: they take the owner from the row itself
+    (ownerOfSubscription) and run inside runWithTenant(<its organization>).
+*/
+
+export interface BillingOwner {
+    /** The user (single) or the organization (multi): the key of current_owner, owner_id... */
+    ownerId: string;
+    /** The organization (multi), or null (single) */
+    tenantId: string | null;
+    /** The account that acts (pays, redeems, changes) */
+    userId: string;
+}
+
+/** The owner of what [userId] buys or uses now (see the top). */
+export function billingOwnerOf(userId: string): BillingOwner {
+    if (!isMultiTenant()) return { ownerId: userId, tenantId: null, userId };
+    const organizationId = requiredTenant("Subscription");
+    if (organizationId === null) {
+        // Inside withoutTenant (a job): the user itself; the callers of the jobs pass the owner of the row instead
+        return { ownerId: userId, tenantId: null, userId };
+    }
+    return { ownerId: organizationId, tenantId: organizationId, userId };
+}
+
+/** The owner of an existing subscription (jobs, webhooks: no request). */
+export function ownerOfSubscription(subscription: Subscription): BillingOwner {
+    return {
+        ownerId: subscription.current_owner ?? subscription.tenant_id ?? subscription.user_id,
+        tenantId: subscription.tenant_id ?? null,
+        userId: subscription.user_id,
+    };
+}

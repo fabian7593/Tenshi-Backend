@@ -1,0 +1,110 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "$id": "tenshi-spec.schema.json",
+    "title": "Tenshi feature spec",
+    "description": "What npm run tenshi generate -- --spec <file> builds: tables, relations, extra endpoints and permissions of one module. The code (automation/Spec.ts) is the source of truth; a test keeps this file in step with it.",
+    "type": "object",
+    "required": ["module", "tables"],
+    "additionalProperties": false,
+    "properties": {
+        "$schema": { "type": "string" },
+        "module": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,40}$", "description": "The folder of the module and its name in MODULES" },
+        "name": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]{0,40}$", "description": "PascalCase name of its files (default: the module in PascalCase)" },
+        "description": { "type": "string" },
+        "tenant": { "type": "boolean", "default": false, "description": "The tables belong to an organization (multi-tenant)" },
+        "tables": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/table" } },
+        "relations": { "type": "array", "items": { "oneOf": [{ "$ref": "#/definitions/oneToMany" }, { "$ref": "#/definitions/manyToMany" }] } },
+        "endpoints": { "type": "array", "items": { "$ref": "#/definitions/endpoint" } },
+        "permissions": { "type": "array", "items": { "$ref": "#/definitions/permission" } },
+        "auditedActions": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$" } }
+    },
+    "definitions": {
+        "fieldType": { "enum": ["string", "text", "int", "number", "boolean", "date", "json"] },
+        "role": { "enum": ["admin", "client", "owner"] },
+        "onDelete": { "enum": ["CASCADE", "SET NULL", "RESTRICT"] },
+        "table": {
+            "type": "object",
+            "required": ["name", "fields"],
+            "additionalProperties": false,
+            "properties": {
+                "name": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]{0,40}$", "description": "The class of the entity (PascalCase)" },
+                "description": { "type": "string" },
+                "tenant": { "type": "boolean" },
+                "fields": { "type": "array", "items": { "oneOf": [{ "type": "string", "pattern": "^[a-z][a-z0-9_]{0,40}:[a-z]+[?!]{0,2}$" }, { "$ref": "#/definitions/field" }] } },
+                "indexes": { "type": "array", "items": { "$ref": "#/definitions/index" } }
+            }
+        },
+        "field": {
+            "type": "object",
+            "required": ["name", "type"],
+            "additionalProperties": false,
+            "properties": {
+                "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,40}$" },
+                "type": { "$ref": "#/definitions/fieldType" },
+                "required": { "type": "boolean", "default": true },
+                "unique": { "type": "boolean", "default": false },
+                "index": { "type": "boolean", "default": false }
+            }
+        },
+        "index": {
+            "type": "object",
+            "required": ["fields"],
+            "additionalProperties": false,
+            "properties": { "fields": { "type": "array", "minItems": 1, "items": { "type": "string" } }, "unique": { "type": "boolean", "default": false } }
+        },
+        "oneToMany": {
+            "type": "object",
+            "required": ["type", "parent", "child"],
+            "additionalProperties": false,
+            "properties": {
+                "type": { "enum": ["one-to-many", "1-N"] },
+                "parent": { "type": "string" },
+                "child": { "type": "string" },
+                "field": { "type": "string", "description": "The foreign key in the child (default: <parent>_id)" },
+                "required": { "type": "boolean", "default": true },
+                "onDelete": { "$ref": "#/definitions/onDelete", "description": "Default RESTRICT (SET NULL when it is not required)" }
+            }
+        },
+        "manyToMany": {
+            "type": "object",
+            "required": ["type", "left", "right"],
+            "additionalProperties": false,
+            "properties": {
+                "type": { "enum": ["many-to-many", "N-N"] },
+                "left": { "type": "string" },
+                "right": { "type": "string" },
+                "table": { "type": "string", "description": "The bridge table (default: <left>_<right plural>)" },
+                "name": { "type": "string", "description": "The class of the bridge entity (default: <Left><Right>)" },
+                "onDelete": { "$ref": "#/definitions/onDelete", "description": "Default CASCADE" }
+            }
+        },
+        "endpoint": {
+            "type": "object",
+            "required": ["table", "name"],
+            "additionalProperties": false,
+            "properties": {
+                "table": { "type": "string" },
+                "name": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]{0,40}$", "description": "camelCase: the method of the controller and the service" },
+                "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"], "default": "POST" },
+                "path": { "type": "string", "description": "After the route of the table (default: the name in snake_case)" },
+                "action": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$", "description": "The permission action (default: the name in UPPER_SNAKE_CASE)" },
+                "grantTo": { "type": "array", "items": { "$ref": "#/definitions/role" } },
+                "description": { "type": "string" },
+                "body": { "description": "{ \"note\": \"string?\" } (the query string for GET and DELETE)" },
+                "response": { "description": "{ \"done\": \"boolean\" }" },
+                "audited": { "type": "boolean", "default": false }
+            }
+        },
+        "permission": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+){1,4}$" },
+                "module": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+                "actions": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" } },
+                "description": { "type": "string" },
+                "grantTo": { "type": "array", "items": { "$ref": "#/definitions/role" } }
+            }
+        }
+    }
+}

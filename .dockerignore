@@ -1,0 +1,32 @@
+# Never send secrets or local state to the Docker build context
+.git
+.github
+.idea
+.vscode
+node_modules
+build
+coverage
+logs
+tmp
+temp
+.tmp-test
+.env
+.env.*
+*.env
+tenshi-config.*.json
+
+# Not needed in the image
+test
+automation
+00_external_information
+Tenshi.postman_collection.json
+Tenshi.postman_environment.json
+client
+*.md
+.tenshi
+Dockerfile
+.dockerignore
+deploy-prod.sh
+storage
+.pm2
+backups

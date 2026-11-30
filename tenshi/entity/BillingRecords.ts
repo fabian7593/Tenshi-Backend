@@ -1,0 +1,156 @@
+import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+import { bigintAsNumber } from "tenshi/entity/Payment";
+
+/*
+    The records of billing that hang from a subscription (module billing). In multi-tenant
+    mode they belong to an organization (tenant_id; owner_id is the organization too); in single mode
+    the owner is the user and tenant_id is null.
+*/
+
+/**
+ * A free trial (table billing_trials): one per owner, ever (unique owner_id), whatever the plan. Its
+ * row stays after the trial ends, so canceling and subscribing again never gives a second one.
+ */
+@Entity("billing_trials")
+@Index("IDX_billing_trials_owner", ["owner_id"], { unique: true })
+export class BillingTrial {
+  @PrimaryGeneratedColumn({ type: "int", unsigned: true })
+  id: number;
+
+  @Column({ type: "varchar", length: 100 })
+  owner_id: string;
+
+  @Column({ type: "varchar", length: 36, nullable: true, default: null })
+  tenant_id: string | null;
+
+  /** Who started it */
+  @Column({ type: "varchar", length: 100 })
+  user_id: string;
+
+  @Column({ type: "varchar", length: 50 })
+  plan_code: string;
+
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  price_id: number | null;
+
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  subscription_id: number | null;
+
+  @Column({ type: "datetime" })
+  ends_at: Date;
+
+  @Column({ type: "tinyint", default: 0 })
+  is_deleted: boolean;
+
+  @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
+  created_date: Date;
+
+  @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP", onUpdate: "CURRENT_TIMESTAMP" })
+  updated_date: Date;
+}
+
+/**
+ * A change of plan (table subscription_changes): an upgrade applied at once with its prorated
+ * charge or credit, or a downgrade scheduled for the end of the period. Unique per Idempotency-Key
+ * ("<owner>:<key>"): the same request twice gives the same change.
+ *   status: applied | scheduled | pending_payment (the prorated charge is being paid) | canceled | failed
+ */
+@Entity("subscription_changes")
+@Index("IDX_subscription_changes_key", ["idempotency_key"], { unique: true })
+@Index("IDX_subscription_changes_subscription", ["subscription_id", "status"])
+export class SubscriptionChange {
+  @PrimaryGeneratedColumn({ type: "int", unsigned: true })
+  id: number;
+
+  @Column({ type: "int", unsigned: true })
+  subscription_id: number;
+
+  @Column({ type: "varchar", length: 36, nullable: true, default: null })
+  tenant_id: string | null;
+
+  @Column({ type: "varchar", length: 100 })
+  owner_id: string;
+
+  /** Who asked for it */
+  @Column({ type: "varchar", length: 100 })
+  user_id: string;
+
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  from_price_id: number | null;
+
+  @Column({ type: "int", unsigned: true })
+  to_price_id: number;
+
+  /** upgrade or downgrade */
+  @Column({ type: "varchar", length: 20 })
+  kind: string;
+
+  @Column({ type: "varchar", length: 20 })
+  status: string;
+
+  /** When the new price starts (now, or the end of the period) */
+  @Column({ type: "datetime" })
+  effective_at: Date;
+
+  /** The unused part of the old period, in minor units */
+  @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
+  credit: number;
+
+  /** What was charged now (the new price minus the credit, never below 0) */
+  @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
+  charge: number;
+
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  payment_id: number | null;
+
+  @Column({ type: "varchar", length: 150 })
+  idempotency_key: string;
+
+  @Column({ type: "char", length: 64, nullable: true, default: null })
+  request_hash: string | null;
+
+  @Column({ type: "tinyint", default: 0 })
+  is_deleted: boolean;
+
+  @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
+  created_date: Date;
+
+  @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP", onUpdate: "CURRENT_TIMESTAMP" })
+  updated_date: Date;
+}
+
+/**
+ * One period of a subscription that started (table subscription_periods): unique per subscription
+ * and start, so the event billing.period_started is published once per period (gives the
+ * credits of the plan on it).
+ */
+@Entity("subscription_periods")
+@Index("IDX_subscription_periods_start", ["subscription_id", "period_start"], { unique: true })
+export class SubscriptionPeriod {
+  @PrimaryGeneratedColumn({ type: "int", unsigned: true })
+  id: number;
+
+  @Column({ type: "int", unsigned: true })
+  subscription_id: number;
+
+  @Column({ type: "varchar", length: 36, nullable: true, default: null })
+  tenant_id: string | null;
+
+  @Column({ type: "varchar", length: 100 })
+  owner_id: string;
+
+  @Column({ type: "varchar", length: 50 })
+  plan_code: string;
+
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  price_id: number | null;
+
+  @Column({ type: "datetime" })
+  period_start: Date;
+
+  @Column({ type: "datetime" })
+  period_end: Date;
+
+  @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
+  created_date: Date;
+}

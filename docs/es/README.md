@@ -1,0 +1,65 @@
+# Índice de la documentación
+
+> English: [docs/en/README.md](../en/README.md) · [README del proyecto](../../README.es.md)
+
+Todas las guías tienen la misma forma: qué es, un ejemplo pequeño y real, cómo funciona, por qué se construyó así, qué protege, las pruebas que debes estudiar, preguntas de entrevista y un ejercicio.
+
+## Empieza aquí
+| Documento | Qué encuentras |
+|---|---|
+| [Primeros pasos](GETTING-STARTED.md) | Instalar, `npm run tenshi init`, las primeras peticiones, tu primera función a partir de un spec |
+| [Ruta de aprendizaje](LEARNING-PATH.md) | Los diez pasos desde lo básico hasta lo avanzado, con las pruebas que debes estudiar |
+| [Glosario](GLOSSARY.md) | Cada término en una línea |
+| [Trabajar con Claude](WORKING-WITH-CLAUDE.md) | Construye con un agente de IA: skills, reglas y una conversación de ejemplo |
+
+## El núcleo
+| Documento | Qué encuentras |
+|---|---|
+| [Arquitectura](ARCHITECTURE.md) | `tenshi/` y `src/`, las capas, el arranque, la API pública |
+| [Capas y una petición](core/request-lifecycle.md) | Una petición desde la ruta hasta la base de datos y de vuelta |
+| [Módulos y el generador](core/modules-and-generator.md) | `defineModule`, instalar frente a activar, el generador |
+| [Transacciones y concurrencia](core/transactions-and-concurrency.md) | Cambios atómicos, savepoints, deadlocks |
+| [Patrones](PATTERNS.md) | Los patrones de diseño que se usan, con los archivos reales |
+| [SOLID](SOLID.md) | Cada principio con un ejemplo de Tenshi |
+| [Convenciones](CONVENTIONS.md) | Nombres, errores, encabezados, pruebas, lint |
+| [Decisiones (ADR)](adr/README.md) | Por qué se tomó cada decisión grande |
+
+## Módulos
+| Guía | Qué encuentras |
+|---|---|
+| [Autenticación](modules/auth.md) | Registro, inicio de sesión, sesiones, OAuth |
+| [2FA](modules/two-factor.md) | TOTP y códigos de recuperación |
+| [Roles y permisos](modules/roles-and-permissions.md) | Niveles, alcances, anti-escalada de privilegios |
+| [Multi-tenant](modules/multi-tenant.md) | Organizaciones, aislamiento, cambio de organización |
+| [Facturación](modules/billing.md) | Planes, suscripciones, cupones, prorrateo |
+| [Pagos](modules/payments.md) | Proveedores, idempotencia, conciliación |
+| [Créditos de IA](modules/credits.md) | Billetera, ledger, reservas, 402 |
+| [Caché](modules/cache.md) | Memoria y Redis, etiquetas, ETag |
+| [Cola y trabajos](modules/queue-and-jobs.md) | Trabajos («jobs») durables, reintentos, cron |
+| [Webhooks](modules/webhooks.md) | Eventos firmados hacia otros sistemas |
+| [Subidas de archivos](modules/uploads.md) | tus, Range, CSV, extracción de texto |
+| [OpenAPI y el generador](modules/openapi-and-generator.md) | El contrato de la API y el cliente |
+| [Auditoría y logs](modules/audit-and-logs.md) | Quién hizo qué |
+| [Privacidad](modules/privacy.md) | Exportar y borrar datos |
+| [Notificaciones y correo](modules/notifications-and-email.md) | Proveedores y plantillas |
+| [Plataforma](modules/platform.md) | Ajustes, «feature flags», UDC, health |
+
+## IA
+| Guía | Qué encuentras |
+|---|---|
+| [IA y agentes](modules/ai-and-agents.md) | Proveedores, chat, ejecuciones reanudables |
+| [Embeddings, RAG y coincidencia semántica](modules/embeddings-and-rag.md) | Vectores y búsqueda híbrida |
+| [Guardrails](modules/guardrails.md) | OWASP LLM Top 10 |
+| [MCP](modules/mcp.md) | Servidor, cliente, aprobaciones, tokens |
+| [Prompts y evals](modules/prompts-and-evals.md) | Versiones, A/B, medir la calidad |
+
+## Operación
+| Documento | Qué encuentras |
+|---|---|
+| [Configuración](CONFIGURATION.md) | Cada clave de `tenshi-config.json` y cada variable de entorno |
+| [Despliegue](DEPLOYMENT.md) | Compilación, Docker, pm2 o clúster nativo |
+| [Pruebas](TESTING.md) | Unitarias, de integración, e2e, pruebas opt-in, cobertura |
+| [Actualización](UPGRADING.md) | De 1.x a 2.0 |
+
+## Contribuir
+[CONTRIBUTING](../../CONTRIBUTING.md) · [SECURITY](../../SECURITY.md) · [CHANGELOG](../../CHANGELOG.md) · [CLAUDE.md](../../CLAUDE.md) · [AGENTS.md](../../AGENTS.md)

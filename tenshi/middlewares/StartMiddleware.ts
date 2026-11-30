@@ -8,7 +8,12 @@ import ConfigManager  from "tenshi/config/ConfigManager";
 import { debuggingMessage } from "tenshi/utils/logsUtils";
 import DeviceInfo from 'tenshi/objects/DeviceInfo';
 import { ConstGeneral, ConstMessages } from "tenshi/consts/Const";
-import { getIpAddress } from 'tenshi/utils/httpUtils';
+import { clientIpAddress } from 'tenshi/utils/trustedClientIp';
+import { isPublicPath, routesOf } from 'tenshi/middlewares/PublicRoutes';
+import { isMultiTenant } from 'tenshi/tenancy/Tenancy';
+import { runWithTenant } from 'tenshi/tenancy/TenantContext';
+import { eventContextOf } from 'tenshi/events/EventContext';
+import { inProcessIdentityOf } from 'tenshi/helpers/InProcessRequest';
 
 /**
  * Start Middleware function is the first middleware to be executed in the application.
@@ -21,6 +26,11 @@ import { getIpAddress } from 'tenshi/utils/httpUtils';
 async function StartMiddleware(req : Request, res: Response, next: NextFunction) {
 
     const config = ConfigManager.getInstance().getConfig();
+
+    // Preflight requests carry no credentials: CORS answers them before this middleware
+    if (req.method === 'OPTIONS') {
+        return next();
+    }
     // Create HttpAction object to handle the response
     const httpExec = new HttpAction(res);
 
@@ -31,11 +41,22 @@ async function StartMiddleware(req : Request, res: Response, next: NextFunction)
     let jwtData : JWTObject | null = null;
     let nextMethod = false;
 
-    // Check if the request path is excluded from JWT validation
-    const isPageOutJwt = config.HTTP_REQUEST.REQUEST_WITHOUT_JWT.some((path: string) => req.path.includes(path));
+    // The routes of the app, to know which route the path lands on (see PublicRoutes.ts)
+    const routes = routesOf(req.app);
+
+    // A request the application makes to itself (a tool of its MCP server) carries an identity the
+    // caller already checked; it cannot come from outside (see tenshi/helpers/InProcessRequest.ts)
+    const inProcessIdentity = inProcessIdentityOf(req);
+
+    // Check if the request path is excluded from JWT validation (exact route, never a piece of text)
+    const isPageOutJwt = inProcessIdentity !== null || isPublicPath(config.HTTP_REQUEST.REQUEST_WITHOUT_JWT, req.path, req.method, routes);
 
     // Check if the request path is excluded from API Key validation
-    const isPageOutApiKey = config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY.some((path: string) => req.path.includes(path));
+    const isPageOutApiKey = inProcessIdentity !== null || isPublicPath(config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY, req.path, req.method, routes);
+
+    if (inProcessIdentity !== null) {
+        jwtData = inProcessIdentity;
+    }
 
     // Validate JWT if the request path is not excluded
     if (!isPageOutJwt) {
@@ -64,8 +85,8 @@ async function StartMiddleware(req : Request, res: Response, next: NextFunction)
         }
     }
 
-    // Get the IP address of the request
-    const ipAddress = getIpAddress(req);
+    // Get the IP address of the request (the visitor's when a trusted server sends it, see trustedClientIp.ts)
+    const ipAddress = clientIpAddress(req);
 
     // Get the device information from the request headers
     const deviceInfo : DeviceInfo | null = getDeviceInfo(req);
@@ -79,6 +100,11 @@ async function StartMiddleware(req : Request, res: Response, next: NextFunction)
 
     // Execute the next middleware if the request can proceed
     if(nextMethod){
+        // In multi-tenant mode the rest of the request runs in the organization of its token
+        // (GenericRepository keeps the tenant entities to it; none chosen = they refuse to answer)
+        if (isMultiTenant()) {
+            return runWithTenant(jwtData?.org ?? null, () => next(), eventContextOf(res));
+        }
         next();
     }
 }

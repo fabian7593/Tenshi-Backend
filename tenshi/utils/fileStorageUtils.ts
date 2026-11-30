@@ -1,46 +1,23 @@
+import { getFileStorage } from "tenshi/services/FileStorage/FileStorageFactory";
+import { StoredFile } from "tenshi/services/FileStorage/IFileStorage";
 
-import s3 from 'tenshi/config/AWSS3Config';
-import ConfigManager  from "tenshi/config/ConfigManager";
+/*
+    Helpers of the file storage (see tenshi/services/FileStorage): the storage of
+    FILE_STORAGE.PROVIDER, "local" (default) or "s3".
+*/
 
-export async function uploadFile(file : Express.Multer.File, filename: string, isPublic: boolean) : Promise<any>{
-    const config = ConfigManager.getInstance().getConfig();
-    let urlBucket : string = "";
-    if(isPublic){
-        urlBucket = config.FILE_STORAGE.AWS.BUCKET_NAME + config.FILE_STORAGE.AWS.PUBLIC_FOLDER;
-    }else{
-        urlBucket = config.FILE_STORAGE.AWS.BUCKET_NAME;
-    }
-   
-    const params = {
-        Bucket: urlBucket,
-        Key: filename,
-        Body: file.buffer,
-        ContentType: file.mimetype,
-      };
-
-    try {
-        const result = await s3.upload(params).promise();
-        return result.Location;
-    } catch (error) {
-        throw new Error("Error Uploading file from S3");
-    }
+/**
+ * Saves an uploaded file (multer, memory storage) with the key [filename].
+ * @returns the saved file: its key, size, content type and public URL (public S3 files only)
+ */
+export async function uploadFile(file: Express.Multer.File, filename: string, isPublic: boolean): Promise<StoredFile> {
+    return getFileStorage().save(filename, file.buffer, { contentType: file.mimetype, isPublic });
 }
 
-
-export async function getFile(filename: string): Promise<string> {
-    const config = ConfigManager.getInstance().getConfig();
-    let urlBucket: string = config.FILE_STORAGE.AWS.BUCKET_NAME;
-    
-    const params = {
-        Bucket: urlBucket,
-        Key: filename,
-        Expires: config.FILE_STORAGE.AWS.MINUTES_LIMIT_PRIVATE_FILE,
-    };
-
-    try {
-        const signedUrl = s3.getSignedUrl('getObject', params);
-        return signedUrl;
-    } catch (error) {
-        throw new Error("Error fetching file from S3");
-    }
+/**
+ * A temporary address of a private file (S3 signed URL, FILE_STORAGE.AWS.MINUTES_LIMIT_PRIVATE_FILE),
+ * or null when the storage serves the files through the app (local).
+ */
+export async function getFile(key: string): Promise<string | null> {
+    return getFileStorage().getTemporaryUrl(key);
 }

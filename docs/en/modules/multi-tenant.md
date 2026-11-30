@@ -1,0 +1,302 @@
+# Multi-tenant (organizations)
+
+> **Modules covered:** `organizations`
+> **Level:** advanced  ·  **Reading time:** 19 min
+
+## Contents
+
+- [1. What it is and what it is for](#1-what-it-is-and-what-it-is-for)
+- [2. A small, complete example](#2-a-small-complete-example)
+- [3. How it works inside](#3-how-it-works-inside)
+- [4. Why it was built this way](#4-why-it-was-built-this-way)
+- [5. What it protects](#5-what-it-protects)
+- [6. Study the tests](#6-study-the-tests)
+- [7. For interviews](#7-for-interviews)
+- [8. Try it yourself](#8-try-it-yourself)
+
+## 1. What it is and what it is for
+
+A **tenant** is one customer of your app that must never see the data of another one: a company, a school, a team. In Tenshi the tenant is an **organization**. In `single` mode (the default) the app has one organization and works as always. In `multi` mode a user can belong to several organizations, **works inside one at a time**, and every row of a tenant table is filtered by that organization.
+
+The point of the module is that you do **not** add `WHERE tenant_id = ?` by hand in every query: the repository does it, and when it cannot know the organization it **refuses** (it "fails closed").
+
+## 2. A small, complete example
+
+Mode is chosen in `tenshi-config.json` (`TENANCY.MODE`, `"single"` or `"multi"`). The examples below run in `multi`.
+
+**Step 1. Create an organization.** Any user can; the creator becomes its **owner**.
+
+```bash
+curl -X POST http://localhost:3000/organization/add \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}" \
+  -H "Content-Type: application/json" -d '{ "name": "Acme" }'
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "id": "52a8713a-14e3-41fe-817f-1570202c51af",
+    "name": "Acme",
+    "status": "active",
+    "created_by": "e49b7dad-9e37-408f-a4e0-6e0cdb04c53f",
+    "closed_date": null,
+    "created_date": "2026-11-30T00:11:18.000Z",
+    "updated_date": "2026-11-30T00:11:18.000Z"
+  },
+  "info": "Organization created: you are its owner (enter it with POST /me/organization)"
+}
+```
+
+`GET /me/organizations` lists where I belong. `current: false` means no token of mine is working inside it yet:
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": [
+    { "organization_id": "52a8713a-14e3-41fe-817f-1570202c51af", "name": "Acme",
+      "role_code": "org_owner", "last_used_at": null, "current": false }
+  ],
+  "info": "Your organizations"
+}
+```
+
+**Step 2. Enter it.** The answer has **new tokens**; the old ones are closed.
+
+```bash
+curl -X POST http://localhost:3000/me/organization \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}" \
+  -H "Content-Type: application/json" -d '{ "organization_id": "52a8713a-14e3-41fe-817f-1570202c51af" }'
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "access_token": "<access-token>",
+    "refresh_token": "<refresh-token>",
+    "screens_access": ["ORGANIZATIONS", "PRODUCTS"],
+    "organization_id": "52a8713a-14e3-41fe-817f-1570202c51af",
+    "organization_role": "org_owner"
+  },
+  "info": "You are working in this organization now: use the new tokens"
+}
+```
+
+The new access token carries the organization and the role **in it**:
+
+```json
+{ "id": "e49b7dad-9e37-408f-a4e0-6e0cdb04c53f", "email": "ownerA@example.com", "role": "CUSTOMER",
+  "sid": "8b951cff-8c9e-43d0-900f-737aa811de55",
+  "org": "52a8713a-14e3-41fe-817f-1570202c51af", "org_role": "org_owner", "iat": 1795997479, "exp": 1796027479 }
+```
+
+`role` is still the role of the platform; `org_role` is the role inside Acme. The `GET /me/permissions` of this token answers the permissions of `org_owner` (level 70).
+
+**Step 3. The data is isolated.** The test suite declares a small tenant table (`test_tenant_note`, a fixture that only exists in the tests; your own tables are declared as shown in section 3). The owner of Acme creates a note and **tries to write it for another organization** by sending `tenant_id` in the body:
+
+```bash
+curl -X POST http://localhost:3000/test_tenant_note/add ... \
+  -d '{ "code": "a1", "title": "Invoice 1", "tenant_id": "<id-of-another-organization>" }'
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "id": 125, "code": "a1", "title": "Invoice 1",
+    "tenant_id": "52a8713a-14e3-41fe-817f-1570202c51af",
+    "user_id": "e49b7dad-9e37-408f-a4e0-6e0cdb04c53f"
+  },
+  "info": "Insert Entry Successful"
+}
+```
+
+The `tenant_id` of the body was **ignored**: the row got the organization of the token. Now the owner of another organization (Globex) asks for that note by its id. It is **not found** (404, never 403, so the answer does not even confirm the row exists), and its own list is empty:
+
+```json
+{ "status": { "id": 8, "message": "Not Found", "http_code": 404 }, "data": null, "info": "Entry doesn't exists" }
+```
+
+A user who has **not** entered any organization cannot read tenant rows at all:
+
+```json
+{ "status": { "id": 9, "message": "Forbidden", "http_code": 403 }, "data": null,
+  "info": "These rows belong to an organization: choose one first (POST /me/organization)" }
+```
+
+That is `403` with the code `TENANT_REQUIRED`. This is "the tenant filter fails closed".
+
+**Step 4. Invite a person.** The token of the invitation is shown **once**.
+
+```bash
+curl -X POST http://localhost:3000/organization_invitation/add ... -d '{ "email": "invitee@example.com" }'
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "id": 242,
+    "organization_id": "52a8713a-14e3-41fe-817f-1570202c51af",
+    "email": "invitee@example.com",
+    "role_code": "CUSTOMER",
+    "status": "pending",
+    "expires_at": "2026-12-03T00:11:19.000Z",
+    "invited_by": "e49b7dad-9e37-408f-a4e0-6e0cdb04c53f",
+    "accepted_by": null, "accepted_date": null, "revoked_date": null,
+    "created_date": "2026-11-30T00:11:19.000Z",
+    "token": "<invitation-token>"
+  },
+  "info": "Invitation created: share the token now, it is shown only once"
+}
+```
+
+The invited person (logged in with `invitee@example.com`) calls `POST /organization_invitation/accept` with `{ "token": "..." }` and gets `{ "organization_id": "...", "role_code": "CUSTOMER" }`. Then they enter the organization with `POST /me/organization`. The same token again answers `409 "The invitation was already used"`; a person with another email gets `403 "The invitation is for another email"`.
+
+**Step 5. The last owner cannot leave.** If the only owner tries to remove their own membership (`DELETE /organization_member/delete?id=...`):
+
+```json
+{ "status": { "id": 17, "message": "Conflict", "http_code": 409 }, "data": null,
+  "info": "This is the last active owner of the organization: give the owner role to another member first (there must always be one)" }
+```
+
+And a role the platform did not mark for organizations is refused: `403 "An organization cannot give this role: only the roles marked is_org_assignable by the super admin (GET /roles)"`.
+
+## 3. How it works inside
+
+```mermaid
+flowchart LR
+    T[JWT with org + org_role] --> M[StartMiddleware<br/>runWithTenant org]
+    M --> R[route -> controller -> service]
+    R --> G[GenericRepository]
+    G -->|tenant entity| F["adds WHERE tenant_id = org"]
+    G -->|no org in context| X[TenantRequiredError -> 403]
+    G -->|shared entity| P[no filter]
+```
+
+**Mode.** `TENANCY.MODE` is a **restart key**: the process fixes the mode when it starts (`fixTenancyModeAtStart`), so a hot reload cannot switch it half way. An unknown value (a typo like `"mutli"`) is refused at start instead of quietly running as `single`. `multi` also needs `MODULES.organizations = true`.
+
+**One schema for both modes.** The module `organizations` is on by default and creates its three tables (`organizations`, `organization_members`, `organization_invitations`) in every installation; the column `tenant_id` of tenant tables always exists (nullable). In `single` mode the routes of the module answer `404`. Moving from `single` to `multi` is therefore only a **data** change.
+
+**Declaring a tenant table.** In your module:
+
+```ts
+export const ordersModule = defineModule({
+    name: "orders",
+    entities: [Order],
+    tenantEntities: [Order],          // uses the column "tenant_id"
+    // or: tenantEntities: [{ entity: Order, column: "organization_id" }],
+});
+```
+
+**What `GenericRepository` does** for a tenant entity, in multi mode:
+- `findById`, `findAll`, `findByOptions`, `count`, `update`, `logicalRemove`, `remove` and the bulk methods add `column = organization` to the query (to every branch of a list `where`). A row of another organization is "not found": **404, never 403**.
+- `add()` writes the organization of the request; whatever the body says is overwritten. `update()` never changes the column.
+- Without an organization in the context it throws `TenantRequiredError`, which is answered as `403 TENANT_REQUIRED` (never a 500).
+- `createQueryBuilder()` is **refused** on a tenant entity (its `where()` would replace the filter). For a custom query use `getRepository()` and add `this.tenantWhere()` yourself.
+
+**The organization of the running code** lives in `AsyncLocalStorage` (`tenshi/tenancy/TenantContext.ts`), like the ambient transaction. `StartMiddleware` sets it from the token for the whole request.
+- `runWithTenant(orgId, fn)`: a flow that acts on a given organization (a **webhook** of a payment runs inside the organization of that payment).
+- `withoutTenant("reason", fn)`: reaches every organization. It needs a **written reason** and, inside a request, writes the security event `tenant.bypassed` (who and why). Only for system jobs and the platform super admin.
+- `requiredTenant()` throws if there is none.
+
+**Roles in an organization.** The `organization_members` row stores `role_code`, a role of the global roles table ([roles guide](roles-and-permissions.md)). Roles are **global templates**; an organization does not define its own. In multi mode the seed creates one more system role, **owner** (`TENANCY.OWNER_ROLE`, `org_owner`, level 70: below the admin, so an owner can never give admin). For a request inside an organization, `res.locals.jwtData.role` holds the **effective** role (the membership's) and `platform_role` the platform one. So permissions, `GET /me/permissions`, levels and audit use the organization role with no change in your routes. The platform **super admin stays global**: to look inside an organization it must enter it with `POST /me/organization` (audited with `platform_admin: true`).
+
+Two rules limit which roles an organization can give: only roles with `is_org_assignable` (client and owner at first, changed only by the super admin), and never a role with a permission that the actor does not have.
+
+**Members and invitations.** Both are tenant tables themselves. A member has a state `active`, `suspended` or `removed`. Removing, suspending or changing the role of a member **ends their sessions in that organization** and moves the version stamp, so it is effective at once in every process. An invitation stores only the **SHA-256** of its token, lives `TENANCY.INVITATION_TTL_HOURS` (72, max 720), is for one email and one use (accepting runs with `FOR UPDATE`).
+
+**Last owner.** Removing, suspending or demoting an owner, or closing or deleting their account, runs `assertKeepsAnActiveOwner`: it locks the rows of the active owners (`SELECT ... FOR UPDATE`) in the same transaction. Two removals at once leave one owner (`409 last_owner`).
+
+**A closed organization is not deleted**: `status = closed`, its data stays, its sessions end and nobody can enter.
+
+**Switching = a new session.** `POST /me/organization` checks the active membership of an active organization, **closes the current session** (`end_reason: organization_switched`) and opens another one with `method: switch`. A token is valid for **one** organization. At login, the user enters the organization used last (`last_used_at`). The refresh keeps the organization of its session.
+
+**Moving from `single` to `multi`** (`tenshi/tenancy/TenancyMigration.ts`):
+
+```bash
+npm run tenancy:status
+npm run tenancy:to-multi -- --owner=admin@example.com --name="My company"
+# then set TENANCY.MODE to "multi" in the config and restart
+```
+
+`to-multi` runs the pending migrations and the seed, shows what it will do, asks you to write `migrate to multi` (or `--confirm="migrate to multi"` in a script), writes a `.sql` **backup** into `backups/`, and in one transaction creates (or reuses) the default organization, fills the empty tenant column of every tenant table, and makes every account a member with its current role (the owner gets `org_owner`). Nothing is deleted, and you can run it again to complete what is missing. `npm run tenancy:to-single` only checks that going back is possible (refused with more than one organization); it changes nothing.
+
+**Routes** (all answer `404` in `single`): `GET /organization/get_all` (`organization.get_all`), `POST /organization/add` (`organization.create`), `PUT /organization/edit` and `DELETE /organization/delete?id=` (`organization.update`, `organization.close`), `GET /me/organizations`, `POST /me/organization`; members `GET /organization_member/get|get_all`, `POST .../add`, `PUT .../edit?id=`, `DELETE .../delete?id=`; invitations `GET /organization_invitation/get|get_all`, `POST .../add`, `DELETE .../delete?id=` (revoke), `POST .../accept`.
+
+| Key | Default | What it does |
+|-----|---------|--------------|
+| `TENANCY.MODE` | `single` | `single` or `multi`. **Restart.** |
+| `TENANCY.OWNER_ROLE` | `org_owner` | Code of the owner role. |
+| `TENANCY.MEMBER_ROLE` | empty (= `ROLES.CLIENT_ROLE`) | Default role of a new member. |
+| `TENANCY.INVITATION_TTL_HOURS` | `72` | Life of an invitation (max 720). |
+
+See [the configuration reference](../CONFIGURATION.md).
+
+## 4. Why it was built this way
+
+- **The same schema in both modes.** The alternative was a different set of tables for multi-tenant. That makes the migration between modes a risky schema change and doubles the test matrix. With one schema and a nullable `tenant_id`, going to `multi` only fills data, and `schemaDiff` stays empty in both modes. Cost: three small tables and a column that is unused in `single`. See [ADR 0003](../adr/0003-same-schema-single-and-multi-tenant.md).
+- **The filter lives in the repository and fails closed.** The alternatives were a `WHERE` in every query (one forgotten query is a data leak), or a database per tenant (strong isolation but a heavy operation). With a shared database and a filter in `GenericRepository`, the safe path is the default, and "no organization" is an error, not "everything". Cost: a custom SQL query must remember `tenantWhere()`; `createQueryBuilder()` refuses on purpose to remind you. See [ADR 0018](../adr/0018-tenant-filter-fails-closed.md).
+- **404 and not 403** for another tenant's row. A 403 says "it exists but you may not". A 404 reveals nothing.
+- **Switching organization creates a new session.** Each session (and its tokens) belongs to one organization, so "remove this person from that organization" is "close their sessions there" with the mechanism that already exists, and no extra query on every request. Cost: two browser tabs in two organizations of the same user cannot live together (the second switch closes the first).
+- **Roles are global templates**, with the membership choosing one. Per-organization roles would need a different unique index (`UNIQUE(organization_id, code)` does not work in MariaDB when `organization_id` is `NULL`) and a bigger permission cache. It stays as a future improvement; the effective role is already the single point of change.
+- **One role per user still holds** ([ADR 0002](../adr/0002-one-role-per-user.md)): the user has one platform role, and one role per membership.
+
+## 5. What it protects
+
+- **Cross-tenant reads and writes**: another organization's rows are invisible for read, list, count, edit and delete, also with a guessed id or a forged `tenant_id` in the body.
+- **Forgotten filters**: no organization = error; `createQueryBuilder()` refused.
+- **Escalation inside an organization**: nobody gives a role of their level or higher, nor a role with a permission they lack, nor a platform role (`is_org_assignable`).
+- **Orphan organizations**: the last owner cannot leave (with row locks, so two at once cannot both succeed).
+- **Stale access**: a removed or suspended member loses their token for that organization at once, in all processes.
+- **Invitation abuse**: the token is stored as a hash and shown once, is single-use, bound to an email, expires, and a revoked one never works. The token never goes into an event or the audit.
+- **Jobs and webhooks without a request** run **without** an organization, so touching a tenant table from them fails until they use `runWithTenant` or `withoutTenant("reason")`. That is intended; it forces a decision.
+- **Common mistakes**: a cache key of tenant data without the organization (include it: `currentOrganizationId()`); raw SQL on a tenant table without `tenantWhere()`.
+
+## 6. Study the tests
+
+| File | Look for |
+|------|----------|
+| `test/e2e/Organizations.e2e.test.ts` | `a user of A never reads, lists, counts, edits or deletes the rows of B (not with another id, not with tenant_id in the body)`; `without a membership nobody enters an organization; without an organization the tenant rows are refused (403)`; `an organization never stays without an active owner, also with two removals at the same time`; `invitations: once, for the invited email, before they expire, and never after a revocation`; `closing an organization ends every session in it...`. |
+| same file | `creating an organization makes the user its owner; POST /me/organization gives tokens for it and ends the old session`; `an organization only gives the roles the super admin marked, and never one with a permission its owner lacks`. |
+| `test/integration/Tenancy.test.ts` | `multi-tenant mode has the same schema: the migrations are the entities (schemaDiff empty)`; `GenericRepository keeps every query of a tenant entity in the organization of the context, and fails closed without one`; `single -> multi: refused with two organizations; with the confirmation and a backup it moves the data, and it can run again`. |
+| `test/unit/Tenancy.test.ts` | `runWithTenant keeps it across awaits; requiredTenant fails closed; withoutTenant needs a reason and is audited`; `multi-tenant: every generic method keeps to the organization of the context; the body never chooses it`; `single mode: nothing changes`. |
+| `test/e2e/BillingMulti.e2e.test.ts` | The subscription, the counters and the coupons belong to the organization (see the [billing guide](billing.md)). |
+| `test/support/entities/TestTenantNote.ts` and `test/e2e/fixtures/TestTenantNoteRoutes.ts` | The smallest example of a tenant table and its module. |
+
+## 7. For interviews
+
+**Q:** What are the three ways to isolate tenants and which does Tenshi use?
+**A:** A database per tenant, a schema per tenant, or one shared schema with a tenant column. Tenshi uses the shared schema with `tenant_id`: cheapest to run and migrate, with the isolation enforced in the repository instead of the database.
+
+**Q:** What does "fails closed" mean here?
+**A:** If the code cannot tell which organization it acts for, the query is refused (403 `TENANT_REQUIRED`) instead of running without a filter. A missing filter would leak every tenant's data; a refusal only breaks one request.
+
+**Q:** Why does another tenant's row answer 404 and not 403?
+**A:** A 403 confirms the row exists. A 404 is what the caller would get for a row that does not exist, so there is nothing to probe (it also stops ID enumeration).
+
+**Q:** How does a background job or webhook, which has no request, know the tenant?
+**A:** It does not. The organization lives in `AsyncLocalStorage`, set from the token of a request. A webhook looks up the payment and runs with `runWithTenant(payment.organization_id)`; a system job uses `withoutTenant("reason")`, which is explicit and audited.
+
+**Q:** A user belongs to two organizations. How are permissions decided?
+**A:** The token has one active organization and the role of the membership there (`org_role`). Permission checks use that effective role. To act in the other organization the user switches, which closes the old session and issues new tokens.
+
+## 8. Try it yourself
+
+The tenancy rules without a database:
+
+```bash
+npx jest test/unit/Tenancy.test.ts
+```
+
+Observe `runWithTenant keeps it across awaits; requiredTenant fails closed; withoutTenant needs a reason and is audited` in the list of passing tests, and read what it asserts.
+
+Then with the app running (`npm run dev`) in `single` mode, run `npm run tenancy:status`: it prints the mode, the number of organizations and, per tenant table, how many rows have no organization. To see the full flow with a database, run the e2e test and read its first test next to the responses of this guide (it needs the test database of [TESTING.md](../TESTING.md)):
+
+```bash
+npx jest test/e2e/Organizations.e2e.test.ts --runInBand
+```
+
+---
+**Previous:** [Transactions and concurrency](../core/transactions-and-concurrency.md) · **Next:** [Billing: plans, subscriptions, coupons](billing.md) · **Index:** [Documentation index](../README.md)

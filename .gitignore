@@ -2,10 +2,40 @@
 .vscode/
 node_modules/
 build/
+coverage/
+logs/
 tmp/
 temp/
+.tmp-test/
+
+# Environment files (secrets): never committed
 .env
+.env.*
+*.env
+
+# The configuration of each environment (tenshi-config.staging.json, tenshi-config.prod.json...) is committed: it has no
+# secrets (they are in .env or in TENSHI_* variables; npm run tenshi config check warns when one is written in a file).
+# Only the file of your own machine is ignored.
+tenshi-config.local.json
+
+# Old configuration names
 unbreakable.config.json
 unbreakable.local.json
 unbreakable.empty.json
-logs/
+
+# Uploaded files of the local storage (FILE_STORAGE.LOCAL.PATH) and the PM2 home of npm run start:cluster
+storage/
+.pm2/
+
+# The backups of npm run module:purge (they hold the data of the users)
+backups/
+
+# The files of the local embedding model (EMBEDDINGS.LOCAL.PATH, npm run embeddings:download): hundreds of MB
+models/
+
+# The backups of tenshi-config.json that npm run tenshi init --force keeps
+tenshi-config.json.bak-*
+tenshi-config.*.json.bak-*
+
+# Process id of the native cluster of npm run start:cluster (when pm2 is not installed)
+.tenshi-cluster.pid

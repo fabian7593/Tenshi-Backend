@@ -1,0 +1,236 @@
+import { PaymentProviderConfig } from "tenshi/config/ConfigManager";
+import { PaymentError } from "tenshi/payments/PaymentErrors";
+import { headerValue, parseJsonBody } from "tenshi/payments/PaymentHttp";
+import { formatAmount } from "tenshi/payments/Money";
+import { randomToken } from "tenshi/security/randomTokens";
+import { signatureHeader, timestampedSignatureProblem } from "tenshi/security/HmacSignature";
+import { IPaymentProvider, PaymentProviderOptions } from "tenshi/payments/providers/IPaymentProvider";
+import {
+    CreatePaymentInput, NextAction, PaymentCapabilities, PaymentLookup, PaymentStatus, ProviderPaymentLookup, ProviderPaymentResult,
+    ProviderPaymentState, ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, WebhookRequest,
+} from "tenshi/payments/PaymentTypes";
+
+/*
+    A payment provider that charges nothing and calls nobody: for development and tests. It has the
+    four flows and signs its webhooks like a real provider, so the whole path (start, next action,
+    webhook, subscription) can be tried without accounts or keys. The production guard refuses it.
+
+    It keeps what it did by the idempotency key Tenshi sends, so findPayment / findRefund (the
+    reconciliation) can look up an operation whose answer was lost.
+
+    Direct flow, by the token the "front end" sends (a real provider's library would make it):
+        fake_tok_success       paid at once (also kept as the saved method for renewals)
+        fake_tok_3ds           requires_action: the bank asks for 3-D Secure (then a webhook says how it went)
+        fake_tok_decline       declined
+        fake_tok_timeout: PAID, but the answer is lost (a timeout): the payment stays "unknown"
+                               until the reconciliation finds it paid
+        fake_tok_unreachable: the request never arrives (a network error): nothing is charged
+    Redirect / embedded: pending until a webhook arrives. Manual: fake transfer instructions.
+    Refunds, by the reason: "fake_fail" is refused; "fake_timeout" is REFUNDED but the answer is lost;
+    "fake_unreachable" never arrives.
+
+    Webhooks (POST /payments/webhooks/fake), signed with PAYMENTS.PROVIDERS.FAKE.WEBHOOK_SECRET:
+        Fake-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">
+        { "id": "evt_1", "type": "payment.succeeded", "data": { "payment_id": "fake_pay_...", "reference": "PAY-...", "amount": 700, "currency": "USD" } }
+    Types: payment.succeeded, payment.failed, payment.canceled, refund.succeeded (data.refund_amount),
+    subscription.renewed, subscription.failed, subscription.canceled (data.subscription_id).
+    FakeProvider.signedWebhook() builds one (tests, scripts).
+*/
+
+/** The state of the fake payments of this process (what retrievePayment answers). */
+const fakeStates = new Map<string, PaymentStatus>();
+/** What the fake provider answered for each idempotency key (payments and refunds). */
+const paymentsByKey = new Map<string, ProviderPaymentResult>();
+const refundsByKey = new Map<string, ProviderRefundResult>();
+
+/** The tokens of the direct flow. */
+export const FAKE_TOKENS = Object.freeze({
+    SUCCESS: "fake_tok_success", THREE_DS: "fake_tok_3ds", DECLINE: "fake_tok_decline",
+    TIMEOUT: "fake_tok_timeout", UNREACHABLE: "fake_tok_unreachable",
+});
+
+/** The reasons of a refund that simulate the provider (the rest are refunded at once). */
+export const FAKE_REFUND_REASONS = Object.freeze({ FAIL: "fake_fail", TIMEOUT: "fake_timeout", UNREACHABLE: "fake_unreachable" });
+
+const EVENT_STATUS: Record<string, PaymentStatus> = {
+    "payment.succeeded": "succeeded",
+    "payment.failed": "failed",
+    "payment.canceled": "canceled",
+};
+
+/** The error a real provider gives when its answer never arrives. */
+function lostAnswer(): PaymentError {
+    return new PaymentError("provider_unavailable", "Fake at checkout.fake.invalid failed: no answer in time (simulated timeout)");
+}
+
+function unreachable(): PaymentError {
+    return new PaymentError("provider_unavailable", "Fake at checkout.fake.invalid failed: it cannot be reached (simulated)");
+}
+
+export class FakeProvider implements IPaymentProvider {
+    readonly name = "fake";
+    private readonly checkoutUrl: string;
+    private readonly now: () => number;
+
+    constructor(private readonly settings: PaymentProviderConfig, options: PaymentProviderOptions) {
+        this.checkoutUrl = String(settings.CHECKOUT_URL || "https://checkout.fake.invalid/pay").replace(/\/+$/, "");
+        this.now = options.now ?? Date.now;
+    }
+
+    capabilities(): PaymentCapabilities {
+        return { flows: ["direct", "redirect", "embedded", "manual"], refunds: true, partialRefunds: true,
+                 subscriptions: false, recurringCharges: true, webhooks: "signed" };
+    }
+
+    async createPayment(input: CreatePaymentInput): Promise<ProviderPaymentResult> {
+        const token = input.flow === "direct" ? input.paymentMethodToken ?? null : null;
+        return this.once(input.idempotencyKey, token, () => {
+            const id = `fake_pay_${randomToken(12)}`;
+            const secret = `${id}_secret_fake`;
+            switch (input.flow) {
+                case "direct":
+                    return this.charge(id, token);
+                case "redirect":
+                    return this.pending(id, { type: "redirect", url: `${this.checkoutUrl}?payment=${id}&reference=${encodeURIComponent(input.reference)}` });
+                case "embedded":
+                    return this.pending(id, { type: "embedded", provider: this.name, client_secret: secret, iframe_url: `${this.checkoutUrl}/embedded?payment=${id}` });
+                default:
+                    return this.pending(id, {
+                        type: "manual_instructions", method: "FAKE_TRANSFER", reference: input.reference, amount: input.amount, currency: input.currency,
+                        amount_display: formatAmount(input.amount, input.currency),
+                        instructions: { text: "Fake manual payment: upload any receipt, an admin approves it." },
+                        upload_url: `/me/payments/${input.paymentId}/proof`,
+                    });
+            }
+        });
+    }
+
+    async chargeRecurring(input: CreatePaymentInput & { paymentMethodRef: string }): Promise<ProviderPaymentResult> {
+        return this.once(input.idempotencyKey, input.paymentMethodRef, () => this.charge(`fake_pay_${randomToken(12)}`, input.paymentMethodRef));
+    }
+
+    /**
+     * Does [work], remembers it by its idempotency key (for findPayment), and simulates the lost
+     * answers of the timeout and unreachable tokens.
+     */
+    private once(idempotencyKey: string, token: string | null, work: () => ProviderPaymentResult): ProviderPaymentResult {
+        if (token === FAKE_TOKENS.UNREACHABLE) throw unreachable();
+        const result = work();
+        paymentsByKey.set(idempotencyKey, result);
+        if (result.providerPaymentId) fakeStates.set(result.providerPaymentId, result.status);
+        if (token === FAKE_TOKENS.TIMEOUT) throw lostAnswer();
+        return result;
+    }
+
+    /** The direct flow: the outcome is chosen by the token. */
+    private charge(id: string, token: string | null): ProviderPaymentResult {
+        if (token === FAKE_TOKENS.SUCCESS || token === FAKE_TOKENS.TIMEOUT) {
+            return { providerPaymentId: id, status: "succeeded", nextAction: { type: "none" }, paymentMethodRef: token };
+        }
+        if (token === FAKE_TOKENS.THREE_DS) {
+            return { providerPaymentId: id, status: "requires_action",
+                     nextAction: { type: "authenticate", provider: this.name, client_secret: `${id}_secret_fake`, url: `${this.checkoutUrl}/3ds?payment=${id}` } };
+        }
+        if (token === FAKE_TOKENS.DECLINE) {
+            return { providerPaymentId: id, status: "failed", nextAction: { type: "none" }, failureReason: "card_declined" };
+        }
+        throw new PaymentError("invalid_request",
+            `Unknown fake payment token: send payment_method_token ${FAKE_TOKENS.SUCCESS}, ${FAKE_TOKENS.THREE_DS} or ${FAKE_TOKENS.DECLINE}`);
+    }
+
+    private pending(id: string, nextAction: NextAction): ProviderPaymentResult {
+        return { providerPaymentId: id, status: "pending", nextAction };
+    }
+
+    async retrievePayment(providerPaymentId: string): Promise<ProviderPaymentState> {
+        return { status: fakeStates.get(providerPaymentId) ?? "pending" };
+    }
+
+    async confirmPayment(providerPaymentId: string): Promise<ProviderPaymentState> {
+        return this.retrievePayment(providerPaymentId);
+    }
+
+    async cancelPayment(providerPaymentId: string): Promise<void> {
+        fakeStates.set(providerPaymentId, "canceled");
+    }
+
+    /** By its id, or by the idempotency key it was started with. */
+    async findPayment(lookup: PaymentLookup): Promise<ProviderPaymentLookup> {
+        const id = lookup.providerPaymentId ?? paymentsByKey.get(lookup.idempotencyKey)?.providerPaymentId ?? null;
+        if (id === null || !fakeStates.has(id)) return { found: false };
+        return { found: true, providerPaymentId: id, status: fakeStates.get(id) as PaymentStatus };
+    }
+
+    async refund(input: RefundInput): Promise<ProviderRefundResult> {
+        if (input.reason === FAKE_REFUND_REASONS.UNREACHABLE) throw unreachable();
+        const result: ProviderRefundResult = input.reason === FAKE_REFUND_REASONS.FAIL
+            ? { providerRefundId: null, status: "failed", failureReason: "refund_declined" }
+            : { providerRefundId: `fake_re_${randomToken(9)}`, status: "succeeded" };
+        refundsByKey.set(input.idempotencyKey, result);
+        if (input.reason === FAKE_REFUND_REASONS.TIMEOUT) throw lostAnswer();
+        return result;
+    }
+
+    /** By the idempotency key of the refund ("refund:<id>"). */
+    async findRefund(lookup: RefundLookup): Promise<ProviderRefundLookup> {
+        const result = refundsByKey.get(lookup.idempotencyKey);
+        return result ? { found: true, ...result } : { found: false };
+    }
+
+    async parseWebhook(request: WebhookRequest): Promise<ProviderWebhookEvent[]> {
+        const problem = timestampedSignatureProblem({
+            payload: request.rawBody,
+            header: headerValue(request.headers, "fake-signature"),
+            secret: String(this.settings.WEBHOOK_SECRET ?? ""),
+            toleranceSeconds: 300,
+            nowSeconds: Math.floor(this.now() / 1000),
+        });
+        if (problem !== null) {
+            throw new PaymentError("invalid_signature", `The fake webhook was refused: ${problem}`);
+        }
+        const body = parseJsonBody(request.rawBody, "fake");
+        const type = String(body.type ?? "");
+        const data = body.data ?? {};
+        const base: ProviderWebhookEvent = {
+            eventId: String(body.id ?? ""),
+            type,
+            kind: "ignored",
+            providerPaymentId: data.payment_id ? String(data.payment_id) : null,
+            reference: data.reference ? String(data.reference) : null,
+            amount: Number.isSafeInteger(data.amount) ? data.amount : null,
+            currency: typeof data.currency === "string" ? data.currency : null,
+            providerSubscriptionId: data.subscription_id ? String(data.subscription_id) : null,
+        };
+        if (base.eventId === "") {
+            throw new PaymentError("invalid_request", "The fake webhook has no id");
+        }
+        if (EVENT_STATUS[type]) {
+            if (base.providerPaymentId) fakeStates.set(base.providerPaymentId, EVENT_STATUS[type]);
+            return [{ ...base, kind: "payment", status: EVENT_STATUS[type], failureReason: data.reason ? String(data.reason) : null }];
+        }
+        if (type === "refund.succeeded") {
+            return [{ ...base, kind: "refund", refundAmount: Number(data.refund_amount ?? 0), providerRefundId: data.refund_id ? String(data.refund_id) : null }];
+        }
+        if (type === "subscription.renewed") return [{ ...base, kind: "subscription_renewed", status: "succeeded" }];
+        if (type === "subscription.failed") return [{ ...base, kind: "subscription_failed", status: "failed" }];
+        if (type === "subscription.canceled") return [{ ...base, kind: "subscription_canceled" }];
+        return [base];
+    }
+
+    /**
+     * A webhook as the fake provider would send it: the body and the headers, signed with [secret]
+     * (PAYMENTS.PROVIDERS.FAKE.WEBHOOK_SECRET). For tests and scripts.
+     */
+    static signedWebhook(secret: string, event: { id: string; type: string; data: Record<string, unknown> },
+                         timestamp: number = Math.floor(Date.now() / 1000)): { body: string; headers: Record<string, string> } {
+        const body = JSON.stringify(event);
+        return { body, headers: { "content-type": "application/json", "fake-signature": signatureHeader(secret, body, timestamp) } };
+    }
+
+    /** Tests only: forget the fake payments and refunds of this process. */
+    static resetStates(): void {
+        fakeStates.clear();
+        paymentsByKey.clear();
+        refundsByKey.clear();
+    }
+}

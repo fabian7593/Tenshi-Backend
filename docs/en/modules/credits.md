@@ -1,0 +1,278 @@
+# AI credits
+
+> **Modules covered:** `credits`
+> **Level:** intermediate  ·  **Reading time:** 14 min
+
+## Contents
+
+- [1. What it is and what it is for](#1-what-it-is-and-what-it-is-for)
+- [2. A small, complete example](#2-a-small-complete-example)
+- [3. How it works inside](#3-how-it-works-inside)
+- [4. Why it was built this way](#4-why-it-was-built-this-way)
+- [5. What it protects](#5-what-it-protects)
+- [6. Study the tests](#6-study-the-tests)
+- [7. For interviews](#7-for-interviews)
+- [8. Try it yourself](#8-try-it-yourself)
+
+## 1. What it is and what it is for
+
+Calling an AI model costs real money, so a SaaS needs to limit how much each customer can spend. The module `credits` gives every owner (a user, or an organization in multi-tenant mode) a **wallet** of "AI credits". Before each AI call Tenshi **holds** some credits, and after the call it **charges** what was really used.
+
+If the wallet is empty, the call is refused with HTTP **402 Payment Required** and the model is never called. Credits come from the plan of the subscription (every billing period), from packs bought with the [payments module](payments.md), or from an admin.
+
+## 2. A small, complete example
+
+A new user has no credits. The module is off by default: turn it on with `MODULES.credits = true` in `tenshi-config.json` (it depends on `billing`), run the migrations and restart.
+
+**Step 1. The wallet is empty.**
+
+```bash
+curl http://localhost:3000/me/credits \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}"
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "owner": { "type": "user", "id": "1ef469bf-877e-4a9a-b78f-897a81b1afb8" },
+    "balance": 0,
+    "reserved": 0,
+    "available": 0,
+    "expiring_soon": []
+  },
+  "info": "Get Entry Successful"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `owner` | Who owns the wallet: `user`, or `organization` in multi-tenant mode. |
+| `balance` | All credits the owner has, including the ones held right now. |
+| `reserved` | Credits held by AI calls that are running. |
+| `available` | `balance - reserved`: what can still be spent. |
+| `expiring_soon` | Credits that expire within `CREDITS.EXPIRING_SOON_DAYS` (`[{ credits, expires_at }]`). |
+
+**Step 2. An AI call without credits is refused.**
+
+```bash
+curl -X POST http://localhost:3000/ai/chat \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}" \
+  -H "Content-Type: application/json" -d '{ "message": "Hello" }'
+```
+
+```json
+{
+  "status": { "id": 18, "message": "Payment Required", "http_code": 402 },
+  "data": null,
+  "info": "This needs 5 AI credits and 0 are available: buy a pack (GET /me/credits/packs) or wait for the next period of the plan"
+}
+```
+
+The `info` says what to do. A client can show a "buy credits" button when it sees a 402.
+
+**Step 3. An admin adds credits.** The call needs an `Idempotency-Key` header (see [idempotency](../GLOSSARY.md#idempotency)): sending the same request twice adds the credits once.
+
+```bash
+curl -X POST http://localhost:3000/credits/wallets/user/<user-id>/adjust \
+  -H "Authorization: Bearer {{admin_token}}" -H "x-api-key: {{api_key}}" \
+  -H "Idempotency-Key: gift-2026-001" -H "Content-Type: application/json" \
+  -d '{ "amount": 5000, "reason": "welcome gift" }'
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "entry": {
+      "id": 1302,
+      "type": "adjust",
+      "amount": 5000,
+      "balance_after": 5000,
+      "reserved_after": 0,
+      "available_after": 5000,
+      "reason": "welcome gift",
+      "reference": "admin:7e4d560b-5d2a-4fde-8965-f499f36e1ebf",
+      "created_date": "2026-11-30T00:04:47.000Z"
+    },
+    "credits": {
+      "owner": { "type": "user", "id": "1ef469bf-877e-4a9a-b78f-897a81b1afb8" },
+      "balance": 5000, "reserved": 0, "available": 5000, "expiring_soon": []
+    }
+  },
+  "info": "Credits adjusted"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `entry.type` | The kind of movement (`adjust` here). |
+| `entry.amount` | Signed number: positive adds, negative takes. |
+| `balance_after`, `reserved_after`, `available_after` | The wallet numbers right after this row. |
+| `entry.reference` | Where it came from: `admin:<id>`, `reservation:<id>`, `ai_usage:<id>`, `payment:<id>`. |
+| `credits` | The wallet after the change (same shape as `GET /me/credits`). |
+
+**Step 4. The same chat now works, and the ledger tells what happened.**
+
+```bash
+curl "http://localhost:3000/me/credits/history?size=10" \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}"
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "rows": [
+      { "id": 1306, "type": "consume", "amount": -1, "balance_after": 4999, "reserved_after": 0, "available_after": 4999,
+        "reason": "chat fake/fake-chat", "reference": "ai_usage:2792", "created_date": "2026-11-30T00:04:47.000Z" },
+      { "id": 1305, "type": "release", "amount": 5, "balance_after": 5000, "reserved_after": 0, "available_after": 5000,
+        "reason": "chat fake/fake-chat", "reference": "reservation:295", "created_date": "2026-11-30T00:04:47.000Z" },
+      { "id": 1303, "type": "reserve", "amount": -5, "balance_after": 5000, "reserved_after": 5, "available_after": 4995,
+        "reason": "chat", "reference": "reservation:295", "created_date": "2026-11-30T00:04:47.000Z" },
+      { "id": 1302, "type": "adjust", "amount": 5000, "balance_after": 5000, "reserved_after": 0, "available_after": 5000,
+        "reason": "welcome gift", "reference": "admin:7e4d560b-5d2a-4fde-8965-f499f36e1ebf", "created_date": "2026-11-30T00:04:47.000Z" }
+    ],
+    "pagination": { "total": 4, "page": 1, "size": 10, "total_pages": 1 }
+  },
+  "info": "Get Entries Successful"
+}
+```
+
+Read it from the bottom (oldest) to the top (newest). The call **reserved** 5 credits (the estimate), then **released** them, then **consumed** 1 (what the model really used). The balance went from 5000 to 4999. This is the whole idea in four rows.
+
+Other routes of the module (the admin also manages them with the usual CRUD: `/credit_pack/*`, `/ai_credit_rate/*`):
+
+| Route | Who | What |
+|---|---|---|
+| `GET /me/credits/packs` | any user | The packs on sale (`name`, `credits`, `price` in minor units, `currency`). |
+| `POST /me/credits/packs/:id/purchase` | any user (`organization.billing` in multi-tenant) | Starts a payment for a pack. `Idempotency-Key` required. |
+| `GET /credits/wallets/:ownerType/:ownerId` | `credits.read` | Any wallet and its ledger. |
+| `POST /credits/wallets/:ownerType/:ownerId/adjust` | `credits.adjust` | Add or take credits; always audited (`credits.adjusted`). |
+
+## 3. How it works inside
+
+Three ideas: a **wallet**, an **append-only ledger** (rows are only inserted, never edited) and **lots** (where the credits came from and how many are left in each).
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant AI as AIClient
+    participant M as Credit meter
+    participant W as Wallet (locked)
+    participant P as Model provider
+    C->>AI: POST /ai/chat
+    AI->>M: reserve(estimate)
+    M->>W: lock wallet, available >= estimate?
+    alt not enough
+        M-->>C: 402, provider never called
+    else enough
+        M->>W: reserved += estimate (ledger: reserve)
+        AI->>P: call the model
+        P-->>AI: answer + real token usage
+        AI->>M: settle(real usage)
+        M->>W: release the hold, consume the real cost (ledger: release, consume)
+        AI-->>C: 200 answer
+    end
+```
+
+Step by step:
+
+1. **Estimate.** Before the call: `characters / 3 + max_tokens`, converted to credits with the rate of the model. Three characters per token is on the safe side (English is about four).
+2. **Reserve.** In **one transaction** the wallet row is locked (`SELECT ... FOR UPDATE`). If `amount > balance - reserved` Tenshi throws `insufficient_credits`, which becomes the 402. Otherwise a `credit_reservations` row and a `reserve` ledger row are written.
+3. **Call the model.** The provider answers with the real token usage (`ai_usage` row).
+4. **Settle.** Again in one transaction: the hold is freed (`release` row) and the **real** cost is charged (`consume` row, with `reference = ai_usage:<id>`). It is rounded **up**, so a call with tokens never costs 0, and it is capped at what is available, so the balance never goes below 0.
+5. **If the call fails**, everything is released. If the settle itself fails, the call still returns its answer; the reservation expires by itself after `CREDITS.RESERVATION_MINUTES` and the job `tenshi:credits` (every 5 minutes) frees it.
+
+**Where credits come from**
+
+- **Plan credits.** When the billing module starts a period it publishes `billing.period_started`. The module gives `plan_credits.ai` once per period (the ledger key is `period:<id>`, so a repeated event adds nothing). It uses the durable queue when the module `queue` is on (see [Queue and jobs](queue-and-jobs.md)).
+- **Packs.** `credit_packs` are what the admin sells. A purchase starts a payment with the purpose `credit_pack`; the credits are added **inside the same transaction** that marks the payment as succeeded, whichever way it was confirmed (see [Payments](payments.md)).
+- **Adjustments.** An admin adds or takes credits with a reason.
+
+**Lots and expiry.** Each period or pack becomes a `credit_lots` row with `remaining`. Consumption takes first from the lots that expire first. With `CREDITS.ROLLOVER = false` (default) the credits of a period end with the period: the job writes an `expire` row. Packs and adjustments never expire.
+
+**Rates.** `ai_credit_rates` say how many credits one million tokens cost (input, output, optionally cached input). The lookup order is: the exact provider and model, then the provider with model `*`, then `*` with the model, then the default row `*`/`*` (seeded with 1000/4000, cannot be deleted).
+
+**Refunds.** A refund of a pack payment takes back the same share of the credits as the share of money refunded, rounded up, but never more than what is left unused of that pack and never more than what is available now.
+
+**Pause by percent.** The hook `setReservationCheck` runs before every reservation, with the wallet locked. `tenshi/credits/CreditBudget.ts` uses it so that a long agent run pauses before using more than `AI.CREDITS.PAUSE_AT_PERCENT` (90) of the credits of the period.
+
+**Guard a route.** `RequestHandlerBuilder.requireCredits(n)` (or the middleware `requireCredits(n)`) answers 402 before doing work if fewer than `n` credits are available. It only checks; the AI calls reserve and charge their own.
+
+**Configuration** (see [CONFIGURATION](../CONFIGURATION.md)):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `MODULES.credits` | `false` | Turns the module on. Off: AI works with no credits; routes answer 404 `CREDITS_DISABLED`; the data stays. |
+| `CREDITS.ROLLOVER` | `false` | `true`: credits of a period carry over instead of expiring. |
+| `CREDITS.RESERVATION_MINUTES` | `15` | How long an unfinished hold lives before the job frees it. |
+| `CREDITS.EXPIRING_SOON_DAYS` | `7` | The window of `expiring_soon`. |
+| `AI.CREDITS.PAUSE_AT_PERCENT` | `90` | Agent runs pause before passing this percent. |
+
+**Multi-tenant.** The wallet, ledger, reservations and lots are tenant entities: in multi mode `/me/credits` is the wallet of the **active organization**, and a call outside any organization fails closed (403).
+
+## 4. Why it was built this way
+
+**Decision: an append-only ledger.** Every movement is a new row; nothing is updated or deleted. The wallet numbers can always be explained by adding the rows. See [ADR 0006](../adr/0006-append-only-credit-ledger.md).
+
+- *Discarded:* a single `balance` column that is updated. It is simpler, but when a customer asks "why do I have 12 credits?" there is no answer, and a bug leaves no trace.
+- *Cost:* three rows per AI call (reserve, release, consume) and a separate `credit_lots` table, because lots change and the ledger cannot.
+
+**Decision: 402 for "no credits".** The client can solve it by buying or waiting, so 402 Payment Required is the honest status. 409 stays for state conflicts (an idempotency key reused, adjusting below zero). See [ADR 0007](../adr/0007-402-insufficient-credits.md).
+
+**Decision: reserve first, charge later.** We do not know the real cost until the model answers, but we must not call it when the user cannot pay. So we hold an estimate, then settle the real value. *Discarded:* charge only after the call, which lets a user with 0 credits run up the bill, and charge the estimate, which overcharges.
+
+**Decision: the pack credits are added inside the payment transaction** (not in a handler of the event `payment.succeeded`). The payment and its credits change together or not at all; there is no window between commit and event. The registry `registerPaymentPurpose` is generic, so your own app can add its own purposes.
+
+**Decision: the rollover rule lives in config, not per plan.** One rule for every plan keeps the ledger, the job and refunds predictable. *Accepted cost:* if a business wants a rule per plan, a column must be added later.
+
+## 5. What it protects
+
+- **Double spending (concurrency).** The wallet is locked with `FOR UPDATE` in every movement, then the reservation or lot, always in that order (no deadlocks). 10 simultaneous reservations with credits for 3 give exactly 3.
+- **Double charging.** The ledger has a **unique idempotency key** per row: `period:<id>`, `payment:<id>`, `refund:<id>`, `reserve:<id>`, `consume:<id>`, or the admin's own `Idempotency-Key`. A repeated webhook, retry or click cannot add or charge twice. The same key with a different request answers 422.
+- **Negative balance.** Consumption, expiry, refunds and negative adjustments are capped to what is available (a negative adjustment above that answers 409).
+- **Tampering.** There is no `UPDATE` or `DELETE` of the ledger in the code and no PUT/PATCH/DELETE route on it (a unit test scans for it).
+- **Leaks between customers.** Two owners never share credits; in multi-tenant mode the wallet is of the organization and the filter fails closed ([ADR 0018](../adr/0018-tenant-filter-fails-closed.md)).
+- **Privacy.** The export has a `credits` section and deleting an account anonymizes the wallet; the ledger rows are not rewritten.
+
+Common mistakes it avoids: charging an AI call twice after a retry, losing a credit when the process dies mid-call (the hold expires), and giving a pack twice because three things confirm a payment.
+
+## 6. Study the tests
+
+| File | What to look for |
+|---|---|
+| `test/unit/Credits.test.ts` | `describe('The arithmetic of the credits')`: rounding up and cached rates. `describe('The ledger is insert only')`: no SQL or route edits the ledger. `describe('AIClient holds, settles and releases ...')`: the order reserve, call, settle. |
+| `test/integration/Credits.test.ts` | `10 reservations at the same moment with credits for 3 give exactly 3`; `the same period twice gives its credits once`; `a refund of a pack takes back its share`; `two owners never share credits`. |
+| `test/e2e/Credits.e2e.test.ts` | `without credits the AI answers 402 and the model is never called`; `a pack confirmed by the answer, a webhook and the reconciliation gives its credits once`; `with MODULES.credits false the AI works as before`. |
+| `test/e2e/CreditsMulti.e2e.test.ts` | `A member of A spends the credits of A; B never sees nor spends them`. |
+
+## 7. For interviews
+
+**Q:** Why an append-only ledger instead of updating a balance?
+**A:** Because it is auditable and safe: every movement is a row with a reason and a reference, so any balance can be explained and nothing is overwritten. In Tenshi the wallet row is a cache of the sum of the ledger, and the integration tests check that the two agree after every step.
+
+**Q:** How do you stop two requests spending the same credits?
+**A:** Every movement runs in a transaction that locks the wallet row with `SELECT ... FOR UPDATE`, so movements of one wallet are serialized. The test fires 10 reservations at once with credits for 3 and exactly 3 succeed.
+
+**Q:** Why reserve before the AI call and adjust after?
+**A:** The real cost is known only after the answer, but the decision to call must be made before. Holding an estimate protects the business; settling the real usage is fair to the customer. If the process dies, the hold expires and a job frees it.
+
+**Q:** Which HTTP status do you return when there are no credits, and why?
+**A:** 402 Payment Required, because the client can fix it by paying. 409 would mean a conflict in state, which is not the case.
+
+**Q:** How do you avoid giving the same pack twice when the payment is confirmed by the response, a webhook and a reconciliation job?
+**A:** The credits are written inside the transaction that sets the payment to succeeded, and the ledger key `payment:<id>` is unique. Whoever arrives second finds the key and does nothing.
+
+## 8. Try it yourself
+
+Run the tests that prove the 402 and the idempotent adjustments (they need the test database, see [TESTING](../TESTING.md)):
+
+```bash
+npx jest test/e2e/Credits.e2e.test.ts --runInBand
+```
+
+Observe that `without credits the AI answers 402 and the model is never called` passes, then open the test and find the line `expect(fake.requests.length).toBe(calls)`: the model was not called. Then, in your own copy, turn the module on (`MODULES.credits = true`), call `GET /me/credits` and add credits with the `adjust` route twice using the **same** `Idempotency-Key`: the balance changes once.
+
+---
+**Previous:** [Payments and reconciliation](payments.md) · **Next:** [Cache](cache.md) · **Index:** [Documentation index](../README.md)

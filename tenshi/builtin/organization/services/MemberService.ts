@@ -1,0 +1,149 @@
+import { OrganizationMember } from "@TenshiJS/entity/OrganizationMember";
+import { User } from "@TenshiJS/entity/User";
+import { EventContext } from "@TenshiJS/events/TenshiEvents";
+import { eventBus } from "@TenshiJS/events/EventBus";
+import { withTransaction } from "@TenshiJS/persistance/Transaction";
+import { PermissionService, RoleInfo, getPermissionService } from "@TenshiJS/rbac/PermissionService";
+import {
+    RoleActor, RoleRuleError, assertCanAssignRole, assertCanGiveInOrganization, assertCanManageLevel, assertKeepsAnActiveOwner,
+    permissionsHeldBy,
+} from "@TenshiJS/rbac/RoleGuard";
+import { runWithTenant } from "@TenshiJS/tenancy/TenantContext";
+import { markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
+import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
+import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionService";
+import { OrganizationMemberRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
+import { OrganizationService } from "@TenshiJS/builtin/organization/services/OrganizationService";
+import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
+
+/*
+    The members of an organization (multi-tenant): add one, change its role or state,
+    remove it. The rules of tenshi/rbac/RoleGuard.ts apply with the effective role of the actor in
+    the organization (its membership): nobody manages a member of its level or higher, nobody gives a
+    role of its level or higher, nobody changes itself, and the organization always keeps an active
+    owner (rule 5, with the rows of the owners locked inside the transaction).
+
+    A change of role, a suspension or a removal ends the sessions of that member in the organization:
+    its tokens there stop at once in every process (the stamp "sessions" of).
+*/
+
+const notFound = () => new OrganizationRuleError("not_found", "The member does not exist");
+
+export class MemberService {
+
+    constructor(private readonly members: OrganizationMemberRepository = new OrganizationMemberRepository(),
+                private readonly users: UserRepository = new UserRepository(),
+                private readonly sessions: UserSessionService = new UserSessionService(),
+                private readonly organizations: OrganizationService = new OrganizationService(),
+                private readonly permissions: PermissionService = getPermissionService()) {}
+
+    /** The role [code] a member would get, or RoleRuleError("unknown_role"). */
+    async roleToGive(code: string): Promise<RoleInfo> {
+        const role = await this.permissions.roleOf(code);
+        if (role === null) {
+            throw new RoleRuleError("unknown_role", "Unknown role code: use one of the codes of GET /roles");
+        }
+        return role;
+    }
+
+    /**
+     * Whether [actor] may give the role [code] inside an organization to [targetUserId] (whose role
+     * there has [targetLevel]): a role marked is_org_assignable (the platform super admin gives any),
+     * below the level of the actor, with no permission the actor lacks.
+     */
+    async assertCanGive(actor: RoleActor, targetUserId: string, targetLevel: number, code: string): Promise<void> {
+        const role = await this.roleToGive(code);
+        assertCanGiveInOrganization(actor, role);
+        assertCanAssignRole(actor, targetUserId, targetLevel, role, await permissionsHeldBy(actor, this.permissions));
+    }
+
+    /** The member [memberId] of [organizationId] (a removed one counts as missing). */
+    private async memberOf(organizationId: string, memberId: number): Promise<OrganizationMember> {
+        const member: OrganizationMember | null = await runWithTenant(organizationId, () => this.members.findById(memberId, true));
+        if (!member || member.status === "removed") throw notFound();
+        return member;
+    }
+
+    /** POST /organization_member/add: an existing account joins [organizationId] with [roleCode]. */
+    async add(actor: RoleActor, organizationId: string, input: { userId: string | null; email: string | null; roleCode: string | null },
+              context: EventContext): Promise<OrganizationMember> {
+        await this.organizations.activeOrganization(organizationId);
+        const user: User | null = input.userId !== null
+            ? await this.users.findById(input.userId, true)
+            : await this.users.findByOptions(true, false, { where: { email: input.email as string } });
+        if (!user) {
+            throw new OrganizationRuleError("not_found", "There is no account with that user_id or email");
+        }
+        const roleCode = input.roleCode ?? OrganizationService.memberRoleCode();
+        await this.assertCanGive(actor, String(user.id), 0, roleCode);
+
+        const memberId = await withTransaction(() => runWithTenant(organizationId, async () => {
+            const existing = await this.members.findOfUser(String(user.id));
+            if (existing !== null && existing.status !== "removed") {
+                throw new OrganizationRuleError("already_member", "The user is already a member of the organization");
+            }
+            let id: number;
+            if (existing !== null) {
+                // A member removed before gets its row back
+                await this.members.update(existing.id, { role_code: roleCode, status: "active", added_by: actor.userId }, false);
+                id = existing.id;
+            } else {
+                id = (await this.members.add({ user_id: String(user.id), role_code: roleCode, status: "active", added_by: actor.userId })).id;
+            }
+            await eventBus.publish("organization.member_added", { organizationId, userId: String(user.id), roleCode, via: "direct", context });
+            return id;
+        }));
+        return this.memberOf(organizationId, memberId);
+    }
+
+    /** PUT /organization_member/edit?id=: a new role and / or state (active, suspended) for a member. */
+    async change(actor: RoleActor, organizationId: string, memberId: number,
+                 input: { roleCode: string | null; status: "active" | "suspended" | null }, context: EventContext): Promise<OrganizationMember> {
+        const member = await this.memberOf(organizationId, memberId);
+        const currentLevel = await this.permissions.levelOf(member.role_code);
+        if (member.user_id === actor.userId) {
+            throw new RoleRuleError("self_change", "Nobody can change their own role or state");
+        }
+        assertCanManageLevel(actor, currentLevel, "user");
+        if (input.roleCode !== null) {
+            await this.assertCanGive(actor, member.user_id, currentLevel, input.roleCode);
+        }
+
+        const changes: Record<string, { from: unknown; to: unknown }> = {};
+        if (input.roleCode !== null && input.roleCode !== member.role_code) changes.role_code = { from: member.role_code, to: input.roleCode };
+        if (input.status !== null && input.status !== member.status) changes.status = { from: member.status, to: input.status };
+        if (Object.keys(changes).length === 0) return member;
+
+        const ended = await withTransaction(() => runWithTenant(organizationId, async () => {
+            const manager = await this.members.getEntityManager();
+            await assertKeepsAnActiveOwner(manager, organizationId, member.user_id,
+                { roleCode: input.roleCode ?? undefined, active: (input.status ?? member.status) === "active" });
+            await this.members.update(member.id, { role_code: input.roleCode ?? member.role_code, status: input.status ?? member.status }, false);
+            const sessions = await this.sessions.endInOrganization(organizationId, member.user_id,
+                changes.status ? "organization_removed" : "organization_role_changed", actor.userId);
+            await eventBus.publish("organization.member_changed", { organizationId, userId: member.user_id, changes, context });
+            return sessions;
+        }));
+        await markSessionsEnded(ended);
+        return this.memberOf(organizationId, memberId);
+    }
+
+    /** DELETE /organization_member/delete?id=: the member leaves the organization (its row stays as removed). */
+    async remove(actor: RoleActor, organizationId: string, memberId: number, context: EventContext): Promise<OrganizationMember> {
+        const member = await this.memberOf(organizationId, memberId);
+        // Removing yourself is leaving the organization; anybody else needs a higher level
+        if (member.user_id !== actor.userId) {
+            assertCanManageLevel(actor, await this.permissions.levelOf(member.role_code), "user");
+        }
+        const ended = await withTransaction(() => runWithTenant(organizationId, async () => {
+            const manager = await this.members.getEntityManager();
+            await assertKeepsAnActiveOwner(manager, organizationId, member.user_id, { active: false });
+            await this.members.update(member.id, { status: "removed" }, false);
+            const sessions = await this.sessions.endInOrganization(organizationId, member.user_id, "organization_removed", actor.userId);
+            await eventBus.publish("organization.member_removed", { organizationId, userId: member.user_id, context });
+            return sessions;
+        }));
+        await markSessionsEnded(ended);
+        return Object.assign(member, { status: "removed" });
+    }
+}

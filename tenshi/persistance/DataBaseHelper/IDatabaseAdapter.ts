@@ -1,3 +1,6 @@
+/*
+    The contract every database adapter implements (get and release a connection, close the pool).
+*/
 // Interface that each database adapter should implement
 export interface IDatabaseAdapter {
     getConnection(): Promise<any>;  // Method to get a database connection

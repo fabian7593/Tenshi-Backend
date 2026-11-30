@@ -1,0 +1,265 @@
+# Roles and permissions
+
+> **Modules covered:** `roles`
+> **Level:** intermediate  ·  **Reading time:** 17 min
+
+## Contents
+
+- [1. What it is and what it is for](#1-what-it-is-and-what-it-is-for)
+- [2. A small, complete example](#2-a-small-complete-example)
+- [3. How it works inside](#3-how-it-works-inside)
+- [4. Why it was built this way](#4-why-it-was-built-this-way)
+- [5. What it protects](#5-what-it-protects)
+- [6. Study the tests](#6-study-the-tests)
+- [7. For interviews](#7-for-interviews)
+- [8. Try it yourself](#8-try-it-yourself)
+
+## 1. What it is and what it is for
+
+Authentication says **who** you are ([auth guide](auth.md)). Authorization says **what you may do**. In Tenshi this is **RBAC** (role-based access control): every user has **one role**, and a role is a list of **permissions** such as `document.get_all` or `payment.update`.
+
+Roles and permissions live in the database, so an administrator can create a role or change what it can do **without a deploy**. Two safety ideas run through the whole module: every role has a **level** (a number), and nobody can give more power than they have (**anti-escalation**).
+
+## 2. A small, complete example
+
+**What can I do?** Any logged-in user can ask. This is the answer for a normal customer (shortened: the real list has 25 permissions).
+
+```bash
+curl http://localhost:3000/me/permissions \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}"
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "role": { "code": "CUSTOMER", "name": "Customer", "level": 10, "system_key": "client" },
+    "permissions": [
+      { "key": "document.create", "scope": "all" },
+      { "key": "document.get_all", "scope": "all" },
+      { "key": "organization.create", "scope": "all" }
+    ],
+    "ui": ["ui.organizations", "ui.products"]
+  },
+  "info": "Your permissions"
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `role.level` | The power of the role (client 10, admin 80, super admin 100...). Used by the anti-escalation rules. |
+| `role.system_key` | `client`, `admin`, `super_admin` (and `owner` in [multi-tenant](multi-tenant.md)) for the roles that Tenshi needs; `null` for a role you created. |
+| `permissions[].key` | `module.action`, in lower case. |
+| `permissions[].scope` | `all` (every row) or `own` (only the rows of the user). |
+| `ui` | Keys that start with `ui.`: screens or menus the front end may show. They are not routes. |
+
+**Create a role and give it permissions** (as the super admin; the role needs `role.manage`).
+
+```bash
+curl -X POST http://localhost:3000/roles \
+  -H "Authorization: Bearer {{admin_token}}" -H "x-api-key: {{api_key}}" -H "Content-Type: application/json" \
+  -d '{ "code": "support", "name": "Support", "level": 50, "description": "Reads documents" }'
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "code": "support", "name": "Support", "description": "Reads documents", "level": 50,
+    "system_key": null, "is_public": false, "is_default": false, "is_org_assignable": false,
+    "permission_count": 0, "permissions": []
+  },
+  "info": "Role created"
+}
+```
+
+```bash
+curl -X PUT http://localhost:3000/roles/support/permissions \
+  -H "Authorization: Bearer {{admin_token}}" -H "x-api-key: {{api_key}}" -H "Content-Type: application/json" \
+  -d '{ "permissions": ["document.get_all", { "key": "document.update", "scope": "own" }] }'
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "code": "support", "name": "Support", "description": "Reads documents", "level": 50,
+    "system_key": null, "is_public": false, "is_default": false, "is_org_assignable": false,
+    "permission_count": 2,
+    "permissions": [
+      { "key": "document.get_all", "scope": "all" },
+      { "key": "document.update", "scope": "own" }
+    ]
+  },
+  "info": "The permissions of the role were updated"
+}
+```
+
+Here `document.update` has the scope `own`: this role may edit **only its own** documents. A permission without scope means `all`.
+
+**Give the role to a user.** The user's sessions are closed so the old tokens stop and the next login carries the new role:
+
+```bash
+curl -X PUT http://localhost:3000/users/{{user_id}}/role \
+  -H "Authorization: Bearer {{admin_token}}" -H "x-api-key: {{api_key}}" -H "Content-Type: application/json" \
+  -d '{ "role_code": "support" }'
+```
+
+The answer is the user (`"role": "support"`, `"account_status": "active"`, ...) with `info: "The role of the user was changed (its sessions were closed)"`.
+
+**Anti-escalation in action.** A "Manager" role (level 50) that has `role.manage` and `document.get_all` tries two things:
+
+```bash
+# a role above its own level
+curl -X POST http://localhost:3000/roles ... -d '{ "code": "boss", "name": "Boss", "level": 60 }'
+```
+
+```json
+{ "status": { "id": 9, "message": "Forbidden", "http_code": 403 }, "data": null,
+  "info": "You can only manage roles of a level lower than yours" }
+```
+
+```bash
+# a permission it does not have
+curl -X PUT http://localhost:3000/roles/junior/permissions ... -d '{ "permissions": ["payment.update"] }'
+```
+
+```json
+{ "status": { "id": 9, "message": "Forbidden", "http_code": 403 }, "data": null,
+  "info": "You cannot give the permission \"payment.update\": you do not have it" }
+```
+
+## 3. How it works inside
+
+**The tables** (migration `tenshi/migrations/1795478401300-RolesAndPermissions.ts`, idempotent):
+
+| Table | What it holds |
+|-------|---------------|
+| `roles` | `code` (the same as `users.role_code`), `name`, `level`, `system_key`, `is_public`, `is_default`, `is_org_assignable` |
+| `permissions` | the catalog: `code` (`module.action` or `ui.*`), the module that declared it, `is_scoped` |
+| `role_permissions` | which role has which permission, with its `scope` (`own` or `all`) |
+| `tenshi_cache_versions` | version stamps, `permissions` among them (used for the cache) |
+
+**Where permissions come from.** Each module **declares** its permissions in `defineModule` ([modules and generator](../core/modules-and-generator.md)). There is no screen to invent permissions by hand: the catalog is the sum of the modules.
+
+```ts
+export const invoiceModule = defineModule({
+    name: "invoices",
+    permissions: [
+        // module + actions: invoice.create, invoice.get_all ...
+        { module: "INVOICE", actions: ["CREATE", "GET_ALL", "UPDATE"], description: "Manage invoices" },
+        // one key, given at the start to the admin only (grantTo: [] means nobody but the super admin)
+        { key: "invoice.approve", description: "Approve an invoice", grantTo: ["admin"] },
+    ],
+});
+```
+
+**The seed** (`tenshi/rbac/RbacSeeder.ts`) runs at start, in `npm run setup` and in `npm run migration:run`, under a named lock so several processes do not collide. It **only adds**: the three system roles, the permissions of every module, and the grants. A permission an administrator took away from a role never comes back; a module installed later brings its permissions to the admin the first time they appear.
+
+**The system roles:**
+
+| Role | Level | Notes |
+|------|-------|-------|
+| super admin (`SERVER.SUPER_ADMIN_ROLE`) | 100 | Has **every** permission, with no rows (it cannot lose one). Cannot be deleted or lowered. |
+| admin (`ROLES.ADMIN_ROLE`, default `admin`) | 80 | Every permission of the modules except `role.manage` at first. |
+| client (`ROLES.CLIENT_ROLE`, default `client`) | 10 | The **default** role at registration (`is_default`), public. |
+
+**Checking a permission.** A route asks for it in the builder (`.requirePermission("invoice.approve")`) or, for plain Express routes, with the middleware `requirePermission("invoice.approve")`. The check runs in `GenericValidation.validateRole`, the one place every service goes through.
+
+```mermaid
+flowchart TD
+    A[request with JWT] --> B[effective role of the token]
+    B --> C{role has the permission?}
+    C -- no --> X[403]
+    C -- yes --> D{scope?}
+    D -- all --> OK[run the route]
+    D -- own --> E{route knows the owner field?}
+    E -- no --> X
+    E -- yes --> F[query limited to the rows of the user] --> OK
+```
+
+**Scope `own`.** The builder method `.setOwnerField("user_id")` says which column holds the owner. With `own` the list, the read by id and the creation are limited to rows where that column is the user. If the route has no owner field, the answer is `403`: the check **fails closed** (better to refuse than to open everything).
+
+**The rules of the levels** (`tenshi/rbac/RoleGuard.ts`, checked inside the transaction of the change):
+
+1. Nobody manages a role, or a user whose role is, of their **level or higher**. The super admin is the exception.
+2. Nobody gives a permission they do not have, nor a **wider scope** (`own` -> `all`). Giving a role is giving all its permissions, so the same rule applies to `PUT /users/:id/role`.
+3. Nobody changes their own role, and only a super admin gives the super admin role.
+4. There is always **one active super admin**: the change locks the rows of the active super admins (`SELECT ... FOR UPDATE`), so two demotions at the same moment cannot leave zero (`409 LAST_SUPER_ADMIN`). The same rule covers suspending, closing or deleting that account, including `DELETE /privacy/account`.
+5. In [multi-tenant](multi-tenant.md), an organization keeps an active owner, and the rules above use the role the actor has **inside** that organization.
+
+**The cache.** `PermissionService` keeps the roles in memory. When a change is made, the process calls `invalidate()` and moves the stamp `permissions`; the other processes compare the stamp every `ROLES.CACHE_CHECK_SECONDS` (1 s) and in practice on each authenticated request ([ADR 0015](../adr/0015-cross-process-invalidation-stamps.md)).
+
+**Routes** (`tenshi/builtin/role/routers/RbacRoutes.ts`):
+
+| Route | Permission |
+|-------|------------|
+| `GET /me/permissions` | any JWT |
+| `GET /roles`, `GET /roles/:code`, `GET /permissions` | `role.get_all` |
+| `POST /roles`, `PUT /roles/:code`, `DELETE /roles/:code`, `PUT /roles/:code/permissions` | `role.manage` |
+| `PUT /users/:id/role` | `role.assign` |
+
+The old `GET /role/get_all` of Tenshi 1.x still works and reads the same roles.
+
+**Config.** `ROLES.ADMIN_ROLE` (`admin`), `ROLES.CLIENT_ROLE` (`client`; the sample file uses `CUSTOMER`) and `ROLES.CACHE_CHECK_SECONDS` (`1`); all live. Set `ROLES.CLIENT_ROLE` **before the first start** if you already have a public role. See [the configuration reference](../CONFIGURATION.md).
+
+**Coming from Tenshi 1.x.** The roles used to live in `roles.json`. The file is not read any more. To bring it in once: `npm run roles:import -- ./roles.json`. It validates the file before touching the database, shows the plan, asks you to write `import roles`, and only **adds** roles (level 50), permissions and grants; it never removes or changes what exists, and running it twice adds nothing. See [UPGRADING](../UPGRADING.md).
+
+## 4. Why it was built this way
+
+- **One role per user.** Several roles per user would make every check ambiguous: which `role` goes in the JWT, which level counts for anti-escalation, which role does the audit show. A combination of permissions is simply **another role**, created in one request. Cost: no "user is both support and billing". If you need it later, a `user_roles` table can be added; `PermissionService.rolesOf()` is the one place that would change. See [ADR 0002](../adr/0002-one-role-per-user.md).
+- **Levels plus permissions, not only permissions.** Permissions say *what* a role can do; levels say *who may manage whom*. Without levels, an admin with `role.manage` could create a role with more power than their own.
+- **Database, not a file.** A JSON file needs a deploy and cannot be changed safely by several processes. A table with a version stamp can be changed live and is audited. Discarded: keep `roles.json` as a second source of truth (two sources always disagree).
+- **The seed only adds.** If it re-applied the defaults on every start, an administrator could never take a permission away.
+- **`own` fails closed.** A permission "only mine" on a route that does not know what "mine" is would silently become "everyone's". Tenshi answers `403` instead.
+- **Modules declare their permissions** (not a central list), as part of "the module is the single source of truth" ([ADR 0008](../adr/0008-modules-as-single-source-of-truth.md)).
+
+## 5. What it protects
+
+- **Privilege escalation**: the four rules above; the typical attack is "an admin with `role.manage` makes themselves a super admin".
+- **Race conditions**: the last-super-admin check locks rows inside the transaction (see [transactions and concurrency](../core/transactions-and-concurrency.md)). Two parallel demotions leave one.
+- **Stale permissions**: tokens of a user whose role changed are ended at once; other processes see the new permissions through the stamp, not after a timeout.
+- **IDOR** (reading another user's row by guessing its id): the `own` scope adds the owner to the query.
+- **Mistakes**: system roles cannot be deleted; a role with users cannot be deleted (`409`); an unknown permission key is refused (`400`) with a hint to `GET /permissions`.
+- **Audit**: `role.created`, `role.updated`, `role.deleted`, `role.permissions_changed` and `user.role_changed` are security events, written **even when** `AUDIT.ENABLED` is false.
+
+## 6. Study the tests
+
+| File | Look for |
+|------|----------|
+| `test/unit/Rbac.test.ts` | `The rules of the levels (RoleGuard)`: `nobody manages its own level or higher, except the super admin` and `nobody gives a permission it does not have, nor a wider scope (anti-escalation)`; in `requirePermission and the scope "own"`, `a role with the scope "own" only reads, changes and creates its own rows; a route without an owner field refuses it`. |
+| `test/e2e/RbacSessions.e2e.test.ts` | `GET /me/permissions: the role, its permissions and its "ui.*" keys`, `the super admin creates a role, sets its permissions and gives it to a user (whose old tokens stop)`, `escalation attempts answer 403: levels, permissions not held, own role, the super admin role`, `the last active super admin cannot be deleted, deactivated or erase its account; another one can`. |
+| `test/integration/RbacAndSessions.test.ts` | `the start seeded the system roles and the permissions of the modules; a second seed adds nothing`, `a permission of a module installed later goes to the admin role, and a permission taken away is never given back`, `the last super admin: two demotions at the same time leave one`, `the cache of the permissions: another process sees a change when the stamp "permissions" moves`, and `roles:import adds the roles and permissions of a 1.x roles.json once...`. |
+| `test/unit/RolesFromModules.test.ts` | A new database gets the same roles and permissions from the modules (no `roles.json`). |
+
+## 7. For interviews
+
+**Q:** What is the difference between authentication and authorization, and where does each live in Tenshi?
+**A:** Authentication proves identity (the `auth` module, JWT). Authorization decides what that identity may do (the `roles` module: role, level, permissions with scope). The JWT carries the role code; the permissions are read from the database (with a cache).
+
+**Q:** What is privilege escalation and how do you prevent it?
+**A:** It is gaining more power than you were given. Tenshi uses levels (nobody manages a role of their level or higher), a "do not give what you do not have" rule for permissions and scopes, no self-promotion, and only a super admin gives the super admin role. All of it is checked inside the transaction of the change.
+
+**Q:** How do you guarantee there is always one super admin even with two requests at the same time?
+**A:** The change runs in a transaction and first runs `SELECT ... FOR UPDATE` on the rows of the active super admins. The second request waits, then sees there is only one left and gets `409`.
+
+**Q:** Why one role per user?
+**A:** One role keeps the JWT, the levels, the audit and the rules unambiguous. A mixed set of powers is just another role. The cost is no multiple roles; the extension point is `rolesOf()`.
+
+**Q:** What does the scope `own` do, and why does it answer 403 when the route has no owner field?
+**A:** It limits the query to the rows of the caller. If the route cannot say which column is the owner, applying nothing would show everybody's rows, so it fails closed.
+
+## 8. Try it yourself
+
+The rules are pure functions, so the unit test needs no database:
+
+```bash
+npx jest test/unit/Rbac.test.ts
+```
+
+Observe `nobody gives a permission it does not have, nor a wider scope (anti-escalation)` and `a role with the scope "own" only reads, changes and creates its own rows; a route without an owner field refuses it` in the list of passing tests.
+
+Then, with the app running (`npm run dev`) and the sample super admin of `tenshi-config.json`: create the role `support` as above, give it `document.get_all`, and call `GET /roles/support` to see its permissions. Finally try `PUT /roles/support` with `{ "level": 100 }` as a normal admin: you must get `403`.
+
+---
+**Previous:** [Two-factor authentication (2FA)](two-factor.md) · **Next:** [Transactions and concurrency](../core/transactions-and-concurrency.md) · **Index:** [Documentation index](../README.md)

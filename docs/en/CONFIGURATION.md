@@ -1,0 +1,1055 @@
+# Configuration reference
+
+Tenshi reads **one JSON file** and lets **environment variables** override any value. This page lists
+every key of `tenshi-config.json`: its type, the value used when the key is missing, whether a change is
+applied **live** (hot reload) or needs a **restart**, its environment variable and what it does.
+
+## How to read this page
+
+- **Start with the examples, then look up the key you need.** You do not have to read the page from top to
+  bottom. First read [Which file is read](#which-file-is-read) and [Environment variables](#environment-variables);
+  after that use the table of contents as a dictionary.
+- **Default** is the value the code uses when the key is missing (the "normalizer" of
+  `tenshi/config/ConfigManager.ts`). It is **not** the value of the development file. A dash (`—`) means
+  "no default: the key is required, or the feature is off without it".
+- **Applied** is `live` (a hot reload changes it at once) or `restart` (read once at start). The list of restart
+  keys is in [Hot reload](#hot-reload). A key you do not find in the restart list is live.
+- **Env var** is the fixed environment variable of that key. A dash means "use the generic
+  `TENSHI__SECTION__KEY` form" (see [Environment variables](#environment-variables)).
+- Every key is **optional unless the table says `required`**. A missing section gets all its defaults, so an
+  old file keeps working.
+- Names in capitals are keys of the file. Names in lower case inside `<angle brackets>` are names you choose
+  (`FEATURE_FLAGS.<name>`).
+
+New here? Do [Getting started](GETTING-STARTED.md) first; it creates a working `tenshi-config.json` and a `.env`
+for you. The guides below explain the *why* of each area; this page is only the reference.
+
+## Contents
+
+- [Which file is read](#which-file-is-read) · [One file per environment](#one-file-per-environment) · [A small configuration file](#a-small-configuration-file) · [Check an environment](#check-an-environment)
+- [Environment variables](#environment-variables) · [The `.env` file](#the-env-file)
+- [Hot reload](#hot-reload)
+- [Production startup guard](#production-startup-guard) · [Rules of the modules](#rules-of-the-modules)
+- [Keys by section](#keys-by-section):
+  [MODULES](#modules) · [COMPANY](#company) · [SERVER](#server) · [SUPER_ADMIN](#super_admin) ·
+  [DB](#db) · [URL_FILES](#url_files) · [LOG](#log) · [HTTP_REQUEST](#http_request) · [JWT](#jwt) ·
+  [ROLES](#roles) · [SESSIONS](#sessions) · [TENANCY](#tenancy) · [FILE_STORAGE](#file_storage) ·
+  [EMAIL](#email) · [AI](#ai) · [EMBEDDINGS](#embeddings) · [MATCHER](#matcher) · [VECTOR](#vector) ·
+  [JOBS](#jobs) · [OAUTH](#oauth) · [TWO_FACTOR](#two_factor) · [AUDIT](#audit) · [PRIVACY](#privacy) ·
+  [QUEUE](#queue) · [WEBHOOKS](#webhooks) · [MCP](#mcp) · [FEATURE_FLAGS](#feature_flags) ·
+  [PREFERENCES](#preferences) · [UDC](#udc) · [PLANS](#plans) · [CREDITS](#credits) · [CACHE](#cache) ·
+  [UPLOADS](#uploads) · [OPENAPI](#openapi) · [PAYMENTS](#payments) · [Removed keys](#removed-keys)
+- [Process environment variables](#process-environment-variables)
+- [Related guides](#related-guides)
+
+## Which file is read
+
+| File | Tracked by git | When |
+|------|----------------|------|
+| `tenshi-config.json` | **yes** | Development and tests (default). It holds only localhost values and secrets marked `dev-only`: anybody can read them on GitHub. |
+| `tenshi-config.<environment>.json` | **yes**, with no secrets | `TENSHI_ENV=<environment>` (`local`, `dev`, `staging`, `prod` or a name of your own). See [One file per environment](#one-file-per-environment). |
+| `tenshi-config.prod.json` | **yes**, with no secrets | `NODE_ENV=production` when `TENSHI_ENV` is not set. |
+| `tenshi-config.local.json` | **no** (`.gitignore`) | `TENSHI_ENV=local`: the file of your own machine. |
+| Any file | — | `TENSHI_CONFIG=/path/to/file.json` wins over all of the above. |
+
+The file is searched in the working folder and then in the application folder (`build/` for the compiled
+app). Relative paths of `URL_FILES.REGEX_JSON` follow the same rule.
+
+**Why a file for each environment?** The tracked file lets a new developer run the project at once. Real secrets must never
+be in git, so by default the files of the other environments hold only what is not secret and the secrets come from
+`.env` or from environment variables. You may keep them in the file instead: see [Where the secrets go](#where-the-secrets-go).
+
+### One file per environment
+
+`TENSHI_ENV` names the environment and Tenshi reads `tenshi-config.<name>.json`. The order is: the explicit path of the
+code, then `TENSHI_CONFIG`, then `TENSHI_ENV`, then `NODE_ENV=production` (`tenshi-config.prod.json`), then
+`tenshi-config.json`. Without `TENSHI_ENV` nothing changes. The name is a lower case word (`staging`, `qa-2`); anything else
+is refused, so the variable can never point outside the project. If the file does not exist the error names it.
+
+```bash
+TENSHI_ENV=staging npm run dev          # reads tenshi-config.staging.json
+NODE_ENV=production TENSHI_ENV=prod npm start
+```
+
+The files of the environments are **committed**: by default they have no secrets (the installer empties them, and
+[`config check`](#check-an-environment) warns when one has a value). The secrets live in the `.env` that sits next to the file
+in use, or in `TENSHI_*` variables ([Where the secrets go](#where-the-secrets-go) explains the other option). `npm run tenshi init` asks which environments to create and writes them: `local` and `dev`
+with debugging on, `staging` and `prod` with debugging off and `DB.SYNCHRONIZE` off.
+
+### A small configuration file
+
+The installer writes a **small** `tenshi-config.json`: the core sections and the sections of the modules you chose. Everything
+else is not in the file and uses the defaults of the **Default** column of this page. That includes the core sections too:
+`COMPANY`, `SERVER`, `SUPER_ADMIN`, `DB`, `JWT` (the lifetime of each token; never a secret), `URL_FILES`, `LOG` and the public
+routes of `HTTP_REQUEST` have defaults, and the defaults are the safe ones (debugging off, no secret).
+
+To turn a module on later: add its line to `MODULES` (`npm run tenshi module enable <name>` does it and turns on what it needs),
+add its section only if you want values other than the defaults, and run `npm run setup` so its tables exist. Then
+[`config check`](#check-an-environment) says what is still missing: a module it needs, a provider that is not enabled, a key that
+is empty.
+
+### Check an environment
+
+```bash
+npm run tenshi config check -- --env=staging
+```
+
+It reads the file the way the server does (the file, the `.env` next to it, the `TENSHI_*` variables, the defaults) and says what
+would stop the server or is missing. It is made for CI/CD: **it never prints a value** (only names of keys, of variables and of
+files) and it exits with a code other than 0 when something is wrong. It does not open the database.
+
+| It checks | Result |
+|-----------|--------|
+| The file exists, is JSON and is an object | problem (the error never quotes the file) |
+| A section that Tenshi does not know, a section of the wrong type, a value of `MODULES` that is not true or false | problem |
+| A key inside a section that Tenshi does not read, a key of 1.x that was removed | warning |
+| A module that is on and needs another one that is off, and what a module that is on needs (a payment provider, an AI key, the key of the webhooks) | problem or warning |
+| The [startup guard](#production-startup-guard), with `--env=prod`, `--production` or `NODE_ENV=production` | problem |
+| A secret that is empty in the environment, with the variable that fills it | warning (problem with the guard) |
+| A secret written in a file that is committed | warning |
+
+Options: `--env=<name>` (or `TENSHI_ENV`), `--production`, `--strict` (warnings fail too) and `--json`. From the build (Docker, a
+server) use `npm run config:check:prod`.
+
+A key whose name is `//` (for example `EMBEDDINGS."//"`) is a comment: Tenshi ignores it.
+
+## Environment variables
+
+Environment variables override the file. Their **names** are written to the log; their values never are.
+
+| Form | Example | Sets |
+|------|---------|------|
+| A fixed name (column "Env var" below) | `TENSHI_DB_PASSWORD` | the key of that row |
+| `TENSHI_AI_<NAME>_API_KEY`, `TENSHI_AI_<NAME>_BASE_URL` | `TENSHI_AI_OPENAI_API_KEY` | `AI.PROVIDERS.<NAME>.API_KEY` / `.BASE_URL` |
+| `TENSHI_OAUTH_<NAME>_CLIENT_ID`, `_CLIENT_SECRET`, `_REDIRECT_URI` | `TENSHI_OAUTH_GOOGLE_CLIENT_SECRET` | `OAUTH.PROVIDERS.<NAME>.*` |
+| `TENSHI_PAYMENTS_<NAME>_<KEY>` (KEY: `SECRET_KEY`, `PUBLISHABLE_KEY`, `WEBHOOK_SECRET`, `CLIENT_ID`, `CLIENT_SECRET`, `WEBHOOK_ID`, `API_USER`, `API_PASSWORD`, `API_KEY`) | `TENSHI_PAYMENTS_STRIPE_SECRET_KEY` | `PAYMENTS.PROVIDERS.<NAME>.<KEY>` |
+| `TENSHI__SECTION__KEY` (double underscore = one level) | `TENSHI__LOG__LOG_FILE=false` | **any** key. Numbers and booleans are converted; arrays and objects are JSON: `TENSHI__SERVER__CORS__ALLOWED_ORIGINS='["https://app.example.com"]'` |
+
+Rules:
+
+- The order is: file, then the fixed names, then the three provider patterns, then `TENSHI__SECTION__KEY`.
+  The later one wins.
+- The type of a generic `TENSHI__...` variable comes from the value already in the file. A key that is not in
+  the file is read as text. A number that is not a number, or a JSON that does not parse, stops the start
+  with a message that names the variable.
+- Booleans accept `1`, `true`, `yes` and `on` (any case); anything else is `false`.
+- The names of the modules are lower case in the file but may be upper case in a variable:
+  `TENSHI__MODULES__PAYMENTS=false`.
+
+The fixed names (also listed in the "Env var" column of each section):
+
+| Variable | Key |
+|----------|-----|
+| `TENSHI_PORT` | `SERVER.PORT` |
+| `TENSHI_SECRET_API_KEY` | `SERVER.SECRET_API_KEY` |
+| `TENSHI_TRUSTED_PROXY_KEY` | `SERVER.TRUSTED_CLIENT_IP.PROXY_KEY` |
+| `TENSHI_DB_TYPE`, `TENSHI_DB_HOST`, `TENSHI_DB_PORT`, `TENSHI_DB_USER`, `TENSHI_DB_PASSWORD`, `TENSHI_DB_NAME` | `DB.TYPE`, `DB.HOST`, `DB.PORT`, `DB.USER`, `DB.PASSWORD`, `DB.NAME` |
+| `TENSHI_JWT_MAIN_SECRET`, `TENSHI_JWT_REFRESH_SECRET`, `TENSHI_JWT_FORGOT_SECRET`, `TENSHI_JWT_REGISTER_SECRET` | the four `JWT.*.SECRET_KEY` |
+| `TENSHI_SUPER_ADMIN_EMAIL`, `TENSHI_SUPER_ADMIN_PASSWORD` | `SUPER_ADMIN.USER_EMAIL`, `SUPER_ADMIN.PASSWORD` |
+| `TENSHI_EMAIL_AUTH_USER`, `TENSHI_EMAIL_AUTH_PASSWORD`, `TENSHI_EMAIL_FROM`, `TENSHI_EMAIL_BREVO_API_KEY`, `TENSHI_EMAIL_RESEND_API_KEY` | `EMAIL.AUTH_USER`, `EMAIL.AUTH_PASSWORD`, `EMAIL.EMAIL_FROM`, `EMAIL.BREVO_API_KEY`, `EMAIL.RESEND_API_KEY` |
+| `TENSHI_AWS_BUCKET_NAME`, `TENSHI_AWS_ACCESS_KEY`, `TENSHI_AWS_SECRET_ACCESS_KEY` | `FILE_STORAGE.AWS.BUCKET_NAME`, `.ACCESS_KEY`, `.SECRET_ACCESS_KEY` |
+| `TENSHI_TWO_FACTOR_ENCRYPTION_KEY` | `TWO_FACTOR.ENCRYPTION_KEY` |
+| `TENSHI_WEBHOOKS_ENCRYPTION_KEY` | `WEBHOOKS.ENCRYPTION_KEY` |
+| `TENSHI_MCP_ENCRYPTION_KEY` | `MCP.ENCRYPTION_KEY` |
+| `TENSHI_REDIS_URL` | `CACHE.REDIS.URL` |
+| `TENSHI_UPLOADS_SIGNING_SECRET` | `UPLOADS.SIGNING_SECRET` |
+
+Generate a secret with:
+
+```powershell
+node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+```
+
+### The `.env` file
+
+When the server starts (and in the CLI tools that read the configuration), Tenshi looks for a file called
+`.env` **in the same folder as the configuration file in use** and copies its `KEY=VALUE` lines into the
+environment, *before* the overrides above are applied. It is the place for secrets.
+
+- A variable that is **already set** in the environment wins over the file. So a real server variable
+  beats `.env`, and `.env` beats `tenshi-config.json`.
+- Lines starting with `#` are comments. `export KEY=value` and quotes (`KEY="a value"`) are accepted.
+  A line that is not an assignment is ignored.
+- An **empty** line (`TENSHI_DB_PASSWORD=`) is skipped, so the value written in the configuration file is used.
+- It is never committed (`.gitignore` has `.env` and `.env.*`). `npm run tenshi init` creates it for you with
+  random keys for the encryption secrets (see [Getting started](GETTING-STARTED.md)).
+- It is **not read when `NODE_ENV=test`**. The tests take their database settings from somewhere else (see
+  [Process environment variables](#process-environment-variables)).
+
+Any variable of this page works in `.env`, for example:
+
+```text
+TENSHI_DB_PASSWORD=<your-db-password>
+TENSHI_JWT_MAIN_SECRET=<48-random-characters>
+TENSHI__SERVER__CORS__ALLOWED_ORIGINS=["https://app.example.com"]
+```
+
+### Where the secrets go
+
+There are two ways, and both work:
+
+| Way | How | When to use it |
+|-----|-----|----------------|
+| **`.env` or `TENSHI_*` variables** (recommended) | The secrets live in `.env` (never committed) or in the variables of your server or cloud panel; the configuration files have none, so they can all be committed. | Almost always. It is what Docker, PM2 servers and cloud platforms expect. |
+| **The configuration file** | Write the secret in `tenshi-config.<environment>.json` and **add that file to `.gitignore`**. | You prefer one file with everything. |
+
+The order, from strongest to weakest: a variable of the system environment, then `.env`, then the configuration file. An
+empty line in `.env` does not hide the value of the file. [`config check`](#check-an-environment) warns about each secret
+it finds in a configuration file (a warning, not a failure) and reminds you to keep that file out of git.
+
+## Hot reload
+
+With `SERVER.CONFIG_HOT_RELOAD` (default `true`) every process watches the configuration file in use
+(it checks it every 2 seconds) and applies a change **without a restart**:
+
+1. The new text must be valid JSON, keep every section of the file in use and have `SERVER.PORT`,
+   `DB.HOST`, `DB.NAME` and `JWT.MAIN_TOKEN.SECRET_KEY`. A file saved half-way is refused.
+2. The environment variables are applied again over the new file and the defaults are filled.
+3. In production the [startup guard](#production-startup-guard) must accept it.
+4. The [rules of the modules](#rules-of-the-modules) must accept it (for example, you cannot turn off a module
+   that another module that is on needs).
+5. The values are written inside the objects already in use, so every module sees them on its next read.
+   The event `config.changed` empties the caches of the factories (AI, email, files, log folder, OAuth,
+   payments) and, when a `ROLES.*` key or `SERVER.SUPER_ADMIN_ROLE` changed, the roles in memory
+   (`tenshi/config/ConfigReactions.ts`).
+6. The log names the keys that changed, and which of them need a restart. It never prints a value.
+
+When anything fails, the configuration in use stays and the log says why. In a cluster every process
+reloads on its own.
+
+**What needs a restart.** These keys are read once at start (they come from `RESTART_KEYS` in
+`tenshi/config/ConfigReload.ts`). A change is stored, but it takes effect only after a restart:
+
+| Restart key | Why |
+|-------------|-----|
+| `SERVER.PORT`, `SERVER.SHUTDOWN_TIMEOUT_MS`, `SERVER.CONFIG_HOT_RELOAD` | The socket, the shutdown and the watcher are set once. |
+| every `DB.*` key, except `DB.TRANSACTION_RETRIES` and `DB.TRANSACTION_RETRY_DELAY_MS` | The connection pool is opened once. The two retry keys are read on every transaction. |
+| `VECTOR.DIMENSIONS`, `VECTOR.DISTANCE`, `VECTOR.M` | The vector tables and their index come from migrations. |
+| `JOBS.ENABLED`, `JOBS.TIMEZONE` | The scheduler starts its jobs once. |
+| `URL_FILES.REGEX_JSON` | The regular expressions are loaded once. |
+| `TENANCY.MODE` | Single or multi-tenant is fixed for the life of the process. |
+| `CACHE.DRIVER`, `CACHE.PREFIX`, `CACHE.MAX_KEYS`, `CACHE.REDIS.*` | The cache driver is built once. |
+| `MODULES.<name>` turned **on** for a module this process did not load at start | Its routes, entities and tables do not exist in this process yet. Turning a module off, or on again one that was loaded, is live. |
+
+Everything else is **live**. Restart with `npm run cluster:reload` (replaces the processes one by one, no
+downtime) or by stopping and starting the process. The number of processes is `TENSHI_INSTANCES`
+(see [Process environment variables](#process-environment-variables)).
+
+## Production startup guard
+
+With `NODE_ENV=production` the server **refuses to start** (and a hot reload is refused) when:
+
+- the file in use is `tenshi-config.json` (use the file of the environment, `tenshi-config.prod.json` or `TENSHI_ENV=<environment>`, or `TENSHI_CONFIG`);
+- `JWT.*.SECRET_KEY`, `SERVER.SECRET_API_KEY`, `SUPER_ADMIN.PASSWORD` or `DB.PASSWORD` is empty;
+- any secret still has a `dev-only` value or the value of the tracked `tenshi-config.json`;
+- a JWT secret, `SERVER.SECRET_API_KEY`, `TWO_FACTOR.ENCRYPTION_KEY`, `WEBHOOKS.ENCRYPTION_KEY` or
+  `MCP.ENCRYPTION_KEY` is shorter than 32 characters (an empty optional key is allowed), or two JWT secrets
+  are equal;
+- `SERVER.IS_DEBUGGING` or `DB.SYNCHRONIZE` is `true`;
+- `TWO_FACTOR.REQUIRED_ROLES` is set without `TWO_FACTOR.ENCRYPTION_KEY`, or `MODULES.webhooks` is on without
+  `WEBHOOKS.ENCRYPTION_KEY`;
+- `SERVER.TRUSTED_CLIENT_IP` is on with a `PROXY_KEY` shorter than 32 characters, or a `SERVER.SCOPED_API_KEYS`
+  key is short, a development value or equal to `SERVER.SECRET_API_KEY`;
+- with `MODULES.oauth`: `FRONTEND_REDIRECT_URL` is not https, or a provider that is on has no `CLIENT_ID` /
+  `CLIENT_SECRET`, or one of its addresses is not https;
+- with `MODULES.payments`: the `FAKE` provider is on, `RETURN_URL` / `CANCEL_URL` / an `API_URL` is not https,
+  a provider that is on misses a required key, or (unless `PAYMENTS.ALLOW_TEST_MODE`) Stripe has test keys or
+  PayPal is not in `live` mode;
+- `MODULES.ai` is on and a profile uses the `fake` provider;
+- `MODULES.embeddings` is on and `EMBEDDINGS.PROVIDER` is `"fake"`.
+
+The error lists the **key names**, never their values. Optional secrets (email, S3, AI, payment, OAuth,
+encryption and Redis keys) may be empty, but never a development value.
+
+These things do **not** stop a production start, but the start prints a warning: test keys allowed with
+`PAYMENTS.ALLOW_TEST_MODE`, `WEBHOOKS.BLOCK_PRIVATE_NETWORKS` set to `false`, `MCP.CLIENT.BLOCK_PRIVATE_NETWORKS` set
+to `false` (both open a door to SSRF), a `MODULES.<name>` that is not a module of the application (it is
+ignored), and an old `PLANS.CATALOG` still in the file.
+
+### Rules of the modules
+
+These checks run in every environment, at start and on every hot reload. A failure stops the start (or refuses
+the reload) with a message that says which key to change:
+
+- a module that is on needs the modules it depends on (`payments` needs `billing` and `queue`; `credits` needs
+  `billing`; `embeddings` needs `vector` and `queue`; `rag` and `webhooks` need `queue`; `semantic` needs
+  `vector`; `uploads` needs `document` and `queue`);
+- `EMAIL.USE_QUEUE: true` needs `MODULES.queue`;
+- two modules that are on cannot offer an MCP tool with the same name;
+- `TENANCY.MODE` must be `"single"` or `"multi"`, and `"multi"` needs `MODULES.organizations`;
+- with `MODULES.uploads` and `FILE_STORAGE.PROVIDER: "s3"`, `UPLOADS.CHUNK_SIZE_MB` must be 5 or more;
+- with `MODULES.embeddings`: `EMBEDDINGS.PROVIDER` must be `local`, `ai` or `fake`; `"ai"` needs `MODULES.ai`;
+  `"local"` needs the optional packages `onnxruntime-node` and `@huggingface/tokenizers` and the model files
+  (`npm run embeddings:download`).
+
+## Keys by section
+
+### MODULES
+
+The **only** place that turns a module on or off. One entry per module, a lower case name and `true` or
+`false`. A module that the file does not name uses its default. See the
+[modules guide](core/modules-and-generator.md) for how a module is defined.
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `MODULES.<name>` | boolean | the default of that module (below) | live (see [Hot reload](#hot-reload) for turning one on) | `TENSHI__MODULES__<NAME>` | Turns the module on or off. A core module is always on (`false` is ignored with a warning). |
+
+Defaults:
+
+| Group | Modules |
+|-------|---------|
+| **Core**, always on | `MODULES.audit`, `MODULES.auth`, `MODULES.config`, `MODULES.health`, `MODULES.logs`, `MODULES.privacy`, `MODULES.roles`, `MODULES.users` |
+| **On** when not named | `MODULES.billing`, `MODULES.cache`, `MODULES.document`, `MODULES.email`, `MODULES.notification`, `MODULES.openapi`, `MODULES.organizations` (it only works when `TENANCY.MODE` is `"multi"`), `MODULES.preferences`, `MODULES.queue`, `MODULES.udc`, `MODULES.uploads` |
+| **Off** when not named | `MODULES.ai`, `MODULES.credits`, `MODULES.embeddings`, `MODULES.mcp`, `MODULES.oauth`, `MODULES.payments`, `MODULES.prompts`, `MODULES.rag`, `MODULES.semantic`, `MODULES.vector`, `MODULES.webhooks` |
+
+The development file turns on `MODULES.ai`, `MODULES.rag`, `MODULES.prompts`, `MODULES.billing`,
+`MODULES.payments`, `MODULES.webhooks`, `MODULES.queue`, `MODULES.uploads`, `MODULES.openapi`, `MODULES.udc`,
+`MODULES.notification`, `MODULES.document`, `MODULES.preferences` and `MODULES.email`, and leaves
+`MODULES.credits`, `MODULES.vector`, `MODULES.embeddings`, `MODULES.semantic`, `MODULES.oauth` and `MODULES.mcp` off.
+A name that is not a module of your application is ignored (the start warns).
+
+### COMPANY
+
+Used in emails and links.
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `COMPANY.NAME` | string | — | live | — | Name shown in emails and as the 2FA issuer when `TWO_FACTOR.ISSUER` is empty. |
+| `COMPANY.LOGO` | string (URL) | — | live | — | Logo of the email templates. |
+| `COMPANY.BACKEND_HOST` | string (URL) | — | live | — | Public address of this API, with a trailing `/`. The activation and recovery links start with it. |
+| `COMPANY.FRONT_END_HOST` | string (URL) | — | live | — | Address of your front end, with a trailing `/` (the reset password link). |
+| `COMPANY.LOGIN_URL` | string (URL) | — | live | — | Login page of the front end (emails, activation page). |
+| `COMPANY.RESET_PASSWORD_URL` | string | — | live | — | Path of the reset page, added to `FRONT_END_HOST` (`password_reset/`). |
+| `COMPANY.MAIN_COLOR` | string | — | live | — | Main color of the emails (`#0DA5FF`). |
+| `COMPANY.BACKGROUND_COLOR` | string | — | live | — | Background color of the emails. |
+| `COMPANY.LANDING_PAGE` | string (URL) | — | live | — | Landing page linked from the emails. |
+
+### SERVER
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `SERVER.PORT` | number | `required` | restart | `TENSHI_PORT` | Port the HTTP server listens on. |
+| `SERVER.SECRET_API_KEY` | string (secret) | `required` in production | live | `TENSHI_SECRET_API_KEY` | Value of the `x-api-key` header. At least 32 characters in production. |
+| `SERVER.VALIDATE_API_KEY` | boolean | `false` | live | — | `true` = every route outside `HTTP_REQUEST.REQUEST_WITHOUT_API_KEY` needs `x-api-key`. |
+| `SERVER.IS_DEBUGGING` | boolean | `false` | live | — | Extra console messages; the activation link answers an HTML page; the Swagger UI and `GET /openapi.json` are open. Must be `false` in production. It does not turn off Helmet or the rate limit. |
+| `SERVER.FAIL_LOGIN_MAX_NUMBER` | number | `3` | live | — | Wrong passwords (or 2FA codes) before the account is locked. |
+| `SERVER.FAIL_LOGIN_LOCK_MINUTES` | number | `15` (`0` allowed) | live | — | Minutes the account stays locked; then it unlocks by itself. `0` = locked until the user recovers it (`/auth/recover_user`). |
+| `SERVER.DEFAULT_LANGUAGE` | string | — | live | — | Language of the emails when the user has none (`en`, `es`). |
+| `SERVER.FORMAT_DATE` | string | — | live | — | Locale used to format dates (`es-ES`). |
+| `SERVER.IN_MAINTENANCE` | boolean | `false` | live | — | `true` = every request except `GET /health` and `GET /ready` answers 503. |
+| `SERVER.SUPER_ADMIN_ROLE` | string | `null` | live | — | Role code of the super administrator (the system role `super_admin` of the database): the super admin user is created with it and it skips the owner checks. A change also empties the roles in memory. |
+| `SERVER.TRUST_PROXY` | boolean, number, string or array | `false` | live | — | Express `trust proxy`. Set it behind Nginx or a load balancer so the client IP is the visitor. Leave `false` when clients reach the app directly. |
+| `SERVER.ENABLE_HELMET` | boolean | `true` | live | — | Security headers with Helmet. |
+| `SERVER.MAX_PAGE_SIZE` | number | `200` | live | — | Largest `?size=` a client may ask for on list routes. |
+| `SERVER.SHUTDOWN_TIMEOUT_MS` | number | `15000` | restart | — | The most a graceful shutdown waits for the requests in course. |
+| `SERVER.CONFIG_HOT_RELOAD` | boolean | `true` | restart | — | Watch the configuration file and apply changes without a restart. |
+| `SERVER.RATE_LIMIT.ENABLED` | boolean | `true` | live | — | `false` = no global limit. |
+| `SERVER.RATE_LIMIT.STORE` | `"memory"` or `"database"` | `"memory"` | live | — | Where the counters live. `database` (table `tenshi_rate_limits`) shares them between the processes of a cluster. |
+| `SERVER.RATE_LIMIT.MAX_REQUESTS` | number | `10` | live | — | Requests per client IP inside the window. |
+| `SERVER.RATE_LIMIT.WINDOW_SECONDS` | number | `1` | live | — | Length of the window in seconds. |
+| `SERVER.RATE_LIMIT.SKIP_PRIVATE_IPS` | boolean | `false` | live | — | Do not count loopback and private addresses. Prefer `TRUST_PROXY` behind a proxy. |
+| `SERVER.TRUSTED_CLIENT_IP.ENABLED` | boolean | `false` | live | — | Read the real client IP from a header sent by a trusted front server (for example a server-side renderer). |
+| `SERVER.TRUSTED_CLIENT_IP.HEADER` | string | `"x-client-ip"` | live | — | Header with the client IP. |
+| `SERVER.TRUSTED_CLIENT_IP.PROXY_KEY_HEADER` | string | `"x-proxy-key"` | live | — | Header with the key that proves the request comes from the trusted server. |
+| `SERVER.TRUSTED_CLIENT_IP.PROXY_KEY` | string (secret) | `""` | live | `TENSHI_TRUSTED_PROXY_KEY` | The key of the trusted server (32+ characters in production). |
+| `SERVER.SCOPED_API_KEYS` | array | `[]` | live | — | Extra API keys limited to some routes: `[{ "NAME": "partner-web", "KEY": "<secret>", "ROUTES": ["/plans", "/public/*"] }]`. |
+| `SERVER.CORS.MODE` | `"enforce"` or `"observe"` | `"enforce"` | live | — | `enforce` = only `ALLOWED_ORIGINS` get CORS headers. `observe` answers every origin and logs the unknown ones (a migration aid, never for production). |
+| `SERVER.CORS.ALLOWED_ORIGINS` | string array | `[]` | live | — | Exact origins: scheme + host + port, no path (`"http://localhost:4200"`). |
+| `SERVER.CORS.ALLOW_CREDENTIALS` | boolean | `true` | live | — | Send `Access-Control-Allow-Credentials`. |
+
+Defaults of the groups: if the whole `SERVER.RATE_LIMIT` object is missing, Tenshi uses
+`{ ENABLED: true, MAX_REQUESTS: 10, WINDOW_SECONDS: 1, SKIP_PRIVATE_IPS: false }`; if the whole `SERVER.CORS` object
+is missing, it uses `{ MODE: "enforce", ALLOWED_ORIGINS: [], ALLOW_CREDENTIALS: true }`. The route limits of
+other modules (`AI.RATE_LIMIT`, `OAUTH.RATE_LIMIT`...) are applied **on top of** `SERVER.RATE_LIMIT`.
+
+### SUPER_ADMIN
+
+The first administrator. `npm run setup` (and every start) creates it when it does not exist; it never
+changes an existing account.
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `SUPER_ADMIN.USER_EMAIL` | string | — | live | `TENSHI_SUPER_ADMIN_EMAIL` | Email of the administrator. Empty = it is not created. |
+| `SUPER_ADMIN.PASSWORD` | string (secret) | `required` in production | live | `TENSHI_SUPER_ADMIN_PASSWORD` | Its first password. Change it after the first login in a real deployment. |
+| `SUPER_ADMIN.FIRST_NAME` | string | — | live | — | First name. |
+| `SUPER_ADMIN.LAST_NAME` | string | — | live | — | Last name. |
+| `SUPER_ADMIN.USERNAME` | string | — | live | — | User name (login also accepts `user_name`). |
+
+### DB
+
+Every `DB` key needs a **restart** (the connection pool is opened once), except the two `TRANSACTION_*` keys.
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `DB.TYPE` | `"mariadb"`, `"mysql"`, `"postgres"` or `"mssql"` | `required` | restart | `TENSHI_DB_TYPE` | Engine. MariaDB and MySQL are the supported ones (the migrations are written for them); PostgreSQL and SQL Server are experimental. |
+| `DB.HOST` | string | `required` | restart | `TENSHI_DB_HOST` | Database server. |
+| `DB.PORT` | number | `required` | restart | `TENSHI_DB_PORT` | Its port. Most installations use `3306`. |
+| `DB.USER` | string | `required` | restart | `TENSHI_DB_USER` | User. |
+| `DB.PASSWORD` | string (secret) | `required` in production | restart | `TENSHI_DB_PASSWORD` | Password. Empty in the tracked file. |
+| `DB.NAME` | string | `required` | restart | `TENSHI_DB_NAME` | Database name (letters, digits, `_`, `$`, `-`). `npm run setup` creates it when missing. |
+| `DB.CONNECTION_LIMIT` | number | `10` | restart | — | Connections of the pool of **each process** (TypeORM and the raw SQL adapters share it). |
+| `DB.SYNCHRONIZE` | boolean | `false` | restart | — | `true` = TypeORM changes the schema to match the entities at start. Development only: it can drop columns. Refused in production. |
+| `DB.MIGRATIONS_RUN` | boolean | `false` | restart | — | `true` = the pending migrations run when the app connects (one process at a time, with a lock). `false` = the start stops and tells you to run `npm run migration:run`. |
+| `DB.TRANSACTION_RETRIES` | number (0 to 10) | `2` | live | — | Times a transaction is tried again after a deadlock or a lock wait timeout. `0` = never. See [Transactions and concurrency](core/transactions-and-concurrency.md). |
+| `DB.TRANSACTION_RETRY_DELAY_MS` | number | `50` (`0` allowed) | live | — | Base pause before trying again; it grows with each try. |
+
+### URL_FILES
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `URL_FILES.SAVE_LOGS` | string (path) | — | live | — | Folder of the log files, relative to `tenshi/utils` (one file per day). |
+| `URL_FILES.TEMPLATES_PATH` | string (path) | — | live | — | Folder of the HTML email templates, relative to `tenshi/utils`. |
+| `URL_FILES.EMAIL_LANGUAGES_PATH` | string (path) | — | live | — | Folder of `emailMessages.<lang>.json`, relative to `tenshi/utils`. |
+| `URL_FILES.REGEX_JSON` | string (path) | — | restart | — | The regular expressions of the validations (`tenshi/data/json/regex.json`). Loaded once. |
+
+### LOG
+
+A missing key counts as `false`. Tokens, password hashes and `password=` / `token=` values are masked
+before anything is written. See [Audit and logs](modules/audit-and-logs.md).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `LOG.LOG_SERVER` | boolean | `false` | live | — | Write backend errors (type `ERROR`, with an error reference). |
+| `LOG.LOG_TRACEABILLITY` | boolean | `false` | live | — | Write the tracking of actions (register, login, logout...). The double `L` is historical. |
+| `LOG.LOG_DATABASE` | boolean | `false` | live | — | Save those logs in the `logs` table. |
+| `LOG.LOG_FILE` | boolean | `false` | live | — | Save them in files (`URL_FILES.SAVE_LOGS`). |
+| `LOG.LOG_MIDDLEWARE` | boolean | `false` | live | — | One line per request (URLs without tokens). Development only. |
+
+### HTTP_REQUEST
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `HTTP_REQUEST.PAGE_SIZE` | number | `50` | live | — | Page size of list routes when the client sends no `?size=`. |
+| `HTTP_REQUEST.PAGE_OFFSET` | number | `1` | live | — | First page number. |
+| `HTTP_REQUEST.REQUEST_WITHOUT_JWT` | string array | `[]` + the routes of the framework (below) | live | — | Routes that work without a JWT. Each entry is a **full route as the code wrote it** (`"/auth/login"`, `"/refresh_token/:refreshToken"`), the route without its trailing parameters, or a prefix ending in `/*`. |
+| `HTTP_REQUEST.REQUEST_WITHOUT_API_KEY` | string array | `[]` + the routes of the framework (below) | live | — | Routes that work without `x-api-key` (same format). |
+
+Tenshi **adds** the entries it needs when your list does not have them, so an old file keeps working:
+
+| Added to | Entries | For |
+|----------|---------|-----|
+| both lists | `/auth/oauth/:provider/start`, `/auth/oauth/:provider/callback` | Social login (the browser arrives without headers). |
+| JWT list only | `/auth/oauth/exchange`, `/auth/2fa/verify`, `/auth/2fa/enroll`, `/auth/2fa/enroll/confirm` | The login steps before the user has a token. |
+| both lists | `/payments/webhooks/:provider` | The webhooks of the payment providers (they prove themselves with a signature). |
+| JWT list only | `/plans` | The public list of plans. |
+| both lists | `/document/signed/:token` | A signed download address (it is its own proof). |
+| both lists | `/openapi.json`, `/docs`, `/docs/*` | The contract; the module `openapi` decides who may read it. |
+| both lists | `/mcp` | The MCP endpoint (it checks its own MCP token). |
+
+How an entry matches (`tenshi/middlewares/PublicRoutes.ts`): the request is resolved to the route of the
+app it lands on (path **and** method) and that route is compared with the entries. `"/login"` does not open
+`"/auth/login"` nor `"/login_history/get_all"`. A route that validates roles always needs a JWT.
+
+### JWT
+
+All tokens are HS256. The four secrets must be different. See [Authentication and OAuth](modules/auth.md).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `JWT.MAIN_TOKEN.EXPIRE` | string (`"1h"`, `"900s"`) | — | live | — | Life of the access token. |
+| `JWT.MAIN_TOKEN.SECRET_KEY` | string (secret) | `required` | live | `TENSHI_JWT_MAIN_SECRET` | Signs the access tokens. |
+| `JWT.REFRESH_TOKEN.EXPIRE` | string | — | live | — | Life of the refresh token (`"1d"`). |
+| `JWT.REFRESH_TOKEN.SECRET_KEY` | string (secret) | `required` | live | `TENSHI_JWT_REFRESH_SECRET` | Signs the refresh tokens. |
+| `JWT.FORGOT_PASS_TOKEN.EXPIRE` | string | — | live | — | Life of the reset password link (`"900s"`). |
+| `JWT.FORGOT_PASS_TOKEN.SECRET_KEY` | string (secret) | `required` | live | `TENSHI_JWT_FORGOT_SECRET` | Signs it. |
+| `JWT.REGISTER_TOKEN.EXPIRE` | string | — | live | — | Life of the activation and recover-user links (`"1d"`). |
+| `JWT.REGISTER_TOKEN.SECRET_KEY` | string (secret) | `required` | live | `TENSHI_JWT_REGISTER_SECRET` | Signs them. |
+| `JWT.REVOCATION_STORE` | `"database"` or `"memory"` | `"database"` | live | — | Where logout, "close all sessions" and password resets are remembered. `database` works across processes and restarts; `memory` only inside one process. |
+| `JWT.REVOCATION_CACHE_SECONDS` | number | `5` (`0` allowed) | live | — | Seconds a process may reuse what it read about the sessions of a user (`0` = always ask the database). |
+
+### ROLES
+
+The roles and permissions live in the database (tables `roles`, `permissions`, `role_permissions`). This
+section only names the two system roles and tunes the cache. See
+[Roles and permissions](modules/roles-and-permissions.md).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `ROLES.ADMIN_ROLE` | string | `"admin"` | live | — | Code of the system role admin. It is created at the first start. |
+| `ROLES.CLIENT_ROLE` | string | `"client"` | live | — | Code of the system role client: the default role of new accounts. Created at the first start. |
+| `ROLES.CACHE_CHECK_SECONDS` | number | `1` (`0` allowed) | live | — | How often (seconds) a process compares the version stamp of the permissions with the one it cached. `0` = at every check. The process that changes a permission sees it at once. |
+
+A code longer than 100 characters is cut. A change to a `ROLES.*` key empties the roles in memory.
+
+### SESSIONS
+
+The sessions of the users (table `user_sessions`: "my devices", close one or all).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `SESSIONS.RETENTION_DAYS` | number | `180` | live | — | Sessions that ended (or expired) more than this many days ago are deleted by a daily job. `0` = keep them. |
+| `SESSIONS.ACTIVITY_WRITE_SECONDS` | number | `300` (`0` allowed) | live | — | An authenticated request writes the last activity of its session at most this often. |
+
+### TENANCY
+
+Single or multi-tenant. See [Multi-tenant](modules/multi-tenant.md). `npm run setup` prints the mode.
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `TENANCY.MODE` | `"single"` or `"multi"` | `"single"` | restart | — | `single` = one organization, no extra cost. `multi` = organizations, members and invitations; the token carries the active organization and the repository filters the rows of the tenant entities by it. An unknown value (a typo such as `"mutli"`) stops the start. A project with data moves it first with `npm run tenancy:to-multi` (and back with `tenancy:to-single`; `tenancy:status` shows where you are). |
+| `TENANCY.OWNER_ROLE` | string | `"org_owner"` | live | — | Code of the system role of the owners of an organization. Created in multi mode. |
+| `TENANCY.MEMBER_ROLE` | string | `ROLES.CLIENT_ROLE` | live | — | Role of a new member when the invitation does not name one. |
+| `TENANCY.INVITATION_TTL_HOURS` | number (1 to 720) | `72` | live | — | Hours an invitation can be accepted. |
+
+### FILE_STORAGE
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `FILE_STORAGE.PROVIDER` | `"local"` or `"s3"` | `"s3"` when `AWS.BUCKET_NAME` is set, else `"local"` | live | — | Where uploaded files go. |
+| `FILE_STORAGE.GENERAL.MAX_FILE_SIZE` | number (MB) | `50` | live | — | Largest upload of the simple upload route. |
+| `FILE_STORAGE.LOCAL.PATH` | string (path) | `"storage/files"` | live | — | Folder of the local storage (relative to the project, or absolute). Never inside a public web folder. |
+| `FILE_STORAGE.AWS.BUCKET_NAME` | string | — | live | `TENSHI_AWS_BUCKET_NAME` | S3 bucket. |
+| `FILE_STORAGE.AWS.REGION` | string | `"us-east-1"` | live | — | Its region. |
+| `FILE_STORAGE.AWS.ACCESS_KEY` | string (secret) | — | live | `TENSHI_AWS_ACCESS_KEY` | Access key. |
+| `FILE_STORAGE.AWS.SECRET_ACCESS_KEY` | string (secret) | — | live | `TENSHI_AWS_SECRET_ACCESS_KEY` | Secret key. |
+| `FILE_STORAGE.AWS.MINUTES_LIMIT_PRIVATE_FILE` | number | `60` | live | — | Minutes a signed URL of a private file works. |
+| `FILE_STORAGE.AWS.PUBLIC_FOLDER` | string | `""` | live | — | Prefix of the public files (`/PublicFiles/`). |
+| `FILE_STORAGE.AWS.ENDPOINT` | string (URL) | `""` | live | — | An S3-compatible service (MinIO, Cloudflare R2...). Empty = AWS. |
+| `FILE_STORAGE.AWS.FORCE_PATH_STYLE` | boolean | `false` | live | — | Path-style URLs (`http://host/bucket/key`), needed by most S3-compatible services. |
+
+See also [UPLOADS](#uploads) for the large, resumable uploads.
+
+### EMAIL
+
+See [Notifications and email](modules/notifications-and-email.md).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `EMAIL.PROVIDER` | `"smtp"`, `"brevo"`, `"resend"` or `"log"` | `"smtp"` | live | — | The transporter. A provider without its settings sends nothing (a warning names the missing key). `log` sends nothing on purpose (development and tests). |
+| `EMAIL.HOST` | string | `""` | live | — | SMTP server (the host of your provider). |
+| `EMAIL.PORT` | number | `587` | live | — | SMTP port. |
+| `EMAIL.SECURE` | boolean | `false` | live | — | `true` = TLS from the start (port 465); `false` = STARTTLS when offered. |
+| `EMAIL.AUTH_USER` | string | `""` | live | `TENSHI_EMAIL_AUTH_USER` | SMTP user. |
+| `EMAIL.AUTH_PASSWORD` | string (secret) | `""` | live | `TENSHI_EMAIL_AUTH_PASSWORD` | SMTP password or key. |
+| `EMAIL.BREVO_API_KEY` | string (secret) | `""` | live | `TENSHI_EMAIL_BREVO_API_KEY` | Key of the Brevo HTTP API (`PROVIDER: "brevo"`). |
+| `EMAIL.RESEND_API_KEY` | string (secret) | `""` | live | `TENSHI_EMAIL_RESEND_API_KEY` | Key of the Resend API (`PROVIDER: "resend"`). |
+| `EMAIL.EMAIL_FROM` | string | — | live | `TENSHI_EMAIL_FROM` | Sender: `no-reply@example.com` or `Name <no-reply@example.com>`. It must be verified at your provider. |
+| `EMAIL.USE_QUEUE` | boolean | `false` | live | — | `true` = emails become jobs of the durable queue (`email.send`) with retries. Needs `MODULES.queue`. |
+
+### AI
+
+See [AI and agents](modules/ai-and-agents.md), [Guardrails](modules/guardrails.md),
+[Prompts and evals](modules/prompts-and-evals.md) and [AI credits](modules/credits.md). The AI is off unless
+`MODULES.ai` is `true`. Every `AI` key is live.
+
+**The default profile and the providers**
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `AI.PROVIDER` | string | `"ollama"` | live | — | Provider of the default profile (lower-cased): `ollama`, `openai`, `groq`, `together`, `openrouter`, `lmstudio`, `vllm`, `openai_compatible`, `anthropic`, `gemini` or `fake` (tests only). |
+| `AI.MODEL` | string | `"qwen2.5:7b-instruct"` | live | — | Chat model of the default profile. |
+| `AI.EMBEDDING_MODEL` | string | `""` | live | — | Embedding model of the default profile. |
+| `AI.TEMPERATURE` | number (0 or more) | `0.2` | live | — | Temperature of the default profile. |
+| `AI.MAX_TOKENS` | number | `1024` | live | — | Most tokens of an answer. |
+| `AI.PROFILES.<name>.PROVIDER` | string | `AI.PROVIDER` | live | — | Provider of a named profile (`fast`, `smart`, `embeddings`...). |
+| `AI.PROFILES.<name>.MODEL` | string | `AI.MODEL` | live | — | Its chat model. |
+| `AI.PROFILES.<name>.EMBEDDING_MODEL` | string | `AI.EMBEDDING_MODEL` | live | — | Its embedding model. |
+| `AI.PROFILES.<name>.TEMPERATURE` | number | `AI.TEMPERATURE` | live | — | Its temperature. |
+| `AI.PROFILES.<name>.MAX_TOKENS` | number | `AI.MAX_TOKENS` | live | — | Its token limit. |
+| `AI.PROVIDERS.<NAME>.BASE_URL` | string (URL) | the known address of the provider | live | `TENSHI_AI_<NAME>_BASE_URL` | Where the provider lives (`OLLAMA`, `OPENAI`, `ANTHROPIC`, `GEMINI`, `OPENAI_COMPATIBLE`...). |
+| `AI.PROVIDERS.<NAME>.API_KEY` | string (secret) | `""` | live | `TENSHI_AI_<NAME>_API_KEY` | Its key. Local providers (Ollama, LM Studio, vLLM) need none. |
+| `AI.FALLBACK_PROFILE` | string | `""` | live | — | Profile used when the provider of a call is down (unreachable, timeout, 5xx). Empty = none. |
+| `AI.TIMEOUT_MS` | number | `60000` | live | — | The most one HTTP call to a provider may take. |
+| `AI.MAX_RETRIES` | number | `2` (`0` allowed) | live | — | Retries of a call answered 429 or 5xx (exponential backoff). |
+| `AI.RETRY_BASE_DELAY_MS` | number | `500` | live | — | First wait of the backoff. |
+| `AI.MAX_CONCURRENCY` | number | `4` | live | — | Calls in flight to one provider, per process. |
+| `AI.PRICES.<model>.INPUT_PER_MILLION` | number | `{}` (unknown models cost 0) | live | — | US dollars per million input tokens, for the `cost` column of `ai_usage`. |
+| `AI.PRICES.<model>.OUTPUT_PER_MILLION` | number | — | live | — | US dollars per million output tokens. |
+| `AI.USAGE.PERSIST` | boolean | `true` | live | — | Write one `ai_usage` row per call (tokens, cost, latency; never the prompt). |
+| `AI.RATE_LIMIT.ENABLED` | boolean | `true` | live | — | Limit of the `/ai` routes per user, on top of `SERVER.RATE_LIMIT`. |
+| `AI.RATE_LIMIT.MAX_REQUESTS` | number | `30` | live | — | Requests inside the window. |
+| `AI.RATE_LIMIT.WINDOW_SECONDS` | number | `60` | live | — | Window in seconds. |
+
+**Limits (OWASP LLM10, unbounded consumption)**
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `AI.LIMITS.MAX_INPUT_CHARS` | number | `8000` | live | — | Longest message a client may send. |
+| `AI.LIMITS.MAX_DOCUMENT_CHARS` | number | `200000` | live | — | Longest document for RAG ingestion. |
+| `AI.LIMITS.MAX_EMBED_TEXTS` | number | `64` | live | — | Most texts of one `/ai/embed` call. |
+| `AI.LIMITS.MAX_OUTPUT_TOKENS` | number | `4096` | live | — | The most `max_tokens` one call may ask for (a bigger value is lowered to it). |
+| `AI.LIMITS.MAX_MESSAGES` | number | `200` | live | — | The most messages of one request. |
+| `AI.CHAT.HISTORY_MESSAGES` | number | `20` (`0` allowed) | live | — | Earlier messages sent to the model by the example chat. Its system prompt is the prompt `ai.chat` of the registry. |
+
+**Agents** (resumable runs: jobs of the durable queue)
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `AI.AGENTS.MAX_ROUNDS` | number | `3` | live | — | Rounds of a writer/reviewer loop. |
+| `AI.AGENTS.MAX_TOOL_STEPS` | number | `5` | live | — | Steps of a tool loop. |
+| `AI.AGENTS.STUCK_MINUTES` | number | `30` | live | — | A run without progress and without a worker for this long is paused as `stalled`. |
+| `AI.AGENTS.EVENTS_POLL_MS` | number | `500` (min `50`) | live | — | How often `GET /ai/runs/:id/events` reads the run. |
+| `AI.AGENTS.EVENTS_MAX_SECONDS` | number | `300` | live | — | The stream of events stays open at most this long (the client opens it again). |
+| `AI.CREDITS.PAUSE_AT_PERCENT` | integer 1 to 100 | `90` | live | — | A run pauses before the call that would take the credits used in the period past this percent. A plan can set its own value in the database (plan limit `ai_credits_pause_at_percent`); this is only the default. Anything that is not a whole number from 1 to 100 becomes `90`. |
+
+**RAG** (module `rag`)
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `AI.RAG.CHUNK_SIZE` | number | `800` | live | — | Characters per chunk. |
+| `AI.RAG.CHUNK_OVERLAP` | number | `100` (`0` allowed) | live | — | Characters shared by two chunks. |
+| `AI.RAG.TOP_K` | integer | `4` | live | — | Chunks used to answer. |
+| `AI.RAG.RRF_K` | number | `60` | live | — | The `k` of Reciprocal Rank Fusion, which merges the keyword and the vector rankings (a bigger `k` = the top positions weigh less). Used when `MODULES.embeddings` is on. |
+| `AI.RAG.REQUIRE_CITATIONS` | boolean | `true` | live | — | An answer without a citation is not given as a fact. |
+
+`AI.RAG.HYBRID` was removed: the search is hybrid whenever the module `embeddings` is on, and by keywords
+otherwise (see [Embeddings, RAG and semantic matching](modules/embeddings-and-rag.md)).
+
+**Prompts and evals**
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `AI.PROMPTS.SEED_DIRS` | string array | `["src/prompts"]` | live | — | Folders of prompt files (`<key>.md` with a frontmatter) of your application, relative to the project, read after the prompts of Tenshi. With `MODULES.prompts` their versions are seeded in the database at every start. |
+| `AI.PROMPTS.CACHE_SECONDS` | number | `30` (`0` allowed) | live | — | How long a process keeps the version it resolved. `0` = no cache. An admin change clears it. |
+| `AI.EVALS.DIR` | string | `"evals"` | live | — | Folder of the datasets (`<name>.json`), relative to the project, for `npm run evals`. |
+| `AI.EVALS.MIN_CASES` | integer | `10` | live | — | Fewer cases than this and a metric says `insufficient_data` instead of a number to trust. |
+| `AI.EVALS.BOOTSTRAP_SAMPLES` | integer | `1000` | live | — | Samples of the bootstrap that gives the interval of every mean. |
+| `AI.EVALS.CONFIDENCE` | number (0 to 1, not including them) | `0.95` | live | — | Confidence of those intervals. |
+| `AI.EVALS.SEED` | integer | `42` (`0` allowed) | live | — | Seed of the random numbers of the bootstrap (the same report every run). |
+
+**Guardrails** (OWASP Top 10 for LLM Applications 2025). Every guardrail is **on** by default.
+`AI.GUARDRAILS.ENABLED: false` turns all of them off (not recommended).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `AI.GUARDRAILS.ENABLED` | boolean | `true` | live | — | Master switch. |
+| `AI.GUARDRAILS.PROMPT_INJECTION.ENABLED` | boolean | `true` | live | — | LLM01: detect instructions that try to override the system prompt in what a user writes. |
+| `AI.GUARDRAILS.PROMPT_INJECTION.MODE` | `"block"` or `"flag"` | `"block"` | live | — | `block` refuses the call; `flag` lets it go and only records what it found. |
+| `AI.GUARDRAILS.UNTRUSTED_CONTENT.ENABLED` | boolean | `true` | live | — | LLM01 (indirect) and LLM08: tool results and retrieved chunks go fenced as data, never as instructions. |
+| `AI.GUARDRAILS.SENSITIVE_DATA.ENABLED` | boolean | `true` | live | — | LLM02: remove secrets (keys, tokens, card numbers). |
+| `AI.GUARDRAILS.SENSITIVE_DATA.INPUT` | boolean | `true` | live | — | Clean what is sent to the model. |
+| `AI.GUARDRAILS.SENSITIVE_DATA.OUTPUT` | boolean | `true` | live | — | Clean what the model answers. |
+| `AI.GUARDRAILS.SENSITIVE_DATA.PII` | boolean | `false` | live | — | Also remove emails and phone numbers. |
+| `AI.GUARDRAILS.OUTPUT_HANDLING.ENABLED` | boolean | `true` | live | — | LLM05: remove images that point to other hosts (a way to send data out) and `javascript:` / `data:` links from the answers. |
+| `AI.GUARDRAILS.OUTPUT_HANDLING.ALLOWED_LINK_HOSTS` | string array | `[]` | live | — | Hosts whose images and links are kept (lower-cased). |
+| `AI.GUARDRAILS.TOOL_POLICY.ENABLED` | boolean | `true` | live | — | LLM06: check the permission of each tool and the number of calls. |
+| `AI.GUARDRAILS.TOOL_POLICY.MAX_CALLS_PER_TOOL` | integer | `5` | live | — | Most calls of one tool in one loop. |
+| `AI.GUARDRAILS.SYSTEM_PROMPT_LEAK.ENABLED` | boolean | `true` | live | — | LLM07: replace an answer that repeats the system prompt. |
+| `AI.GUARDRAILS.SYSTEM_PROMPT_LEAK.MIN_WORDS` | integer (min `4`) | `12` | live | — | Words in a row of the system prompt that count as a leak. |
+| `AI.GUARDRAILS.CONSUMPTION.ENABLED` | boolean | `true` | live | — | LLM10: lower `max_tokens` to `AI.LIMITS.MAX_OUTPUT_TOKENS` and cap the messages at `AI.LIMITS.MAX_MESSAGES`. |
+
+### EMBEDDINGS
+
+The vectors of the RAG and of the semantic matcher (module `embeddings`, which needs `vector` and `queue`). See
+[Embeddings, RAG and semantic matching](modules/embeddings-and-rag.md). Every key applies without a restart, but
+changing the model or the provider **re-indexes every vector** with a job of the queue (vectors of two models
+are never compared).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `EMBEDDINGS.PROVIDER` | `"local"`, `"ai"` or `"fake"` | `"local"` | live | — | `local` = free and private: an ONNX model runs inside Node and the texts never leave your server (optional packages, files from `npm run embeddings:download`). `ai` = the embeddings of the AI layer: **every text is sent to that provider and spends tokens and credits**. `fake` = deterministic vectors for tests (refused in production). |
+| `EMBEDDINGS.BATCH_SIZE` | integer | `32` | live | — | Texts embedded in one call. |
+| `EMBEDDINGS.AI_PROFILE` | string | `"embeddings"` | live | — | The profile of `AI.PROFILES` used by `PROVIDER: "ai"`. |
+| `EMBEDDINGS.FAKE_DIMENSIONS` | integer | `384` | live | — | Size of the fake vectors. |
+| `EMBEDDINGS.LOCAL.MODEL` | string | `"Qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q"` | live | — | Name of the model, saved with every vector (a new name re-indexes everything). |
+| `EMBEDDINGS.LOCAL.PATH` | string (path) | `"models/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q"` | live | — | Folder with the model files (relative to the project, or absolute). Never downloaded by itself. |
+| `EMBEDDINGS.LOCAL.MODEL_FILE` | string | `"model_optimized.onnx"` | live | — | The ONNX file inside `PATH`. |
+| `EMBEDDINGS.LOCAL.DIMENSIONS` | integer | `384` | live | — | Numbers of each vector the model gives. It must match `VECTOR.DIMENSIONS`. |
+| `EMBEDDINGS.LOCAL.MAX_TOKENS` | integer | `128` | live | — | Tokens read of each text (longer texts are cut). |
+| `EMBEDDINGS.LOCAL.QUERY_PREFIX` | string | `""` | live | — | Written before every question (models such as e5 need `"query: "`). |
+| `EMBEDDINGS.LOCAL.DOCUMENT_PREFIX` | string | `""` | live | — | Written before every document (`"passage: "` for e5). |
+| `EMBEDDINGS.LOCAL.THREADS` | integer | `0` | live | — | Threads of the ONNX runtime. `0` = its default. |
+
+### MATCHER
+
+The thresholds of the semantic matcher (`tenshi/matching/SemanticMatcher.ts`): a score is `covers` from
+`COVERS` up, `partial` from `PARTIAL` up, and `missing` below. The embedding scores (a cosine similarity) and
+the keyword scores (the part of the words found) have different scales, so each has its own pair. A pair is
+valid only when both numbers are between 0 and 1 and `COVERS >= PARTIAL`; otherwise the default is used.
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `MATCHER.PROFILES.<name>.EMBEDDINGS.COVERS` | number (0 to 1) | `0.75` | live | — | Threshold of `covers` for the embedding score. |
+| `MATCHER.PROFILES.<name>.EMBEDDINGS.PARTIAL` | number (0 to 1) | `0.5` | live | — | Threshold of `partial` for the embedding score. |
+| `MATCHER.PROFILES.<name>.KEYWORDS.COVERS` | number (0 to 1) | `0.8` | live | — | Threshold of `covers` for the keyword score. |
+| `MATCHER.PROFILES.<name>.KEYWORDS.PARTIAL` | number (0 to 1) | `0.4` | live | — | Threshold of `partial` for the keyword score. |
+
+There is always a profile called `default`. Add one profile per use of your application and calibrate its
+numbers with labelled examples (`calibrateThresholds()`).
+
+### VECTOR
+
+Needs MariaDB 11.7 or newer. The module `vector` is off by default.
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `VECTOR.DIMENSIONS` | number | `384` | restart | — | Size of the vectors. Fixed when the tables are created: changing it later needs a new migration. |
+| `VECTOR.DISTANCE` | `"cosine"` or `"euclidean"` | `"cosine"` | restart | — | Distance of the vector index. |
+| `VECTOR.M` | number | `8` | restart | — | `M` of the MariaDB vector index (3 to 200: more = better recall, bigger index). |
+| `VECTOR.MAX_LIMIT` | number | `100` | live | — | Most neighbours one search may ask for. |
+
+### JOBS
+
+Scheduled jobs (`node-cron`). In a cluster only the first process runs them. This is different from the
+durable [QUEUE](#queue).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `JOBS.ENABLED` | boolean | `true` | restart | — | `false` = no scheduled job runs in this process. |
+| `JOBS.TIMEZONE` | string (IANA) | `"UTC"` | restart | — | Time zone of the cron expressions. |
+
+### OAUTH
+
+Social login. See [Authentication and OAuth](modules/auth.md). The module `oauth` is off by default.
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `OAUTH.FRONTEND_REDIRECT_URL` | string (URL) | `""` | live | — | Page of your front end that receives `?code=` (or `?error=`). https in production. |
+| `OAUTH.DEFAULT_ROLE` | string | `""` (= the default role of the database) | live | — | Role of accounts created by a social login. It must be public. |
+| `OAUTH.ALLOW_SIGNUP` | boolean | `true` | live | — | `false` = only existing accounts can log in with a provider. |
+| `OAUTH.STATE_TTL_SECONDS` | number | `600` | live | — | Time the provider has to send the user back. |
+| `OAUTH.EXCHANGE_CODE_TTL_SECONDS` | number | `60` | live | — | Time the front end has to exchange the code. |
+| `OAUTH.TIMEOUT_MS` | number | `10000` | live | — | The most one call to a provider may take. |
+| `OAUTH.JWKS_CACHE_SECONDS` | number | `3600` | live | — | How long the signing keys of a provider are reused. |
+| `OAUTH.RATE_LIMIT.ENABLED` | boolean | `true` | live | — | Limit of the social login routes per client. |
+| `OAUTH.RATE_LIMIT.MAX_REQUESTS` | number | `30` | live | — | Requests inside the window. |
+| `OAUTH.RATE_LIMIT.WINDOW_SECONDS` | number | `60` | live | — | Window in seconds. |
+| `OAUTH.PROVIDERS.<NAME>.ENABLED` | boolean | `false` | live | — | Turns one provider on (`GOOGLE`, `GITHUB`, `LINKEDIN`). Off = its routes answer 404. |
+| `OAUTH.PROVIDERS.<NAME>.CLIENT_ID` | string | `""` | live | `TENSHI_OAUTH_<NAME>_CLIENT_ID` | Client id of your app at the provider. |
+| `OAUTH.PROVIDERS.<NAME>.CLIENT_SECRET` | string (secret) | `""` | live | `TENSHI_OAUTH_<NAME>_CLIENT_SECRET` | Client secret. |
+| `OAUTH.PROVIDERS.<NAME>.REDIRECT_URI` | string (URL) | `""` | live | `TENSHI_OAUTH_<NAME>_REDIRECT_URI` | The callback of Tenshi registered at the provider: `<backend>/auth/oauth/<name>/callback`. |
+| `OAUTH.PROVIDERS.<NAME>.SCOPES` | string array | `[]` (= the usual scopes of the provider) | live | — | Scopes asked to the provider. |
+| `OAUTH.PROVIDERS.<NAME>.PKCE` | boolean | `true` | live | — | PKCE (S256) in the authorization request. |
+| `OAUTH.PROVIDERS.<NAME>.ISSUER` | string (URL) | the known issuer | live | — | Override of the OpenID issuer (a test server, a regional host). |
+| `OAUTH.PROVIDERS.<NAME>.AUTHORIZATION_URL` | string (URL) | known | live | — | Override of the authorization endpoint. |
+| `OAUTH.PROVIDERS.<NAME>.TOKEN_URL` | string (URL) | known | live | — | Override of the token endpoint. |
+| `OAUTH.PROVIDERS.<NAME>.JWKS_URL` | string (URL) | known | live | — | Override of the signing keys endpoint. |
+| `OAUTH.PROVIDERS.<NAME>.USERINFO_URL` | string (URL) | known | live | — | Override of the user info endpoint. |
+| `OAUTH.PROVIDERS.<NAME>.API_URL` | string (URL) | `https://api.github.com` | live | — | GitHub only: its REST API. |
+
+### TWO_FACTOR
+
+See [Two-factor authentication (2FA)](modules/two-factor.md).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `TWO_FACTOR.ISSUER` | string | `""` (= `COMPANY.NAME`) | live | — | Name the authenticator app shows. |
+| `TWO_FACTOR.ENCRYPTION_KEY` | string (secret) | `""` | live | `TENSHI_TWO_FACTOR_ENCRYPTION_KEY` | AES-256-GCM key of the TOTP secrets. Empty = 2FA cannot be set up. **Changing it makes every 2FA unusable.** |
+| `TWO_FACTOR.CHALLENGE_TTL_SECONDS` | number | `300` | live | — | Life of the challenge of a login waiting for the code. |
+| `TWO_FACTOR.MAX_ATTEMPTS` | number | `5` | live | — | Wrong codes for one challenge; then the login starts again. |
+| `TWO_FACTOR.REQUIRED_ROLES` | string array | `[]` | live | — | Role codes that must use 2FA (asked at their first login; they cannot turn it off). |
+| `TWO_FACTOR.RECOVERY_CODES` | number | `10` (max `50`) | live | — | Recovery codes created when 2FA is turned on. |
+| `TWO_FACTOR.RATE_LIMIT.ENABLED` | boolean | `true` | live | — | Limit of the 2FA routes. |
+| `TWO_FACTOR.RATE_LIMIT.MAX_REQUESTS` | number | `10` | live | — | Requests inside the window. |
+| `TWO_FACTOR.RATE_LIMIT.WINDOW_SECONDS` | number | `60` | live | — | Window in seconds. |
+
+### AUDIT
+
+See [Audit and logs](modules/audit-and-logs.md).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `AUDIT.ENABLED` | boolean | `true` | live | — | `false` = ordinary events are not written to `audit_logs` (the `GET /audit` route still answers). Security events are still written. |
+| `AUDIT.MASK_FIELDS` | string array | `password`, `token`, `secret`, `api_key`, `apikey`, `authorization`, `code_hash`, `cookie`, `two_factor_*` | live | — | Fields stored as `***` (a name that contains the entry; an entry ending in `*` matches the start). |
+| `AUDIT.RETENTION_DAYS` | number | `365` | live | — | Rows older than this are deleted by the daily job `tenshi:purge-audit-logs`. `0` = keep. |
+| `AUDIT.SECURITY_RETENTION_DAYS` | number | `730` | live | — | Security events (logins, revocations, roles, 2FA, passwords, refunds...) are kept this long. `0` = forever. |
+
+### PRIVACY
+
+See [Privacy: export and delete](modules/privacy.md).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `PRIVACY.CONSENT_TYPES` | string array | `["terms", "privacy", "marketing"]` | live | — | Consent types the API accepts. |
+| `PRIVACY.REAUTH_MAX_AGE_SECONDS` | number | `300` | live | — | An account with neither password nor 2FA (social login only) confirms a deletion with a login younger than this. |
+
+### QUEUE
+
+The durable job queue (table `jobs`). See [Queue and jobs](modules/queue-and-jobs.md).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `QUEUE.CONCURRENCY` | number | `2` (max `50`) | live | — | Jobs one process runs at the same time. |
+| `QUEUE.POLL_INTERVAL_MS` | number | `1000` (min `50`) | live | — | How often an idle worker looks for jobs. |
+| `QUEUE.LEASE_SECONDS` | number | `60` (min `5`) | live | — | A taken job belongs to its worker this long (extended while it runs). A worker that died loses it. |
+| `QUEUE.MAX_ATTEMPTS` | number | `5` | live | — | Attempts of a job that does not say otherwise; then it is `dead`. |
+| `QUEUE.BACKOFF_BASE_MS` | number | `2000` | live | — | Wait before the second attempt; it doubles each attempt, with jitter. |
+| `QUEUE.BACKOFF_MAX_MS` | number | `3600000` | live | — | Longest wait between attempts. |
+| `QUEUE.RETENTION_DAYS` | number | `7` | live | — | Finished jobs are deleted after this (`0` = keep). |
+| `QUEUE.DEAD_RETENTION_DAYS` | number | `30` | live | — | Dead jobs are deleted after this (`0` = keep). |
+
+### WEBHOOKS
+
+Outgoing webhooks. See [Webhooks](modules/webhooks.md). The module `webhooks` is off by default.
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `WEBHOOKS.EVENTS` | string array | `payment.succeeded`, `payment.failed`, `payment.refunded`, `subscription.activated`, `subscription.renewed`, `subscription.past_due`, `subscription.canceled`, `subscription.expired` | live | — | Events of the event bus offered as webhooks. |
+| `WEBHOOKS.ENCRYPTION_KEY` | string (secret) | `""` | live | `TENSHI_WEBHOOKS_ENCRYPTION_KEY` | Encrypts the secrets of the endpoints. Required in production when the module is on. |
+| `WEBHOOKS.TIMEOUT_MS` | number | `10000` | live | — | The most one delivery may take. |
+| `WEBHOOKS.MAX_ATTEMPTS` | number | `6` | live | — | Attempts of one delivery (through the queue, with backoff). |
+| `WEBHOOKS.MAX_RESPONSE_BYTES` | number | `2048` | live | — | Bytes of the answer kept in `webhook_deliveries`. |
+| `WEBHOOKS.BLOCK_PRIVATE_NETWORKS` | `"auto"` or boolean | `"auto"` | live | — | SSRF guard: private, loopback and link-local addresses are refused (`auto` = only in production). |
+| `WEBHOOKS.ALLOWED_HOSTS` | string array | `[]` | live | — | Host names or IPs allowed even when they are private (lower-cased). |
+| `WEBHOOKS.RETENTION_DAYS` | number | `30` | live | — | Deliveries older than this are deleted daily (`0` = keep). |
+| `WEBHOOKS.MAX_ENDPOINTS_PER_USER` | number | `10` | live | — | Endpoints one user may register. |
+
+### MCP
+
+The Model Context Protocol (module `mcp`, off by default): Tenshi as an MCP server of the tools the modules
+declare (at `POST /mcp` with an MCP token), and as an MCP client of the external servers of an allowlist
+(`/mcp/servers`). See [MCP: server and client](modules/mcp.md).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `MCP.ENCRYPTION_KEY` | string (secret) | `""` | live | `TENSHI_MCP_ENCRYPTION_KEY` | Encrypts the credentials of the external MCP servers (empty = a server cannot have credentials). |
+| `MCP.SERVER.RATE_LIMIT.ENABLED` | boolean | `true` | live | — | Limit of the requests of one user to `POST /mcp`, on top of `SERVER.RATE_LIMIT`. |
+| `MCP.SERVER.RATE_LIMIT.MAX_REQUESTS` | number | `60` | live | — | Requests inside the window. |
+| `MCP.SERVER.RATE_LIMIT.WINDOW_SECONDS` | number | `60` | live | — | Window in seconds. |
+| `MCP.SERVER.TOKEN_DAYS` | integer (max `3650`) | `90` | live | — | The days an MCP token lives: the default and the most a user may ask for. |
+| `MCP.SERVER.MAX_TOKENS_PER_USER` | integer | `10` | live | — | MCP tokens that work at the same time per user. |
+| `MCP.SERVER.TIMEOUT_MS` | number | `120000` | live | — | The most one tool (one route of the application) may take. |
+| `MCP.SERVER.MAX_RESULT_CHARS` | integer | `100000` | live | — | The longest text of a tool result (the rest is cut). |
+| `MCP.CLIENT.TIMEOUT_MS` | number | `15000` | live | — | The most one call to an external server may take (a server may say less). |
+| `MCP.CLIENT.MAX_RESPONSE_BYTES` | integer | `1000000` | live | — | Bytes of an answer of an external server that are read (a bigger one is an error). |
+| `MCP.CLIENT.MAX_RESULT_CHARS` | integer | `8000` | live | — | The longest text of an external tool result given to the model. |
+| `MCP.CLIENT.BLOCK_PRIVATE_NETWORKS` | `"auto"` or boolean | `"auto"` | live | — | SSRF guard of the external servers, as the webhooks (`auto` = only in production). |
+| `MCP.CLIENT.ALLOWED_HOSTS` | string array | `[]` | live | — | Host names or IPs of external servers allowed even when they are private (lower-cased). |
+
+### FEATURE_FLAGS
+
+One entry per flag; the name is yours. A flag written as `true` or `false` instead of an object means
+`ENABLED` for everybody or nobody. Example:
+
+```json
+"FEATURE_FLAGS": {
+  "new_dashboard": { "ENABLED": true, "ROLES": [], "USERS": [], "PERCENTAGE": 50, "DESCRIPTION": "Half of the users see it" },
+  "beta_reports": { "ENABLED": false },
+  "priority_matching": { "ENABLED": true, "PERCENTAGE": 0, "DESCRIPTION": "Only for the plans that include it" }
+}
+```
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `FEATURE_FLAGS.<name>.ENABLED` | boolean | `false` | live | — | Master switch: `false` = off for everybody, plans included. |
+| `FEATURE_FLAGS.<name>.ROLES` | string array | `[]` | live | — | Role codes that always get it. |
+| `FEATURE_FLAGS.<name>.USERS` | string array | `[]` | live | — | User ids that always get it. |
+| `FEATURE_FLAGS.<name>.PERCENTAGE` | number 0-100 or null | `null` (= everybody) | live | — | Share of the other users that get it (the same user always gets the same answer). Values outside 0-100 are cut. |
+| `FEATURE_FLAGS.<name>.DESCRIPTION` | string | `""` | live | — | What the flag is for. |
+
+See [Platform: config, flags, UDC, health, preferences](modules/platform.md).
+
+### PREFERENCES
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `PREFERENCES.LANGUAGES` | string array | `["en", "es"]` | live | — | Values of the `language` preference. An empty list becomes `["en"]`. |
+| `PREFERENCES.THEMES` | string array | `["system", "light", "dark"]` | live | — | Values of the `theme` preference (the first one is the default). An empty list becomes `["system"]`. |
+
+### UDC
+
+The simple lists of the module `udc` (table `units_dynamic_central`). See
+[Platform](modules/platform.md).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `UDC.TYPES` | string array | `[]` | live | — | Types your application adds to the ones its modules declare. A list row must have one of them, or no type. A name must start with a letter and have only letters, digits and `_` (up to 100); other names are dropped. |
+| `UDC.CACHE_SECONDS` | number | `300` (`0` allowed) | live | — | Seconds the lists (`GET /udc/get_all`) are kept in the cache. `0` = every request reads the database. |
+
+### PLANS
+
+The **policies** of billing. The plans, prices, limits, features and credits are **not** in the file: they live
+in the database (tables `plans`, `plan_prices`...) and you manage them with the admin routes `/plan` and
+`/plan_price`. See [Billing: plans, subscriptions, coupons](modules/billing.md).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `PLANS.GRACE_DAYS` | number | `3` (`0` allowed) | live | — | Days a subscription stays usable in `past_due` before it expires. |
+| `PLANS.CACHE_CHECK_SECONDS` | number | `1` (`0` allowed) | live | — | How often a process compares the stamp `plans` to refresh its cache of the plans. |
+| `PLANS.DOWNGRADE_AT_PERIOD_END` | boolean | `true` | live | — | `true` = a change to a cheaper plan waits for the end of the period. `false` = at once, with a credit. |
+| `PLANS.EXPIRY_NOTICE_DAYS` | number | `7` (`0` allowed) | live | — | Days before a prepaid subscription ends when `billing.subscription_expiring` is published. `0` = no notice. |
+| `PLANS.TIMEZONE` | string (IANA) | `"UTC"` | live | — | Time zone of the billing calendar: ends of month and 29 February. An unknown name becomes `UTC`. |
+
+`PLANS.CATALOG` and `PLANS.DEFAULT_PLAN` are **no longer read**. If an old file still has them and the
+`plans` table is empty, the start imports them once and prints a warning to remove them; after that they are
+ignored. Create plans with the admin routes instead.
+
+### CREDITS
+
+The credits of the AI (module `credits`, which needs `billing`). The packs, their prices and the rates of the
+models are in the database (`credit_packs`, `ai_credit_rates`). See [AI credits](modules/credits.md).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `CREDITS.ROLLOVER` | boolean | `false` | live | — | `false` = the credits of a plan period expire when the period ends. `true` = they add up. |
+| `CREDITS.RESERVATION_MINUTES` | number | `15` | live | — | Minutes an AI call may hold its reservation; then a job releases it (a call that never ended). |
+| `CREDITS.EXPIRING_SOON_DAYS` | number | `7` (`0` allowed) | live | — | `GET /me/credits` lists the credits that expire within these days. |
+
+The key `AI.CREDITS.PAUSE_AT_PERCENT` is in the [AI](#ai) section.
+
+### CACHE
+
+The cache of Tenshi (module `cache`, on by default). Redis is never required: the package `ioredis` is only
+loaded when `CACHE.DRIVER` is `"redis"`. See [Cache](modules/cache.md).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `CACHE.DRIVER` | `"memory"` or `"redis"` | `"memory"` | restart | — | `memory` = the memory of each process. `redis` = one memory shared by every process (needs `ioredis` and `CACHE.REDIS.URL`). |
+| `CACHE.PREFIX` | string (`A-Z a-z 0-9 _ . -`, up to 40) | `"tenshi"` | restart | — | Name of the application in the keys, so two applications on one Redis never meet. An invalid name becomes `tenshi`. |
+| `CACHE.DEFAULT_TTL_SECONDS` | number | `300` (`0` allowed) | live | — | Seconds an entry lives when the code does not say. `0` = it never expires. |
+| `CACHE.MAX_KEYS` | integer | `10000` (`0` allowed) | restart | — | Most entries the memory driver keeps. `0` = no limit. When it is full the oldest ones leave. |
+| `CACHE.STAMP_CHECK_SECONDS` | number | `1` (`0` allowed) | live | — | How often a process compares the stamps of its namespaces to empty them when another process invalidated them. |
+| `CACHE.REDIS.URL` | string (secret) | `""` | restart | `TENSHI_REDIS_URL` | `redis://[user:password@]host:port[/db]`. It can hold a password: set it with the variable, not in the file. |
+| `CACHE.HTTP.RULES` | array | `[]` | live | — | `ETag` and `Cache-Control` by route. No rule = the routes answer as before. See the table below. |
+
+One rule of `CACHE.HTTP.RULES` (`tenshi/middlewares/HttpCacheMiddleware.ts`). A rule without a `PATH` that
+starts with `/` is dropped.
+
+| Key of a rule | Type | Default | What it does |
+|---------------|------|---------|--------------|
+| `PATH` | string | `required` | An exact path (`"/plans"`) or a prefix ending in `/*` (`"/udc/*"`). |
+| `METHODS` | string array | `["GET", "HEAD"]` | Methods it applies to. Only `GET` and `HEAD` are allowed. |
+| `MAX_AGE_SECONDS` | number | `0` | Seconds a browser or proxy may reuse the answer. `0` = ask every time, with the ETag. |
+| `SCOPE` | `"public"` or `"private"` | `"private"` | `public` = any cache may keep it (never for a request with a JWT or an API key). `private` = only the browser of the user. |
+| `ETAG` | boolean | `true` | Answer 304 to a request whose `If-None-Match` is the ETag of the answer. |
+
+The dev file does not have a `CACHE` section: the defaults apply.
+
+### UPLOADS
+
+Large files (module `uploads`, on by default): resumable uploads (tus), signed downloads, CSV imports and text
+extraction. It needs `document` and `queue`. The size limit of one file **per plan** is not here: it is the plan
+limit `uploads.max_file_mb` in the database. See [Uploads (tus), files and imports](modules/uploads.md).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `UPLOADS.CHUNK_SIZE_MB` | number | `8` | live | — | MB of each part a client sends. With `FILE_STORAGE.PROVIDER: "s3"` it must be 5 or more (the S3 multipart rule). |
+| `UPLOADS.RESUMABLE_THRESHOLD_MB` | number | `10` (`0` allowed) | live | — | From this size a client should use the resumable upload; below it, the normal upload. `GET /uploads/settings` tells the client. |
+| `UPLOADS.DEFAULT_MAX_FILE_MB` | number | `1024` | live | — | Largest file of an owner whose plan has no `uploads.max_file_mb` limit (also when billing is off). |
+| `UPLOADS.EXPIRATION_HOURS` | number | `24` | live | — | Hours an upload may stay unfinished before the cleanup job marks it expired and deletes its pieces. |
+| `UPLOADS.SIGNED_URL_MINUTES` | number | `15` | live | — | Minutes a signed download address works. |
+| `UPLOADS.SIGNING_SECRET` | string (secret) | `""` (= derived from `JWT.MAIN_TOKEN.SECRET_KEY`) | live | `TENSHI_UPLOADS_SIGNING_SECRET` | Secret of the signed addresses of the local storage. |
+| `UPLOADS.IMPORT_BATCH_SIZE` | integer | `500` | live | — | Rows of a CSV import saved in one transaction. |
+| `UPLOADS.IMPORT_MAX_ERRORS` | integer | `500` (`0` allowed) | live | — | Row errors an import keeps in its report (the count of failed rows is always exact). |
+| `UPLOADS.EXTRACT_MAX_MB` | number | `50` | live | — | Largest PDF or DOCX whose text is extracted (the file is read into memory). |
+| `UPLOADS.EXTRACT_MAX_CHARS` | integer | `2000000` | live | — | Characters of text kept per extraction. |
+
+### OPENAPI
+
+The contract of the API (module `openapi`, on by default): `GET /openapi.json` and the Swagger UI at
+`GET /docs`. With `SERVER.IS_DEBUGGING` on (development) both are open and the document is built from the
+routes. In production the document is **never built while running**: Tenshi serves the file made by
+`npm run openapi`, and only when `PRODUCTION` says so. The Swagger UI is for development only. See
+[OpenAPI, Postman and the TypeScript client](modules/openapi-and-generator.md).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `OPENAPI.PRODUCTION` | `"off"` or `"protected"` | `"off"` | live | — | What `GET /openapi.json` does while `SERVER.IS_DEBUGGING` is off. `off` = 404. `protected` = it needs a JWT, the API key and the permission `openapi.read`. |
+| `OPENAPI.FILE` | string (path) | `"openapi.json"` | live | — | The document `npm run openapi` wrote, which production serves (a path from the application folder). The MCP server also reads it. |
+| `OPENAPI.TITLE` | string | `""` (= `<COMPANY.NAME> API`) | live | — | Title of the document. |
+| `OPENAPI.VERSION` | string | `"1.0.0"` | live | — | Version of the API in the document. |
+| `OPENAPI.DESCRIPTION` | string | `""` | live | — | Description of the document. |
+
+### PAYMENTS
+
+See [Payments and reconciliation](modules/payments.md). The module `payments` is off by default and needs
+`billing` and `queue`. All provider keys are secrets except `CLIENT_ID`, `PUBLISHABLE_KEY`, `MODE` and the URLs.
+Provider names are upper-cased (`stripe` becomes `STRIPE`).
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `PAYMENTS.DEFAULT_CURRENCY` | string (ISO 4217) | `"USD"` | live | — | Currency of amounts that do not say one (upper-cased). |
+| `PAYMENTS.DEFAULT_PROVIDER` | string | `""` | live | — | Provider used when a request names none (`fake`, `stripe`, `paypal`, `tilopay`, `manual`; lower-cased). |
+| `PAYMENTS.RETURN_URL` | string (URL) | `""` | live | — | Page of your front end where a hosted checkout sends the customer back (`?payment=<reference>` is added). https in production. |
+| `PAYMENTS.CANCEL_URL` | string (URL) | `""` | live | — | Page for a canceled checkout. |
+| `PAYMENTS.TIMEOUT_MS` | number | `15000` | live | — | The most one call to a provider may take. |
+| `PAYMENTS.RECONCILE_AFTER_MINUTES` | number | `30` | live | — | Pending payments older than this are asked to their provider by the reconciliation job. |
+| `PAYMENTS.PENDING_EXPIRE_HOURS` | number | `72` | live | — | Pending payments older than this are canceled (manual ones with a receipt are kept). |
+| `PAYMENTS.PROOF_MAX_MB` | number | `5` | live | — | Largest receipt of a manual payment. |
+| `PAYMENTS.ALLOW_TEST_MODE` | boolean | `false` | live | — | `true` = test keys (Stripe `sk_test_`, PayPal sandbox) only print a warning in production. |
+| `PAYMENTS.WEBHOOK_RATE_LIMIT.ENABLED` | boolean | `true` | live | — | Limit of `POST /payments/webhooks/:provider` per IP. |
+| `PAYMENTS.WEBHOOK_RATE_LIMIT.MAX_REQUESTS` | number | `120` | live | — | Requests inside the window. |
+| `PAYMENTS.WEBHOOK_RATE_LIMIT.WINDOW_SECONDS` | number | `60` | live | — | Window in seconds. |
+| `PAYMENTS.PROVIDERS.FAKE.ENABLED` | boolean | `false` | live | — | The fake provider: charges nothing, has the four flows. Development and tests only (refused in production). |
+| `PAYMENTS.PROVIDERS.FAKE.WEBHOOK_SECRET` | string (secret) | — | live | `TENSHI_PAYMENTS_FAKE_WEBHOOK_SECRET` | Signs its webhooks (`Fake-Signature`). |
+| `PAYMENTS.PROVIDERS.FAKE.CHECKOUT_URL` | string (URL) | `"https://checkout.fake.invalid/pay"` | live | — | Address of its pretend checkout. |
+| `PAYMENTS.PROVIDERS.STRIPE.ENABLED` | boolean | `false` | live | — | Stripe: direct (with 3-D Secure), Checkout (redirect) and Payment Element (embedded). |
+| `PAYMENTS.PROVIDERS.STRIPE.SECRET_KEY` | string (secret) | — | live | `TENSHI_PAYMENTS_STRIPE_SECRET_KEY` | Secret key of your account. |
+| `PAYMENTS.PROVIDERS.STRIPE.PUBLISHABLE_KEY` | string | `""` | live | `TENSHI_PAYMENTS_STRIPE_PUBLISHABLE_KEY` | Publishable key, sent to the front end in the embedded flow. |
+| `PAYMENTS.PROVIDERS.STRIPE.WEBHOOK_SECRET` | string (secret) | — | live | `TENSHI_PAYMENTS_STRIPE_WEBHOOK_SECRET` | Signing secret of your webhook endpoint (`whsec_...`). |
+| `PAYMENTS.PROVIDERS.STRIPE.API_URL` | string (URL) | `"https://api.stripe.com"` | live | — | API address (tests point it to a double). |
+| `PAYMENTS.PROVIDERS.STRIPE.API_VERSION` | string | `"2026-11-18.endive"` | live | — | Stripe API version sent in the `Stripe-Version` header of every call (an upgrade of your account never changes the integration by surprise). Set the same version on your webhook endpoint in the Stripe dashboard. |
+| `PAYMENTS.PROVIDERS.STRIPE.WEBHOOK_TOLERANCE_SECONDS` | number | `300` | live | — | Oldest accepted `Stripe-Signature` timestamp. |
+| `PAYMENTS.PROVIDERS.PAYPAL.ENABLED` | boolean | `false` | live | — | PayPal Orders v2 (redirect). |
+| `PAYMENTS.PROVIDERS.PAYPAL.MODE` | `"sandbox"` or `"live"` | `"sandbox"` | live | — | Picks the PayPal host. |
+| `PAYMENTS.PROVIDERS.PAYPAL.CLIENT_ID` | string | — | live | `TENSHI_PAYMENTS_PAYPAL_CLIENT_ID` | Client id of your REST app. |
+| `PAYMENTS.PROVIDERS.PAYPAL.CLIENT_SECRET` | string (secret) | — | live | `TENSHI_PAYMENTS_PAYPAL_CLIENT_SECRET` | Its secret. |
+| `PAYMENTS.PROVIDERS.PAYPAL.WEBHOOK_ID` | string | — | live | `TENSHI_PAYMENTS_PAYPAL_WEBHOOK_ID` | Id of the webhook you created at PayPal; it is needed to verify every event. |
+| `PAYMENTS.PROVIDERS.PAYPAL.API_URL` | string (URL) | `""` (by `MODE`) | live | — | Override of the API address. |
+| `PAYMENTS.PROVIDERS.PAYPAL.BRAND_NAME` | string | `""` | live | — | Name shown on the PayPal page. |
+| `PAYMENTS.PROVIDERS.TILOPAY.ENABLED` | boolean | `false` | live | — | Tilopay (Costa Rica): redirect and embedded (its SDK). |
+| `PAYMENTS.PROVIDERS.TILOPAY.API_USER` | string | — | live | `TENSHI_PAYMENTS_TILOPAY_API_USER` | API user of your Tilopay account. |
+| `PAYMENTS.PROVIDERS.TILOPAY.API_PASSWORD` | string (secret) | — | live | `TENSHI_PAYMENTS_TILOPAY_API_PASSWORD` | API password. |
+| `PAYMENTS.PROVIDERS.TILOPAY.API_KEY` | string (secret) | — | live | `TENSHI_PAYMENTS_TILOPAY_API_KEY` | API key. |
+| `PAYMENTS.PROVIDERS.TILOPAY.API_URL` | string (URL) | `"https://app.tilopay.com"` | live | — | API address (one host for test and production; the credentials decide). |
+| `PAYMENTS.PROVIDERS.TILOPAY.PLATFORM` | string | `"tenshi"` | live | — | `platform` field sent to Tilopay. |
+| `PAYMENTS.PROVIDERS.TILOPAY.BILL_TO_FIRST_NAME` | string | — | live | — | Used when the customer has no first name. |
+| `PAYMENTS.PROVIDERS.TILOPAY.BILL_TO_LAST_NAME` | string | — | live | — | Used when the customer has no last name. |
+| `PAYMENTS.PROVIDERS.TILOPAY.BILL_TO_ADDRESS` | string | — | live | — | Billing address sent to Tilopay (a backend usually does not ask for one). |
+| `PAYMENTS.PROVIDERS.TILOPAY.BILL_TO_ADDRESS2` | string | — | live | — | Second address line. |
+| `PAYMENTS.PROVIDERS.TILOPAY.BILL_TO_CITY` | string | — | live | — | City. |
+| `PAYMENTS.PROVIDERS.TILOPAY.BILL_TO_STATE` | string | — | live | — | State or province code (`CR-SJ`). |
+| `PAYMENTS.PROVIDERS.TILOPAY.BILL_TO_ZIP` | string | — | live | — | Postal code. |
+| `PAYMENTS.PROVIDERS.TILOPAY.BILL_TO_COUNTRY` | string | — | live | — | Country code (`CR`). |
+| `PAYMENTS.PROVIDERS.TILOPAY.BILL_TO_TELEPHONE` | string | — | live | — | Phone. |
+| `PAYMENTS.PROVIDERS.MANUAL.ENABLED` | boolean | `false` | live | — | Manual payments: SINPE Movil, bank transfer... The customer uploads a receipt and an admin approves it. |
+| `PAYMENTS.PROVIDERS.MANUAL.METHODS.<METHOD>.ENABLED` | boolean | — | live | — | Turns one method on (`SINPE_MOVIL`, `BANK_TRANSFER`, or your own name). |
+| `PAYMENTS.PROVIDERS.MANUAL.METHODS.<METHOD>.LABEL` | string | — | live | — | Name shown to the customer. |
+| `PAYMENTS.PROVIDERS.MANUAL.METHODS.<METHOD>.PHONE` | string | — | live | — | SINPE Movil phone. |
+| `PAYMENTS.PROVIDERS.MANUAL.METHODS.<METHOD>.BANK_NAME` | string | — | live | — | Bank of a transfer. |
+| `PAYMENTS.PROVIDERS.MANUAL.METHODS.<METHOD>.IBAN` | string | — | live | — | Account (IBAN) of a transfer. |
+| `PAYMENTS.PROVIDERS.MANUAL.METHODS.<METHOD>.ACCOUNT_NAME` | string | — | live | — | Owner of the account. |
+| `PAYMENTS.PROVIDERS.MANUAL.METHODS.<METHOD>.INSTRUCTIONS` | string | — | live | — | Steps shown to the customer. Every text of a method except `ENABLED` is shown in the instructions. |
+
+### Removed keys
+
+Tenshi 2.0 does not read these keys of 1.x. The start only prints a warning when the file still has one.
+
+| Removed key | Use this instead |
+|-------------|------------------|
+| `AI.ENABLED`, `OAUTH.ENABLED`, `PAYMENTS.ENABLED`, `WEBHOOKS.ENABLED`, `QUEUE.ENABLED`, `VECTOR.ENABLED` | `MODULES.ai`, `MODULES.oauth`, `MODULES.payments`, `MODULES.webhooks`, `MODULES.queue`, `MODULES.vector` |
+| `SERVER.MAX_REQUEST_PER_SECOND` | `SERVER.RATE_LIMIT` (`MAX_REQUESTS` and `WINDOW_SECONDS`) |
+| `SUPER_ADMIN.ROLE_CODE` | `SERVER.SUPER_ADMIN_ROLE` |
+| `SERVER.CUSTOMER_REGULAR_ROLE` | `ROLES.CLIENT_ROLE` (and the default role of the database) |
+| `EMAIL.SERVICE` | `EMAIL.HOST`, `EMAIL.PORT` and `EMAIL.SECURE` of your provider |
+| `URL_FILES.ROLES_JSON`, `ROLES.SOURCE` | Nothing: the roles always come from the database. `npm run roles:import -- <roles.json>` brings an old file in. |
+| `TEST.ROLE_TEST` | Nothing: it was only used by a unit test. |
+| `AI.RAG.HYBRID` | Nothing: the RAG is hybrid whenever the module `embeddings` is on. |
+| `AI.CHAT.SYSTEM_PROMPT` | The prompt `ai.chat` of the registry of prompts. |
+| `PLANS.CATALOG`, `PLANS.DEFAULT_PLAN` | The plans in the database (admin routes `/plan`, `/plan_price`). |
+
+## Process environment variables
+
+These are not keys of the file; they change how the process starts.
+
+| Variable | What it does |
+|----------|--------------|
+| `NODE_ENV` | `production` selects `tenshi-config.prod.json` (when `TENSHI_ENV` is not set) and turns the startup guard on. `test` is set by the tests: the `.env` file is not read. |
+| `TENSHI_ENV` | The environment: `local`, `dev`, `staging`, `prod` or a lower case name of your own. Tenshi reads `tenshi-config.<name>.json`. It wins over `NODE_ENV` and loses to `TENSHI_CONFIG`. |
+| `TENSHI_CONFIG` | Path of the configuration file (absolute, or relative to the working folder). It wins over `TENSHI_ENV` and `NODE_ENV`. |
+| `TENSHI_MIGRATIONS_DIRS` | Extra folders of migrations, separated by `;` (Windows) or `:` (Linux, macOS). The tests use it. |
+| `TENSHI_INSTANCES` | Processes of the cluster (default `2`; `max` = one per CPU). Read by `ecosystem.config.js` and the native cluster. |
+| `TENSHI_CLUSTER_MODE` | `native` forces the Node cluster (`scripts/native-cluster.js`) even when `pm2` is installed. Without it, `npm run start:cluster` uses `pm2` when it finds it, and the native cluster when not. |
+| `TENSHI_CLUSTER_PID_FILE` | File where the native cluster writes its process id (default `.tenshi-cluster.pid` in the project). `reload`, `status` and `stop` find the cluster through it. |
+| `TENSHI_CLUSTER_SCRIPT` | The script every worker runs (default `build/src/server.js`). |
+| `TENSHI_PM2_NAME`, `TENSHI_MAX_MEMORY`, `PM2_HOME` | PM2 app name (default `tenshi`), memory limit before a restart (default `512M`), PM2 home (default `.pm2/` in the project). |
+| `TENSHI_MCP_URL`, `TENSHI_MCP_TOKEN` | For `npm run mcp:stdio` (the stdio bridge for MCP clients). `TENSHI_MCP_TOKEN` is the MCP token of `POST /mcp/tokens` (never an argument); `TENSHI_MCP_URL` is where Tenshi runs (default `http://localhost:<SERVER.PORT>/mcp`). |
+| `TENSHI_ENV_FILE` | **Tests only.** Path of a `KEY=VALUE` file with the test database settings (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_NAME_E2E`). Not read by the server. |
+| `TENSHI_TEST_DB_HOST`, `TENSHI_TEST_DB_PORT`, `TENSHI_TEST_DB_USER`, `TENSHI_TEST_DB_PASSWORD`, `TENSHI_TEST_DB_NAME`, `TENSHI_TEST_DB_NAME_E2E`, `TENSHI_REQUIRE_DB_TESTS` | Test database settings for CI, and "fail instead of skip when there is no database". See [TESTING](TESTING.md). |
+| `TENSHI_AI_OLLAMA_TESTS`, `TENSHI_OLLAMA_TEST_URL`, `TENSHI_OLLAMA_TEST_MODEL` | The opt-in test against a real Ollama. See [TESTING](TESTING.md). |
+
+Cluster and deployment recipes are in [DEPLOYMENT](DEPLOYMENT.md).
+
+## Related guides
+
+| Area | Guide |
+|------|-------|
+| First steps | [Getting started](GETTING-STARTED.md) · [Architecture](ARCHITECTURE.md) · [Upgrading](UPGRADING.md) |
+| Auth and security | [Authentication and OAuth](modules/auth.md) · [Two-factor authentication](modules/two-factor.md) · [Roles and permissions](modules/roles-and-permissions.md) · [Multi-tenant](modules/multi-tenant.md) · [Privacy](modules/privacy.md) |
+| Money | [Billing](modules/billing.md) · [Payments](modules/payments.md) · [AI credits](modules/credits.md) |
+| Performance and jobs | [Cache](modules/cache.md) · [Queue and jobs](modules/queue-and-jobs.md) · [Webhooks](modules/webhooks.md) · [Uploads](modules/uploads.md) |
+| AI | [AI and agents](modules/ai-and-agents.md) · [Embeddings, RAG and semantic matching](modules/embeddings-and-rag.md) · [Guardrails](modules/guardrails.md) · [MCP](modules/mcp.md) · [Prompts and evals](modules/prompts-and-evals.md) |
+| Platform | [OpenAPI and the generator](modules/openapi-and-generator.md) · [Audit and logs](modules/audit-and-logs.md) · [Notifications and email](modules/notifications-and-email.md) · [Platform: config, flags, UDC, health, preferences](modules/platform.md) |
+
+---
+**Previous:** [Architecture](ARCHITECTURE.md) · **Next:** [Deployment](DEPLOYMENT.md) · **Index:** [Documentation index](README.md)

@@ -1,0 +1,2429 @@
+{
+  "generatedBy": "npm run tenshi map",
+  "modules": [
+    {
+      "name": "config",
+      "description": "The configuration (hot reload) and the state of the modules",
+      "core": true,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/config",
+      "files": {
+        "module": [
+          "tenshi/builtin/config/ConfigModule.ts"
+        ]
+      },
+      "routes": [],
+      "events": [
+        "config.changed"
+      ],
+      "tables": [
+        "tenshi_modules"
+      ],
+      "tests": [
+        "test/unit/ConfigReload.test.ts",
+        "test/e2e/HotReload.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "health",
+      "description": "GET /health and GET /ready for load balancers and Docker",
+      "core": true,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/health",
+      "files": {
+        "module": [
+          "tenshi/builtin/health/HealthModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/health/routers/HealthRoutes.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/health",
+          "access": "public"
+        },
+        {
+          "method": "GET",
+          "path": "/ready",
+          "access": "public"
+        }
+      ],
+      "events": [],
+      "tables": [],
+      "tests": [
+        "test/unit/GracefulShutdown.test.ts",
+        "test/e2e/Shutdown.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "auth",
+      "description": "Register, login, tokens, sessions, password recovery and 2FA",
+      "core": true,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/auth",
+      "files": {
+        "module": [
+          "tenshi/builtin/auth/AuthModule.ts",
+          "tenshi/builtin/auth/OAuthModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/auth/routers/AuthRoutes.ts",
+          "tenshi/builtin/auth/routers/OAuthRoutes.ts",
+          "tenshi/builtin/auth/routers/SessionRoutes.ts",
+          "tenshi/builtin/auth/routers/TwoFactorRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/auth/controllers/AuthController.ts",
+          "tenshi/builtin/auth/controllers/OAuthController.ts",
+          "tenshi/builtin/auth/controllers/SessionController.ts",
+          "tenshi/builtin/auth/controllers/TwoFactorController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/auth/services/AccountLock.ts",
+          "tenshi/builtin/auth/services/AuthService.ts",
+          "tenshi/builtin/auth/services/OAuthLoginService.ts",
+          "tenshi/builtin/auth/services/SessionService.ts",
+          "tenshi/builtin/auth/services/TwoFactorService.ts",
+          "tenshi/builtin/auth/services/UserSessionService.ts",
+          "tenshi/builtin/auth/services/answerLogin.ts"
+        ],
+        "repositories": [
+          "tenshi/builtin/auth/repositories/OAuthIdentityRepository.ts",
+          "tenshi/builtin/auth/repositories/RecoveryCodeRepository.ts",
+          "tenshi/builtin/auth/repositories/UserSessionRepository.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/active_user/{registerToken}",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/2fa/confirm",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/2fa/disable",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/2fa/enroll",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/2fa/enroll/confirm",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/2fa/setup",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/auth/2fa/status",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/2fa/verify",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/login",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/logout",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/logout_all",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/recover_user",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/refresh_token",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/register",
+          "access": "public"
+        },
+        {
+          "method": "GET",
+          "path": "/confirmation_register/{registerToken}",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/forgot_password",
+          "access": "public"
+        },
+        {
+          "method": "GET",
+          "path": "/me/sessions",
+          "access": "login"
+        },
+        {
+          "method": "DELETE",
+          "path": "/me/sessions/{id}",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/refresh_token/{refreshToken}",
+          "access": "public"
+        },
+        {
+          "method": "GET",
+          "path": "/reports/logins",
+          "access": "session.report"
+        },
+        {
+          "method": "POST",
+          "path": "/reset_password/{forgotPassToken}",
+          "access": "public"
+        },
+        {
+          "method": "DELETE",
+          "path": "/users/{id}/sessions",
+          "access": "session.revoke"
+        },
+        {
+          "method": "GET",
+          "path": "/users/{id}/sessions",
+          "access": "session.read"
+        },
+        {
+          "method": "DELETE",
+          "path": "/users/{id}/sessions/{sessionId}",
+          "access": "session.revoke"
+        },
+        {
+          "method": "GET",
+          "path": "/verify_forgot_password/{forgotPassToken}",
+          "access": "public"
+        }
+      ],
+      "events": [
+        "consent.granted",
+        "oauth.linked",
+        "oauth.unlinked",
+        "session.revoked",
+        "user.logged_in",
+        "user.logged_out",
+        "user.login_failed",
+        "user.password_changed",
+        "user.registered",
+        "user.two_factor_disabled",
+        "user.two_factor_enabled"
+      ],
+      "tables": [
+        "auth_tickets",
+        "two_factor_recovery_codes",
+        "user_sessions"
+      ],
+      "tests": [
+        "test/unit/JWT.test.ts",
+        "test/e2e/AuthAndCrud.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "oauth",
+      "description": "Social login with Google, GitHub and LinkedIn",
+      "core": false,
+      "defaultOn": false,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/auth",
+      "files": {
+        "module": [
+          "tenshi/builtin/auth/AuthModule.ts",
+          "tenshi/builtin/auth/OAuthModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/auth/routers/AuthRoutes.ts",
+          "tenshi/builtin/auth/routers/OAuthRoutes.ts",
+          "tenshi/builtin/auth/routers/SessionRoutes.ts",
+          "tenshi/builtin/auth/routers/TwoFactorRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/auth/controllers/AuthController.ts",
+          "tenshi/builtin/auth/controllers/OAuthController.ts",
+          "tenshi/builtin/auth/controllers/SessionController.ts",
+          "tenshi/builtin/auth/controllers/TwoFactorController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/auth/services/AccountLock.ts",
+          "tenshi/builtin/auth/services/AuthService.ts",
+          "tenshi/builtin/auth/services/OAuthLoginService.ts",
+          "tenshi/builtin/auth/services/SessionService.ts",
+          "tenshi/builtin/auth/services/TwoFactorService.ts",
+          "tenshi/builtin/auth/services/UserSessionService.ts",
+          "tenshi/builtin/auth/services/answerLogin.ts"
+        ],
+        "repositories": [
+          "tenshi/builtin/auth/repositories/OAuthIdentityRepository.ts",
+          "tenshi/builtin/auth/repositories/RecoveryCodeRepository.ts",
+          "tenshi/builtin/auth/repositories/UserSessionRepository.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/auth/oauth/{provider}",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/auth/oauth/{provider}/callback",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/oauth/{provider}/link",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/auth/oauth/{provider}/start",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/oauth/exchange",
+          "access": "public"
+        },
+        {
+          "method": "GET",
+          "path": "/auth/oauth/identities",
+          "access": "login"
+        }
+      ],
+      "events": [
+        "consent.granted",
+        "oauth.linked",
+        "oauth.unlinked",
+        "session.revoked",
+        "user.logged_in",
+        "user.logged_out",
+        "user.login_failed",
+        "user.password_changed",
+        "user.registered",
+        "user.two_factor_disabled",
+        "user.two_factor_enabled"
+      ],
+      "tables": [
+        "oauth_identities"
+      ],
+      "tests": [
+        "test/unit/JWT.test.ts",
+        "test/e2e/AuthAndCrud.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "users",
+      "description": "The accounts of the users and their profiles",
+      "core": true,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/user",
+      "files": {
+        "module": [
+          "tenshi/builtin/user/UsersModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/user/routers/UserRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/user/controllers/UserController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/user/services/UserService.ts"
+        ],
+        "repositories": [
+          "tenshi/builtin/user/repositories/UserRepository.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/User/add",
+          "access": "user.create"
+        },
+        {
+          "method": "DELETE",
+          "path": "/User/delete",
+          "access": "user.delete"
+        },
+        {
+          "method": "PUT",
+          "path": "/User/edit",
+          "access": "user.update"
+        },
+        {
+          "method": "GET",
+          "path": "/User/get",
+          "access": "user.get_by_id"
+        },
+        {
+          "method": "GET",
+          "path": "/User/get_all",
+          "access": "user.get_all"
+        }
+      ],
+      "events": [
+        "user.password_changed",
+        "user.role_changed"
+      ],
+      "tables": [
+        "users"
+      ],
+      "tests": [
+        "test/unit/BarridoModules.test.ts",
+        "test/integration/UserAndLogs.test.ts"
+      ]
+    },
+    {
+      "name": "roles",
+      "description": "The roles and their permissions",
+      "core": true,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/role",
+      "files": {
+        "module": [
+          "tenshi/builtin/role/RolesModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/role/routers/RbacRoutes.ts",
+          "tenshi/builtin/role/routers/RoleRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/role/controllers/RbacController.ts",
+          "tenshi/builtin/role/controllers/RoleController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/role/services/RoleService.ts"
+        ],
+        "repositories": [
+          "tenshi/builtin/role/repositories/RoleDbRepository.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/me/permissions",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/permissions",
+          "access": "role.get_all"
+        },
+        {
+          "method": "GET",
+          "path": "/role/get_all",
+          "access": "role.get_all"
+        },
+        {
+          "method": "GET",
+          "path": "/roles",
+          "access": "role.get_all"
+        },
+        {
+          "method": "POST",
+          "path": "/roles",
+          "access": "role.manage"
+        },
+        {
+          "method": "DELETE",
+          "path": "/roles/{code}",
+          "access": "role.manage"
+        },
+        {
+          "method": "GET",
+          "path": "/roles/{code}",
+          "access": "role.get_all"
+        },
+        {
+          "method": "PUT",
+          "path": "/roles/{code}",
+          "access": "role.manage"
+        },
+        {
+          "method": "PUT",
+          "path": "/roles/{code}/permissions",
+          "access": "role.manage"
+        },
+        {
+          "method": "PUT",
+          "path": "/users/{id}/role",
+          "access": "role.assign"
+        }
+      ],
+      "events": [
+        "role.created",
+        "role.deleted",
+        "role.permissions_changed",
+        "role.updated",
+        "user.role_changed"
+      ],
+      "tables": [
+        "permissions",
+        "role_permissions",
+        "roles"
+      ],
+      "tests": [
+        "test/unit/Rbac.test.ts",
+        "test/integration/RbacAndSessions.test.ts"
+      ]
+    },
+    {
+      "name": "organizations",
+      "description": "Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)",
+      "core": false,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/organization",
+      "files": {
+        "module": [
+          "tenshi/builtin/organization/OrganizationsModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/organization/routers/OrganizationInvitationRoutes.ts",
+          "tenshi/builtin/organization/routers/OrganizationMemberRoutes.ts",
+          "tenshi/builtin/organization/routers/OrganizationRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/organization/controllers/OrganizationController.ts",
+          "tenshi/builtin/organization/controllers/OrganizationInvitationController.ts",
+          "tenshi/builtin/organization/controllers/OrganizationMemberController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/organization/services/InvitationService.ts",
+          "tenshi/builtin/organization/services/MemberService.ts",
+          "tenshi/builtin/organization/services/OrganizationService.ts"
+        ],
+        "repositories": [
+          "tenshi/builtin/organization/repositories/OrganizationRepositories.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/me/organization",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/organizations",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/organization_invitation/accept",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/organization_invitation/add",
+          "access": "organization.invite"
+        },
+        {
+          "method": "DELETE",
+          "path": "/organization_invitation/delete",
+          "access": "organization.invite"
+        },
+        {
+          "method": "GET",
+          "path": "/organization_invitation/get",
+          "access": "organization.invite"
+        },
+        {
+          "method": "GET",
+          "path": "/organization_invitation/get_all",
+          "access": "organization.invite"
+        },
+        {
+          "method": "POST",
+          "path": "/organization_member/add",
+          "access": "organization.member_manage"
+        },
+        {
+          "method": "DELETE",
+          "path": "/organization_member/delete",
+          "access": "organization.member_manage"
+        },
+        {
+          "method": "PUT",
+          "path": "/organization_member/edit",
+          "access": "organization.member_manage"
+        },
+        {
+          "method": "GET",
+          "path": "/organization_member/get",
+          "access": "organization.member_read"
+        },
+        {
+          "method": "GET",
+          "path": "/organization_member/get_all",
+          "access": "organization.member_read"
+        },
+        {
+          "method": "POST",
+          "path": "/organization/add",
+          "access": "organization.create"
+        },
+        {
+          "method": "DELETE",
+          "path": "/organization/delete",
+          "access": "organization.close"
+        },
+        {
+          "method": "PUT",
+          "path": "/organization/edit",
+          "access": "organization.update"
+        },
+        {
+          "method": "GET",
+          "path": "/organization/get_all",
+          "access": "organization.get_all"
+        }
+      ],
+      "events": [
+        "organization.closed",
+        "organization.created",
+        "organization.invitation_accepted",
+        "organization.invitation_created",
+        "organization.invitation_revoked",
+        "organization.member_added",
+        "organization.member_changed",
+        "organization.member_removed",
+        "organization.switched",
+        "organization.updated"
+      ],
+      "tables": [
+        "organization_invitations",
+        "organization_members",
+        "organizations"
+      ],
+      "tests": [
+        "test/unit/Tenancy.test.ts",
+        "test/e2e/Organizations.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "udc",
+      "description": "Simple lists (reasons, categories, regions)",
+      "core": false,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/udc",
+      "files": {
+        "module": [
+          "tenshi/builtin/udc/UdcModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/udc/routers/UdcRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/udc/controllers/UdcController.ts"
+        ],
+        "repositories": [
+          "tenshi/builtin/udc/repositories/UdcRepository.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/udc/add",
+          "access": "unit_dynamic_central.create"
+        },
+        {
+          "method": "POST",
+          "path": "/udc/add_multiple",
+          "access": "unit_dynamic_central.create"
+        },
+        {
+          "method": "DELETE",
+          "path": "/udc/delete",
+          "access": "unit_dynamic_central.delete"
+        },
+        {
+          "method": "POST",
+          "path": "/udc/delete_multiple",
+          "access": "unit_dynamic_central.delete"
+        },
+        {
+          "method": "PUT",
+          "path": "/udc/edit",
+          "access": "unit_dynamic_central.update"
+        },
+        {
+          "method": "PATCH",
+          "path": "/udc/edit_multiple",
+          "access": "unit_dynamic_central.update"
+        },
+        {
+          "method": "PATCH",
+          "path": "/udc/edit_multiple_by_ids",
+          "access": "unit_dynamic_central.update"
+        },
+        {
+          "method": "GET",
+          "path": "/udc/get",
+          "access": "unit_dynamic_central.get_by_id"
+        },
+        {
+          "method": "GET",
+          "path": "/udc/get_all",
+          "access": "unit_dynamic_central.get_all"
+        },
+        {
+          "method": "GET",
+          "path": "/udc/types",
+          "access": "role:UNIT_DYNAMIC_CENTRAL"
+        }
+      ],
+      "events": [],
+      "tables": [
+        "units_dynamic_central"
+      ],
+      "tests": [
+        "test/unit/Automation.test.ts",
+        "test/e2e/AuthAndCrud.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "notification",
+      "description": "Notifications and the notifications of each user",
+      "core": false,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/notification",
+      "files": {
+        "module": [
+          "tenshi/builtin/notification/NotificationModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/notification/routers/NotificationRoutes.ts",
+          "tenshi/builtin/notification/routers/UserNotificationRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/notification/controllers/UserNotificationController.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/Notification/add",
+          "access": "notification.create"
+        },
+        {
+          "method": "DELETE",
+          "path": "/Notification/delete",
+          "access": "notification.delete"
+        },
+        {
+          "method": "PUT",
+          "path": "/Notification/edit",
+          "access": "notification.update"
+        },
+        {
+          "method": "GET",
+          "path": "/Notification/get",
+          "access": "notification.get_by_id"
+        },
+        {
+          "method": "GET",
+          "path": "/Notification/get_all",
+          "access": "notification.get_all"
+        },
+        {
+          "method": "GET",
+          "path": "/Notification/get_by_code",
+          "access": "role:NOTIFICATION"
+        },
+        {
+          "method": "POST",
+          "path": "/usernotification/add",
+          "access": "user_notification.create"
+        },
+        {
+          "method": "DELETE",
+          "path": "/usernotification/delete",
+          "access": "user_notification.delete"
+        },
+        {
+          "method": "GET",
+          "path": "/usernotification/get",
+          "access": "user_notification.get_by_id"
+        },
+        {
+          "method": "GET",
+          "path": "/usernotification/get_all",
+          "access": "user_notification.get_all"
+        },
+        {
+          "method": "PUT",
+          "path": "/usernotification/is_read",
+          "access": "user_notification.update"
+        }
+      ],
+      "events": [
+        "user.registered"
+      ],
+      "tables": [
+        "notifications",
+        "user_notifications"
+      ],
+      "tests": [
+        "test/unit/NotificationUtils.test.ts",
+        "test/e2e/ModulesReview.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "logs",
+      "description": "The logs of the backend and of the requests",
+      "core": true,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/log",
+      "files": {
+        "module": [
+          "tenshi/builtin/log/LogsModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/log/routers/LogRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/log/controllers/LogController.ts"
+        ],
+        "repositories": [
+          "tenshi/builtin/log/repositories/LogRepository.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/Log/add",
+          "access": "log.create"
+        },
+        {
+          "method": "GET",
+          "path": "/Log/get_by_filters",
+          "access": "role:LOG"
+        }
+      ],
+      "events": [],
+      "tables": [
+        "logs"
+      ],
+      "tests": [
+        "test/unit/BarridoModules.test.ts",
+        "test/integration/UserAndLogs.test.ts"
+      ]
+    },
+    {
+      "name": "email",
+      "description": "Send emails to the users from the API",
+      "core": false,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/email",
+      "files": {
+        "module": [
+          "tenshi/builtin/email/EmailModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/email/routers/EmailRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/email/controllers/EmailController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/email/services/UserEmailService.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/email/send_email",
+          "access": "role:SEND_MAIL"
+        },
+        {
+          "method": "POST",
+          "path": "/email/send_email_all_users",
+          "access": "role:SEND_MAIL"
+        }
+      ],
+      "events": [],
+      "tables": [],
+      "tests": [
+        "test/unit/EmailTransporters.test.ts",
+        "test/e2e/EmailProviders.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "document",
+      "description": "Files uploaded by the users",
+      "core": false,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/document",
+      "files": {
+        "module": [
+          "tenshi/builtin/document/DocumentModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/document/routers/DocumentRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/document/controllers/DocumentController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/document/services/DocumentService.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/Document/add",
+          "access": "document.create"
+        },
+        {
+          "method": "DELETE",
+          "path": "/Document/delete",
+          "access": "document.delete"
+        },
+        {
+          "method": "PUT",
+          "path": "/Document/edit",
+          "access": "document.update"
+        },
+        {
+          "method": "GET",
+          "path": "/Document/file",
+          "access": "role:DOCUMENT"
+        },
+        {
+          "method": "GET",
+          "path": "/Document/get_all",
+          "access": "document.get_all"
+        },
+        {
+          "method": "GET",
+          "path": "/Document/get_by_code",
+          "access": "role:DOCUMENT"
+        },
+        {
+          "method": "GET",
+          "path": "/Document/get_by_filters",
+          "access": "document.get_all"
+        },
+        {
+          "method": "GET",
+          "path": "/Document/signed_url",
+          "access": "role:DOCUMENT"
+        },
+        {
+          "method": "GET",
+          "path": "/Document/signed/{token}",
+          "access": "public"
+        }
+      ],
+      "events": [],
+      "tables": [
+        "documents"
+      ],
+      "tests": [
+        "test/unit/FileStorage.test.ts",
+        "test/e2e/ModulesReview.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "audit",
+      "description": "The audit trail: who did what, when and from where",
+      "core": true,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/audit",
+      "files": {
+        "module": [
+          "tenshi/builtin/audit/AuditModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/audit/routers/AuditRoutes.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/audit",
+          "access": "audit.get_all"
+        }
+      ],
+      "events": [
+        "config.changed",
+        "module.disabled",
+        "module.enabled"
+      ],
+      "tables": [
+        "audit_logs"
+      ],
+      "tests": [
+        "test/unit/Rbac.test.ts",
+        "test/e2e/AuditPrivacy.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "privacy",
+      "description": "Consents, export of the personal data and deletion of the account",
+      "core": true,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/privacy",
+      "files": {
+        "module": [
+          "tenshi/builtin/privacy/PrivacyModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/privacy/routers/PrivacyRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/privacy/controllers/PrivacyController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/privacy/services/PrivacyService.ts"
+        ],
+        "repositories": [
+          "tenshi/builtin/privacy/repositories/ConsentRepository.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/privacy/account",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/privacy/consents",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/privacy/consents",
+          "access": "login"
+        },
+        {
+          "method": "DELETE",
+          "path": "/privacy/consents/{type}",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/privacy/export",
+          "access": "login"
+        }
+      ],
+      "events": [
+        "consent.granted",
+        "consent.revoked",
+        "privacy.account_deleted",
+        "privacy.data_exported"
+      ],
+      "tables": [
+        "consents"
+      ],
+      "tests": [
+        "test/unit/Embeddings.test.ts",
+        "test/e2e/AuditPrivacy.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "cache",
+      "description": "Admin of the cache: counters of the namespaces and a way to empty them",
+      "core": false,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/cache",
+      "files": {
+        "module": [
+          "tenshi/builtin/cache/CacheModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/cache/routers/CacheRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/cache/controllers/CacheController.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/cache/namespaces/{name}",
+          "access": "cache.clear"
+        },
+        {
+          "method": "DELETE",
+          "path": "/cache/namespaces/{name}/tags/{tag}",
+          "access": "cache.clear"
+        },
+        {
+          "method": "GET",
+          "path": "/cache/stats",
+          "access": "cache.read"
+        }
+      ],
+      "events": [
+        "cache.cleared"
+      ],
+      "tables": [],
+      "tests": [
+        "test/unit/Cache.test.ts",
+        "test/integration/Cache.test.ts"
+      ]
+    },
+    {
+      "name": "queue",
+      "description": "The durable job queue (retries, backoff, dead jobs)",
+      "core": false,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/jobs",
+      "files": {
+        "module": [
+          "tenshi/builtin/jobs/QueueModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/jobs/routers/JobRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/jobs/controllers/JobController.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/jobs",
+          "access": "role:JOB"
+        },
+        {
+          "method": "GET",
+          "path": "/jobs/{id}",
+          "access": "role:JOB"
+        },
+        {
+          "method": "POST",
+          "path": "/jobs/{id}/cancel",
+          "access": "role:JOB"
+        },
+        {
+          "method": "POST",
+          "path": "/jobs/{id}/retry",
+          "access": "role:JOB"
+        }
+      ],
+      "events": [],
+      "tables": [
+        "jobs"
+      ],
+      "tests": [
+        "test/unit/QueueBasics.test.ts",
+        "test/integration/JobQueue.test.ts"
+      ]
+    },
+    {
+      "name": "webhooks",
+      "description": "Outgoing webhooks signed with HMAC, with retries",
+      "core": false,
+      "defaultOn": false,
+      "dependsOn": [
+        "queue"
+      ],
+      "folder": "tenshi/builtin/webhooks",
+      "files": {
+        "module": [
+          "tenshi/builtin/webhooks/WebhooksModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/webhooks/routers/WebhookRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/webhooks/controllers/WebhookController.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/webhooks/deliveries/{id}/redeliver",
+          "access": "role:WEBHOOK"
+        },
+        {
+          "method": "GET",
+          "path": "/webhooks/endpoints",
+          "access": "role:WEBHOOK"
+        },
+        {
+          "method": "POST",
+          "path": "/webhooks/endpoints",
+          "access": "role:WEBHOOK"
+        },
+        {
+          "method": "DELETE",
+          "path": "/webhooks/endpoints/{id}",
+          "access": "role:WEBHOOK"
+        },
+        {
+          "method": "GET",
+          "path": "/webhooks/endpoints/{id}",
+          "access": "role:WEBHOOK"
+        },
+        {
+          "method": "PUT",
+          "path": "/webhooks/endpoints/{id}",
+          "access": "webhook.update"
+        },
+        {
+          "method": "GET",
+          "path": "/webhooks/endpoints/{id}/deliveries",
+          "access": "role:WEBHOOK"
+        },
+        {
+          "method": "POST",
+          "path": "/webhooks/endpoints/{id}/ping",
+          "access": "role:WEBHOOK"
+        },
+        {
+          "method": "POST",
+          "path": "/webhooks/endpoints/{id}/rotate_secret",
+          "access": "role:WEBHOOK"
+        },
+        {
+          "method": "GET",
+          "path": "/webhooks/events",
+          "access": "role:WEBHOOK"
+        }
+      ],
+      "events": [],
+      "tables": [
+        "webhook_deliveries",
+        "webhook_endpoints"
+      ],
+      "tests": [
+        "test/unit/WebhookBasics.test.ts",
+        "test/e2e/Webhooks.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "preferences",
+      "description": "The preferences of each user and the feature flags",
+      "core": false,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/preferences",
+      "files": {
+        "module": [
+          "tenshi/builtin/preferences/PreferencesModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/preferences/routers/PreferenceRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/preferences/controllers/PreferenceController.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/features",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/preferences",
+          "access": "login"
+        },
+        {
+          "method": "PUT",
+          "path": "/me/preferences",
+          "access": "login"
+        }
+      ],
+      "events": [],
+      "tables": [
+        "user_preferences"
+      ],
+      "tests": [
+        "test/unit/FeaturesAndPreferences.test.ts",
+        "test/e2e/PlatformAdmin.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "billing",
+      "description": "Plans, subscriptions and quotas",
+      "core": false,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/billing",
+      "files": {
+        "module": [
+          "tenshi/builtin/billing/BillingModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/billing/routers/BillingRoutes.ts",
+          "tenshi/builtin/billing/routers/CouponRoutes.ts",
+          "tenshi/builtin/billing/routers/PlanPriceRoutes.ts",
+          "tenshi/builtin/billing/routers/PlanRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/billing/controllers/BillingController.ts",
+          "tenshi/builtin/billing/controllers/CouponController.ts",
+          "tenshi/builtin/billing/controllers/PlanController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/billing/services/CouponAdminService.ts",
+          "tenshi/builtin/billing/services/PlanAdminService.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/coupon/add",
+          "access": "role:COUPON"
+        },
+        {
+          "method": "POST",
+          "path": "/coupon/archive",
+          "access": "role:COUPON"
+        },
+        {
+          "method": "DELETE",
+          "path": "/coupon/delete",
+          "access": "role:COUPON"
+        },
+        {
+          "method": "PUT",
+          "path": "/coupon/edit",
+          "access": "coupon.update"
+        },
+        {
+          "method": "GET",
+          "path": "/coupon/get",
+          "access": "role:COUPON"
+        },
+        {
+          "method": "GET",
+          "path": "/coupon/get_all",
+          "access": "role:COUPON"
+        },
+        {
+          "method": "POST",
+          "path": "/examples/quota/match",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/coupons",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/me/coupons/redeem",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/subscription",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/me/subscription",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/me/subscription/cancel",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/me/subscription/change",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/usage",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/plan_price/add",
+          "access": "role:PLAN_PRICE"
+        },
+        {
+          "method": "POST",
+          "path": "/plan_price/archive",
+          "access": "role:PLAN_PRICE"
+        },
+        {
+          "method": "DELETE",
+          "path": "/plan_price/delete",
+          "access": "role:PLAN_PRICE"
+        },
+        {
+          "method": "PUT",
+          "path": "/plan_price/edit",
+          "access": "role:PLAN_PRICE"
+        },
+        {
+          "method": "POST",
+          "path": "/plan/add",
+          "access": "role:PLAN"
+        },
+        {
+          "method": "POST",
+          "path": "/plan/archive",
+          "access": "role:PLAN"
+        },
+        {
+          "method": "DELETE",
+          "path": "/plan/delete",
+          "access": "role:PLAN"
+        },
+        {
+          "method": "PUT",
+          "path": "/plan/edit",
+          "access": "plan.update"
+        },
+        {
+          "method": "GET",
+          "path": "/plan/get",
+          "access": "role:PLAN"
+        },
+        {
+          "method": "GET",
+          "path": "/plan/get_all",
+          "access": "role:PLAN"
+        },
+        {
+          "method": "GET",
+          "path": "/plans",
+          "access": "public"
+        },
+        {
+          "method": "GET",
+          "path": "/subscriptions",
+          "access": "role:SUBSCRIPTION"
+        },
+        {
+          "method": "POST",
+          "path": "/subscriptions",
+          "access": "role:SUBSCRIPTION"
+        },
+        {
+          "method": "PUT",
+          "path": "/subscriptions/{id}",
+          "access": "subscription.update"
+        }
+      ],
+      "events": [
+        "coupon.archived",
+        "coupon.created",
+        "coupon.deleted",
+        "coupon.redeemed",
+        "coupon.updated",
+        "plan.archived",
+        "plan.created",
+        "plan.deleted",
+        "plan.updated",
+        "plan_price.archived",
+        "plan_price.created",
+        "plan_price.deleted",
+        "plan_price.updated",
+        "subscription.activated",
+        "subscription.canceled",
+        "subscription.changed",
+        "subscription.expired",
+        "subscription.past_due",
+        "subscription.renewed"
+      ],
+      "tables": [
+        "billing_trials",
+        "coupon_redemptions",
+        "coupons",
+        "plan_credits",
+        "plan_features",
+        "plan_limits",
+        "plan_prices",
+        "plans",
+        "subscription_changes",
+        "subscription_periods",
+        "subscriptions",
+        "usage_counters"
+      ],
+      "tests": [
+        "test/unit/BillingBasics.test.ts",
+        "test/integration/Billing.test.ts"
+      ]
+    },
+    {
+      "name": "payments",
+      "description": "Payments with Stripe, PayPal, Tilopay, a fake provider and manual payments",
+      "core": false,
+      "defaultOn": false,
+      "dependsOn": [
+        "billing",
+        "queue"
+      ],
+      "folder": "tenshi/builtin/payments",
+      "files": {
+        "module": [
+          "tenshi/builtin/payments/PaymentsModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/payments/routers/PaymentRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/payments/controllers/PaymentController.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/me/payments",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/payments/{id}",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/me/payments/{id}/cancel",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/me/payments/{id}/confirm",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/me/payments/{id}/proof",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/payments/{id}/proofs/{proofId}/file",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/payments",
+          "access": "role:PAYMENT"
+        },
+        {
+          "method": "GET",
+          "path": "/payments/{id}",
+          "access": "role:PAYMENT"
+        },
+        {
+          "method": "POST",
+          "path": "/payments/{id}/approve",
+          "access": "role:PAYMENT"
+        },
+        {
+          "method": "GET",
+          "path": "/payments/{id}/proofs/{proofId}/file",
+          "access": "role:PAYMENT"
+        },
+        {
+          "method": "POST",
+          "path": "/payments/{id}/refund",
+          "access": "role:PAYMENT"
+        },
+        {
+          "method": "POST",
+          "path": "/payments/{id}/refunds/{refundId}/resolve",
+          "access": "role:PAYMENT"
+        },
+        {
+          "method": "POST",
+          "path": "/payments/{id}/reject",
+          "access": "role:PAYMENT"
+        },
+        {
+          "method": "POST",
+          "path": "/payments/webhooks/{provider}",
+          "access": "public"
+        }
+      ],
+      "events": [
+        "payment.failed",
+        "payment.manual_approved",
+        "payment.manual_rejected",
+        "payment.refunded",
+        "payment.succeeded"
+      ],
+      "tables": [
+        "payment_events",
+        "payment_proofs",
+        "payments",
+        "refunds"
+      ],
+      "tests": [
+        "test/unit/PaymentBasics.test.ts",
+        "test/e2e/Payments.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "credits",
+      "description": "AI credits: wallets, ledger, credits of the plans, packs and rates of the models",
+      "core": false,
+      "defaultOn": false,
+      "dependsOn": [
+        "billing"
+      ],
+      "folder": "tenshi/builtin/credits",
+      "files": {
+        "module": [
+          "tenshi/builtin/credits/CreditsModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/credits/routers/AiCreditRateRoutes.ts",
+          "tenshi/builtin/credits/routers/CreditPackRoutes.ts",
+          "tenshi/builtin/credits/routers/CreditRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/credits/controllers/AiCreditRateController.ts",
+          "tenshi/builtin/credits/controllers/CreditController.ts",
+          "tenshi/builtin/credits/controllers/CreditPackController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/credits/services/AiCreditRateAdminService.ts",
+          "tenshi/builtin/credits/services/CreditPackAdminService.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/ai_credit_rate/add",
+          "access": "role:AI_CREDIT_RATE"
+        },
+        {
+          "method": "DELETE",
+          "path": "/ai_credit_rate/delete",
+          "access": "role:AI_CREDIT_RATE"
+        },
+        {
+          "method": "PUT",
+          "path": "/ai_credit_rate/edit",
+          "access": "ai_credit_rate.update"
+        },
+        {
+          "method": "GET",
+          "path": "/ai_credit_rate/get",
+          "access": "role:AI_CREDIT_RATE"
+        },
+        {
+          "method": "GET",
+          "path": "/ai_credit_rate/get_all",
+          "access": "role:AI_CREDIT_RATE"
+        },
+        {
+          "method": "POST",
+          "path": "/credit_pack/add",
+          "access": "role:CREDIT_PACK"
+        },
+        {
+          "method": "DELETE",
+          "path": "/credit_pack/delete",
+          "access": "role:CREDIT_PACK"
+        },
+        {
+          "method": "PUT",
+          "path": "/credit_pack/edit",
+          "access": "credit_pack.update"
+        },
+        {
+          "method": "GET",
+          "path": "/credit_pack/get",
+          "access": "role:CREDIT_PACK"
+        },
+        {
+          "method": "GET",
+          "path": "/credit_pack/get_all",
+          "access": "role:CREDIT_PACK"
+        },
+        {
+          "method": "GET",
+          "path": "/credits/wallets/{ownerType}/{ownerId}",
+          "access": "credits.read"
+        },
+        {
+          "method": "POST",
+          "path": "/credits/wallets/{ownerType}/{ownerId}/adjust",
+          "access": "credits.adjust"
+        },
+        {
+          "method": "GET",
+          "path": "/me/credits",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/credits/history",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/credits/packs",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/me/credits/packs/{id}/purchase",
+          "access": "login"
+        }
+      ],
+      "events": [
+        "ai_credit_rate.created",
+        "ai_credit_rate.deleted",
+        "ai_credit_rate.updated",
+        "billing.period_started",
+        "credit_pack.created",
+        "credit_pack.deleted",
+        "credit_pack.updated",
+        "credits.adjusted"
+      ],
+      "tables": [
+        "ai_credit_rates",
+        "credit_ledger",
+        "credit_lots",
+        "credit_packs",
+        "credit_reservations",
+        "credit_wallets"
+      ],
+      "tests": [
+        "test/unit/Credits.test.ts",
+        "test/integration/Credits.test.ts"
+      ]
+    },
+    {
+      "name": "vector",
+      "description": "Vector support of MariaDB 11.7+ (the vectors of the module embeddings and of the entities of the application)",
+      "core": false,
+      "defaultOn": false,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/ai",
+      "files": {
+        "module": [
+          "tenshi/builtin/ai/AIModule.ts",
+          "tenshi/builtin/ai/VectorModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/ai/routers/AIRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/ai/controllers/AIController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/ai/services/AIBasicService.ts",
+          "tenshi/builtin/ai/services/AIChatService.ts",
+          "tenshi/builtin/ai/services/AIRecordsService.ts",
+          "tenshi/builtin/ai/services/AIRunService.ts"
+        ]
+      },
+      "routes": [],
+      "events": [
+        "ai_run.canceled",
+        "ai_run.closed",
+        "ai_run.continued",
+        "ai_run.started"
+      ],
+      "tables": [
+        "ai_chunks"
+      ],
+      "tests": [
+        "test/unit/AIModule.test.ts",
+        "test/e2e/AI.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "embeddings",
+      "description": "Vectors of the RAG and of the semantic matcher (a local ONNX model by default), re-indexed by the queue when the model changes",
+      "core": false,
+      "defaultOn": false,
+      "dependsOn": [
+        "vector",
+        "queue"
+      ],
+      "folder": "tenshi/builtin/embeddings",
+      "files": {
+        "module": [
+          "tenshi/builtin/embeddings/EmbeddingsModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/embeddings/routers/EmbeddingsRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/embeddings/controllers/EmbeddingsController.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/embeddings/reindex",
+          "access": "embeddings.reindex"
+        },
+        {
+          "method": "GET",
+          "path": "/embeddings/status",
+          "access": "embeddings.read"
+        }
+      ],
+      "events": [
+        "config.changed",
+        "embeddings.reindex_started"
+      ],
+      "tables": [
+        "embedding_models",
+        "embedding_vectors"
+      ],
+      "tests": [
+        "test/unit/Embeddings.test.ts",
+        "test/e2e/Embeddings.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "semantic",
+      "description": "Sample of semantic search over notes",
+      "core": false,
+      "defaultOn": false,
+      "dependsOn": [
+        "vector"
+      ],
+      "folder": "tenshi/builtin/semantic",
+      "files": {
+        "module": [
+          "tenshi/builtin/semantic/SemanticModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/semantic/routers/SemanticNoteRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/semantic/controllers/SemanticNoteController.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/semantic_note/add",
+          "access": "semantic_note.create"
+        },
+        {
+          "method": "GET",
+          "path": "/semantic_note/get_all",
+          "access": "semantic_note.get_all"
+        },
+        {
+          "method": "POST",
+          "path": "/semantic_note/search",
+          "access": "role:SEMANTIC_NOTE"
+        }
+      ],
+      "events": [],
+      "tables": [
+        "semantic_notes"
+      ],
+      "tests": [
+        "test/unit/SemanticMatcher.test.ts",
+        "test/e2e/Embeddings.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "prompts",
+      "description": "The registry of versioned prompts: versions, A/B tests with feature flags, rollback and seeds from files",
+      "core": false,
+      "defaultOn": false,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/prompts",
+      "files": {
+        "module": [
+          "tenshi/builtin/prompts/PromptsModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/prompts/routers/PromptRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/prompts/controllers/PromptController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/prompts/services/PromptAdminService.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/prompts",
+          "access": "role:AI_PROMPT"
+        },
+        {
+          "method": "POST",
+          "path": "/prompts",
+          "access": "role:AI_PROMPT"
+        },
+        {
+          "method": "GET",
+          "path": "/prompts/{key}",
+          "access": "role:AI_PROMPT"
+        },
+        {
+          "method": "PUT",
+          "path": "/prompts/{key}",
+          "access": "role:AI_PROMPT"
+        },
+        {
+          "method": "POST",
+          "path": "/prompts/{key}/activate",
+          "access": "prompts.publish"
+        },
+        {
+          "method": "DELETE",
+          "path": "/prompts/{key}/experiment",
+          "access": "prompts.publish"
+        },
+        {
+          "method": "PUT",
+          "path": "/prompts/{key}/experiment",
+          "access": "prompts.publish"
+        },
+        {
+          "method": "POST",
+          "path": "/prompts/{key}/render",
+          "access": "role:AI_PROMPT"
+        },
+        {
+          "method": "POST",
+          "path": "/prompts/{key}/rollback",
+          "access": "prompts.publish"
+        },
+        {
+          "method": "POST",
+          "path": "/prompts/{key}/versions",
+          "access": "role:AI_PROMPT"
+        },
+        {
+          "method": "PUT",
+          "path": "/prompts/{key}/versions/{version}",
+          "access": "role:AI_PROMPT"
+        },
+        {
+          "method": "POST",
+          "path": "/prompts/{key}/versions/{version}/archive",
+          "access": "role:AI_PROMPT"
+        },
+        {
+          "method": "POST",
+          "path": "/prompts/{key}/versions/{version}/publish",
+          "access": "prompts.publish"
+        }
+      ],
+      "events": [
+        "ai_prompt.activated",
+        "ai_prompt.created",
+        "ai_prompt.experiment_started",
+        "ai_prompt.experiment_stopped",
+        "ai_prompt.integrity_failed",
+        "ai_prompt.rolled_back",
+        "ai_prompt.updated",
+        "ai_prompt_version.archived",
+        "ai_prompt_version.created",
+        "ai_prompt_version.published",
+        "ai_prompt_version.updated"
+      ],
+      "tables": [
+        "ai_prompt_versions",
+        "ai_prompts"
+      ],
+      "tests": [
+        "test/unit/PromptsParts.test.ts",
+        "test/e2e/Prompts.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "ai",
+      "description": "Chat, structured output, embeddings, agents and RAG",
+      "core": false,
+      "defaultOn": false,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/ai",
+      "files": {
+        "module": [
+          "tenshi/builtin/ai/AIModule.ts",
+          "tenshi/builtin/ai/VectorModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/ai/routers/AIRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/ai/controllers/AIController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/ai/services/AIBasicService.ts",
+          "tenshi/builtin/ai/services/AIChatService.ts",
+          "tenshi/builtin/ai/services/AIRecordsService.ts",
+          "tenshi/builtin/ai/services/AIRunService.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/ai/chat",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/conversations/{id}",
+          "access": "role:AI"
+        },
+        {
+          "method": "POST",
+          "path": "/ai/embed",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/runs",
+          "access": "role:AI"
+        },
+        {
+          "method": "POST",
+          "path": "/ai/runs",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/runs/{id}",
+          "access": "role:AI"
+        },
+        {
+          "method": "POST",
+          "path": "/ai/runs/{id}/cancel",
+          "access": "role:AI"
+        },
+        {
+          "method": "POST",
+          "path": "/ai/runs/{id}/close",
+          "access": "role:AI"
+        },
+        {
+          "method": "POST",
+          "path": "/ai/runs/{id}/continue",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/runs/{id}/events",
+          "access": "role:AI"
+        },
+        {
+          "method": "POST",
+          "path": "/ai/structured",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/usage",
+          "access": "role:AI"
+        }
+      ],
+      "events": [
+        "ai.guardrail_blocked",
+        "ai_run.canceled",
+        "ai_run.closed",
+        "ai_run.continued",
+        "ai_run.started"
+      ],
+      "tables": [
+        "ai_conversations",
+        "ai_messages",
+        "ai_run_steps",
+        "ai_runs",
+        "ai_usage"
+      ],
+      "tests": [
+        "test/unit/AIModule.test.ts",
+        "test/e2e/AI.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "rag",
+      "description": "Documents split in chunks by the queue, keyword or hybrid search, and answers with citations",
+      "core": false,
+      "defaultOn": false,
+      "dependsOn": [
+        "queue"
+      ],
+      "folder": "tenshi/builtin/rag",
+      "files": {
+        "module": [
+          "tenshi/builtin/rag/RagModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/rag/routers/RagRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/rag/controllers/RagController.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/rag/ask",
+          "access": "role:RAG"
+        },
+        {
+          "method": "GET",
+          "path": "/rag/documents",
+          "access": "role:RAG"
+        },
+        {
+          "method": "POST",
+          "path": "/rag/documents",
+          "access": "role:RAG"
+        },
+        {
+          "method": "DELETE",
+          "path": "/rag/documents/{id}",
+          "access": "role:RAG"
+        },
+        {
+          "method": "GET",
+          "path": "/rag/documents/{id}",
+          "access": "role:RAG"
+        },
+        {
+          "method": "POST",
+          "path": "/rag/search",
+          "access": "role:RAG"
+        }
+      ],
+      "events": [
+        "rag_document.deleted",
+        "rag_document.ingested"
+      ],
+      "tables": [
+        "rag_chunks",
+        "rag_documents"
+      ],
+      "tests": [
+        "test/unit/RagModule.test.ts",
+        "test/e2e/Rag.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "uploads",
+      "description": "Large files: resumable uploads, downloads with Range, CSV imports and text extraction",
+      "core": false,
+      "defaultOn": true,
+      "dependsOn": [
+        "document",
+        "queue"
+      ],
+      "folder": "tenshi/builtin/uploads",
+      "files": {
+        "module": [
+          "tenshi/builtin/uploads/UploadsModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/uploads/routers/UploadRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/uploads/controllers/UploadController.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/extractions",
+          "access": "role:UPLOAD"
+        },
+        {
+          "method": "POST",
+          "path": "/extractions",
+          "access": "role:UPLOAD"
+        },
+        {
+          "method": "GET",
+          "path": "/extractions/{id}",
+          "access": "role:UPLOAD"
+        },
+        {
+          "method": "GET",
+          "path": "/imports",
+          "access": "role:UPLOAD"
+        },
+        {
+          "method": "POST",
+          "path": "/imports",
+          "access": "role:UPLOAD"
+        },
+        {
+          "method": "GET",
+          "path": "/imports/{id}",
+          "access": "role:UPLOAD"
+        },
+        {
+          "method": "GET",
+          "path": "/imports/importers",
+          "access": "role:UPLOAD"
+        },
+        {
+          "method": "GET",
+          "path": "/uploads",
+          "access": "role:UPLOAD"
+        },
+        {
+          "method": "GET",
+          "path": "/uploads/{id}",
+          "access": "role:UPLOAD"
+        },
+        {
+          "method": "POST",
+          "path": "/uploads/{id}/cancel",
+          "access": "role:UPLOAD"
+        },
+        {
+          "method": "POST",
+          "path": "/uploads/{id}/pause",
+          "access": "role:UPLOAD"
+        },
+        {
+          "method": "POST",
+          "path": "/uploads/{id}/resume",
+          "access": "role:UPLOAD"
+        },
+        {
+          "method": "POST",
+          "path": "/uploads/files",
+          "access": "login"
+        },
+        {
+          "method": "DELETE",
+          "path": "/uploads/files/{id}",
+          "access": "login"
+        },
+        {
+          "method": "HEAD",
+          "path": "/uploads/files/{id}",
+          "access": "login"
+        },
+        {
+          "method": "PATCH",
+          "path": "/uploads/files/{id}",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/uploads/settings",
+          "access": "role:UPLOAD"
+        }
+      ],
+      "events": [
+        "upload.canceled",
+        "upload.paused",
+        "upload.resumed"
+      ],
+      "tables": [
+        "data_imports",
+        "text_extractions",
+        "uploads"
+      ],
+      "tests": [
+        "test/unit/UploadsHelpers.test.ts",
+        "test/e2e/Uploads.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "openapi",
+      "description": "The contract of the API: OpenAPI 3.1 document and Swagger UI",
+      "core": false,
+      "defaultOn": true,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/openapi",
+      "files": {
+        "module": [
+          "tenshi/builtin/openapi/OpenApiModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/openapi/routers/OpenApiRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/openapi/controllers/OpenApiController.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/docs",
+          "access": "public"
+        },
+        {
+          "method": "GET",
+          "path": "/docs/{file}",
+          "access": "public"
+        },
+        {
+          "method": "GET",
+          "path": "/openapi.json",
+          "access": "public"
+        }
+      ],
+      "events": [],
+      "tables": [],
+      "tests": [
+        "test/unit/OpenApiBuilder.test.ts",
+        "test/e2e/OpenApi.e2e.test.ts"
+      ]
+    },
+    {
+      "name": "mcp",
+      "description": "The Model Context Protocol: Tenshi as an MCP server of the tools the modules declare, and as an MCP client of an allowlist",
+      "core": false,
+      "defaultOn": false,
+      "dependsOn": [],
+      "folder": "tenshi/builtin/mcp",
+      "files": {
+        "module": [
+          "tenshi/builtin/mcp/McpModule.ts"
+        ],
+        "routers": [
+          "tenshi/builtin/mcp/routers/McpRoutes.ts",
+          "tenshi/builtin/mcp/routers/McpServerRoutes.ts"
+        ],
+        "controllers": [
+          "tenshi/builtin/mcp/controllers/McpProtocolController.ts",
+          "tenshi/builtin/mcp/controllers/McpServerController.ts",
+          "tenshi/builtin/mcp/controllers/McpTokenController.ts"
+        ],
+        "services": [
+          "tenshi/builtin/mcp/services/McpServerAdminService.ts",
+          "tenshi/builtin/mcp/services/McpTokenAdminService.ts"
+        ]
+      },
+      "routes": [
+        {
+          "method": "DELETE",
+          "path": "/mcp",
+          "access": "public"
+        },
+        {
+          "method": "GET",
+          "path": "/mcp",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/mcp",
+          "access": "public"
+        },
+        {
+          "method": "GET",
+          "path": "/mcp/servers",
+          "access": "mcp.manage"
+        },
+        {
+          "method": "POST",
+          "path": "/mcp/servers",
+          "access": "mcp.manage"
+        },
+        {
+          "method": "DELETE",
+          "path": "/mcp/servers/{id}",
+          "access": "mcp.manage"
+        },
+        {
+          "method": "GET",
+          "path": "/mcp/servers/{id}",
+          "access": "mcp.manage"
+        },
+        {
+          "method": "PUT",
+          "path": "/mcp/servers/{id}",
+          "access": "mcp.manage"
+        },
+        {
+          "method": "POST",
+          "path": "/mcp/servers/{id}/sync",
+          "access": "mcp.manage"
+        },
+        {
+          "method": "GET",
+          "path": "/mcp/tokens",
+          "access": "mcp.connect"
+        },
+        {
+          "method": "POST",
+          "path": "/mcp/tokens",
+          "access": "mcp.connect"
+        },
+        {
+          "method": "DELETE",
+          "path": "/mcp/tokens/{id}",
+          "access": "mcp.connect"
+        },
+        {
+          "method": "GET",
+          "path": "/mcp/tools",
+          "access": "mcp.connect"
+        }
+      ],
+      "events": [
+        "mcp.auth_failed",
+        "mcp.external_call_refused",
+        "mcp.external_tool_called",
+        "mcp.token_created",
+        "mcp.token_revoked",
+        "mcp.tool_called",
+        "mcp.tool_denied",
+        "mcp_server.created",
+        "mcp_server.deleted",
+        "mcp_server.synced",
+        "mcp_server.updated"
+      ],
+      "tables": [
+        "mcp_servers",
+        "mcp_tokens"
+      ],
+      "tests": [
+        "test/unit/McpModuleParts.test.ts",
+        "test/e2e/Mcp.e2e.test.ts"
+      ]
+    }
+  ]
+}

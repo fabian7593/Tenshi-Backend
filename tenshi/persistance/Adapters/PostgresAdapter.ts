@@ -1,10 +1,14 @@
+/*
+    Database adapter for PostgreSQL (a connection pool behind IDatabaseAdapter).
+*/
 import { IDatabaseAdapter } from "tenshi/persistance/DataBaseHelper/IDatabaseAdapter";
 import { Pool, PoolClient } from 'pg';
 
 import ConfigManager  from "tenshi/config/ConfigManager";
 const config = ConfigManager.getInstance().getConfig();
 
-// PostgreSQL adapter implementing the IDatabaseAdapter interface
+// PostgreSQL adapter implementing the IDatabaseAdapter interface.
+// EXPERIMENTAL (not tested in CI): PostgreSQL is not an officially supported engine of Tenshi 2.0.
 export class PostgresAdapter implements IDatabaseAdapter {
 
     private pool: Pool;
@@ -18,7 +22,7 @@ export class PostgresAdapter implements IDatabaseAdapter {
             database: config.DB.NAME,       
             password: config.DB.PASSWORD,   
             port: config.DB.PORT,                  
-            max: 10,        
+            max: Math.max(1, Number(config.DB.CONNECTION_LIMIT) || 10),
             idleTimeoutMillis: 30000, 
             connectionTimeoutMillis: 2000                 
         });

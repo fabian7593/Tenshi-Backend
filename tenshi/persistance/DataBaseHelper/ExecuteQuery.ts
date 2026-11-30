@@ -1,4 +1,7 @@
-import { IDatabaseAdapter } from './IDatabaseAdapter';
+/*
+    Runs one piece of work on a connection of an adapter and always releases the connection.
+*/
+import { IDatabaseAdapter } from 'tenshi/persistance/DataBaseHelper/IDatabaseAdapter';
 
 // Generic function to execute a query using the provided database adapter
 export async function executeDatabaseQuery<T>(

@@ -1,4 +1,7 @@
-import { ConstMessagesJson, ConstStatusJson } from '@TenshiJS/consts/Const';
+/*
+    Middleware that answers 404 to a route that does not exist.
+*/
+import { ConstMessagesJson, ConstStatusJson } from 'tenshi/consts/Const';
 import { NextFunction, Response, Request} from 'express';
 import HttpAction from 'tenshi/helpers/HttpAction';
 

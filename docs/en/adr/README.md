@@ -1,0 +1,39 @@
+# Architecture Decision Records (ADRs)
+
+An ADR is a short note that records **one important decision**: what was the situation, what was decided, what else was considered and what it costs. They explain *why* Tenshi looks the way it does. Reading them is the fastest way to prepare "why did you design it like this?" interview questions.
+
+Every ADR has the same format: **Status**, **Context**, **Decision**, **Alternatives considered**, **Consequences**, **Related guides and tests**. All of these are **accepted**. A decision that changes later gets a new ADR that supersedes the old one; old ADRs are not rewritten.
+
+## Index
+
+| # | Decision | Area |
+|---|---|---|
+| [0001](0001-framework-and-app-split.md) | `tenshi/` is the framework, `src/` is only the application | Structure |
+| [0002](0002-one-role-per-user.md) | One role per user | Security |
+| [0003](0003-same-schema-single-and-multi-tenant.md) | The same schema in single and multi-tenant mode | Multi-tenant |
+| [0004](0004-unknown-payment-state.md) | An `unknown` payment state for ambiguous provider answers | Payments |
+| [0005](0005-mandatory-idempotency-key.md) | The idempotency key is mandatory for payments and refunds | Payments |
+| [0006](0006-append-only-credit-ledger.md) | An append-only credit ledger | AI credits |
+| [0007](0007-402-insufficient-credits.md) | HTTP 402 when credits are not enough | AI credits |
+| [0008](0008-modules-as-single-source-of-truth.md) | Modules (`defineModule` and `MODULES`) as the single source of truth | Structure |
+| [0009](0009-ambient-transactions-and-savepoints.md) | Ambient transactions with savepoints | Data |
+| [0010](0010-cache-store-abstraction.md) | A cache store abstraction (memory or Redis) | Performance |
+| [0011](0011-resumable-agent-runs.md) | Agent runs that resume by re-execution with checkpoints | AI |
+| [0012](0012-exact-vector-search.md) | Exact vector search over BLOBs, no vector index | AI |
+| [0013](0013-prompt-registry-and-ab-testing.md) | A versioned prompt registry with A/B testing | AI |
+| [0014](0014-mcp-tools-are-declared-routes.md) | MCP tools are declared routes, with no SDK | AI |
+| [0015](0015-cross-process-invalidation-stamps.md) | Cross-process invalidation with version stamps | Performance |
+| [0016](0016-native-cluster-pm2-optional.md) | Native Node cluster; pm2 is optional | Deployment |
+| [0017](0017-contract-generated-from-code.md) | The API contract is generated from the code | Tooling |
+| [0018](0018-tenant-filter-fails-closed.md) | The tenant filter fails closed | Multi-tenant |
+| [0019](0019-generator-first.md) | Generator first: new modules are generated, then adapted | Tooling |
+| [0020](0020-optional-dependencies.md) | Heavy or rarely used dependencies are optional | Dependencies |
+
+## How to write a new ADR
+
+1. Copy the format of an existing one and use the next number: `NNNN-short-name.md`.
+2. Write it in plain words. A junior should understand the situation without reading the code.
+3. State the alternatives you really considered and the cost you accept.
+4. Add it to the table above. Never edit the decision of an accepted ADR: write a new one that supersedes it.
+
+See also: [Architecture](../ARCHITECTURE.md), [Patterns](../PATTERNS.md), [SOLID](../SOLID.md).

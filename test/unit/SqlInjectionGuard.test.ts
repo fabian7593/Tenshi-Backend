@@ -1,0 +1,241 @@
+/**
+ * Guard: SQL is never built by pasting values into its text. It reads the sources (src, tenshi), so
+ * it also stops future code.
+ *
+ * Every SQL text given to .query(), Raw() or a query builder method that takes SQL (where, andWhere,
+ * orderBy, select, set...) may only contain, besides string literals:
+ *  - constants (UPPER_CASE names);
+ *  - identifiers that went through quoteIdentifier() or the vector DDL helpers;
+ *  - one of the REVIEWED expressions below, each with the reason it is code and not data.
+ * A new interpolation (`${x}`) or concatenation (" ... " + x) fails here: pass the value as a
+ * parameter (`?` or `:name`), or, if it really is code, review it and add it with its reason.
+ */
+import fs from 'fs';
+import path from 'path';
+
+const ROOT = path.resolve(__dirname, '../..');
+
+function tsFiles(dir: string): string[] {
+    const files: string[] = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) files.push(...tsFiles(full));
+        else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts')) files.push(full);
+    }
+    return files;
+}
+
+const SOURCES = ['src', 'tenshi'].flatMap(dir => tsFiles(path.join(ROOT, dir)))
+    .map(file => ({ file: path.relative(ROOT, file).split(path.sep).join('/'), text: fs.readFileSync(file, 'utf8') }));
+
+/** The SQL-taking calls: .query( Raw( and the query builder methods with SQL text. */
+const SQL_CALL = /(?:\.query|\bRaw|\.(?:where|andWhere|orWhere|having|andHaving|orHaving|orderBy|addOrderBy|groupBy|addGroupBy|select|addSelect|leftJoin|leftJoinAndSelect|innerJoin|innerJoinAndSelect|set))\s*\(\s*(?:\w+\s*=>\s*)?/g;
+
+/** Index just after the string or template literal that starts at [start]. */
+function skipLiteral(text: string, start: number): number {
+    const quote = text[start];
+    for (let i = start + 1; i < text.length; i++) {
+        if (text[i] === '\\') { i++; continue; }
+        if (quote === '`' && text[i] === '$' && text[i + 1] === '{') { i = skipBalanced(text, i + 1) - 1; continue; }
+        if (text[i] === quote) return i + 1;
+    }
+    return text.length;
+}
+
+/** Index just after the bracket group that starts at [start] ("(", "{" or "["). */
+function skipBalanced(text: string, start: number): number {
+    const closing: Record<string, string> = { '(': ')', '{': '}', '[': ']' };
+    const stack: string[] = [];
+    for (let i = start; i < text.length; i++) {
+        const char = text[i];
+        if (char === '"' || char === "'" || char === '`') { i = skipLiteral(text, i) - 1; continue; }
+        if (closing[char]) stack.push(closing[char]);
+        else if (char === stack[stack.length - 1]) { stack.pop(); if (stack.length === 0) return i + 1; }
+    }
+    return text.length;
+}
+
+/** The first argument of the call whose argument list starts at [start] (after the "("). */
+function firstArgument(text: string, start: number): string {
+    for (let i = start; i < text.length; i++) {
+        const char = text[i];
+        if (char === '"' || char === "'" || char === '`') { i = skipLiteral(text, i) - 1; continue; }
+        if (char === '(' || char === '{' || char === '[') { i = skipBalanced(text, i) - 1; continue; }
+        if (char === ',' || char === ')') return text.slice(start, i);
+    }
+    return text.slice(start);
+}
+
+/** The ${...} expressions of the template literals of [argument]. */
+function interpolations(argument: string): string[] {
+    const found: string[] = [];
+    for (let i = 0; i < argument.length; i++) {
+        const char = argument[i];
+        if (char === '"' || char === "'") { i = skipLiteral(argument, i) - 1; continue; }
+        if (char !== '`') continue;
+        for (let j = i + 1; j < argument.length && argument[j] !== '`'; j++) {
+            if (argument[j] === '\\') { j++; continue; }
+            if (argument[j] === '$' && argument[j + 1] === '{') {
+                const end = skipBalanced(argument, j + 1);
+                found.push(argument.slice(j + 2, end - 1).trim());
+                j = end - 1;
+            }
+        }
+        i = skipLiteral(argument, i) - 1;
+    }
+    return found;
+}
+
+/** The operands of a top-level "+" concatenation that are not string literals. */
+function concatenatedValues(argument: string): string[] {
+    const operands: string[] = [];
+    let current = '';
+    for (let i = 0; i < argument.length; i++) {
+        const char = argument[i];
+        if (char === '"' || char === "'" || char === '`') { const end = skipLiteral(argument, i); current += argument.slice(i, end); i = end - 1; continue; }
+        if (char === '(' || char === '{' || char === '[') { const end = skipBalanced(argument, i); current += argument.slice(i, end); i = end - 1; continue; }
+        if (char === '+') { operands.push(current.trim()); current = ''; continue; }
+        current += char;
+    }
+    operands.push(current.trim());
+    if (operands.length < 2) return [];
+    return operands.filter(operand => operand !== '' && !/^(["'])(?:\\.|(?!\1).)*\1$/s.test(operand) && !/^`[^`$]*`$/.test(operand));
+}
+
+/** Always safe: constants, identifiers checked by quoteIdentifier, the DDL helpers of MigrationHelpers. */
+const SAFE = /^(?:[A-Z][A-Z0-9_]*|quoteIdentifier\([^)]*\)|vectorColumnDefinition\([\s\S]*\)|vectorIndexDefinition\([\s\S]*\))$/;
+
+/** Reviewed: code, never data from a request or the database. */
+const REVIEWED: Record<string, Record<string, string>> = {
+    'tenshi/ai/rag/RagMaintenance.ts': {
+        'table': 'the table name of the entity RagChunk (metadata of the code), never data of a request',
+    },
+    'tenshi/billing/SubscriptionRepository.ts': {
+        'manager ? " FOR UPDATE" : ""': 'fixed keyword: the row is locked only inside a transaction of the caller',
+    },
+    'tenshi/migrations/1795478400800-PreferencesAndBilling.ts': {
+        'table': 'a fixed list of table names of the same migration (down)',
+    },
+    'tenshi/persistance/MigrationHelpers.ts': {
+        'definition': 'column type written by the migration author (code)',
+        'table': 'quoteIdentifier(options.table) of the same function',
+        'list': 'columns joined after quoteIdentifier()',
+        'unique ? "UNIQUE " : ""': 'fixed keyword',
+    },
+    'tenshi/persistance/Setup.ts': {
+        'config.DB.NAME': 'database name of the server configuration, checked against /^[A-Za-z0-9_$-]{1,64}$/ before',
+    },
+    'tenshi/seeds/DeleteDBSeed.ts': {
+        'config.DB.NAME': 'database name of the server configuration, checked against /^[A-Za-z0-9_$-]{1,64}$/ before (development only)',
+    },
+    'tenshi/generics/Repository/GenericRepository.ts': {
+        'alias': 'query builder alias given by the code',
+        'this.dataSource.driver.escape(metadata.databaseName)': 'column name from the entity metadata (checked to be a vector column)',
+    },
+    'tenshi/migrations/notification/1795478400120-Notifications.ts': {
+        'uuid': 'uuidColumnType(): "uuid" or "varchar(36)"',
+    },
+    'tenshi/modules/ModuleStateRepository.ts': {
+        'quoted(table)': 'table name of the entities or the definition of a module, with backticks (never from a request)',
+    },
+    'tenshi/modules/ModuleData.ts': {
+        'quoted(table)': 'table name of the entities or the definition of a module, or of SHOW CREATE TABLE (never from a request)',
+        'columns': 'column names read from the rows of that table',
+        'values': 'every value through sqlLiteral() (the backup file is never sent to the database by this code)',
+        'quoted(MIGRATIONS_TABLE)': 'the constant name of the migrations table',
+    },
+    'tenshi/migrations/1795478400000-CoreSchema.ts': {
+        'uuid': 'uuidColumnType(): "uuid" or "varchar(36)"',
+    },
+    'tenshi/builtin/auth/repositories/UserSessionRepository.ts': {
+        'filter': 'one of two fixed conditions of the code (the dates and the user id go as parameters)',
+        'day': 'a fixed SQL expression of the code (DATE_FORMAT of a column)',
+    },
+    'tenshi/builtin/role/repositories/RoleDbRepository.ts': {
+        'placeholders': 'only "(?, ?, ?)" groups, one per row (the values go as parameters)',
+    },
+    'tenshi/rbac/RbacSeeder.ts': {
+        'placeholders': 'only "(?, ?, \'all\')" groups, one per row (the values go as parameters)',
+    },
+    'tenshi/ai/agents/RunRepository.ts': {
+        'sets': 'F1: "`column` = ?" for each key of RunChanges written by the code, through quoteIdentifier (the values go as parameters)',
+    },
+};
+
+interface Finding { file: string; line: number; expr: string }
+
+/**
+ * true for every character that is inside a comment or a string/template literal (code generated as
+ * text, examples in comments): a SQL call there is not a call. Regex literals are skipped too, so a
+ * quote inside one does not open a string.
+ */
+function nonCodeMask(text: string): boolean[] {
+    const mask = new Array<boolean>(text.length).fill(false);
+    const mark = (from: number, to: number) => { for (let k = from; k < to; k++) mask[k] = true; };
+    let previous = '';
+    for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        if (char === '/' && text[i + 1] === '/') { const end = text.indexOf('\n', i); mark(i, end < 0 ? text.length : end); i = end < 0 ? text.length : end; continue; }
+        if (char === '/' && text[i + 1] === '*') { const end = text.indexOf('*/', i + 2); mark(i, end < 0 ? text.length : end + 2); i = end < 0 ? text.length : end + 1; continue; }
+        if (char === '/' && (previous === '' || '(,=:[!&|?{};'.includes(previous))) {
+            let j = i + 1, inClass = false;
+            for (; j < text.length && text[j] !== '\n'; j++) {
+                if (text[j] === '\\') { j++; continue; }
+                if (text[j] === '[') inClass = true; else if (text[j] === ']') inClass = false;
+                else if (text[j] === '/' && !inClass) break;
+            }
+            mark(i, j + 1); i = j; previous = '/'; continue;
+        }
+        if (char === '"' || char === "'" || char === '`') { const end = skipLiteral(text, i); mark(i, end); i = end - 1; previous = char; continue; }
+        if (!/\s/.test(char)) previous = char;
+    }
+    return mask;
+}
+
+function sqlValues(): Finding[] {
+    const found: Finding[] = [];
+    for (const { file, text } of SOURCES) {
+        const mask = nonCodeMask(text);
+        for (const match of text.matchAll(SQL_CALL)) {
+            if (mask[match.index!]) continue;
+            const start = match.index! + match[0].length;
+            const argument = firstArgument(text, start);
+            const line = text.slice(0, start).split('\n').length;
+            for (const expr of [...interpolations(argument), ...concatenatedValues(argument)]) {
+                found.push({ file, line, expr });
+            }
+        }
+    }
+    return found;
+}
+
+describe('no SQL built by pasting values', () => {
+    it('sees the SQL of the code (it is not passing on an empty scan)', () => {
+        const found = sqlValues().map(f => `${f.file}  ${f.expr}`);
+        expect(found).toEqual(expect.arrayContaining([
+            'tenshi/persistance/MigrationHelpers.ts  definition',
+            'tenshi/persistance/Setup.ts  config.DB.NAME',
+            'tenshi/migrations/1795478400000-CoreSchema.ts  uuid',
+        ]));
+        // The raw SQL of the framework is there too, with placeholders
+        const revocation = SOURCES.find(s => s.file === 'tenshi/utils/nodeCacheUtils.ts')!.text;
+        expect(revocation).toContain('WHERE token_hash = ? AND expires_at > ?');
+    });
+
+    it('every value goes as a parameter', () => {
+        const unsafe = sqlValues()
+            .filter(f => !SAFE.test(f.expr) && !REVIEWED[f.file]?.[f.expr])
+            .map(f => `${f.file}:${f.line}  ${f.expr}`);
+        expect(unsafe).toEqual([]);
+    });
+
+    it('catches a pasted value (self-check of the scanner)', () => {
+        const sample = 'await ds.query(`SELECT * FROM users WHERE email = \'${email}\'`);\nawait ds.query("DELETE FROM t WHERE id = " + id);';
+        const found: string[] = [];
+        for (const match of sample.matchAll(SQL_CALL)) {
+            const argument = firstArgument(sample, match.index! + match[0].length);
+            found.push(...interpolations(argument), ...concatenatedValues(argument));
+        }
+        expect(found).toEqual(['email', 'id']);
+    });
+});

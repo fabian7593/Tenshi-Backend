@@ -1,0 +1,63 @@
+import { defineModule } from "@TenshiJS/modules/defineModule";
+import { coreModuleMigrationsDir } from "@TenshiJS/persistance/MigrationRunner";
+import { AI_ENTITIES } from "@TenshiJS/ai/entities";
+import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
+import { AiRun } from "@TenshiJS/ai/entities/AiRun";
+import { ConstMessagesJson } from "@TenshiJS/consts/Const";
+import { AI_CACHE_OPTIONS } from "@TenshiJS/ai/AICache";
+import { defineCacheNamespace } from "@TenshiJS/cache/CacheFactory";
+import { registerAgentRun } from "@TenshiJS/ai/agents/AgentRuns";
+import { AGENT_RUN_JOB, handleAgentRunJob } from "@TenshiJS/ai/agents/AgentRunExecutor";
+import { superviseAgentRuns } from "@TenshiJS/ai/agents/RunWatchdog";
+import AIRoutes from "@TenshiJS/builtin/ai/routers/AIRoutes";
+import { aiPrivacyHandler } from "@TenshiJS/builtin/ai/privacy/AIPrivacy";
+import { draftVerifyRefineRun } from "@TenshiJS/builtin/ai/agents/DraftVerifyRefine";
+
+/**
+ * Module ai: chat, structured output, embeddings, agents and RAG over several providers
+ * (tenshi/ai), with the conversations, runs and usage in the database.
+ *
+ * Every run of agents is a job of the durable queue ("ai.run", module queue) with a checkpoint
+ * per step; the job tenshi:ai-runs pauses or fails the runs nobody works on. Multi-tenant: the runs
+ * and the conversations belong to the organization they were started in.
+ */
+export const aiModule = defineModule({
+    name: "ai",
+    version: "2.0.0",
+    description: "Chat, structured output, embeddings, agents and RAG",
+    routes: () => [new AIRoutes()],
+    disabledMessage: ConstMessagesJson.AI_DISABLED,
+    entities: [...AI_ENTITIES],
+    tenantEntities: [AiRun, AiConversation],
+    migrations: [coreModuleMigrationsDir("ai")],
+    // The answers of the calls that ask for it (AICacheOptions) are cached: the admin of the cache knows the namespace.
+    // The sample agent run of POST /ai/runs (an application registers its own in its modules)
+    onLoad: () => {
+        defineCacheNamespace("ai", AI_CACHE_OPTIONS);
+        registerAgentRun(draftVerifyRefineRun);
+    },
+    // The worker of the runs of agents (every process of a cluster takes them)
+    queueHandlers: (queue) => queue.register(AGENT_RUN_JOB, handleAgentRunJob, { queue: "ai" }),
+    jobs: [
+        // No run stays open for ever: the ones nobody works on are paused ("stalled") or failed
+        { name: "tenshi:ai-runs", cron: "* * * * *", handler: () => superviseAgentRuns() },
+    ],
+    privacy: [aiPrivacyHandler],
+    permissions: [{ module: "AI", actions: ["CREATE", "UPDATE", "GET_BY_ID", "GET_ALL"], description: "Use the AI routes (UPDATE: continue, close or cancel a run)", grantTo: ["admin", "client"] }],
+    // A call refused by a guardrail (a prompt injection...) is a security event
+    auditedActions: ["ai_run.started", "ai_run.continued", "ai_run.closed", "ai_run.canceled", "ai.guardrail_blocked"],
+    // What the MCP server of Tenshi offers of this module (module mcp): its routes, with their permission and credits
+    mcpTools: [
+        {
+            name: "ai_chat", operation: "POST /ai/chat", permission: "ai.create", fixed: { stream: false },
+            description: "Chat with the assistant of the application. Send conversation_id to go on with an earlier conversation; the answer has it.",
+        },
+        {
+            name: "ai_get_conversation", operation: "GET /ai/conversations/:id", permission: "ai.get_by_id", readOnly: true,
+            description: "Read one of my conversations with the assistant and its messages.",
+        },
+    ],
+    mcpPrompts: [
+        { key: "ai.task_extractor", permission: "ai.create", description: "Instructions to extract ONE task (title, priority, due date, tags) from a text." },
+    ],
+});

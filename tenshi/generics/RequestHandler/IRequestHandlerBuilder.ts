@@ -1,4 +1,8 @@
+/*
+    The contract of the builder that describes a route (method, validations, permission...).
+*/
 import { RequestHandler, IAdapterFromBody, FindManyOptions} from 'tenshi/generics/index';
+import { TransactionalOptions } from 'tenshi/generics/RequestHandler/RequestHandler';
 
 export default interface IRequestHandlerBuilder {
     setMethod(method: string): IRequestHandlerBuilder;
@@ -11,5 +15,9 @@ export default interface IRequestHandlerBuilder {
     setDynamicRoleValidationByEntityField(dynamicRoleList: Array<[string, string]>): IRequestHandlerBuilder;
     isLogicalDelete(): IRequestHandlerBuilder;
     isRequireIdFromQueryParams(isRequired : boolean): IRequestHandlerBuilder;
+    transactional(options?: TransactionalOptions): IRequestHandlerBuilder;
+    requirePermission(permission: string): IRequestHandlerBuilder;
+    setOwnerField(field: string): IRequestHandlerBuilder;
+    requireCredits(credits: number): IRequestHandlerBuilder;
     build(): RequestHandler;
 }

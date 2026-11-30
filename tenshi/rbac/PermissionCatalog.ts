@@ -1,0 +1,93 @@
+import { ModulePermission, PERMISSION_KEY } from "tenshi/modules/defineModule";
+import type { PermissionScope } from "tenshi/entity/RolePermission";
+
+/*
+    The names of the permissions and the levels of the roles (RBAC).
+
+    A permission is a key "module.action":
+      - the routes built with isValidateRole("PAYMENT") check "payment.<function>" ("payment.update"),
+        the names of the module + function_list of Tenshi 1.x, so everything that worked keeps working;
+      - requirePermission("role.manage") checks a key of its own;
+      - the keys "ui.*" are screens and menus of the front end (GET /me/permissions lists them; the
+        login answers them as "screens_access").
+
+    Levels: nobody manages a role or a user of their level or higher (except the super admin).
+*/
+
+export type { PermissionScope };
+
+/** The keys of the system roles (roles.system_key). "owner": the owner of an organization (multi-tenant, A2b). */
+export type SystemRoleKey = "super_admin" | "admin" | "client" | "owner";
+
+/** The levels of the roles. A role made by an administrator goes from MIN to MAX_CUSTOM. */
+export const ROLE_LEVELS = Object.freeze({
+    SUPER_ADMIN: 100,
+    ADMIN: 80,
+    /** The owner of an organization (multi-tenant): below the admin, so an owner never gives admin */
+    ORGANIZATION_OWNER: 70,
+    CLIENT: 10,
+    MIN: 1,
+    MAX_CUSTOM: 99,
+});
+
+/** One permission of the catalog. */
+export interface CatalogEntry {
+    key: string;
+    /** The module that declares it ("payments") */
+    module: string;
+    description: string | null;
+    /** It can be given with the scope "own" (only the rows of the user) */
+    scoped: boolean;
+    /** The system roles that get it when it is first seeded */
+    grantTo: Array<"admin" | "client" | "owner">;
+}
+
+/** The permission of a route built with isValidateRole(module) for a function: ("PAYMENT", "UPDATE") -> "payment.update". */
+export function legacyPermissionKey(module: string, action: string): string {
+    return `${String(module ?? "")}.${String(action ?? "")}`.trim().toLowerCase();
+}
+
+/** Whether [key] is a screen or a menu of the front end. */
+export function isUiKey(key: string): boolean {
+    return key.startsWith("ui.");
+}
+
+/** The name of the screen of a "ui.*" key, as the login answered in 1.x ("ui.products" -> "PRODUCTS"). */
+export function screenNameOf(key: string): string {
+    return key.slice(3).toUpperCase();
+}
+
+/** Whether [key] is written as a permission key. */
+export function isPermissionKey(key: unknown): key is string {
+    return typeof key === "string" && PERMISSION_KEY.test(key);
+}
+
+/**
+ * The catalog: what the modules declare (defineModule). A key declared twice keeps the first
+ * declaration. Sorted by key.
+ */
+export function permissionCatalog(declared: ReadonlyArray<ModulePermission & { declaredBy: string }>): CatalogEntry[] {
+    const entries = new Map<string, CatalogEntry>();
+    const add = (entry: CatalogEntry) => {
+        if (isPermissionKey(entry.key) && !entries.has(entry.key)) entries.set(entry.key, entry);
+    };
+
+    for (const permission of declared) {
+        const grantTo = permission.grantTo ? [...permission.grantTo] : ["admin" as const];
+        if (typeof permission.key === "string") {
+            add({ key: permission.key, module: permission.declaredBy, description: permission.description ?? null,
+                  scoped: permission.scoped === true, grantTo });
+            continue;
+        }
+        for (const action of permission.actions ?? []) {
+            add({
+                key: legacyPermissionKey(permission.module ?? "", action),
+                module: permission.declaredBy,
+                description: permission.description ? `${permission.description} (${action.toLowerCase()})` : null,
+                scoped: permission.scoped !== false,
+                grantTo,
+            });
+        }
+    }
+    return [...entries.values()].sort((a, b) => a.key.localeCompare(b.key));
+}

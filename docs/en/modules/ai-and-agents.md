@@ -1,0 +1,362 @@
+# AI and agents
+
+> **Modules covered:** `ai`
+> **Level:** intermediate  ·  **Reading time:** 14 min
+
+## Contents
+
+- [1. What it is and what it is for](#1-what-it-is-and-what-it-is-for)
+- [2. A small, complete example](#2-a-small-complete-example)
+- [3. How it works inside](#3-how-it-works-inside)
+- [4. Why it was built this way](#4-why-it-was-built-this-way)
+- [5. What it protects](#5-what-it-protects)
+- [6. Study the tests](#6-study-the-tests)
+- [7. For interviews](#7-for-interviews)
+- [8. Try it yourself](#8-try-it-yourself)
+
+## 1. What it is and what it is for
+
+The `ai` module gives your app one safe way to talk to language models: chat with memory, structured JSON answers, embeddings and **agent runs**. You never call a vendor directly. You call `AIClient`, and it picks the provider, counts tokens, charges AI credits and applies the guardrails.
+
+An **agent run** is a small program that calls the model several times (draft, check, fix, use a tool). Every run is a job of the durable queue with a **checkpoint** after each step. If the worker dies, the run goes on from the last step. If the user is about to spend too many credits, or a tool needs approval, the run **pauses** and waits for a person.
+
+## 2. A small, complete example
+
+All answers below come from the `fake` provider (no network, no keys, no cost). With a real provider the shape is the same.
+
+**Step 1: chat.** `POST /ai/chat` answers and gives you a `conversation_id` to continue later.
+
+```bash
+curl -X POST http://localhost:3000/ai/chat \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}" \
+  -H "Content-Type: application/json" \
+  -d '{ "message": "What can you do?" }'
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "conversation_id": "da6c55a8-53af-4f9a-a370-c4a1c715d385",
+    "answer": "You asked: \"What can you do?\"",
+    "finish_reason": "stop",
+    "usage": { "input_tokens": 23, "output_tokens": 8, "total_tokens": 31 },
+    "model": "fake-chat",
+    "provider": "fake",
+    "latency_ms": 0
+  },
+  "info": "AI request completed"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `conversation_id` | Send it back in the next call to keep the memory (only its owner can). |
+| `finish_reason` | Why the model stopped (`stop`, length, tool call...). |
+| `usage` | Tokens of this call. The same numbers go to the `ai_usage` table. |
+| `provider`, `model` | Who really answered (useful when a fallback took over). |
+
+**Step 2: start an agent run.** The sample run `draft-verify-refine` summarizes a text. It writes a draft, checks it with code (word limit, keywords) and refines it until the checks pass.
+
+```bash
+curl -X POST http://localhost:3000/ai/runs \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}" \
+  -H "Content-Type: application/json" \
+  -d '{ "agent": "draft-verify-refine",
+        "input": { "text": "Our refund policy: refunds take 30 days.", "max_words": 10, "keywords": ["refund"] } }'
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "id": "f0322b8e-8a7c-4454-88fb-93649c94b432",
+    "name": "draft-verify-refine",
+    "status": "queued",
+    "user_id": "754f006e-ff68-4028-9bfd-82dd1f40a16c",
+    "conversation_id": "3522646b-9ad0-4668-8b03-70b4efc0b61d",
+    "pause": null,
+    "is_partial": false,
+    "close_reason": null,
+    "cancel_requested": false,
+    "output": null,
+    "output_preview": null,
+    "error_message": null,
+    "steps_count": 0,
+    "usage": { "input_tokens": 0, "output_tokens": 0, "total_tokens": 0 },
+    "credits": 0,
+    "duration_ms": 0,
+    "created_date": "2026-11-30T00:05:33.000Z",
+    "updated_date": "2026-11-30T00:05:33.000Z",
+    "finished_date": null,
+    "steps": []
+  },
+  "info": "The run is queued: follow it with GET /ai/runs/{id}/events (or GET /ai/runs/{id})"
+}
+```
+
+The route does not wait for the model. It only creates the run and its job, and answers `queued`.
+
+**Step 3: follow the progress** with Server-Sent Events (`GET /ai/runs/{id}/events`). Each step arrives once. This is the real stream, shortened (steps 3 to 5 and 7 to 11 are omitted):
+
+```
+id: 0
+event: step
+data: {"index":0,"agent":"drafter","kind":"agent","round":1,"status":"ok","summary":"This first draft is much too long for the very small limit of words that the task gave us here today.","duration_ms":302,"input_tokens":80,"output_tokens":40,"credits":120,"provider":"fake","model":"fake-chat","prompt":{"key":"ai.sample.drafter","version":1},"tool_calls":[]}
+
+id: 2
+event: step
+data: {"index":2,"agent":"max-words-10","kind":"verifier","round":1,"status":"rejected","summary":"it has 21 words; the maximum is 10","duration_ms":0,"input_tokens":0,"output_tokens":0,"credits":0,"provider":null,"model":null,"prompt":null,"tool_calls":[]}
+
+id: 5
+event: step
+data: {"index":5,"agent":"must-include","kind":"verifier","round":1,"status":"rejected","summary":"it must mention: refund","duration_ms":0,"input_tokens":0,"output_tokens":0,"credits":0,"provider":null,"model":null,"prompt":null,"tool_calls":[]}
+
+id: 6
+event: step
+data: {"index":6,"agent":"refiner","kind":"agent","round":2,"status":"ok","summary":"Refunds take 30 days.","duration_ms":278,"input_tokens":90,"output_tokens":10,"credits":100,"provider":"fake","model":"fake-chat","prompt":{"key":"ai.sample.refiner","version":1},"tool_calls":[]}
+
+id: 11
+event: step
+data: {"index":11,"agent":"must-include","kind":"verifier","round":2,"status":"ok","summary":"passed","duration_ms":0,"input_tokens":0,"output_tokens":0,"credits":0,"provider":null,"model":null,"prompt":null,"tool_calls":[]}
+
+event: done
+data: {"id":"f0322b8e-8a7c-4454-88fb-93649c94b432","name":"draft-verify-refine","status":"completed","output":"Refunds take 30 days.","steps_count":12,"usage":{"input_tokens":170,"output_tokens":50,"total_tokens":220},"credits":220,"duration_ms":582,"finished_date":"2026-11-30T00:05:34.000Z", "...": "..."}
+```
+
+| Field of a `step` | Meaning |
+|---|---|
+| `index` | Position of the step; it is also the SSE `id`. Reconnect with `?after=<index>` to skip what you saw. |
+| `kind` | `agent` (a model call) or `verifier` (code, free). |
+| `status` | `ok`, or `rejected` when a verifier found a problem. |
+| `round` | Round of the write/review loop (3 rounds at most, `AI.AGENTS.MAX_ROUNDS`). |
+| `credits` | AI credits charged for this step (0 for code). |
+| `prompt` | Which prompt of the registry and which **version** this step used (see [Prompts and evals](prompts-and-evals.md)). |
+
+The last event is `done` (or `pause`, or `error`) and then the stream closes.
+
+**Step 4: a pause by credits.** Now a user whose plan says "pause at 14 % of my credits". The run did the draft (400 credits), and before the next model call it would pass the limit. `GET /ai/runs/{id}` shows (shortened):
+
+```json
+{
+  "data": {
+    "id": "2e2858e8-db4c-448f-b34a-269a52f5fb9a",
+    "name": "draft-verify-refine",
+    "status": "paused",
+    "pause": {
+      "reason": "budget",
+      "message": "We stopped because you reached 14% of your credits. Shall we continue or close here?",
+      "detail": { "percent": 14, "used_percent": 16, "available": 9600 },
+      "actions": [
+        { "action": "continue", "body": null },
+        { "action": "close", "body": null }
+      ]
+    },
+    "steps_count": 6,
+    "credits": 400,
+    "steps": [ { "index": 0, "agent": "drafter", "status": "ok", "credits": 400 }, "..." ]
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `pause.reason` | `budget`, `approval`, `user` (a question), `limit` (too many rounds or tool calls) or `stalled`. |
+| `pause.message` | Text for the end user, from `messages.json`. |
+| `pause.detail` | Data for your UI: here the percent set, the percent that the next call would reach, and the credits still available. |
+| `pause.actions` | The buttons your UI can show and the body each one sends. |
+
+The six steps of round 1 are kept. The person decides:
+
+```bash
+curl -X POST http://localhost:3000/ai/runs/2e2858e8-db4c-448f-b34a-269a52f5fb9a/continue \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}" \
+  -H "Content-Type: application/json" -d '{}'
+```
+
+The answer is the run again with `"status": "queued"`, `"pause": null` and `"info": "The run goes on from its last step"`. When the worker finishes, the run is `completed` with `"output": "Refunds take 30 days."` and the refiner is the only model call made after the pause (the draft is not paid twice). `POST /ai/runs/{id}/close` would end it now with the partial result instead.
+
+**Step 5: read the usage.** `GET /ai/usage?size=2` gives one row per model call (the real answer, shortened to the first row):
+
+```json
+{
+  "data": {
+    "scope": "user",
+    "totals": { "calls": 3, "errors": 0, "input_tokens": 193, "output_tokens": 58, "total_tokens": 251, "cost_usd": 0 },
+    "rows": [
+      {
+        "id": 2795, "purpose": "agent:refiner", "operation": "chat", "provider": "fake", "model": "fake-chat",
+        "profile": "fast", "input_tokens": 90, "output_tokens": 10, "total_tokens": 100, "cost_usd": 0,
+        "status": "ok", "error_code": null,
+        "run_id": "f0322b8e-8a7c-4454-88fb-93649c94b432",
+        "prompt_key": "ai.sample.refiner", "prompt_version": 1, "guardrails": null
+      }
+    ]
+  },
+  "pagination": { "total": 3, "page": 1, "size": 2, "total_pages": 2 }
+}
+```
+
+A normal user sees only their own rows (`scope: "user"`); an admin sees all (`scope: "all"`). The prompt text is never stored, only the key and version.
+
+## 3. How it works inside
+
+**Layers of one chat call**
+
+```mermaid
+flowchart LR
+    R[POST /ai/chat] --> C[AIController]
+    C --> S[AIChatService]
+    S --> M[ConversationStore: history]
+    S --> A[AIClient]
+    A --> G1[input guardrails]
+    G1 --> H[credit hold]
+    H --> P[provider: Adapter]
+    P --> G2[output guardrails]
+    G2 --> U[ai_usage row + charge]
+```
+
+1. The route checks the JWT, the role module `AI` and the per-user rate limit (`AI.RATE_LIMIT`, 30 requests per 60 s by default).
+2. The service loads the last `AI.CHAT.HISTORY_MESSAGES` (20) messages of the conversation. A conversation of another user answers 404.
+3. `AIClient` checks the input size (`AI.LIMITS.MAX_INPUT_CHARS`, 8000), runs the input guardrails (see [Guardrails](guardrails.md)), and, if the `credits` module is on, **holds** an estimate of the cost before the call. Not enough credits: the call is not made and the answer is 402.
+4. The provider adapter translates to the vendor API. Timeouts, retries with backoff and the concurrency limit live in `AIHttpClient`.
+5. The output guardrails run on the answer; the real usage is charged, the rest of the hold is released, and one `ai_usage` row is written (also for failed calls).
+
+**Providers: Adapter + Factory + Fallback.** `IAIProvider` is the interface. Adapters: `OpenAICompatibleProvider` (OpenAI, Groq, Together, OpenRouter, LM Studio, vLLM), `OllamaProvider`, `AnthropicProvider`, `GeminiProvider` and `FakeProvider`. `AIProviderFactory.forProfile("fast")` reads the profile from the config and builds the adapter once. If `AI.FALLBACK_PROFILE` is set, the provider is wrapped in a `FallbackProvider`: when the primary fails with `unavailable`, `timeout`, `rate_limited` or `server_error`, the second one answers. Errors that the fallback would repeat (bad request, wrong key, invalid schema) are not retried. Embeddings never use the fallback (vectors of two models cannot be mixed).
+
+**Agent runs, step by step**
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant API as POST /ai/runs
+    participant Q as Queue (job ai.run)
+    participant W as Worker
+    participant DB as ai_runs / ai_run_steps
+    U->>API: agent + input
+    API->>DB: run (queued) + conversation + job, one transaction
+    API-->>U: run queued
+    Q->>W: job ai.run
+    W->>DB: take the run with a new lease_token
+    loop each step
+        W->>W: model call or verifier
+        W->>DB: checkpoint (lock run, check token, upsert step, add totals)
+    end
+    alt budget, approval, question, limit
+        W->>DB: status paused + reason
+        U->>API: POST /ai/runs/id/continue
+        API->>Q: new job
+    else done
+        W->>DB: status completed + output
+    end
+```
+
+- **Resume = run the code again with its checkpoints.** The orchestration is normal TypeScript (`pipeline`, `route`, `reviseUntilApproved`, `askUser`). Each primitive first looks for its saved step; if it exists it returns the saved output without calling the model, and only the missing steps run. The code must be deterministic: a `Date.now()` that changes the path makes the run fail with `RunReplayError`.
+- **Fencing with `lease_token`.** The worker takes the run with a fresh token. A slow worker that lost its job cannot write a checkpoint (`RunLeaseLostError`). A unique index on (run, step) is the second barrier. See [lease](../GLOSSARY.md#lease).
+- **Tool loop** (`tenshi/ai/tools/ToolLoop.ts`): the model asks for tools, Tenshi runs them, the loop is bounded (`AI.AGENTS.MAX_TOOL_STEPS`, 5). It saves its state after each model call and tool. Each tool call gets `context.idempotencyKey = <run>:<step>:<call id>`, the same on every retry, so a tool that reached an external service before the crash can be safe (see [idempotency](../GLOSSARY.md#idempotency)). A tool declared with `sideEffects` pauses the run with reason `approval` until a person calls `POST /ai/runs/{id}/continue` with `{ "approve": true }` or `false`.
+- **Pause by credits** (`tenshi/credits/CreditBudget.ts`): a check runs before every credit reservation of a run. With `spent` = consumption of the period and `base` = spent + balance, it pauses when `(spent + reserved + this call) × 100 > percent × base`. Reaching exactly the percent does not pause; one credit more does. The percent comes from the plan (`plan_limits`, metric `ai_credits_pause_at_percent`) or `AI.CREDITS.PAUSE_AT_PERCENT` (90). `continue` marks `budget_override`: from then on only running out of credits stops it (402 with the balance).
+- **Final states:** `completed` (with `is_partial` and `close_reason` when closed or canceled), `paused` and `failed` (the reserved credits are released). The job `tenshi:ai-runs` runs every minute: a run whose job is dead fails with a clear reason, and one with no progress for `AI.AGENTS.STUCK_MINUTES` (30) and no live worker pauses as `stalled`.
+- **Retries:** an error of the provider that is worth retrying (down, timeout, 429, 5xx) puts the run back in `queued`; the queue retries with backoff from the last checkpoint. Any other error fails the run.
+- **Events:** `GET /ai/runs/{id}/events?after=` reads the database every `AI.AGENTS.EVENTS_POLL_MS` (500) for at most `AI.AGENTS.EVENTS_MAX_SECONDS` (300), so it works in a cluster where the worker is another process.
+
+**Routes and permissions** (module role `AI`, all audited, all per tenant)
+
+| Route | Permission | Notes |
+|---|---|---|
+| `POST /ai/chat`, `/ai/structured`, `/ai/embed` | `ai.create` | Shared rate limit `AI.RATE_LIMIT`. |
+| `POST /ai/runs` | `ai.create` | 400 unknown agent, 503 when `MODULES.queue` is off. |
+| `GET /ai/runs`, `GET /ai/runs/:id`, `/events`, `GET /ai/conversations/:id`, `GET /ai/usage` | `ai.get_all` / `ai.get_by_id` | Own data; super admin reads all. |
+| `POST /ai/runs/:id/continue`, `/close`, `/cancel` | `ai.update` | Only the owner (not even the super admin). |
+
+Audited actions: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.canceled`, `ai.guardrail_blocked`. The module is on by default (`MODULES.ai`); turn it off and its routes answer 404 without a restart.
+
+**Main configuration** (full table in [CONFIGURATION.md](../CONFIGURATION.md)):
+
+| Key | Default | What it does |
+|---|---|---|
+| `AI.PROVIDER`, `AI.MODEL` | `ollama`, `qwen2.5:7b-instruct` | Default profile. Use `fake` for offline work. |
+| `AI.PROFILES.<name>` | `fast`, `smart`, `embeddings` | Overrides per profile (provider, model, temperature, max tokens). |
+| `AI.PROVIDERS.<NAME>.API_KEY` | empty | Set with the environment variable `TENSHI_AI_<PROVIDER>_API_KEY`, never in the file. |
+| `AI.FALLBACK_PROFILE` | empty | Profile used when the primary is down. |
+| `AI.TIMEOUT_MS`, `MAX_RETRIES`, `MAX_CONCURRENCY` | 120000, 2, 2 | HTTP behavior per provider. |
+| `AI.AGENTS.*` | rounds 3, tool steps 5, stuck 30 min | Limits of runs. |
+| `AI.CREDITS.PAUSE_AT_PERCENT` | 90 | Default pause percent. |
+
+### The provider APIs this code follows
+
+Checked against the official documentation (the tests use fetch doubles: no key, no network).
+
+- **Anthropic** ([Messages API](https://platform.claude.com/docs/en/api/messages)). The newest models (Claude 4.7 and later, the whole 5.x generation) answer `400` when `temperature`, `top_p` or `top_k` are sent, so Tenshi only sends the temperature to older models. `input_tokens` does not include the prompt cache: `cache_read_input_tokens` and `cache_creation_input_tokens` are added to the input, and the cache reads are also reported as `cachedInputTokens` (they have their own rate in the credits). Streaming (Server-Sent Events) is supported.
+- **OpenAI** ([Chat Completions](https://developers.openai.com/api/reference/resources/chat)). `api.openai.com` gets `max_completion_tokens` (`max_tokens` is deprecated there and refused by the o-series); every other OpenAI-compatible server keeps `max_tokens`. The cached prompt comes from `usage.prompt_tokens_details.cached_tokens`, and streaming asks `stream_options.include_usage`. OpenAI recommends its Responses API for new projects, but Chat Completions is not deprecated and is the one the compatible servers copy.
+- **Gemini** ([generateContent](https://ai.google.dev/api/generate-content)). In `usageMetadata`, `promptTokenCount` already includes the cached part (`cachedContentTokenCount`), while the thinking tokens (`thoughtsTokenCount`) are billed as output and Tenshi adds them to it; the summaries of the thinking (`thought: true`) never reach the answer. Streaming uses `:streamGenerateContent?alt=sse`.
+
+Models are never fixed in code: set `AI.MODEL` or `AI.PROFILES.<name>.MODEL` to the one you pay for. A run with a real key is an opt-in test you write with your own key (the embeddings of Gemini were not checked against a live account).
+
+## 4. Why it was built this way
+
+- **Durable runs as queue jobs with checkpoints** ([ADR 0011](../adr/0011-resumable-agent-runs.md)). The alternative was to keep the run in memory or to save the whole call stack. Memory loses work on a restart; saving the stack is fragile. Re-running plain code with saved step results (the idea of "durable execution" engines) keeps the orchestration readable. The cost: the code must be deterministic, and a model call that was running when the worker died is paid twice.
+- **Adapter + Factory** for providers, like the database adapters. The app depends on `IAIProvider`, so changing vendor is a config change. The cost is a thin translation layer that must follow each vendor API.
+- **Optional pieces stay optional** ([ADR 0020](../adr/0020-optional-dependencies.md)): the `ai` module works without `queue` (chat, embeddings); only the run routes answer 503 without it.
+- **The percent counts packs** in the base (`spent + balance`). If it counted only plan credits, a user with a full pack would be paused at 90 % of the plan, and buying a pack after the pause would not help.
+- **Pause decides with the estimate** (input/3 + max tokens): it may pause a little earlier than the percent, never later. What is charged is always the real usage.
+- **Only the owner can act on a run.** The super admin can read, not decide, like the chat.
+
+## 5. What it protects
+
+- **Money.** A call is held before it is made, and a run pauses before the credit limit instead of failing after spending.
+- **No double work.** Checkpoints plus the unique (run, step) index plus the `lease_token` mean a revived or duplicated worker cannot repeat or overwrite a step.
+- **No double side effects.** A tool with effects needs a human approval and receives a stable idempotency key.
+- **Isolation.** `ai_runs` and `ai_conversations` belong to the tenant; organization B gets 404 for runs of A, and the worker runs inside the organization of the run.
+- **Privacy of content.** `ai_usage` stores numbers, keys and versions, never prompts or answers. Errors shown to users are masked.
+- **Common mistakes avoided:** a run stuck forever (the watchdog job), a stream that never closes (`EVENTS_MAX_SECONDS`), an API key in the config file (use the environment variable), and the fake provider in production (the production guard refuses it).
+
+## 6. Study the tests
+
+| File | What to look for |
+|---|---|
+| `test/unit/AIFakeAndFactory.test.ts` | `fake provider (deterministic, scriptable, offline)`; `the fallback answers when the primary is down, never for errors it would repeat`; `the production guard refuses the fake provider...`. |
+| `test/unit/AIClient.test.ts` | `records one usage entry per call...`; `pauses before a tool with side effects without approval...`; `stops at maxSteps...`. |
+| `test/unit/AIAgents.test.ts` | `a run that goes on gives the saved steps without calling the model again`; `a crash in the middle of a tool loop goes on from the last tool that ran`; `askUser pauses...`. |
+| `test/unit/AgentRuns.test.ts` | `describe: the pause at N % of the credits (the arithmetic)`; `the events of a run`. |
+| `test/integration/AgentRuns.test.ts` | `a worker that dies in the middle: the lease ends, another worker goes on and no step is done twice`; `a failed run releases the credits it still held`; `the job of the stuck runs...`. |
+| `test/e2e/AgentRuns.e2e.test.ts` | The whole HTTP flow: SSE events, the pause at a percent, `continue`, 402, approval, cancel, audit. |
+| `test/e2e/AgentRunsMulti.e2e.test.ts` | Organization B never sees, follows, continues nor cancels a run of A. |
+| `test/e2e/AI.e2e.test.ts` | Chat memory and ownership, streaming, structured output, usage per user, 503 when the provider is down, rate limit 429. |
+
+## 7. For interviews
+
+**Q:** How do you make a long AI workflow survive a server restart?
+**A:** Every step result is a checkpoint row. The run is a queue job; when it is taken again, the same code runs, each step finds its saved result and returns it without calling the model, and only the missing steps run. A `lease_token` stops an old worker from writing after another took over.
+
+**Q:** What does a pause by budget give you that a hard failure does not?
+**A:** The user keeps the work already done and chooses: continue (paying more) or close with the partial result. A failure would waste the credits already spent.
+
+**Q:** Why is a retried tool call dangerous, and how does Tenshi handle it?
+**A:** The worker may die after the tool changed the outside world and before saving the result. On resume it runs again. Tenshi passes the same `idempotencyKey` (`run:step:call`) every time, so the tool can send it to the remote service and avoid doing the effect twice. Tools with side effects also need human approval.
+
+**Q:** Why Adapter and Factory for AI providers?
+**A:** The app talks to one interface. The factory builds the right adapter from the config, so you can move from Ollama to a cloud model, or add a fallback profile, without changing business code. Tests use the fake provider with no network.
+
+**Q:** Why do tokens and credits stay consistent when two calls run at once?
+**A:** The reservation is made inside a transaction that locks the wallet. The pause check runs there too, so two parallel calls cannot both pass a limit they would cross together.
+
+## 8. Try it yourself
+
+Run the arithmetic of the pause and read its cases (no database, no network):
+
+```bash
+npx jest test/unit/AgentRuns.test.ts -t "pause at N"
+```
+
+Observe: six tests pass. Open the test and change one number of the credits to see which exact amount pauses and which does not (reaching the percent exactly does not pause).
+
+Then read the fake provider scenarios:
+
+```bash
+npx jest test/unit/AIFakeAndFactory.test.ts
+```
+
+Observe how a script of replies (`fake.reply(...)`) drives a whole agent run without a real model.
+
+---
+**Previous:** [Queue and jobs](queue-and-jobs.md) · **Next:** [Embeddings, RAG and semantic matching](embeddings-and-rag.md) · **Index:** [Documentation index](../README.md)

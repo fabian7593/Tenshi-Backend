@@ -1,0 +1,79 @@
+import HttpAction from "@TenshiJS/helpers/HttpAction";
+import { ConstStatusJson } from "@TenshiJS/consts/Const";
+import { RuleContext, RuleTable } from "@TenshiJS/errors/answerRuleError";
+import { AIError, AIErrorCode } from "@TenshiJS/ai/AIErrors";
+import { VectorValidationError } from "@TenshiJS/persistance/Vector/VectorSupport";
+import { insertLogBackend } from "@TenshiJS/utils/logsUtils";
+import { maskSecretsForLog } from "@TenshiJS/utils/httpUtils";
+import { getStatus } from "@TenshiJS/utils/jsonUtils";
+import { AgentRunError, AgentRunErrorCode } from "@TenshiJS/ai/agents/AgentRunService";
+import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
+
+/*
+    The statuses of the errors of the AI routes. Every AIError has a code, so the HTTP status is
+    chosen without reading texts:
+
+        limit                                  400  (the client sent too much)
+        structured_output                      422  (the model never produced valid JSON)
+        rate_limited                           429  (the provider is limiting us; try later)
+        unauthorized, bad_request,
+        server_error, invalid_response         502  (the provider failed)
+        unavailable, timeout, config,
+        not_supported, approval_required       503  (AI is not available right now)
+        insufficient_credits 402 (not enough AI credits; nothing was sent to the model)
+        guardrail 422 (a guardrail refused it, e.g. a prompt injection; nothing was sent)
+
+    F1, the runs of agents (AgentRunError): not_found 404, invalid and unknown_agent 400, not_paused
+    and finished 409, no_credits 402 (with the credits of the owner), queue_off 503.
+
+    The client gets the message of Tenshi (no keys, no prompts); the detail of the provider goes only
+    to the server log, masked.
+*/
+
+const STATUS_BY_RUN_CODE: Record<AgentRunErrorCode, string> = {
+    not_found: ConstStatusJson.NOT_FOUND,
+    invalid: ConstStatusJson.VALIDATIONS,
+    unknown_agent: ConstStatusJson.VALIDATIONS,
+    not_paused: ConstStatusJson.CONFLICT,
+    finished: ConstStatusJson.CONFLICT,
+    no_credits: ConstStatusJson.PAYMENT_REQUIRED,
+    queue_off: ConstStatusJson.SERVICE_UNAVAILABLE,
+};
+
+const STATUS_BY_CODE: Record<AIErrorCode, string> = {
+    limit: ConstStatusJson.VALIDATIONS,
+    structured_output: ConstStatusJson.UNPROCESSABLE_ENTITY,
+    rate_limited: ConstStatusJson.TOO_MANY_REQUESTS,
+    unauthorized: ConstStatusJson.BAD_GATEWAY,
+    bad_request: ConstStatusJson.BAD_GATEWAY,
+    server_error: ConstStatusJson.BAD_GATEWAY,
+    invalid_response: ConstStatusJson.BAD_GATEWAY,
+    unavailable: ConstStatusJson.AI_UNAVAILABLE,
+    timeout: ConstStatusJson.AI_UNAVAILABLE,
+    config: ConstStatusJson.AI_UNAVAILABLE,
+    not_supported: ConstStatusJson.AI_UNAVAILABLE,
+    approval_required: ConstStatusJson.AI_UNAVAILABLE,
+    insufficient_credits: ConstStatusJson.PAYMENT_REQUIRED,
+    guardrail: ConstStatusJson.UNPROCESSABLE_ENTITY,
+};
+
+/** An AIError: its status by code; what the provider said goes only to the server log, masked. */
+async function answerAIProviderError(error: AIError, httpExec: HttpAction, context: RuleContext): Promise<any> {
+    const status = STATUS_BY_CODE[error.code] ?? ConstStatusJson.BAD_GATEWAY;
+    const logText = `AI ${error.code}${error.provider ? ` (${error.provider})` : ""}: ${error.message}` +
+                    (error.detail ? ` | ${error.detail}` : "");
+    await insertLogBackend(context.method ?? "", context.controller ?? "", maskSecretsForLog(logText), getStatus(status)?.httpStatus ?? 502,
+                           ConstStatusJson.ERROR, context.userId ?? null, error.message);
+    return httpExec.dynamicErrorMessageDirectly(status, error.message);
+}
+
+export const AI_RULES: RuleTable[] = [
+    { errorClass: AIRequestError, codes: {}, otherwise: (error: AIRequestError, httpExec) => httpExec.dynamicErrorMessageDirectly(error.status, error.message) },
+    {
+        errorClass: AgentRunError,
+        codes: {},
+        otherwise: (error: AgentRunError, httpExec) => httpExec.dynamicErrorMessageDirectly(STATUS_BY_RUN_CODE[error.code], error.message, error.data),
+    },
+    { errorClass: VectorValidationError, codes: {}, otherwise: ConstStatusJson.VALIDATIONS },
+    { errorClass: AIError, codes: {}, otherwise: answerAIProviderError },
+];

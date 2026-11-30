@@ -1,6 +1,8 @@
-import { Request, Response, 
+import { Request, Response,
    IAdapterFromBody,  FindManyOptions,
    IRequestHandlerBuilder, RequestHandler} from 'tenshi/generics/index';
+import { TransactionalOptions } from 'tenshi/generics/RequestHandler/RequestHandler';
+import { stopProbe } from 'tenshi/openapi/RouteProbe';
 
 /*
 This class is the design patterns builder for the object Request handlers
@@ -33,6 +35,13 @@ private filters: FindManyOptions;
 private requireIdFromQueryParam: boolean = true;
 //if the user need to validate the function with his current role, and specific field entity
 private dynamicRoleList: Array<[string, string]> | null = null;
+//if the whole route is one database transaction (null = it is not)
+private transactionalOptions: TransactionalOptions | null = null;
+//The permission the route needs, and the field with the owner of its rows (scope "own")
+private requiredPermission: string | null = null;
+private ownerField: string | null = null;
+//The AI credits the route needs available (module credits)
+private requiredCredits: number | null = null;
 
 constructor(res: Response, req: Request) {
   this.res = res;
@@ -96,11 +105,40 @@ isLogicalDelete(): IRequestHandlerBuilder {
   return this;
 }
 
+//The whole route is one database transaction: every repository joins it, an error answer rolls
+//everything back, and a deadlock runs the route again (see RequestTransaction.ts)
+transactional(options: TransactionalOptions = {}): IRequestHandlerBuilder {
+  this.transactionalOptions = { ...options };
+  return this;
+}
+
+//The route needs this permission ("payment.update", "role.manage"), checked against the roles of the
+//database (see tenshi/rbac). It replaces the "<module>.<action>" of isValidateRole
+requirePermission(permission: string): IRequestHandlerBuilder {
+  this.requiredPermission = permission;
+  return this;
+}
+
+//The field with the owner of the rows ("user_id"): a role with the permission only for its own rows
+//(scope "own") reads and changes only the rows whose field is the user
+setOwnerField(field: string): IRequestHandlerBuilder {
+  this.ownerField = field;
+  return this;
+}
+
+//The route needs this many AI credits available for the user (or its organization), checked with
+//the permission (402 otherwise). Nothing is required while the module credits is off
+requireCredits(credits: number): IRequestHandlerBuilder {
+  this.requiredCredits = credits;
+  return this;
+}
 
 
-//Return an object of request handler
+
+//Return an object of request handler. While the OpenAPI generator probes the route (tenshi/openapi)
+//it stops here, with what the route declared, before anything else runs
 build(): RequestHandler {
-  return new RequestHandler(this.res, this.req, 
+  const handler = new RequestHandler(this.res, this.req,
                             this.method, this.module, 
                             this.adapter, 
                             this.requireValidateRole, 
@@ -110,6 +148,12 @@ build(): RequestHandler {
                             this.filters,
                             this.codeMessageResponse,
                             this.requireIdFromQueryParam,
-                            this.dynamicRoleList);
+                            this.dynamicRoleList,
+                            this.transactionalOptions,
+                            this.requiredPermission,
+                            this.ownerField,
+                            this.requiredCredits);
+  stopProbe(handler);
+  return handler;
 }
 }

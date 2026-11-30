@@ -1,22 +1,27 @@
+/*
+    Database adapter for SQL Server (experimental; a connection pool behind IDatabaseAdapter).
+*/
 import { IDatabaseAdapter } from 'tenshi/persistance/DataBaseHelper/IDatabaseAdapter';
 import sql, { ConnectionPool, Request } from 'mssql';
 
 import ConfigManager  from "tenshi/config/ConfigManager";
 const config = ConfigManager.getInstance().getConfig();
 
+/** EXPERIMENTAL (not tested in CI): SQL Server is not an officially supported engine of Tenshi 2.0. */
 export class SqlServerAdapter implements IDatabaseAdapter {
 
     private pool: ConnectionPool;
     private static instance: SqlServerAdapter;
 
     constructor() {
-        //postgressql Config
+        //SQL Server Config (the pool honours DB.CONNECTION_LIMIT)
         this.pool = new sql.ConnectionPool({
             server: config.DB.HOST,
             user: config.DB.USER,
             password: config.DB.PASSWORD,
             database: config.DB.NAME,
-            port: config.DB.PORT
+            port: config.DB.PORT,
+            pool: { max: Math.max(1, Number(config.DB.CONNECTION_LIMIT) || 10), min: 0 }
         });
     }
 

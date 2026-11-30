@@ -1,3 +1,6 @@
+/*
+    The contract of a controller of generic CRUD routes.
+*/
 import RequestHandler from "tenshi/generics/RequestHandler/RequestHandler";
 
 interface IGenericController {

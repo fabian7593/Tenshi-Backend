@@ -1,0 +1,345 @@
+# Billing: planes, suscripciones, cupones
+
+> **Módulos cubiertos:** `billing`
+> **Nivel:** avanzado  ·  **Tiempo de lectura:** 22 min
+> English: [original](../../en/modules/billing.md)
+
+## Contenido
+
+- [1. Qué es y para qué sirve](#1-qué-es-y-para-qué-sirve)
+- [2. Un ejemplo pequeño y completo](#2-un-ejemplo-pequeño-y-completo)
+- [3. Cómo funciona por dentro](#3-cómo-funciona-por-dentro)
+- [4. Por qué se hizo así](#4-por-qué-se-hizo-así)
+- [5. Qué protege](#5-qué-protege)
+- [6. Estudia las pruebas](#6-estudia-las-pruebas)
+- [7. Para entrevistas](#7-para-entrevistas)
+- [8. Pruébalo tú](#8-pruébalo-tú)
+
+## 1. Qué es y para qué sirve
+
+Billing responde a "¿qué compró este cliente, hasta cuándo y qué puede hacer con eso?". Tiene **planes** (Free, Pro...), **precios** de cada plan, **suscripciones** de los clientes, **límites** (cuotas) como "50 matches por semana", **pruebas gratis** (trials) y **cupones**.
+
+Billing **no** mueve dinero. Cuando hay que pagar un plan, billing se lo pide al módulo `payments` ([guía de pagos](payments.md)), y un pago exitoso inicia la suscripción. Los planes, precios, límites y cupones son **filas de la base de datos**, así que los cambias con la API de admin, no con un despliegue.
+
+## 2. Un ejemplo pequeño y completo
+
+**El catálogo público.** `GET /plans` (solo con API key, sin JWT) muestra lo que se puede comprar. Este es el plan Pro de una base de datos nueva (la lista también tiene `free`; aquí está abreviada):
+
+```bash
+curl http://localhost:3000/plans -H "x-api-key: {{api_key}}"
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "plans": [
+      {
+        "id": 2, "code": "pro", "name": "Pro", "description": "Everything, every week",
+        "price": 700, "price_display": "7.00", "currency": "USD", "interval": "month", "trial_days": 0,
+        "prices": [
+          { "id": 1, "type": "recurring", "amount": 700, "amount_display": "7.00", "currency": "USD",
+            "interval": "month", "interval_count": 1, "period_count": null, "trial_days": 0, "status": "active" }
+        ],
+        "features": ["priority_matching"],
+        "limits": [{ "metric": "matches_per_week", "limit": 50, "period": "week" }],
+        "credits": [],
+        "is_default": false
+      }
+    ],
+    "default_plan": "free",
+    "payment_providers": [
+      { "name": "fake", "flows": ["direct", "redirect", "embedded", "manual"] },
+      { "name": "manual", "flows": ["manual"] }
+    ]
+  },
+  "info": "Get Entries Successful"
+}
+```
+
+| Campo | Significado |
+|-------|-------------|
+| `price` | **Entero en unidades menores** (centavos): `700` es US$7.00. Nunca un número decimal. `price_display` es solo para mostrar. |
+| `prices[].type` | `recurring` (se renueva), `prepaid` (N períodos pagados de una vez) o `lifetime` (un solo pago). |
+| `limits[]` | Cuotas. `metric` termina con el período: `matches_per_week`. |
+| `features[]` | «Feature flags» (interruptores de función) que incluye el plan. |
+| `default_plan` | El plan de los usuarios sin suscripción. |
+| `payment_providers` | Los proveedores activos, con sus flujos. |
+
+**Una suscripción de pago.** El monto se lee **siempre** del precio, nunca de la petición. `Idempotency-Key` es obligatoria (se explica en la [guía de pagos](payments.md)).
+
+```bash
+curl -X POST http://localhost:3000/me/subscription \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}" \
+  -H "Idempotency-Key: {{unique_key}}" -H "Content-Type: application/json" \
+  -d '{ "plan_code": "pro", "provider": "fake", "flow": "direct", "payment_method_token": "fake_tok_success" }'
+```
+
+La respuesta trae el pago (`status: succeeded`, `amount: 700`, mira la guía de pagos) y la suscripción:
+
+```json
+{
+  "subscription": {
+    "id": 1041,
+    "plan_code": "pro",
+    "status": "active",
+    "current_period_start": "2026-11-30T00:09:36.000Z",
+    "current_period_end": "2026-12-30T00:09:36.000Z",
+    "cancel_at_period_end": false,
+    "canceled_at": null,
+    "past_due_since": null,
+    "ended_at": null,
+    "provider": "fake",
+    "has_saved_payment_method": true,
+    "created_date": "2026-11-30T00:09:36.000Z"
+  }
+}
+```
+
+(se muestra sin el sobre y sin `user_id`). `GET /me/usage` muestra entonces la cuota:
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "plan": "pro",
+    "metrics": [
+      { "metric": "matches_per_week", "period": "week", "limit": 50, "used": 0, "remaining": 50,
+        "resets_at": "2026-12-07T00:00:00.000Z" }
+    ]
+  },
+  "info": "Get Entry Successful"
+}
+```
+
+**Admin: un plan y un precio.** El admin necesita los permisos `plan.*` y `plan_price.*` (un cliente recibe `403`).
+
+```bash
+curl -X POST http://localhost:3000/plan/add -H "Authorization: Bearer {{admin_token}}" -H "x-api-key: {{api_key}}" \
+  -H "Content-Type: application/json" \
+  -d '{ "code": "starter", "name": "Starter", "limits": { "matches_per_week": 10 }, "features": ["exports"], "credits": { "ai": 300 } }'
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "id": 140, "code": "starter", "name": "Starter", "description": null,
+    "price": 0, "price_display": "0.00", "currency": "USD", "interval": null, "trial_days": 0,
+    "prices": [], "features": ["exports"],
+    "limits": [{ "metric": "matches_per_week", "limit": 10, "period": "week" }],
+    "credits": [{ "type": "ai", "credits": 300 }],
+    "is_default": false, "is_public": true, "status": "active", "sort_order": 0
+  },
+  "info": "Plan created"
+}
+```
+
+```bash
+curl -X POST http://localhost:3000/plan_price/add ... \
+  -d '{ "plan_id": 140, "amount": 1000, "currency": "USD", "interval": "month", "trial_days": 14 }'
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "id": 232, "plan_id": 140, "type": "recurring", "amount": 1000, "amount_display": "10.00", "currency": "USD",
+    "interval": "month", "interval_count": 1, "period_count": null, "trial_days": 14,
+    "provider_price_ids": {}, "status": "active", "sort_order": 0
+  },
+  "info": "Price created"
+}
+```
+
+**Una prueba gratis, una vez por cuenta.** Suscribirse a un precio con `trial_days` inicia una prueba y **ningún pago**:
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "subscription": {
+      "id": 1045, "plan_code": "starter", "status": "trialing",
+      "current_period_start": "2026-11-30T00:09:38.547Z", "current_period_end": "2026-12-14T00:09:38.547Z",
+      "cancel_at_period_end": false, "provider": null, "has_saved_payment_method": false
+    },
+    "payment": null,
+    "next_action": { "type": "none" }
+  },
+  "info": "The free trial started"
+}
+```
+
+**Cambiar de plan con prorrateo.** Un cliente paga US$10 al mes; lleva usados 10 días de 30; pasa al plan de US$30:
+
+```bash
+curl -X POST http://localhost:3000/me/subscription/change ... -H "Idempotency-Key: {{unique_key}}" \
+  -d '{ "price_id": 233, "provider": "fake", "flow": "direct", "payment_method_token": "fake_tok_success" }'
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "change": {
+      "id": 96, "subscription_id": 1047, "from_price_id": 234, "to_price_id": 233,
+      "kind": "upgrade", "status": "applied", "effective_at": "2026-11-30T00:09:39.000Z",
+      "credit": 666, "charge": 2334, "payment_id": 2858
+    },
+    "subscription": { "id": 1047, "plan_code": "business", "status": "active", "...": "..." },
+    "payment": { "id": 2858, "amount": 2334, "amount_display": "23.34", "status": "succeeded", "purpose": "change", "...": "..." },
+    "next_action": { "type": "none" }
+  },
+  "info": "The plan changed now (with its prorated credit)"
+}
+```
+
+(`...` marca campos quitados por espacio.) El cliente pagó `3000 - 666 = 2334`: 666 es el crédito por los 20 días sin usar del precio viejo: `floor(1000 × 20 / 30) = 666`. Bajar de plan es distinto: el cambio es `kind: "downgrade"`, `status: "scheduled"`, `charge: 0`, y `effective_at` es el final del período actual (`info: "The plan changes at the end of the current period"`).
+
+**Cupones.** El admin crea un cupón limitado a **3 canjes** en total y 1 por cliente:
+
+```json
+{
+  "data": {
+    "id": 140, "code": "TENOFF", "name": "Ten off", "discount_type": "percent", "percent_off": 10,
+    "amount_off": null, "currency": null, "duration": "once", "duration_periods": null,
+    "max_redemptions": 3, "redeemed_count": 0, "max_per_owner": 1, "expires_at": null,
+    "applies_to_plans": [], "applies_to_prices": [], "status": "active"
+  },
+  "info": "Coupon created"
+}
+```
+
+Un cliente lo canjea (`POST /me/coupons/redeem`, encabezado `Idempotency-Key`, cuerpo `{ "code": "TENOFF" }`):
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "id": 237, "coupon_id": 140, "code": "TENOFF", "name": "Ten off", "discount_type": "percent", "percent_off": 10,
+    "amount_off": null, "currency": null, "duration": "once", "uses_left": 1, "status": "active"
+  },
+  "info": "Coupon redeemed: your next charges are discounted"
+}
+```
+
+Canjearlo otra vez responde `409`: `"You already redeemed this coupon as many times as it allows"`. El **siguiente cobro** de ese cliente tiene 10 % de descuento, redondeado hacia abajo: la suscripción a Pro cuesta `630` en vez de `700` (`amount_display: "6.30"`), y el cupón muestra entonces `uses_left: 0`.
+
+**¿Quién es el cliente?** En modo `single` el dueño de una suscripción es el **usuario**. En modo `multi` ([guía multi-tenant](multi-tenant.md)) es la **organización**: todos los miembros comparten su plan y sus cuotas, y solo un miembro con el permiso `organization.billing` (los roles admin y owner) puede pagar, cambiar o cancelar. Un miembro común que intenta pagar recibe `403`; un miembro de la organización ve `"plan": "pro"`; **otra** organización sigue viendo el plan por defecto con `"subscription": null`.
+
+## 3. Cómo funciona por dentro
+
+**Las tablas** (migraciones en `tenshi/migrations/billing/`):
+
+| Tabla | Qué guarda |
+|-------|------------|
+| `plans`, `plan_prices`, `plan_limits`, `plan_features`, `plan_credits` | El catálogo. `plan_credits` lo lee la [guía de créditos](credits.md). |
+| `subscriptions` | Una suscripción actual por dueño (`current_owner`, `tenant_id`). |
+| `usage_counters` | Los contadores de cuota por dueño, métrica y período. |
+| `billing_trials` | Una fila por dueño que tuvo una prueba (`owner_id` único). |
+| `subscription_changes` | Cada cambio de plan, con su Idempotency-Key (única). |
+| `subscription_periods` | Una fila por período de una suscripción (único por suscripción e inicio). |
+| `coupons`, `coupon_redemptions` | Los cupones y quién los canjeó. |
+
+**El catálogo en memoria.** `PlanCatalog` lee las cinco tablas a memoria, porque las cuotas y los feature flags se leen en muchas peticiones. Se recarga solo cuando se mueve la marca de versión `plans` (`PLANS.CACHE_CHECK_SECONDS`, 1 s), el mismo mecanismo que usan los permisos ([ADR 0015](../adr/0015-cross-process-invalidation-stamps.md)). Cada cambio de admin corre en una transacción, mueve la marca y publica un evento auditado (`plan.created`, `plan_price.archived`, `coupon.deleted`...).
+
+**Tipos de precio** (`tenshi/billing/Periods.ts`): `recurring` tiene `interval` (day, week, month, year) e `interval_count`; `prepaid` paga `period_count` períodos de una vez, el siguiente período empieza solo y la suscripción **expira** al final (un evento de aviso `subscription.expiring` sale `PLANS.EXPIRY_NOTICE_DAYS` días antes); `lifetime` es un solo pago y nunca termina, con períodos mensuales por dentro (para que un sistema de créditos pueda dar créditos cada mes). Los finales de período respetan el calendario: un mes después del 31 de enero es el último día de febrero, y la zona horaria es `PLANS.TIMEZONE`.
+
+**Un precio usado nunca se edita.** Si una suscripción o un pago apunta a un precio, `PUT /plan_price/edit` responde `409` y te dice que lo **archives** (`POST /plan_price/archive?id=`) y crees uno nuevo al lado. Un plan en uso tampoco se puede borrar. Los clientes antiguos conservan lo que compraron.
+
+**Comprar** (`POST /me/subscription`): el controlador lee el dueño (el usuario, o la organización en multi; con `organization.billing`), elige el precio (`price_id`, o el precio por defecto del plan), aplica el cupón si hay uno y llama a `PaymentService.startPayment` con la Idempotency-Key del dueño. Si el cobro final es **0** (un cupón de 100 %, o crédito que sobra), el plan empieza sin un pago (`SUBSCRIPTION_STARTED_FREE`). Si no, la suscripción empieza **cuando el pago tiene éxito** (incluso más tarde, por «webhook»).
+
+**Prueba una vez por dueño.** La fila de `billing_trials` tiene un `owner_id` único, así que la segunda petición del mismo dueño no puede crear otra, ni siquiera con 10 peticiones a la vez (decide la base de datos). Cancelar y suscribirse otra vez es una suscripción de pago. En `multi` la prueba pertenece a la organización.
+
+**Cambio de plan** (`PlanChangeService`, reglas en `Proration.ts`, enteros y `BigInt`, nunca punto flotante):
+1. Solo entre precios `recurring` de la **misma moneda**.
+2. Es un **upgrade** si el precio nuevo cuesta más *por unidad de tiempo* (se compara multiplicando en cruz, sin división).
+3. Upgrade: se aplica ahora y el período vuelve a empezar; `credit = floor(precio viejo × tiempo sin usar / período)`; `charge = precio nuevo − credit`. Si el crédito es mayor que el precio, el resto se guarda en `credit_balance` para los siguientes cobros.
+4. Downgrade: se programa para el final del período (`PLANS.DOWNGRADE_AT_PERIOD_END`, true); la renovación cobra el precio nuevo.
+5. En una prueba gratis cambia sin dinero.
+6. Un cambio por petición: una fila en `subscription_changes` con la llave única `<owner>:<Idempotency-Key>`, la suscripción bloqueada (`FOR UPDATE`) y la llave revisada otra vez bajo el bloqueo. Diez peticiones idénticas hacen 1 cambio y 1 pago.
+
+**Cupones** (`CouponService`): canjear bloquea la fila del cupón (`SELECT ... FOR UPDATE`) y revisa el límite total y el límite por dueño **dentro del mismo bloqueo**, así que la cuota es exacta bajo concurrencia. Un cupón baja el **siguiente** cobro (alta o renovación); el uso se cuenta cuando el pago tiene éxito. Un cupón no descuenta un cobro prorrateado de un cambio de plan (se dejó simple a propósito).
+
+**Mantenimiento.** El trabajo («job») `tenshi:subscriptions` corre cada 10 minutos: renueva con un método de pago guardado (un trabajo de cola), pone `past_due` cuando falla el cobro, expira después de `PLANS.GRACE_DAYS` (3), cancela las marcadas con `cancel_at_period_end`, avanza los períodos prepaid y lifetime, y aplica los downgrades programados. Cada suscripción corre dentro de `runWithTenant` de su organización.
+
+**El evento `billing.period_started`** sale **una sola vez** por período (fila única en `subscription_periods`), con `periodId`, plan, precio, dueño y organización. Un oyente, como el módulo de créditos de IA, usa `periodId` como su idempotency key.
+
+**Cuotas.** Una ruta protegida con `requireQuota("matches_per_week", 1)` consume la cuota con un único `UPDATE` atómico cuya condición contiene el límite, así que 30 peticiones en paralelo nunca lo pasan. La respuesta trae los encabezados `X-Quota-Limit`, `X-Quota-Remaining` y `X-Quota-Reset`. Al pasarse del límite responde `402` ("mejora tu plan") cuando existe un plan mejor, o `429` cuando no.
+
+**Rutas.**
+
+| Ruta | Quién |
+|------|-------|
+| `GET /plans` | Solo API key |
+| `GET /me/subscription`, `GET /me/usage`, `GET /me/coupons` | cualquier usuario (en multi, de la organización) |
+| `POST /me/subscription`, `/me/subscription/cancel`, `/me/subscription/change`, `/me/coupons/redeem` | cualquier usuario; en multi `organization.billing` |
+| `/plan/*`, `/plan_price/*`, `/coupon/*` | permisos de admin `plan.*`, `plan_price.*`, `coupon.*` |
+| `GET/POST/PUT /subscriptions` | permiso de admin `subscription.*` (asignar un plan a mano) |
+
+**Configuración** (`PLANS`, todo en vivo): `GRACE_DAYS` 3, `CACHE_CHECK_SECONDS` 1, `DOWNGRADE_AT_PERIOD_END` true, `EXPIRY_NOTICE_DAYS` 7, `TIMEZONE` `UTC`. Mira [la referencia de configuración](../CONFIGURATION.md). **Si vienes de una versión 2.0 antigua:** `PLANS.CATALOG` y `PLANS.DEFAULT_PLAN` pasaron a la base de datos; el primer arranque importa el catálogo viejo una vez y avisa hasta que quites las llaves ([UPGRADING](../UPGRADING.md)).
+
+## 4. Por qué se hizo así
+
+- **El catálogo es dato, no configuración.** Un cambio de precio en un archivo JSON necesita un despliegue y no se puede auditar ni lo puede hacer un admin. En tablas queda auditado y en vivo. Costo: una caché con una marca de invalidación, y reglas como "un precio usado nunca se edita", porque los clientes antiguos deben conservar lo que compraron.
+- **Enteros en unidades menores, `BigInt` en el medio.** `0.1 + 0.2` no es `0.3`. Un monto por milisegundos puede pasar el rango seguro de un número. Así el prorrateo es exacto al centavo y nunca da un centavo que no se pagó (el crédito se redondea **hacia abajo**).
+- **El dueño es un concepto, no un usuario.** `current_owner` es el usuario en `single` y la organización en `multi`, así que las mismas tablas sirven en los dos modos ([ADR 0003](../adr/0003-same-schema-single-and-multi-tenant.md)). Una suscripción por usuario haría imposible "mi equipo tiene el plan Pro".
+- **La cuota dentro del `UPDATE`.** "Leer el contador, comparar y luego escribir" tiene una condición de carrera: dos peticiones leen 49 y las dos escriben 50. Poner `used + n <= limit` en el `WHERE` del `UPDATE` deja que decida la base de datos.
+- **Una prueba por dueño, garantizada por una llave única.** Una revisión en código ("¿este usuario tuvo una prueba?") es una carrera cuando las peticiones son paralelas; el índice único no lo es. Descartado: una prueba por plan (un usuario podría probar todos los planes gratis).
+- **Un cupón bloquea su propia fila.** La alternativa es "contar los canjes y luego insertar", lo que deja que 10 peticiones paralelas vean todas 2 de 3. Costo: los canjes del mismo cupón esperan unos a otros, lo cual está bien para una acción poco frecuente.
+- **Billing nunca habla con Stripe ni PayPal.** Le pide a `payments`, así que billing se puede probar con el proveedor falso, y payments sirve a otros propósitos (mira `registerPaymentPurpose` del módulo).
+
+## 5. Qué protege
+
+- **Dobles cobros y dobles cambios**: la Idempotency-Key obligatoria más filas únicas ([ADR 0005](../adr/0005-mandatory-idempotency-key.md)).
+- **Manipulación del precio**: el monto nunca se lee de la petición; un `amount` en el cuerpo no cambia nada.
+- **Consumo en exceso**: cuotas atómicas con 30 peticiones en paralelo.
+- **Abuso de cupones**: límites totales y por dueño exactos con 10 peticiones a la vez, vencimiento, restricción por plan y precio, y un cupón canjeado no se puede borrar (`409`).
+- **Fugas entre organizaciones**: la suscripción, los contadores, las pruebas, los cambios, los períodos y los canjes son tablas por tenant; la suscripción de otra organización responde `404`, también por las rutas de admin.
+- **Estados huérfanos**: una prueba gratis, una renovación fallida y un plan prepaid vencido tienen todos un estado explícito (`trialing`, `past_due`, `expired`).
+- **Disputas por redondeo**: el crédito es `floor`, así que la empresa nunca reembolsa un centavo que no cobró.
+- **Error común evitado**: guardar precios como números de punto flotante.
+
+## 6. Estudia las pruebas
+
+| Archivo | Qué buscar |
+|---------|------------|
+| `test/e2e/BillingPlans.e2e.test.ts` | `the admin creates plans and prices (a customer gets 403); every change is audited; a used price answers 409`; `a free trial is given once per account: 10 requests at the same time give 1, and canceling does not give another`; `10 redemptions of a coupon with 3 places at the same moment: exactly 3 enter; the discount is taken off the charge`; `a change of plan: 10 identical requests give 1 change and 1 payment, the prorated charge is exact; a downgrade waits for the end`; `a period publishes billing.period_started once, with its own id`. |
+| `test/unit/BillingProration.test.ts` | `the unused part of the period is rounded down, never more than what was paid`; `upgrade = more per unit of time, compared crossing the products`; las pruebas del calendario (`end of month, 29 February...`); `a percent is rounded down to whole cents`. |
+| `test/e2e/BillingMulti.e2e.test.ts` | `the owner of A buys the plan of A; a member without organization.billing cannot pay; B does not see it`; `the counters are of the organization...`; `the coupons redeemed are of the organization...`. |
+| `test/integration/Billing.test.ts` | `30 requests at the same time never go over the limit (the limit is in the condition of the UPDATE)`; `maintenance: canceled at the end, renewal queued with a saved method, past_due without one, expired after the grace days`. |
+| `test/integration/BillingPeriods.test.ts` | `a prepaid subscription: its next period starts by itself until what is paid ends, then it expires...` y `a lifetime subscription never ends...`. |
+| `test/integration/PlansCatalog.test.ts` | `a used price is never edited: archive it and create a new one beside it; a used plan is never deleted`. |
+| `test/unit/BillingBasics.test.ts` | `the calendar (UTC)`: semanas ISO a través del año nuevo y las reglas de fin de mes; `quotas: the service and requireQuota`. |
+
+## 7. Para entrevistas
+
+**P:** ¿Por qué guardar el dinero como enteros?
+**R:** El punto flotante no puede representar exactamente la mayoría de los decimales, y los errores se acumulan. Los enteros en la unidad más pequeña (centavos) son exactos. Tenshi también usa `BigInt` en el prorrateo porque un monto por un tiempo en milisegundos puede pasar el rango de enteros seguros de un número de JavaScript.
+
+**P:** ¿Cómo cobras de forma justa cuando un cliente mejora su plan a mitad de mes?
+**R:** Calculas el crédito por el tiempo sin usar del precio viejo (`floor(price × unused / period)`), empiezas un período nuevo ahora y cobras `precio nuevo − crédito`. El crédito se redondea hacia abajo para que la empresa nunca devuelva dinero que no cobró; un crédito mayor que el precio pasa a ser saldo para el siguiente cobro.
+
+**P:** Diez peticiones canjean un cupón al que le quedan 3 lugares. ¿Cómo haces que ganen exactamente 3?
+**R:** Bloqueas la fila del cupón con `SELECT ... FOR UPDATE`, revisas los dos límites e insertas el canje en la misma transacción. Las demás peticiones esperan el bloqueo y luego ven que ya no quedan lugares. Contar primero e insertar después dejaría pasar a todas.
+
+**P:** ¿Cómo das una prueba gratis solo una vez?
+**R:** Con una tabla con una llave única sobre el dueño. El primer insert gana aunque corran 10 peticiones a la vez; las demás chocan con la restricción única. Una revisión en el código de la aplicación tendría una condición de carrera.
+
+**P:** ¿Por qué el "dueño" de una suscripción no es simplemente el usuario?
+**R:** En una app B2B el plan pertenece a la empresa. Tenshi guarda `current_owner`: el usuario en modo single, la organización en modo multi, así que el mismo código y las mismas tablas sirven a los dos y los miembros comparten el plan y la cuota.
+
+## 8. Pruébalo tú
+
+El dinero y el calendario son funciones puras, así que esto no necesita base de datos:
+
+```bash
+npx jest test/unit/BillingProration.test.ts test/unit/BillingBasics.test.ts
+```
+
+Observa `the unused part of the period is rounded down, never more than what was paid` y `end of month, 29 February and counts of day, week, month and year` en la lista de pruebas que pasan.
+
+Luego, con la app en marcha (`npm run dev`, proveedor `fake` activo, que es el caso en la configuración de ejemplo): llama a `GET /plans`, suscríbete a `pro` con `payment_method_token: "fake_tok_success"` y una `Idempotency-Key` nueva, y llama a `GET /me/subscription` y `GET /me/usage`. Repite el mismo `POST` con la **misma** llave y el mismo cuerpo: obtienes el mismo pago, no un segundo cobro. Cambia un campo del cuerpo y deja la llave: `422`.
+
+---
+**Anterior:** [Multi-tenant (organizaciones)](multi-tenant.md) · **Siguiente:** [Pagos y conciliación](payments.md) · **Índice:** [Índice de la documentación](../README.md)

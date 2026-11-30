@@ -1,0 +1,227 @@
+/*
+    The words every part of the payments speaks (providers, service, routes, front end).
+
+    Four flows, one answer: whatever the flow, starting a payment answers a "next action" that tells the
+    front end what to do, so it handles every provider with the same code:
+
+        { type: "none" }                                         nothing: it is already paid (or failed)
+        { type: "authenticate", provider, client_secret, url }   3-D Secure: let the provider's library finish it
+        { type: "redirect", url }                                send the customer to the hosted checkout
+        { type: "embedded", provider, client_secret?, iframe_url?, publishable_key?, sdk_token? }
+                                                                 show the provider's iframe / widget
+        { type: "manual_instructions", method, reference, amount, currency, amount_display, instructions, upload_url }
+                                                                 show how to pay by SINPE Movil or transfer
+*/
+
+export type PaymentFlow = "direct" | "redirect" | "embedded" | "manual";
+export const PAYMENT_FLOWS: ReadonlyArray<PaymentFlow> = Object.freeze(["direct", "redirect", "embedded", "manual"]);
+
+/**
+ * "unknown" ("por conciliar"): the provider gave no clear answer when the payment started
+ * (timeout, network, 5xx). It may have charged it: the reconciliation job asks the provider
+ * (IPaymentProvider.findPayment) and moves it to what the provider says.
+ */
+export type PaymentStatus = "pending" | "requires_action" | "unknown" | "succeeded" | "failed" | "canceled" | "partially_refunded" | "refunded";
+
+/**
+ * subscription  a plan bought (or bought again)
+ * renewal       the next period of a subscription
+ * change: a change to a more expensive plan, charged now with the prorated credit (SubscriptionChanges)
+ * credit_pack: a pack of AI credits (module credits, see tenshi/payments/PaymentPurposes.ts)
+ * one_time      anything else
+ */
+export type PaymentPurpose = "subscription" | "renewal" | "change" | "credit_pack" | "one_time";
+
+/** The states of a refund. "unknown": no clear answer of the provider; it still counts as pending. */
+export type RefundStatus = "pending" | "succeeded" | "failed" | "unknown";
+
+export type NextAction =
+    | { type: "none" }
+    | { type: "authenticate"; provider: string; client_secret: string | null; url: string | null }
+    | { type: "redirect"; url: string }
+    | { type: "embedded"; provider: string; client_secret?: string | null; iframe_url?: string | null; publishable_key?: string | null; sdk_token?: string | null; expires_in?: number | null }
+    | { type: "manual_instructions"; method: string; reference: string; amount: number; currency: string; amount_display: string;
+        instructions: Record<string, string>; upload_url: string };
+
+/** What a provider can do (it declares it; the service refuses what it cannot). */
+export interface PaymentCapabilities {
+    flows: PaymentFlow[];
+    refunds: boolean;
+    partialRefunds: boolean;
+    /** The provider renews subscriptions by itself (Stripe Checkout in subscription mode) */
+    subscriptions: boolean;
+    /** The backend can charge a saved payment method for a renewal (chargeRecurring) */
+    recurringCharges: boolean;
+    /**
+     * How its webhooks are trusted:
+     *   "signed"            a signature checked with a shared secret (Stripe, Fake)
+     *   "verified_by_api"   the provider's API confirms each event (PayPal)
+     *   "confirm_by_api"    the event cannot be verified: it is only a hint, the payment is read again
+     *                       from the provider's API before anything changes (Tilopay)
+     *   "none"              no webhooks (manual payments)
+     */
+    webhooks: "signed" | "verified_by_api" | "confirm_by_api" | "none";
+}
+
+/** Who pays (never card data). */
+export interface PaymentCustomer {
+    id: string;
+    email: string | null;
+    firstName?: string | null;
+    lastName?: string | null;
+}
+
+/** What the service asks a provider to start. The amount always comes from the server (a plan price). */
+export interface CreatePaymentInput {
+    /** Our id of the payment (payments.id) */
+    paymentId: number;
+    /** Our public reference ("PAY-7F3K9Q2M"): the order number at the provider */
+    reference: string;
+    /** Minor units (700 = 7.00) */
+    amount: number;
+    currency: string;
+    flow: PaymentFlow;
+    description: string;
+    customer: PaymentCustomer;
+    /** Where the hosted checkout sends the customer back (PAYMENTS.RETURN_URL with ?payment=<reference>) */
+    returnUrl: string;
+    cancelUrl: string;
+    /**
+     * Direct flow only: the token the provider's library made in the browser (Stripe "pm_...").
+     * Never a card number: the backend never sees one (PCI DSS scope stays with the provider).
+     */
+    paymentMethodToken?: string | null;
+    /** Manual flow only: "SINPE_MOVIL", "BANK_TRANSFER"... (PAYMENTS.PROVIDERS.MANUAL.METHODS) */
+    manualMethod?: string | null;
+    /** Sent to the provider so a repeated call never charges twice */
+    idempotencyKey: string;
+    /** Set when the payment buys a plan that the provider should renew by itself */
+    subscription?: { planCode: string; providerPriceId: string | null; interval: "month" | "year" } | null;
+    /** true = a renewal charged without the customer (a saved method) */
+    offSession?: boolean;
+    metadata?: Record<string, string>;
+}
+
+/** What a provider answers when a payment starts (or is read again). */
+export interface ProviderPaymentResult {
+    /** Its id at the provider (null for manual payments) */
+    providerPaymentId: string | null;
+    status: PaymentStatus;
+    nextAction: NextAction;
+    failureReason?: string | null;
+    /** A saved method for the renewals (only providers with recurringCharges) */
+    paymentMethodRef?: string | null;
+    /** The subscription at the provider (provider-managed renewals) */
+    providerSubscriptionId?: string | null;
+}
+
+/** The state of a payment as the provider reports it (retrievePayment, confirmPayment). */
+export interface ProviderPaymentState {
+    status: PaymentStatus;
+    failureReason?: string | null;
+    /** Minor units the provider says were paid (checked against ours when present) */
+    amount?: number | null;
+    currency?: string | null;
+    providerSubscriptionId?: string | null;
+    paymentMethodRef?: string | null;
+}
+
+export interface RefundInput {
+    providerPaymentId: string;
+    /** Minor units */
+    amount: number;
+    currency: string;
+    /** Whether this refunds everything that is left */
+    full: boolean;
+    reason: string | null;
+    idempotencyKey: string;
+    /** Our reference (some providers refund by order number) */
+    reference: string;
+}
+
+export interface ProviderRefundResult {
+    providerRefundId: string | null;
+    status: "pending" | "succeeded" | "failed";
+    failureReason?: string | null;
+}
+
+/**
+ * B1, the reconciliation of a payment that is "unknown": what Tenshi sent when it started it. The
+ * provider looks it up by its id (when the first answer gave one) or by what it got from Tenshi:
+ * the idempotency key ("payment:<id>") and our reference (metadata, order number).
+ */
+export interface PaymentLookup {
+    providerPaymentId: string | null;
+    reference: string;
+    idempotencyKey: string;
+    /** Minor units and currency of our payment */
+    amount: number;
+    currency: string;
+    flow: PaymentFlow;
+}
+
+/** What the provider knows of it: not there (it never got it), or its state. */
+export type ProviderPaymentLookup =
+    | { found: false }
+    | ({ found: true; providerPaymentId: string | null } & ProviderPaymentState);
+
+/** B1, the reconciliation of a refund that is "unknown" (or "pending" for too long). */
+export interface RefundLookup {
+    /** The payment at the provider (what refund() got) */
+    providerPaymentId: string;
+    /** Its id at the provider, when the first answer gave one */
+    providerRefundId: string | null;
+    reference: string;
+    /** The idempotency key sent with the refund ("refund:<id>") */
+    idempotencyKey: string;
+    amount: number;
+    currency: string;
+    full: boolean;
+    reason: string | null;
+    /** When Tenshi asked for it (some providers keep their idempotency keys for a limited time) */
+    requestedAt: Date;
+}
+
+/** What the provider knows of a refund: not there (it never got it), or its state. */
+export type ProviderRefundLookup =
+    | { found: false }
+    | ({ found: true } & ProviderRefundResult);
+
+/** The raw webhook request as it arrived (the body untouched: signatures are over the exact bytes). */
+export interface WebhookRequest {
+    rawBody: Buffer;
+    /** Header names in lower case */
+    headers: Record<string, string | string[] | undefined>;
+}
+
+/**
+ * What a provider's webhook means, already verified (or marked to be confirmed). One request may
+ * carry several events.
+ */
+export interface ProviderWebhookEvent {
+    /** Unique per provider: the same event sent twice has the same id (it is processed once) */
+    eventId: string;
+    /** The provider's own type ("payment_intent.succeeded") */
+    type: string;
+    /**
+     * payment                 the state of a payment changed (status)
+     * refund                  a refund was confirmed (refundAmount)
+     * subscription_renewed    the provider charged a renewal (provider-managed subscriptions)
+     * subscription_failed     the provider could not charge a renewal
+     * subscription_canceled   the subscription ended at the provider
+     * ignored                 an event Tenshi does not use (stored, nothing changes)
+     */
+    kind: "payment" | "refund" | "subscription_renewed" | "subscription_failed" | "subscription_canceled" | "ignored";
+    providerPaymentId?: string | null;
+    /** Our reference, when the provider sends it back (metadata, order number) */
+    reference?: string | null;
+    status?: PaymentStatus | null;
+    failureReason?: string | null;
+    amount?: number | null;
+    currency?: string | null;
+    refundAmount?: number | null;
+    providerRefundId?: string | null;
+    providerSubscriptionId?: string | null;
+    /** true = read the payment again from the provider's API before trusting this event */
+    needsConfirmation?: boolean;
+}

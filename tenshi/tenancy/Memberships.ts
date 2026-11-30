@@ -1,0 +1,54 @@
+import { EntityManager } from "typeorm";
+import { Database } from "tenshi/persistance/TypeORMConnection";
+import type { OrganizationClaim } from "tenshi/tenancy/TenantClaims";
+
+/*
+    The memberships of ONE user (multi-tenant), read by the login and the change of
+    organization. They are the user's own data across every organization (never the rows of an
+    organization), so they are read here with plain SQL by user_id instead of through the filter of
+    the tenant entities.
+*/
+
+/** One active membership in an active organization. */
+export interface ActiveMembership extends OrganizationClaim {
+    name: string;
+    lastUsedAt: Date | null;
+}
+
+const ACTIVE_MEMBERSHIPS =
+    "SELECT m.organization_id, m.role_code, m.last_used_at, o.name FROM organization_members m " +
+    "INNER JOIN organizations o ON o.id = m.organization_id AND o.status = 'active' AND o.is_deleted = 0 " +
+    "WHERE m.user_id = ? AND m.status = 'active' AND m.is_deleted = 0";
+
+function toMembership(row: any): ActiveMembership {
+    return { id: String(row.organization_id), roleCode: String(row.role_code), name: String(row.name), lastUsedAt: row.last_used_at ?? null };
+}
+
+async function managerOf(manager: EntityManager | null): Promise<EntityManager> {
+    return manager ?? (await Database.getInstance()).manager;
+}
+
+/** The active memberships of [userId], the one used last first (then the oldest). */
+export async function activeMembershipsOf(userId: string, manager: EntityManager | null = null): Promise<ActiveMembership[]> {
+    const rows = await (await managerOf(manager)).query(
+        `${ACTIVE_MEMBERSHIPS} ORDER BY m.last_used_at IS NULL, m.last_used_at DESC, m.created_date ASC, m.id ASC LIMIT 500`, [userId]);
+    return rows.map(toMembership);
+}
+
+/** The active membership of [userId] in [organizationId] (an active organization), or null. */
+export async function activeMembershipIn(userId: string, organizationId: string, manager: EntityManager | null = null): Promise<ActiveMembership | null> {
+    const rows = await (await managerOf(manager)).query(`${ACTIVE_MEMBERSHIPS} AND m.organization_id = ? LIMIT 1`, [userId, organizationId]);
+    return rows.length > 0 ? toMembership(rows[0]) : null;
+}
+
+/** The organization a login enters: the one the user used last (none when it has no active membership). */
+export async function loginOrganizationOf(userId: string): Promise<OrganizationClaim | null> {
+    const [first] = await activeMembershipsOf(userId);
+    return first ? { id: first.id, roleCode: first.roleCode } : null;
+}
+
+/** Writes that [userId] entered [organizationId] now (the next login enters it). */
+export async function touchMembership(userId: string, organizationId: string, manager: EntityManager | null = null): Promise<void> {
+    await (await managerOf(manager)).query(
+        "UPDATE organization_members SET last_used_at = ? WHERE user_id = ? AND organization_id = ?", [new Date(), userId, organizationId]);
+}

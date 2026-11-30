@@ -1,3 +1,6 @@
+/*
+    The device facts read from a request (user agent, platform...).
+*/
 interface DeviceInfo {
     userAgent: string | null;
     platform: string | null;

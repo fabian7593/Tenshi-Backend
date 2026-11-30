@@ -1,13 +1,26 @@
 import JWTObject  from 'tenshi/objects/JWTObject';
 import Validations  from 'tenshi/helpers/Validations';
 import HttpAction from 'tenshi/helpers/HttpAction';
-import RoleRepository from "tenshi/generics/Role/RoleRepository"
 import IGenericRepository from 'tenshi/generics/Repository/IGenericRepository';
 import {  RequestHandler } from 'tenshi/generics/index';
 import { ConstStatusJson, ConstMessagesJson, ConstGeneral } from "tenshi/consts/Const";
+import { isSuperAdminRole } from "tenshi/rbac/SuperAdmin";
+import { getPermissionService } from "tenshi/rbac/PermissionService";
+import { legacyPermissionKey } from "tenshi/rbac/PermissionCatalog";
 
-import ConfigManager  from "tenshi/config/ConfigManager";
-const config = ConfigManager.getInstance().getConfig();
+import { FindManyOptions } from 'typeorm';
+import { merge } from 'lodash';
+
+// A7 (moved to tenshi/rbac/SuperAdmin.ts in A2a): still exported from here for the code that imports them
+export { getSuperAdminRole, isSuperAdminRole } from "tenshi/rbac/SuperAdmin";
+
+/**
+ * The field that holds the owner of a row for the scope "own": the one of setOwnerField(), else
+ * the field of the first rule of setDynamicRoleValidationByEntityField(), else null.
+ */
+export function ownerFieldOf(reqHandler: RequestHandler): string | null {
+    return reqHandler.getOwnerField() ?? reqHandler.getDynamicRoleList()?.[0]?.[1] ?? null;
+}
 
 
 export default  class GenericValidation{
@@ -31,32 +44,75 @@ export default  class GenericValidation{
          * @param {HttpAction} httpAction - The HTTP action object.
          * @return {Promise<any>} - A promise that resolves to the result of the validation.
          */
-    public async validateRole(reqHandler: RequestHandler, role: string, action: string,  httpAction: HttpAction): Promise<any> {
+    public async validateRole(reqHandler: RequestHandler, role: string | null | undefined, action: string,  httpAction: HttpAction): Promise<any> {
+        const allowed = await this.validatePermission(reqHandler, role, action, httpAction);
+        return allowed === true ? this.validateCredits(reqHandler, httpAction) : allowed;
+    }
+
+    /**
+     * A route built with requireCredits(n) needs n available AI credits for the user (or its
+     * organization): 402 otherwise. Nothing is required while the module credits is off.
+     */
+    private async validateCredits(reqHandler: RequestHandler, httpAction: HttpAction): Promise<any> {
+        const credits = reqHandler.getRequiredCredits();
+        if (credits === null) return true;
+        // Loaded here: the credits reach the repositories, which load this file
+        const { hasCredits } = require("tenshi/credits/RequireCredits");
+        const userId = String(reqHandler.getResponse().locals.jwtData?.id ?? "");
+        return (await hasCredits(userId, credits)) ? true : httpAction.dynamicError(ConstStatusJson.PAYMENT_REQUIRED, ConstMessagesJson.CREDITS_INSUFFICIENT);
+    }
+
+    private async validatePermission(reqHandler: RequestHandler, role: string | null | undefined, action: string,  httpAction: HttpAction): Promise<any> {
         /**
-         * Validates the role of the user.
-         * If the user's role is required to be validated, it checks if the user has the permission for the specified action.
-         * If the user does not have the permission, it returns an unauthorized error.
-         * 
-         * @returns {Promise<any>} A promise that resolves to the result of the validation.
+         * Validates the permission of the user for this request (the roles of the database, see
+         * tenshi/rbac/PermissionService.ts):
+         *  - a route with requirePermission("x.y") needs that permission;
+         *  - else a route with isValidateRole(module) needs "<module>.<action>" ("document.create"),
+         *    the names of Tenshi 1.x.
+         * A route that validates roles never runs without a role: when the request has no JWT
+         * (a public route by mistake), it is refused instead of skipping the validation.
+         * When the role has the permission only for its own rows (scope "own"), the request is
+         * limited to the rows whose owner field (setOwnerField) is the user; a route without an
+         * owner field refuses it (403: it cannot limit the rows).
+         *
+         * @returns {Promise<any>} true, or the answer already sent (400, 401 or 403).
          */
-        if(reqHandler.getRoleValidation()){
+        const requiredPermission = reqHandler.getRequiredPermission();
+        if (requiredPermission === null && !reqHandler.getRoleValidation()) {
+            return true;
+        }
 
-            // If the module is empty, return an error.
-            if(reqHandler.getModule() == ""){
-                return httpAction.dynamicError(ConstStatusJson.ERROR, ConstMessagesJson.ROLE_MODULE_ERROR);
+        // If the module is empty, return an error.
+        if (requiredPermission === null && reqHandler.getModule() == "") {
+            return httpAction.dynamicError(ConstStatusJson.ERROR, ConstMessagesJson.ROLE_MODULE_ERROR);
+        }
+
+        // No JWT (or a JWT without role): nobody to authorize
+        if (role === null || role === undefined || role === "") {
+            return httpAction.unauthorizedError(ConstMessagesJson.ROLE_AUTH_ERROR);
+        }
+
+        const key = requiredPermission ?? legacyPermissionKey(reqHandler.getModule(), action);
+        const decision = await getPermissionService().check(role, key);
+
+        // The user is known but the role has no permission for this: 403 (before 2.0 it was 401,
+        // which clients read as "log in again")
+        if (!decision.allowed) {
+            return httpAction.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+        }
+        if (decision.scope === "own") {
+            if (ownerFieldOf(reqHandler) === null) {
+                return httpAction.forbiddenError(ConstMessagesJson.PERMISSION_SCOPE_UNSUPPORTED);
             }
-
-            const roleRepository : RoleRepository = await RoleRepository.getInstance();
-            // Get the permission for the specified action and role from the role repository.
-            const roleFunc = await roleRepository.getPermissionByFuncAndRole(role, reqHandler.getModule(), action);
-
-            // If the user does not have the permission, return an unauthorized error.
-            if (roleFunc == false) {
-                return httpAction.unauthorizedError(ConstMessagesJson.ROLE_AUTH_ERROR);
-            }
+            reqHandler.setPermissionScope("own");
         }
 
         return true;
+    }
+
+    /** The owner field when the role only has its own rows for this request (scope "own"), else null. */
+    private ownScopeField(reqHandler: RequestHandler): string | null {
+        return reqHandler.getPermissionScope() === "own" ? ownerFieldOf(reqHandler) : null;
     }
 
     /**
@@ -146,9 +202,14 @@ export default  class GenericValidation{
      * @param {number} id - The ID to set in the user ID field if it is not present in the body object
      * @return {any} - The modified body object with the user ID field set
      */
-    public setUserId(body: any, id: number | string): any {
+    public setUserId(body: any, id: number | string | null | undefined): any {
+        // Without a body or without an id (a request without JWT) there is nothing to set
+        if (body === null || body === undefined || typeof body !== 'object' || id === null || id === undefined) {
+            return body;
+        }
+
         // Check if the user ID is not present in the body object
-        if (!(ConstGeneral.USER_ID in body)) {
+        if (!(ConstGeneral.USER_ID in body) || body.user_id === undefined) {
             // If the user ID is not present, set the user ID with the provided ID
             body.user_id = id;
         }
@@ -168,46 +229,84 @@ export default  class GenericValidation{
      * @param {HttpAction} httpExec - The HTTP action object.
      * @param {JWTObject} jwtData - The JWT data object containing user information.
      * @param {number | string} idOrCode - The ID or code of the entity to validate access for.
+     * @param {boolean} byCode - true when [idOrCode] is a code (get by code); ids may be numbers or UUID strings.
+     * @param {boolean} reportErrors - false to only return the result (bulk operations collect per-item errors).
      * @return {Promise<boolean>} - Returns true if the user has access, false otherwise.
      */
     protected async validateDynamicRoleAccess(
         reqHandler: RequestHandler,
         httpExec: HttpAction,
         jwtData: JWTObject,
-        idOrCode: number | string
+        idOrCode: number | string,
+        byCode: boolean = false,
+        reportErrors: boolean = true
     ): Promise<boolean> {
-        const isSuperAdmin = jwtData.role === config.SUPER_ADMIN.ROLE_CODE;
-        const dynamicRoleList = reqHandler.getDynamicRoleList();
+        const isSuperAdmin = isSuperAdminRole(jwtData?.role);
+        const dynamicRoleList = reqHandler.getDynamicRoleList() ?? [];
+        // A permission with the scope "own" limits the request to the rows of the user too
+        const ownField = this.ownScopeField(reqHandler);
+        const ownerRules: Array<[string, string]> = ownField !== null
+            ? [...dynamicRoleList, [String(jwtData?.role), ownField]] : dynamicRoleList;
 
-        // Si no hay validación requerida, se permite
-        if (!reqHandler.getRoleValidation() || isSuperAdmin || !dynamicRoleList) return true;
-    
-        // Obtener entidades según el caso (por ID o por filtros)
+        // Without required validation (or for the super admin) access is allowed
+        if (!this.validatesAccess(reqHandler) || isSuperAdmin || ownerRules.length === 0) return true;
+
+        // Get the entity by its id or by its code
         let entity: any = null;
-        if (typeof idOrCode === 'number') {
+        if (!byCode) {
             entity = await this.repository.findById(idOrCode, reqHandler.getLogicalDelete(), reqHandler.getFilters());
         } else {
-            entity = await this.repository.findByCode(idOrCode, reqHandler.getLogicalDelete(), reqHandler.getFilters());
+            entity = await this.repository.findByCode(String(idOrCode), reqHandler.getLogicalDelete(), reqHandler.getFilters());
         }
 
         if (!entity) {
-            httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.DONT_EXISTS);
+            if (reportErrors) httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.DONT_EXISTS);
             return false;
         }
 
-        for (const [role, field] of dynamicRoleList) {
+        for (const [role, field] of ownerRules) {
 
             if (jwtData.role === role && jwtData.id != null) {
                 const fieldValue = this.getNestedField(entity, field);
 
-                if (fieldValue !== jwtData.id) {
-                    httpExec.unauthorizedError(ConstMessagesJson.ROLE_AUTH_ERROR);
+                if (fieldValue === null || fieldValue === undefined || String(fieldValue) !== String(jwtData.id)) {
+                    // A row of another user: 403 (the user is known, the row is not theirs)
+                    if (reportErrors) httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
                     return false;
                 }
             }
         }
-    
+
         return true;
+    }
+
+    /**
+     * Adds the owner condition of the dynamic role validation (for example `user_id = <jwt id>`
+     * for the roles of setDynamicRoleValidationByEntityField) to the filters of the request
+     * handler, so the repository can only read or change the rows of that user.
+     * The super admin, and routes without dynamic validation, keep their filters as they are.
+     *
+     * @returns the filters to use (also stored in the request handler).
+     */
+    protected async applyDynamicRoleScope(reqHandler: RequestHandler, jwtData: JWTObject | null): Promise<FindManyOptions | null> {
+        if (jwtData === null || jwtData === undefined) {
+            return reqHandler.getFilters();
+        }
+
+        const dynamicWhere = await this.validateDynamicRoleAccessGetByFiltering(reqHandler, jwtData);
+        if (Object.keys(dynamicWhere).length === 0) {
+            return reqHandler.getFilters();
+        }
+
+        const existingFilters: FindManyOptions = reqHandler.getFilters() ?? {};
+        const existingWhere: any = existingFilters.where;
+        const where = Array.isArray(existingWhere)
+            ? existingWhere.map((branch: any) => merge({}, branch, dynamicWhere))
+            : merge({}, existingWhere ?? {}, dynamicWhere);
+
+        const combinedFilters: FindManyOptions = { ...existingFilters, where };
+        reqHandler.setFilters(combinedFilters);
+        return combinedFilters;
     }
     
     private getNestedField(obj: any, path: string): any {
@@ -226,21 +325,25 @@ export default  class GenericValidation{
     ): Promise<object> {
 
         let where = {};
-        const isSuperAdmin = jwtData.role === config.SUPER_ADMIN.ROLE_CODE;
-        const dynamicRoleList = reqHandler.getDynamicRoleList();
+        const isSuperAdmin = isSuperAdminRole(jwtData?.role);
+        const dynamicRoleList = reqHandler.getDynamicRoleList() ?? [];
 
-        // Si no hay validación requerida, se permite
-        if (!reqHandler.getRoleValidation() || isSuperAdmin || !dynamicRoleList) return where;
+        // Without required validation (or for the super admin) nothing is added
+        if (!this.validatesAccess(reqHandler) || isSuperAdmin) return where;
 
-        if (dynamicRoleList != null) {
-            const match = dynamicRoleList.find(([roleName]) => roleName === jwtData.role);
-            if (match) {
-              const [, fieldPath] = match;
-              where = this.setNestedValueToObjectPath(where, fieldPath, jwtData.id);
-            } 
+        // The rule of the role of the user, else the scope "own" of its permission
+        const match = dynamicRoleList.find(([roleName]) => roleName === jwtData.role);
+        const fieldPath = match ? match[1] : this.ownScopeField(reqHandler);
+        if (fieldPath !== null) {
+            where = this.setNestedValueToObjectPath(where, fieldPath, jwtData.id);
         }
 
         return where;
+    }
+
+    /** Whether the request checks permissions (isValidateRole or requirePermission). */
+    private validatesAccess(reqHandler: RequestHandler): boolean {
+        return reqHandler.getRoleValidation() || reqHandler.getRequiredPermission() !== null;
     }
 
     /**
@@ -273,11 +376,15 @@ export default  class GenericValidation{
         body:any
     ): Promise<object> {
 
-        const isSuperAdmin = jwtData?.role === config.SUPER_ADMIN.ROLE_CODE;
-        const dynamicRoleList = reqHandler.getDynamicRoleList();
+        const isSuperAdmin = isSuperAdminRole(jwtData?.role);
+        const dynamicRoleList = reqHandler.getDynamicRoleList() ?? [];
+        // With the scope "own" the new row belongs to the user
+        const ownField = this.ownScopeField(reqHandler);
+        const ownerRules: Array<[string, string]> = ownField !== null
+            ? [...dynamicRoleList, [String(jwtData?.role), ownField]] : dynamicRoleList;
 
-        if (!isSuperAdmin && dynamicRoleList) {
-            for (const [role, field] of dynamicRoleList) {
+        if (!isSuperAdmin) {
+            for (const [role, field] of ownerRules) {
                 if (jwtData?.role === role && jwtData.id != null) {
                     body = this.setNestedValueToObjectPath(body, field, jwtData.id);
                 }

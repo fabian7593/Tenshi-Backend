@@ -1,107 +1,492 @@
 {
     "COMPANY": {
-        "NAME" : "Tenshi",
-        "LOGO" : "https://raw.githubusercontent.com/fabian7593/Tenshi/main/00_external_information/imgs/tenshi_background_2.png",
+        "NAME": "Tenshi",
+        "LOGO": "https://raw.githubusercontent.com/fabian7593/Tenshi/main/00_external_information/imgs/tenshi_background_2.png",
         "BACKEND_HOST": "http://localhost:3000/",
         "FRONT_END_HOST": "http://localhost:3000/",
         "LOGIN_URL": "http://localhost:3000/",
-        "RESET_PASSWORD_URL" : "password_reset/",
+        "RESET_PASSWORD_URL": "password_reset/",
         "MAIN_COLOR": "#0DA5FF",
         "BACKGROUND_COLOR": "#FFFFFF",
         "LANDING_PAGE": "https://www.example.com"
     },
-    "SERVER" : {
+    "SERVER": {
         "PORT": 3000,
-        "SECRET_API_KEY": "***ELIMINADO***",
-        "VALIDATE_API_KEY" : true,
-        "MAX_REQUEST_PER_SECOND": 6,
+        "SECRET_API_KEY": "dev-only-api-key-e54f47c305e9a861e92eabf72889a00fbf13db1a3812337a",
+        "VALIDATE_API_KEY": true,
         "IS_DEBUGGING": true,
         "FAIL_LOGIN_MAX_NUMBER": 3,
-        "DEFAULT_LANGUAGE" : "en",
-        "FORMAT_DATE" : "es-ES",
-        "CUSTOMER_REGULAR_ROLE" : null,
-        "IN_MAINTENANCE": false
+        "DEFAULT_LANGUAGE": "en",
+        "FORMAT_DATE": "es-ES",
+        "IN_MAINTENANCE": false,
+        "SUPER_ADMIN_ROLE": "d506c833-e99f-4333-a5ed-219c06682df2",
+        "TRUST_PROXY": false,
+        "ENABLE_HELMET": true,
+        "MAX_PAGE_SIZE": 200,
+        "FAIL_LOGIN_LOCK_MINUTES": 15,
+        "SHUTDOWN_TIMEOUT_MS": 15000,
+        "CONFIG_HOT_RELOAD": true,
+        "RATE_LIMIT": {
+            "ENABLED": true,
+            "STORE": "memory",
+            "MAX_REQUESTS": 300,
+            "WINDOW_SECONDS": 60,
+            "SKIP_PRIVATE_IPS": false
+        },
+        "TRUSTED_CLIENT_IP": {
+            "ENABLED": false,
+            "HEADER": "x-client-ip",
+            "PROXY_KEY_HEADER": "x-proxy-key",
+            "PROXY_KEY": ""
+        },
+        "SCOPED_API_KEYS": [],
+        "CORS": {
+            "MODE": "enforce",
+            "ALLOWED_ORIGINS": [
+                "http://localhost:3000",
+                "http://localhost:4200",
+                "http://localhost:5173",
+                "http://localhost:8080"
+            ],
+            "ALLOW_CREDENTIALS": true
+        }
     },
-    "SUPER_ADMIN":{
-        "USER_EMAIL":"***ELIMINADO***@gmail.com",
-        "PASSWORD":"***ELIMINADO***",
-        "FIRST_NAME":"Tenshi",
-        "LAST_NAME":"Test",
-        "USERNAME":"***ELIMINADO***",
-        "ROLE_CODE":"13ebc7f8-6fae-404b-8f9b-2267a3348ca4"
+    "SUPER_ADMIN": {
+        "USER_EMAIL": "admin@example.com",
+        "PASSWORD": "DevOnly#JpFyhyRQK7ivdkT87a",
+        "FIRST_NAME": "Tenshi",
+        "LAST_NAME": "Admin",
+        "USERNAME": "tenshiadmin"
     },
     "DB": {
         "TYPE": "mariadb",
-        "PORT": 3307,
+        "PORT": 3306,
         "HOST": "localhost",
         "USER": "root",
         "PASSWORD": "",
         "NAME": "tenshi",
-        "CONNECTION_LIMIT": 150
+        "CONNECTION_LIMIT": 10,
+        "SYNCHRONIZE": false,
+        "MIGRATIONS_RUN": false,
+        "TRANSACTION_RETRIES": 2,
+        "TRANSACTION_RETRY_DELAY_MS": 50
     },
-    "URL_FILES":{
-        "SAVE_LOGS":"../../logs",
-        "TEMPLATES_PATH":"../../src/templates",
-        "EMAIL_LANGUAGES_PATH":"../../src/data/json/emailMessages",
-        "REGEX_JSON":"/src/data/json/regex.json",
-        "ROLES_JSON":"./src/data/json/roles.json"
+    "URL_FILES": {
+        "SAVE_LOGS": "../../logs",
+        "TEMPLATES_PATH": "../templates",
+        "EMAIL_LANGUAGES_PATH": "../data/json/emailMessages",
+        "REGEX_JSON": "/tenshi/data/json/regex.json"
     },
     "LOG": {
-        "LOG_SERVER":true,
-        "LOG_TRACEABILLITY":true,
-        "LOG_DATABASE":true,
-        "LOG_FILE":true,
-        "LOG_MIDDLEWARE":false
+        "LOG_SERVER": true,
+        "LOG_TRACEABILLITY": true,
+        "LOG_DATABASE": true,
+        "LOG_FILE": true,
+        "LOG_MIDDLEWARE": false
     },
-    "HTTP_REQUEST":{
-        "PAGE_SIZE": 3000,
-        "PAGE_OFFSET":1,
-        "REQUEST_WITHOUT_JWT": ["/login", "/refresh_token", 
-                         "/register", "/confirmation_register", 
-                         "/forgot_password", "/verify_forgot_password",
-                         "/reset_password", "/recover_user", "/active_user"],
-
-        "REQUEST_WITHOUT_API_KEY": ["/confirmation_register", "/verify_forgot_password", "/active_user"]
+    "HTTP_REQUEST": {
+        "PAGE_SIZE": 50,
+        "PAGE_OFFSET": 1,
+        "REQUEST_WITHOUT_JWT": [
+            "/auth/login",
+            "/auth/register",
+            "/auth/recover_user",
+            "/auth/refresh_token",
+            "/refresh_token/:refreshToken",
+            "/confirmation_register/:registerToken",
+            "/active_user/:registerToken",
+            "/forgot_password",
+            "/verify_forgot_password/:forgotPassToken",
+            "/reset_password/:forgotPassToken",
+            "/auth/oauth/:provider/start",
+            "/auth/oauth/:provider/callback",
+            "/auth/oauth/exchange",
+            "/auth/2fa/verify",
+            "/auth/2fa/enroll",
+            "/auth/2fa/enroll/confirm"
+        ],
+        "REQUEST_WITHOUT_API_KEY": [
+            "/confirmation_register/:registerToken",
+            "/verify_forgot_password/:forgotPassToken",
+            "/active_user/:registerToken",
+            "/auth/oauth/:provider/start",
+            "/auth/oauth/:provider/callback"
+        ]
     },
     "JWT": {
-        "MAIN_TOKEN" :{
+        "MAIN_TOKEN": {
             "EXPIRE": "30000s",
-            "SECRET_KEY": "***ELIMINADO***"
+            "SECRET_KEY": "dev-only-jwt-main-31e64042acbcefc2ce403aa78a2bb837b6b296cea64c0eeb0e8d01f9ab09e480"
         },
-        "REFRESH_TOKEN" :{
+        "REFRESH_TOKEN": {
             "EXPIRE": "1d",
-            "SECRET_KEY": "***ELIMINADO***"
+            "SECRET_KEY": "dev-only-jwt-refresh-e58513ce4bf19d6295bc8e2a3b72fca2d4bada5cb010750a2d80cc964377a017"
         },
-        "FORGOT_PASS_TOKEN" :{
+        "FORGOT_PASS_TOKEN": {
             "EXPIRE": "900s",
-            "SECRET_KEY": "***ELIMINADO***"
+            "SECRET_KEY": "dev-only-jwt-forgot-8bdb6d17c5491ed765d457af080636e41021b697473be23f21e4f28693bc6e13"
         },
-        "REGISTER_TOKEN" :{
-            "EXPIRE": null,
-            "SECRET_KEY": "***ELIMINADO***"
-        }
+        "REGISTER_TOKEN": {
+            "EXPIRE": "1d",
+            "SECRET_KEY": "dev-only-jwt-register-3c59c79bb4eec983f6a93e43a9c349cb6845f4f3564f90bf2cc9cd85a5a0dcd6"
+        },
+        "REVOCATION_STORE": "database",
+        "REVOCATION_CACHE_SECONDS": 5
     },
-    "FILE_STORAGE":{
-        "GENERAL":{
-            "MAX_FILE_SIZE" : 50
+    "FILE_STORAGE": {
+        "PROVIDER": "local",
+        "GENERAL": {
+            "MAX_FILE_SIZE": 50
+        },
+        "LOCAL": {
+            "PATH": "storage/files"
         },
         "AWS": {
-            "BUCKET_NAME": "***ELIMINADO***",
+            "BUCKET_NAME": "",
             "REGION": "us-east-2",
-            "ACCESS_KEY": "***ELIMINADO***",
-            "SECRET_ACCESS_KEY": "***ELIMINADO***",
+            "ACCESS_KEY": "",
+            "SECRET_ACCESS_KEY": "",
             "MINUTES_LIMIT_PRIVATE_FILE": 120,
-            "PUBLIC_FOLDER" : "/PublicFiles/"
+            "PUBLIC_FOLDER": "/PublicFiles/",
+            "ENDPOINT": "",
+            "FORCE_PATH_STYLE": false
         }
     },
-    "EMAIL" : {
-        "SERVICE" : "gmail",
-        "AUTH_USER": "***ELIMINADO***@gmail.com",
-        "AUTH_PASSWORD": "***ELIMINADO***",
-        "EMAIL_FROM": "***ELIMINADO***@gmail.com"
+    "EMAIL": {
+        "PROVIDER": "smtp",
+        "HOST": "",
+        "PORT": 587,
+        "SECURE": false,
+        "AUTH_USER": "",
+        "AUTH_PASSWORD": "",
+        "BREVO_API_KEY": "",
+        "RESEND_API_KEY": "",
+        "EMAIL_FROM": "no-reply@example.com",
+        "USE_QUEUE": false
     },
-    "TEST" : {
-        "JWT_TEST": "***ELIMINADO***",
-        "ROLE_TEST": "TEST"
+    "AI": {
+        "PROVIDER": "ollama",
+        "MODEL": "qwen2.5:7b-instruct",
+        "EMBEDDING_MODEL": "",
+        "TEMPERATURE": 0.2,
+        "MAX_TOKENS": 1024,
+        "PROFILES": {
+            "fast": { "TEMPERATURE": 0.1, "MAX_TOKENS": 512 },
+            "smart": { "TEMPERATURE": 0.3, "MAX_TOKENS": 2048 },
+            "embeddings": { "PROVIDER": "fake", "EMBEDDING_MODEL": "fake-hashing-embeddings" }
+        },
+        "PROVIDERS": {
+            "OLLAMA": { "BASE_URL": "http://127.0.0.1:11434", "API_KEY": "" },
+            "OPENAI": { "BASE_URL": "", "API_KEY": "" },
+            "ANTHROPIC": { "BASE_URL": "", "API_KEY": "" },
+            "GEMINI": { "BASE_URL": "", "API_KEY": "" }
+        },
+        "FALLBACK_PROFILE": "",
+        "TIMEOUT_MS": 120000,
+        "MAX_RETRIES": 2,
+        "RETRY_BASE_DELAY_MS": 500,
+        "MAX_CONCURRENCY": 2,
+        "PRICES": {},
+        "USAGE": { "PERSIST": true },
+        "RATE_LIMIT": { "ENABLED": true, "MAX_REQUESTS": 30, "WINDOW_SECONDS": 60 },
+        "LIMITS": { "MAX_INPUT_CHARS": 8000, "MAX_DOCUMENT_CHARS": 200000, "MAX_EMBED_TEXTS": 64, "MAX_OUTPUT_TOKENS": 4096, "MAX_MESSAGES": 200 },
+        "CHAT": { "HISTORY_MESSAGES": 20 },
+        "AGENTS": { "MAX_ROUNDS": 3, "MAX_TOOL_STEPS": 5, "STUCK_MINUTES": 30, "EVENTS_POLL_MS": 500, "EVENTS_MAX_SECONDS": 300 },
+        "CREDITS": { "PAUSE_AT_PERCENT": 90 },
+        "RAG": { "CHUNK_SIZE": 800, "CHUNK_OVERLAP": 100, "TOP_K": 4, "RRF_K": 60, "REQUIRE_CITATIONS": true },
+        "PROMPTS": { "SEED_DIRS": ["src/prompts"], "CACHE_SECONDS": 30 },
+        "EVALS": { "DIR": "evals", "MIN_CASES": 10, "BOOTSTRAP_SAMPLES": 1000, "CONFIDENCE": 0.95, "SEED": 42 },
+        "GUARDRAILS": {
+            "ENABLED": true,
+            "PROMPT_INJECTION": { "ENABLED": true, "MODE": "block" },
+            "UNTRUSTED_CONTENT": { "ENABLED": true },
+            "SENSITIVE_DATA": { "ENABLED": true, "INPUT": true, "OUTPUT": true, "PII": false },
+            "OUTPUT_HANDLING": { "ENABLED": true, "ALLOWED_LINK_HOSTS": [] },
+            "TOOL_POLICY": { "ENABLED": true, "MAX_CALLS_PER_TOOL": 5 },
+            "SYSTEM_PROMPT_LEAK": { "ENABLED": true, "MIN_WORDS": 12 },
+            "CONSUMPTION": { "ENABLED": true }
+        }
+    },
+    "EMBEDDINGS": {
+        "//": "PROVIDER local (default): free and private, the texts never leave this server; it needs the model files in LOCAL.PATH (npm run embeddings:download, about 240 MB, Apache-2.0). PROVIDER ai: WARNING, every text is SENT to the AI provider of AI.PROFILES.<AI_PROFILE> and SPENDS tokens and AI credits. Changing the model re-indexes every vector with a job of the queue.",
+        "PROVIDER": "local",
+        "BATCH_SIZE": 32,
+        "LOCAL": {
+            "MODEL": "Qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q",
+            "PATH": "models/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q",
+            "MODEL_FILE": "model_optimized.onnx",
+            "DIMENSIONS": 384,
+            "MAX_TOKENS": 128,
+            "QUERY_PREFIX": "",
+            "DOCUMENT_PREFIX": "",
+            "THREADS": 0
+        },
+        "AI_PROFILE": "embeddings"
+    },
+    "MATCHER": {
+        "PROFILES": {
+            "default": {
+                "EMBEDDINGS": { "COVERS": 0.75, "PARTIAL": 0.5 },
+                "KEYWORDS": { "COVERS": 0.8, "PARTIAL": 0.4 }
+            }
+        }
+    },
+    "VECTOR": {
+        "DIMENSIONS": 384,
+        "DISTANCE": "cosine",
+        "M": 8,
+        "MAX_LIMIT": 100
+    },
+    "JOBS": {
+        "ENABLED": true,
+        "TIMEZONE": "UTC"
+    },
+    "OAUTH": {
+        "FRONTEND_REDIRECT_URL": "http://localhost:4200/oauth/callback",
+        "DEFAULT_ROLE": "CUSTOMER",
+        "ALLOW_SIGNUP": true,
+        "STATE_TTL_SECONDS": 600,
+        "EXCHANGE_CODE_TTL_SECONDS": 60,
+        "TIMEOUT_MS": 10000,
+        "JWKS_CACHE_SECONDS": 3600,
+        "RATE_LIMIT": { "ENABLED": true, "MAX_REQUESTS": 30, "WINDOW_SECONDS": 60 },
+        "PROVIDERS": {
+            "GOOGLE": {
+                "ENABLED": false,
+                "CLIENT_ID": "",
+                "CLIENT_SECRET": "",
+                "REDIRECT_URI": "http://localhost:3000/auth/oauth/google/callback",
+                "SCOPES": ["openid", "email", "profile"]
+            },
+            "GITHUB": {
+                "ENABLED": false,
+                "CLIENT_ID": "",
+                "CLIENT_SECRET": "",
+                "REDIRECT_URI": "http://localhost:3000/auth/oauth/github/callback",
+                "SCOPES": ["read:user", "user:email"]
+            },
+            "LINKEDIN": {
+                "ENABLED": false,
+                "CLIENT_ID": "",
+                "CLIENT_SECRET": "",
+                "REDIRECT_URI": "http://localhost:3000/auth/oauth/linkedin/callback",
+                "SCOPES": ["openid", "profile", "email"]
+            }
+        }
+    },
+    "TWO_FACTOR": {
+        "ISSUER": "Tenshi",
+        "ENCRYPTION_KEY": "dev-only-2fa-d842191c0cd5b066be3d24acaf452d7204c0a57c756c36319fb1570cb79b87d5",
+        "CHALLENGE_TTL_SECONDS": 300,
+        "MAX_ATTEMPTS": 5,
+        "REQUIRED_ROLES": [],
+        "RECOVERY_CODES": 10,
+        "RATE_LIMIT": { "ENABLED": true, "MAX_REQUESTS": 10, "WINDOW_SECONDS": 60 }
+    },
+    "AUDIT": {
+        "ENABLED": true,
+        "MASK_FIELDS": ["password", "token", "secret", "api_key", "apikey", "authorization", "code_hash", "cookie", "two_factor_*"],
+        "RETENTION_DAYS": 365,
+        "SECURITY_RETENTION_DAYS": 730
+    },
+    "ROLES": {
+        "ADMIN_ROLE": "admin",
+        "CLIENT_ROLE": "CUSTOMER",
+        "CACHE_CHECK_SECONDS": 1
+    },
+    "SESSIONS": {
+        "RETENTION_DAYS": 180,
+        "ACTIVITY_WRITE_SECONDS": 300
+    },
+    "TENANCY": {
+        "MODE": "single",
+        "OWNER_ROLE": "org_owner",
+        "MEMBER_ROLE": "",
+        "INVITATION_TTL_HOURS": 72
+    },
+    "PRIVACY": {
+        "CONSENT_TYPES": ["terms", "privacy", "marketing"],
+        "REAUTH_MAX_AGE_SECONDS": 300
+    },
+    "QUEUE": {
+        "CONCURRENCY": 2,
+        "POLL_INTERVAL_MS": 1000,
+        "LEASE_SECONDS": 60,
+        "MAX_ATTEMPTS": 5,
+        "BACKOFF_BASE_MS": 2000,
+        "BACKOFF_MAX_MS": 3600000,
+        "RETENTION_DAYS": 7,
+        "DEAD_RETENTION_DAYS": 30
+    },
+    "WEBHOOKS": {
+        "EVENTS": [
+            "payment.succeeded", "payment.failed", "payment.refunded",
+            "subscription.activated", "subscription.renewed", "subscription.past_due",
+            "subscription.canceled", "subscription.expired"
+        ],
+        "ENCRYPTION_KEY": "dev-only-webhooks-aa89049075e0226922a725c365cc30557d3d19d8a2d062d0",
+        "TIMEOUT_MS": 10000,
+        "MAX_ATTEMPTS": 6,
+        "MAX_RESPONSE_BYTES": 2048,
+        "BLOCK_PRIVATE_NETWORKS": "auto",
+        "ALLOWED_HOSTS": [],
+        "RETENTION_DAYS": 30,
+        "MAX_ENDPOINTS_PER_USER": 10
+    },
+    "MCP": {
+        "ENCRYPTION_KEY": "dev-only-mcp-af41cc1e15b27f3a7618d9429a885e355dae6344125977a7",
+        "SERVER": {
+            "RATE_LIMIT": { "ENABLED": true, "MAX_REQUESTS": 60, "WINDOW_SECONDS": 60 },
+            "TOKEN_DAYS": 90,
+            "MAX_TOKENS_PER_USER": 10,
+            "TIMEOUT_MS": 120000,
+            "MAX_RESULT_CHARS": 100000
+        },
+        "CLIENT": {
+            "TIMEOUT_MS": 15000,
+            "MAX_RESPONSE_BYTES": 1000000,
+            "MAX_RESULT_CHARS": 8000,
+            "BLOCK_PRIVATE_NETWORKS": "auto",
+            "ALLOWED_HOSTS": []
+        }
+    },
+    "FEATURE_FLAGS": {
+        "new_dashboard": { "ENABLED": true, "ROLES": [], "USERS": [], "PERCENTAGE": 50, "DESCRIPTION": "Example: half of the users see it" },
+        "beta_reports": { "ENABLED": false, "ROLES": [], "USERS": [], "PERCENTAGE": null, "DESCRIPTION": "Example: turned off" },
+        "priority_matching": { "ENABLED": true, "ROLES": [], "USERS": [], "PERCENTAGE": 0, "DESCRIPTION": "Example: only for the plans that include it" }
+    },
+    "PREFERENCES": {
+        "LANGUAGES": ["en", "es"],
+        "THEMES": ["system", "light", "dark"]
+    },
+    "PLANS": {
+        "GRACE_DAYS": 3,
+        "CACHE_CHECK_SECONDS": 1,
+        "DOWNGRADE_AT_PERIOD_END": true,
+        "EXPIRY_NOTICE_DAYS": 7,
+        "TIMEZONE": "UTC"
+    },
+    "PAYMENTS": {
+        "DEFAULT_CURRENCY": "USD",
+        "DEFAULT_PROVIDER": "fake",
+        "RETURN_URL": "http://localhost:4200/billing/return",
+        "CANCEL_URL": "http://localhost:4200/billing/cancel",
+        "TIMEOUT_MS": 15000,
+        "RECONCILE_AFTER_MINUTES": 30,
+        "PENDING_EXPIRE_HOURS": 72,
+        "PROOF_MAX_MB": 5,
+        "ALLOW_TEST_MODE": false,
+        "WEBHOOK_RATE_LIMIT": { "ENABLED": true, "MAX_REQUESTS": 120, "WINDOW_SECONDS": 60 },
+        "PROVIDERS": {
+            "FAKE": {
+                "ENABLED": true,
+                "WEBHOOK_SECRET": "dev-only-fake-webhook-c6b1edf27a3099d5c09fb66a14e00806ba52a3583d4ba2d7",
+                "CHECKOUT_URL": "https://checkout.fake.invalid/pay"
+            },
+            "STRIPE": {
+                "ENABLED": false,
+                "SECRET_KEY": "",
+                "PUBLISHABLE_KEY": "",
+                "WEBHOOK_SECRET": "",
+                "API_URL": "https://api.stripe.com",
+                "API_VERSION": "2026-11-18.endive",
+                "WEBHOOK_TOLERANCE_SECONDS": 300
+            },
+            "PAYPAL": {
+                "ENABLED": false,
+                "MODE": "sandbox",
+                "CLIENT_ID": "",
+                "CLIENT_SECRET": "",
+                "WEBHOOK_ID": "",
+                "API_URL": "",
+                "BRAND_NAME": "Tenshi"
+            },
+            "TILOPAY": {
+                "ENABLED": false,
+                "API_USER": "",
+                "API_PASSWORD": "",
+                "API_KEY": "",
+                "API_URL": "https://app.tilopay.com",
+                "PLATFORM": "tenshi",
+                "BILL_TO_FIRST_NAME": "",
+                "BILL_TO_LAST_NAME": "",
+                "BILL_TO_ADDRESS": "San Jose",
+                "BILL_TO_ADDRESS2": "",
+                "BILL_TO_CITY": "San Jose",
+                "BILL_TO_STATE": "CR-SJ",
+                "BILL_TO_ZIP": "10101",
+                "BILL_TO_COUNTRY": "CR",
+                "BILL_TO_TELEPHONE": "00000000"
+            },
+            "MANUAL": {
+                "ENABLED": true,
+                "METHODS": {
+                    "SINPE_MOVIL": {
+                        "ENABLED": true,
+                        "LABEL": "SINPE Movil",
+                        "PHONE": "8888-0000",
+                        "ACCOUNT_NAME": "Empresa Ejemplo S.A.",
+                        "INSTRUCTIONS": "Send the amount by SINPE Movil to the phone shown, write the reference in the description and upload the receipt."
+                    },
+                    "BANK_TRANSFER": {
+                        "ENABLED": true,
+                        "LABEL": "Bank transfer",
+                        "BANK_NAME": "Banco Ejemplo",
+                        "ACCOUNT_NAME": "Empresa Ejemplo S.A.",
+                        "IBAN": "CR00000000000000000000",
+                        "INSTRUCTIONS": "Transfer the amount to the account shown, write the reference in the description and upload the receipt."
+                    }
+                }
+            }
+        }
+    },
+    "CREDITS": {
+        "ROLLOVER": false,
+        "RESERVATION_MINUTES": 15,
+        "EXPIRING_SOON_DAYS": 7
+    },
+    "UPLOADS": {
+        "CHUNK_SIZE_MB": 8,
+        "RESUMABLE_THRESHOLD_MB": 10,
+        "DEFAULT_MAX_FILE_MB": 1024,
+        "EXPIRATION_HOURS": 24,
+        "SIGNED_URL_MINUTES": 15,
+        "SIGNING_SECRET": "",
+        "IMPORT_BATCH_SIZE": 500,
+        "IMPORT_MAX_ERRORS": 500,
+        "EXTRACT_MAX_MB": 50,
+        "EXTRACT_MAX_CHARS": 2000000
+    },
+    "OPENAPI": {
+        "PRODUCTION": "off",
+        "FILE": "openapi.json",
+        "TITLE": "",
+        "VERSION": "1.0.0",
+        "DESCRIPTION": "The API of Tenshi, generated from its routes (npm run openapi)"
+    },
+    "MODULES": {
+        "ai": true,
+        "credits": false,
+        "vector": false,
+        "embeddings": false,
+        "rag": true,
+        "prompts": true,
+        "semantic": false,
+        "oauth": false,
+        "preferences": true,
+        "queue": true,
+        "webhooks": true,
+        "billing": true,
+        "payments": true,
+        "udc": true,
+        "notification": true,
+        "document": true,
+        "uploads": true,
+        "openapi": true,
+        "mcp": false,
+        "email": true
+    },
+    "UDC": {
+        "TYPES": ["CATEGORY", "REGION", "REASON"]
     }
 }

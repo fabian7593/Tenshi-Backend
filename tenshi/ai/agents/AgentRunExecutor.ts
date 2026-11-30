@@ -1,0 +1,126 @@
+import { randomUUID } from "crypto";
+import { JobContext } from "tenshi/queue/JobQueue";
+import { runWithTenant, withoutTenant } from "tenshi/tenancy/TenantContext";
+import { FALLBACK_CODES, isAIError } from "tenshi/ai/AIErrors";
+import { AiRun } from "tenshi/ai/entities/AiRun";
+import { agentRunDefinition } from "tenshi/ai/agents/AgentRuns";
+import { Orchestrator, RunResume } from "tenshi/ai/agents/Orchestrator";
+import { RunLeaseLostError, RunPausedError, RunStoppedError } from "tenshi/ai/agents/RunErrors";
+import { trackRunBudget, untrackRunBudget } from "tenshi/ai/agents/RunBudget";
+import { partialOf, RunLifecycle } from "tenshi/ai/agents/RunLifecycle";
+import { DatabaseRunStore, OPEN_RUN_STATES, RunRepository } from "tenshi/ai/agents/RunRepository";
+import { permissionCheckOf } from "tenshi/rbac/UserIdentity";
+
+/*
+    The worker of a run of agents: the handler of the job "ai.run" of the durable queue.
+
+        1. it takes the run with a new lease token (only the job the run points to, only while the
+           run is queued, or running after a crash: an older job of the same run does nothing);
+        2. it runs the orchestration of the run with its checkpoints (Orchestrator: every step that
+           was done gives its saved output; only the missing steps call the model or the tools);
+        3. it ends the run in one of three states, always:
+             completed   the orchestration returned (or the run was canceled: partial result)
+             paused      a step waits for a person (approval, more rounds, an answer) or the
+                         budget: the percent of the credits, or no credits left
+             failed      an error that trying again cannot fix, or the last attempt of the job;
+                         its reserved credits are released
+           A provider that is down or limiting (a retryable AI error) is tried again by the queue
+           (backoff) from the last checkpoint, until the last attempt.
+
+    If the process dies in the middle, the lease of the job ends and another worker takes the job
+    again: it gets a new lease token (the old worker can no longer write) and goes on from the last
+    checkpoint. Multi-tenant: the run works inside the organization it was started in.
+*/
+
+/** The type of the jobs of the runs of agents. */
+export const AGENT_RUN_JOB = "ai.run";
+
+/** The payload of the job (only the id: everything else is in ai_runs). */
+export interface AgentRunJobPayload {
+    runId: string;
+}
+
+/** Whether trying the call again later may work (a provider down, a timeout, a 429, a 5xx). */
+export function isRetryableRunError(error: unknown): boolean {
+    return isAIError(error) && (error.retryable === true || FALLBACK_CODES.includes(error.code));
+}
+
+function parseResume(text: string | null): RunResume | null {
+    try {
+        return text ? JSON.parse(text) as RunResume : null;
+    } catch {
+        return null;
+    }
+}
+
+export class AgentRunExecutor {
+    constructor(private readonly runs: RunRepository = new RunRepository(),
+                private readonly lifecycle: RunLifecycle = new RunLifecycle(runs)) {}
+
+    /** The handler of the job [job] for the run of [payload]. */
+    async handle(payload: AgentRunJobPayload, job: JobContext): Promise<void> {
+        const runId = typeof payload?.runId === "string" ? payload.runId : "";
+        const run = await withoutTenant("the worker of a run of agents finds its run", () => this.runs.findForWorker(runId));
+        if (run === null || !OPEN_RUN_STATES.includes(run.status) || Number(run.job_id) !== job.jobId) return;
+        await runWithTenant(run.tenant_id, () => this.execute(run, job));
+    }
+
+    private async execute(run: AiRun, job: JobContext): Promise<void> {
+        const leaseToken = randomUUID();
+        if (!(await this.runs.claim(run.id, job.jobId, leaseToken))) return;
+        const steps = await this.runs.stepsOf(run.id);
+        if (run.cancel_requested) {
+            await this.lifecycle.close(run, ["running"], leaseToken, "canceled", partialOf(run.name, steps));
+            return;
+        }
+        const definition = agentRunDefinition(run.name);
+        if (definition === null) {
+            await this.lifecycle.fail(run, ["running"], leaseToken, `The agent run "${run.name}" is not registered in this process (registerAgentRun)`);
+            return;
+        }
+
+        const orchestrator = new Orchestrator({
+            name: run.name, runId: run.id, userId: run.user_id, steps, resume: parseResume(run.resume_decision),
+            store: new DatabaseRunStore(this.runs, run.id, leaseToken),
+            // The tools with a permission run only for a user who has it now (in the organization of the run)
+            can: permissionCheckOf(run.user_id, run.tenant_id),
+        });
+        trackRunBudget(run.id, { override: Boolean(run.budget_override) });
+        try {
+            const output = await definition.run(orchestrator, JSON.parse(run.input ?? "null"));
+            await this.lifecycle.complete(run, leaseToken, String(output ?? ""), orchestrator.totals().usage);
+        } catch (error) {
+            await this.stopped(run, leaseToken, job, orchestrator, error);
+        } finally {
+            untrackRunBudget(run.id);
+        }
+    }
+
+    /** The orchestration stopped before its end: the state of the run says why. */
+    private async stopped(run: AiRun, leaseToken: string, job: JobContext, orchestrator: Orchestrator, error: unknown): Promise<void> {
+        if (error instanceof RunLeaseLostError) return;
+        if (error instanceof RunStoppedError) {
+            await this.lifecycle.close(run, ["running"], leaseToken, "canceled", partialOf(run.name, orchestrator.steps()));
+            return;
+        }
+        if (error instanceof RunPausedError) {
+            await this.lifecycle.pause(run, ["running"], leaseToken, error.reason, error.detail);
+            return;
+        }
+        if ((error as { code?: unknown } | null)?.code === "insufficient_credits") {
+            await this.lifecycle.pause(run, ["running"], leaseToken, "budget", { credits: "none" });
+            return;
+        }
+        if (isRetryableRunError(error) && !job.isLastAttempt) {
+            // The queue tries the job again later (backoff): the run goes on from its last checkpoint
+            await this.runs.moveRun(run.id, ["running"], { status: "queued", lease_token: null }, leaseToken);
+            throw error;
+        }
+        await this.lifecycle.fail(run, ["running"], leaseToken, String((error as any)?.message ?? error));
+    }
+}
+
+/** The handler the module ai registers for the jobs "ai.run". */
+export function handleAgentRunJob(payload: AgentRunJobPayload, job: JobContext): Promise<void> {
+    return new AgentRunExecutor().handle(payload, job);
+}

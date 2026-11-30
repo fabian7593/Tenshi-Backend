@@ -1,3 +1,6 @@
+/*
+    The shape of the body of every answer and of a page of results (structPagination).
+*/
 import StatusResponseObject from "tenshi/objects/StatusResponseObject"
 
 export interface structPagination {

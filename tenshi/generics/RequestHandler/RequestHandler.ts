@@ -1,6 +1,12 @@
 import { Request, Response, 
     IAdapterFromBody, FindManyOptions} from 'tenshi/generics/index';
 
+/** The options of a route built with .transactional() (see RequestTransaction.ts). */
+export interface TransactionalOptions {
+    /** Times the route runs again after a deadlock or a lock timeout (default DB.TRANSACTION_RETRIES) */
+    retries?: number;
+}
+
 /*
 This class is an object to send into Controllers to do some necessary functionallities
 as regex validate, is remove logical, if need role validations, and others.
@@ -19,6 +25,14 @@ private filters: FindManyOptions | null = null;
 private codeMessageResponse: string | null = null;
 private requireIdFromQueryParam: boolean = true;
 private dynamicRoleList: Array<[string, string]> | null = null;
+private transactionalOptions: TransactionalOptions | null = null;
+//The permission of the route (requirePermission), the owner field of its rows, and the scope
+//the role of the user got for this request ("own" = only its rows)
+private requiredPermission: string | null = null;
+private ownerField: string | null = null;
+private permissionScope: "own" | "all" | null = null;
+//The AI credits the route needs available (requireCredits)
+private requiredCredits: number | null = null;
 
 constructor(res: Response, req: Request, 
            method: string, 
@@ -31,8 +45,16 @@ constructor(res: Response, req: Request,
            filters: FindManyOptions,
            codeMessageResponse: string | null,
            requireIdFromQueryParam: boolean,
-           dynamicRoleList: Array<[string, string]> | null) {
+           dynamicRoleList: Array<[string, string]> | null,
+           transactionalOptions: TransactionalOptions | null = null,
+           requiredPermission: string | null = null,
+           ownerField: string | null = null,
+           requiredCredits: number | null = null) {
+   this.requiredCredits = requiredCredits;
+   this.requiredPermission = requiredPermission;
+   this.ownerField = ownerField;
    this.dynamicRoleList = dynamicRoleList;
+   this.transactionalOptions = transactionalOptions;
    this.res = res;
    this.req = req;
    this.method = method;
@@ -102,6 +124,35 @@ constructor(res: Response, req: Request,
 
     getDynamicRoleList(): Array<[string, string]> | null {
         return this.dynamicRoleList;
+    }
+
+    /** The options of .transactional(), or null when the route is not one transaction. */
+    getTransactional(): TransactionalOptions | null {
+        return this.transactionalOptions;
+    }
+
+    /** The permission of requirePermission("x.y"), or null (then isValidateRole decides). */
+    getRequiredPermission(): string | null {
+        return this.requiredPermission;
+    }
+
+    /** The field with the owner of the rows (setOwnerField), for the scope "own". */
+    getOwnerField(): string | null {
+        return this.ownerField;
+    }
+
+    /** The scope the role of the user has for this request (set by the permission check). */
+    getPermissionScope(): "own" | "all" | null {
+        return this.permissionScope;
+    }
+
+    setPermissionScope(scope: "own" | "all"): void {
+        this.permissionScope = scope;
+    }
+
+    /** The AI credits of requireCredits(n), or null (the route needs none). */
+    getRequiredCredits(): number | null {
+        return this.requiredCredits;
     }
 }
    

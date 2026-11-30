@@ -1,0 +1,13 @@
+import { AiUsage } from "tenshi/ai/entities/AiUsage";
+import { AiConversation } from "tenshi/ai/entities/AiConversation";
+import { AiMessage } from "tenshi/ai/entities/AiMessage";
+import { AiRun } from "tenshi/ai/entities/AiRun";
+import { AiRunStep } from "tenshi/ai/entities/AiRunStep";
+
+export { AiUsage, AiConversation, AiMessage, AiRun, AiRunStep };
+
+/**
+ * The entities of the module ai (tenshi/migrations/ai/1795478400400-AiCore.ts). The documents and chunks
+ * of the RAG are the module rag (tenshi/entity/RagDocument.ts, RagChunk.ts).
+ */
+export const AI_ENTITIES = [AiUsage, AiConversation, AiMessage, AiRun, AiRunStep];

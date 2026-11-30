@@ -1,0 +1,38 @@
+{
+    "$schema": "../tenshi-spec.schema.json",
+    "module": "tasks",
+    "description": "A list of tasks: lists that hold tasks",
+    "tenant": false,
+    "tables": [
+        {
+            "name": "TaskList",
+            "fields": [
+                { "name": "title", "type": "string", "required": true, "unique": true },
+                "notes:text?"
+            ]
+        },
+        {
+            "name": "Task",
+            "fields": [
+                { "name": "title", "type": "string", "required": true, "index": true },
+                { "name": "done", "type": "boolean" },
+                { "name": "due_date", "type": "date", "required": false }
+            ]
+        }
+    ],
+    "relations": [
+        { "type": "one-to-many", "parent": "TaskList", "child": "Task", "field": "list_id", "required": true, "onDelete": "CASCADE" }
+    ],
+    "endpoints": [
+        {
+            "table": "Task",
+            "name": "complete",
+            "method": "POST",
+            "path": "complete",
+            "description": "Mark a task as done",
+            "body": { "id": "int", "note": "string?" },
+            "response": { "id": "int", "done": "boolean" },
+            "audited": true
+        }
+    ]
+}

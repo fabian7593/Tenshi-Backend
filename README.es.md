@@ -1,0 +1,74 @@
+[![Tenshi](https://raw.githubusercontent.com/fabian7593/Tenshi/main/00_external_information/imgs/tenshi_background.png)](https://github.com/fabian7593/Tenshi-Backend)
+
+# Tenshi
+
+**Tenshi: the AI SaaS framework**
+
+*Un backend de TypeScript de código abierto con todo lo que necesita un SaaS (inicio de sesión, roles, facturación, multi-tenant, archivos) y la IA incluida (créditos, agentes, RAG), en módulos que activas o desactivas.*
+
+[English](README.md) · **Español**
+
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/fabian7593/Tenshi-Backend)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+
+## Qué es Tenshi
+Tenshi es un framework de backend de código abierto para **TypeScript, Express y TypeORM**. Te da una arquitectura en capas y las piezas que toda API seria necesita (autenticación, roles, facturación, IA, archivos, cola de trabajos), para que escribas solo tus reglas de negocio.
+
+## Por qué usarlo
+- **Todo incluido:** inicio de sesión, 2FA, roles y permisos, multi-tenant, facturación, pagos, créditos de IA, caché, subida de archivos y más; cada uno es un módulo que activas o desactivas.
+- **Seguro por defecto:** pagos sin cobros dobles, aislamiento entre organizaciones que falla cerrado, webhooks firmados, guardrails (barreras de seguridad) para la IA.
+- **Primero el generador:** un solo comando escribe un módulo completo (entidad, migración, servicio, rutas, pruebas, OpenAPI).
+- **Hecho para la IA:** agentes que se reanudan, RAG, servidor y cliente MCP, prompts y evaluaciones.
+- **Fácil de aprender:** cada guía explica qué es, por qué y cómo, con respuestas reales y preguntas de entrevista.
+- **Hecho para crecer:** tu código vive en `src/` y el framework en `tenshi/`; actualizas sin dolor de cabeza con los merges.
+
+## Inicio rápido (3 pasos)
+```bash
+# 1. Clona
+git clone https://github.com/fabian7593/Tenshi-Backend.git my-app && cd my-app && npm ci
+
+# 2. Instala el proyecto: elige un atajo (Básico, SaaS, SaaS con IA, o uno por uno),
+#    y escribe una configuración pequeña, un archivo por entorno, la base de datos y el super administrador
+npm run tenshi init
+
+# 3. Arranca
+npm run dev
+```
+Compruébalo: `curl http://localhost:3000/health`. Necesitas Node.js 22.13+ y MariaDB 11.7+ (o MySQL 8+). Pasos completos: [Primeros pasos](docs/es/GETTING-STARTED.md). Para CI/CD: `npm run tenshi config check -- --env=staging` (nombres, nunca valores). Para un LLM: `npm run tenshi map` escribe `.tenshi/map.md`, todo el proyecto en un archivo para leer primero.
+
+## Los módulos
+| Módulo | Qué hace | Guía |
+|---|---|---|
+| `auth`, `oauth`, `users` | Registro, inicio de sesión, sesiones JWT, OAuth | [Autenticación](docs/es/modules/auth.md) |
+| `auth` (2FA) | Códigos TOTP y códigos de recuperación | [2FA](docs/es/modules/two-factor.md) |
+| `roles` | Roles, permisos, niveles | [Roles y permisos](docs/es/modules/roles-and-permissions.md) |
+| `organizations` | Organizaciones multi-tenant | [Multi-tenant](docs/es/modules/multi-tenant.md) |
+| `billing` | Planes, suscripciones, cupones | [Facturación](docs/es/modules/billing.md) |
+| `payments` | Stripe, PayPal, Tilopay, manual; conciliación | [Pagos](docs/es/modules/payments.md) |
+| `credits` | Billetera de créditos de IA y ledger (libro de movimientos) | [Créditos de IA](docs/es/modules/credits.md) |
+| `cache` | Caché en memoria o Redis, ETag | [Caché](docs/es/modules/cache.md) |
+| `queue` | Trabajos durables y cron | [Cola y trabajos](docs/es/modules/queue-and-jobs.md) |
+| `ai` | Proveedores de IA, chat, agentes reanudables | [IA y agentes](docs/es/modules/ai-and-agents.md) |
+| `embeddings`, `rag`, `semantic`, `vector` | Vectores, búsqueda híbrida, respuestas con citas | [Embeddings y RAG](docs/es/modules/embeddings-and-rag.md) |
+| `ai` (guardrails) | Protecciones del OWASP LLM Top 10 | [Guardrails](docs/es/modules/guardrails.md) |
+| `mcp` | Servidor y cliente MCP | [MCP](docs/es/modules/mcp.md) |
+| `prompts` | Prompts con versiones, A/B, evaluaciones | [Prompts y evaluaciones](docs/es/modules/prompts-and-evals.md) |
+| `webhooks` | Webhooks salientes firmados | [Webhooks](docs/es/modules/webhooks.md) |
+| `uploads`, `document` | Subidas reanudables (tus), descargas, CSV, texto de PDF | [Subida de archivos](docs/es/modules/uploads.md) |
+| `openapi` | OpenAPI, Swagger, Postman, cliente TypeScript | [OpenAPI](docs/es/modules/openapi-and-generator.md) |
+| `audit`, `logs` | Registro de auditoría y logs | [Auditoría y logs](docs/es/modules/audit-and-logs.md) |
+| `privacy` | Exportación de datos y borrado de cuenta | [Privacidad](docs/es/modules/privacy.md) |
+| `notification`, `email` | Avisos y proveedores de correo | [Notificaciones y correo](docs/es/modules/notifications-and-email.md) |
+| `config`, `health`, `preferences`, `udc` | Ajustes, flags, chequeos de salud, listas dinámicas | [Plataforma](docs/es/modules/platform.md) |
+
+## ¿A dónde voy ahora?
+- **Empezar a construir:** [Primeros pasos](docs/es/GETTING-STARTED.md)
+- **Aprender paso a paso:** [Ruta de aprendizaje](docs/es/LEARNING-PATH.md)
+- **Entender el diseño:** [Arquitectura](docs/es/ARCHITECTURE.md)
+- **Escribir código a la manera de Tenshi:** [Convenciones](docs/es/CONVENTIONS.md)
+- **Todo lo demás:** [Índice de la documentación](docs/es/README.md)
+- **¿Vienes de la 1.x?** [Actualizar](docs/es/UPGRADING.md)
+- **¿Trabajas con un agente de IA?** [Trabajar con Claude](docs/es/WORKING-WITH-CLAUDE.md)
+
+## Licencia
+[Apache-2.0](LICENSE). Las contribuciones son bienvenidas: mira [CONTRIBUTING](CONTRIBUTING.md) (los commits se firman con el DCO, sin CLA) y el [Código de Conducta](CODE_OF_CONDUCT.md). Para reportar una vulnerabilidad, en privado por GitHub: [SECURITY](SECURITY.md).

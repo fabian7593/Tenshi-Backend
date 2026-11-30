@@ -1,0 +1,53 @@
+import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+
+/**
+ * The kinds of messages of a conversation. Only "message" and "run_partial" are sent to a
+ * model as the history of a chat; the others are the record of a run of agents that the user sees.
+ */
+export type AiMessageKind = "message" | "run_partial" | "run_pause" | "run_decision" | "run_error";
+
+/** One message of a conversation (table ai_messages): what the user wrote, what the model answered, or a moment of a run. */
+@Entity("ai_messages")
+@Index("IDX_ai_messages_conversation", ["conversation_id", "id"])
+@Index("IDX_ai_messages_run", ["run_id"])
+export class AiMessage {
+  @PrimaryGeneratedColumn({ type: "int", unsigned: true })
+  id: number;
+
+  /** ai_conversations.id */
+  @Column({ type: "varchar", length: 36 })
+  conversation_id: string;
+
+  /** "user" or "assistant" */
+  @Column({ type: "varchar", length: 20 })
+  role: string;
+
+  /**
+   * "message" (a chat message, the input or the answer of a run), "run_partial" (the partial
+   * answer of a run that was closed), "run_pause" (why a run stopped and what it asks),
+   * "run_decision" (what the user chose: continue, approve, close, cancel...) or "run_error"
+   */
+  @Column({ type: "varchar", length: 20, default: "message" })
+  kind: string;
+
+  /** The run of agents the message belongs to (ai_runs.id), null for the chat */
+  @Column({ type: "varchar", length: 36, nullable: true, default: null })
+  run_id: string | null;
+
+  @Column({ type: "mediumtext" })
+  content: string;
+
+  /** Tokens of the call that produced the message (assistant messages) */
+  @Column({ type: "int", unsigned: true, default: 0 })
+  input_tokens: number;
+
+  @Column({ type: "int", unsigned: true, default: 0 })
+  output_tokens: number;
+
+  /** The model that answered (assistant messages) */
+  @Column({ type: "varchar", length: 150, nullable: true, default: null })
+  model: string | null;
+
+  @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
+  created_date: Date;
+}

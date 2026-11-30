@@ -1,0 +1,295 @@
+import { RequestHandler } from "@TenshiJS/modules/index";
+import ActionController from "@TenshiJS/generics/Controller/ActionController";
+import GenericRepository from "@TenshiJS/generics/Repository/GenericRepository";
+import { ConstFunctions, ConstHTTPRequest, ConstMessagesJson } from "@TenshiJS/consts/Const";
+import { Subscription } from "@TenshiJS/entity/Subscription";
+import { User } from "@TenshiJS/entity/User";
+import { eventContextOf } from "@TenshiJS/events/EventContext";
+import { dateQuery, idParam, pageOf, paginationOf, textQuery } from "@TenshiJS/helpers/RequestParams";
+import { defaultPlanCode, getPlan, getPrice, isPurchasable, listPublicPlans, planCatalog, planToResponse, purchasePrice } from "@TenshiJS/billing/Plans";
+import { CatalogPrice } from "@TenshiJS/billing/PlanCatalog";
+import { billingOwnerOf } from "@TenshiJS/billing/BillingOwner";
+import { requestHash, requireIdempotencyKey } from "@TenshiJS/payments/PaymentService";
+import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
+import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
+import JWTObject from "@TenshiJS/objects/JWTObject";
+import { changeToResponse, redemptionToResponse } from "@TenshiJS/builtin/billing/dtos/BillingDTO";
+
+/** B1, multi-tenant: who may buy, change or cancel the plan of the active organization (and redeem coupons for it). */
+export const BILLING_PERMISSION = "organization.billing";
+import { SubscriptionError } from "@TenshiJS/billing/SubscriptionService";
+import { PaymentProviderFactory } from "@TenshiJS/payments/PaymentProviderFactory";
+import { PAYMENT_PROVIDER_NAMES } from "@TenshiJS/payments/PaymentConfig";
+import { paymentServices } from "@TenshiJS/payments";
+import { paymentToResponse, subscriptionToResponse } from "@TenshiJS/builtin/payments/dtos/PaymentDTO";
+import { PAYMENT_RULES } from "@TenshiJS/builtin/payments/utils/PaymentErrorRules";
+import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
+
+/*
+    Plans, the subscription of the logged-in user, its usage, and the admin routes of the
+    subscriptions (see BillingRoutes.ts). The price always comes from plan_prices of the database
+    : a client never sends an amount.
+*/
+export default class BillingController extends ActionController {
+
+    constructor() {
+        super(Subscription);
+    }
+
+    private get services() {
+        return paymentServices();
+    }
+
+    /** GET /plans (public): the public plans and the payment providers that are on, with their flows. */
+    async plans(reqHandler: RequestHandler): Promise<any> {
+        const httpExec = this.httpExec(reqHandler);
+        try {
+            const providers = PAYMENT_PROVIDER_NAMES.flatMap(name => {
+                try {
+                    return [{ name, flows: PaymentProviderFactory.forName(name).capabilities().flows }];
+                } catch {
+                    return [];
+                }
+            });
+            return httpExec.successAction({ plans: await listPublicPlans(), default_plan: await defaultPlanCode(),
+                                            payment_providers: isModuleActive("payments") ? providers : [] }, ConstHTTPRequest.GET_ALL_SUCCESS);
+        } catch (error) {
+            return httpExec.generalError(error, reqHandler.getMethod(), this.getControllerName());
+        }
+    }
+
+    /** GET /me/subscription -> { plan, subscription } (subscription null = on the default plan) */
+    async mySubscription(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ viewer, httpExec }) => {
+            const subscription = await this.services.subscriptions.current(viewer.userId);
+            const plan = await getPlan(await this.services.subscriptions.planCodeOf(viewer.userId));
+            return httpExec.successAction({ plan: plan ? planToResponse(plan) : null,
+                                            subscription: subscription ? subscriptionToResponse(subscription) : null }, ConstHTTPRequest.GET_BY_ID_SUCCESS);
+        });
+    }
+
+    /**
+     * POST /me/subscription { plan_code, provider?, flow?, payment_method_token?, manual_method? }
+     * Header Idempotency-Key required (400 without it; the same key answers the first payment again
+     * and with another request 422). A plan with a free trial the user never had starts at once;
+     * otherwise a payment of the plan's price starts and the answer has its next_action.
+     */
+    /**
+     * B1, multi-tenant: the subscription is of the organization, so only its owner (or a role with
+     * organization.billing) buys, changes or cancels it; in single mode every user pays its own.
+     */
+    private async mayPay(jwt: JWTObject): Promise<boolean> {
+        return !isMultiTenant() || (await getPermissionService().check(jwt.role, BILLING_PERMISSION)).allowed;
+    }
+
+    /** The customer data of the payer (never card data). */
+    private async customerOf(userId: string) {
+        const user: User | null = await new GenericRepository(User).findById(userId, true);
+        return { id: userId, email: user?.email ?? null, firstName: user?.first_name ?? null, lastName: user?.last_name ?? null };
+    }
+
+    async subscribe(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            const req = reqHandler.getRequest();
+            const body = req.body ?? {};
+            const planCode = typeof body.plan_code === "string" ? body.plan_code : "";
+            const plan = await getPlan(planCode);
+            if (!plan) return httpExec.dynamicError("VALIDATIONS", "PLAN_UNKNOWN");
+            // One of its prices (price_id), or its first price to sell
+            const price = isPurchasable(plan) ? purchasePrice(plan, Number.isInteger(body.price_id) ? body.price_id : null) : null;
+            if (!price) return httpExec.dynamicError("VALIDATIONS", "PLAN_NOT_PURCHASABLE");
+            const context = eventContextOf(reqHandler.getResponse());
+            const key = textQuery(req.header("idempotency-key"), 100);
+            const owner = billingOwnerOf(viewer.userId);
+
+            // A coupon of the body is redeemed with the request (the same key never redeems twice)
+            if (typeof body.coupon_code === "string" && body.coupon_code.trim() !== "") {
+                await this.services.coupons.redeem(owner, body.coupon_code, `${requireIdempotencyKey(key)}:coupon`, requestHash({ code: body.coupon_code.trim().toUpperCase() }), context);
+            }
+
+            const trial = await this.services.subscriptions.startTrial(viewer.userId, planCode, context, price.id);
+            if (trial) {
+                await trial.events.publish();
+                return httpExec.successAction({ subscription: subscriptionToResponse(trial.subscription), payment: null, next_action: { type: "none" } },
+                    "SUBSCRIPTION_TRIAL_STARTED");
+            }
+
+            const current = await this.services.subscriptions.current(viewer.userId);
+            const renewing = current !== null && current.plan_code === planCode;
+            const coupon = await this.services.coupons.discountFor(owner.ownerId, plan, price);
+            const discount = coupon?.discount ?? 0;
+            if (price.amount - discount <= 0) {
+                // A coupon of 100 %: nothing to charge (it works as a payment that succeeded)
+                const free = await this.services.subscriptions.applyFreeCharge(owner, planCode, price, renewing ? "renewal" : "subscription", discount,
+                    coupon?.redemptionId ?? null, context);
+                await free.events.publish();
+                return httpExec.successAction({ subscription: free.subscription ? subscriptionToResponse(free.subscription) : null, payment: null,
+                                                next_action: { type: "none" } }, "SUBSCRIPTION_STARTED_FREE");
+            }
+            const started = await this.services.payments.startPayment({
+                userId: viewer.userId, customer: await this.customerOf(viewer.userId),
+                amount: price.amount - discount, currency: price.currency, description: `${plan.name} (${price.interval ?? price.type})`,
+                provider: typeof body.provider === "string" ? body.provider : null, flow: typeof body.flow === "string" ? body.flow : null,
+                purpose: renewing ? "renewal" : "subscription", planCode, priceId: price.id,
+                organizationId: owner.tenantId, couponRedemptionId: coupon?.redemptionId ?? null, discountAmount: discount,
+                subscriptionId: renewing ? current!.id : null,
+                paymentMethodToken: typeof body.payment_method_token === "string" ? body.payment_method_token : null,
+                manualMethod: typeof body.manual_method === "string" ? body.manual_method : null,
+                idempotencyKey: key, context,
+                // The retry of the same request is compared with what the client sent, not with what
+                // the server derived (the purpose changes once the first payment started the plan)
+                requestFingerprint: {
+                    plan_code: planCode, provider: body.provider ?? null, flow: body.flow ?? null,
+                    payment_method_token: body.payment_method_token ?? null, manual_method: body.manual_method ?? null,
+                    ...(body.price_id !== undefined ? { price_id: body.price_id } : {}),
+                    ...(body.coupon_code !== undefined ? { coupon_code: body.coupon_code } : {}),
+                },
+            });
+            const subscription = await this.services.subscriptions.current(viewer.userId);
+            return httpExec.successAction({
+                payment: paymentToResponse(started.payment, true), next_action: started.nextAction,
+                subscription: subscription ? subscriptionToResponse(subscription) : null,
+            }, started.payment.status === "unknown" ? "PAYMENT_BEING_VERIFIED_STARTED" : "SUBSCRIPTION_STARTED");
+        });
+    }
+
+    /**
+     * POST /me/subscription/change { price_id, provider?, flow?, payment_method_token?, manual_method? }
+     * (B1, Idempotency-Key required). Upgrade: now, with the prorated charge (its payment's
+     * next_action) or credit; downgrade: at the end of the period. See tenshi/billing/PlanChangeService.ts.
+     */
+    async change(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            const req = reqHandler.getRequest();
+            const body = req.body ?? {};
+            if (!Number.isInteger(body.price_id) || body.price_id <= 0) {
+                throw new SubscriptionError("invalid_request", "price_id is required: the id of the new price (GET /plans)");
+            }
+            const key = requireIdempotencyKey(textQuery(req.header("idempotency-key"), 100));
+            const context = eventContextOf(reqHandler.getResponse());
+            const fingerprint = { price_id: body.price_id, provider: body.provider ?? null, flow: body.flow ?? null,
+                                  payment_method_token: body.payment_method_token ?? null, manual_method: body.manual_method ?? null };
+            const result = await this.services.changes.change({
+                userId: viewer.userId, toPriceId: body.price_id, idempotencyKey: key, requestHash: requestHash(fingerprint), context,
+                // The prorated charge of an upgrade: a payment of purpose "change" (one per change)
+                startPayment: async (change, subscription) => {
+                    const price = await getPrice(change.to_price_id);
+                    const started = await this.services.payments.startPayment({
+                        userId: viewer.userId, customer: await this.customerOf(viewer.userId), amount: Number(change.charge),
+                        currency: (price as CatalogPrice).currency, description: `Change of plan to ${subscription.plan_code}`,
+                        provider: typeof body.provider === "string" ? body.provider : null, flow: typeof body.flow === "string" ? body.flow : null,
+                        purpose: "change", planCode: ((await planCatalog()).byId.get((price as CatalogPrice).planId))?.code ?? null, priceId: change.to_price_id,
+                        organizationId: subscription.tenant_id ?? null, subscriptionId: subscription.id,
+                        paymentMethodToken: typeof body.payment_method_token === "string" ? body.payment_method_token : null,
+                        manualMethod: typeof body.manual_method === "string" ? body.manual_method : null,
+                        idempotencyKey: `change:${change.id}`, requestFingerprint: { change: change.id }, context,
+                    });
+                    await this.services.subscriptions.records.linkChangePayment(change.id, started.payment.id);
+                    return { payment: started.payment, nextAction: started.nextAction };
+                },
+            });
+            const subscription = (await this.services.subscriptions.current(viewer.userId)) ?? result.subscription;
+            return httpExec.successAction({
+                change: changeToResponse(result.change), subscription: subscriptionToResponse(subscription),
+                payment: result.payment ? paymentToResponse(result.payment, true) : null, next_action: result.nextAction,
+            }, result.change.status === "scheduled" ? "SUBSCRIPTION_CHANGE_SCHEDULED" : result.change.status === "applied" ? "SUBSCRIPTION_CHANGED" : "SUBSCRIPTION_CHANGE_PAYMENT");
+        });
+    }
+
+    /** POST /me/coupons/redeem { code } (B1, Idempotency-Key required): the next charges of the owner are discounted. */
+    async redeemCoupon(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            const req = reqHandler.getRequest();
+            const code = typeof req.body?.code === "string" ? req.body.code.trim().toUpperCase() : "";
+            if (code === "") throw new SubscriptionError("invalid_request", "code is required: the code of the coupon");
+            const key = requireIdempotencyKey(textQuery(req.header("idempotency-key"), 100));
+            const { redemption, coupon } = await this.services.coupons.redeem(billingOwnerOf(viewer.userId), code, key, requestHash({ code }),
+                eventContextOf(reqHandler.getResponse()));
+            return httpExec.successAction(redemptionToResponse(redemption, coupon), "COUPON_REDEEMED");
+        });
+    }
+
+    /** GET /me/coupons: the coupons the owner redeemed (its organization's in multi-tenant mode). */
+    async myCoupons(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ viewer, httpExec }) => {
+            const rows = await this.services.coupons.redemptionsOf(billingOwnerOf(viewer.userId).ownerId);
+            return httpExec.successAction(rows.map(row => redemptionToResponse(row.redemption, row.coupon)), ConstHTTPRequest.GET_ALL_SUCCESS);
+        });
+    }
+
+    /** POST /me/subscription/cancel: it ends at the end of the current period. */
+    async cancel(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            const { subscription, events } = await this.services.subscriptions.cancelAtPeriodEnd(viewer.userId, eventContextOf(reqHandler.getResponse()));
+            await events.publish();
+            return httpExec.successAction(subscriptionToResponse(subscription), "SUBSCRIPTION_CANCELED");
+        });
+    }
+
+    /** GET /me/usage -> { plan, metrics: [{ metric, period, limit, used, remaining, resets_at }] } */
+    async usage(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ viewer, httpExec }) => {
+            const { plan, metrics } = await this.services.quotas.usageOf(viewer.userId);
+            return httpExec.successAction({ plan, metrics: metrics.map(metric => ({
+                metric: metric.metric, period: metric.period, limit: metric.limit, used: metric.used, remaining: metric.remaining,
+                resets_at: metric.resetsAt ? metric.resetsAt.toISOString() : null,
+            })) }, ConstHTTPRequest.GET_BY_ID_SUCCESS);
+        });
+    }
+
+    /** GET /subscriptions?user_id=&status=&plan_code=&page=&size= (admin, module SUBSCRIPTION) */
+    async list(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ httpExec }) => {
+            const query = reqHandler.getRequest().query;
+            const { page, size } = pageOf(reqHandler.getRequest());
+            const { rows, total } = await this.services.subscriptions.list({
+                userId: textQuery(query.user_id, 100), status: textQuery(query.status, 20), planCode: textQuery(query.plan_code, 50),
+            }, page, size);
+            return httpExec.successAction(rows.map(subscriptionToResponse), ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
+        });
+    }
+
+    /** POST /subscriptions { user_id, plan_code, current_period_end? } (admin): assigns a plan without a payment */
+    async assign(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, ConstFunctions.CREATE, async ({ httpExec }) => {
+            const body = reqHandler.getRequest().body ?? {};
+            const end = dateQuery(body.current_period_end);
+            if (typeof body.user_id !== "string" || body.user_id === "" || end === "invalid") {
+                throw new SubscriptionError("invalid_request", "Send user_id, plan_code and optionally current_period_end (ISO 8601)");
+            }
+            if (!(await new GenericRepository(User).findById(body.user_id, true))) {
+                throw new SubscriptionError("invalid_request", "The user does not exist");
+            }
+            const { subscription, events } = await this.services.subscriptions.assign(body.user_id, String(body.plan_code ?? ""), end,
+                eventContextOf(reqHandler.getResponse()));
+            await events.publish();
+            return httpExec.successAction(subscriptionToResponse(subscription), ConstHTTPRequest.INSERT_SUCCESS);
+        });
+    }
+
+    /** PUT /subscriptions/:id { plan_code?, current_period_end?, cancel_at_period_end?, status? ("canceled" | "expired": ends now) } (admin) */
+    async update(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, ConstFunctions.UPDATE, async ({ httpExec }) => {
+            const id = idParam(reqHandler.getRequest());
+            if (id === null) return httpExec.paramsError();
+            const { subscription, events } = await this.services.subscriptions.adminUpdate(id, reqHandler.getRequest().body ?? {},
+                eventContextOf(reqHandler.getResponse()));
+            await events.publish();
+            return httpExec.successAction(subscriptionToResponse(subscription), "SUBSCRIPTION_UPDATED");
+        });
+    }
+
+    /** POST /examples/quota/match: a sample route that spends 1 of the quota matches_per_week (see BillingRoutes). */
+    async quotaExample(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ httpExec }) =>
+            httpExec.successAction({ done: true, quota: reqHandler.getResponse().locals.quota ?? null }, ConstHTTPRequest.INSERT_SUCCESS));
+    }
+
+    protected answerError(reqHandler: RequestHandler, error: unknown) {
+        return this.answerRules(reqHandler, error, PAYMENT_RULES);
+    }
+}

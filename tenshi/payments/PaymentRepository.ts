@@ -1,0 +1,103 @@
+import { EntityManager } from "typeorm";
+import GenericRepository from "tenshi/generics/Repository/GenericRepository";
+import { Payment } from "tenshi/entity/Payment";
+
+/** Filters of the admin listing (GET /payments). */
+export interface PaymentFilters {
+    userId?: string | null;
+    status?: string | null;
+    provider?: string | null;
+    flow?: string | null;
+    from?: Date | null;
+    to?: Date | null;
+}
+
+/** The SQL of payments. Methods with [manager] work inside a transaction of the caller. */
+export class PaymentRepository extends GenericRepository {
+
+    constructor() {
+        super(Payment);
+    }
+
+    private async target(manager?: EntityManager): Promise<EntityManager> {
+        return manager ?? this.getEntityManager();
+    }
+
+    async findPayment(id: number, manager?: EntityManager): Promise<Payment | null> {
+        return (await this.target(manager)).findOne(Payment, { where: { id } });
+    }
+
+    /** The payment [id] locked until the transaction of [manager] ends (two changes never mix). */
+    async lockPayment(id: number, manager: EntityManager): Promise<Payment | null> {
+        const rows = await manager.query("SELECT * FROM payments WHERE id = ? FOR UPDATE", [id]);
+        return rows.length > 0 ? Object.assign(new Payment(), rows[0], { amount: Number(rows[0].amount), amount_refunded: Number(rows[0].amount_refunded) }) : null;
+    }
+
+    async findByIdempotencyKey(key: string): Promise<Payment | null> {
+        return (await this.target()).findOne(Payment, { where: { idempotency_key: key } });
+    }
+
+    /** The payment of a provider by its id there, or by our reference (some providers only send that back). */
+    async findForProvider(provider: string, providerPaymentId: string | null | undefined, reference: string | null | undefined): Promise<Payment | null> {
+        const manager = await this.target();
+        if (providerPaymentId) {
+            const found = await manager.findOne(Payment, { where: { provider, provider_payment_id: providerPaymentId } });
+            if (found) return found;
+        }
+        return reference ? manager.findOne(Payment, { where: { provider, reference } }) : null;
+    }
+
+    async savePayment(payment: Partial<Payment>, manager?: EntityManager): Promise<Payment> {
+        return (await this.target(manager)).save(Payment, Object.assign(new Payment(), payment));
+    }
+
+    async list(filters: PaymentFilters, page: number, size: number): Promise<{ rows: Payment[]; total: number }> {
+        await this.ready();
+        const query = this.getRepository().createQueryBuilder("p");
+        if (filters.userId) query.andWhere("p.user_id = :userId", { userId: filters.userId });
+        if (filters.status) query.andWhere("p.status = :status", { status: filters.status });
+        if (filters.provider) query.andWhere("p.provider = :provider", { provider: filters.provider });
+        if (filters.flow) query.andWhere("p.flow = :flow", { flow: filters.flow });
+        if (filters.from) query.andWhere("p.created_date >= :from", { from: filters.from });
+        if (filters.to) query.andWhere("p.created_date <= :to", { to: filters.to });
+        const [rows, total] = await query.orderBy("p.id", "DESC").skip((page - 1) * size).take(size).getManyAndCount();
+        return { rows, total };
+    }
+
+    /** Pending payments created between [olderThan] and [newerThan] (the reconciliation asks their provider). */
+    async pendingBetween(newerThan: Date, olderThan: Date, limit: number = 200): Promise<Payment[]> {
+        const manager = await this.target();
+        const rows = await manager.query(
+            "SELECT * FROM payments WHERE status IN ('pending', 'requires_action') AND provider <> 'manual' AND provider_payment_id IS NOT NULL " +
+            "AND created_date > ? AND created_date <= ? ORDER BY id LIMIT ?", [newerThan, olderThan, limit]);
+        return rows.map((row: any) => Object.assign(new Payment(), row, { amount: Number(row.amount), amount_refunded: Number(row.amount_refunded) }));
+    }
+
+    /** The payments "unknown" (no clear answer of the provider), oldest first: the reconciliation asks their provider. */
+    async unknownPayments(limit: number = 200): Promise<Payment[]> {
+        const manager = await this.target();
+        const rows = await manager.query("SELECT * FROM payments WHERE status = 'unknown' ORDER BY id LIMIT ?", [limit]);
+        return rows.map((row: any) => Object.assign(new Payment(), row, { amount: Number(row.amount), amount_refunded: Number(row.amount_refunded) }));
+    }
+
+    /** Whether [userId] has a payment being verified (a new one could charge twice until it is known). */
+    async hasUnknownPayment(userId: string): Promise<boolean> {
+        const manager = await this.target();
+        const rows = await manager.query("SELECT id FROM payments WHERE user_id = ? AND status = 'unknown' LIMIT 1", [userId]);
+        return rows.length > 0;
+    }
+
+    /**
+     * Pending payments created before [before] that nobody finished (abandoned checkouts). Manual
+     * ones with a receipt waiting for an admin are not included, and "unknown" ones never are (only
+     * the reconciliation decides them).
+     */
+    async abandonedBefore(before: Date, limit: number = 200): Promise<Payment[]> {
+        const manager = await this.target();
+        const rows = await manager.query(
+            "SELECT * FROM payments p WHERE p.status IN ('pending', 'requires_action') AND p.created_date <= ? " +
+            "AND NOT EXISTS (SELECT 1 FROM payment_proofs f WHERE f.payment_id = p.id AND f.status = 'submitted') ORDER BY p.id LIMIT ?",
+            [before, limit]);
+        return rows.map((row: any) => Object.assign(new Payment(), row, { amount: Number(row.amount), amount_refunded: Number(row.amount_refunded) }));
+    }
+}

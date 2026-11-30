@@ -1,0 +1,381 @@
+# Pagos y conciliación
+
+> **Módulos cubiertos:** `payments`
+> **Nivel:** avanzado  ·  **Tiempo de lectura:** 24 min
+> English: [original](../../en/modules/payments.md)
+
+## Contenido
+
+- [1. Qué es y para qué sirve](#1-qué-es-y-para-qué-sirve)
+- [2. Un ejemplo pequeño y completo](#2-un-ejemplo-pequeño-y-completo)
+- [3. Cómo funciona por dentro](#3-cómo-funciona-por-dentro)
+- [4. Por qué se hizo así](#4-por-qué-se-hizo-así)
+- [5. Qué protege](#5-qué-protege)
+- [6. Estudia las pruebas](#6-estudia-las-pruebas)
+- [7. Para entrevistas](#7-para-entrevistas)
+- [8. Pruébalo tú](#8-pruébalo-tú)
+
+## 1. Qué es y para qué sirve
+
+El módulo `payments` mueve dinero: crea un pago con un **proveedor** (Stripe, PayPal, Tilopay, una transferencia **manual**, o uno **falso** para desarrollo), lo sigue con una **máquina de estados**, recibe los «webhooks» del proveedor, hace **reembolsos** y **concilia** (vuelve a revisar) los pagos cuyo resultado es desconocido.
+
+Su promesa más difícil es sencilla de decir: **nunca cobrar dos veces y nunca perder un pago**, aunque la red falle, un cliente haga doble clic o el proveedor responda tarde. Los planes y las suscripciones están en la [guía de billing](billing.md); un pago exitoso es lo que inicia una suscripción.
+
+## 2. Un ejemplo pequeño y completo
+
+Todos los ejemplos usan el **proveedor falso** (`PAYMENTS.PROVIDERS.FAKE.ENABLED`, activo en la configuración de ejemplo): no cobra nada, tiene los cuatro flujos y se comporta como uno real. En producción **se rechaza**.
+
+**El token de pago le dice al proveedor falso qué hacer** (un front end real obtiene un token de Stripe.js o del SDK de Tilopay; el número de tarjeta nunca toca tu servidor):
+
+| `payment_method_token` | Resultado |
+|------------------------|-----------|
+| `fake_tok_success` | Cobrado al instante. |
+| `fake_tok_3ds` | Necesita 3-D Secure (`requires_action`). |
+| `fake_tok_decline` | Tarjeta rechazada (`failed`). |
+| `fake_tok_timeout` | **Cobrado, pero la respuesta se pierde** (un timeout): el pago pasa a `unknown`. |
+| `fake_tok_unreachable` | La petición nunca llega; no se cobra nada. |
+
+**Paso 1. La llave es obligatoria.** Una petición que crea un pago sin el encabezado `Idempotency-Key` se rechaza y **no se crea nada**:
+
+```bash
+curl -X POST http://localhost:3000/me/subscription \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}" -H "Content-Type: application/json" \
+  -d '{ "plan_code": "pro", "provider": "fake", "flow": "direct", "payment_method_token": "fake_tok_success" }'
+```
+
+```json
+{
+  "status": { "id": 6, "message": "Validations Error", "http_code": 400 },
+  "data": null,
+  "info": "Send the header Idempotency-Key (a unique text of up to 100 characters per operation, e.g. a UUID): the same key again answers the first result instead of charging twice"
+}
+```
+
+**Paso 2. Paga con una llave.** El front end crea una llave por operación (un UUID) y la reutiliza en un reintento.
+
+```bash
+curl -X POST http://localhost:3000/me/subscription \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: {{unique_key}}" \
+  -d '{ "plan_code": "pro", "provider": "fake", "flow": "direct", "payment_method_token": "fake_tok_success" }'
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "payment": {
+      "id": 2852,
+      "reference": "PAY-ZLX85VDTBQ",
+      "user_id": "608c0852-6b7c-45ce-ac98-a6fb5c964099",
+      "amount": 700,
+      "amount_display": "7.00",
+      "currency": "USD",
+      "status": "succeeded",
+      "flow": "direct",
+      "provider": "fake",
+      "purpose": "subscription",
+      "plan_code": "pro",
+      "subscription_id": 1041,
+      "amount_refunded": 0,
+      "failure_reason": null,
+      "created_date": "2026-11-30T00:09:36.000Z",
+      "succeeded_at": "2026-11-30T00:09:36.000Z",
+      "next_action": { "type": "none" }
+    },
+    "next_action": { "type": "none" },
+    "subscription": { "id": 1041, "plan_code": "pro", "status": "active", "...": "..." }
+  },
+  "info": "Follow next_action to pay; the plan starts when the payment succeeds"
+}
+```
+
+| Campo | Significado |
+|-------|-------------|
+| `amount` | Unidades menores (centavos). Viene del **plan**, nunca de la petición. |
+| `reference` | Un id público (`PAY-` más 10 caracteres sin parecidos) para mostrar al cliente y para encontrar el pago en el proveedor. |
+| `status` | Uno de los estados de la sección 3. |
+| `flow` | `direct` (un token que paga al instante), `redirect` (la página del proveedor), `embedded` (un widget en tu página) o `manual` (una transferencia bancaria aprobada por un admin). |
+| `purpose` | Para qué es el dinero: `subscription`, `change` (un cambio de plan) o un propósito registrado por otro módulo. |
+| `next_action` | Lo que el front end debe hacer ahora: `none`, `authenticate`, `redirect`, `embedded` o `manual_instructions`. |
+| `amount_refunded` | Total ya reembolsado. |
+
+Enviar la **misma llave con la misma petición** responde el mismo pago otra vez, sin un segundo cobro. La misma llave con **otra** petición se rechaza con `422` y no cambia nada:
+
+```json
+{ "status": { "id": 14, "message": "Unprocessable Entity", "http_code": 422 }, "data": null,
+  "info": "This Idempotency-Key was already used with a different request: use a new key for a new operation" }
+```
+
+**Paso 3. 3-D Secure y el webhook.** Con `fake_tok_3ds` el pago queda en `requires_action` y `next_action` le dice al front end que autentique:
+
+```json
+{
+  "payment": { "id": 2853, "status": "requires_action", "amount": 700, "provider": "fake", "...": "..." },
+  "next_action": {
+    "type": "authenticate",
+    "provider": "fake",
+    "client_secret": "<client-secret>",
+    "url": "https://checkout.fake.invalid/pay/3ds?payment=fake_pay_GprL0F24MDtAHdgD"
+  },
+  "subscription": null
+}
+```
+
+Cuando el cliente termina, el proveedor llama a Tenshi (un **webhook**). El proveedor falso firma sus webhooks como uno real, con el encabezado `Fake-Signature: t=<timestamp>,v1=<HMAC-SHA256 of "<timestamp>.<body>">`:
+
+```bash
+curl -X POST http://localhost:3000/payments/webhooks/fake \
+  -H "Fake-Signature: {{signature}}" -H "Content-Type: application/json" \
+  -d '{ "id": "evt-1", "type": "payment.succeeded", "data": { "payment_id": "fake_pay_GprL0F24MDtAHdgD", "amount": 700, "currency": "USD" } }'
+```
+
+```json
+{ "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": { "received": 1, "duplicates": 0 }, "info": "Webhook received" }
+```
+
+Los proveedores repiten los webhooks. El mismo evento otra vez se responde `200` y se **ignora**:
+
+```json
+{ "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": { "received": 0, "duplicates": 1 }, "info": "Webhook already received: it is processed only once" }
+```
+
+Una petición con una firma incorrecta recibe `400 "Invalid webhook signature"`. Después de que la cola procesa el evento, `GET /me/payments/{{id}}` responde `"status": "succeeded"` con un `succeeded_at`, y la suscripción queda activa.
+
+**Paso 4. La respuesta que nunca llegó (`unknown`).** Con `fake_tok_timeout` el proveedor **cobró** pero la respuesta se perdió. Tenshi no puede saberlo, así que **no** marca el pago como fallido. Responde `200` con `unknown`:
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "payment": {
+      "id": 2854, "reference": "PAY-Z2FKWF9RMX", "amount": 700, "status": "unknown",
+      "flow": "direct", "provider": "fake", "failure_reason": "provider_unavailable",
+      "subscription_id": null, "next_action": { "type": "none" }, "...": "..."
+    },
+    "next_action": { "type": "none" },
+    "subscription": null
+  },
+  "info": "The payment provider did not answer in time: the payment is being verified (status unknown). Check it with GET /me/payments/:id; do not pay again"
+}
+```
+
+Mientras tanto el cliente no puede cometer el mismo error dos veces. Un pago nuevo, incluso con una llave **distinta**, se rechaza con `409`:
+
+```json
+{ "status": { "id": 17, "message": "Conflict", "http_code": 409 }, "data": null,
+  "info": "A payment of yours is being verified with the provider (it did not answer in time): wait a few minutes and check GET /me/payments" }
+```
+
+Cancelarlo también da `409` (`"The payment is being verified with the provider: it cannot be canceled now"`). Cuando corre el **trabajo de conciliación**, le pregunta al proveedor y encuentra el pago por la idempotency key que envió:
+
+```json
+{
+  "data": {
+    "id": 2854, "reference": "PAY-Z2FKWF9RMX", "amount": 700, "status": "succeeded",
+    "subscription_id": 1043, "failure_reason": null, "succeeded_at": "2026-11-30T00:09:37.000Z",
+    "next_action": { "type": "none" }, "proofs": []
+  },
+  "info": "Get Entry Successful"
+}
+```
+
+**Paso 5. Un pago manual** (una transferencia bancaria, SINPE Móvil...). No hay proveedor al que llamar: Tenshi responde las instrucciones con la referencia y espera a un admin.
+
+```json
+{
+  "payment": { "id": 2855, "reference": "PAY-NYQ5E9LF8M", "status": "pending", "flow": "manual", "provider": "manual", "...": "..." },
+  "next_action": {
+    "type": "manual_instructions",
+    "method": "SINPE_MOVIL",
+    "reference": "PAY-NYQ5E9LF8M",
+    "amount": 700,
+    "currency": "USD",
+    "amount_display": "7.00 USD",
+    "instructions": {
+      "label": "SINPE Movil",
+      "phone": "8888-0000",
+      "account_name": "Empresa Ejemplo S.A.",
+      "instructions": "Send the amount by SINPE Movil to the phone shown, write the reference in the description and upload the receipt."
+    },
+    "upload_url": "/me/payments/2855/proof"
+  }
+}
+```
+
+El cliente sube el comprobante (`POST /me/payments/:id/proof`, una imagen) y un admin decide: `POST /payments/:id/approve` con `{ "note": "received in the bank statement" }` da `"status": "succeeded"`, `"info": "Payment approved"` e inicia el plan; `POST /payments/:id/reject` con un `reason` lo deja en `failed`. Ambos quedan escritos en la auditoría de seguridad.
+
+**Paso 6. Reembolsos.** El admin reembolsa una parte del pago (el `Idempotency-Key` también es obligatorio aquí):
+
+```bash
+curl -X POST http://localhost:3000/payments/2852/refund \
+  -H "Authorization: Bearer {{admin_token}}" -H "x-api-key: {{api_key}}" -H "Idempotency-Key: {{unique_key}}" \
+  -H "Content-Type: application/json" -d '{ "amount": 200, "reason": "goodwill" }'
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "payment": { "id": 2852, "amount": 700, "status": "partially_refunded", "amount_refunded": 200, "...": "..." },
+    "refund": {
+      "id": 504, "payment_id": 2852, "amount": 200, "currency": "USD", "status": "succeeded",
+      "reason": "goodwill", "created_by": "7e4d560b-5d2a-4fde-8965-f499f36e1ebf",
+      "failure_reason": null, "created_date": "2026-11-30T00:09:37.000Z"
+    }
+  },
+  "info": "Refund registered"
+}
+```
+
+Pedir más de lo que queda (aquí 600 cuando quedan 500) responde `400`: `"At most 500 minor units are left to refund"`. Un cliente que llama a la misma ruta recibe `403`. Si omites `amount`, se reembolsa todo lo que queda.
+
+## 3. Cómo funciona por dentro
+
+**La máquina de estados** (`tenshi/payments/PaymentStateMachine.ts`) es el **único** lugar que dice cómo puede cambiar un pago. Todo lo que cambia `payments.status` (la respuesta del proveedor, un webhook, la conciliación, un admin) pasa por `assertTransition`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending
+    pending --> requires_action
+    pending --> unknown
+    pending --> succeeded
+    pending --> failed
+    pending --> canceled
+    requires_action --> pending
+    requires_action --> unknown
+    requires_action --> succeeded
+    requires_action --> failed
+    requires_action --> canceled
+    unknown --> pending
+    unknown --> requires_action
+    unknown --> succeeded
+    unknown --> failed
+    unknown --> canceled
+    succeeded --> partially_refunded
+    succeeded --> refunded
+    partially_refunded --> partially_refunded
+    partially_refunded --> refunded
+```
+
+`failed`, `canceled` y `refunded` son **finales**. Un webhook tardío que ya no encaja (un "failed" después de "succeeded") lo rechaza la máquina y se guarda como `ignored` con el motivo `A payment cannot go from succeeded to failed`. El mismo estado otra vez no es un cambio (los proveedores repiten eventos). De `unknown` ("por conciliar") solo se sale por la **conciliación**.
+
+**Adapter + Factory.** Cada proveedor es una clase que implementa `IPaymentProvider` (`tenshi/payments/providers/`): `createPayment`, `retrievePayment`, `confirmPayment`, `cancelPayment`, `refund`, `findPayment`, `findRefund`, `parseWebhook` y `capabilities()` (qué flujos soporta). `PaymentProviderFactory.forName("stripe")` revisa la configuración (un proveedor apagado responde `404` con la llave que lo enciende) y devuelve el adaptador, reutilizado mientras su configuración no cambie. `PaymentService` nunca sabe con qué proveedor habla. Para agregar uno, escribe una clase que implemente la interfaz y agrégala al `switch` de la fábrica (o usa `PaymentProviderFactory.useProvider()` en las pruebas).
+
+| Proveedor | Flujos | Notas |
+|-----------|--------|-------|
+| `fake` | direct, redirect, embedded, manual | Solo desarrollo y pruebas; se rechaza en producción. |
+| `stripe` | direct (con 3-D Secure), redirect (Checkout), embedded (Payment Element) | Stripe puede renovar suscripciones por sí mismo. |
+| `paypal` | redirect | Orders v2; el webhook se verifica llamando a PayPal. |
+| `tilopay` | redirect, embedded | Su webhook es solo una pista: el pago se vuelve a leer. |
+| `manual` | manual | Instrucciones de `PAYMENTS.PROVIDERS.MANUAL.METHODS`; un admin aprueba. |
+
+**PCI.** Ningún método recibe un número de tarjeta. El flujo `direct` recibe un **token** creado en el navegador por la propia biblioteca del proveedor, así que los datos de la tarjeta van del cliente al proveedor y tu servidor se queda fuera del alcance más pesado de PCI DSS.
+
+**Crear un pago** (`PaymentService.startPayment`):
+1. Revisa que el proveedor esté activo y soporte el flujo, que el monto sea un entero positivo y que la moneda sea ISO 4217.
+2. Exige `Idempotency-Key` (de 1 a 100 caracteres). La llave guardada es `<user>:<key>` (índice único). También guarda un **hash SHA-256 de la petición**: la misma llave con la misma petición devuelve el primer pago; con otra petición es un `422`.
+3. Si el usuario ya tiene un pago `unknown`, lo rechaza (`409`).
+4. Guarda el pago como `pending` (con su llave única), **y luego** llama al proveedor con su propia idempotency key `payment:<id>`. Si dos peticiones idénticas llegan en el mismo instante, la segunda choca con el índice único y recibe el primer pago.
+5. Si el proveedor responde con un **rechazo claro** (tarjeta rechazada), el pago pasa a `failed`. Si responde con un timeout, un error de red, un 5xx o un cuerpo ilegible, pasa a `unknown`, nunca a `failed`: el proveedor pudo haber cobrado.
+6. El resultado pasa por `applyStatus` (la máquina de estados). Los eventos (`payment.succeeded`...) esperan el commit; el módulo del propósito (billing inicia la suscripción) se ejecuta **dentro** de la transacción del pago, con su fila bloqueada.
+
+**Webhooks** (`POST /payments/webhooks/:provider`, público, con límite de peticiones por IP):
+1. El adaptador verifica la petición (una firma con marca de tiempo, o preguntándole al proveedor). Una firma mala es `400`.
+2. Cada evento se guarda **una sola vez** en `payment_events` (único por proveedor e id de evento) y se crea un trabajo («job») de cola `payments.process_event`. La respuesta es rápida, porque los proveedores reintentan los endpoints lentos.
+3. El «worker» aplica el evento a través de la máquina de estados. Un evento que no encaja se marca `ignored`, igual que uno para un pago desconocido.
+
+**Conciliación** (trabajo `tenshi:payments-reconcile`, cada 15 minutos, `PaymentMaintenance.reconcile`):
+- A los pagos pendientes con más de `PAYMENTS.RECONCILE_AFTER_MINUTES` (30) se les pregunta a su proveedor (un webhook que nunca llegó, un cliente que cerró la pestaña).
+- Cada pago y reembolso `unknown` se busca con `findPayment` / `findRefund` por su id o por la idempotency key que envió. **Lo que el proveedor sabe se aplica de inmediato.** "No está allí" solo se cree después de `RECONCILE_AFTER_MINUTES` (la petición podría seguir en camino), y entonces el pago pasa a `failed` o el reembolso libera su monto.
+- Un proveedor que no puede responder lo deja `unknown`. A Tilopay no se le puede preguntar por un reembolso; un admin decide con `POST /payments/:id/refunds/:refundId/resolve` (auditado como `payment.refund_resolved`).
+- Los pagos pendientes con más de `PAYMENTS.PENDING_EXPIRE_HOURS` (72) se cancelan; los manuales con un comprobante en espera se mantienen, y los `unknown` nunca se abandonan.
+
+**Reembolsos** (`PaymentService.refund`): en **una transacción**, con el pago bloqueado (`FOR UPDATE`), lee el reembolso de esa llave, calcula lo que queda (contando los reembolsos pendientes y `unknown` como gastados) y crea un reembolso pendiente. Al proveedor se le llama **después** del commit. Cuando el proveedor responde, confirmar el reembolso y sumarlo al pago ocurre en la **misma** transacción, con el pago bloqueado otra vez. Un reembolso tiene su propia llave `<admin>:<key>` con un índice único.
+
+**Aprobación manual** (aprobar y rechazar) también corre en una transacción con el pago bloqueado: cinco admins que presionan "aprobar" a la vez dan un éxito y cuatro `409`.
+
+**Códigos de estado de los errores:** `404` proveedor apagado o desconocido; `400` petición, flujo, monto o firma malos, y un `Idempotency-Key` faltante; `409` transición inválida, un pago en verificación; `422` llave reutilizada; `503` proveedor sin configurar; `502` el proveedor falló (sus detalles solo van al registro del servidor); cualquier otra cosa `500` con una referencia.
+
+**Configuración** (`PAYMENTS`, todo se aplica en vivo; tabla completa en [la referencia de configuración](../CONFIGURATION.md)): `DEFAULT_PROVIDER`, `DEFAULT_CURRENCY` (`USD`), `RETURN_URL`, `CANCEL_URL`, `TIMEOUT_MS` (15000), `RECONCILE_AFTER_MINUTES` (30), `PENDING_EXPIRE_HOURS` (72), `PROOF_MAX_MB` (5), `WEBHOOK_RATE_LIMIT` y `PROVIDERS.<NAME>.*`. Los secretos vienen de variables de entorno, `TENSHI_PAYMENTS_<NAME>_<KEY>`.
+
+**Rutas.** Cliente, con un JWT: `GET /me/payments`, `GET /me/payments/:id`, `POST /me/payments/:id/confirm`, `/cancel`, `/proof`, `GET /me/payments/:id/proofs/:proofId/file`. Admin, con `payment.get_all`, `payment.get_by_id`, `payment.update`: `GET /payments`, `GET /payments/:id`, `POST /payments/:id/refund`, `/approve`, `/reject`, `/refunds/:refundId/resolve`. Públicas: `POST /payments/webhooks/:provider`. El pago de otro usuario responde `404`.
+
+### Las APIs de los proveedores que sigue este código
+
+Revisado contra la documentación oficial (las pruebas nunca llaman a un servicio real: usan dobles de fetch y servidores falsos).
+
+- **Stripe** ([changelog](https://docs.stripe.com/changelog)). Cada llamada lleva `Stripe-Version` (por defecto `2026-11-18.endive`; cámbiala con `PAYMENTS.PROVIDERS.STRIPE.API_VERSION`), así una actualización de tu cuenta nunca cambia la integración por sorpresa. Pon la misma versión en el endpoint de webhooks del panel. Desde `2026-09-30.endive` Stripe quitó `payment_method_types` (responde `400 payment_method_types_no_longer_supported`): el flujo directo manda `allowed_payment_method_types[0]=card` desde `2026-07-29` y conserva el campo viejo para una versión fijada anterior. Los PaymentIntents, los reembolsos, la API Search de la conciliación y la firma `Stripe-Signature` no cambiaron.
+- **PayPal** ([Orders v2](https://developer.paypal.com/docs/api/orders/v2/), [webhooks](https://developer.paypal.com/api/rest/webhooks/rest/)). `POST /v2/checkout/orders` con `payment_source.paypal.experience_context`, captura al aprobar, reembolso de la captura y `PayPal-Request-Id` como llave de idempotencia. El webhook se verifica con `POST /v1/notifications/verify-webhook-signature`, y `webhook_event` se devuelve **byte por byte** como exige PayPal: el texto crudo de la petición va dentro del cuerpo, nunca una copia vuelta a serializar.
+- **Tilopay** ([OpenAPI](https://tilopay.com/developers/openapi.json), versión `v1`). `login`, `loginSdk`, `processPayment`, `consult` y `processModification` con los campos documentados. Sus webhooks son solo una pista: el pago se vuelve a leer con `consult` antes de cambiar nada.
+
+Lo que ninguna prueba puede demostrar sin una cuenta del proveedor (una corrida en sandbox de cada flujo, webhooks reales con firmas reales, un reembolso parcial en Tilopay) no está en la suite a propósito. Puedes agregarlo como prueba opt-in con tus propias llaves de sandbox en el entorno, apagada por defecto.
+
+## 4. Por qué se hizo así
+
+- **Idempotency-Key es obligatoria, no opcional.** Con una llave opcional, un cliente que la olvida recibe una llave al azar, y la "protección" no hace nada justo cuando se necesita (un reintento después de un timeout). Hacerla obligatoria convierte un doble cobro silencioso en un `400` ruidoso durante el desarrollo. Costo: todo cliente debe enviar una llave. Mira el [ADR 0005](../adr/0005-mandatory-idempotency-key.md) y el [glosario](../GLOSSARY.md#idempotency).
+- **Un estado `unknown`, no solo `failed`.** El diseño tentador es "si el proveedor no responde, márcalo como fallido y deja que el usuario lo intente de nuevo". Eso cobra dos veces cuando el proveedor sí cobró. `unknown` significa "no lo toques hasta que sepamos" y bloquea nuevos pagos de ese usuario. Costo: más estados, un trabajo y un camino para el admin. Mira el [ADR 0004](../adr/0004-unknown-payment-state.md).
+- **Guardar primero, llamar después.** La fila del pago existe (con la llave única) **antes** de llamar al proveedor. Así un fallo después del cobro igual deja una fila que conciliar, y dos peticiones idénticas concurrentes chocan en el índice único en vez de llamar las dos al proveedor.
+- **Al proveedor se le llama después del commit** (reembolsos). Una llamada HTTP larga dentro de una transacción mantendría bloqueos de la base de datos; llamar después del commit los mantiene cortos. La máquina de estados más el monto reservado protegen el momento intermedio.
+- **Una sola máquina de estados.** Un webhook, la conciliación y un admin podrían fijar cada uno un estado por su cuenta; tres copias de las reglas se irían desalineando. Una sola función rechaza lo que no encaja.
+- **Adapter + Factory** mantiene los proveedores reemplazables y el núcleo probable con el proveedor falso; agregar PayPal no tocó `PaymentService`. Descartado: ramas `if (provider === "stripe")` por todas partes.
+- **Los webhooks se guardan y los procesa la cola.** Un manejador lento hace que el proveedor reintente y duplique eventos; guardar primero con una llave única vuelve inofensivo el duplicado y rápida la respuesta.
+
+## 5. Qué protege
+
+- **Doble cobro**: llaves de idempotencia únicas para pagos y reembolsos, un hash de la petición que atrapa "misma llave, otra petición", y el bloqueo mientras un pago está `unknown`. Las pruebas envían 10 peticiones idénticas en el mismo instante y obtienen 1 pago, 1 reembolso.
+- **Doble reembolso**: el reembolso se calcula con el pago bloqueado y cuenta los reembolsos pendientes y `unknown`. Diez reembolsos completos con diez llaves distintas a la vez dan uno.
+- **Manipulación del precio**: el monto se lee del plan o del precio, nunca del cuerpo.
+- **Webhooks falsificados**: firma verificada con tolerancia de marca de tiempo; repetir un evento es un duplicado; un evento para un pago desconocido es `ignored`.
+- **Eventos tardíos o fuera de orden**: la máquina de estados los rechaza.
+- **Respuestas perdidas**: conciliación por la idempotency key.
+- **Datos de tarjeta**: solo tokens; los errores del proveedor nunca se muestran (solo van al registro), y los secretos se enmascaran en los registros.
+- **Autorización**: un cliente ve solo sus pagos (`404` para los de otros); reembolsar, aprobar y rechazar necesitan `payment.update`; las confirmaciones manuales **siempre se auditan** como eventos de seguridad con quién y por qué.
+- **Entre organizaciones**: el pago guarda `organization_id`, y su webhook corre dentro de `runWithTenant` de esa organización ([guía multi-tenant](multi-tenant.md)).
+- **Errores comunes evitados**: marcar un timeout como fallido; llamar al proveedor dentro de una transacción de base de datos; confiar en el cuerpo de un webhook sin verificarlo.
+
+## 6. Estudia las pruebas
+
+| Archivo | Qué buscar |
+|------|-----------|
+| `test/e2e/Payments.e2e.test.ts` | `flow 1, direct: the token of the front end pays at once; the plan starts and its quota grows`; `flow 1 with 3-D Secure: requires_action ... then the signed webhook finishes it (processed once)`; `flow 4, manual (SINPE Movil): instructions with the reference, a receipt, and the admin approves; another one is rejected`; `webhooks: a wrong signature, an unknown or disabled provider and a body without id are refused`; `the state machine refuses what does not fit...`; `refunds: partial, then the rest; more than what is left is refused; payment.refunded is published`. |
+| el mismo archivo | Las pruebas de concurrencia: `A1, no double charges: 10 identical requests at the same time give 1 payment, and 10 identical refunds give 1 refund`; `A1, no double refunds: 10 refunds of everything with different keys at the same time refund it once`; `A1, a manual payment approved by 5 admins at the same time succeeds once and starts the plan once`; y `A1, no double charges: without Idempotency-Key nothing is created (400); the same key with another request is 422`. |
+| `test/integration/Reconciliation.test.ts` | `a payment charged by the provider whose answer is lost stays unknown, cannot be canceled nor paid again, and is closed as succeeded`; `a refund done by the provider whose answer is lost stays unknown, blocks a second refund and is closed as done`; `a payment that never reached the provider fails only after RECONCILE_AFTER_MINUTES...`; `an admin resolves an open refund by hand...`. |
+| `test/unit/PaymentBasics.test.ts` | `Money: integers in minor units`; `HmacSignature: t=<timestamp>,v1=<HMAC-SHA256 of "<t>.<body>">`; `"to reconcile": the state unknown and the lookups of the providers` (`only a clear refusal is not ambiguous; a timeout, a network error, a 5xx or a bug are`); `FakeProvider: the four flows and signed webhooks, without network`. |
+| `test/unit/TransactionsAndPayments.test.ts` | `payments without double charges`: `requires an Idempotency-Key of 1 to 100 characters`, `the hash of a request does not depend on the order of its fields, and changes with any value`. |
+| `test/unit/StripeProvider.test.ts`, `PayPalProvider.test.ts`, `TilopayProvider.test.ts` | Los adaptadores contra un doble de `fetch` (nunca los servicios reales): 3-D Secure, firma y tolerancia, y cómo cada uno encuentra un pago cuya respuesta se perdió. |
+| `test/unit/BillingBasics.test.ts` | `the payment state machine (one place for every transition)`: `allows the documented paths and refuses everything else`. |
+
+## 7. Para entrevistas
+
+**P:** ¿Qué es una idempotency key y por qué es obligatoria en Tenshi?
+**R:** Es un texto único que el cliente envía con una operación para que el servidor reconozca un reintento. El servidor la guarda con un índice único y un hash de la petición: la misma llave y petición devuelve el primer resultado, la misma llave con otra petición es `422`. Es obligatoria porque una opcional es la que se olvida, justo cuando un timeout hace que el cliente reintente.
+
+**P:** El proveedor de pagos da timeout. ¿El pago falló?
+**R:** Se desconoce. Pudo haber cobrado. Tenshi guarda el pago como `unknown`, responde `200` con ese estado, bloquea nuevos pagos del usuario y deja que un trabajo de conciliación le pregunte al proveedor (por id o por la idempotency key que enviamos). Solo un rechazo claro, como una tarjeta rechazada, pasa a `failed`.
+
+**P:** ¿Por qué guardar el pago antes de llamar al proveedor?
+**R:** Si el proceso se cae después del cobro, ya existe una fila (con su llave) que conciliar. También hace que dos peticiones idénticas concurrentes choquen en la llave única, así que solo una llega al proveedor.
+
+**P:** ¿Cómo manejas webhooks que llegan dos veces o fuera de orden?
+**R:** Guardas cada evento una sola vez con una llave única (proveedor e id de evento) y respondes rápido; lo procesas en un «worker» de cola a través de una máquina de estados. Un evento repetido es un duplicado, y un evento que ya no encaja (un "failed" después de "succeeded") se rechaza y se marca `ignored`.
+
+**P:** ¿Cómo pruebas código de pagos sin pagar?
+**R:** Adapter + Factory: el código depende de `IPaymentProvider`. Un proveedor falso implementa los cuatro flujos, firma webhooks y puede simular un timeout, un rechazo y una respuesta perdida. Los proveedores reales se prueban con un doble de `fetch`. Una prueba contra un servicio real es opcional y viene apagada por defecto.
+
+## 8. Pruébalo tú
+
+El dinero, las firmas, la máquina de estados y el proveedor falso se prueban sin base de datos:
+
+```bash
+npx jest test/unit/PaymentBasics.test.ts test/unit/TransactionsAndPayments.test.ts
+```
+
+Observa `only a clear refusal is not ambiguous; a timeout, a network error, a 5xx or a bug are` y `requires an Idempotency-Key of 1 to 100 characters` en la lista de pruebas que pasan.
+
+Luego, con la app en marcha (`npm run dev`, el proveedor falso está activo en la configuración de ejemplo): paga dos veces con la **misma** `Idempotency-Key` y el mismo cuerpo, y compara el `payment.id` (debe ser igual). Cambia el cuerpo y deja la llave para ver el `422`. Por último paga con `payment_method_token: "fake_tok_timeout"`: obtienes `status: "unknown"`, y un segundo pago con otra llave responde `409` hasta que corra el trabajo `tenshi:payments-reconcile` (hasta 15 minutos; la prueba de integración `test/integration/Reconciliation.test.ts` lo ejecuta por ti y necesita la base de datos de pruebas de [TESTING.md](../TESTING.md)).
+
+---
+**Anterior:** [Billing: planes, suscripciones, cupones](billing.md) · **Siguiente:** [Créditos de IA](credits.md) · **Índice:** [Índice de la documentación](../README.md)

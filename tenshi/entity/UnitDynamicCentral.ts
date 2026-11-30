@@ -1,0 +1,58 @@
+// tenshi/entity/UnitDynamicCentral.ts
+import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
+
+/**
+ * A row of a simple list of the application (module udc): reasons, categories, regions...
+ * Its type says which list it belongs to: one of the types the modules declare (defineModule
+ * udcTypes) or UDC.TYPES of the configuration (checked when it is created or edited).
+ */
+@Entity("units_dynamic_central")
+export class UnitDynamicCentral {
+  @PrimaryGeneratedColumn({ type: "int", unsigned: true })
+  id: number;
+
+  @Column({ type: "varchar", length: 100, unique: true })
+  code: string;
+
+  @Column({ type: "varchar", length: 100 })
+  name: string;
+
+  /** The list of the row ("REFUND_REASON", "CATEGORY"...), or null */
+  @Column({ type: "varchar", length: 100, nullable: true, default: null })
+  type: string | null;
+
+  @Column({ type: "varchar", length: 400, nullable: true, default: null })
+  description: string | null;
+
+  @Column({ type: "varchar", length: 300, nullable: true, default: null })
+  value1: string;
+
+  @Column({ type: "varchar", length: 300, nullable: true, default: null })
+  value2: string | null;
+
+  @Column({ type: "varchar", length: 200, nullable: true, default: null })
+  father_code: string | null;
+
+  @Column({ type: "varchar", length: 3, nullable: true, default: null })
+  country_iso_code: string | null;
+
+  /** Optional extra data as a JSON object (small facts: a color, an order, a translation...) */
+  @Column({ type: "json", nullable: true })
+  metadata: Record<string, unknown> | null;
+
+  @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
+  created_date: Date;
+
+  @Column({ type: "datetime", nullable: true, default: null })
+  updated_date: Date | null;
+
+  @Column({ type: "tinyint", default: 0 })
+  is_deleted: boolean;
+
+  @Column({ type: "varchar", length: 300, nullable: true, default: null })
+  user_id: string | null;
+
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  user_updated_id: number | null;
+
+}

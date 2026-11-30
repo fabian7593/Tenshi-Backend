@@ -1,0 +1,475 @@
+import request from 'supertest';
+import jsonwebtoken from 'jsonwebtoken';
+import { Express } from 'express';
+import { Like, MoreThanOrEqual } from 'typeorm';
+
+import ConfigManager from '@TenshiJS/config/ConfigManager';
+import { Database } from '@TenshiJS/persistance/TypeORMConnection';
+import EmailService from '@TenshiJS/services/EmailServices/EmailService';
+import { getPermissionService } from '@TenshiJS/rbac/PermissionService';
+import { moduleRegistry } from '@TenshiJS/modules/ModuleRegistry';
+import { setTenancyModeForTests } from '@TenshiJS/tenancy/Tenancy';
+import { bumpStamp } from '@TenshiJS/cache/VersionStamps';
+import { hashPassword } from '@TenshiJS/utils/encryptionUtils';
+import { User } from '@TenshiJS/entity/User';
+import { Log } from '@TenshiJS/entity/Log';
+import { AuditLog } from '@TenshiJS/entity/AuditLog';
+import { createApp } from '@TenshiJS/app/App';
+import { describeWithDb, newRunId } from '../support/testEnv';
+import { grantForTest } from '../support/rbac';
+import { TestTenantNote } from '../support/entities/TestTenantNote';
+import { TestTenantNoteRoutes, testTenantModule } from './fixtures/TestTenantNoteRoutes';
+
+/*
+    end to end, in multi-tenant mode (TENANCY.MODE = "multi") on the e2e database: the
+    organizations, the change of organization, the isolation of the tenant rows (a user of one
+    organization never reads, lists, counts, edits or deletes the rows of another one, not even
+    changing the id of the URL or sending tenant_id in the body), the members and their sessions,
+    the invitations, the levels inside an organization, the last owner and the security audit.
+    It only removes the rows it created.
+*/
+
+const config = ConfigManager.getInstance().getConfig();
+// Before the app starts: this process runs as multi-tenant
+config.TENANCY.MODE = 'multi';
+
+const run = newRunId();
+const startedAt = new Date(Date.now() - 5000);
+const apiKey = config.SERVER.SECRET_API_KEY;
+const SUPER = config.SERVER.SUPER_ADMIN_ROLE as string;
+const OWNER = config.TENANCY.OWNER_ROLE;
+const CLIENT = config.ROLES.CLIENT_ROLE;
+const ADMIN = config.ROLES.ADMIN_ROLE;
+const PASSWORD = 'Valid#Pass1';
+const emailOf = (who: string) => `${run}-${who}@example.com`;
+const NOTE_KEYS = ['test_tenant_note.get_all', 'test_tenant_note.get_by_id', 'test_tenant_note.create', 'test_tenant_note.update', 'test_tenant_note.delete'];
+const PEOPLE = ['ownerA', 'ownerB', 'member', 'outsider', 'invitee', 'invitee2', 'ownerC'];
+
+describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, members and invitations', () => {
+    let app: Express;
+    const api = () => request(app);
+    const tokens: Record<string, string> = {};
+    const refresh: Record<string, string> = {};
+    const ids: Record<string, string> = {};
+    const orgs: Record<string, string> = {};
+    const memberIds: Record<string, number> = {};
+    const cleanups: Array<() => Promise<void>> = [];
+    const as = (who: string) => ({ authorization: `Bearer ${tokens[who]}`, 'x-api-key': apiKey });
+    const withToken = (token: string) => ({ authorization: `Bearer ${token}`, 'x-api-key': apiKey });
+    const claims = (token: string) => jsonwebtoken.decode(token) as any;
+
+    async function login(email: string, password: string = PASSWORD) {
+        const res = await api().post('/auth/login').set('x-api-key', apiKey).send({ email, password });
+        expect(res.status).toBe(200);
+        return { access: res.body.data.access_token as string, refresh: res.body.data.refresh_token as string };
+    }
+    async function loginAs(who: string) {
+        const pair = who === 'root' ? await login(config.SUPER_ADMIN.USER_EMAIL, config.SUPER_ADMIN.PASSWORD) : await login(emailOf(who));
+        tokens[who] = pair.access;
+        refresh[who] = pair.refresh;
+    }
+    async function switchTo(who: string, organizationId: string | null) {
+        const res = await api().post('/me/organization').set(as(who)).send({ organization_id: organizationId });
+        expect(res.status).toBe(200);
+        tokens[who] = res.body.data.access_token;
+        refresh[who] = res.body.data.refresh_token;
+        return res;
+    }
+    async function memberIdOf(who: string, viewer: string) {
+        const list = await api().get('/organization_member/get_all').set(as(viewer));
+        expect(list.status).toBe(200);
+        return list.body.data.find((member: any) => member.user_id === ids[who])?.id as number;
+    }
+
+    beforeAll(async () => {
+        jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async () => true);
+        moduleRegistry.register(testTenantModule);
+        app = await createApp({ entities: [TestTenantNote], routes: [new TestTenantNoteRoutes()] });
+        const ds = await Database.getInstance();
+        for (const who of PEOPLE) {
+            const user = await ds.getRepository(User).save(Object.assign(new User(), {
+                email: emailOf(who), first_name: 'Ana', last_name: `Ejemplo ${who}`, password: await hashPassword(PASSWORD),
+                role_code: CLIENT, account_status: 'active', is_active_from_email: true,
+            }));
+            ids[who] = String(user.id);
+        }
+        cleanups.push(await grantForTest(OWNER, NOTE_KEYS), await grantForTest(CLIENT, NOTE_KEYS), await grantForTest(ADMIN, ['role.manage']));
+        const admin = await ds.getRepository(User).save(Object.assign(new User(), {
+            email: emailOf('platformAdmin'), first_name: 'Ana', last_name: 'Ejemplo admin', password: await hashPassword(PASSWORD),
+            role_code: ADMIN, account_status: 'active', is_active_from_email: true,
+        }));
+        ids.platformAdmin = String(admin.id);
+        await loginAs('platformAdmin');
+        await loginAs('root');
+        ids.root = String(claims(tokens.root).id);
+        for (const who of PEOPLE) await loginAs(who);
+    });
+
+    afterAll(async () => {
+        const ds = await Database.getInstance();
+        const organizations = (await ds.query('SELECT id FROM organizations WHERE name LIKE ?', [`${run}%`])).map((row: any) => row.id);
+        if (organizations.length > 0) {
+            await ds.query('DELETE FROM organization_invitations WHERE organization_id IN (?)', [organizations]);
+            await ds.query('DELETE FROM organization_members WHERE organization_id IN (?)', [organizations]);
+            await ds.query('DELETE FROM organizations WHERE id IN (?)', [organizations]);
+        }
+        await ds.query('DELETE FROM tenshi_test_tenant_notes WHERE code LIKE ?', [`${run}%`]);
+        for (const cleanup of cleanups) await cleanup();
+        await ds.query('DELETE FROM role_permissions WHERE role_id IN (SELECT id FROM roles WHERE code LIKE ?)', [`${run}-%`]);
+        await ds.query('DELETE FROM roles WHERE code LIKE ?', [`${run}-%`]);
+        // The owner role is a seed of the multi-tenant mode: removed when this run created it
+        const [ownerRole] = await ds.query('SELECT id FROM roles WHERE code = ? AND created_date >= ?', [OWNER, startedAt]);
+        if (ownerRole) {
+            await ds.query('DELETE FROM role_permissions WHERE role_id = ?', [ownerRole.id]);
+            await ds.query('DELETE FROM roles WHERE id = ?', [ownerRole.id]);
+        }
+        await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
+        await ds.getRepository(User).delete({ email: config.SUPER_ADMIN.USER_EMAIL, created_date: MoreThanOrEqual(startedAt) });
+        await ds.getRepository(AuditLog).delete({ created_date: MoreThanOrEqual(startedAt) });
+        await ds.getRepository(Log).delete({ created_date: MoreThanOrEqual(startedAt) });
+        await ds.query('DELETE FROM user_sessions WHERE created_date >= ?', [startedAt]);
+        // The tokens the run revoked (tenshi_revoked_tokens has no created_date: its column is revoked_at)
+        await ds.query('DELETE FROM tenshi_revoked_tokens WHERE revoked_at >= ?', [startedAt]);
+        await ds.query('DELETE FROM auth_tickets WHERE created_date >= ?', [startedAt]);
+        getPermissionService().invalidate();
+        await Database.closeConnection();
+        setTenancyModeForTests(null);
+        jest.restoreAllMocks();
+    });
+
+    //*************************************** */
+    //   Organizations and the change of organization
+    //*************************************** */
+    it('creating an organization makes the user its owner; POST /me/organization gives tokens for it and ends the old session', async () => {
+        const created = await api().post('/organization/add').set(as('ownerA')).send({ name: `${run} A`, tenant_id: 'ignored' });
+        expect(created.status).toBe(200);
+        orgs.A = created.body.data.id;
+        expect(created.body.data).toEqual(expect.objectContaining({ name: `${run} A`, status: 'active', created_by: ids.ownerA }));
+        expect((await api().post('/organization/add').set(as('ownerA')).send({ name: '  ' })).status).toBe(400);
+
+        const mine = await api().get('/me/organizations').set(as('ownerA'));
+        expect(mine.body.data).toEqual([expect.objectContaining({ organization_id: orgs.A, role_code: OWNER, current: false })]);
+
+        const before = tokens.ownerA;
+        const switched = await switchTo('ownerA', orgs.A);
+        expect(switched.body.data).toEqual(expect.objectContaining({ organization_id: orgs.A, organization_role: OWNER }));
+        expect(claims(tokens.ownerA)).toEqual(expect.objectContaining({ org: orgs.A, org_role: OWNER, role: CLIENT }));
+        // A token is for one organization: the session of the old one ended
+        expect((await api().get('/me/permissions').set(withToken(before))).status).toBe(401);
+        const permissions = await api().get('/me/permissions').set(as('ownerA'));
+        expect(permissions.body.data.role).toEqual(expect.objectContaining({ code: OWNER, level: 70, system_key: 'owner' }));
+        expect((await api().get('/me/organizations').set(as('ownerA'))).body.data[0].current).toBe(true);
+
+        const createdB = await api().post('/organization/add').set(as('ownerB')).send({ name: `${run} B` });
+        orgs.B = createdB.body.data.id;
+        await switchTo('ownerB', orgs.B);
+        expect((await api().post('/me/organization').set(as('ownerB')).send({ organization_id: 'nope' })).status).toBe(400);
+    });
+
+    it('the refresh keeps the organization of the session; the login enters the organization used last', async () => {
+        const refreshed = await api().post('/auth/refresh_token').set('x-api-key', apiKey).send({ refresh_token: refresh.ownerA });
+        expect(refreshed.status).toBe(200);
+        expect(claims(refreshed.body.data.access_token)).toEqual(expect.objectContaining({ org: orgs.A, org_role: OWNER }));
+        const again = await login(emailOf('ownerB'));
+        expect(claims(again.access)).toEqual(expect.objectContaining({ org: orgs.B, org_role: OWNER }));
+    });
+
+    //*************************************** */
+    //   Isolation of the tenant rows
+    //*************************************** */
+    it('a user of A never reads, lists, counts, edits or deletes the rows of B (not with another id, not with tenant_id in the body)', async () => {
+        const noteA = await api().post('/test_tenant_note/add').set(as('ownerA')).send({ code: `${run}-a1`, title: 'A one', tenant_id: orgs.B });
+        expect(noteA.status).toBe(200);
+        expect(noteA.body.data.tenant_id).toBe(orgs.A);
+        const noteB = await api().post('/test_tenant_note/add').set(as('ownerB')).send({ code: `${run}-b1`, title: 'B one' });
+        expect(noteB.body.data.tenant_id).toBe(orgs.B);
+        const idA = noteA.body.data.id;
+        const idB = noteB.body.data.id;
+
+        const listA = await api().get('/test_tenant_note/get_all').set(as('ownerA'));
+        expect(listA.status).toBe(200);
+        expect(listA.body.data.map((note: any) => note.id)).toEqual([idA]);
+        expect(listA.body.pagination.total).toBe(1);
+
+        expect((await api().get('/test_tenant_note/get').query({ id: idB }).set(as('ownerA'))).status).toBe(404);
+        expect((await api().get('/test_tenant_note/get_by_code').query({ code: `${run}-b1` }).set(as('ownerA'))).status).toBe(404);
+        expect((await api().put('/test_tenant_note/edit').query({ id: idB }).set(as('ownerA')).send({ title: 'taken' })).status).toBe(404);
+        expect((await api().delete('/test_tenant_note/delete').query({ id: idB }).set(as('ownerA'))).status).toBe(404);
+        const bulk = await api().post('/test_tenant_note/delete_multiple').set(as('ownerA')).send({ ids: [idB] });
+        expect(bulk.body.data.success).toEqual([]);
+        expect(bulk.body.data.errors).toHaveLength(1);
+        const bulkEdit = await api().patch('/test_tenant_note/edit_multiple_by_ids').set(as('ownerA')).send({ ids: [idB], title: 'taken' });
+        expect(bulkEdit.body.data.errors).toHaveLength(1);
+
+        // Moving a row to another organization through the body does nothing
+        const moved = await api().put('/test_tenant_note/edit').query({ id: idA }).set(as('ownerA')).send({ title: 'A edited', tenant_id: orgs.B });
+        expect(moved.status).toBe(200);
+        expect(moved.body.data).toEqual(expect.objectContaining({ title: 'A edited', tenant_id: orgs.A }));
+
+        const fromB = await api().get('/test_tenant_note/get').query({ id: idB }).set(as('ownerB'));
+        expect(fromB.body.data).toEqual(expect.objectContaining({ title: 'B one', tenant_id: orgs.B }));
+        expect((await api().get('/test_tenant_note/get_all').set(as('ownerB'))).body.pagination.total).toBe(1);
+        expect((await api().delete('/test_tenant_note/delete').query({ id: idA }).set(as('ownerA'))).status).toBe(200);
+    });
+
+    it('without a membership nobody enters an organization; without an organization the tenant rows are refused (403)', async () => {
+        const refused = await api().post('/me/organization').set(as('outsider')).send({ organization_id: orgs.A });
+        expect(refused.status).toBe(403);
+        expect((await api().get('/me/organizations').set(as('outsider'))).body.data).toEqual([]);
+        const noTenant = await api().get('/test_tenant_note/get_all').set(as('outsider'));
+        expect(noTenant.status).toBe(403);
+        expect(noTenant.body.info).toMatch(/organization/i);
+        // The members and invitations of an organization need one too
+        expect((await api().post('/organization_member/add').set(as('outsider')).send({ email: emailOf('member') })).status).toBe(403);
+    });
+
+    //*************************************** */
+    //   Members
+    //*************************************** */
+    it('members: the owner adds one; a removed member loses its access at once; another organization never sees them', async () => {
+        const added = await api().post('/organization_member/add').set(as('ownerA')).send({ email: emailOf('member'), role_code: CLIENT });
+        expect(added.status).toBe(200);
+        memberIds.member = added.body.data.id;
+        expect(added.body.data).toEqual(expect.objectContaining({ organization_id: orgs.A, user_id: ids.member, role_code: CLIENT, status: 'active' }));
+        expect((await api().post('/organization_member/add').set(as('ownerA')).send({ user_id: ids.member })).status).toBe(409);
+        expect((await api().post('/organization_member/add').set(as('ownerA')).send({ email: `${run}-nobody@example.com` })).status).toBe(404);
+        expect((await api().post('/organization_member/add').set(as('ownerA')).send({})).status).toBe(400);
+
+        // Its login enters the organization (its only membership)
+        await loginAs('member');
+        expect(claims(tokens.member).org).toBe(orgs.A);
+        expect((await api().get('/test_tenant_note/get_all').set(as('member'))).status).toBe(200);
+        // A member without the permission does not see the members
+        expect((await api().get('/organization_member/get_all').set(as('member'))).status).toBe(403);
+
+        // Another organization: 404, never 403
+        expect((await api().get('/organization_member/get').query({ id: memberIds.member }).set(as('ownerB'))).status).toBe(404);
+        expect((await api().put('/organization_member/edit').query({ id: memberIds.member }).set(as('ownerB')).send({ status: 'suspended' })).status).toBe(404);
+        expect((await api().delete('/organization_member/delete').query({ id: memberIds.member }).set(as('ownerB'))).status).toBe(404);
+        expect((await api().get('/organization_member/get').query({ id: memberIds.member }).set(as('ownerA'))).status).toBe(200);
+
+        const removed = await api().delete('/organization_member/delete').query({ id: memberIds.member }).set(as('ownerA'));
+        expect(removed.status).toBe(200);
+        expect(removed.body.data.status).toBe('removed');
+        // A removed member is not there for the changes
+        expect((await api().put('/organization_member/edit').query({ id: memberIds.member }).set(as('ownerA')).send({ status: 'active' })).status).toBe(404);
+        // Its token for that organization stops at once
+        expect((await api().get('/test_tenant_note/get_all').set(as('member'))).status).toBe(401);
+        await loginAs('member');
+        expect(claims(tokens.member).org).toBeUndefined();
+        // Added again: its row comes back
+        const back = await api().post('/organization_member/add').set(as('ownerA')).send({ user_id: ids.member });
+        expect(back.body.data.id).toBe(memberIds.member);
+    });
+
+    it('a change of state or role of a member ends its sessions in the organization', async () => {
+        await loginAs('member');
+        expect(claims(tokens.member).org).toBe(orgs.A);
+        expect((await api().put('/organization_member/edit').query({ id: memberIds.member }).set(as('ownerA')).send({})).status).toBe(400);
+        const suspended = await api().put('/organization_member/edit').query({ id: memberIds.member }).set(as('ownerA')).send({ status: 'suspended' });
+        expect(suspended.status).toBe(200);
+        expect(suspended.body.data.status).toBe('suspended');
+        expect((await api().get('/me/permissions').set(as('member'))).status).toBe(401);
+        expect((await api().put('/organization_member/edit').query({ id: memberIds.member }).set(as('ownerA')).send({ status: 'active' })).status).toBe(200);
+        // Nothing to change: the same answer, its sessions stay
+        await loginAs('member');
+        expect((await api().put('/organization_member/edit').query({ id: memberIds.member }).set(as('ownerA')).send({ status: 'active' })).status).toBe(200);
+        expect((await api().get('/me/permissions').set(as('member'))).status).toBe(200);
+
+        // Another role below the level of the owner: its sessions there end too
+        const ds = await Database.getInstance();
+        await ds.query("INSERT INTO roles (code, name, level, is_org_assignable) VALUES (?, 'Helper', 20, 1)", [`${run}-helper`]);
+        await bumpStamp('permissions');
+        getPermissionService().invalidate();
+        const changed = await api().put('/organization_member/edit').query({ id: memberIds.member }).set(as('ownerA')).send({ role_code: `${run}-helper` });
+        expect(changed.status).toBe(200);
+        expect(changed.body.data.role_code).toBe(`${run}-helper`);
+        expect((await api().get('/me/permissions').set(as('member'))).status).toBe(401);
+        await loginAs('member');
+        expect((await api().get('/me/permissions').set(as('member'))).body.data.role.code).toBe(`${run}-helper`);
+    });
+
+    it('inside an organization nobody gives a role of its level or higher, nor changes itself', async () => {
+        const give = (role: string) => api().post('/organization_member/add').set(as('ownerA')).send({ email: emailOf('outsider'), role_code: role });
+        expect((await give(OWNER)).status).toBe(403);
+        expect((await give(ADMIN)).status).toBe(403);
+        expect((await give(SUPER)).status).toBe(403);
+        expect((await give(`${run}-NOPE`)).status).toBe(400);
+        memberIds.ownerA = await memberIdOf('ownerA', 'ownerA');
+        expect((await api().put('/organization_member/edit').query({ id: memberIds.ownerA }).set(as('ownerA')).send({ role_code: CLIENT })).status).toBe(403);
+        expect((await api().put('/organization_member/edit').query({ id: memberIds.member }).set(as('ownerA')).send({ role_code: OWNER })).status).toBe(403);
+    });
+
+    it('an organization only gives the roles the super admin marked, and never one with a permission its owner lacks', async () => {
+        // A role of the platform: support staff that reads every account
+        const support = `${run}-support`;
+        expect((await api().post('/roles').set(as('root')).send({ code: support, name: 'Support', level: 50 })).status).toBe(200);
+        expect((await api().put(`/roles/${support}/permissions`).set(as('root')).send({ permissions: ['user.get_all'] })).status).toBe(200);
+        const give = (who: string, role: string) => api().post('/organization_member/add').set(as(who)).send({ email: emailOf('outsider'), role_code: role });
+        const invite = (who: string, role: string) => api().post('/organization_invitation/add').set(as(who)).send({ email: emailOf('outsider'), role_code: role });
+
+        // Not marked: neither directly nor in an invitation
+        const refused = await give('ownerA', support);
+        expect(refused.status).toBe(403);
+        expect(refused.body.info).toMatch(/is_org_assignable/);
+        expect((await invite('ownerA', support)).status).toBe(403);
+
+        // Only the super admin marks it: a platform admin cannot (the mark), but can change the rest
+        const mark = (who: string) => api().put(`/roles/${support}`).set(as(who)).send({ is_org_assignable: true });
+        expect((await mark('platformAdmin')).status).toBe(403);
+        expect((await api().post('/roles').set(as('platformAdmin')).send({ code: `${run}-staff`, name: 'Staff', level: 10, is_org_assignable: true })).status).toBe(403);
+        expect((await api().put(`/roles/${support}`).set(as('platformAdmin')).send({ name: 'Support team' })).status).toBe(200);
+        const marked = await mark('root');
+        expect(marked.status).toBe(200);
+        expect(marked.body.data.is_org_assignable).toBe(true);
+        // Marked, but it has a permission the owner does not have (giving a role is giving its permissions)
+        const escalation = await give('ownerA', support);
+        expect(escalation.status).toBe(403);
+        expect(escalation.body.info).toMatch(/user\.get_all/);
+        expect((await invite('ownerA', support)).status).toBe(403);
+
+        // The roles admin and owner always keep what the client has
+        expect((await api().put(`/roles/${OWNER}/permissions`).set(as('root')).send({ permissions: [] })).status).toBe(403);
+
+        // The platform super admin gives any role inside an organization
+        await switchTo('root', orgs.A);
+        const byRoot = await give('root', support);
+        expect(byRoot.status).toBe(200);
+        expect((await api().delete('/organization_member/delete').query({ id: byRoot.body.data.id }).set(as('root'))).status).toBe(200);
+        await switchTo('root', null);
+    });
+
+    it('an organization never stays without an active owner, also with two removals at the same time', async () => {
+        // The only owner cannot leave
+        expect((await api().delete('/organization_member/delete').query({ id: memberIds.ownerA }).set(as('ownerA'))).status).toBe(409);
+
+        // Organization C: the super admin (its creator, an owner) and a second owner
+        const created = await api().post('/organization/add').set(as('root')).send({ name: `${run} C` });
+        orgs.C = created.body.data.id;
+        await switchTo('root', orgs.C);
+        const second = await api().post('/organization_member/add').set(as('root')).send({ user_id: ids.ownerC, role_code: OWNER });
+        expect(second.status).toBe(200);
+        const rootMember = await memberIdOf('root', 'root');
+        const [one, two] = await Promise.all([
+            api().delete('/organization_member/delete').query({ id: rootMember }).set(as('root')),
+            api().delete('/organization_member/delete').query({ id: second.body.data.id }).set(as('root')),
+        ]);
+        expect([one.status, two.status].sort()).toEqual([200, 409]);
+        const ds = await Database.getInstance();
+        const [{ owners }] = await ds.query(
+            "SELECT COUNT(*) AS owners FROM organization_members WHERE organization_id = ? AND role_code = ? AND status = 'active'", [orgs.C, OWNER]);
+        expect(Number(owners)).toBe(1);
+        // The platform super admin enters any organization (audited), without a membership
+        await loginAs('root');
+        const entered = await switchTo('root', orgs.A);
+        expect(entered.body.data.organization_id).toBe(orgs.A);
+        expect((await api().get('/organization_member/get_all').set(as('root'))).status).toBe(200);
+        await switchTo('root', null);
+        expect(claims(tokens.root).org).toBeUndefined();
+    });
+
+    //*************************************** */
+    //   Invitations
+    //*************************************** */
+    it('invitations: once, for the invited email, before they expire, and never after a revocation', async () => {
+        const invited = await api().post('/organization_invitation/add').set(as('ownerA')).send({ email: emailOf('invitee').toUpperCase() });
+        expect(invited.status).toBe(200);
+        const token = invited.body.data.token as string;
+        expect(token.length).toBeGreaterThan(30);
+        expect(invited.body.data).toEqual(expect.objectContaining({ email: emailOf('invitee'), role_code: CLIENT, status: 'pending' }));
+        expect(invited.body.data.token_hash).toBeUndefined();
+        const invitationId = invited.body.data.id;
+
+        // Another organization does not see it; the list of A never has the token
+        expect((await api().get('/organization_invitation/get').query({ id: invitationId }).set(as('ownerB'))).status).toBe(404);
+        const listed = await api().get('/organization_invitation/get_all').set(as('ownerA'));
+        expect(listed.body.data.map((item: any) => item.id)).toContain(invitationId);
+        expect(JSON.stringify(listed.body.data)).not.toContain(token);
+        expect((await api().post('/organization_invitation/add').set(as('ownerA')).send({ email: emailOf('invitee'), role_code: ADMIN })).status).toBe(403);
+        expect((await api().post('/organization_invitation/add').set(as('ownerA')).send({ email: 'not-an-email' })).status).toBe(400);
+
+        expect((await api().post('/organization_invitation/accept').set(as('outsider')).send({ token })).status).toBe(403);
+        expect((await api().post('/organization_invitation/accept').set(as('invitee')).send({ token: `${token}x` })).status).toBe(404);
+        expect((await api().post('/organization_invitation/accept').set(as('invitee')).send({ token: 'short' })).status).toBe(400);
+        const accepted = await api().post('/organization_invitation/accept').set(as('invitee')).send({ token });
+        expect(accepted.status).toBe(200);
+        expect(accepted.body.data).toEqual({ organization_id: orgs.A, role_code: CLIENT });
+        expect((await api().post('/organization_invitation/accept').set(as('invitee')).send({ token })).status).toBe(409);
+        expect((await api().post('/organization_invitation/add').set(as('ownerA')).send({ email: emailOf('invitee') })).status).toBe(409);
+        await switchTo('invitee', orgs.A);
+
+        // Revoked
+        const second = await api().post('/organization_invitation/add').set(as('ownerA')).send({ email: emailOf('invitee2') });
+        expect((await api().delete('/organization_invitation/delete').query({ id: second.body.data.id }).set(as('ownerB'))).status).toBe(404);
+        const revoked = await api().delete('/organization_invitation/delete').query({ id: second.body.data.id }).set(as('ownerA'));
+        expect(revoked.body.data.status).toBe('revoked');
+        expect((await api().delete('/organization_invitation/delete').query({ id: second.body.data.id }).set(as('ownerA'))).status).toBe(409);
+        expect((await api().post('/organization_invitation/accept').set(as('invitee2')).send({ token: second.body.data.token })).status).toBe(409);
+
+        // Expired
+        const third = await api().post('/organization_invitation/add').set(as('ownerA')).send({ email: emailOf('invitee2') });
+        const ds = await Database.getInstance();
+        await ds.query('UPDATE organization_invitations SET expires_at = ? WHERE id = ?', [new Date(Date.now() - 60_000), third.body.data.id]);
+        const expired = await api().post('/organization_invitation/accept').set(as('invitee2')).send({ token: third.body.data.token });
+        expect(expired.status).toBe(409);
+        expect(expired.body.info).toMatch(/expired/);
+    });
+
+    //*************************************** */
+    //   The platform, the report, closing, the audit
+    //*************************************** */
+    it('the platform lists every organization; an owner renames its own; the login report filters by organization', async () => {
+        const all = await api().get('/organization/get_all').set(as('root'));
+        expect(all.status).toBe(200);
+        expect(all.body.data.map((item: any) => item.id)).toEqual(expect.arrayContaining([orgs.A, orgs.B, orgs.C]));
+        expect((await api().get('/organization/get_all').set(as('ownerA'))).status).toBe(403);
+
+        const renamed = await api().put('/organization/edit').set(as('ownerB')).send({ name: `${run} B renamed` });
+        expect(renamed.body.data).toEqual(expect.objectContaining({ id: orgs.B, name: `${run} B renamed` }));
+        expect((await api().put('/organization/edit').set(as('ownerB')).send({ name: `${run} B renamed` })).status).toBe(200);
+        expect((await api().put('/organization/edit').set(as('outsider')).send({ name: `${run} X` })).status).toBe(403);
+
+        const from = new Date(Date.now() - 86_400_000).toISOString();
+        const to = new Date(Date.now() + 86_400_000).toISOString();
+        const report = await api().get('/reports/logins').query({ from, to, organization_id: orgs.A }).set(as('root'));
+        expect(report.status).toBe(200);
+        expect(report.body.data.map((row: any) => row.user_id)).toEqual(expect.arrayContaining([ids.ownerA, ids.invitee]));
+        expect(report.body.data.map((row: any) => row.user_id)).not.toContain(ids.ownerB);
+    });
+
+    it('closing an organization ends every session in it and nobody can enter it again; its data stays', async () => {
+        expect((await api().delete('/organization/delete').query({ id: orgs.A }).set(as('ownerB'))).status).toBe(404);
+        expect((await api().delete('/organization/delete').query({ id: 'nope' }).set(as('ownerA'))).status).toBe(400);
+        const closed = await api().delete('/organization/delete').query({ id: orgs.A }).set(as('ownerA'));
+        expect(closed.status).toBe(200);
+        expect(closed.body.data.sessions_ended).toBeGreaterThanOrEqual(2);
+        expect((await api().get('/me/permissions').set(as('ownerA'))).status).toBe(401);
+        expect((await api().get('/me/permissions').set(as('invitee'))).status).toBe(401);
+        await loginAs('ownerA');
+        expect(claims(tokens.ownerA).org).toBeUndefined();
+        expect((await api().post('/me/organization').set(as('ownerA')).send({ organization_id: orgs.A })).status).toBe(403);
+        const ds = await Database.getInstance();
+        const [{ notes }] = await ds.query('SELECT COUNT(*) AS notes FROM tenshi_test_tenant_notes WHERE tenant_id = ?', [orgs.A]);
+        expect(Number(notes)).toBe(1);
+        // Not even the platform super admin enters a closed organization
+        expect((await api().post('/me/organization').set(as('root')).send({ organization_id: orgs.A })).status).toBe(409);
+        expect((await api().delete('/organization/delete').query({ id: '22222222-2222-4222-8222-222222222222' }).set(as('root'))).status).toBe(404);
+        // An invitation to an organization closed later is useless
+        const invitation = await api().post('/organization_invitation/add').set(as('ownerB')).send({ email: emailOf('invitee2') });
+        expect((await api().delete('/organization/delete').query({ id: orgs.B }).set(as('ownerB'))).status).toBe(200);
+        expect((await api().post('/organization_invitation/accept').set(as('invitee2')).send({ token: invitation.body.data.token })).status).toBe(409);
+    });
+
+    it('every change went to the security audit', async () => {
+        const ds = await Database.getInstance();
+        const rows = await ds.query("SELECT DISTINCT action FROM audit_logs WHERE is_security = 1 AND created_date >= ? AND (action LIKE 'organization.%')", [startedAt]);
+        expect(rows.map((row: any) => row.action)).toEqual(expect.arrayContaining([
+            'organization.created', 'organization.updated', 'organization.closed', 'organization.switched',
+            'organization.member_added', 'organization.member_changed', 'organization.member_removed',
+            'organization.invitation_created', 'organization.invitation_accepted', 'organization.invitation_revoked',
+        ]));
+        const [platform] = await ds.query("SELECT changes FROM audit_logs WHERE action = 'organization.switched' AND actor_id = ? AND created_date >= ? " +
+            "AND changes LIKE '%\"platform_admin\":true%' LIMIT 1", [ids.root, startedAt]);
+        expect(platform).toBeTruthy();
+    });
+});

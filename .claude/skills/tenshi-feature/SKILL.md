@@ -1,0 +1,67 @@
+---
+name: tenshi-feature
+description: Build a new feature in a Tenshi project (tables, relations, endpoints, permissions). Use when the user asks for a new module, entity, CRUD, table, relation or endpoint. Interviews the user, proposes a JSON spec, generates everything with `npm run tenshi generate`, and only then writes the business rule where the TODOs are, with its tests.
+---
+
+# Build a feature
+
+Follow the conventions of Tenshi (docs/en/CONVENTIONS.md): `npm run lint` and the convention tests check what a machine can.
+
+The generator writes what is repetitive and never makes a typing mistake. You decide what to build with the user, run
+the generator and write only the business rule.
+
+## Rules (always)
+
+1. **Script first, LLM second.** Run `npm run tenshi generate`; never write by hand an entity, migration, DTO, validation,
+   repository, service, controller, route, `defineModule` or generated test.
+2. **Never a secret in a command or in a file you write** (specs, tests, code, commit messages included).
+3. **Never delete data.** No `DROP`, no destructive migration, no emptying tables. A change of a table is a new migration.
+4. **Use the aliases** (`@TenshiJS/*`, `@modules/*`, `@entity/*`, `@index/*`, `tenshi/*`) and the style of the
+   project: routes, controller, `RequestHandlerBuilder`, service, repository.
+5. **A file that exists is never overwritten** by the generator. If it says `kept`, read the file before changing it.
+
+## Steps
+
+0. **Read the map first:** `.tenshi/map.md` (`npm run tenshi map` makes it) lists every module with its files, routes, events, tables and tests. Open only what it points to.
+1. **Interview, one question at a time.** Recommend an answer and say why.
+   - What does the user want to achieve? (one sentence)
+   - How many tables, and what does each one hold? For each field: name (`snake_case`), type (`string`, `text`, `int`,
+     `number`, `boolean`, `date`, `json`), required or optional, unique, indexed.
+   - How do the tables relate? One-to-many (a list has many tasks: the child gets a foreign key and an `onDelete`:
+     `RESTRICT` is the safe default, `CASCADE` removes the children) or many-to-many (a bridge table).
+   - Does each row belong to an organization (`tenant: true`, multi-tenant)? Ask only when `TENANCY.MODE` is `multi`
+     or the user plans it.
+   - What endpoints besides the CRUD (`get`, `get_all`, `add`, `edit`, `delete`, and the bulk ones)? For each: name,
+     method, the fields it receives and returns, who can use it (`grantTo`: `admin`, `client`, `owner`), and whether it
+     must be audited.
+   - Who can do what? The CRUD of a table is for the administrator (and the owner of an organization when the table is
+     of the tenant); say it back and ask if a client role needs some of it.
+2. **Write the spec** as `<name>.spec.json` (JSON Schema: `automation/specs/tenshi-spec.schema.json`; examples:
+   `automation/specs/examples/task-list.json` and `catalog.json`). Show it to the user and ask for a clear yes.
+   No secrets and no real data in it.
+3. **Preview:** `npm run tenshi generate -- --spec ./<name>.spec.json --dry-run`. If it reports mistakes, fix the spec (each
+   mistake names the key). Show the list of files.
+4. **Generate:** `npm run tenshi generate -- --spec ./<name>.spec.json`. It writes the files, adds the module to
+   `src/appModules.ts`, runs `npm run contract` and the tests it wrote, and prints the result. Fix a failure at its
+   cause (read the output); do not skip the tests.
+   - To add a table to a module that exists: `npm run tenshi generate entity <module> <Name> --fields=a:string,b:int?
+     --belongs-to=<Parent> --many-to-many=<Other>` (`--belongs-to` makes a required foreign key to the parent).
+   - To add an endpoint: `npm run tenshi generate endpoint <module> <Table> <name> --method=POST --body=a:string?
+     --response=b:int --audited`.
+5. **Write the business rule, only now.** Every extra endpoint has a skeleton: the route
+   (`src/modules/<module>/routers/<Table>Routes.ts`), the action in the controller and the method of the service with a
+   `TODO` and `throw new Error(...)` until it is written. Replace that throw with the rule in the **service**
+   (`src/modules/<module>/services/<Table>Service.ts`); the controller and the route stay thin. Use the repositories of the
+   module, `.transactional()` is already on the routes that write, and call the `notify...` method of an audited
+   endpoint when the rule changes something. Keep the types the generator wrote (`...Input`, `...Result`).
+6. **Write its tests.** Replace the `it.todo` of `test/unit/<Table>.test.ts` with real tests of the rule (unit, with fake
+   repositories) and add integration or e2e cases where the rule touches the database or the route. Test the branches:
+   the allowed case, each refusal, and the empty case.
+7. **Contract:** `npm run contract` after any change of a route (it regenerates `openapi.json`, the Postman collection
+   and the TypeScript client). `npm run contract -- --check` only compares.
+8. **Run the tests of the feature** (`npx jest test/unit/<Table>.test.ts test/e2e/<Table>.e2e.test.ts --runInBand`; the
+   suites that use the database need `TENSHI_ENV_FILE` pointing to a file the user keeps outside the repository), then
+   follow the skill `tenshi-verify`.
+9. **Tell the user** what was created, which TODOs you finished, which tables a migration creates (they run with
+   `npm run setup` or `npm run tenshi migrate run`), and that `MODULES.<module>` in `tenshi-config.json` turns the
+   module off.

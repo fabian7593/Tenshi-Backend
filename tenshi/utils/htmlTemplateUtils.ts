@@ -1,10 +1,15 @@
+/*
+    Reads the HTML templates of the emails and fills their variables, in the language asked.
+*/
 import fs from 'fs';
 import path from 'path';
 import ConfigManager  from "tenshi/config/ConfigManager";
+// The same object for the whole life of the process (a hot reload changes it in place)
 const config = ConfigManager.getInstance().getConfig();
 
-const templatesDir = path.join(__dirname, config.URL_FILES.TEMPLATES_PATH);
-const messagesMultiLanguagesDir = path.join(__dirname, config.URL_FILES.EMAIL_LANGUAGES_PATH);
+// Computed on every use: URL_FILES.TEMPLATES_PATH / EMAIL_LANGUAGES_PATH can change without a restart
+const templatesDir = () => path.join(__dirname, config.URL_FILES.TEMPLATES_PATH);
+const messagesMultiLanguagesDir = () => path.join(__dirname, config.URL_FILES.EMAIL_LANGUAGES_PATH);
 
 /**
  * Loads the JSON file of messages for the selected language.
@@ -14,10 +19,10 @@ const messagesMultiLanguagesDir = path.join(__dirname, config.URL_FILES.EMAIL_LA
  */
 function loadMessages(language: string): { [key: string]: string } {
     // Generate the file path for the selected language
-    let filePath = path.join(messagesMultiLanguagesDir, `emailMessages.${language}.json`);
+    let filePath = path.join(messagesMultiLanguagesDir(), `emailMessages.${language}.json`);
 
     if (!fs.existsSync(filePath)) {
-        filePath = path.join(messagesMultiLanguagesDir, `emailMessages.en.json`);
+        filePath = path.join(messagesMultiLanguagesDir(), `emailMessages.en.json`);
     }
     
     // Read the contents of the file
@@ -95,7 +100,7 @@ export function replaceVariables(template:string, jsonData: { [key: string]: str
 // Ejemplo de uso
 export function getEmailTemplate(templateName: string, language: string | null, variables: { [key: string]: string }): string {
     // Construct the path to the email template file
-    const templatePath = path.join(templatesDir, `${templateName}.html`);
+    const templatePath = path.join(templatesDir(), `${templateName}.html`);
 
     // Read the contents of the email template file
     const templateContent = fs.readFileSync(templatePath, 'utf8');

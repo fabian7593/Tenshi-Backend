@@ -1,0 +1,88 @@
+import { PaymentProviderConfig } from "tenshi/config/ConfigManager";
+import { PaymentFetch } from "tenshi/payments/PaymentHttp";
+import {
+    CreatePaymentInput, PaymentCapabilities, PaymentLookup, ProviderPaymentLookup, ProviderPaymentResult, ProviderPaymentState,
+    ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, WebhookRequest,
+} from "tenshi/payments/PaymentTypes";
+
+/*
+    One adapter per payment provider (Adapter pattern), picked by PaymentProviderFactory, the same way
+    the AI layer picks IAIProvider and the login IOAuthProvider:
+
+        PaymentService  ->  PaymentProviderFactory.forName("stripe")  ->  StripeProvider (HTTP to Stripe)
+
+    The service never knows the details of a provider: it calls these methods and gets the common
+    types of PaymentTypes.ts (status, next action, webhook events). To add a provider, write a class
+    that implements this interface and add it to the factory.
+
+    PCI: no method receives a card number. The direct flow gets a token made in the browser by the
+    provider's own library (Stripe.js, the Tilopay SDK...): the card data goes from the customer to the
+    provider, never through this server, which keeps the PCI DSS scope of the application minimal.
+*/
+
+/** What every adapter receives besides its own settings. */
+export interface PaymentProviderOptions {
+    /** The most one HTTP call may take (PAYMENTS.TIMEOUT_MS) */
+    timeoutMs: number;
+    /** fetch, or a double (tests) */
+    fetchImpl?: PaymentFetch;
+    /** Now in milliseconds (tests of the signature timestamps) */
+    now?: () => number;
+}
+
+export interface IPaymentProvider {
+    /** Lower case: "fake", "stripe", "paypal", "tilopay", "manual" (the :provider of the routes) */
+    readonly name: string;
+
+    /** What it can do; the service refuses the rest before calling it. */
+    capabilities(): PaymentCapabilities;
+
+    /** Starts a payment of [input.flow] and answers its state and the next action of the front end. */
+    createPayment(input: CreatePaymentInput): Promise<ProviderPaymentResult>;
+
+    /** Reads the payment again from the provider (reconciliation, confirmation of an unverified webhook). */
+    retrievePayment(providerPaymentId: string, reference: string): Promise<ProviderPaymentState>;
+
+    /**
+     * The step after the customer approved at the provider, when the provider needs one (PayPal:
+     * capture the order). Providers without it answer retrievePayment().
+     */
+    confirmPayment(providerPaymentId: string, reference: string): Promise<ProviderPaymentState>;
+
+    /** Cancels a payment that was not completed (when the provider can; otherwise it does nothing). */
+    cancelPayment(providerPaymentId: string): Promise<void>;
+
+    /** Refunds [input.amount] (all, or part when partialRefunds). */
+    refund(input: RefundInput): Promise<ProviderRefundResult>;
+
+    /**
+     * B1, reconciliation: whether the provider has the payment Tenshi started without a clear answer
+     * (status "unknown"), looked up by its id or by what Tenshi sent (the idempotency key, the
+     * reference). { found: false } only when the provider surely does not have it (it never got the
+     * request, or nobody can pay it); when it cannot tell, it throws and the payment stays unknown.
+     */
+    findPayment(lookup: PaymentLookup): Promise<ProviderPaymentLookup>;
+
+    /**
+     * B1, reconciliation: the state of a refund that got no clear answer (or is pending for too
+     * long), by its id or by the idempotency key sent. Same rule: { found: false } only when the
+     * provider surely does not have it; throw when it cannot tell (the refund stays unknown and keeps
+     * its amount reserved, so nothing is refunded twice).
+     */
+    findRefund(lookup: RefundLookup): Promise<ProviderRefundLookup>;
+
+    /**
+     * Verifies a webhook request (signature, or the provider's API) and answers what it means.
+     * Throws PaymentError("invalid_signature") when it is not authentic.
+     */
+    parseWebhook(request: WebhookRequest): Promise<ProviderWebhookEvent[]>;
+
+    /** Charges a saved payment method for a renewal (only with capabilities().recurringCharges). */
+    chargeRecurring?(input: CreatePaymentInput & { paymentMethodRef: string }): Promise<ProviderPaymentResult>;
+
+    /** Ends a subscription the provider renews by itself (only with capabilities().subscriptions). */
+    cancelSubscription?(providerSubscriptionId: string): Promise<void>;
+}
+
+/** The constructor every adapter has. */
+export type PaymentProviderClass = new (settings: PaymentProviderConfig, options: PaymentProviderOptions) => IPaymentProvider;

@@ -1,0 +1,41 @@
+# Registros de decisiones de arquitectura (ADR)
+
+> English: [docs/en/adr/README.md](../../en/adr/README.md)
+
+Un ADR es una nota corta que registra **una decisión importante**: cuál era la situación, qué se decidió, qué más se consideró y cuánto cuesta. Explican *por qué* Tenshi es como es. Leerlos es la forma más rápida de prepararte para las preguntas de entrevista del tipo «¿por qué lo diseñaste así?».
+
+Todos los ADR tienen el mismo formato: **Estado**, **Contexto**, **Decisión**, **Alternativas consideradas**, **Consecuencias**, **Guías y pruebas relacionadas**. Todos están **aceptados**. Una decisión que cambia más adelante recibe un ADR nuevo que reemplaza al anterior; los ADR viejos no se reescriben.
+
+## Índice
+
+| # | Decisión | Área |
+|---|---|---|
+| [0001](0001-framework-and-app-split.md) | `tenshi/` es el framework y `src/` es solo la aplicación | Estructura |
+| [0002](0002-one-role-per-user.md) | Un solo rol por usuario | Seguridad |
+| [0003](0003-same-schema-single-and-multi-tenant.md) | El mismo esquema en modo single y multi-tenant | Multi-tenant |
+| [0004](0004-unknown-payment-state.md) | Un estado de pago `unknown` para respuestas ambiguas del proveedor | Pagos |
+| [0005](0005-mandatory-idempotency-key.md) | La idempotency key es obligatoria para pagos y reembolsos | Pagos |
+| [0006](0006-append-only-credit-ledger.md) | Un ledger de créditos en el que solo se agregan filas | Créditos de IA |
+| [0007](0007-402-insufficient-credits.md) | HTTP 402 cuando no alcanzan los créditos | Créditos de IA |
+| [0008](0008-modules-as-single-source-of-truth.md) | Los módulos (`defineModule` y `MODULES`) como única fuente de verdad | Estructura |
+| [0009](0009-ambient-transactions-and-savepoints.md) | Transacciones ambientales con savepoints | Datos |
+| [0010](0010-cache-store-abstraction.md) | Una abstracción de almacén de caché (memoria o Redis) | Rendimiento |
+| [0011](0011-resumable-agent-runs.md) | Ejecuciones de agente que se reanudan por re-ejecución con puntos de control | IA |
+| [0012](0012-exact-vector-search.md) | Búsqueda vectorial exacta sobre BLOBs, sin índice vectorial | IA |
+| [0013](0013-prompt-registry-and-ab-testing.md) | Un registro de prompts con versiones y pruebas A/B | IA |
+| [0014](0014-mcp-tools-are-declared-routes.md) | Las herramientas MCP son rutas declaradas, sin SDK | IA |
+| [0015](0015-cross-process-invalidation-stamps.md) | Invalidación entre procesos con version stamps | Rendimiento |
+| [0016](0016-native-cluster-pm2-optional.md) | Clúster nativo de Node; pm2 es opcional | Despliegue |
+| [0017](0017-contract-generated-from-code.md) | El contrato de la API se genera a partir del código | Herramientas |
+| [0018](0018-tenant-filter-fails-closed.md) | El filtro de tenant falla cerrado | Multi-tenant |
+| [0019](0019-generator-first.md) | Primero el generador: los módulos nuevos se generan y luego se adaptan | Herramientas |
+| [0020](0020-optional-dependencies.md) | Las dependencias pesadas o poco usadas son opcionales | Dependencias |
+
+## Cómo escribir un ADR nuevo
+
+1. Copia el formato de uno existente y usa el siguiente número: `NNNN-short-name.md`.
+2. Escríbelo con palabras sencillas. Una persona junior debería entender la situación sin leer el código.
+3. Indica las alternativas que de verdad consideraste y el costo que aceptas.
+4. Agrégalo a la tabla de arriba. Nunca edites la decisión de un ADR aceptado: escribe uno nuevo que lo reemplace.
+
+Mira también: [Arquitectura](../ARCHITECTURE.md), [Patrones](../PATTERNS.md), [SOLID](../SOLID.md).

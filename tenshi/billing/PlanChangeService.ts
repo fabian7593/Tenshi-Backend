@@ -1,0 +1,168 @@
+import ConfigManager from "tenshi/config/ConfigManager";
+import { Subscription } from "tenshi/entity/Subscription";
+import { SubscriptionChange } from "tenshi/entity/BillingRecords";
+import { EventContext } from "tenshi/events/TenshiEvents";
+import { withTransaction } from "tenshi/persistance/Transaction";
+import { isDuplicateKeyError } from "tenshi/queue/JobRepository";
+import { getPrice, planCatalog } from "tenshi/billing/Plans";
+import { addInterval } from "tenshi/billing/Periods";
+import { isUpgrade, prorate } from "tenshi/billing/Proration";
+import { billingOwnerOf } from "tenshi/billing/BillingOwner";
+import { PendingEvents, subscriptionEvent } from "tenshi/billing/BillingEvents";
+import { SubscriptionError, SubscriptionService, periodEndOf } from "tenshi/billing/SubscriptionService";
+
+/*
+    A change of plan (POST /me/subscription/change). The money rule is in Proration.ts:
+
+      - upgrade (costs more per unit of time): NOW. The unused part of the current period is a credit;
+        the new period starts now and its price minus the credit is charged at once (a payment of
+        purpose "change": the change applies when it succeeds). When the credit covers it, it applies
+        with no payment and what is left stays as a credit of the owner (credit_balance).
+      - downgrade: at the END of the period (scheduled_price_id; the renewal charges the new price),
+        or now like an upgrade when PLANS.DOWNGRADE_AT_PERIOD_END is false.
+      - during a free trial: now, without credit nor charge (the trial keeps its end).
+      - only between recurring prices of the same currency.
+
+    Exactly one change per request: the change row is unique per Idempotency-Key (10 identical
+    requests give 1 change and at most 1 payment) and the current subscription is locked while it is
+    decided (a second change waits and finds the first one).
+*/
+
+/** What a change asks to start a payment (the payments module gives it; null = payments are off). */
+export type ChangePayment = (change: SubscriptionChange, subscription: Subscription) => Promise<{ payment: any; nextAction: any } | null>;
+
+export interface ChangeRequest {
+    userId: string;
+    toPriceId: number;
+    /** "<owner>:<Idempotency-Key>" is the key of the change */
+    idempotencyKey: string;
+    requestHash: string;
+    context: EventContext;
+    /** How the prorated charge is paid (the route gives it: provider, flow, token); null = it cannot be charged */
+    startPayment?: ChangePayment | null;
+}
+
+export interface ChangeResult {
+    change: SubscriptionChange;
+    subscription: Subscription;
+    /** The payment of the prorated charge (null when nothing is charged now) */
+    payment: any | null;
+    nextAction: any;
+    created: boolean;
+}
+
+/** The length of one period of a price that starts at [from], in milliseconds. */
+function periodMs(price: { interval: any; intervalCount: number }, from: Date): number {
+    return addInterval(from, price.interval ?? "month", price.intervalCount, ConfigManager.getInstance().getConfig().PLANS.TIMEZONE).getTime() - from.getTime();
+}
+
+export class PlanChangeService {
+    constructor(private readonly subscriptions: SubscriptionService) {}
+
+    async change(request: ChangeRequest): Promise<ChangeResult> {
+        const owner = billingOwnerOf(request.userId);
+        const key = `${owner.ownerId}:${request.idempotencyKey}`.slice(0, 150);
+        const repository = this.subscriptions.records;
+        const previous = await repository.findChangeByKey(key);
+        if (previous) return this.answerAgain(previous, request.requestHash);
+
+        const target = await getPrice(request.toPriceId);
+        const targetPlan = target ? (await planCatalog()).byId.get(target.planId) : undefined;
+        if (!target || !targetPlan || target.status !== "active" || targetPlan.status !== "active" || target.type !== "recurring") {
+            throw new SubscriptionError("invalid_plan", "price_id must be an active recurring price of an active plan (GET /plans)");
+        }
+
+        const events = new PendingEvents();
+        let decided: { change: SubscriptionChange; subscription: Subscription; again?: boolean };
+        try {
+            decided = await withTransaction(async (manager) => {
+                const current = await repository.currentOf(owner.ownerId, manager);
+                if (!current) throw new SubscriptionError("not_found", "There is no current subscription to change: subscribe first (POST /me/subscription)");
+                // The same request that waited for the lock of the subscription: it answers the change of the first one
+                const same = await repository.findChangeByKey(key, manager);
+                if (same) return { change: same, subscription: current, again: true };
+                const from = await getPrice(current.price_id);
+                if (!from || from.type !== "recurring") {
+                    throw new SubscriptionError("invalid_request", "Only a subscription on a recurring price changes plan (a prepaid or lifetime one is bought again when it ends)");
+                }
+                if (from.id === target.id) throw new SubscriptionError("invalid_request", "The subscription is already on that price");
+                if (from.currency !== target.currency) throw new SubscriptionError("invalid_request", "A change of plan keeps the currency: choose a price in " + from.currency);
+                const pending = await manager.query("SELECT id FROM subscription_changes WHERE subscription_id = ? AND status = 'pending_payment' LIMIT 1", [current.id]);
+                if (pending.length > 0) throw new SubscriptionError("invalid_request", "Another change of plan is waiting for its payment: finish it or wait");
+
+                const now = new Date();
+                const upgrade = isUpgrade(from.amount, periodMs(from, now), target.amount, periodMs(target, now));
+                const atPeriodEnd = !upgrade && ConfigManager.getInstance().getConfig().PLANS.DOWNGRADE_AT_PERIOD_END && current.status !== "trialing";
+                const base = { subscription_id: current.id, tenant_id: owner.tenantId, owner_id: owner.ownerId, user_id: request.userId,
+                               from_price_id: from.id, to_price_id: target.id, kind: upgrade ? "upgrade" : "downgrade",
+                               idempotency_key: key, request_hash: request.requestHash };
+
+                if (atPeriodEnd) {
+                    await repository.cancelScheduledChanges(current.id, manager);
+                    current.scheduled_price_id = target.id;
+                    await repository.saveSubscription(current, manager);
+                    const change = await repository.saveChange({ ...base, status: "scheduled", effective_at: new Date(current.current_period_end), credit: 0, charge: 0 }, manager);
+                    return { change, subscription: current };
+                }
+
+                // Now: a trial changes without money; otherwise the prorated credit and charge
+                const trial = current.status === "trialing";
+                const money = trial ? { credit: 0, charge: 0, leftover: 0 }
+                    : prorate(from.amount, new Date(current.current_period_start), new Date(current.current_period_end), now, target.amount);
+                if (money.charge > 0) {
+                    const change = await repository.saveChange({ ...base, status: "pending_payment", effective_at: now, credit: money.credit, charge: money.charge }, manager);
+                    return { change, subscription: current };
+                }
+                Object.assign(current, { plan_code: targetPlan.code, price_id: target.id, scheduled_price_id: null,
+                                         credit_balance: Number(current.credit_balance) + money.leftover });
+                if (!trial) Object.assign(current, { current_period_start: now, current_period_end: periodEndOf(target, now), status: "active" });
+                await repository.cancelScheduledChanges(current.id, manager);
+                const saved = await repository.saveSubscription(current, manager);
+                const change = await repository.saveChange({ ...base, status: "applied", effective_at: now, credit: money.credit, charge: 0 }, manager);
+                if (!trial) await this.subscriptions.startPeriod(saved, manager, events, request.context);
+                return { change, subscription: saved };
+            });
+        } catch (error) {
+            // The same request at the same moment: the second one answers the change of the first
+            if (!isDuplicateKeyError(error)) throw error;
+            const raced = await repository.findChangeByKey(key);
+            if (!raced) throw error;
+            return this.answerAgain(raced, request.requestHash);
+        }
+
+        if (decided.again) return this.answerAgain(decided.change, request.requestHash);
+        const { change, subscription } = decided;
+        if (change.status !== "pending_payment") {
+            events.add("subscription.changed", this.changedEvent(subscription, change, request.context));
+            await events.publish();
+            return { change, subscription, payment: null, nextAction: { type: "none" }, created: true };
+        }
+        // The prorated charge: the change applies when its payment succeeds (applySucceededPayment)
+        const started = request.startPayment ? await request.startPayment(change, subscription).catch(async (error) => {
+            await repository.setChangeStatus(change.id, "failed", "pending_payment");
+            throw error;
+        }) : null;
+        if (!started) {
+            await repository.setChangeStatus(change.id, "failed", "pending_payment");
+            throw new SubscriptionError("invalid_request", "Payments are turned off: an upgrade with a charge needs MODULES.payments");
+        }
+        const fresh = (await repository.findChangeByKey(key)) as SubscriptionChange;
+        return { change: fresh, subscription: (await repository.currentOf(owner.ownerId)) ?? subscription, payment: started.payment,
+                 nextAction: started.nextAction, created: true };
+    }
+
+    /** The same Idempotency-Key again: the same change (another body with it: 422). */
+    private async answerAgain(change: SubscriptionChange, hash: string): Promise<ChangeResult> {
+        if (change.request_hash && change.request_hash !== hash) {
+            throw new SubscriptionError("idempotency_key_reused", "This Idempotency-Key was already used with a different change");
+        }
+        const subscription = (await this.subscriptions.records.findSubscription(change.subscription_id)) as Subscription;
+        return { change, subscription, payment: null, nextAction: { type: "none" }, created: false };
+    }
+
+    private changedEvent(subscription: Subscription, change: SubscriptionChange, context: EventContext) {
+        return { ...subscriptionEvent(subscription, context), changeId: change.id, fromPriceId: change.from_price_id, toPriceId: change.to_price_id,
+                 kind: change.kind, status: change.status, credit: Number(change.credit), charge: Number(change.charge),
+                 effectiveAt: new Date(change.effective_at).toISOString() };
+    }
+}

@@ -1,0 +1,51 @@
+import { defineModule } from "@TenshiJS/modules/defineModule";
+import { coreModuleMigrationsDir } from "@TenshiJS/persistance/MigrationRunner";
+import { ConstMessagesJson } from "@TenshiJS/consts/Const";
+import { RagDocument } from "@TenshiJS/entity/RagDocument";
+import { RagChunk } from "@TenshiJS/entity/RagChunk";
+import { registerRagIngestJob } from "@TenshiJS/ai/rag/RagService";
+import { ragChunkSource } from "@TenshiJS/ai/rag/RagRepository";
+import { registerEmbeddingSource } from "@TenshiJS/embeddings/EmbeddingSources";
+import RagRoutes from "@TenshiJS/builtin/rag/routers/RagRoutes";
+import { ragPrivacyHandler } from "@TenshiJS/builtin/rag/privacy/RagPrivacy";
+
+/**
+ * Module rag (; made with npm run tenshi generate module RagDocument, then adapted): the
+ * documents of every user, split in chunks by a job of the queue and found by keywords (FULLTEXT, any
+ * MariaDB) or, with the module embeddings on, by keywords and vectors merged with RRF. The answers cite
+ * the chunks they used (tenshi/ai/rag). Multi-tenant: documents and chunks belong to an organization.
+ *
+ * It needs only the queue: the documents and the searches work without the module ai; the answers
+ * (POST /rag/ask) need it and answer 503 while it is off.
+ */
+export const ragModule = defineModule({
+    name: "rag",
+    version: "2.0.0",
+    description: "Documents split in chunks by the queue, keyword or hybrid search, and answers with citations",
+    dependsOn: ["queue"],
+    routes: () => [new RagRoutes()],
+    disabledMessage: ConstMessagesJson.RAG_DISABLED,
+    entities: [RagDocument, RagChunk],
+    tenantEntities: [RagDocument, RagChunk],
+    migrations: [coreModuleMigrationsDir("rag")],
+    // The chunks are a source of the module embeddings: a new model embeds them again
+    onLoad: () => registerEmbeddingSource(ragChunkSource()),
+    // Every process of a cluster takes the jobs of the ingestion
+    queueHandlers: (queue) => registerRagIngestJob(queue),
+    privacy: [ragPrivacyHandler],
+    permissions: [
+        { module: "RAG", actions: ["CREATE", "GET_ALL", "GET_BY_ID", "DELETE"], description: "Ingest documents, search them and ask questions", grantTo: ["admin", "client"] },
+    ],
+    auditedActions: ["rag_document.ingested", "rag_document.deleted"],
+    // What the MCP server of Tenshi offers of this module (module mcp): the searches of my documents
+    mcpTools: [
+        {
+            name: "rag_search", operation: "POST /rag/search", permission: "rag.get_all", readOnly: true,
+            description: "Find the passages of my documents most related to a query (no model answers).",
+        },
+        {
+            name: "rag_ask", operation: "POST /rag/ask", permission: "rag.create", readOnly: true,
+            description: "Answer a question from my documents, with the citations of the passages used.",
+        },
+    ],
+});

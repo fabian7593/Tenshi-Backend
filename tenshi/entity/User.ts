@@ -1,7 +1,18 @@
-// src/entity/User.ts
-import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
+// tenshi/entity/User.ts
+import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+
+/** BIGINT columns come back as text from the driver: numbers in the entity. */
+const bigintAsNumber = {
+  to: (value: number | null | undefined) => value,
+  from: (value: string | number | null) => (value === null || value === undefined ? null : Number(value)),
+};
+
 @Entity("users")
+// The users of a role (roles in use, the guard of the last super admin)
+@Index("IDX_users_role_code", ["role_code"])
 export class User {
+  // UUID: the native UUID type on MariaDB 10.7+, varchar(36) on MySQL (the migrations follow
+  // the same rule as TypeORM, see uuidColumnType in MigrationHelpers.ts)
   @PrimaryGeneratedColumn("uuid")
   id: string;
 
@@ -89,8 +100,19 @@ export class User {
   @Column({ type: "enum", enum: ["SMS", "EMAIL", "TOTP", null], nullable: true, default: null })
   two_factor_type: "SMS" | "EMAIL" | "TOTP" | null;
 
+  // The TOTP secret, encrypted with AES-256-GCM (TWO_FACTOR.ENCRYPTION_KEY, see tenshi/security/SecretBox.ts).
+  // While two_factor_enabled is 0 it holds the secret of a setup not confirmed yet
   @Column({ type: "varchar", length: 250, nullable: true, default: null })
   two_factor_secret: string | null;
+
+  // The last TOTP time step accepted (Unix seconds / 30): the same code is never accepted twice
+  @Column({ type: "bigint", unsigned: true, nullable: true, default: null, transformer: bigintAsNumber })
+  two_factor_last_step: number | null;
+
+  // false for accounts created by a social login (their random password is unknown to everybody):
+  // such an account cannot unlink its last login provider until it sets a password (forgot password)
+  @Column({ type: "tinyint", default: 1 })
+  has_password: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
   created_date: Date;
@@ -100,4 +122,14 @@ export class User {
 
   @Column({ type: "datetime", nullable: true, default: null })
   verified_at: Date | null;
+
+  // After FAIL_LOGIN_MAX_NUMBER wrong passwords the account is locked until this moment
+  // (SERVER.FAIL_LOGIN_LOCK_MINUTES); null = not locked
+  @Column({ type: "datetime", nullable: true, default: null })
+  locked_until: Date | null;
+
+  // Unix seconds: tokens signed before it are refused (logout of every session, password reset).
+  // Shared by every process through the database; null = no session was closed
+  @Column({ type: "bigint", unsigned: true, nullable: true, default: null, transformer: bigintAsNumber })
+  sessions_valid_after: number | null;
 }

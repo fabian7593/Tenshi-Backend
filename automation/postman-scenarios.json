@@ -1,0 +1,204 @@
+{
+    "variables": {
+        "super_admin_email": "admin@example.com",
+        "password": "",
+        "role_code": "CUSTOMER",
+        "organization_name": "Ejemplo S.A.",
+        "member_email": "ana.ejemplo@example.com",
+        "payment_provider": "fake",
+        "payment_method_token": "fake_tok_success",
+        "coupon_code": "",
+        "new_price_id": "",
+        "parallel_payment_key": "",
+        "parallel_refund_key": "",
+        "parallel_payment_id": "",
+        "parallel_refund_id": "",
+        "key": "support.reply",
+        "version": "1",
+        "mcp_token": "",
+        "mcp_server_secret": ""
+    },
+    "operations": {
+        "POST /mcp/tokens": {
+            "description": "A new MCP token for an MCP client (F2c): it is answered once and saved in {{mcp_token}} for POST /mcp; its id in {{token_id}} to revoke it.",
+            "body": { "name": "My assistant", "expires_in_days": 30 },
+            "test": [
+                "const body = pm.response.json();",
+                "if (body && body.data && body.data.token) {",
+                "    pm.collectionVariables.set(\"mcp_token\", body.data.token);",
+                "    pm.collectionVariables.set(\"token_id\", String(body.data.id));",
+                "}"
+            ]
+        },
+        "POST /mcp/servers": {
+            "description": "Adds an external MCP server to the allowlist (F2c); its id is saved in {{server_id}} for its sync, edit and removal.",
+            "test": [
+                "const body = pm.response.json();",
+                "if (body && body.data && body.data.id) pm.collectionVariables.set(\"server_id\", String(body.data.id));"
+            ]
+        },
+        "POST /prompts": {
+            "description": "Creates a prompt of the registry (F2b); its key is saved in {{key}} for its versions, the A/B test, the rollback and the render.",
+            "body": { "key": "{{key}}", "description": "The answer of the support desk to a customer" },
+            "test": [
+                "const body = pm.response.json();",
+                "if (body && body.data && body.data.key) pm.collectionVariables.set(\"key\", body.data.key);"
+            ]
+        },
+        "POST /prompts/{key}/versions": {
+            "description": "A new draft of the prompt {{key}}; its number is saved in {{version}} to edit, publish or archive it.",
+            "test": [
+                "const body = pm.response.json();",
+                "if (body && body.data && body.data.version) pm.collectionVariables.set(\"version\", String(body.data.version));"
+            ]
+        },
+        "POST /ai/runs": {
+            "description": "Starts a run of agents (a job of the durable queue); its id is saved in {{run_id}} for the state, the events, continue, close and cancel.",
+            "test": [
+                "const body = pm.response.json();",
+                "if (body && body.data && body.data.id) pm.collectionVariables.set(\"run_id\", body.data.id);"
+            ]
+        },
+        "GET /health": {
+            "description": "Public: the process is alive (no JWT, no API key, no database). The CI (newman) checks it answers 200.",
+            "test": [
+                "pm.test(\"the process is alive\", function () {",
+                "    pm.response.to.have.status(200);",
+                "    pm.expect(pm.response.json().status).to.eql(\"ok\");",
+                "});"
+            ]
+        },
+        "GET /ready": {
+            "description": "Public: the process can serve (the database answers and it is not shutting down). The CI (newman) checks it answers 200.",
+            "test": [
+                "pm.test(\"ready to serve\", function () {",
+                "    pm.response.to.have.status(200);",
+                "});"
+            ]
+        },
+        "POST /auth/login": {
+            "description": "Log in; the tokens are saved in {{auth_jwt}} and {{refresh_token}} for the rest of the requests.",
+            "test": [
+                "const body = pm.response.json();",
+                "if (body && body.data && body.data.access_token) {",
+                "    pm.collectionVariables.set(\"auth_jwt\", body.data.access_token);",
+                "    pm.collectionVariables.set(\"refresh_token\", body.data.refresh_token);",
+                "}",
+                "pm.test(\"the super admin logs in and gets the tokens\", function () {",
+                "    pm.response.to.have.status(200);",
+                "    pm.expect(body.data.access_token).to.be.a(\"string\");",
+                "});"
+            ]
+        },
+        "GET /me/permissions": {
+            "description": "The role and the permissions of the token. The CI (newman) checks that the token of the login is accepted.",
+            "test": [
+                "pm.test(\"the token of the login is accepted\", function () {",
+                "    pm.response.to.have.status(200);",
+                "});"
+            ]
+        },
+        "POST /auth/refresh_token": {
+            "test": [
+                "const body = pm.response.json();",
+                "if (body && body.data && body.data.access_token) {",
+                "    pm.collectionVariables.set(\"auth_jwt\", body.data.access_token);",
+                "    pm.collectionVariables.set(\"refresh_token\", body.data.refresh_token);",
+                "}"
+            ]
+        },
+        "POST /me/organization": {
+            "name": "Switch organization",
+            "description": "New access and refresh tokens for that organization (the session of this token ends). Needs an active membership (the platform super admin enters any). Any JWT.",
+            "body": { "organization_id": "{{organization_id}}" },
+            "test": [
+                "const body = pm.response.json();",
+                "if (body && body.data && body.data.access_token) {",
+                "    pm.collectionVariables.set(\"auth_jwt\", body.data.access_token);",
+                "    pm.collectionVariables.set(\"refresh_token\", body.data.refresh_token);",
+                "}"
+            ]
+        },
+        "POST /organization/add": {
+            "name": "Create an organization",
+            "description": "The user becomes its owner (TENANCY.OWNER_ROLE). Needs organization.create.",
+            "body": { "name": "{{organization_name}}" },
+            "test": [
+                "const body = pm.response.json();",
+                "if (body && body.data && body.data.id) pm.collectionVariables.set(\"organization_id\", body.data.id);"
+            ]
+        },
+        "POST /organization_invitation/add": {
+            "name": "Invite",
+            "description": "The answer has the token, only this once (only its hash is kept). It works once, for that email, until TENANCY.INVITATION_TTL_HOURS. Needs organization.invite.",
+            "body": { "email": "{{member_email}}", "role_code": "{{role_code}}" },
+            "test": [
+                "const body = pm.response.json();",
+                "if (body && body.data && body.data.token) {",
+                "    pm.collectionVariables.set(\"invitation_token\", body.data.token);",
+                "    pm.collectionVariables.set(\"organization_invitation_id\", String(body.data.id));",
+                "}"
+            ]
+        }
+    },
+    "folders": [
+        {
+            "name": "No double charges (run 10 times at once)",
+            "description": "Run this folder with the Collection Runner, 10 iterations: every iteration must answer the same payment and the same refund. The first request needs the token of a user and the second the token of an administrator.",
+            "items": [
+                {
+                    "name": "Pay with the same Idempotency-Key",
+                    "method": "POST",
+                    "path": "/me/subscription",
+                    "headers": { "Idempotency-Key": "{{parallel_payment_key}}" },
+                    "body": { "plan_code": "pro", "provider": "{{payment_provider}}", "flow": "direct", "payment_method_token": "{{payment_method_token}}" },
+                    "description": "Idempotency-Key is required (400 without it): a new value per operation, for example {{$guid}}. The same key again answers the first result (never a second charge); the same key with another body answers 422.",
+                    "test": [
+                        "const id = String(pm.response.json().data.payment.id);",
+                        "const first = pm.collectionVariables.get(\"parallel_payment_id\");",
+                        "pm.test(\"the same Idempotency-Key always answers the same payment\", function () {",
+                        "    pm.response.to.have.status(200);",
+                        "    if (first) { pm.expect(id).to.eql(first); } else { pm.collectionVariables.set(\"parallel_payment_id\", id); }",
+                        "});"
+                    ]
+                },
+                {
+                    "name": "Refund with the same Idempotency-Key (admin)",
+                    "method": "POST",
+                    "path": "/payments/{{parallel_payment_id}}/refund",
+                    "headers": { "Idempotency-Key": "{{parallel_refund_key}}" },
+                    "body": { "reason": "double click" },
+                    "description": "With the token of an administrator in auth_jwt. The 10 requests give 1 refund.",
+                    "test": [
+                        "const id = String(pm.response.json().data.refund.id);",
+                        "const first = pm.collectionVariables.get(\"parallel_refund_id\");",
+                        "pm.test(\"the same Idempotency-Key always answers the same refund\", function () {",
+                        "    pm.response.to.have.status(200);",
+                        "    if (first) { pm.expect(id).to.eql(first); } else { pm.collectionVariables.set(\"parallel_refund_id\", id); }",
+                        "});"
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "Work without an organization",
+            "description": "Multi-tenant: back to the platform routes.",
+            "items": [
+                {
+                    "name": "Work without an organization",
+                    "method": "POST",
+                    "path": "/me/organization",
+                    "body": { "organization_id": null },
+                    "description": "New tokens without an organization (platform routes only). Any JWT.",
+                    "test": [
+                        "const body = pm.response.json();",
+                        "if (body && body.data && body.data.access_token) {",
+                        "    pm.collectionVariables.set(\"auth_jwt\", body.data.access_token);",
+                        "    pm.collectionVariables.set(\"refresh_token\", body.data.refresh_token);",
+                        "}"
+                    ]
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,279 @@
+# Créditos de IA
+
+> **Módulos cubiertos:** `credits`
+> **Nivel:** intermedio  ·  **Tiempo de lectura:** 14 min
+> English: [original](../../en/modules/credits.md)
+
+## Contenido
+
+- [1. Qué es y para qué sirve](#1-qué-es-y-para-qué-sirve)
+- [2. Un ejemplo pequeño y completo](#2-un-ejemplo-pequeño-y-completo)
+- [3. Cómo funciona por dentro](#3-cómo-funciona-por-dentro)
+- [4. Por qué se hizo así](#4-por-qué-se-hizo-así)
+- [5. Qué protege](#5-qué-protege)
+- [6. Estudia las pruebas](#6-estudia-las-pruebas)
+- [7. Para entrevistas](#7-para-entrevistas)
+- [8. Pruébalo tú](#8-pruébalo-tú)
+
+## 1. Qué es y para qué sirve
+
+Llamar a un modelo de IA cuesta dinero real, así que un SaaS necesita limitar cuánto puede gastar cada cliente. El módulo `credits` le da a cada dueño (un usuario, o una organización en modo multi-tenant) una **billetera** de «créditos de IA». Antes de cada llamada de IA, Tenshi **retiene** algunos créditos, y después de la llamada **cobra** lo que realmente se usó.
+
+Si la billetera está vacía, la llamada se rechaza con HTTP **402 Payment Required** y el modelo nunca se llama. Los créditos vienen del plan de la suscripción (cada periodo de facturación), de paquetes comprados con el [módulo de pagos](payments.md), o de un admin.
+
+## 2. Un ejemplo pequeño y completo
+
+Un usuario nuevo no tiene créditos. El módulo viene apagado por defecto: actívalo con `MODULES.credits = true` en `tenshi-config.json` (depende de `billing`), corre las migraciones y reinicia.
+
+**Paso 1. La billetera está vacía.**
+
+```bash
+curl http://localhost:3000/me/credits \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}"
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "owner": { "type": "user", "id": "1ef469bf-877e-4a9a-b78f-897a81b1afb8" },
+    "balance": 0,
+    "reserved": 0,
+    "available": 0,
+    "expiring_soon": []
+  },
+  "info": "Get Entry Successful"
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `owner` | Quién es el dueño de la billetera: `user`, u `organization` en modo multi-tenant. |
+| `balance` | Todos los créditos que tiene el dueño, incluidos los que están retenidos en este momento. |
+| `reserved` | Créditos retenidos por llamadas de IA que están corriendo. |
+| `available` | `balance - reserved`: lo que todavía se puede gastar. |
+| `expiring_soon` | Créditos que vencen dentro de `CREDITS.EXPIRING_SOON_DAYS` (`[{ credits, expires_at }]`). |
+
+**Paso 2. Una llamada de IA sin créditos se rechaza.**
+
+```bash
+curl -X POST http://localhost:3000/ai/chat \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}" \
+  -H "Content-Type: application/json" -d '{ "message": "Hello" }'
+```
+
+```json
+{
+  "status": { "id": 18, "message": "Payment Required", "http_code": 402 },
+  "data": null,
+  "info": "This needs 5 AI credits and 0 are available: buy a pack (GET /me/credits/packs) or wait for the next period of the plan"
+}
+```
+
+El `info` dice qué hacer. Un cliente puede mostrar un botón «comprar créditos» cuando ve un 402.
+
+**Paso 3. Un admin agrega créditos.** La llamada necesita un encabezado `Idempotency-Key` (ver [idempotencia](../GLOSSARY.md#idempotency)): enviar la misma petición dos veces agrega los créditos una sola vez.
+
+```bash
+curl -X POST http://localhost:3000/credits/wallets/user/<user-id>/adjust \
+  -H "Authorization: Bearer {{admin_token}}" -H "x-api-key: {{api_key}}" \
+  -H "Idempotency-Key: gift-2026-001" -H "Content-Type: application/json" \
+  -d '{ "amount": 5000, "reason": "welcome gift" }'
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "entry": {
+      "id": 1302,
+      "type": "adjust",
+      "amount": 5000,
+      "balance_after": 5000,
+      "reserved_after": 0,
+      "available_after": 5000,
+      "reason": "welcome gift",
+      "reference": "admin:7e4d560b-5d2a-4fde-8965-f499f36e1ebf",
+      "created_date": "2026-11-30T00:04:47.000Z"
+    },
+    "credits": {
+      "owner": { "type": "user", "id": "1ef469bf-877e-4a9a-b78f-897a81b1afb8" },
+      "balance": 5000, "reserved": 0, "available": 5000, "expiring_soon": []
+    }
+  },
+  "info": "Credits adjusted"
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `entry.type` | El tipo de movimiento (`adjust` aquí). |
+| `entry.amount` | Número con signo: positivo suma, negativo resta. |
+| `balance_after`, `reserved_after`, `available_after` | Los números de la billetera justo después de esta fila. |
+| `entry.reference` | De dónde vino: `admin:<id>`, `reservation:<id>`, `ai_usage:<id>`, `payment:<id>`. |
+| `credits` | La billetera después del cambio (misma forma que `GET /me/credits`). |
+
+**Paso 4. El mismo chat ahora funciona, y el ledger cuenta lo que pasó.**
+
+```bash
+curl "http://localhost:3000/me/credits/history?size=10" \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}"
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "rows": [
+      { "id": 1306, "type": "consume", "amount": -1, "balance_after": 4999, "reserved_after": 0, "available_after": 4999,
+        "reason": "chat fake/fake-chat", "reference": "ai_usage:2792", "created_date": "2026-11-30T00:04:47.000Z" },
+      { "id": 1305, "type": "release", "amount": 5, "balance_after": 5000, "reserved_after": 0, "available_after": 5000,
+        "reason": "chat fake/fake-chat", "reference": "reservation:295", "created_date": "2026-11-30T00:04:47.000Z" },
+      { "id": 1303, "type": "reserve", "amount": -5, "balance_after": 5000, "reserved_after": 5, "available_after": 4995,
+        "reason": "chat", "reference": "reservation:295", "created_date": "2026-11-30T00:04:47.000Z" },
+      { "id": 1302, "type": "adjust", "amount": 5000, "balance_after": 5000, "reserved_after": 0, "available_after": 5000,
+        "reason": "welcome gift", "reference": "admin:7e4d560b-5d2a-4fde-8965-f499f36e1ebf", "created_date": "2026-11-30T00:04:47.000Z" }
+    ],
+    "pagination": { "total": 4, "page": 1, "size": 10, "total_pages": 1 }
+  },
+  "info": "Get Entries Successful"
+}
+```
+
+Léelo de abajo (lo más antiguo) hacia arriba (lo más nuevo). La llamada **reservó** 5 créditos (la estimación), luego los **liberó** y después **consumió** 1 (lo que el modelo realmente usó). El saldo pasó de 5000 a 4999. Esta es toda la idea en cuatro filas.
+
+Otras rutas del módulo (el admin también las gestiona con el CRUD de siempre: `/credit_pack/*`, `/ai_credit_rate/*`):
+
+| Ruta | Quién | Qué |
+|---|---|---|
+| `GET /me/credits/packs` | cualquier usuario | Los paquetes a la venta (`name`, `credits`, `price` en unidades menores, `currency`). |
+| `POST /me/credits/packs/:id/purchase` | cualquier usuario (`organization.billing` en multi-tenant) | Inicia un pago por un paquete. `Idempotency-Key` obligatoria. |
+| `GET /credits/wallets/:ownerType/:ownerId` | `credits.read` | Cualquier billetera y su ledger. |
+| `POST /credits/wallets/:ownerType/:ownerId/adjust` | `credits.adjust` | Suma o resta créditos; siempre auditado (`credits.adjusted`). |
+
+## 3. Cómo funciona por dentro
+
+Tres ideas: una **billetera**, un **ledger de solo inserción** («append-only»: las filas solo se insertan, nunca se editan) y **lotes** (de dónde vinieron los créditos y cuántos quedan en cada uno).
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant AI as AIClient
+    participant M as Credit meter
+    participant W as Wallet (locked)
+    participant P as Model provider
+    C->>AI: POST /ai/chat
+    AI->>M: reserve(estimate)
+    M->>W: lock wallet, available >= estimate?
+    alt not enough
+        M-->>C: 402, provider never called
+    else enough
+        M->>W: reserved += estimate (ledger: reserve)
+        AI->>P: call the model
+        P-->>AI: answer + real token usage
+        AI->>M: settle(real usage)
+        M->>W: release the hold, consume the real cost (ledger: release, consume)
+        AI-->>C: 200 answer
+    end
+```
+
+Paso a paso:
+
+1. **Estimar.** Antes de la llamada: `characters / 3 + max_tokens`, convertido a créditos con la tarifa del modelo. Tres caracteres por token es el lado seguro (en inglés son cerca de cuatro).
+2. **Reservar.** En **una transacción** se bloquea la fila de la billetera (`SELECT ... FOR UPDATE`). Si `amount > balance - reserved`, Tenshi lanza `insufficient_credits`, que se convierte en el 402. Si no, se escribe una fila en `credit_reservations` y una fila `reserve` en el ledger.
+3. **Llamar al modelo.** El proveedor responde con el uso real de tokens (una fila en `ai_usage`).
+4. **Liquidar («settle»).** De nuevo en una transacción: se libera la retención (fila `release`) y se cobra el costo **real** (fila `consume`, con `reference = ai_usage:<id>`). Se redondea **hacia arriba**, así que una llamada con tokens nunca cuesta 0, y se limita a lo que hay disponible, así que el saldo nunca baja de 0.
+5. **Si la llamada falla**, todo se libera. Si falla la liquidación misma, la llamada igual devuelve su respuesta; la reserva vence sola después de `CREDITS.RESERVATION_MINUTES` y el job `tenshi:credits` (cada 5 minutos) la libera.
+
+**De dónde vienen los créditos**
+
+- **Créditos del plan.** Cuando el módulo de billing inicia un periodo publica `billing.period_started`. El módulo entrega `plan_credits.ai` una vez por periodo (la llave del ledger es `period:<id>`, así que un evento repetido no suma nada). Usa la cola durable cuando el módulo `queue` está activo (ver [Cola y jobs](queue-and-jobs.md)).
+- **Paquetes.** Los `credit_packs` son lo que vende el admin. Una compra inicia un pago con el propósito `credit_pack`; los créditos se agregan **dentro de la misma transacción** que marca el pago como exitoso, sin importar por qué vía se confirmó (ver [Pagos](payments.md)).
+- **Ajustes.** Un admin suma o resta créditos con una razón.
+
+**Lotes y vencimiento.** Cada periodo o paquete se vuelve una fila de `credit_lots` con `remaining`. El consumo toma primero de los lotes que vencen antes. Con `CREDITS.ROLLOVER = false` (por defecto) los créditos de un periodo terminan con el periodo: el job escribe una fila `expire`. Los paquetes y los ajustes nunca vencen.
+
+**Tarifas.** `ai_credit_rates` dice cuántos créditos cuesta un millón de tokens (entrada, salida y, opcionalmente, entrada en caché). El orden de búsqueda es: el proveedor y modelo exactos, luego el proveedor con modelo `*`, luego `*` con el modelo, y por último la fila por defecto `*`/`*` (sembrada con 1000/4000, no se puede borrar).
+
+**Reembolsos.** Un reembolso del pago de un paquete retira la misma proporción de créditos que la proporción de dinero reembolsado, redondeada hacia arriba, pero nunca más de lo que queda sin usar de ese paquete y nunca más de lo que hay disponible ahora.
+
+**Pausa por porcentaje.** El hook `setReservationCheck` corre antes de cada reserva, con la billetera bloqueada. `tenshi/credits/CreditBudget.ts` lo usa para que una ejecución larga de agente («agent run») se pause antes de usar más de `AI.CREDITS.PAUSE_AT_PERCENT` (90) de los créditos del periodo.
+
+**Proteger una ruta.** `RequestHandlerBuilder.requireCredits(n)` (o el middleware `requireCredits(n)`) responde 402 antes de hacer trabajo si hay menos de `n` créditos disponibles. Solo comprueba; las llamadas de IA reservan y cobran por su cuenta.
+
+**Configuración** (ver [CONFIGURATION](../CONFIGURATION.md)):
+
+| Llave | Por defecto | Significado |
+|---|---|---|
+| `MODULES.credits` | `false` | Activa el módulo. Apagado: la IA funciona sin créditos; las rutas responden 404 `CREDITS_DISABLED`; los datos se quedan. |
+| `CREDITS.ROLLOVER` | `false` | `true`: los créditos de un periodo se acumulan en lugar de vencer. |
+| `CREDITS.RESERVATION_MINUTES` | `15` | Cuánto vive una retención sin terminar antes de que el job la libere. |
+| `CREDITS.EXPIRING_SOON_DAYS` | `7` | La ventana de `expiring_soon`. |
+| `AI.CREDITS.PAUSE_AT_PERCENT` | `90` | Las ejecuciones de agente se pausan antes de pasar este porcentaje. |
+
+**Multi-tenant.** La billetera, el ledger, las reservas y los lotes son entidades del tenant: en modo multi, `/me/credits` es la billetera de la **organización activa**, y una llamada fuera de toda organización falla cerrado («fail closed», 403).
+
+## 4. Por qué se hizo así
+
+**Decisión: un ledger de solo inserción.** Cada movimiento es una fila nueva; nada se actualiza ni se borra. Los números de la billetera siempre se pueden explicar sumando las filas. Ver [ADR 0006](../adr/0006-append-only-credit-ledger.md).
+
+- *Descartado:* una sola columna `balance` que se actualiza. Es más simple, pero cuando un cliente pregunta «¿por qué tengo 12 créditos?» no hay respuesta, y un error no deja rastro.
+- *Costo:* tres filas por llamada de IA (reserve, release, consume) y una tabla aparte `credit_lots`, porque los lotes cambian y el ledger no puede.
+
+**Decisión: 402 para «sin créditos».** El cliente lo puede resolver comprando o esperando, así que 402 Payment Required es el estado honesto. El 409 queda para conflictos de estado (una idempotency key reutilizada, ajustar por debajo de cero). Ver [ADR 0007](../adr/0007-402-insufficient-credits.md).
+
+**Decisión: reservar primero, cobrar después.** No conocemos el costo real hasta que el modelo responde, pero no debemos llamarlo cuando el usuario no puede pagar. Entonces retenemos una estimación y luego liquidamos el valor real. *Descartado:* cobrar solo después de la llamada, lo que deja que un usuario con 0 créditos genere deuda, y cobrar la estimación, que cobra de más.
+
+**Decisión: los créditos de un paquete se agregan dentro de la transacción del pago** (no en un handler del evento `payment.succeeded`). El pago y sus créditos cambian juntos o no cambian; no hay ventana entre el commit y el evento. El registro `registerPaymentPurpose` es genérico, así que tu propia app puede agregar sus propios propósitos.
+
+**Decisión: la regla de rollover vive en la config, no en cada plan.** Una sola regla para todos los planes mantiene predecibles el ledger, el job y los reembolsos. *Costo aceptado:* si un negocio quiere una regla por plan, habrá que agregar una columna más adelante.
+
+## 5. Qué protege
+
+- **Doble gasto (concurrencia).** La billetera se bloquea con `FOR UPDATE` en cada movimiento, y luego la reserva o el lote, siempre en ese orden (sin «deadlocks», bloqueos mutuos). 10 reservas simultáneas con créditos para 3 dan exactamente 3.
+- **Doble cobro.** El ledger tiene una **llave de idempotencia única** por fila: `period:<id>`, `payment:<id>`, `refund:<id>`, `reserve:<id>`, `consume:<id>`, o el `Idempotency-Key` propio del admin. Un webhook repetido, un reintento o un clic doble no pueden sumar ni cobrar dos veces. La misma llave con una petición distinta responde 422.
+- **Saldo negativo.** El consumo, el vencimiento, los reembolsos y los ajustes negativos se limitan a lo disponible (un ajuste negativo por encima de eso responde 409).
+- **Manipulación.** No hay `UPDATE` ni `DELETE` del ledger en el código ni una ruta PUT/PATCH/DELETE sobre él (una prueba unitaria lo busca).
+- **Filtraciones entre clientes.** Dos dueños nunca comparten créditos; en modo multi-tenant la billetera es de la organización y el filtro falla cerrado ([ADR 0018](../adr/0018-tenant-filter-fails-closed.md)).
+- **Privacidad.** La exportación tiene una sección `credits` y borrar una cuenta anonimiza la billetera; las filas del ledger no se reescriben.
+
+Errores comunes que evita: cobrar dos veces una llamada de IA después de un reintento, perder un crédito cuando el proceso muere a mitad de la llamada (la retención vence), y entregar un paquete dos veces porque tres cosas confirman un pago.
+
+## 6. Estudia las pruebas
+
+| Archivo | Qué buscar |
+|---|---|
+| `test/unit/Credits.test.ts` | `describe('The arithmetic of the credits')`: redondeo hacia arriba y tarifas en caché. `describe('The ledger is insert only')`: ningún SQL ni ruta edita el ledger. `describe('AIClient holds, settles and releases ...')`: el orden reservar, llamar, liquidar. |
+| `test/integration/Credits.test.ts` | `10 reservations at the same moment with credits for 3 give exactly 3`; `the same period twice gives its credits once`; `a refund of a pack takes back its share`; `two owners never share credits`. |
+| `test/e2e/Credits.e2e.test.ts` | `without credits the AI answers 402 and the model is never called`; `a pack confirmed by the answer, a webhook and the reconciliation gives its credits once`; `with MODULES.credits false the AI works as before`. |
+| `test/e2e/CreditsMulti.e2e.test.ts` | `A member of A spends the credits of A; B never sees nor spends them`. |
+
+## 7. Para entrevistas
+
+**P:** ¿Por qué un ledger de solo inserción en lugar de actualizar un saldo?
+**R:** Porque es auditable y seguro: cada movimiento es una fila con una razón y una referencia, así que cualquier saldo se puede explicar y nada se sobrescribe. En Tenshi la fila de la billetera es una caché de la suma del ledger, y las pruebas de integración comprueban que las dos coinciden después de cada paso.
+
+**P:** ¿Cómo evitas que dos peticiones gasten los mismos créditos?
+**R:** Cada movimiento corre en una transacción que bloquea la fila de la billetera con `SELECT ... FOR UPDATE`, así que los movimientos de una billetera se serializan. La prueba lanza 10 reservas a la vez con créditos para 3 y exactamente 3 tienen éxito.
+
+**P:** ¿Por qué reservar antes de la llamada de IA y ajustar después?
+**R:** El costo real se conoce solo después de la respuesta, pero la decisión de llamar se toma antes. Retener una estimación protege al negocio; liquidar el uso real es justo con el cliente. Si el proceso muere, la retención vence y un job la libera.
+
+**P:** ¿Qué estado HTTP devuelves cuando no hay créditos, y por qué?
+**R:** 402 Payment Required, porque el cliente lo puede arreglar pagando. Un 409 significaría un conflicto de estado, que no es el caso.
+
+**P:** ¿Cómo evitas entregar el mismo paquete dos veces cuando el pago lo confirman la respuesta, un webhook y un job de conciliación?
+**R:** Los créditos se escriben dentro de la transacción que marca el pago como exitoso, y la llave del ledger `payment:<id>` es única. Quien llega segundo encuentra la llave y no hace nada.
+
+## 8. Pruébalo tú
+
+Corre las pruebas que demuestran el 402 y los ajustes idempotentes (necesitan la base de datos de pruebas, ver [TESTING](../TESTING.md)):
+
+```bash
+npx jest test/e2e/Credits.e2e.test.ts --runInBand
+```
+
+Observa que `without credits the AI answers 402 and the model is never called` pasa, luego abre la prueba y busca la línea `expect(fake.requests.length).toBe(calls)`: el modelo no fue llamado. Después, en tu propia copia, activa el módulo (`MODULES.credits = true`), llama a `GET /me/credits` y agrega créditos con la ruta `adjust` dos veces usando el **mismo** `Idempotency-Key`: el saldo cambia una sola vez.
+
+---
+**Anterior:** [Pagos y conciliación](payments.md) · **Siguiente:** [Caché](cache.md) · **Índice:** [Índice de la documentación](../README.md)

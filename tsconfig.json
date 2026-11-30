@@ -1,40 +1,42 @@
-
 {
    "compilerOptions": {
-     "lib": ["es5", "es6"],
-     "target": "ES2020",                                  /* Set the JavaScript language version for emitted JavaScript and include compatible library declarations. */
-     "experimentalDecorators": true,                   /* Enable experimental support for legacy experimental decorators. */
-     "emitDecoratorMetadata": true,                    /* Emit design-type metadata for decorated declarations in source files. */
-    
+     "lib": ["ES2022"],
+     "target": "ES2022",                                  /* Set the JavaScript language version for emitted JavaScript and include compatible library declarations. */
+     "experimentalDecorators": true,                      /* Enable experimental support for legacy experimental decorators. */
+     "emitDecoratorMetadata": true,                       /* Emit design-type metadata for decorated declarations in source files. */
+     "useDefineForClassFields": false,                    /* Keep the class field semantics TypeORM entities were written for. */
+
      "module": "CommonJS",                                /* Specify what module code is generated. */
-    
-     "sourceMap": true,                                /* Create source map files for emitted JavaScript files. */
-     "outDir": "./build",                             /* Specify an output folder for all emitted files. */
-     "moduleResolution": "node",                                
-     "removeComments": true,                           /* Disable emitting comments. */
+
+     "sourceMap": true,                                   /* Create source map files for emitted JavaScript files. */
+     "rootDir": "./",                                     /* Keeps build/src and build/tenshi (the aliases depend on it). */
+     "outDir": "./build",                                 /* Specify an output folder for all emitted files. */
+     "moduleResolution": "node10",                        /* How imports are found: like Node's require (deep imports such as typeorm/metadata/... work). */
+     "ignoreDeprecations": "6.0",                         /* TypeScript 6 deprecates node10; it has to change before TypeScript 7 (see UPGRADING). */
+     "removeComments": true,                              /* Disable emitting comments. */
      "esModuleInterop": true,                             /* Emit additional JavaScript to ease support for importing CommonJS modules. This enables 'allowSyntheticDefaultImports' for type compatibility. */
      "forceConsistentCasingInFileNames": true,            /* Ensure that casing is correct in imports. */
- 
+
      /* Type Checking */
      "strict": true,                                      /* Enable all strict type-checking options. */
-     "strictPropertyInitialization": false,             /* Check for class properties that are declared but not set in the constructor. */
-     
+     "strictPropertyInitialization": false,               /* Check for class properties that are declared but not set in the constructor. */
+
      /* Completeness */
-     "skipLibCheck": true,                                 /* Skip type checking all .d.ts files. */
-     "baseUrl": "./",
-      "paths": {
+     "skipLibCheck": true,                                /* Skip type checking all .d.ts files. */
+     "types": ["node", "jest"],                           /* The global types (TypeScript 6 includes none by default). */
+     "paths": {                                           /* Relative to this file (no baseUrl: TypeScript 6 deprecates it). */
 
         /* Assign Tenshi Library paths */
-        "@TenshiJS/*": ["tenshi/*"],
+        "@TenshiJS/*": ["./tenshi/*"],
+        "tenshi/*": ["./tenshi/*"],
 
         /* Set project paths*/
-        "@index/*": ["src/*"],
-        "@modules/*": ["src/modules/*"],
-        "@templates/*": ["src/templates/*"],
-        "@entity/*": ["src/entity/*"],
-        "@data/*": ["src/data/json/*"],
-        "@utils/*": ["src/utils/*"]
-      },
-   }
- }
- 
+        "@index/*": ["./src/*"],
+        "@modules/*": ["./src/modules/*"],
+        "@entity/*": ["./src/entity/*"],
+        "@data/*": ["./src/data/json/*"]
+     }
+   },
+   "include": ["src/**/*.ts", "tenshi/**/*.ts", "test/**/*.ts", "automation/**/*.ts"],
+   "exclude": ["node_modules", "build", "coverage"]
+}

@@ -1,0 +1,150 @@
+# Tenshi conventions
+
+Short rules, one real example each. A convention test (`test/unit/Conventions.test.ts`) and ESLint (`npm run lint`) check the ones a machine can check.
+
+## Contents
+1. [Layers](#1-layers) · 2. [Module folder](#2-module-folder) · 3. [Routes](#3-routes) · 4. [Names](#4-names) · 5. [Errors](#5-errors-one-pattern) · 6. [Answers](#6-answers) · 7. [Comments](#7-comments) · 8. [Tests](#8-tests) · 9. [Imports](#9-imports-and-layers-of-the-repository) · 10. [What the machine checks](#10-what-the-machine-checks)
+
+Why these rules exist: see [PATTERNS](PATTERNS.md), [SOLID](SOLID.md) and the [decisions](adr/README.md). To contribute, read [CONTRIBUTING](../../CONTRIBUTING.md).
+
+## 1. Layers
+
+```
+routes (GenericRoutes) -> controller -> service -> repository (GenericRepository) -> adapter
+```
+
+- **Routes** build the `RequestHandlerBuilder` first (before any work) and call the controller. A protocol route that does not use the builder is wrapped with `noProbe()`.
+- **Controller** (`GenericController` / `ActionController`) is thin: it reads the request, calls the service and answers. It never writes SQL or business rules.
+- **Service** holds the business rules and the transactions (`withTransaction`, `.transactional()`).
+- **Repository** is the only layer that touches the database. A raw query belongs in a repository method.
+- **Adapter** talks to something outside (a database engine, a payment provider, an email transport) behind an interface, chosen by a factory.
+
+```ts
+// controller: thin
+async cancel(reqHandler: RequestHandler) {
+    return this.run(reqHandler, ConstFunctions.UPDATE, async ({ viewer, httpExec }) => {
+        const payment = await this.payments.cancel(viewer, idOf(reqHandler));   // the rule is in the service
+        return httpExec.successAction(paymentToResponse(payment), ConstHTTPRequest.UPDATE_SUCCESS);
+    });
+}
+```
+
+## 2. Module folder
+
+```
+<module>/{routers,controllers,services,repositories,dtos,validations,privacy,utils}
+<module>/<Name>Module.ts          defineModule(...)
+```
+
+A folder that would be empty is not created. `utils` is only for small helpers such as the module's table of error statuses.
+
+```ts
+export const ordersModule = defineModule({
+    name: "orders",
+    routes: () => [new OrderRoutes()],
+    permissions: [{ module: "ORDER", actions: ["CREATE", "GET_ALL"] }],
+    auditedActions: ["order.created", "order.canceled"],
+});
+```
+
+## 3. Routes
+
+- The generic CRUD is `/<entity>/get`, `/get_all`, `/add`, `/edit`, `/delete` (as in 1.x).
+- A domain action is REST style: `/<resource>/:id/<action>` (`POST /payments/:id/refund`).
+- Anything about the current user lives under `/me/...` (`GET /me/preferences`).
+- An existing route is never renamed.
+- Paths are written as Express 5 reads them:
+  - a wildcard has a name: `/files/*path` (one or more segments; `req.params.path` is an array of them) or `/files{/*path}` (the bare `/files` too);
+  - an optional part goes in braces: `/reports{/:year}` (not `/:year?`);
+  - `?`, `+`, `*` without a name, `(`, `)`, `[` and `]` are not route syntax: there are no regular expressions in a path, the value is checked in a validation.
+
+```ts
+// GET /files/a/b.txt: req.params.path is ["a", "b.txt"]
+this.router.get(`${this.getRouterName()}/files/*path`, (req: Request, res: Response) =>
+    controller().file(this.handler(req, res, "getFile")));
+```
+
+## 4. Names
+
+| What | Rule | Example |
+|---|---|---|
+| Permission | `module.action`, lowercase, words split by `_` | `payment.get_all`, `report.sales` |
+| Screen permission | `ui.*` | `ui.dashboard` |
+| Event | `module.action_in_the_past` | `role.created`, `payment.refunded` |
+| Audited action | the same name as the event | `order.canceled` |
+| Config key | `UPPER_CASE_WITH_UNDERSCORES` | `UPLOADS.SIGNED_URL_MINUTES` |
+| `messages.json` key | `UPPER_CASE_WITH_UNDERSCORES`, and it is used | `ROLE_NOT_FOUND` |
+| Table and column | `snake_case` | `user_notifications.created_date` |
+| Class and file | `PascalCase`, one class per file | `OrderService.ts` |
+
+Every table has `created_date`, `updated_date` and `is_deleted`.
+
+## 5. Errors: one pattern
+
+A service refuses with a **rule error**: a `RuleError` subclass with a `code` and a message that is safe to show (it says what to change; it never carries keys, SQL or a provider's answer).
+
+```ts
+export class RoleRuleError extends RuleError<"not_found" | "last_owner"> {}
+throw new RoleRuleError("last_owner", "An organization needs at least one owner");
+```
+
+The module declares **one table** of `code -> HTTP status`; the **one helper** `answerRuleError` (`tenshi/errors/answerRuleError.ts`) applies it. Controllers do not write their own `answer<X>Error`.
+
+```ts
+export const ROLE_RULES: RuleTable = {
+    errorClass: RoleRuleError,
+    codes: { not_found: ConstStatusJson.NOT_FOUND, last_owner: ConstStatusJson.CONFLICT },
+    otherwise: ConstStatusJson.VALIDATIONS,
+};
+
+protected answerError(reqHandler: RequestHandler, error: unknown) {
+    return this.answerRules(reqHandler, error, ROLE_RULES);   // anything else: a general error (500 + reference)
+}
+```
+
+An entry can also name a text of `messages.json` (`{ status, key }`), ask for a server log line (`log: true`) or be a function.
+
+## 6. Answers
+
+Every answer goes through `HttpAction`, with the shape and codes of `statusResponse.json`. A page of results uses `structPagination`.
+
+```ts
+return httpExec.successAction(data, ConstHTTPRequest.GET_ALL_SUCCESS);
+return httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.DONT_EXISTS);
+```
+
+## 7. Comments
+
+Every file starts with a block comment (after its imports) in English that says **what the file does and why**. Every public function has a one-line JSDoc. Write for a junior developer.
+
+```ts
+/*
+    answerRuleError: the one place where a rule error becomes an HTTP answer.
+*/
+
+/** Whether [actor] may manage a role of [level]. */
+export function canManageLevel(actor: RoleActor, level: number): boolean { ... }
+```
+
+## 8. Tests
+
+- **Unit**: no database, with fakes (`<Something>.test.ts` in `test/unit`).
+- **Integration**: with the database (`test/integration`).
+- **E2E**: over HTTP (`<Something>.e2e.test.ts` in `test/e2e`).
+- Test data has a prefix that is unique per run and is deleted in `afterAll`. Never drop, empty or recreate a database.
+- Suites that use the database run with `--runInBand`.
+- Every module has a unit test and an integration or e2e test (the table in `Conventions.test.ts`).
+
+## 9. Imports and layers of the repository
+
+- Imports use the aliases (`@TenshiJS/...`, `@modules/...`), never a relative path. The only exceptions are the entry points whose first line registers the aliases.
+- `tenshi/` is the framework and never imports from `src/`; `src/` is only the application.
+
+## 10. What the machine checks
+
+- `npm run lint`: no unused variables or imports, `prefer-const`, `no-var`, no relative imports in `tenshi/` and `src/`, nothing of `src/` imported from `tenshi/`. There is no formatter on purpose.
+- `Conventions.test.ts`: every module has its `defineModule`, permissions and tests; permissions and events are named `module.action`; every key of `messages.json` is used and every named key exists; every file of `tenshi/` has its header block; no module writes its own `answer<X>Error`; a module has only the standard folders.
+- `OpenApi.e2e.test.ts`: every route builds its handler first or is marked `noProbe()`.
+
+---
+**Previous:** [SOLID](SOLID.md) · **Next:** [Configuration](CONFIGURATION.md) · **Index:** [Documentation index](README.md)

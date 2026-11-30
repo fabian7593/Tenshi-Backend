@@ -1,0 +1,373 @@
+import { EntityManager } from "typeorm";
+import ConfigManager from "tenshi/config/ConfigManager";
+import { withTransaction } from "tenshi/persistance/Transaction";
+import { withoutTenant } from "tenshi/tenancy/TenantContext";
+import { CreditEntryType, CreditLedgerEntry, CreditReservation, CreditWallet } from "tenshi/entity/CreditRecords";
+import { Payment } from "tenshi/entity/Payment";
+import { Refund } from "tenshi/entity/Refund";
+import { BillingPeriodEventPayload } from "tenshi/events/TenshiEvents";
+import { getPlan } from "tenshi/billing/Plans";
+import { CreditRepository } from "tenshi/credits/CreditRepository";
+import { CreditOwner, ownerOfPeriod } from "tenshi/credits/CreditOwner";
+import { CreditError } from "tenshi/credits/CreditErrors";
+import { refundShare, takePlan } from "tenshi/credits/CreditMath";
+
+/*
+    The wallet of AI credits of an owner. Every movement is ONE transaction with the
+    wallet locked (SELECT ... FOR UPDATE), so two movements of one wallet never overlap, and writes
+    a row of the insert-only ledger (credit_ledger) with a unique idempotency key:
+
+        grant      the credits of a period of the plan (key "period:<id>", once per period)
+        purchase   a pack whose payment succeeded (key "payment:<id>", once per payment)
+        reserve    an AI call holds its estimate before it is made (not enough = insufficient_credits)
+        release    the hold ends (the call ended, failed, or the job found it expired)
+        consume    what the call really used (never more than what is available: never below 0)
+        refund     a refund of a pack takes back its share, only what is left unused of that pack
+        expire     the credits of a period that ended (CREDITS.ROLLOVER false), what is left of them
+        adjust     an admin adds or takes credits (with a reason; always audited)
+
+    The available credits are balance - reserved = the sum of the amounts of the ledger. The credits
+    are used in order: first the ones that expire first (the period), the ones that never expire
+    (packs, adjustments) last.
+
+    The rule of a refund of a pack: the refund takes back the same share of the pack's credits as it
+    is of the payment (rounded up: a full refund takes the whole pack), but never more than what is
+    left unused of that pack, nor more than what is available now (the credits already used or held
+    by a running call are not taken back). So the balance never goes below 0.
+
+    F1 hook: setReservationCheck() runs before every reservation with the wallet locked (balance,
+    reserved, the purpose and the agent run of the call); it throws to stop the call (the pause at
+    N % of the credits of).
+*/
+
+/** The credits of a wallet as GET /me/credits shows them. */
+export interface CreditBalance {
+    balance: number;
+    reserved: number;
+    available: number;
+    /** The credits that expire within CREDITS.EXPIRING_SOON_DAYS, by date */
+    expiringSoon: Array<{ credits: number; expiresAt: Date }>;
+}
+
+/** A movement that adds credits (it creates a lot). */
+export interface CreditGrant {
+    type: "grant" | "purchase" | "adjust";
+    credits: number;
+    reason: string;
+    reference: string | null;
+    /** Unique: the same key never adds twice */
+    key: string;
+    /** null = they never expire */
+    expiresAt: Date | null;
+    paymentId: number | null;
+    createdBy: string | null;
+}
+
+/** What one ledger row says (its numbers come from the wallet). */
+interface Movement {
+    reason: string;
+    reference: string | null;
+    key: string;
+    createdBy: string | null;
+}
+
+/** The state a reservation check sees. */
+export interface ReservationState {
+    owner: CreditOwner;
+    /** The wallet (credit_wallets.id), locked while the check runs */
+    walletId: number;
+    balance: number;
+    reserved: number;
+    available: number;
+    /** The credits the call wants to hold */
+    amount: number;
+    purpose: string;
+    runId: string | null;
+}
+
+/** Runs before every reservation (: the pause at N % of the credits). Throw to stop the call. */
+export type ReservationCheck = (state: ReservationState) => void | Promise<void>;
+
+let reservationCheck: ReservationCheck | null = null;
+
+/** F1 hook: [check] runs before every reservation from now on (null = none). */
+export function setReservationCheck(check: ReservationCheck | null): void {
+    reservationCheck = check;
+}
+
+/** The most rows one run of the job handles (the rest waits for the next run). */
+const MAINTENANCE_BATCH = 500;
+
+export class CreditService {
+    constructor(readonly repository: CreditRepository = new CreditRepository()) {}
+
+    //*************************************** */
+    //   Reading
+    //*************************************** */
+
+    async balanceOf(owner: CreditOwner, now: Date = new Date()): Promise<CreditBalance> {
+        const wallet = await this.repository.findWallet(owner);
+        if (wallet === null) return { balance: 0, reserved: 0, available: 0, expiringSoon: [] };
+        const days = ConfigManager.getInstance().getConfig().CREDITS.EXPIRING_SOON_DAYS;
+        return {
+            balance: wallet.balance, reserved: wallet.reserved, available: wallet.balance - wallet.reserved,
+            expiringSoon: await this.repository.expiringBefore(wallet.id, new Date(now.getTime() + days * 86_400_000)),
+        };
+    }
+
+    /** A page of the ledger of [owner], newest first. */
+    async history(owner: CreditOwner, page: number, size: number): Promise<{ rows: CreditLedgerEntry[]; total: number }> {
+        const wallet = await this.repository.findWallet(owner);
+        return wallet === null ? { rows: [], total: 0 } : this.repository.entriesOf(wallet.id, page, size);
+    }
+
+    //*************************************** */
+    //   Credits in
+    //*************************************** */
+
+    /** Adds credits once per [grant.key]: false = that key was already used (nothing changes). */
+    async grant(owner: CreditOwner, grant: CreditGrant): Promise<boolean> {
+        await this.repository.ensureWallet(owner);
+        return withTransaction(async (manager) => {
+            const wallet = await this.repository.lockWallet(manager, owner);
+            if (await this.repository.entryByKey(manager, grant.key) !== null) return false;
+            await this.addCredits(manager, wallet, grant);
+            await this.repository.saveNumbers(manager, wallet);
+            return true;
+        });
+    }
+
+    /** The credits of the plan for a period that started (billing.period_started), once per period. */
+    async grantPeriod(event: BillingPeriodEventPayload): Promise<boolean> {
+        const plan = await getPlan(event.planCode);
+        const credits = Number(plan?.credits.ai ?? 0);
+        if (credits <= 0) return false;
+        const rollover = ConfigManager.getInstance().getConfig().CREDITS.ROLLOVER;
+        return this.grant(ownerOfPeriod(event), {
+            type: "grant", credits, reason: `plan ${event.planCode}`, reference: `period:${event.periodId}`, key: `period:${event.periodId}`,
+            expiresAt: rollover ? null : new Date(event.periodEnd), paymentId: null, createdBy: null,
+        });
+    }
+
+    //*************************************** */
+    //   Around an AI call
+    //*************************************** */
+
+    /** Holds [amount] credits for a call (CreditError "insufficient_credits" when they are not available). */
+    async reserve(owner: CreditOwner, amount: number, purpose: string, runId: string | null): Promise<CreditReservation> {
+        await this.repository.ensureWallet(owner);
+        return withTransaction(async (manager) => {
+            const wallet = await this.repository.lockWallet(manager, owner);
+            const available = wallet.balance - wallet.reserved;
+            if (reservationCheck !== null) {
+                await reservationCheck({ owner, walletId: wallet.id, balance: wallet.balance, reserved: wallet.reserved, available, amount, purpose, runId });
+            }
+            if (amount > available) {
+                throw new CreditError("insufficient_credits", `This needs ${amount} AI credits and ${available} are available: ` +
+                    "buy a pack (GET /me/credits/packs) or wait for the next period of the plan");
+            }
+            const minutes = ConfigManager.getInstance().getConfig().CREDITS.RESERVATION_MINUTES;
+            const reservation = await this.repository.insertReservation(manager, {
+                wallet_id: wallet.id, tenant_id: wallet.tenant_id, amount, purpose: purpose.slice(0, 100), run_id: runId,
+                expires_at: new Date(Date.now() + minutes * 60_000),
+            });
+            wallet.reserved += amount;
+            await this.write(manager, wallet, "reserve", -amount, { reason: purpose, reference: `reservation:${reservation.id}`, key: `reserve:${reservation.id}`, createdBy: null });
+            await this.repository.saveNumbers(manager, wallet);
+            return reservation;
+        });
+    }
+
+    /**
+     * The call of [reservationId] ended and used [credits]: they are charged and the hold is freed.
+     * Never more than what is available (the balance never goes below 0). Answers what was charged;
+     * the same reservation settled again charges nothing more.
+     */
+    async settle(reservationId: number, credits: number, reason: string, reference: string | null): Promise<number> {
+        return withTransaction(async (manager) => {
+            const { wallet, reservation } = await this.lockReservation(manager, reservationId);
+            if (reservation.status === "settled") return reservation.consumed;
+            // An expired reservation was already freed by the job: only the real usage is charged
+            await this.freeHold(manager, wallet, reservation, reason);
+            const charged = Math.min(credits, wallet.balance - wallet.reserved);
+            if (charged > 0) {
+                await this.takeFromLots(manager, wallet, charged);
+                await this.write(manager, wallet, "consume", -charged, { reason, reference, key: `consume:${reservation.id}`, createdBy: null });
+            }
+            await this.repository.closeReservation(manager, reservation.id, "settled", charged);
+            await this.repository.saveNumbers(manager, wallet);
+            return charged;
+        });
+    }
+
+    /** Frees the hold of a call that failed ("released") or never ended ("expired", the job). false = it was not active. */
+    async release(reservationId: number, status: "released" | "expired"): Promise<boolean> {
+        return withTransaction(async (manager) => {
+            const { wallet, reservation } = await this.lockReservation(manager, reservationId);
+            if (reservation.status !== "active") return false;
+            await this.freeHold(manager, wallet, reservation, status === "expired" ? "the call never ended" : "the call failed");
+            await this.repository.closeReservation(manager, reservation.id, status, 0);
+            await this.repository.saveNumbers(manager, wallet);
+            return true;
+        });
+    }
+
+    /**
+     * Frees every hold of the run [runId] that is still active (its calls that never ended: the
+     * worker stopped in the middle of a call). A run that fails, pauses or is closed gives its
+     * reserved credits back at once instead of waiting for the job. Answers how many were freed.
+     */
+    async releaseRun(runId: string): Promise<number> {
+        let released = 0;
+        for (const id of await this.repository.activeReservationsOfRun(runId)) {
+            if (await this.release(id, "released")) released++;
+        }
+        return released;
+    }
+
+    //*************************************** */
+    //   Payments of packs and admins
+    //*************************************** */
+
+    /** A refund of the payment of a pack (inside the transaction of the payment): see the rule at the top. Answers what it took back. */
+    async takeBackPurchase(payment: Payment, refund: Refund): Promise<number> {
+        return withTransaction(async (manager) => {
+            const key = `refund:${refund.id}`;
+            const found = await this.repository.lotOfPayment(manager, payment.id);
+            // No lot: the credits were never added; the same refund again: nothing more
+            if (found === null || await this.repository.entryByKey(manager, key) !== null) return 0;
+            const wallet = await this.repository.lockWalletById(manager, found.wallet_id);
+            const lot = await this.repository.lockLot(manager, found.id);
+            const taken = Math.min(refundShare(lot.credits, Number(payment.amount), Number(refund.amount)), lot.remaining, wallet.balance - wallet.reserved);
+            if (taken <= 0) return 0;
+            await this.repository.setLotRemaining(manager, lot.id, lot.remaining - taken);
+            wallet.balance -= taken;
+            await this.write(manager, wallet, "refund", -taken, { reason: "the payment of the pack was refunded", reference: `payment:${payment.id}`, key, createdBy: null });
+            await this.repository.saveNumbers(manager, wallet);
+            return taken;
+        });
+    }
+
+    /**
+     * An admin adds ([amount] > 0) or takes (< 0) credits, once per [key]: the same key with another
+     * request is refused (idempotency_key_reused); taking more than what is available is refused
+     * (below_zero). The movement is a new row "adjust" (the ledger is never edited).
+     */
+    async adjust(owner: CreditOwner, amount: number, reason: string, adminId: string, key: string): Promise<{ entry: CreditLedgerEntry; created: boolean }> {
+        await this.repository.ensureWallet(owner);
+        return withTransaction(async (manager) => {
+            const wallet = await this.repository.lockWallet(manager, owner);
+            const previous = await this.repository.entryByKey(manager, key);
+            if (previous !== null) {
+                if (`${previous.wallet_id}|${previous.amount}|${previous.reason}` !== `${wallet.id}|${amount}|${reason}`) {
+                    throw new CreditError("idempotency_key_reused", "This Idempotency-Key was already used with a different adjustment");
+                }
+                return { entry: previous, created: false };
+            }
+            const movement = { reason, reference: `admin:${adminId}`, key, createdBy: adminId };
+            if (amount > 0) {
+                await this.addCredits(manager, wallet, { type: "adjust", credits: amount, ...movement, expiresAt: null, paymentId: null });
+            } else {
+                if (-amount > wallet.balance - wallet.reserved) {
+                    throw new CreditError("below_zero", `Only ${wallet.balance - wallet.reserved} credits are available: an adjustment cannot leave less than 0`);
+                }
+                await this.takeFromLots(manager, wallet, -amount);
+                await this.write(manager, wallet, "adjust", amount, movement);
+            }
+            await this.repository.saveNumbers(manager, wallet);
+            return { entry: (await this.repository.entryByKey(manager, key)) as CreditLedgerEntry, created: true };
+        });
+    }
+
+    //*************************************** */
+    //   The job (tenshi:credits)
+    //*************************************** */
+
+    /** Releases the reservations that expired (a call that never ended) and expires what is left of the periods that ended. */
+    async runMaintenance(now: Date = new Date()): Promise<{ released: number; expired: number }> {
+        return withoutTenant("credits maintenance", async () => {
+            let released = 0;
+            for (const id of await this.repository.dueReservations(now, MAINTENANCE_BATCH)) {
+                if (await this.release(id, "expired")) released++;
+            }
+            let expired = 0;
+            for (const due of await this.repository.dueLots(now, MAINTENANCE_BATCH)) {
+                expired += await this.expireLot(due.id, due.wallet_id);
+            }
+            return { released, expired };
+        });
+    }
+
+    /**
+     * Expires what is left of a lot whose date passed, but keeps what the running calls hold (the
+     * next run expires it once they end): the available credits never go below 0.
+     */
+    private async expireLot(lotId: number, walletId: number): Promise<number> {
+        return withTransaction(async (manager) => {
+            const wallet = await this.repository.lockWalletById(manager, walletId);
+            const lot = await this.repository.lockLot(manager, lotId);
+            const amount = Math.min(lot.remaining, wallet.balance - wallet.reserved);
+            if (amount <= 0) return 0;
+            await this.repository.setLotRemaining(manager, lot.id, lot.remaining - amount);
+            wallet.balance -= amount;
+            await this.write(manager, wallet, "expire", -amount, { reason: "the period of these credits ended", reference: `lot:${lot.id}`,
+                                                                   key: `expire:${lot.id}:${lot.remaining}`, createdBy: null });
+            await this.repository.saveNumbers(manager, wallet);
+            return amount;
+        });
+    }
+
+    //*************************************** */
+    //   Pieces of a movement (the wallet is locked)
+    //*************************************** */
+
+    private async addCredits(manager: EntityManager, wallet: CreditWallet, grant: CreditGrant): Promise<void> {
+        wallet.balance += grant.credits;
+        const ledgerId = await this.write(manager, wallet, grant.type, grant.credits, grant);
+        await this.repository.insertLot(manager, {
+            wallet_id: wallet.id, tenant_id: wallet.tenant_id, ledger_id: ledgerId, source: grant.type, payment_id: grant.paymentId,
+            credits: grant.credits, remaining: grant.credits, expires_at: grant.expiresAt,
+        });
+    }
+
+    /** Takes [amount] from the lots (the ones that expire first) and from the balance. */
+    private async takeFromLots(manager: EntityManager, wallet: CreditWallet, amount: number): Promise<void> {
+        const lots = await this.repository.lotsWithCredits(manager, wallet.id);
+        for (const step of takePlan(lots, amount)) {
+            const lot = lots.find(item => item.id === step.id) as { remaining: number };
+            await this.repository.setLotRemaining(manager, step.id, lot.remaining - step.take);
+        }
+        wallet.balance -= amount;
+    }
+
+    /** The hold of an active reservation ends (a release row). */
+    private async freeHold(manager: EntityManager, wallet: CreditWallet, reservation: CreditReservation, reason: string): Promise<void> {
+        if (reservation.status !== "active") return;
+        wallet.reserved -= reservation.amount;
+        await this.write(manager, wallet, "release", reservation.amount, { reason, reference: `reservation:${reservation.id}`, key: `release:${reservation.id}`, createdBy: null });
+    }
+
+    /** The reservation and its wallet, locked: the wallet first (the same order as reserve(), no deadlock between them). */
+    private async lockReservation(manager: EntityManager, id: number): Promise<{ wallet: CreditWallet; reservation: CreditReservation }> {
+        const found = await this.repository.findReservation(manager, id);
+        if (found === null) throw new CreditError("not_found", `The reservation ${id} does not exist`);
+        const wallet = await this.repository.lockWalletById(manager, found.wallet_id);
+        return { wallet, reservation: await this.repository.lockReservation(manager, id) };
+    }
+
+    /** A new row of the ledger with the numbers of the wallet after it. */
+    private async write(manager: EntityManager, wallet: CreditWallet, type: CreditEntryType, amount: number, movement: Movement): Promise<number> {
+        return this.repository.insertEntry(manager, {
+            wallet_id: wallet.id, tenant_id: wallet.tenant_id, type, amount, balance_after: wallet.balance, reserved_after: wallet.reserved,
+            reason: movement.reason.slice(0, 250), reference: movement.reference, idempotency_key: movement.key, created_by: movement.createdBy,
+        });
+    }
+}
+
+let shared: CreditService | null = null;
+
+/** The credit service of the application (the routes, the meter of the AI and the jobs share it). */
+export function creditService(): CreditService {
+    if (shared === null) shared = new CreditService();
+    return shared;
+}

@@ -1,0 +1,97 @@
+import { randomUUID } from "crypto";
+import { In } from "typeorm";
+import GenericRepository from "tenshi/generics/Repository/GenericRepository";
+import { AIMessage, AIUsage } from "tenshi/ai/AITypes";
+import { AiConversation } from "tenshi/ai/entities/AiConversation";
+import { AiMessage, AiMessageKind } from "tenshi/ai/entities/AiMessage";
+
+/*
+    Chat memory: conversations (ai_conversations) and their messages (ai_messages), per user.
+
+    Ownership is part of every read: findOwned() only returns a conversation of the viewer (or any
+    conversation for the super admin), so an id of another user behaves exactly like an id that
+    does not exist (404), and nobody learns which ids exist. Multi-tenant: a conversation belongs to
+    the organization it was started in (the filter of GenericRepository).
+
+    The runs of agents write in a conversation too (their input, their pauses, the decisions of
+    the user and their answer, each one with its kind and run). Only the chat messages and the partial
+    answers are history for a model (history()); the rest is what the user sees (messagesOf()).
+*/
+
+/** Who is reading: the user of the token, and whether it is the super admin. */
+export interface AIViewer {
+    userId: string;
+    isAdmin: boolean;
+    /** The role of the token (the feature flag of an A/B test of a prompt may target it) */
+    role?: string | null;
+}
+
+/** A message to store. */
+export interface StoredMessageInput {
+    role: "user" | "assistant";
+    content: string;
+    usage?: AIUsage;
+    model?: string | null;
+    /** What the message is (default "message") */
+    kind?: AiMessageKind;
+    /** The run of agents it belongs to */
+    runId?: string | null;
+}
+
+/** The kinds a model receives as the history of a chat. */
+export const HISTORY_KINDS: AiMessageKind[] = ["message", "run_partial"];
+
+export class ConversationStore {
+    private readonly conversations = new GenericRepository(AiConversation);
+    private readonly messages = new GenericRepository(AiMessage);
+
+    /** A new conversation of [userId]; its title is the beginning of the first message. */
+    async create(userId: string, firstMessage: string, profile: string): Promise<AiConversation> {
+        const conversation = Object.assign(new AiConversation(), {
+            id: randomUUID(),
+            user_id: userId,
+            title: firstMessage.replace(/\s+/g, " ").trim().slice(0, 200) || "Conversation",
+            profile: profile.slice(0, 50),
+        });
+        return this.conversations.add(conversation);
+    }
+
+    /** The conversation [id] when the viewer may read it (owner or super admin), null otherwise. */
+    async findOwned(id: string, viewer: AIViewer): Promise<AiConversation | null> {
+        if (typeof id !== "string" || id.trim() === "") return null;
+        const where: Record<string, unknown> = { id };
+        if (!viewer.isAdmin) where.user_id = viewer.userId;
+        return (await this.conversations.findByOptions(true, false, { where })) ?? null;
+    }
+
+    /** The last [limit] chat messages, oldest first, ready to send to a model. */
+    async history(conversationId: string, limit: number): Promise<AIMessage[]> {
+        if (limit <= 0) return [];
+        const rows: AiMessage[] = await this.messages.findByOptions(false, true,
+            { where: { conversation_id: conversationId, kind: In(HISTORY_KINDS) }, order: { id: "DESC" }, take: limit });
+        return rows.reverse().map(row => ({ role: row.role === "assistant" ? "assistant" : "user", content: row.content }));
+    }
+
+    /** Stores messages of a conversation (in order) and marks it as updated. */
+    async append(conversationId: string, entries: StoredMessageInput[]): Promise<void> {
+        for (const entry of entries) {
+            await this.messages.add(Object.assign(new AiMessage(), {
+                conversation_id: conversationId,
+                role: entry.role,
+                kind: entry.kind ?? "message",
+                run_id: entry.runId ?? null,
+                content: entry.content,
+                input_tokens: entry.usage?.inputTokens ?? 0,
+                output_tokens: entry.usage?.outputTokens ?? 0,
+                model: entry.model ? entry.model.slice(0, 150) : null,
+            }));
+        }
+        await this.conversations.ready();
+        await this.conversations.getRepository().update({ id: conversationId }, { updated_date: new Date() });
+    }
+
+    /** Every message of a conversation, oldest first (at most [limit]). */
+    async messagesOf(conversationId: string, limit: number = 200): Promise<AiMessage[]> {
+        return this.messages.findByOptions(false, true, { where: { conversation_id: conversationId }, order: { id: "ASC" }, take: limit });
+    }
+}

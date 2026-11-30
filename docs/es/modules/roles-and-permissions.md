@@ -1,0 +1,266 @@
+# Roles y permisos
+
+> **Módulos cubiertos:** `roles`
+> **Nivel:** intermedio  ·  **Tiempo de lectura:** 17 min
+> English: [original](../../en/modules/roles-and-permissions.md)
+
+## Contenido
+
+- [1. Qué es y para qué sirve](#1-qué-es-y-para-qué-sirve)
+- [2. Un ejemplo pequeño y completo](#2-un-ejemplo-pequeño-y-completo)
+- [3. Cómo funciona por dentro](#3-cómo-funciona-por-dentro)
+- [4. Por qué se hizo así](#4-por-qué-se-hizo-así)
+- [5. Qué protege](#5-qué-protege)
+- [6. Estudia las pruebas](#6-estudia-las-pruebas)
+- [7. Para entrevistas](#7-para-entrevistas)
+- [8. Pruébalo tú](#8-pruébalo-tú)
+
+## 1. Qué es y para qué sirve
+
+La autenticación dice **quién** eres ([guía de auth](auth.md)). La autorización dice **qué puedes hacer**. En Tenshi esto es **RBAC** (control de acceso basado en roles): cada usuario tiene **un solo rol**, y un rol es una lista de **permisos** como `document.get_all` o `payment.update`.
+
+Los roles y permisos viven en la base de datos, así que un administrador puede crear un rol o cambiar lo que puede hacer **sin desplegar**. Dos ideas de seguridad recorren todo el módulo: cada rol tiene un **nivel** (un número), y nadie puede dar más poder del que tiene (**anti-escalada de privilegios**).
+
+## 2. Un ejemplo pequeño y completo
+
+**¿Qué puedo hacer?** Cualquier usuario con sesión iniciada puede preguntarlo. Esta es la respuesta para un cliente normal (acortada: la lista real tiene 25 permisos).
+
+```bash
+curl http://localhost:3000/me/permissions \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}"
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "role": { "code": "CUSTOMER", "name": "Customer", "level": 10, "system_key": "client" },
+    "permissions": [
+      { "key": "document.create", "scope": "all" },
+      { "key": "document.get_all", "scope": "all" },
+      { "key": "organization.create", "scope": "all" }
+    ],
+    "ui": ["ui.organizations", "ui.products"]
+  },
+  "info": "Your permissions"
+}
+```
+
+| Campo | Significado |
+|-------|---------|
+| `role.level` | El poder del rol (client 10, admin 80, super admin 100...). Lo usan las reglas de anti-escalada. |
+| `role.system_key` | `client`, `admin`, `super_admin` (y `owner` en [multi-tenant](multi-tenant.md)) para los roles que Tenshi necesita; `null` para un rol que tú creaste. |
+| `permissions[].key` | `module.action`, en minúsculas. |
+| `permissions[].scope` | `all` (todas las filas) u `own` (solo las filas del usuario). |
+| `ui` | Llaves que empiezan con `ui.`: pantallas o menús que el front end puede mostrar. No son rutas. |
+
+**Crea un rol y dale permisos** (como super admin; el rol necesita `role.manage`).
+
+```bash
+curl -X POST http://localhost:3000/roles \
+  -H "Authorization: Bearer {{admin_token}}" -H "x-api-key: {{api_key}}" -H "Content-Type: application/json" \
+  -d '{ "code": "support", "name": "Support", "level": 50, "description": "Reads documents" }'
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "code": "support", "name": "Support", "description": "Reads documents", "level": 50,
+    "system_key": null, "is_public": false, "is_default": false, "is_org_assignable": false,
+    "permission_count": 0, "permissions": []
+  },
+  "info": "Role created"
+}
+```
+
+```bash
+curl -X PUT http://localhost:3000/roles/support/permissions \
+  -H "Authorization: Bearer {{admin_token}}" -H "x-api-key: {{api_key}}" -H "Content-Type: application/json" \
+  -d '{ "permissions": ["document.get_all", { "key": "document.update", "scope": "own" }] }'
+```
+
+```json
+{
+  "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": {
+    "code": "support", "name": "Support", "description": "Reads documents", "level": 50,
+    "system_key": null, "is_public": false, "is_default": false, "is_org_assignable": false,
+    "permission_count": 2,
+    "permissions": [
+      { "key": "document.get_all", "scope": "all" },
+      { "key": "document.update", "scope": "own" }
+    ]
+  },
+  "info": "The permissions of the role were updated"
+}
+```
+
+Aquí `document.update` tiene el scope `own`: este rol puede editar **solo sus propios** documentos. Un permiso sin scope significa `all`.
+
+**Dale el rol a un usuario.** Las sesiones del usuario se cierran para que los tokens viejos dejen de servir y el próximo login traiga el rol nuevo:
+
+```bash
+curl -X PUT http://localhost:3000/users/{{user_id}}/role \
+  -H "Authorization: Bearer {{admin_token}}" -H "x-api-key: {{api_key}}" -H "Content-Type: application/json" \
+  -d '{ "role_code": "support" }'
+```
+
+La respuesta es el usuario (`"role": "support"`, `"account_status": "active"`, ...) con `info: "The role of the user was changed (its sessions were closed)"`.
+
+**La anti-escalada en acción.** Un rol «Manager» (nivel 50) que tiene `role.manage` y `document.get_all` intenta dos cosas:
+
+```bash
+# un rol por encima de su propio nivel
+curl -X POST http://localhost:3000/roles ... -d '{ "code": "boss", "name": "Boss", "level": 60 }'
+```
+
+```json
+{ "status": { "id": 9, "message": "Forbidden", "http_code": 403 }, "data": null,
+  "info": "You can only manage roles of a level lower than yours" }
+```
+
+```bash
+# un permiso que no tiene
+curl -X PUT http://localhost:3000/roles/junior/permissions ... -d '{ "permissions": ["payment.update"] }'
+```
+
+```json
+{ "status": { "id": 9, "message": "Forbidden", "http_code": 403 }, "data": null,
+  "info": "You cannot give the permission \"payment.update\": you do not have it" }
+```
+
+## 3. Cómo funciona por dentro
+
+**Las tablas** (migración `tenshi/migrations/1795478401300-RolesAndPermissions.ts`, idempotente):
+
+| Tabla | Qué guarda |
+|-------|---------------|
+| `roles` | `code` (el mismo que `users.role_code`), `name`, `level`, `system_key`, `is_public`, `is_default`, `is_org_assignable` |
+| `permissions` | el catálogo: `code` (`module.action` o `ui.*`), el módulo que lo declaró, `is_scoped` |
+| `role_permissions` | qué rol tiene qué permiso, con su `scope` (`own` o `all`) |
+| `tenshi_cache_versions` | sellos de versión, entre ellos `permissions` (se usa para la caché) |
+
+**De dónde vienen los permisos.** Cada módulo **declara** sus permisos en `defineModule` ([módulos y generador](../core/modules-and-generator.md)). No hay una pantalla para inventar permisos a mano: el catálogo es la suma de los módulos.
+
+```ts
+export const invoiceModule = defineModule({
+    name: "invoices",
+    permissions: [
+        // módulo + acciones: invoice.create, invoice.get_all ...
+        { module: "INVOICE", actions: ["CREATE", "GET_ALL", "UPDATE"], description: "Manage invoices" },
+        // una sola llave, dada al inicio solo al admin (grantTo: [] significa nadie salvo el super admin)
+        { key: "invoice.approve", description: "Approve an invoice", grantTo: ["admin"] },
+    ],
+});
+```
+
+**El seed** (`tenshi/rbac/RbacSeeder.ts`) corre al arrancar, en `npm run setup` y en `npm run migration:run`, bajo un lock con nombre para que varios procesos no choquen. **Solo agrega**: los tres roles del sistema, los permisos de cada módulo y las asignaciones. Un permiso que un administrador le quitó a un rol nunca vuelve; un módulo instalado más tarde le trae sus permisos al admin la primera vez que aparecen.
+
+**Los roles del sistema:**
+
+| Rol | Nivel | Notas |
+|------|-------|-------|
+| super admin (`SERVER.SUPER_ADMIN_ROLE`) | 100 | Tiene **todos** los permisos, sin filas (no puede perder ninguno). No se puede borrar ni bajar. |
+| admin (`ROLES.ADMIN_ROLE`, por defecto `admin`) | 80 | Todos los permisos de los módulos salvo `role.manage` al principio. |
+| client (`ROLES.CLIENT_ROLE`, por defecto `client`) | 10 | El rol **por defecto** al registrarse (`is_default`), público. |
+
+**Comprobar un permiso.** Una ruta lo pide en el builder (`.requirePermission("invoice.approve")`) o, en rutas Express simples, con el middleware `requirePermission("invoice.approve")`. La comprobación corre en `GenericValidation.validateRole`, el único lugar por el que pasan todos los servicios.
+
+```mermaid
+flowchart TD
+    A[request with JWT] --> B[effective role of the token]
+    B --> C{role has the permission?}
+    C -- no --> X[403]
+    C -- yes --> D{scope?}
+    D -- all --> OK[run the route]
+    D -- own --> E{route knows the owner field?}
+    E -- no --> X
+    E -- yes --> F[query limited to the rows of the user] --> OK
+```
+
+**Scope `own`.** El método del builder `.setOwnerField("user_id")` dice qué columna guarda al dueño. Con `own`, el listado, la lectura por id y la creación se limitan a las filas donde esa columna es el usuario. Si la ruta no tiene campo de dueño, la respuesta es `403`: la comprobación **falla cerrado** («fail closed»; es mejor negar que abrirlo todo).
+
+**Las reglas de los niveles** (`tenshi/rbac/RoleGuard.ts`, comprobadas dentro de la transacción del cambio):
+
+1. Nadie gestiona un rol, ni un usuario cuyo rol sea, de su **mismo nivel o mayor**. El super admin es la excepción.
+2. Nadie da un permiso que no tiene, ni un **scope más amplio** (`own` -> `all`). Dar un rol es dar todos sus permisos, así que la misma regla aplica a `PUT /users/:id/role`.
+3. Nadie cambia su propio rol, y solo un super admin da el rol de super admin.
+4. Siempre hay **un super admin activo**: el cambio bloquea las filas de los super admins activos (`SELECT ... FOR UPDATE`), así que dos degradaciones al mismo tiempo no pueden dejar cero (`409 LAST_SUPER_ADMIN`). La misma regla cubre suspender, cerrar o borrar esa cuenta, incluido `DELETE /privacy/account`.
+5. En [multi-tenant](multi-tenant.md), una organización mantiene un owner activo, y las reglas anteriores usan el rol que el actor tiene **dentro** de esa organización.
+
+**La caché.** `PermissionService` guarda los roles en memoria. Cuando se hace un cambio, el proceso llama a `invalidate()` y mueve el sello `permissions`; los demás procesos comparan el sello cada `ROLES.CACHE_CHECK_SECONDS` (1 s) y en la práctica en cada petición autenticada ([ADR 0015](../adr/0015-cross-process-invalidation-stamps.md)).
+
+**Rutas** (`tenshi/builtin/role/routers/RbacRoutes.ts`):
+
+| Ruta | Permiso |
+|-------|------------|
+| `GET /me/permissions` | cualquier JWT |
+| `GET /roles`, `GET /roles/:code`, `GET /permissions` | `role.get_all` |
+| `POST /roles`, `PUT /roles/:code`, `DELETE /roles/:code`, `PUT /roles/:code/permissions` | `role.manage` |
+| `PUT /users/:id/role` | `role.assign` |
+
+El viejo `GET /role/get_all` de Tenshi 1.x sigue funcionando y lee los mismos roles.
+
+**Config.** `ROLES.ADMIN_ROLE` (`admin`), `ROLES.CLIENT_ROLE` (`client`; el archivo de ejemplo usa `CUSTOMER`) y `ROLES.CACHE_CHECK_SECONDS` (`1`); todas en vivo. Define `ROLES.CLIENT_ROLE` **antes del primer arranque** si ya tienes un rol público. Ver [la referencia de configuración](../CONFIGURATION.md).
+
+**Si vienes de Tenshi 1.x.** Los roles antes vivían en `roles.json`. Ese archivo ya no se lee. Para traerlo una sola vez: `npm run roles:import -- ./roles.json`. Valida el archivo antes de tocar la base de datos, muestra el plan, te pide escribir `import roles` y solo **agrega** roles (nivel 50), permisos y asignaciones; nunca quita ni cambia lo que existe, y correrlo dos veces no agrega nada. Ver [UPGRADING](../UPGRADING.md).
+
+## 4. Por qué se hizo así
+
+- **Un rol por usuario.** Varios roles por usuario volverían ambigua cada comprobación: qué `role` va en el JWT, qué nivel cuenta para la anti-escalada, qué rol muestra la auditoría. Una combinación de permisos es simplemente **otro rol**, creado en una sola petición. Costo: no existe «el usuario es soporte y facturación a la vez». Si lo necesitas más adelante, se puede agregar una tabla `user_roles`; `PermissionService.rolesOf()` es el único lugar que cambiaría. Ver [ADR 0002](../adr/0002-one-role-per-user.md).
+- **Niveles más permisos, no solo permisos.** Los permisos dicen *qué* puede hacer un rol; los niveles dicen *quién puede gestionar a quién*. Sin niveles, un admin con `role.manage` podría crear un rol con más poder que el suyo.
+- **Base de datos, no un archivo.** Un archivo JSON necesita un despliegue y no se puede cambiar de forma segura desde varios procesos. Una tabla con un sello de versión se puede cambiar en vivo y queda auditada. Descartado: mantener `roles.json` como segunda fuente de verdad (dos fuentes siempre terminan en desacuerdo).
+- **El seed solo agrega.** Si reaplicara los valores por defecto en cada arranque, un administrador nunca podría quitar un permiso.
+- **`own` falla cerrado.** Un permiso «solo lo mío» en una ruta que no sabe qué es «lo mío» se convertiría en silencio en «lo de todos». Tenshi responde `403`.
+- **Los módulos declaran sus permisos** (no una lista central), como parte de «el módulo es la única fuente de verdad» ([ADR 0008](../adr/0008-modules-as-single-source-of-truth.md)).
+
+## 5. Qué protege
+
+- **Escalada de privilegios**: las cuatro reglas de arriba; el ataque típico es «un admin con `role.manage` se hace a sí mismo super admin».
+- **Condiciones de carrera**: la comprobación del último super admin bloquea filas dentro de la transacción (ver [transacciones y concurrencia](../core/transactions-and-concurrency.md)). Dos degradaciones en paralelo dejan uno.
+- **Permisos desactualizados**: los tokens de un usuario cuyo rol cambió terminan de inmediato; los otros procesos ven los permisos nuevos mediante el sello, no después de un tiempo de espera.
+- **IDOR** (leer la fila de otro usuario adivinando su id): el scope `own` agrega el dueño a la consulta.
+- **Errores**: los roles del sistema no se pueden borrar; un rol con usuarios no se puede borrar (`409`); una llave de permiso desconocida se rechaza (`400`) con una pista hacia `GET /permissions`.
+- **Auditoría**: `role.created`, `role.updated`, `role.deleted`, `role.permissions_changed` y `user.role_changed` son eventos de seguridad, escritos **incluso cuando** `AUDIT.ENABLED` es false.
+
+## 6. Estudia las pruebas
+
+| Archivo | Qué buscar |
+|------|----------|
+| `test/unit/Rbac.test.ts` | `The rules of the levels (RoleGuard)`: `nobody manages its own level or higher, except the super admin` y `nobody gives a permission it does not have, nor a wider scope (anti-escalation)`; en `requirePermission and the scope "own"`, `a role with the scope "own" only reads, changes and creates its own rows; a route without an owner field refuses it`. |
+| `test/e2e/RbacSessions.e2e.test.ts` | `GET /me/permissions: the role, its permissions and its "ui.*" keys`, `the super admin creates a role, sets its permissions and gives it to a user (whose old tokens stop)`, `escalation attempts answer 403: levels, permissions not held, own role, the super admin role`, `the last active super admin cannot be deleted, deactivated or erase its account; another one can`. |
+| `test/integration/RbacAndSessions.test.ts` | `the start seeded the system roles and the permissions of the modules; a second seed adds nothing`, `a permission of a module installed later goes to the admin role, and a permission taken away is never given back`, `the last super admin: two demotions at the same time leave one`, `the cache of the permissions: another process sees a change when the stamp "permissions" moves`, y `roles:import adds the roles and permissions of a 1.x roles.json once...`. |
+| `test/unit/RolesFromModules.test.ts` | Una base de datos nueva recibe los mismos roles y permisos a partir de los módulos (sin `roles.json`). |
+
+## 7. Para entrevistas
+
+**P:** ¿Cuál es la diferencia entre autenticación y autorización, y dónde vive cada una en Tenshi?
+**R:** La autenticación prueba la identidad (el módulo `auth`, JWT). La autorización decide qué puede hacer esa identidad (el módulo `roles`: rol, nivel, permisos con scope). El JWT lleva el código del rol; los permisos se leen de la base de datos (con una caché).
+
+**P:** ¿Qué es la escalada de privilegios y cómo se previene?
+**R:** Es obtener más poder del que te dieron. Tenshi usa niveles (nadie gestiona un rol de su nivel o mayor), una regla de «no des lo que no tienes» para permisos y scopes, ninguna auto-promoción, y solo un super admin da el rol de super admin. Todo se comprueba dentro de la transacción del cambio.
+
+**P:** ¿Cómo garantizas que siempre haya un super admin aunque lleguen dos peticiones al mismo tiempo?
+**R:** El cambio corre en una transacción y primero ejecuta `SELECT ... FOR UPDATE` sobre las filas de los super admins activos. La segunda petición espera, luego ve que solo queda uno y recibe `409`.
+
+**P:** ¿Por qué un rol por usuario?
+**R:** Un solo rol mantiene sin ambigüedad el JWT, los niveles, la auditoría y las reglas. Un conjunto mixto de poderes es simplemente otro rol. El costo es no tener múltiples roles; el punto de extensión es `rolesOf()`.
+
+**P:** ¿Qué hace el scope `own` y por qué responde 403 cuando la ruta no tiene campo de dueño?
+**R:** Limita la consulta a las filas de quien llama. Si la ruta no puede decir qué columna es el dueño, no aplicar nada mostraría las filas de todos, así que falla cerrado.
+
+## 8. Pruébalo tú
+
+Las reglas son funciones puras, así que la prueba unitaria no necesita base de datos:
+
+```bash
+npx jest test/unit/Rbac.test.ts
+```
+
+Observa `nobody gives a permission it does not have, nor a wider scope (anti-escalation)` y `a role with the scope "own" only reads, changes and creates its own rows; a route without an owner field refuses it` en la lista de pruebas que pasan.
+
+Después, con la app corriendo (`npm run dev`) y el super admin de ejemplo de `tenshi-config.json`: crea el rol `support` como arriba, dale `document.get_all` y llama a `GET /roles/support` para ver sus permisos. Por último prueba `PUT /roles/support` con `{ "level": 100 }` como admin normal: debes recibir `403`.
+
+---
+**Anterior:** [Autenticación de dos factores (2FA)](two-factor.md) · **Siguiente:** [Transacciones y concurrencia](../core/transactions-and-concurrency.md) · **Índice:** [Índice de la documentación](../README.md)

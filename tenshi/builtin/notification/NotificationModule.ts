@@ -1,0 +1,28 @@
+import { defineModule } from "@TenshiJS/modules/defineModule";
+import { coreModuleMigrationsDir } from "@TenshiJS/persistance/MigrationRunner";
+import { Notification } from "@TenshiJS/entity/Notification";
+import { UserNotification } from "@TenshiJS/entity/UserNotification";
+import NotificationRoutes from "@TenshiJS/builtin/notification/routers/NotificationRoutes";
+import UserNotificationRoutes from "@TenshiJS/builtin/notification/routers/UserNotificationRoutes";
+import { registerWelcomeNotification } from "@TenshiJS/builtin/notification/subscribers/WelcomeNotificationSubscriber";
+import { notificationPrivacyHandler } from "@TenshiJS/builtin/notification/privacy/NotificationPrivacy";
+
+/** Sample module notification: the notifications and what each user received (with the welcome one). */
+export const notificationModule = defineModule({
+    name: "notification",
+    version: "2.0.0",
+    description: "Notifications and the notifications of each user",
+    enabledByDefault: true,
+    routes: () => [new NotificationRoutes(), new UserNotificationRoutes()],
+    entities: [Notification, UserNotification],
+    migrations: [coreModuleMigrationsDir("notification")],
+    // The welcome notification of every new user (when a notification WELCOME exists)
+    subscribers: (bus) => registerWelcomeNotification(bus),
+    privacy: [notificationPrivacyHandler],
+    permissions: [
+        { module: "NOTIFICATION", actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the notifications" },
+        // The clients read, mark and delete their notifications; only the admin sends them
+        { module: "USER_NOTIFICATION", actions: ["UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Send and read the notifications of the users", grantTo: ["admin", "client"] },
+        { module: "USER_NOTIFICATION", actions: ["CREATE"], description: "Send and read the notifications of the users" },
+    ],
+});

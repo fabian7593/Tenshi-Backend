@@ -1,0 +1,65 @@
+import { defineModule } from "@TenshiJS/modules/defineModule";
+import { coreModuleMigrationsDir } from "@TenshiJS/persistance/MigrationRunner";
+import { Subscription } from "@TenshiJS/entity/Subscription";
+import { UsageCounter } from "@TenshiJS/entity/UsageCounter";
+import { Plan } from "@TenshiJS/entity/Plan";
+import { PlanPrice } from "@TenshiJS/entity/PlanPrice";
+import { PlanLimit } from "@TenshiJS/entity/PlanLimit";
+import { PlanFeature } from "@TenshiJS/entity/PlanFeature";
+import { PlanCredit } from "@TenshiJS/entity/PlanCredit";
+import { BillingTrial, SubscriptionChange, SubscriptionPeriod } from "@TenshiJS/entity/BillingRecords";
+import { Coupon, CouponRedemption } from "@TenshiJS/entity/Coupon";
+import { registerBilling, runSubscriptionMaintenance } from "@TenshiJS/payments";
+import { seedPlans } from "@TenshiJS/billing/PlanSeeder";
+import BillingRoutes from "@TenshiJS/builtin/billing/routers/BillingRoutes";
+import PlanRoutes, { PLAN_MODULE } from "@TenshiJS/builtin/billing/routers/PlanRoutes";
+import PlanPriceRoutes, { PLAN_PRICE_MODULE } from "@TenshiJS/builtin/billing/routers/PlanPriceRoutes";
+import CouponRoutes, { COUPON_MODULE } from "@TenshiJS/builtin/billing/routers/CouponRoutes";
+import { BILLING_PERMISSION } from "@TenshiJS/builtin/billing/controllers/BillingController";
+import { billingPrivacyHandler } from "@TenshiJS/builtin/billing/privacy/BillingPrivacy";
+
+/**
+ * Module billing: the plans, the subscriptions of the users and their quotas. A paid plan is bought
+ * through the module payments.
+ */
+export const billingModule = defineModule({
+    name: "billing",
+    version: "2.0.0",
+    description: "Plans, subscriptions and quotas",
+    enabledByDefault: true,
+    routes: () => [new BillingRoutes(), new PlanRoutes(), new PlanPriceRoutes(), new CouponRoutes()],
+    // The plans and their prices, limits, features and credits live in these tables
+    entities: [Subscription, UsageCounter, Plan, PlanPrice, PlanLimit, PlanFeature, PlanCredit,
+               BillingTrial, SubscriptionChange, SubscriptionPeriod, Coupon, CouponRedemption],
+    // B1, multi-tenant: the subscription, its counters, trials, changes and periods, and the redeemed
+    // coupons belong to the organization (plans, prices and coupons are of the platform, shared)
+    tenantEntities: [Subscription, UsageCounter, BillingTrial, SubscriptionChange, SubscriptionPeriod, CouponRedemption],
+    migrations: [coreModuleMigrationsDir("billing")],
+    jobs: [
+        // Periods that ended: renew (saved method), cancel, past_due; past_due beyond PLANS.GRACE_DAYS expire
+        { name: "tenshi:subscriptions", cron: "*/10 * * * *", handler: async () => { await runSubscriptionMaintenance(); } },
+    ],
+    // The feature flags of a plan (plan_features) need the plan of each user
+    onLoad: () => registerBilling(),
+    // The sample plans of an empty table, or the one-time import of an old PLANS.CATALOG
+    seed: (dataSource) => seedPlans(dataSource),
+    privacy: [billingPrivacyHandler],
+    permissions: [
+        { module: "SUBSCRIPTION", actions: ["CREATE", "UPDATE", "GET_ALL"], description: "Manage the subscriptions" },
+        // The catalog of plans and prices of the platform (the admin gets them)
+        { module: PLAN_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the plans", scoped: false },
+        { module: PLAN_PRICE_MODULE, actions: ["CREATE", "UPDATE", "DELETE"], description: "Manage the prices of the plans", scoped: false },
+        { module: COUPON_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the coupons", scoped: false },
+        // Multi-tenant: who buys, changes or cancels the plan of the active organization (the owner and the admin)
+        { key: BILLING_PERMISSION, description: "Buy, change and cancel the plan of the active organization, and redeem its coupons", grantTo: ["admin", "owner"] },
+    ],
+    udcTypes: ["SUBSCRIPTION_CANCEL_REASON"],
+    auditedActions: [
+        "subscription.activated", "subscription.renewed", "subscription.past_due", "subscription.canceled", "subscription.expired",
+        // The important changes of the catalog
+        "plan.created", "plan.updated", "plan.archived", "plan.deleted",
+        "plan_price.created", "plan_price.updated", "plan_price.archived", "plan_price.deleted",
+        "subscription.changed", "coupon.redeemed",
+        "coupon.created", "coupon.updated", "coupon.archived", "coupon.deleted",
+    ],
+});

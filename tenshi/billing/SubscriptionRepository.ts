@@ -1,0 +1,198 @@
+import { EntityManager } from "typeorm";
+import GenericRepository from "tenshi/generics/Repository/GenericRepository";
+import { Subscription, SubscriptionStatus } from "tenshi/entity/Subscription";
+import { BillingTrial, SubscriptionChange, SubscriptionPeriod } from "tenshi/entity/BillingRecords";
+import { isDuplicateKeyError } from "tenshi/queue/JobRepository";
+
+/** Filters of the admin listing (GET /subscriptions). */
+export interface SubscriptionFilters {
+    userId?: string | null;
+    status?: string | null;
+    planCode?: string | null;
+}
+
+/** A subscription row of a query written by hand, with its numbers as numbers. */
+export function subscriptionOf(row: any): Subscription {
+    return Object.assign(new Subscription(), row, { credit_balance: Number(row.credit_balance ?? 0) });
+}
+
+/**
+ * The SQL of subscriptions. Methods with [manager] work inside a transaction of the caller.
+ *
+ * Multi-tenant: Subscription is a tenant entity. The owner of a current subscription is the
+ * organization (current_owner), so currentOf(<organization>) only reaches it; the reads by id and
+ * the admin list add the condition of the organization of the request (tenantClause), so the
+ * organization A never reads nor changes a subscription of B. Inside withoutTenant() (the jobs)
+ * there is no condition.
+ */
+export class SubscriptionRepository extends GenericRepository {
+
+    constructor() {
+        super(Subscription);
+    }
+
+    private async target(manager?: EntityManager): Promise<EntityManager> {
+        return manager ?? this.getEntityManager();
+    }
+
+    /** The organization of the request in multi-tenant mode ([] in single mode or inside withoutTenant). */
+    private tenantClause(): { params: string[] } {
+        const tenant = this.tenantWhere() as Record<string, string> | null;
+        return { params: tenant ? [Object.values(tenant)[0]] : [] };
+    }
+
+    /** The current subscription of an owner (trialing, active or past_due), or null. FOR UPDATE inside a transaction. */
+    async currentOf(ownerId: string, manager?: EntityManager): Promise<Subscription | null> {
+        const target = await this.target(manager);
+        const rows = await target.query(
+            `SELECT * FROM subscriptions WHERE current_owner = ? LIMIT 1${manager ? " FOR UPDATE" : ""}`, [ownerId]);
+        return rows.length > 0 ? subscriptionOf(rows[0]) : null;
+    }
+
+    /** The subscription [id] (of the organization of the request, in multi-tenant mode); FOR UPDATE with [lock]. */
+    async findSubscription(id: number, manager?: EntityManager, lock: boolean = false): Promise<Subscription | null> {
+        const target = await this.target(manager);
+        const tenant = this.tenantClause();
+        const locked = lock && manager !== undefined;
+        const sql = tenant.params.length > 0
+            ? (locked ? "SELECT * FROM subscriptions WHERE id = ? AND tenant_id = ? LIMIT 1 FOR UPDATE" : "SELECT * FROM subscriptions WHERE id = ? AND tenant_id = ? LIMIT 1")
+            : (locked ? "SELECT * FROM subscriptions WHERE id = ? LIMIT 1 FOR UPDATE" : "SELECT * FROM subscriptions WHERE id = ? LIMIT 1");
+        const rows = await target.query(sql, [id, ...tenant.params]);
+        return rows.length > 0 ? subscriptionOf(rows[0]) : null;
+    }
+
+    async findByProvider(provider: string, providerSubscriptionId: string, manager?: EntityManager): Promise<Subscription | null> {
+        const target = await this.target(manager);
+        return target.findOne(Subscription, { where: { provider, provider_subscription_id: providerSubscriptionId }, order: { id: "DESC" } });
+    }
+
+    async saveSubscription(subscription: Partial<Subscription>, manager?: EntityManager): Promise<Subscription> {
+        const target = await this.target(manager);
+        return target.save(Subscription, Object.assign(new Subscription(), subscription));
+    }
+
+    /** The ones of [statuses] whose period ended before [now] (every organization: called by the jobs). */
+    async periodEndedBefore(statuses: SubscriptionStatus[], now: Date, limit: number = 500): Promise<Subscription[]> {
+        const target = await this.target();
+        const rows = await target.query(
+            "SELECT * FROM subscriptions WHERE status IN (?) AND current_period_end <= ? ORDER BY id LIMIT ?", [statuses, now, limit]);
+        return rows.map(subscriptionOf);
+    }
+
+    /** The past_due ones whose renewal is missing since before [before]. */
+    async pastDueSince(before: Date, limit: number = 500): Promise<Subscription[]> {
+        const target = await this.target();
+        const rows = await target.query(
+            "SELECT * FROM subscriptions WHERE status = 'past_due' AND past_due_since <= ? ORDER BY id LIMIT ?", [before, limit]);
+        return rows.map(subscriptionOf);
+    }
+
+    /** The prepaid subscriptions that end before [before] and were not told yet (the notice before the end). */
+    async expiringBefore(before: Date, limit: number = 500): Promise<Subscription[]> {
+        const target = await this.target();
+        const rows = await target.query(
+            "SELECT * FROM subscriptions WHERE current_owner IS NOT NULL AND expires_at IS NOT NULL AND expires_at <= ? AND expiry_notified_at IS NULL ORDER BY id LIMIT ?",
+            [before, limit]);
+        return rows.map(subscriptionOf);
+    }
+
+    async list(filters: SubscriptionFilters, page: number, size: number): Promise<{ rows: Subscription[]; total: number }> {
+        await this.ready();
+        const query = this.getRepository().createQueryBuilder("s");
+        if (filters.userId) query.andWhere("s.user_id = :userId", { userId: filters.userId });
+        if (filters.status) query.andWhere("s.status = :status", { status: filters.status });
+        if (filters.planCode) query.andWhere("s.plan_code = :planCode", { planCode: filters.planCode });
+        // Multi-tenant: only the subscriptions of the organization of the request
+        const tenant = this.tenantWhere() as Record<string, string> | null;
+        if (tenant) query.andWhere("s.tenant_id = :tenantId", { tenantId: Object.values(tenant)[0] });
+        const [rows, total] = await query.orderBy("s.id", "DESC").skip((page - 1) * size).take(size).getManyAndCount();
+        return { rows, total };
+    }
+
+    //*************************************** */
+    //   Trials, periods and changes
+    //*************************************** */
+
+    /** Whether [ownerId] ever had a free trial (one per owner, whatever the plan). */
+    async hasHadTrial(ownerId: string, manager?: EntityManager): Promise<boolean> {
+        const target = await this.target(manager);
+        return (await target.query("SELECT id FROM billing_trials WHERE owner_id = ? LIMIT 1", [ownerId])).length > 0;
+    }
+
+    /**
+     * Records the trial of an owner; false when it already had one (the unique owner_id decides,
+     * also for two requests at the same moment).
+     */
+    async insertTrial(trial: Partial<BillingTrial>, manager: EntityManager): Promise<boolean> {
+        try {
+            // A duplicate key only undoes this statement (InnoDB): the transaction goes on
+            await manager.query("INSERT INTO billing_trials (owner_id, tenant_id, user_id, plan_code, price_id, subscription_id, ends_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [trial.owner_id, trial.tenant_id ?? null, trial.user_id, trial.plan_code, trial.price_id ?? null, trial.subscription_id ?? null, trial.ends_at]);
+            return true;
+        } catch (error) {
+            if (!isDuplicateKeyError(error)) throw error;
+            return false;
+        }
+    }
+
+    /**
+     * Records the period of [subscription] that starts at its current_period_start; false when it
+     * was already recorded (then nobody publishes billing.period_started again). The subscription row
+     * is locked by the caller, so two processes never record the same period.
+     */
+    async recordPeriod(subscription: Subscription, manager: EntityManager): Promise<SubscriptionPeriod | null> {
+        // DATETIME keeps whole seconds: the start is compared and stored without its milliseconds
+        const start = new Date(Math.floor(new Date(subscription.current_period_start).getTime() / 1000) * 1000);
+        const found = await manager.query("SELECT id FROM subscription_periods WHERE subscription_id = ? AND period_start = ? LIMIT 1", [subscription.id, start]);
+        if (found.length > 0) return null;
+        try {
+            return await manager.save(SubscriptionPeriod, Object.assign(new SubscriptionPeriod(), {
+                subscription_id: subscription.id, tenant_id: subscription.tenant_id ?? null,
+                owner_id: subscription.current_owner ?? subscription.tenant_id ?? subscription.user_id,
+                plan_code: subscription.plan_code, price_id: subscription.price_id ?? null,
+                period_start: start, period_end: new Date(subscription.current_period_end),
+            }));
+        } catch (error) {
+            // The same period recorded already (the unique index is the last word): nothing new started
+            if (isDuplicateKeyError(error)) return null;
+            throw error;
+        }
+    }
+
+    async findChangeByKey(key: string, manager?: EntityManager): Promise<SubscriptionChange | null> {
+        const target = await this.target(manager);
+        return target.findOne(SubscriptionChange, { where: { idempotency_key: key } });
+    }
+
+    /**
+     * The change a payment of purpose "change" pays: by its payment_id, or (the payment succeeded
+     * while it was being created, before the change knew its id) the one change of its subscription
+     * waiting for a payment of that price (only one can wait at a time).
+     */
+    async findChangeOfPayment(payment: { id: number; subscription_id: number | null; price_id: number | null }, manager: EntityManager): Promise<SubscriptionChange | null> {
+        const linked = payment.id ? await manager.findOne(SubscriptionChange, { where: { payment_id: payment.id } }) : null;
+        if (linked || !payment.subscription_id || !payment.price_id) return linked;
+        return manager.findOne(SubscriptionChange, { where: { subscription_id: payment.subscription_id, to_price_id: payment.price_id, status: "pending_payment" } });
+    }
+
+    /** The status of change [id], only while it is [from] (a change already applied is never moved back). */
+    async setChangeStatus(id: number, status: string, from: string, manager?: EntityManager): Promise<void> {
+        const target = await this.target(manager);
+        await target.query("UPDATE subscription_changes SET status = ? WHERE id = ? AND status = ?", [status, id, from]);
+    }
+
+    /** The payment of change [id] (written after the payment started). */
+    async linkChangePayment(id: number, paymentId: number): Promise<void> {
+        await (await this.target()).query("UPDATE subscription_changes SET payment_id = ? WHERE id = ?", [paymentId, id]);
+    }
+
+    async saveChange(change: Partial<SubscriptionChange>, manager?: EntityManager): Promise<SubscriptionChange> {
+        const target = await this.target(manager);
+        return target.save(SubscriptionChange, Object.assign(new SubscriptionChange(), change));
+    }
+
+    /** The scheduled changes of a subscription are canceled (another change replaces them). */
+    async cancelScheduledChanges(subscriptionId: number, manager: EntityManager, status: "canceled" | "applied" = "canceled"): Promise<void> {
+        await manager.query("UPDATE subscription_changes SET status = ? WHERE subscription_id = ? AND status = 'scheduled'", [status, subscriptionId]);
+    }
+}

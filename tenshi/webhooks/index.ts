@@ -1,0 +1,45 @@
+import ConfigManager from "tenshi/config/ConfigManager";
+import { jobQueue, JobQueue } from "tenshi/queue/JobQueue";
+import { eventBus, EventBus } from "tenshi/events/EventBus";
+import { TenshiEventMap } from "tenshi/events/TenshiEvents";
+import { WebhookDeliveryJob } from "tenshi/webhooks/WebhookDeliveryJob";
+import { WebhookDeliveryRepository } from "tenshi/webhooks/WebhookDeliveryRepository";
+import { WEBHOOK_DELIVER_JOB, subscribeWebhookDispatcher } from "tenshi/webhooks/WebhookDispatcher";
+
+/*
+    Outgoing webhooks: signed HTTP calls to the endpoints the users register, for the events of
+    WEBHOOKS.EVENTS. See WebhookDispatcher (event -> deliveries), WebhookDeliveryJob (one delivery,
+    through the queue), SsrfGuard (which addresses can be called), WebhookSignature (Tenshi-Signature
+    and verifyWebhookSignature for the receivers) and WebhookService (what the routes do).
+*/
+
+export { verifyWebhookSignature, signWebhook, WEBHOOK_SIGNATURE_HEADER } from "tenshi/webhooks/WebhookSignature";
+export { WebhookService, WebhookError } from "tenshi/webhooks/WebhookService";
+export type { WebhookViewer } from "tenshi/webhooks/WebhookService";
+
+/**
+ * The handler of the job "webhook.deliver" and the dispatcher on the event bus. Safe to call more
+ * than once (the handler and the subscribers have fixed names).
+ */
+export function registerWebhooks(queue: Pick<JobQueue, "register"> = jobQueue,
+                                 bus: Pick<EventBus<TenshiEventMap>, "on" | "off"> = eventBus): void {
+    registerWebhookJobs(queue);
+    subscribeWebhookDispatcher(undefined, bus);
+}
+
+/** The handler of the job "webhook.deliver" (the module webhooks registers it through its queue). */
+export function registerWebhookJobs(queue: Pick<JobQueue, "register"> = jobQueue): void {
+    const job = new WebhookDeliveryJob();
+    queue.register(WEBHOOK_DELIVER_JOB, (payload, context) => job.run(payload, context), { queue: "webhooks" });
+}
+
+export { subscribeWebhookDispatcher };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Deletes the deliveries older than WEBHOOKS.RETENTION_DAYS (0 = keep them). The daily job calls it. */
+export async function purgeOldWebhookDeliveries(now: Date = new Date(), repository: WebhookDeliveryRepository = new WebhookDeliveryRepository()): Promise<number> {
+    const days = ConfigManager.getInstance().getConfig().WEBHOOKS.RETENTION_DAYS;
+    if (!(days > 0)) return 0;
+    return repository.purgeBefore(new Date(now.getTime() - days * DAY_MS));
+}

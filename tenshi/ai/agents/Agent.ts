@@ -1,0 +1,135 @@
+import { AIClient, AICallContext } from "tenshi/ai/AIClient";
+import { AIToolCall, AIUsage } from "tenshi/ai/AITypes";
+import { JsonSchema } from "tenshi/ai/json/JsonSchema";
+import { AITool, ApprovalHook, ToolCallRecord, ToolLoopOptions, ToolLoopState } from "tenshi/ai/tools/ToolLoop";
+import { prompts, PromptUse } from "tenshi/ai/prompts/PromptRegistry";
+import { PromptValues } from "tenshi/ai/prompts/PromptTemplate";
+
+/*
+    An agent is only a definition: a name, ONE task (its system prompt), the profile of the model it
+    uses, and optionally tools or an output schema. No agent framework: runAgent() calls the AIClient
+    of its profile with the right helper (chat, structured or the tool loop).
+
+    Keep each agent to one small task. Several small agents whose outputs the code verifies are more
+    reliable than one big prompt that asks for everything at once (see Orchestrator.ts).
+*/
+
+export interface AgentDefinition {
+    /** A short name for the trace ("drafter", "reviewer"...) */
+    name: string;
+    /** The system prompt: what this agent does, as one task (or [prompt], a prompt of the registry) */
+    role?: string;
+    /**
+     * The system prompt from the registry of prompts (tenshi/ai/prompts) with its values. Its
+     * model, temperature and schema apply when the agent does not set them; its version is recorded in
+     * ai_usage and in the step of the run (a run that goes on uses the same version again).
+     */
+    prompt?: { key: string; values?: PromptValues };
+    /** The AI profile ("fast", "smart"...); empty = the default profile */
+    profile?: string;
+    /** Tools it may call (a bounded tool loop) */
+    tools?: AITool[];
+    /** When set, the agent answers JSON that follows it (validated, with retries) */
+    outputSchema?: JsonSchema;
+    temperature?: number;
+    maxTokens?: number;
+    /** The most model calls of its tool loop (default AI.AGENTS.MAX_TOOL_STEPS) */
+    maxToolSteps?: number;
+}
+
+/** What an agent needs to run: the clients of the profiles and who it runs for. */
+export interface AgentContext {
+    clientFor(profile?: string): AIClient;
+    call: AICallContext;
+    /** Decides the tools with side effects (none = they pause the run) */
+    approve?: ApprovalHook;
+    maxToolSteps?: number;
+    /**
+     * Where a tool loop goes on from (a checkpoint), the decision of a person, where it reports
+     * its progress, and its bound when a person gave it more steps (it replaces the one of the agent)
+     */
+    toolLoop?: Pick<ToolLoopOptions, "state" | "decision" | "onProgress" | "maxSteps">;
+    /** The version of the prompt of the agent to use (a run that goes on keeps the one it started with) */
+    promptVersion?: number | null;
+}
+
+export interface AgentOutput {
+    agent: string;
+    /** completed, or paused waiting for an approval, or stopped at the tool step limit */
+    status: "completed" | "awaiting_approval" | "max_steps";
+    /** The text the model answered (the JSON text for structured agents) */
+    text: string;
+    /** The parsed object for structured agents, the text otherwise */
+    value: unknown;
+    usage: AIUsage;
+    model: string;
+    provider: string;
+    durationMs: number;
+    /** The tool call waiting for an approval */
+    pendingCall: AIToolCall | null;
+    /** The tools it called (agents with tools) */
+    toolCalls: ToolCallRecord[];
+    /** The state of its tool loop to go on from (awaiting_approval and max_steps) */
+    loop: ToolLoopState | null;
+    /** The version of the registry of prompts it used (null: a fixed role) */
+    prompt?: { key: string; version: number } | null;
+}
+
+/** The version of the prompt of [agent] for a call of [context] (the run keeps one choice of the A/B test). */
+export async function agentPromptUse(agent: AgentDefinition, context: AgentContext, version: number | null = null): Promise<PromptUse | null> {
+    if (!agent.prompt) return null;
+    const { use } = await prompts.get(agent.prompt.key).resolve({ userId: context.call.userId, subject: context.call.runId ?? null, version });
+    return use;
+}
+
+/** Runs one agent on [input] (the user message it receives). */
+export async function runAgent(agent: AgentDefinition, input: string, context: AgentContext): Promise<AgentOutput> {
+    const started = Date.now();
+    const client = context.clientFor(agent.profile);
+    const prompt = agent.prompt
+        ? await prompts.get(agent.prompt.key).render(agent.prompt.values ?? {},
+            { userId: context.call.userId, subject: context.call.runId ?? null, version: context.promptVersion ?? null })
+        : null;
+    const system = prompt?.text ?? agent.role;
+    if (!system) {
+        throw new Error(`The agent "${agent.name}" needs a role or a prompt of the registry`);
+    }
+    const used = prompt ? { key: prompt.key, version: prompt.version } : null;
+    const call: AICallContext = { ...context.call, purpose: `agent:${agent.name}`, ...(used ? { prompt: used } : {}) };
+    const request = {
+        system,
+        messages: [{ role: "user" as const, content: input }],
+        temperature: agent.temperature ?? prompt?.temperature ?? undefined,
+        maxTokens: agent.maxTokens,
+        ...(prompt?.model ? { model: prompt.model } : {}),
+    };
+    const outputSchema = agent.outputSchema ?? prompt?.outputSchema ?? null;
+
+    if (outputSchema) {
+        const structured = await client.structured(request, outputSchema, call);
+        return {
+            agent: agent.name, status: "completed", text: structured.result.text, value: structured.value, usage: structured.usage,
+            model: structured.result.model, provider: structured.result.provider, durationMs: Date.now() - started,
+            pendingCall: null, toolCalls: [], loop: null, prompt: used,
+        };
+    }
+
+    if (agent.tools && agent.tools.length > 0) {
+        const resume = context.toolLoop ?? {};
+        const loop = await client.runTools(request, agent.tools, call, {
+            maxSteps: resume.maxSteps ?? agent.maxToolSteps ?? context.maxToolSteps, approve: context.approve,
+            state: resume.state, decision: resume.decision, onProgress: resume.onProgress,
+        });
+        return {
+            agent: agent.name, status: loop.status, text: loop.text, value: loop.text, usage: loop.usage,
+            model: loop.result.model, provider: loop.result.provider, durationMs: Date.now() - started, pendingCall: loop.pendingCall,
+            toolCalls: loop.toolCalls, loop: loop.status === "completed" ? null : loop.state, prompt: used,
+        };
+    }
+
+    const result = await client.chat(request, call);
+    return {
+        agent: agent.name, status: "completed", text: result.text, value: result.text, usage: result.usage,
+        model: result.model, provider: result.provider, durationMs: Date.now() - started, pendingCall: null, toolCalls: [], loop: null, prompt: used,
+    };
+}

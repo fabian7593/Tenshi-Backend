@@ -1,0 +1,192 @@
+import { In, MoreThan } from "typeorm";
+import GenericRepository from "tenshi/generics/Repository/GenericRepository";
+import { RagDocument, RagDocumentStatus } from "tenshi/entity/RagDocument";
+import { RagChunk } from "tenshi/entity/RagChunk";
+import { RagHit } from "tenshi/ai/rag/RagTypes";
+import type { EmbeddingSource, EmbeddingSourceItem } from "tenshi/embeddings/EmbeddingSources";
+
+/*
+    The tables of the RAG (module rag): rag_documents and rag_chunks. Every query keeps to the
+    organization of the request (multi-tenant: tenantWhere); a search also keeps to one scope (owner
+    and collection, the scope_key of the chunks) and skips the deleted documents.
+
+    The keyword search is the FULLTEXT index of rag_chunks.content (MATCH ... AGAINST in natural
+    language mode): it ranks by relevance, it works in any MariaDB/MySQL and needs no vectors.
+*/
+
+/** The FULLTEXT relevance of a chunk for the terms of the search. */
+const RELEVANCE_SQL = "MATCH(chunk.content) AGAINST (:terms IN NATURAL LANGUAGE MODE)";
+const MATCHES_SQL = "MATCH(chunk.content) AGAINST (:terms IN NATURAL LANGUAGE MODE) > 0";
+/** The document of a chunk, when it is not deleted. */
+const LIVE_DOCUMENT_SQL = "document.id = chunk.document_id AND document.is_deleted = 0";
+
+/** Rows per INSERT when storing the chunks of a document. */
+const INSERT_BATCH = 100;
+
+/** The name of the chunks in the module embeddings (embedding_vectors.source). */
+export const RAG_CHUNK_SOURCE = "rag_chunk";
+
+/** A row of a search (chunk and document), as a hit. */
+function hitOf(row: any, score: number, matchedBy: RagHit["matchedBy"]): RagHit {
+    return {
+        chunkId: Number(row.chunk_id), documentId: Number(row.document_id), source: String(row.source), title: row.title ?? null,
+        chunkIndex: Number(row.chunk_index), content: String(row.content), score, matchedBy,
+    };
+}
+
+export class RagDocumentRepository extends GenericRepository {
+    constructor() {
+        super(RagDocument);
+    }
+
+    /** The document of [documentKey] (deleted or not), locked until the transaction in course ends. */
+    async lockByKey(documentKey: string): Promise<RagDocument | null> {
+        await this.ready();
+        return await this.getRepository().findOne({
+            where: { document_key: documentKey, ...this.tenantWhere() },
+            lock: { mode: "pessimistic_write" },
+        }) as RagDocument | null;
+    }
+
+    /** A document the request may see: not deleted, of its organization, and of [userId] unless it is null (scope "all"). */
+    async findVisible(id: number, userId: string | null): Promise<RagDocument | null> {
+        await this.ready();
+        const where: Record<string, unknown> = { id, is_deleted: false, ...this.tenantWhere() };
+        if (userId !== null) where.user_id = userId;
+        return await this.getRepository().findOne({ where: where as any }) as RagDocument | null;
+    }
+
+    /** A page of documents, the newest first (see findVisible for [userId]). */
+    async list(userId: string | null, filters: { collection: string | null; status: RagDocumentStatus | null },
+               page: number, size: number): Promise<{ rows: RagDocument[]; total: number }> {
+        await this.ready();
+        const where: Record<string, unknown> = { is_deleted: false, ...this.tenantWhere() };
+        if (userId !== null) where.user_id = userId;
+        if (filters.collection !== null) where.collection = filters.collection;
+        if (filters.status !== null) where.status = filters.status;
+        const [rows, total] = await this.getRepository().findAndCount({ where: where as any, order: { id: "DESC" }, skip: (page - 1) * size, take: size });
+        return { rows: rows as RagDocument[], total };
+    }
+
+    /** The document of a job (locked when [lock]): of the organization the job runs in. */
+    async findForJob(id: number, lock: boolean = false): Promise<RagDocument | null> {
+        await this.ready();
+        return await this.getRepository().findOne({
+            where: { id, ...this.tenantWhere() },
+            ...(lock ? { lock: { mode: "pessimistic_write" as const } } : {}),
+        }) as RagDocument | null;
+    }
+
+    async patch(id: number, fields: Partial<RagDocument>): Promise<void> {
+        await this.ready();
+        await this.getRepository().update({ id, ...this.tenantWhere() }, fields);
+    }
+
+    /** Saves a new or changed document (the organization of the request is written in a new one). */
+    async store(document: RagDocument): Promise<RagDocument> {
+        await this.ready();
+        if (document.id === undefined) document.tenant_id = this.tenantWhere()?.tenant_id ?? null;
+        return await this.getRepository().save(document) as RagDocument;
+    }
+}
+
+export class RagChunkRepository extends GenericRepository {
+    constructor() {
+        super(RagChunk);
+    }
+
+    /** The ids of the chunks of a document. */
+    async idsOf(documentId: number): Promise<number[]> {
+        await this.ready();
+        const rows = await this.getRepository().find({ select: { id: true }, where: { document_id: documentId, ...this.tenantWhere() } });
+        return rows.map(row => Number(row.id));
+    }
+
+    async removeOf(documentId: number): Promise<void> {
+        await this.ready();
+        await this.getRepository().delete({ document_id: documentId, ...this.tenantWhere() });
+    }
+
+    /** Stores the chunks (in the organization of the request); answers them with their ids. */
+    async insertMany(chunks: Array<Pick<RagChunk, "document_id" | "scope_key" | "chunk_index" | "content">>): Promise<RagChunk[]> {
+        await this.ready();
+        const tenantId = this.tenantWhere()?.tenant_id ?? null;
+        const saved: RagChunk[] = [];
+        for (let start = 0; start < chunks.length; start += INSERT_BATCH) {
+            const rows = chunks.slice(start, start + INSERT_BATCH).map(chunk => Object.assign(new RagChunk(), { ...chunk, tenant_id: tenantId }));
+            saved.push(...await this.getRepository().save(rows) as RagChunk[]);
+        }
+        return saved;
+    }
+
+    /** The [limit] chunks of a scope with more of [terms], by FULLTEXT relevance (the keyword half of the search). */
+    async keyword(scopeKey: string, terms: string[], limit: number): Promise<RagHit[]> {
+        if (terms.length === 0) return [];
+        await this.ready();
+        const rows = await this.searchQuery(scopeKey)
+            .addSelect(RELEVANCE_SQL, "relevance")
+            .andWhere(MATCHES_SQL)
+            .orderBy(RELEVANCE_SQL, "DESC")
+            .addOrderBy("chunk.id", "ASC")
+            .limit(limit)
+            .setParameter("terms", terms.join(" "))
+            .getRawMany();
+        return rows.map(row => hitOf(row, Number(row.relevance), ["keywords"]));
+    }
+
+    /** The chunks of [ids] that are in the scope (the vector half of the search), in the order of [ids]. */
+    async inScope(scopeKey: string, ids: number[]): Promise<Map<number, RagHit>> {
+        if (ids.length === 0) return new Map();
+        await this.ready();
+        const rows = await this.searchQuery(scopeKey).andWhere({ id: In(ids) }).getRawMany();
+        return new Map(rows.map(row => [Number(row.chunk_id), hitOf(row, 0, ["vectors"])]));
+    }
+
+    /** The chunks and their document, of one scope of the organization of the request. */
+    private searchQuery(scopeKey: string) {
+        return this.getRepository().createQueryBuilder("chunk")
+            .innerJoin(RagDocument, "document", LIVE_DOCUMENT_SQL)
+            .select("chunk.id", "chunk_id")
+            .addSelect("chunk.document_id", "document_id")
+            .addSelect("chunk.chunk_index", "chunk_index")
+            .addSelect("chunk.content", "content")
+            .addSelect("document.source", "source")
+            .addSelect("document.title", "title")
+            .where({ scope_key: scopeKey, ...this.tenantWhere() });
+    }
+
+    /** How many chunks there are (every organization: the job of the embeddings runs it inside withoutTenant). */
+    async countAll(): Promise<number> {
+        await this.ready();
+        return this.getRepository().count();
+    }
+
+    /** A page of chunks after [afterId], with the owner of their document (for the re-indexing of the embeddings). */
+    async pageAfter(afterId: number, limit: number): Promise<EmbeddingSourceItem[]> {
+        await this.ready();
+        const rows = await this.getRepository().createQueryBuilder("chunk")
+            .innerJoin(RagDocument, "document", "document.id = chunk.document_id")
+            .select("chunk.id", "id")
+            .addSelect("chunk.content", "text")
+            .addSelect("chunk.scope_key", "scope_key")
+            .addSelect("chunk.tenant_id", "tenant_id")
+            .addSelect("document.user_id", "user_id")
+            .where({ id: MoreThan(afterId) })
+            .orderBy("chunk.id", "ASC")
+            .limit(limit)
+            .getRawMany();
+        return rows.map(row => ({
+            id: Number(row.id), text: String(row.text), scopeKey: String(row.scope_key),
+            tenantId: row.tenant_id, userId: row.user_id,
+        }));
+    }
+}
+
+/** The chunks of the RAG as a source of the module embeddings (registered by the module rag). */
+export function ragChunkSource(chunks: RagChunkRepository = new RagChunkRepository()): EmbeddingSource {
+    return {
+        name: RAG_CHUNK_SOURCE,
+        count: () => chunks.countAll(),
+        page: (afterId, limit) => chunks.pageAfter(afterId, limit),
+    };
+}

@@ -1,0 +1,203 @@
+import { EntityManager } from "typeorm";
+import GenericRepository from "tenshi/generics/Repository/GenericRepository";
+import { CreditLedgerEntry, CreditLot, CreditReservation, CreditWallet } from "tenshi/entity/CreditRecords";
+import { CreditOwner } from "tenshi/credits/CreditOwner";
+import { CreditRate, LotLeft } from "tenshi/credits/CreditMath";
+import { CreditError } from "tenshi/credits/CreditErrors";
+
+/*
+    The SQL of the credits. The methods with [manager] work inside the transaction of
+    CreditService, which always locks the wallet first (FOR UPDATE) and then its reservation or lot:
+    every movement of one wallet waits for the one before it.
+
+    The ledger (credit_ledger) is INSERT ONLY: this file has one method that writes it
+    (insertEntry) and none that updates or deletes it.
+
+    Multi-tenant: the rows carry the organization in tenant_id, but they are always reached through
+    the wallet of the owner of the request (or of the payment, the period, the job), never by a
+    filter of the request: these queries do not go through the filter of GenericRepository.
+*/
+
+function lotOf(row: any): CreditLot {
+    return Object.assign(new CreditLot(), row, { credits: Number(row.credits), remaining: Number(row.remaining) });
+}
+
+export class CreditRepository extends GenericRepository {
+
+    constructor() {
+        super(CreditWallet);
+    }
+
+    //*************************************** */
+    //   Wallets
+    //*************************************** */
+
+    /**
+     * Creates the wallet of [owner] when it has none, in its own statement (two requests at once
+     * write one row: the owner is unique). Called before the transaction that locks it.
+     */
+    async ensureWallet(owner: CreditOwner): Promise<void> {
+        const manager = await this.getEntityManager();
+        await manager.query("INSERT IGNORE INTO credit_wallets (owner_type, owner_id, tenant_id) VALUES (?, ?, ?)",
+            [owner.type, owner.id, owner.tenantId]);
+    }
+
+    /** The wallet of [owner], or null (no lock: for reading). */
+    async findWallet(owner: CreditOwner): Promise<CreditWallet | null> {
+        const manager = await this.getEntityManager();
+        return manager.findOne(CreditWallet, { where: { owner_type: owner.type, owner_id: owner.id } });
+    }
+
+    /** The wallet of [owner], locked (it must exist: ensureWallet first). */
+    async lockWallet(manager: EntityManager, owner: CreditOwner): Promise<CreditWallet> {
+        return manager.findOneOrFail(CreditWallet, { where: { owner_type: owner.type, owner_id: owner.id }, lock: { mode: "pessimistic_write" } });
+    }
+
+    async lockWalletById(manager: EntityManager, id: number): Promise<CreditWallet> {
+        return manager.findOneOrFail(CreditWallet, { where: { id }, lock: { mode: "pessimistic_write" } });
+    }
+
+    /** Writes the two numbers of the wallet (after its movements were written). */
+    async saveNumbers(manager: EntityManager, wallet: CreditWallet): Promise<void> {
+        await manager.query("UPDATE credit_wallets SET balance = ?, reserved = ? WHERE id = ?", [wallet.balance, wallet.reserved, wallet.id]);
+    }
+
+    //*************************************** */
+    //   Ledger (insert only)
+    //*************************************** */
+
+    async entryByKey(manager: EntityManager, key: string): Promise<CreditLedgerEntry | null> {
+        return manager.findOne(CreditLedgerEntry, { where: { idempotency_key: key } });
+    }
+
+    /** The only write of the ledger: a new row. Answers its id. */
+    async insertEntry(manager: EntityManager, row: Omit<CreditLedgerEntry, "id" | "created_date">): Promise<number> {
+        const result = await manager.insert(CreditLedgerEntry, row);
+        return Number(result.identifiers[0].id);
+    }
+
+    /** A page of the rows of a wallet, newest first. */
+    async entriesOf(walletId: number, page: number, size: number): Promise<{ rows: CreditLedgerEntry[]; total: number }> {
+        const manager = await this.getEntityManager();
+        const [rows, total] = await manager.findAndCount(CreditLedgerEntry, { where: { wallet_id: walletId }, order: { id: "DESC" }, skip: (page - 1) * size, take: size });
+        return { rows, total };
+    }
+
+    //*************************************** */
+    //   Lots
+    //*************************************** */
+
+    async insertLot(manager: EntityManager, row: Pick<CreditLot, "wallet_id" | "tenant_id" | "ledger_id" | "source" | "payment_id" | "credits" | "remaining" | "expires_at">): Promise<void> {
+        await manager.insert(CreditLot, row);
+    }
+
+    /** The lots of a wallet with credits left, locked, in the order they are used: the ones that expire first, the ones that never expire last. */
+    async lotsWithCredits(manager: EntityManager, walletId: number): Promise<LotLeft[]> {
+        const rows = await manager.query("SELECT * FROM credit_lots WHERE wallet_id = ? AND remaining > 0 ORDER BY expires_at IS NULL, expires_at, id FOR UPDATE", [walletId]);
+        return rows.map(lotOf);
+    }
+
+    async setLotRemaining(manager: EntityManager, id: number, remaining: number): Promise<void> {
+        await manager.query("UPDATE credit_lots SET remaining = ? WHERE id = ?", [remaining, id]);
+    }
+
+    /** The lot of the pack a payment bought, or null (no lock: to know its wallet). */
+    async lotOfPayment(manager: EntityManager, paymentId: number): Promise<CreditLot | null> {
+        const rows = await manager.query("SELECT * FROM credit_lots WHERE payment_id = ? LIMIT 1", [paymentId]);
+        return rows.length > 0 ? lotOf(rows[0]) : null;
+    }
+
+    async lockLot(manager: EntityManager, id: number): Promise<CreditLot> {
+        const rows = await manager.query("SELECT * FROM credit_lots WHERE id = ? FOR UPDATE", [id]);
+        return lotOf(rows[0]);
+    }
+
+    /** The lots whose credits expired before [now] and still have some (every owner: the job). */
+    async dueLots(now: Date, limit: number): Promise<Array<{ id: number; wallet_id: number }>> {
+        const manager = await this.getEntityManager();
+        return manager.query("SELECT id, wallet_id FROM credit_lots WHERE expires_at <= ? AND remaining > 0 ORDER BY id LIMIT ?", [now, limit]);
+    }
+
+    /** What expires before [until], by date (GET /me/credits). */
+    async expiringBefore(walletId: number, until: Date): Promise<Array<{ credits: number; expiresAt: Date }>> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query("SELECT expires_at, SUM(remaining) AS credits FROM credit_lots " +
+            "WHERE wallet_id = ? AND remaining > 0 AND expires_at IS NOT NULL AND expires_at <= ? GROUP BY expires_at ORDER BY expires_at", [walletId, until]);
+        return rows.map((row: any) => ({ credits: Number(row.credits), expiresAt: new Date(row.expires_at) }));
+    }
+
+    //*************************************** */
+    //   Reservations
+    //*************************************** */
+
+    async insertReservation(manager: EntityManager, row: Pick<CreditReservation, "wallet_id" | "tenant_id" | "amount" | "purpose" | "run_id" | "expires_at">): Promise<CreditReservation> {
+        const result = await manager.insert(CreditReservation, { ...row, status: "active" });
+        return manager.findOneByOrFail(CreditReservation, { id: Number(result.identifiers[0].id) });
+    }
+
+    async findReservation(manager: EntityManager, id: number): Promise<CreditReservation | null> {
+        return manager.findOne(CreditReservation, { where: { id } });
+    }
+
+    async lockReservation(manager: EntityManager, id: number): Promise<CreditReservation> {
+        return manager.findOneOrFail(CreditReservation, { where: { id }, lock: { mode: "pessimistic_write" } });
+    }
+
+    async closeReservation(manager: EntityManager, id: number, status: "settled" | "released" | "expired", consumed: number): Promise<void> {
+        await manager.query("UPDATE credit_reservations SET status = ?, consumed = ? WHERE id = ?", [status, consumed, id]);
+    }
+
+    /** The active reservations of a run of agents (its calls that never ended). */
+    async activeReservationsOfRun(runId: string): Promise<number[]> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query("SELECT id FROM credit_reservations WHERE run_id = ? AND status = 'active' ORDER BY id", [runId]);
+        return rows.map((row: any) => Number(row.id));
+    }
+
+    /**
+     * The credits a wallet consumed in the period that is running: since the credits of the
+     * plan of this period were given (the last lot "grant"), or since the start of the month (UTC)
+     * when the plan gives none. Only what the calls really used counts (rows "consume").
+     */
+    async spentInPeriod(walletId: number, now: Date = new Date()): Promise<number> {
+        const manager = await this.getEntityManager();
+        const grants = await manager.query("SELECT ledger_id FROM credit_lots WHERE wallet_id = ? AND source = 'grant' ORDER BY id DESC LIMIT 1", [walletId]);
+        const rows = grants.length > 0
+            ? await manager.query("SELECT COALESCE(-SUM(amount), 0) AS spent FROM credit_ledger WHERE wallet_id = ? AND type = 'consume' AND id > ?",
+                [walletId, Number(grants[0].ledger_id)])
+            : await manager.query("SELECT COALESCE(-SUM(amount), 0) AS spent FROM credit_ledger WHERE wallet_id = ? AND type = 'consume' AND created_date >= ?",
+                [walletId, new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))]);
+        return Number(rows[0]?.spent ?? 0);
+    }
+
+    /** The active reservations that expired before [now] (every owner: the job). */
+    async dueReservations(now: Date, limit: number): Promise<number[]> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query("SELECT id FROM credit_reservations WHERE status = 'active' AND expires_at <= ? ORDER BY id LIMIT ?", [now, limit]);
+        return rows.map((row: any) => Number(row.id));
+    }
+
+    //*************************************** */
+    //   Rates
+    //*************************************** */
+
+    /**
+     * The rate of [provider] / [model]: its own row, else the row of the provider with model "*",
+     * else the one of the model with provider "*", else the default "*" / "*".
+     */
+    async rateFor(provider: string, model: string): Promise<CreditRate> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query(
+            "SELECT input_per_million, output_per_million, cached_input_per_million FROM ai_credit_rates " +
+            "WHERE is_deleted = 0 AND provider IN (?, '*') AND model IN (?, '*') ORDER BY provider = '*', model = '*' LIMIT 1", [provider, model]);
+        if (rows.length === 0) {
+            throw new CreditError("not_found", `There is no credit rate for ${provider}/${model} and no default rate ("*" / "*" in ai_credit_rates)`);
+        }
+        const row = rows[0];
+        return {
+            inputPerMillion: Number(row.input_per_million),
+            outputPerMillion: Number(row.output_per_million),
+            cachedInputPerMillion: row.cached_input_per_million === null ? null : Number(row.cached_input_per_million),
+        };
+    }
+}

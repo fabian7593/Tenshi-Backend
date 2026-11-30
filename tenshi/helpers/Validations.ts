@@ -1,15 +1,16 @@
 import { Request } from 'express';
 import JWTObject  from 'tenshi/objects/JWTObject';
 import HttpAction from 'tenshi/helpers/HttpAction';
-import { isTokenBlocked } from "@TenshiJS/utils/nodeCacheUtils";
+import { isAccessTokenRevoked, normalizeToken } from "tenshi/utils/nodeCacheUtils";
+import { touchSessionActivity } from "tenshi/security/SessionActivity";
+import { apiKeyClient } from "tenshi/utils/apiKeyUtils";
 
 import ConfigManager  from "tenshi/config/ConfigManager";
 import { getRegex } from "tenshi/utils/jsonUtils";
 import {  ConstStatusJson, ConstGeneral, ConstMessagesJson } from "tenshi/consts/Const";
 import { ServerResponse } from 'http';
-import { isUndefined } from 'util';
-
-const jwt = require('jsonwebtoken');
+import JWTService from 'tenshi/helpers/JWT';
+import { requestIdentityOf } from 'tenshi/tenancy/TenantClaims';
 /*
     This Validations Class have all the required validation in the app
 */
@@ -17,12 +18,10 @@ const jwt = require('jsonwebtoken');
 export default class Validations{
     private req: Request;
     private httpAction: HttpAction;
-    private config;
 
     constructor(req: Request, httpAction: HttpAction) {
         this.req = req;
         this.httpAction = httpAction;
-        this.config = ConfigManager.getInstance().getConfig();
     }
 
 
@@ -81,17 +80,20 @@ export default class Validations{
                 // Get the regular expression object based on the name
                 const regexObject = getRegex(listKey);
                
-                let regexResult = null;
-
-               
+                // Fields that are not sent are not validated (use the required fields for that)
                 if (value !== null && value !== undefined) {
-                    
-                    // Validate the word, if there is an error, validate the regex and return an error validation
-                    regexResult = this.validateRegex(value, regexObject.regex, regexObject.message);
-                }
+                    if (!regexObject) {
+                        // A regex name that does not exist in regex.json is a configuration error
+                        this.httpAction.dynamicError(ConstStatusJson.ERROR, ConstMessagesJson.ERROR_GENERAL);
+                        return false;
+                    }
 
-                if (regexResult instanceof ServerResponse || regexResult === undefined) {
-                    return false;
+                    // Validate the word, if there is an error, validate the regex and return an error validation
+                    const regexResult = this.validateRegex(String(value), regexObject.regex, regexObject.message);
+                    // Anything but true means the error response was already sent
+                    if (regexResult !== true) {
+                        return false;
+                    }
                 }
             }
             
@@ -168,8 +170,7 @@ public validateMultipleRegexPerItem(
      * @return {JWTObject | null} The decoded JWT object if the validation is successful, otherwise null.
      */
     public async validateRequireJWT(): Promise<JWTObject | null> {
-        const config = ConfigManager.getInstance().getConfig();
-        let returnJwt : JWTObject | null = null; 
+        let returnJwt : JWTObject | null = null;
 
         try {
             // Check if the request headers exist
@@ -182,35 +183,27 @@ public validateMultipleRegexPerItem(
                     // If the authorization header is incomplete, return an error
                     this.httpAction.validationError(ConstMessagesJson.INCOMPLETE_HEADER_REQUEST);
                 } else {
-                    
-                   // Validate assigned secret key with the database
-                   let jwtAuth = this.req.headers[ConstGeneral.HEADER_AUTH];
-                   let isInvalidToken = false;
+                    const jwtAuth = this.req.headers[ConstGeneral.HEADER_AUTH];
 
-                   if (typeof jwtAuth !== 'string') {
-                       isInvalidToken = true;
-                       // If the token is invalid, return an unauthorized error
-                       this.httpAction.unauthorizedError(ConstMessagesJson.INVALID_TOKEN);
-                   }else{
-                       if(await isTokenBlocked(jwtAuth)){
-                           isInvalidToken = true;
-                           // If the token is invalid, return an unauthorized error
-                           this.httpAction.unauthorizedError(ConstMessagesJson.INVALID_TOKEN);
-                       }
-                   }
+                    if (typeof jwtAuth !== 'string') {
+                        // If the token is invalid, return an unauthorized error
+                        this.httpAction.unauthorizedError(ConstMessagesJson.INVALID_TOKEN);
+                    } else {
+                        // "Bearer <token>" and "<token>" are the same token (the blacklist too)
+                        const token = normalizeToken(jwtAuth);
 
-                   if((jwtAuth as String).startsWith("Bearer ")) {
-                       jwtAuth = (jwtAuth as String).split(" ")[1];
-                   }
+                        // Verify the token (signature, algorithm and expiry) with the main secret first:
+                        // only a valid token costs a look at the revocations (shared by every process)
+                        const decoded = token === "" ? null : JWTService.verifyAccessToken(token);
 
-                    if(!isInvalidToken){
-                        try {
-                            // Verify the token using the secret key from the configuration
-                            const decoded = jwt.verify(jwtAuth, config.JWT.MAIN_TOKEN.SECRET_KEY);
-                            returnJwt = decoded;
-                        } catch (error) {
-                            // If the token is invalid, return an unauthorized error
+                        if (decoded === null || await isAccessTokenRevoked(token, decoded.id, decoded.iat, decoded.sid)) {
+                            // Invalid, expired, logged out, its session closed, or signed before the sessions of the user were closed
                             this.httpAction.unauthorizedError(ConstMessagesJson.INVALID_TOKEN);
+                        } else {
+                            // In multi-tenant mode the role of the request is the one in its organization
+                            returnJwt = requestIdentityOf(decoded);
+                            // The last activity of its session (written at most every SESSIONS.ACTIVITY_WRITE_SECONDS)
+                            touchSessionActivity(decoded.sid);
                         }
                     }
                 }
@@ -254,8 +247,9 @@ public validateMultipleRegexPerItem(
                     const xApiKey = this.req.headers[ConstGeneral.HEADER_API_KEY];
 
                     try {
-                        // Compare the extracted API key with the secret API key stored in the configuration
-                        if (xApiKey === config.SERVER.SECRET_API_KEY) {
+                        // The main key opens every route; a scoped key (SERVER.SCOPED_API_KEYS) only its routes.
+                        // Compared in constant time.
+                        if (apiKeyClient(xApiKey, this.req.path, config.SERVER) !== null) {
                             varReturn = true; // If the API keys match, set the return value to true
                         } else {
                             // If the API keys do not match, throw an unauthorized error

@@ -1,0 +1,159 @@
+import fs from "fs";
+import { DataSource, EntityManager } from "typeorm";
+import ConfigManager from "tenshi/config/ConfigManager";
+import { Plan } from "tenshi/entity/Plan";
+import { PlanPrice } from "tenshi/entity/PlanPrice";
+import { PlanLimit } from "tenshi/entity/PlanLimit";
+import { PlanFeature } from "tenshi/entity/PlanFeature";
+import { bumpStamp } from "tenshi/cache/VersionStamps";
+import { isCurrencyCode, isMinorAmount } from "tenshi/payments/Money";
+import { getPlanCatalog } from "tenshi/billing/PlanCatalog";
+import { PLAN_CODE } from "tenshi/billing/Plans";
+
+/*
+    The plans the database starts with (module billing). It runs at every start (and in
+    npm run setup / migration:run) and only ever ADDS:
+
+      1. an old PLANS.CATALOG still written in the configuration file (Tenshi 1.x and the 2.0
+         development builds kept the plans there) is imported ONCE: each plan whose code is not in
+         the table yet becomes a plan with one monthly or yearly price, its limits and its features
+         (PLANS.DEFAULT_PLAN marks the default plan). A plan already there is never changed, so the
+         import is idempotent and, after it, the database is what counts: the start warns that the
+         keys are obsolete until they are removed from the file;
+      2. otherwise, when the table plans is empty, the sample plans: "Free" (the default, 2 sample
+         matches a week) and "Pro" (US$7.00 a month, 50 a week and the feature priority_matching).
+
+    A named lock keeps two processes of a cluster from seeding at the same time.
+*/
+
+/** One plan as PLANS.CATALOG of 1.x wrote it (amounts in minor units). */
+export interface LegacyPlan {
+    NAME?: unknown; DESCRIPTION?: unknown; PRICE?: unknown; CURRENCY?: unknown; INTERVAL?: unknown; TRIAL_DAYS?: unknown;
+    FEATURES?: unknown; LIMITS?: unknown; PROVIDER_PRICE_IDS?: unknown; PUBLIC?: unknown;
+}
+
+/** What the seed did. */
+export interface PlanSeedResult {
+    imported: string[];
+    sample: string[];
+    /** Problems of the old catalog (its plans with problems are not imported) */
+    problems: string[];
+    /** true when the file still has PLANS.CATALOG or PLANS.DEFAULT_PLAN (the start warns) */
+    legacyKeys: boolean;
+}
+
+/** The sample plans of a new database. */
+export const SAMPLE_PLANS: Readonly<Record<string, LegacyPlan>> = Object.freeze({
+    free: { NAME: "Free", DESCRIPTION: "Try it for free", PRICE: 0, CURRENCY: "USD", INTERVAL: "month", LIMITS: { matches_per_week: 2 } },
+    pro: { NAME: "Pro", DESCRIPTION: "Everything, every week", PRICE: 700, CURRENCY: "USD", INTERVAL: "month",
+           FEATURES: ["priority_matching"], LIMITS: { matches_per_week: 50 } },
+});
+
+/** What is wrong with one plan of an old PLANS.CATALOG (empty = it can be imported). */
+export function problemsOfLegacyPlan(code: string, plan: LegacyPlan): string[] {
+    const where = `PLANS.CATALOG.${code}`;
+    const problems: string[] = [];
+    if (!PLAN_CODE.test(code)) problems.push(`${where}: the code must be lower case letters, digits, "_" or "-" (at most 50)`);
+    if (!isMinorAmount(plan.PRICE ?? 0)) problems.push(`${where}.PRICE must be a whole number of minor units (700 = 7.00)`);
+    if (!isCurrencyCode(String(plan.CURRENCY ?? "USD").toUpperCase())) problems.push(`${where}.CURRENCY must be an ISO 4217 code such as USD`);
+    const interval = String(plan.INTERVAL ?? "month").toLowerCase();
+    if (interval !== "month" && interval !== "year") problems.push(`${where}.INTERVAL must be "month" or "year"`);
+    const trial = Number(plan.TRIAL_DAYS ?? 0);
+    if (!Number.isInteger(trial) || trial < 0) problems.push(`${where}.TRIAL_DAYS must be a whole number of days`);
+    for (const [metric, limit] of Object.entries(objectOf(plan.LIMITS))) {
+        if (!Number.isInteger(Number(limit)) || Number(limit) < 0) problems.push(`${where}.LIMITS.${metric} must be a whole number (0 or more)`);
+    }
+    return problems;
+}
+
+function objectOf(value: unknown): Record<string, any> {
+    return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, any> : {};
+}
+
+/** The configuration file as written ({} when it cannot be read): the old keys are only in the file. */
+export function readConfigFile(file: string = ConfigManager.getInstance().getConfigPath()): any {
+    try {
+        return JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+        return {};
+    }
+}
+
+/** Writes one plan (with its price, limits and features) of the old shape. */
+async function insertPlan(manager: EntityManager, code: string, plan: LegacyPlan, isDefault: boolean, order: number): Promise<void> {
+    const saved = await manager.save(Plan, Object.assign(new Plan(), {
+        code, name: String(plan.NAME ?? code).slice(0, 150) || code, description: plan.DESCRIPTION ? String(plan.DESCRIPTION).slice(0, 500) : null,
+        is_public: plan.PUBLIC !== false && plan.PUBLIC !== "false", is_default: isDefault, sort_order: order, status: "active",
+    }));
+    const amount = Number(plan.PRICE ?? 0);
+    if (amount > 0) {
+        const priceIds = Object.fromEntries(Object.entries(objectOf(plan.PROVIDER_PRICE_IDS))
+            .filter(([, id]) => typeof id === "string" && id !== "").map(([provider, id]) => [provider.toUpperCase(), id]));
+        await manager.save(PlanPrice, Object.assign(new PlanPrice(), {
+            plan_id: saved.id, type: "recurring", amount, currency: String(plan.CURRENCY ?? "USD").toUpperCase(),
+            interval: String(plan.INTERVAL ?? "month").toLowerCase(), interval_count: 1, period_count: null,
+            trial_days: Number(plan.TRIAL_DAYS ?? 0), provider_price_ids: Object.keys(priceIds).length > 0 ? JSON.stringify(priceIds) : null,
+            status: "active", sort_order: 0,
+        }));
+    }
+    for (const [metric, limit] of Object.entries(objectOf(plan.LIMITS))) {
+        await manager.save(PlanLimit, Object.assign(new PlanLimit(), { plan_id: saved.id, metric: String(metric).slice(0, 100), limit_value: Number(limit) }));
+    }
+    const features = Array.isArray(plan.FEATURES) ? plan.FEATURES.filter(item => typeof item === "string" && item !== "") : [];
+    for (const feature of new Set(features as string[])) {
+        await manager.save(PlanFeature, Object.assign(new PlanFeature(), { plan_id: saved.id, feature: feature.slice(0, 100) }));
+    }
+}
+
+/**
+ * Seeds the plans (see the top of this file): imports an old PLANS.CATALOG of [rawConfig] once, or
+ * writes the sample plans into an empty table.
+ */
+export async function seedPlans(dataSource: DataSource, rawConfig: any = readConfigFile()): Promise<PlanSeedResult> {
+    const legacy = objectOf(objectOf(rawConfig?.PLANS).CATALOG);
+    const legacyDefault = typeof rawConfig?.PLANS?.DEFAULT_PLAN === "string" ? rawConfig.PLANS.DEFAULT_PLAN : null;
+    const result: PlanSeedResult = { imported: [], sample: [], problems: [], legacyKeys: Object.keys(legacy).length > 0 || legacyDefault !== null };
+    const mysqlFamily = dataSource.options.type === "mysql" || dataSource.options.type === "mariadb";
+    const runner = dataSource.createQueryRunner();
+    await runner.connect();
+    try {
+        // MySQL / MariaDB: a named lock (the other engines are experimental: seed from one process)
+        if (mysqlFamily) await runner.query("SELECT GET_LOCK('tenshi_plans_seed', 30)");
+        await runner.startTransaction();
+        try {
+            const existing = new Set((await runner.query("SELECT code FROM plans")).map((row: any) => String(row.code)));
+            const hasDefault = (await runner.query("SELECT id FROM plans WHERE is_default = 1 AND is_deleted = 0 LIMIT 1")).length > 0;
+            let order = existing.size;
+            if (Object.keys(legacy).length > 0) {
+                for (const [code, plan] of Object.entries(legacy)) {
+                    const problems = problemsOfLegacyPlan(code, objectOf(plan));
+                    result.problems.push(...problems);
+                    if (problems.length > 0 || existing.has(code)) continue;
+                    await insertPlan(runner.manager, code, objectOf(plan), !hasDefault && code === (legacyDefault ?? Object.keys(legacy)[0]), order++);
+                    result.imported.push(code);
+                }
+            } else if (existing.size === 0) {
+                for (const [code, plan] of Object.entries(SAMPLE_PLANS)) {
+                    await insertPlan(runner.manager, code, plan, code === "free", order++);
+                    result.sample.push(code);
+                }
+            }
+            if (result.imported.length > 0 || result.sample.length > 0) await bumpStamp("plans", runner.manager);
+            await runner.commitTransaction();
+        } catch (error) {
+            await runner.rollbackTransaction();
+            throw error;
+        }
+    } finally {
+        if (mysqlFamily) await runner.query("SELECT RELEASE_LOCK('tenshi_plans_seed')").catch(() => undefined);
+        await runner.release();
+    }
+    if (result.imported.length > 0 || result.sample.length > 0) getPlanCatalog().invalidate();
+    if (result.legacyKeys) {
+        console.warn(`Plans: PLANS.CATALOG and PLANS.DEFAULT_PLAN are obsolete since 2.0: the plans live in the database ` +
+            `(${result.imported.length > 0 ? `imported now: ${result.imported.join(", ")}` : "already imported"}). ` +
+            `Manage them with /plan and /plan_price and remove those keys from the configuration (see UPGRADING).`);
+    }
+    for (const problem of result.problems) console.warn(`Plans: ${problem} (not imported).`);
+    return result;
+}

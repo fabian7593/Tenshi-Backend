@@ -1,0 +1,216 @@
+name: CI
+
+# Everything here runs on GitHub's runners and uses nothing of the owner of the repository: no secret of the
+# account is read, and the only credentials (the database user, the keys of the app) are invented by the job
+# itself (.github/scripts) and die with it. Someone who clones the repository runs nothing of this.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---------------------------------------------------------------------------------------------
+  # The code: install, typecheck, lint, audit, the contract and the whole suite against MariaDB
+  # ---------------------------------------------------------------------------------------------
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22, 24, 26]
+
+    services:
+      mariadb:
+        image: mariadb:11.8
+        # The service only lives inside this job. Its root has no password: the next steps create a user
+        # with a generated password (ci-db-user.js) and that is the only one the tests and the app use.
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "yes"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      # The integration and e2e suites fail (instead of being skipped) when the database is missing
+      TENSHI_REQUIRE_DB_TESTS: "1"
+      TENSHI_TEST_DB_HOST: 127.0.0.1
+      TENSHI_TEST_DB_PORT: "3306"
+      TENSHI_TEST_DB_NAME: tenshi_ci
+      TENSHI_TEST_DB_NAME_E2E: tenshi_ci_e2e
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install (npm ci)
+        run: npm ci
+
+      - name: Database user with a generated password
+        run: node .github/scripts/ci-db-user.js
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Dependency audit
+        run: npm audit --audit-level=high
+
+      - name: The contract is up to date (openapi.json, Postman, client)
+        run: npm run contract -- --check
+
+      - name: Build
+        run: npm run build
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      # npm run setup creates the databases when they are missing (tenshi_ci_e2e), runs the
+      # migrations and creates the super admin: the same command a new installation runs
+      - name: Setup of the test databases (npm run setup)
+        run: |
+          TENSHI_DB_NAME=tenshi_ci npm run setup -- --yes
+          TENSHI_DB_NAME=tenshi_ci_e2e npm run setup -- --yes
+        env:
+          TENSHI_DB_HOST: 127.0.0.1
+          TENSHI_DB_PORT: "3306"
+          TENSHI__LOG__LOG_FILE: "false"
+
+      - name: Integration tests (MariaDB 11.8)
+        run: npm run test:integration
+
+      - name: End-to-end tests and journeys (MariaDB 11.8)
+        run: npm run test:e2e
+
+  # ---------------------------------------------------------------------------------------------
+  # DCO: every commit of a pull request is signed off (git commit -s). It only runs git: no service, no account
+  # ---------------------------------------------------------------------------------------------
+  dco:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Every commit has a Signed-off-by line
+        run: node .github/scripts/check-dco.js "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"
+
+  # ---------------------------------------------------------------------------------------------
+  # The image: it builds, it starts in production mode, /health and /ready answer, and the Postman
+  # collection (newman) passes against it
+  # ---------------------------------------------------------------------------------------------
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "yes"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      TENSHI_TEST_DB_HOST: 127.0.0.1
+      TENSHI_TEST_DB_PORT: "3306"
+      TENSHI_DB_HOST: 127.0.0.1
+      TENSHI_DB_PORT: "3306"
+      TENSHI_DB_NAME: tenshi_ci_docker
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # Only for the helper scripts of the CI (they use mysql2) and for newman
+      - name: Install (npm ci)
+        run: npm ci
+
+      - name: Database user with a generated password
+        run: node .github/scripts/ci-db-user.js
+
+      - name: Build the image
+        run: docker build -t tenshi-ci .
+
+      # Production needs real-looking secrets (the guard refuses the development ones): invented here, for this run only
+      - name: Settings of the container (generated secrets)
+        run: |
+          cp tenshi-config.json ci-config.json
+          TENSHI_CONFIG=/app/ci-config.json node .github/scripts/ci-env.js ci.env
+          # The next steps (newman) read the same values
+          cat ci.env >> "$GITHUB_ENV"
+
+      # What a pipeline runs before it deploys: names of keys, never values; it fails when something is missing
+      - name: The configuration passes the check with the production rules (config check)
+        run: |
+          docker run --rm --env-file ci.env \
+            -v "$PWD/ci-config.json:/app/ci-config.json:ro" \
+            tenshi-ci node build/tenshi/cli/config.js check --production
+
+      - name: Setup of the database inside the image (npm run setup:prod)
+        run: |
+          docker run --rm --network host --env-file ci.env \
+            -v "$PWD/ci-config.json:/app/ci-config.json:ro" \
+            tenshi-ci npm run setup:prod -- --yes
+
+      - name: Start the container
+        run: |
+          docker run -d --name tenshi-ci --network host --env-file ci.env \
+            -v "$PWD/ci-config.json:/app/ci-config.json:ro" \
+            tenshi-ci
+
+      - name: /health and /ready answer
+        run: |
+          for path in health ready; do
+            curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-connrefused --retry-all-errors \
+              "http://127.0.0.1:3000/$path"
+            echo
+          done
+
+      - name: Postman collection with newman
+        run: |
+          node .github/scripts/newman-env.js newman-env.json http://127.0.0.1:3000
+          # The requests that carry assertions (the collection is generated from the OpenAPI): the health checks,
+          # the login of the super admin and an authenticated call. The other folders change data on purpose
+          # and some need modules that are off by default: they are for a person with the Collection Runner.
+          npx --yes newman@6 run Tenshi.postman_collection.json -e newman-env.json \
+            --folder health --folder "Log in with an email and a password" --folder "GET /me/permissions"
+
+      - name: Log of the container (only when something failed)
+        if: failure()
+        run: docker logs tenshi-ci || true
+
+      - name: Stop the container
+        if: always()
+        run: docker rm -f tenshi-ci || true

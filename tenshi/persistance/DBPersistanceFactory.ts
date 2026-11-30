@@ -1,8 +1,11 @@
+/*
+    Factory of database adapters: builds the adapter of the engine named in the configuration.
+*/
 import { IDatabaseAdapter } from "tenshi/persistance/DataBaseHelper/IDatabaseAdapter";
-import { MariaDbAdapter } from "./Adapters/MariaDBAdapter";
-import { MySQLAdapter } from "./Adapters/MySQLAdapter";
-import { PostgresAdapter } from "./Adapters/PostgresAdapter";
-import { SqlServerAdapter } from "./Adapters/SQLServerAdapter";
+import { MariaDbAdapter } from "tenshi/persistance/Adapters/MariaDBAdapter";
+import { MySQLAdapter } from "tenshi/persistance/Adapters/MySQLAdapter";
+import { PostgresAdapter } from "tenshi/persistance/Adapters/PostgresAdapter";
+import { SqlServerAdapter } from "tenshi/persistance/Adapters/SQLServerAdapter";
 
 export class DBPersistanceFactory {
     /**

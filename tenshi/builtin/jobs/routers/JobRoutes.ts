@@ -1,0 +1,37 @@
+import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
+import JobController from "@TenshiJS/builtin/jobs/controllers/JobController";
+
+/** Permission module of the queue (only the administrator has it). */
+export const JOB_MODULE = "JOB";
+
+/**
+ * The durable job queue, for the administrator (module JOB):
+ *
+ *   GET  /jobs?status=&type=&queue=&from=&to=&page=&size=   the jobs, the newest first   (GET_ALL)
+ *   GET  /jobs/:id                                          one job, with its last error   (GET_BY_ID)
+ *   POST /jobs/:id/retry                                    a dead job runs again          (UPDATE)
+ *   POST /jobs/:id/cancel                                   a pending job never runs       (UPDATE)
+ *
+ * The payload is shown with the sensitive fields masked (AUDIT.MASK_FIELDS).
+ */
+class JobRoutes extends GenericRoutes {
+    constructor() {
+        super(new JobController(), "/jobs");
+    }
+
+    private handler(req: Request, res: Response, method: string): RequestHandler {
+        return new RequestHandlerBuilder(res, req).setMethod(method).isValidateRole(JOB_MODULE).build();
+    }
+
+    protected initializeRoutes() {
+        const base = this.getRouterName();
+        const controller = () => this.getController() as JobController;
+
+        this.router.get(base, (req: Request, res: Response) => controller().list(this.handler(req, res, "listJobs")));
+        this.router.get(`${base}/:id`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getJob")));
+        this.router.post(`${base}/:id/retry`, (req: Request, res: Response) => controller().retry(this.handler(req, res, "retryJob")));
+        this.router.post(`${base}/:id/cancel`, (req: Request, res: Response) => controller().cancel(this.handler(req, res, "cancelJob")));
+    }
+}
+
+export default JobRoutes;

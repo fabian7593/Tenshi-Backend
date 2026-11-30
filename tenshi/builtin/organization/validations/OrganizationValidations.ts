@@ -1,0 +1,120 @@
+import { Request } from "@TenshiJS/modules/index";
+import { ROLE_CODE } from "@TenshiJS/builtin/role/validations/RoleValidations";
+import { RuleError } from "@TenshiJS/errors/RuleError";
+
+/*
+    The rules and the bodies of the routes of the organizations (multi-tenant). A mistake
+    or a rule that says no throws OrganizationRuleError with a message written for the client; the
+    controllers answer it with its status (see answerOrganizationError.ts).
+*/
+
+export type OrganizationRuleCode =
+    | "invalid"               // 400: the request has to change
+    | "not_found"             // 404: also a row of another organization (never says that it exists)
+    | "not_member"            // 403: no active membership in that organization
+    | "already_member"        // 409
+    | "organization_closed"   // 409
+    | "invitation_used"       // 409
+    | "invitation_expired"    // 409
+    | "invitation_revoked"    // 409
+    | "invitation_email";     // 403: the invitation is for another email
+
+/** A rule of the organizations that refuses the request. The message is safe to show. */
+export class OrganizationRuleError extends RuleError<OrganizationRuleCode> {}
+
+const invalid = (message: string) => new OrganizationRuleError("invalid", message);
+
+/** A UUID (the id of an organization or a user). */
+export const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+/** An email: one @, a dot after it, no spaces, up to 250 characters. */
+const EMAIL = /^[^\s@]{1,200}@[^\s@]+\.[^\s@]+$/;
+
+/** The name of an organization: 1 to 150 characters. */
+export function parseOrganizationName(value: unknown): string {
+    if (typeof value !== "string" || value.trim() === "" || value.trim().length > 150) {
+        throw invalid("name is required (1 to 150 characters)");
+    }
+    return value.trim();
+}
+
+/** A role code of a body (optional: null when it is not sent). */
+function optionalRoleCode(value: unknown): string | null {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== "string" || !ROLE_CODE.test(value.trim())) {
+        throw invalid("role_code must be the code of a role of GET /roles");
+    }
+    return value.trim();
+}
+
+/** An email of a body, in lower case. */
+function emailOf(value: unknown): string {
+    if (typeof value !== "string" || value.trim().length > 250 || !EMAIL.test(value.trim())) {
+        throw invalid("email must be a valid email address");
+    }
+    return value.trim().toLowerCase();
+}
+
+/** POST /organization_member/add: { user_id } or { email }, and an optional role_code. */
+export function parseNewMember(body: { user_id?: unknown; email?: unknown; role_code?: unknown }): { userId: string | null; email: string | null; roleCode: string | null } {
+    const userId = typeof body.user_id === "string" && UUID.test(body.user_id) ? body.user_id.toLowerCase() : null;
+    const email = userId === null && body.email !== undefined ? emailOf(body.email) : null;
+    if (userId === null && email === null) {
+        throw invalid("Send the user to add: user_id (a UUID) or email");
+    }
+    return { userId, email, roleCode: optionalRoleCode(body.role_code) };
+}
+
+/** PUT /organization_member/edit: a new role_code and / or status (active or suspended). */
+export function parseMemberChange(body: { role_code?: unknown; status?: unknown }): { roleCode: string | null; status: "active" | "suspended" | null } {
+    const roleCode = optionalRoleCode(body.role_code);
+    if (body.status !== undefined && body.status !== "active" && body.status !== "suspended") {
+        throw invalid("status must be active or suspended (DELETE removes a member)");
+    }
+    const status = (body.status ?? null) as "active" | "suspended" | null;
+    if (roleCode === null && status === null) {
+        throw invalid("Send role_code, status or both");
+    }
+    return { roleCode, status };
+}
+
+/** POST /organization_invitation/add: { email, role_code? }. */
+export function parseInvitation(body: { email?: unknown; role_code?: unknown }): { email: string; roleCode: string | null } {
+    return { email: emailOf(body.email), roleCode: optionalRoleCode(body.role_code) };
+}
+
+/** POST /organization_invitation/accept: { token }. */
+export function parseInvitationToken(body: { token?: unknown }): string {
+    if (typeof body.token !== "string" || body.token.trim().length < 20 || body.token.trim().length > 200) {
+        throw invalid("token is required (the one of the invitation)");
+    }
+    return body.token.trim();
+}
+
+/** POST /me/organization: { organization_id } (a UUID, or null to work without an organization). */
+export function parseSwitchTarget(body: unknown): string | null {
+    const value = (body as any)?.organization_id;
+    if (value === null) return null;
+    if (typeof value !== "string" || !UUID.test(value)) {
+        throw invalid("organization_id is required: the id of one of GET /me/organizations, or null for none");
+    }
+    return value.toLowerCase();
+}
+
+/** The ?id= of a route of members or invitations (a positive whole number). */
+export function rowIdOf(req: Request): number {
+    const raw = String(req.query?.id ?? "");
+    if (!/^[1-9]\d{0,9}$/.test(raw)) {
+        throw invalid("Send the id in the URL: ?id=");
+    }
+    return Number(raw);
+}
+
+/** The ?id= of a route of an organization (a UUID). */
+export function organizationIdOf(req: Request): string {
+    const raw = String(req.query?.id ?? "");
+    if (!UUID.test(raw)) {
+        throw invalid("Send the id of the organization in the URL: ?id=");
+    }
+    return raw.toLowerCase();
+}

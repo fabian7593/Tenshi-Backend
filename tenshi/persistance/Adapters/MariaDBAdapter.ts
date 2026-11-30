@@ -1,47 +1,18 @@
-import { IDatabaseAdapter } from 'tenshi/persistance/DataBaseHelper/IDatabaseAdapter';
-import { Pool, PoolConnection } from 'mariadb';
-import mariadb from 'mariadb';
+import { SharedPoolAdapter } from 'tenshi/persistance/Adapters/SharedPoolAdapter';
 
-import ConfigManager  from "tenshi/config/ConfigManager";
-const config = ConfigManager.getInstance().getConfig();
-
-// MariaDB adapter implementing the IDatabaseAdapter interface
-export class MariaDbAdapter implements IDatabaseAdapter {
+/**
+ * MariaDB adapter (IDatabaseAdapter): raw SQL and stored procedures on the pool of the single
+ * DataSource, so the process never opens more than DB.CONNECTION_LIMIT connections.
+ * (Before 2.0 it opened a second pool of 150 connections with the mariadb package.)
+ */
+export class MariaDbAdapter extends SharedPoolAdapter {
 
     private static instance: MariaDbAdapter;
-    private pool: Pool;
-    constructor() {
-        //Maria DB Config
-        this.pool = mariadb.createPool({
-            host: config.DB.HOST,
-            user: config.DB.USER,
-            password: config.DB.PASSWORD,
-            database: config.DB.NAME,
-            port: config.DB.PORT,
-            connectionLimit: 150,
-            charset: 'utf8mb4',
-            collation: 'utf8mb4_unicode_ci'
-        });
-    }
 
     public static getInstance(): MariaDbAdapter {
         if (!MariaDbAdapter.instance) {
             MariaDbAdapter.instance = new MariaDbAdapter();
         }
         return MariaDbAdapter.instance;
-    }
-
-    async getConnection(): Promise<PoolConnection> {
-        return await this.pool.getConnection();  // Get a connection from the connection pool
-    }
-
-    releaseConnection(conn: PoolConnection): void {
-        if (conn) {
-            conn.release();  // Release the connection back to the pool
-        }
-    }
-
-    async executeQuery<T>(conn: PoolConnection, query: string, params: any[] = []): Promise<T> {
-        return await conn.query(query, params);  // Execute the query with optional parameters
     }
 }

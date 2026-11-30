@@ -1,3 +1,5 @@
+-- Since Tenshi 2.0 these procedures are created by the migration src/migrations/1795478400100-SampleSchema.ts
+-- (npm run setup / npm run migration:run). This script is kept only as a reference.
 DROP PROCEDURE IF EXISTS GetUserNotifications;
 
 DELIMITER //
@@ -25,7 +27,7 @@ BEGIN
         un.is_read,
         n.code AS notification_code,
         n.subject AS notification_subject,
-        n.message AS notification_message,
+        n.email_message AS notification_message,
         n.another_message AS notification_another_message,
         n.required_send_email,
         n.text_from_email_message_json,

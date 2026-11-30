@@ -1,0 +1,42 @@
+{
+    "$schema": "../tenshi-spec.schema.json",
+    "module": "catalog",
+    "description": "A catalog: categories, products and tags",
+    "tenant": false,
+    "tables": [
+        { "name": "Category", "fields": [ { "name": "name", "type": "string", "unique": true } ] },
+        {
+            "name": "Product",
+            "fields": [
+                { "name": "name", "type": "string" },
+                { "name": "sku", "type": "string", "unique": true },
+                { "name": "price", "type": "number" },
+                { "name": "stock", "type": "int", "required": false }
+            ],
+            "indexes": [ { "fields": ["name", "price"], "unique": false } ]
+        },
+        { "name": "Tag", "fields": [ "label:string!" ] }
+    ],
+    "relations": [
+        { "type": "one-to-many", "parent": "Category", "child": "Product", "required": true, "onDelete": "RESTRICT" },
+        { "type": "many-to-many", "left": "Product", "right": "Tag", "onDelete": "CASCADE" }
+    ],
+    "endpoints": [
+        {
+            "table": "Product",
+            "name": "adjustStock",
+            "method": "PATCH",
+            "path": "adjust_stock",
+            "action": "ADJUST_STOCK",
+            "grantTo": ["admin"],
+            "description": "Add or remove units of a product",
+            "body": { "id": "int", "delta": "int" },
+            "response": { "stock": "int" },
+            "audited": true
+        }
+    ],
+    "permissions": [
+        { "key": "catalog.export", "description": "Export the catalog", "grantTo": ["admin"] }
+    ],
+    "auditedActions": ["catalog.exported"]
+}

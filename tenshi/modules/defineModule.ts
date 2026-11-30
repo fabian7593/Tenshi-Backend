@@ -1,0 +1,339 @@
+import type { Router } from "express";
+import type { DataSource, EntitySchema } from "typeorm";
+import type { PrivacyHandler } from "tenshi/privacy/PrivacyRegistry";
+import type { EventBus } from "tenshi/events/EventBus";
+import type { TenshiEventMap } from "tenshi/events/TenshiEvents";
+import type { JobQueue } from "tenshi/queue/JobQueue";
+import type { AppConfig } from "tenshi/config/ConfigManager";
+
+/*
+    A module of the application: one feature with everything it brings, declared in one place.
+
+        export const ordersModule = defineModule({
+            name: "orders",
+            version: "1.0.0",
+            description: "Orders of the shop",
+            dependsOn: ["payments"],
+            routes: () => [new OrderRoutes()],
+            entities: [Order, OrderLine],
+            migrations: [path.join(APP_MIGRATIONS_DIR, "orders")],
+            jobs: [{ name: "orders:expire", cron: "0 * * * *", handler: () => expireOrders() }],
+            subscribers: (bus) => bus.on("payment.succeeded", markPaid, { name: "orders:paid" }),
+            privacy: [orderPrivacyHandler],
+            permissions: [{ module: "ORDER", actions: ["CREATE", "GET_ALL"] }],
+            udcTypes: ["ORDER_CANCEL_REASON"],
+            auditedActions: ["order.created", "order.canceled"],
+            tenantEntities: [Order, OrderLine],   // multi-tenant: their rows belong to an organization
+        });
+
+    The section MODULES of tenshi-config.json says which ones are on ("orders": true); the table
+    tenshi_modules says which ones are installed (see ModuleRegistry.ts for every rule).
+*/
+
+/** Anything with a getRouter() (every GenericRoutes), or an Express Router. */
+export type RouterSource = { getRouter(): Router } | Router;
+
+export type ModuleEntity = Function | string | EntitySchema;
+
+/**
+ * An entity whose rows belong to one organization (multi-tenant): the entity alone (its
+ * column is "tenant_id"), or { entity, column } for another column name.
+ */
+export type TenantEntity = ModuleEntity | { entity: ModuleEntity; column?: string };
+
+/** A column name: letters, digits and "_" (it is written in the SQL of the filter). */
+export const COLUMN_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+/** A scheduled job of a module (JOBS.ENABLED; it only runs while the module is on). */
+export interface ModuleJob {
+    /** Unique in the application, e.g. "tenshi:purge-jobs" */
+    name: string;
+    /** A cron expression (node-cron) */
+    cron: string;
+    handler: () => Promise<unknown> | unknown;
+}
+
+/**
+ * A permission of a module. Two ways to write it (both are seeded in the table permissions at every
+ * start, see tenshi/rbac):
+ *
+ *   { module: "PAYMENT", actions: ["GET_ALL", "UPDATE"] }
+ *        the routes built with isValidateRole("PAYMENT") (the names of Tenshi 1.x): they become the
+ *        permissions "payment.get_all" and "payment.update", and the admin role gets them;
+ *   { key: "role.manage", description: "...", grantTo: [] }
+ *        a permission of its own, checked with requirePermission("role.manage"); "ui.*" keys are
+ *        screens and menus of the front end (GET /me/permissions lists them).
+ */
+export interface ModulePermission {
+    /** The module name of the routes, e.g. "PAYMENT" (with [actions]) */
+    module?: string;
+    /** The functions of that module: CREATE, UPDATE, DELETE, GET_BY_ID, GET_ALL... */
+    actions?: string[];
+    /** A permission key "module.action" or "ui.screen" (instead of module + actions) */
+    key?: string;
+    description?: string;
+    /** The permission can be given for the rows of the user only (scope "own"). Default: true for module + actions */
+    scoped?: boolean;
+    /**
+     * The system roles that get it when it is first seeded (default ["admin"]; the super admin has
+     * every permission). "owner" is the owner of an organization (multi-tenant): it also gets what
+     * the client gets.
+     */
+    grantTo?: Array<"admin" | "client" | "owner">;
+}
+
+/** A permission key: lowercase words split by dots ("payment.update", "ui.menu.reports"). */
+export const PERMISSION_KEY = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+){1,4}$/;
+
+/**
+ * A route of the module offered as a tool of the MCP server of Tenshi (module mcp). Nothing is
+ * offered unless a module declares it here. A call runs THAT route with the identity of the MCP token,
+ * so its permission, its tenant, its credits, its validations and its audit apply as for any request:
+ *
+ *   { name: "ai_chat", description: "Chat with the assistant of the application", operation: "POST /ai/chat",
+ *     permission: "ai.create", fixed: { stream: false } }
+ */
+export interface ModuleMcpTool {
+    /** Unique in the application: lowercase letters, digits and "_" ("ai_chat") */
+    name: string;
+    /** What it does, for the model that chooses it (one or two sentences) */
+    description: string;
+    /** The route it runs, as "METHOD /path" ("GET /ai/conversations/:id"): its input comes from openapi.json */
+    operation: string;
+    /** The permission the user needs (the same the route checks), e.g. "ai.create" */
+    permission: string;
+    /** It only reads: the MCP clients may run it without asking (the hint readOnlyHint). Default false */
+    readOnly?: boolean;
+    /** Values the tool always sends, hidden from the model ({ stream: false }) */
+    fixed?: Record<string, unknown>;
+}
+
+/** A prompt of the registry of prompts (tenshi/ai/prompts) offered as an MCP prompt (module mcp). */
+export interface ModuleMcpPrompt {
+    /** The key in the registry ("ai.task_extractor"): also its MCP name */
+    key: string;
+    description: string;
+    /** The permission the user needs to read it */
+    permission: string;
+}
+
+/** The name of an MCP tool of Tenshi. */
+export const MCP_TOOL_NAME = /^[a-z][a-z0-9_]{0,47}$/;
+/** The operation of an MCP tool: an HTTP method and a path of the application ("POST /ai/chat"). */
+export const MCP_OPERATION = /^(GET|POST|PUT|PATCH|DELETE) (\/[A-Za-z0-9_.:{}-]*)+$/;
+/** The key of a prompt of the registry (the same rule as tenshi/ai/prompts/PromptContent.ts). */
+const MCP_PROMPT_KEY = /^[a-z][a-z0-9_]*(\.[a-z0-9_-]+){0,5}$/;
+
+/** The event bus as a module sees it: its subscribers only run while the module is on. */
+export type ModuleEventBus = Pick<EventBus<TenshiEventMap>, "on" | "onDurable" | "off">;
+
+/** The durable queue as a module sees it: its job types are only taken while the module is on. */
+export type ModuleJobQueue = Pick<JobQueue, "register">;
+
+export interface TenshiModuleDefinition {
+    /** Lowercase letters, digits, "_" and "-": the key in MODULES and in tenshi_modules ("payments") */
+    name: string;
+    /** Saved in tenshi_modules when it is installed */
+    version: string;
+    description: string;
+    /** Always on (config, auth, users, roles, logs, health, audit, privacy): MODULES cannot turn it off */
+    core?: boolean;
+    /** On when MODULES does not name it (default false; true for a core module) */
+    enabledByDefault?: boolean;
+    /** Modules that must be on while this one is on */
+    dependsOn?: string[];
+    /** The routers of the module (built once at start). They answer 404 while the module is off */
+    routes?: () => RouterSource[];
+    /** Mounted before the maintenance, the rate limit and the JWT/API key checks (only /health and /ready) */
+    mountsBeforeSecurity?: boolean;
+    /** The messages.json key answered (404) by its routes while the module is off (default MODULE_DISABLED) */
+    disabledMessage?: string;
+    /** Its TypeORM entities: registered only when the module is on or installed */
+    entities?: ModuleEntity[];
+    /** Its migration folders: loaded only when the module is on or installed (its tables are never created otherwise) */
+    migrations?: string[];
+    /** Tables without an entity that belong to the module (the entity tables are found by themselves) */
+    tables?: string[];
+    /** Scheduled jobs (they skip their run while the module is off) */
+    jobs?: ModuleJob[];
+    /** Handlers of the durable queue */
+    queueHandlers?: (queue: ModuleJobQueue) => void;
+    /** Subscribers of the event bus */
+    subscribers?: (bus: ModuleEventBus) => void;
+    /** Anything else the module sets up once at start, when it is loaded (on or installed) */
+    onLoad?: () => void;
+    /**
+     * The rows the module needs in its own tables, written at start after the migrations (and in
+     * npm run setup / migration:run) while it is loaded. It must only ADD what is missing (it runs at
+     * every start, maybe in several processes at once): the billing module seeds its sample plans.
+     */
+    seed?: (dataSource: DataSource, config: AppConfig) => Promise<unknown>;
+    /** What the module exports and erases for GET /privacy/export and DELETE /privacy/account */
+    privacy?: PrivacyHandler[];
+    /** Its permissions (seeded by the roles of the database in phase A2) */
+    permissions?: ModulePermission[];
+    /** The types of the UDC lists the module uses (units_dynamic_central.type) */
+    udcTypes?: string[];
+    /** The actions it always writes to the audit trail ("payment.refunded") */
+    auditedActions?: string[];
+    /**
+     * Multi-tenant (TENANCY.MODE = "multi"): its entities whose rows belong to an organization.
+     * GenericRepository fills and filters their tenant column ("tenant_id") with the organization of
+     * the request (see tenshi/tenancy). In single mode nothing changes.
+     */
+    tenantEntities?: TenantEntity[];
+    /**
+     * The module works only while this answers true (its routes answer 404, its jobs and subscribers
+     * stop), even when it is on and loaded. For a core module whose tables exist in every
+     * installation but that one setting turns on: the module organizations follows TENANCY.MODE.
+     */
+    activeWhen?: (config: AppConfig) => boolean;
+    /** Its routes offered as tools of the MCP server of Tenshi (module mcp); none by default */
+    mcpTools?: ModuleMcpTool[];
+    /** Its prompts of the registry offered as MCP prompts (module mcp); none by default */
+    mcpPrompts?: ModuleMcpPrompt[];
+}
+
+/** A tenant entity with its column (the default "tenant_id" filled in). */
+export function tenantEntityOf(item: TenantEntity): { entity: ModuleEntity; column: string } {
+    if (item !== null && typeof item === "object" && "entity" in item) {
+        return { entity: item.entity, column: item.column ?? "tenant_id" };
+    }
+    return { entity: item as ModuleEntity, column: "tenant_id" };
+}
+
+/** A module name: lowercase letters, digits, "_" and "-", starting with a letter. */
+export const MODULE_NAME = /^[a-z][a-z0-9_-]{0,59}$/;
+
+/** A UDC type: letters, digits and "_" (they are upper case by convention). */
+export const UDC_TYPE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,99}$/;
+
+function textList(value: unknown, what: string, moduleName: string): string[] {
+    if (value === undefined) return [];
+    if (!Array.isArray(value) || value.some(item => typeof item !== "string" || item.trim() === "")) {
+        throw new Error(`The module "${moduleName}": ${what} must be a list of texts`);
+    }
+    return [...value];
+}
+
+/** A text of 1 to [max] characters that is not only spaces. */
+function isShortText(value: unknown, max: number): value is string {
+    return typeof value === "string" && value.trim() !== "" && value.length <= max;
+}
+
+/** The MCP tools of a module, checked (a mistake stops the start with the name of the tool). */
+function checkMcpTools(tools: unknown, moduleName: string): ModuleMcpTool[] {
+    if (tools === undefined) return [];
+    if (!Array.isArray(tools)) throw new Error(`The module "${moduleName}": mcpTools must be a list`);
+    const names = new Set<string>();
+    return tools.map((tool: any) => {
+        const label = `The module "${moduleName}", MCP tool "${String(tool?.name ?? "").slice(0, 60)}"`;
+        if (!MCP_TOOL_NAME.test(String(tool?.name ?? ""))) {
+            throw new Error(`${label}: the name must be lowercase letters, digits and "_" (at most 48)`);
+        }
+        if (names.has(tool.name)) throw new Error(`${label}: the name is repeated`);
+        names.add(tool.name);
+        if (!isShortText(tool.description, 1000)) throw new Error(`${label}: it needs a description (at most 1000 characters)`);
+        if (!MCP_OPERATION.test(String(tool.operation ?? ""))) {
+            throw new Error(`${label}: operation must be "METHOD /path" of one of its routes (e.g. "POST /ai/chat")`);
+        }
+        if (!PERMISSION_KEY.test(String(tool.permission ?? ""))) {
+            throw new Error(`${label}: it needs the permission the route checks (e.g. "ai.create")`);
+        }
+        if (tool.readOnly !== undefined && typeof tool.readOnly !== "boolean") throw new Error(`${label}: readOnly must be true or false`);
+        if (tool.fixed !== undefined && (tool.fixed === null || typeof tool.fixed !== "object" || Array.isArray(tool.fixed))) {
+            throw new Error(`${label}: fixed must be an object with the values the tool always sends`);
+        }
+        return Object.freeze({ ...tool, fixed: tool.fixed ? Object.freeze({ ...tool.fixed }) : undefined }) as ModuleMcpTool;
+    });
+}
+
+/** The MCP prompts of a module, checked. */
+function checkMcpPrompts(prompts: unknown, moduleName: string): ModuleMcpPrompt[] {
+    if (prompts === undefined) return [];
+    if (!Array.isArray(prompts)) throw new Error(`The module "${moduleName}": mcpPrompts must be a list`);
+    return prompts.map((prompt: any) => {
+        const label = `The module "${moduleName}", MCP prompt "${String(prompt?.key ?? "").slice(0, 60)}"`;
+        if (!MCP_PROMPT_KEY.test(String(prompt?.key ?? ""))) throw new Error(`${label}: key must be a key of the registry of prompts`);
+        if (!isShortText(prompt.description, 1000)) throw new Error(`${label}: it needs a description (at most 1000 characters)`);
+        if (!PERMISSION_KEY.test(String(prompt.permission ?? ""))) throw new Error(`${label}: it needs a permission (e.g. "ai.create")`);
+        return Object.freeze({ ...prompt }) as ModuleMcpPrompt;
+    });
+}
+
+/**
+ * Checks a module definition and returns it frozen. Throws with a clear message when something is
+ * missing or badly written (at start, never in the middle of a request).
+ */
+export function defineModule(definition: TenshiModuleDefinition): Readonly<TenshiModuleDefinition> {
+    if (!definition || typeof definition !== "object") {
+        throw new Error("defineModule needs an object: defineModule({ name, version, description, ... })");
+    }
+    const name = String(definition.name ?? "");
+    if (!MODULE_NAME.test(name)) {
+        throw new Error(`The module name "${name.slice(0, 60)}" must be lowercase letters, digits, "_" or "-" (e.g. "payments")`);
+    }
+    if (typeof definition.version !== "string" || definition.version.trim() === "") {
+        throw new Error(`The module "${name}" needs a version (e.g. "1.0.0")`);
+    }
+    if (typeof definition.description !== "string") {
+        throw new Error(`The module "${name}" needs a description`);
+    }
+    const dependsOn = textList(definition.dependsOn, "dependsOn", name);
+    if (dependsOn.includes(name)) {
+        throw new Error(`The module "${name}" cannot depend on itself`);
+    }
+    for (const key of ["routes", "queueHandlers", "subscribers", "onLoad", "activeWhen", "seed"] as const) {
+        if (definition[key] !== undefined && typeof definition[key] !== "function") {
+            throw new Error(`The module "${name}": ${key} must be a function`);
+        }
+    }
+    for (const job of definition.jobs ?? []) {
+        if (!job || typeof job.name !== "string" || typeof job.cron !== "string" || typeof job.handler !== "function") {
+            throw new Error(`The module "${name}": every job needs a name, a cron and a handler`);
+        }
+    }
+    for (const permission of definition.permissions ?? []) {
+        const legacy = typeof permission?.module === "string" && Array.isArray(permission.actions);
+        const keyed = typeof permission?.key === "string" && PERMISSION_KEY.test(permission.key);
+        if (!legacy && !keyed) {
+            throw new Error(`The module "${name}": every permission needs a module and a list of actions, ` +
+                `or a key such as "orders.refund" (lowercase words split by dots)`);
+        }
+        if (permission.grantTo !== undefined &&
+            (!Array.isArray(permission.grantTo) || permission.grantTo.some(role => role !== "admin" && role !== "client" && role !== "owner"))) {
+            throw new Error(`The module "${name}": grantTo lists only "admin", "client" and "owner"`);
+        }
+    }
+    if (definition.tenantEntities !== undefined && !Array.isArray(definition.tenantEntities)) {
+        throw new Error(`The module "${name}": tenantEntities must be a list of entities`);
+    }
+    const tenantEntities = (definition.tenantEntities ?? []).map(item => {
+        const tenant = item ? tenantEntityOf(item) : null;
+        if (tenant === null || !tenant.entity || !COLUMN_NAME.test(tenant.column)) {
+            throw new Error(`The module "${name}": every tenant entity needs an entity and a column name such as "tenant_id"`);
+        }
+        return tenant;
+    });
+    const udcTypes = textList(definition.udcTypes, "udcTypes", name);
+    const badType = udcTypes.find(type => !UDC_TYPE_NAME.test(type));
+    if (badType !== undefined) {
+        throw new Error(`The module "${name}": the UDC type "${badType.slice(0, 100)}" must be letters, digits or "_"`);
+    }
+    const mcpTools = checkMcpTools(definition.mcpTools, name);
+    const mcpPrompts = checkMcpPrompts(definition.mcpPrompts, name);
+    return Object.freeze({
+        ...definition,
+        name,
+        dependsOn,
+        udcTypes,
+        mcpTools,
+        mcpPrompts,
+        auditedActions: textList(definition.auditedActions, "auditedActions", name),
+        migrations: textList(definition.migrations, "migrations", name),
+        tables: textList(definition.tables, "tables", name),
+        entities: [...(definition.entities ?? [])],
+        tenantEntities,
+        enabledByDefault: definition.core === true ? true : definition.enabledByDefault === true,
+    });
+}

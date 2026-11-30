@@ -1,0 +1,15 @@
+{
+    "preset": "custom",
+    "name": "my-project",
+    "description": "A project made with Tenshi",
+    "db": { "type": "mariadb", "host": "localhost", "port": 3306, "name": "my_project", "user": "root" },
+    "modules": ["billing", "payments", "notification"],
+    "tenancy": "single",
+    "payments": ["fake", "manual"],
+    "ai": { "provider": "ollama", "model": "qwen2.5:7b-instruct", "credits": false, "pausePercent": 90, "embeddings": "local" },
+    "cache": "memory",
+    "files": "local",
+    "email": "log",
+    "superAdminEmail": "admin@example.com",
+    "environments": ["local", "prod"]
+}

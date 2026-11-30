@@ -1,0 +1,115 @@
+import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+import { bigintAsNumber } from "tenshi/entity/Payment";
+
+/**
+ * The states of a subscription:
+ *   trialing   in the free trial of the plan
+ *   active     paid for the current period
+ *   past_due   the renewal failed: still usable for PLANS.GRACE_DAYS, then it expires
+ *   canceled   ended because the user (or an admin) canceled it
+ *   expired    ended without a renewal
+ * The first three are "current" (vigente): a user has at most one current subscription.
+ */
+export type SubscriptionStatus = "trialing" | "active" | "past_due" | "canceled" | "expired";
+
+export const CURRENT_SUBSCRIPTION_STATUSES: ReadonlyArray<SubscriptionStatus> = Object.freeze(["trialing", "active", "past_due"]);
+
+/**
+ * A subscription of a user to a plan of PLANS.CATALOG (table subscriptions). A user without a
+ * current subscription is on PLANS.DEFAULT_PLAN.
+ *
+ * "Only one current subscription per owner" is a rule of the database, not only of the code:
+ * current_owner holds the owner (the user, or in multi-tenant mode the organization) while the
+ * subscription is current and NULL after it ends, and it has a UNIQUE index (MariaDB and MySQL
+ * allow many NULLs in a unique index). user_id is who subscribed (and pays).
+ */
+@Entity("subscriptions")
+@Index("IDX_subscriptions_current_owner", ["current_owner"], { unique: true })
+@Index("IDX_subscriptions_tenant", ["tenant_id"])
+@Index("IDX_subscriptions_user", ["user_id"])
+@Index("IDX_subscriptions_status_period_end", ["status", "current_period_end"])
+@Index("IDX_subscriptions_provider", ["provider", "provider_subscription_id"])
+@Index("IDX_subscriptions_price", ["price_id"])
+export class Subscription {
+  @PrimaryGeneratedColumn({ type: "int", unsigned: true })
+  id: number;
+
+  @Column({ type: "varchar", length: 100 })
+  user_id: string;
+
+  /** The code of the plan (table plans) */
+  @Column({ type: "varchar", length: 50 })
+  plan_code: string;
+
+  /** The price it is on (table plan_prices); null for one an admin assigned without a price */
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  price_id: number | null;
+
+  /** A prepaid subscription ends here (it does not renew by itself); null for the others */
+  @Column({ type: "datetime", nullable: true, default: null })
+  expires_at: Date | null;
+
+  /** When the notice before expires_at was published (once) */
+  @Column({ type: "datetime", nullable: true, default: null })
+  expiry_notified_at: Date | null;
+
+  /** A change to a cheaper price that waits for the end of the period */
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  scheduled_price_id: number | null;
+
+  /** What is left of a prorated credit, in minor units of its price (used on the next charges) */
+  @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
+  credit_balance: number;
+
+  @Column({ type: "varchar", length: 20 })
+  status: SubscriptionStatus;
+
+  /**
+   * The owner while current (the user in single mode, the organization in multi mode), NULL
+   * after it ends (see the unique index above)
+   */
+  @Column({ type: "varchar", length: 100, nullable: true, default: null })
+  current_owner: string | null;
+
+  /** B1, multi-tenant: the organization it belongs to (null in single mode) */
+  @Column({ type: "varchar", length: 36, nullable: true, default: null })
+  tenant_id: string | null;
+
+  @Column({ type: "datetime" })
+  current_period_start: Date;
+
+  @Column({ type: "datetime" })
+  current_period_end: Date;
+
+  /** true = it ends at current_period_end instead of renewing */
+  @Column({ type: "tinyint", default: 0 })
+  cancel_at_period_end: boolean;
+
+  @Column({ type: "datetime", nullable: true, default: null })
+  canceled_at: Date | null;
+
+  /** Since when the renewal is missing (the grace days count from here) */
+  @Column({ type: "datetime", nullable: true, default: null })
+  past_due_since: Date | null;
+
+  @Column({ type: "datetime", nullable: true, default: null })
+  ended_at: Date | null;
+
+  /** The provider that charges it ("fake", "stripe", "manual"...); null for one an admin assigned */
+  @Column({ type: "varchar", length: 30, nullable: true, default: null })
+  provider: string | null;
+
+  /** The subscription at the provider, when the provider renews it by itself (Stripe "sub_...") */
+  @Column({ type: "varchar", length: 255, nullable: true, default: null })
+  provider_subscription_id: string | null;
+
+  /** A saved payment method the provider can charge for the renewals (a token, never card data) */
+  @Column({ type: "varchar", length: 255, nullable: true, default: null })
+  payment_method_ref: string | null;
+
+  @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
+  created_date: Date;
+
+  @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP", onUpdate: "CURRENT_TIMESTAMP" })
+  updated_date: Date;
+}

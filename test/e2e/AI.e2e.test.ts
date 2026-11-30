@@ -1,0 +1,310 @@
+import request from 'supertest';
+import jsonwebtoken from 'jsonwebtoken';
+import { Express } from 'express';
+import { In, Like, MoreThanOrEqual } from 'typeorm';
+
+import ConfigManager from '@TenshiJS/config/ConfigManager';
+import { Database } from '@TenshiJS/persistance/TypeORMConnection';
+import EmailService from '@TenshiJS/services/EmailServices/EmailService';
+import { resetRateLimitForTests } from '@TenshiJS/middlewares/RateLimitMiddleware';
+import { User } from '@TenshiJS/entity/User';
+import { Log } from '@TenshiJS/entity/Log';
+import { AiConversation, AiMessage, AiRun, AiRunStep, AiUsage } from '@TenshiJS/ai/entities';
+import { AIProviderFactory } from '@TenshiJS/ai/AIProviderFactory';
+import { resetAI } from '@TenshiJS/ai/AI';
+import { AIError } from '@TenshiJS/ai/AIErrors';
+import { FakeProvider } from '@TenshiJS/ai/providers/FakeProvider';
+import { prompts } from '@TenshiJS/ai/prompts/PromptRegistry';
+import { JobWorker } from '@TenshiJS/queue/JobWorker';
+import { createApp } from '@TenshiJS/app/App';
+import { signAccessToken } from '../support/http';
+import { describeWithDb, newRunId } from '../support/testEnv';
+import { useAnalystRole } from '../support/rbac';
+
+/*
+    The AI routes end to end with the fake provider (no network, no keys): authentication and roles,
+    chat memory and its ownership, streaming, structured output, embeddings, the agents with their
+    trace, usage per user, errors of the provider and the rate limit (the RAG is test/e2e/Rag.e2e.test.ts).
+*/
+
+const run = newRunId();
+const startedAt = new Date(Date.now() - 5000);
+const config = ConfigManager.getInstance().getConfig();
+const apiKey = config.SERVER.SECRET_API_KEY;
+const PASSWORD = 'Valid#Pass1';
+const ANALYST_ROLE = 'd4218228-306b-4aba-a282-6702242c2107';
+const emailOf = (who: string) => `${run}-${who}@example.com`;
+const sentEmails: Array<{ toMail: string; message: string }> = [];
+
+describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agents, usage, limits)', () => {
+    useAnalystRole();
+    let app: Express;
+    const fake = new FakeProvider({ dimensions: config.VECTOR.DIMENSIONS });
+    const tokens: Record<string, string> = {};
+    const ids: Record<string, string> = {};
+    const api = () => request(app);
+    const auth = (who: string) => ({ authorization: `Bearer ${tokens[who]}`, 'x-api-key': apiKey });
+    // The runs of agents are jobs of the durable queue
+    const worker = new JobWorker({ settings: () => ({ ...config.QUEUE, CONCURRENCY: 2, BACKOFF_BASE_MS: 10, BACKOFF_MAX_MS: 20 }) });
+
+    async function registerAndLogin(who: string) {
+        await api().post('/auth/register').set('x-api-key', apiKey)
+            .send({ first_name: 'AI', last_name: who, email: emailOf(who), password: PASSWORD, role_code: 'CUSTOMER' }).expect(200);
+        const email = [...sentEmails].reverse().find(e => e.toMail === emailOf(who));
+        const token = email!.message.match(/confirmation_register\/([A-Za-z0-9._-]+)/)![1];
+        await api().get(`/confirmation_register/${token}`).expect(200);
+        const login = await api().post('/auth/login').set('x-api-key', apiKey).send({ email: emailOf(who), password: PASSWORD }).expect(200);
+        tokens[who] = login.body.data.access_token;
+        ids[who] = String((jsonwebtoken.decode(tokens[who]) as any).id);
+    }
+
+    beforeAll(async () => {
+        config.MODULES.ai = true;
+        resetAI();
+        AIProviderFactory.useProvider(fake);
+        jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async (options: any) => { sentEmails.push(options); return true; });
+
+        app = await createApp();
+        await registerAndLogin('alice');
+        await registerAndLogin('bob');
+        const admin = await api().post('/auth/login').set('x-api-key', apiKey)
+            .send({ email: config.SUPER_ADMIN.USER_EMAIL, password: config.SUPER_ADMIN.PASSWORD }).expect(200);
+        tokens.admin = admin.body.data.access_token;
+        // A real user with a role that has no AI module
+        tokens.analyst = signAccessToken({ id: ids.alice, email: emailOf('alice'), role: ANALYST_ROLE });
+    });
+
+    afterAll(async () => {
+        const ds = await Database.getInstance().catch(() => null);
+        if (ds && ds.isInitialized) {
+            const owners = Object.values(ids);
+            const runs = await ds.getRepository(AiRun).find({ where: { user_id: In(owners) } });
+            if (runs.length > 0) await ds.getRepository(AiRunStep).delete({ run_id: In(runs.map(r => r.id)) });
+            for (const job of runs.map(r => r.job_id).filter(id => id !== null)) await ds.query('DELETE FROM jobs WHERE id = ?', [job]);
+            await ds.getRepository(AiRun).delete({ user_id: In(owners) });
+            const conversations = await ds.getRepository(AiConversation).find({ where: { user_id: In(owners) } });
+            if (conversations.length > 0) await ds.getRepository(AiMessage).delete({ conversation_id: In(conversations.map(c => c.id)) });
+            await ds.getRepository(AiConversation).delete({ user_id: In(owners) });
+            await ds.getRepository(AiUsage).delete({ user_id: In(owners) });
+            await ds.query('DELETE FROM tenshi_revoked_tokens WHERE user_id IN (?)', [owners]);
+            await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
+            await ds.getRepository(User).delete({ email: config.SUPER_ADMIN.USER_EMAIL, created_date: MoreThanOrEqual(startedAt) });
+            await ds.getRepository(Log).delete({ created_date: MoreThanOrEqual(startedAt) });
+            // The sessions of the logins of the run
+            await ds.query('DELETE FROM user_sessions WHERE created_date >= ?', [startedAt]);
+            // The audit rows and the login tickets of the run (logins, CRUD, social login states)
+            await ds.query('DELETE FROM audit_logs WHERE created_date >= ?', [startedAt]);
+            await ds.query('DELETE FROM auth_tickets WHERE created_date >= ?', [startedAt]);
+        }
+        resetAI();
+        resetRateLimitForTests();
+        await Database.closeConnection();
+        jest.restoreAllMocks();
+    });
+
+    beforeEach(() => fake.setHandler(null));
+
+    //*************************************** */
+    //   Authentication and roles
+    //*************************************** */
+    it('needs a JWT, a role with the AI module and the required fields', async () => {
+        // No Authorization header (400, like every protected route), and a token that is not valid (401)
+        const noJwt = await api().post('/ai/chat').set('x-api-key', apiKey).send({ message: 'hi' });
+        expect(noJwt.status).toBe(400);
+        expect(noJwt.body.info).toBe('Missed Required Header');
+        expect((await api().post('/ai/chat').set({ authorization: 'Bearer not-a-token', 'x-api-key': apiKey }).send({ message: 'hi' })).status).toBe(401);
+        const analyst = await api().post('/ai/chat').set(auth('analyst')).send({ message: 'hi' });
+        // A role without the AI module: 403 since 2.0 (before, 401)
+        expect(analyst.status).toBe(403);
+        expect(analyst.body.info).toBe('This user is not authorized to perform this function');
+        expect((await api().get('/ai/usage').set(auth('analyst'))).status).toBe(403);
+        expect((await api().get('/ai/runs/anything').set(auth('analyst'))).status).toBe(403);
+        expect((await api().post('/ai/chat').set(auth('alice')).send({})).status).toBe(400);
+        const tooLong = await api().post('/ai/chat').set(auth('alice')).send({ message: 'x'.repeat(config.AI.LIMITS.MAX_INPUT_CHARS + 1) });
+        expect(tooLong.status).toBe(400);
+        expect(tooLong.body.info).toContain('longer than');
+    });
+
+    //*************************************** */
+    //   Chat with memory
+    //*************************************** */
+    it('chat: creates a conversation, sends the history when it continues, and only its owner continues or reads it', async () => {
+        fake.setHandler(request => `answer to "${request.messages[request.messages.length - 1].content}" with ${request.messages.length} message(s)`);
+        const first = await api().post('/ai/chat').set(auth('alice')).send({ message: 'Hello' });
+        expect(first.status).toBe(200);
+        expect(first.body.data).toEqual(expect.objectContaining({ answer: 'answer to "Hello" with 1 message(s)', provider: 'fake', model: 'fake-chat',
+                                                                  finish_reason: 'stop', usage: expect.objectContaining({ total_tokens: expect.any(Number) }) }));
+        const conversationId = first.body.data.conversation_id;
+
+        const second = await api().post('/ai/chat').set(auth('alice')).send({ message: 'And now?', conversation_id: conversationId });
+        expect(second.body.data.answer).toBe('answer to "And now?" with 3 message(s)');
+        expect(second.body.data.conversation_id).toBe(conversationId);
+        const sent = fake.requests[fake.requests.length - 1];
+        // The system prompt is the prompt ai.chat of the registry (AI.CHAT.SYSTEM_PROMPT is gone)
+        expect(sent.system).toBe((await prompts.get('ai.chat').render()).text);
+        expect(sent.messages.map(m => m.role)).toEqual(['user', 'assistant', 'user']);
+
+        // Another user: the conversation does not exist for them (not even the admin writes in it)
+        expect((await api().post('/ai/chat').set(auth('bob')).send({ message: 'x', conversation_id: conversationId })).status).toBe(404);
+        expect((await api().post('/ai/chat').set(auth('admin')).send({ message: 'x', conversation_id: conversationId })).status).toBe(404);
+        expect((await api().get(`/ai/conversations/${conversationId}`).set(auth('bob'))).status).toBe(404);
+
+        const read = await api().get(`/ai/conversations/${conversationId}`).set(auth('alice'));
+        expect(read.status).toBe(200);
+        expect(read.body.data.messages.map((m: any) => `${m.role}:${m.content}`)).toEqual([
+            'user:Hello', 'assistant:answer to "Hello" with 1 message(s)', 'user:And now?', 'assistant:answer to "And now?" with 3 message(s)',
+        ]);
+        expect((await api().get(`/ai/conversations/${conversationId}`).set(auth('admin'))).status).toBe(200);
+    });
+
+    it('chat: streams the answer as Server-Sent Events', async () => {
+        fake.reply('Streaming works fine');
+        const res = await api().post('/ai/chat').set(auth('alice')).send({ message: 'Stream it', stream: true })
+            .buffer(true).parse((response, callback) => {
+                let text = '';
+                response.on('data', (chunk: Buffer) => { text += chunk.toString(); });
+                response.on('end', () => callback(null, text));
+            });
+        expect(res.status).toBe(200);
+        expect(res.headers['content-type']).toContain('text/event-stream');
+        const events = String(res.body).split('\n\n').filter(Boolean).map(block => ({
+            event: block.match(/^event: (.+)$/m)![1], data: JSON.parse(block.match(/^data: (.+)$/m)![1]),
+        }));
+        expect(events.filter(e => e.event === 'delta').map(e => e.data.text).join('')).toBe('Streaming works fine');
+        const done = events[events.length - 1];
+        expect(done.event).toBe('done');
+        expect(done.data).toEqual(expect.objectContaining({ answer: 'Streaming works fine', conversation_id: expect.any(String) }));
+
+        // An error before the first piece is a normal JSON answer
+        const missing = await api().post('/ai/chat').set(auth('alice')).send({ message: 'x', stream: true, conversation_id: 'does-not-exist' });
+        expect(missing.status).toBe(404);
+        expect(missing.headers['content-type']).toContain('application/json');
+    });
+
+    //*************************************** */
+    //   Structured output and embeddings
+    //*************************************** */
+    it('structured: answers a task validated against the schema, retrying an invalid answer; 422 when it never validates', async () => {
+        fake.reply('Sure! The task is pay the rent.', '{"title":"Pay the rent","priority":"high","due_date":"2026-12-01","tags":["home"]}');
+        const ok = await api().post('/ai/structured').set(auth('alice')).send({ text: 'Pay the rent before December 1st, it is urgent' });
+        expect(ok.status).toBe(200);
+        expect(ok.body.data.task).toEqual({ title: 'Pay the rent', priority: 'high', due_date: '2026-12-01', tags: ['home'] });
+        expect(ok.body.data.attempts).toBe(2);
+
+        fake.reply('{}', '{"title":"x"}', '{"title":"x","priority":"urgent","due_date":null,"tags":[]}');
+        const invalid = await api().post('/ai/structured').set(auth('alice')).send({ text: 'something' });
+        expect(invalid.status).toBe(422);
+        expect(invalid.body.info).toContain('did not return valid JSON');
+    });
+
+    it('embed: one vector of VECTOR.DIMENSIONS numbers per text', async () => {
+        const res = await api().post('/ai/embed').set(auth('bob')).send({ texts: ['first text', 'second text'] });
+        expect(res.status).toBe(200);
+        expect(res.body.data).toEqual(expect.objectContaining({ provider: 'fake', dimensions: config.VECTOR.DIMENSIONS }));
+        expect(res.body.data.vectors).toHaveLength(2);
+        expect((await api().post('/ai/embed').set(auth('bob')).send({ texts: 'not a list' })).status).toBe(400);
+    });
+
+    //*************************************** */
+    //   Agents and their trace
+    //*************************************** */
+    it('agents: draft → verify → refine is a run of the queue with its steps; the run is readable by its owner and the admin only', async () => {
+        fake.reply('This first draft is much too long for the very small limit of words that the task gave us here.',
+                   'Refunds take 30 days.');
+        const res = await api().post('/ai/runs').set(auth('alice'))
+            .send({ agent: 'draft-verify-refine', input: { text: 'Our refund policy: refunds take 30 days.', max_words: 10, keywords: ['refund'] } });
+        expect(res.status).toBe(200);
+        expect(res.body.data).toEqual(expect.objectContaining({ status: 'queued', name: 'draft-verify-refine', steps: [] }));
+        const runId = res.body.data.id;
+        await worker.runUntilIdle();
+
+        const own = await api().get(`/ai/runs/${runId}`).set(auth('alice'));
+        expect(own.status).toBe(200);
+        expect(own.body.data).toEqual(expect.objectContaining({ id: runId, status: 'completed', name: 'draft-verify-refine', output: 'Refunds take 30 days.',
+                                                                output_preview: 'Refunds take 30 days.', is_partial: false }));
+        expect(own.body.data.steps.map((s: any) => `${s.round}:${s.agent}:${s.status}`)).toEqual([
+            '1:drafter:ok', '1:not-empty:ok', '1:max-words-10:rejected', '1:plain-text:ok', '1:must-not-include:ok', '1:must-include:rejected',
+            '2:refiner:ok', '2:not-empty:ok', '2:max-words-10:ok', '2:plain-text:ok', '2:must-not-include:ok', '2:must-include:ok',
+        ]);
+        expect((await api().get(`/ai/runs/${runId}`).set(auth('bob'))).status).toBe(404);
+        expect((await api().get(`/ai/runs/${runId}`).set(auth('admin'))).status).toBe(200);
+        expect((await api().get('/ai/runs/00000000-0000-0000-0000-000000000000').set(auth('alice'))).status).toBe(404);
+        // The conversation of the run has its input and its answer
+        const conversation = await api().get(`/ai/conversations/${own.body.data.conversation_id}`).set(auth('alice'));
+        expect(conversation.body.data.messages.map((m: any) => `${m.role}:${m.kind}:${m.run_id === runId}`)).toEqual(['user:message:true', 'assistant:message:true']);
+
+        // A run that never passes the review pauses at the limit of rounds; closing it keeps the last draft
+        fake.setHandler(() => 'always far too many words for a limit as small as ten words');
+        const rejected = await api().post('/ai/runs').set(auth('alice')).send({ agent: 'draft-verify-refine', input: { text: 'x', max_words: 10 } });
+        await worker.runUntilIdle();
+        const paused = (await api().get(`/ai/runs/${rejected.body.data.id}`).set(auth('alice'))).body.data;
+        expect(paused).toEqual(expect.objectContaining({ status: 'paused', pause: expect.objectContaining({ reason: 'limit', message: expect.stringContaining('review rounds') }) }));
+        expect(paused.pause.detail.rounds).toBe(config.AI.AGENTS.MAX_ROUNDS);
+        const closed = await api().post(`/ai/runs/${paused.id}/close`).set(auth('alice'));
+        expect(closed.body.data).toEqual(expect.objectContaining({ status: 'completed', is_partial: true, close_reason: 'closed',
+                                                                   output: 'always far too many words for a limit as small as ten words' }));
+    });
+
+    //*************************************** */
+    //   Usage per user
+    //*************************************** */
+    it('usage: each user reads their own rows; the admin reads everybody or one user', async () => {
+        const own = await api().get('/ai/usage?size=5').set(auth('alice'));
+        expect(own.status).toBe(200);
+        expect(own.body.data.scope).toBe('user');
+        expect(own.body.data.rows.length).toBeGreaterThan(0);
+        expect(own.body.data.rows.every((row: any) => row.user_id === ids.alice)).toBe(true);
+        expect(own.body.data.totals.calls).toBeGreaterThan(5);
+        expect(own.body.pagination).toEqual(expect.objectContaining({ page: 1, size: 5 }));
+        expect(JSON.stringify(own.body)).not.toContain('Hello');
+
+        // A user cannot read another user's usage (the filter is ignored)
+        const bob = await api().get(`/ai/usage?user_id=${ids.alice}`).set(auth('bob'));
+        expect(bob.body.data.rows.every((row: any) => row.user_id === ids.bob)).toBe(true);
+
+        const all = await api().get('/ai/usage').set(auth('admin'));
+        expect(all.body.data.scope).toBe('all');
+        const onlyAlice = await api().get(`/ai/usage?user_id=${ids.alice}`).set(auth('admin'));
+        expect(onlyAlice.body.data.totals.calls).toBe(own.body.data.totals.calls);
+    });
+
+    //*************************************** */
+    //   Errors and limits
+    //*************************************** */
+    it('a provider that is down answers 503 with a clear message (and the failed call is accounted)', async () => {
+        fake.reply({ error: new AIError('unavailable', 'The AI provider "ollama" cannot be reached at http://127.0.0.1:11434 (ECONNREFUSED).') });
+        const res = await api().post('/ai/chat').set(auth('bob')).send({ message: 'Are you there?' });
+        expect(res.status).toBe(503);
+        expect(res.body.info).toContain('cannot be reached');
+        const ds = await Database.getInstance();
+        const failed = await ds.getRepository(AiUsage).findOne({ where: { user_id: ids.bob, status: 'error' } });
+        expect(failed?.error_code).toBe('unavailable');
+    });
+
+    it('the AI routes have their own rate limit per user (429)', async () => {
+        config.AI.RATE_LIMIT = { ENABLED: true, MAX_REQUESTS: 2, WINDOW_SECONDS: 60 };
+        try {
+            expect((await api().post('/ai/embed').set(auth('bob')).send({ texts: ['a'] })).status).toBe(200);
+            expect((await api().post('/ai/embed').set(auth('bob')).send({ texts: ['a'] })).status).toBe(200);
+            const limited = await api().post('/ai/embed').set(auth('bob')).send({ texts: ['a'] });
+            expect(limited.status).toBe(429);
+            expect(limited.headers['retry-after']).toBeDefined();
+            // Another user still has its budget
+            expect((await api().post('/ai/embed').set(auth('alice')).send({ texts: ['a'] })).status).toBe(200);
+        } finally {
+            config.AI.RATE_LIMIT = { ENABLED: false, MAX_REQUESTS: 30, WINDOW_SECONDS: 60 };
+        }
+    });
+
+    it('with MODULES.ai false the routes answer 404 with what to set (read on every request, no restart)', async () => {
+        config.MODULES.ai = false;
+        try {
+            const off = await api().post('/ai/chat').set(auth('alice')).send({ message: 'hi' });
+            expect(off.status).toBe(404);
+            expect(off.body.info).toContain('MODULES.ai');
+        } finally {
+            config.MODULES.ai = true;
+        }
+        expect((await api().post('/ai/chat').set(auth('alice')).send({ message: 'hi' })).status).toBe(200);
+    });
+});

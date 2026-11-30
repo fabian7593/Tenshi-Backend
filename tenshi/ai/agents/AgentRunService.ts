@@ -1,0 +1,214 @@
+import { randomUUID } from "crypto";
+import { withTransaction } from "tenshi/persistance/Transaction";
+import { eventBus } from "tenshi/events/EventBus";
+import { EventContext } from "tenshi/events/TenshiEvents";
+import { isModuleActive } from "tenshi/modules/ModuleRegistry";
+import { jobQueue } from "tenshi/queue/JobQueue";
+import { JobRepository } from "tenshi/queue/JobRepository";
+import { ConstMessagesJson } from "tenshi/consts/Const";
+import { getMessage } from "tenshi/utils/jsonUtils";
+import { AICreditBalance, currentCreditMeter } from "tenshi/ai/usage/CreditMeter";
+import { AiRun } from "tenshi/ai/entities/AiRun";
+import { AIViewer, ConversationStore } from "tenshi/ai/memory/ConversationStore";
+import { agentRunDefinition } from "tenshi/ai/agents/AgentRuns";
+import { AGENT_RUN_JOB } from "tenshi/ai/agents/AgentRunExecutor";
+import { RunResume } from "tenshi/ai/agents/Orchestrator";
+import { PAUSE_REASONS, PauseReason } from "tenshi/ai/agents/RunErrors";
+import { partialOf, RunLifecycle } from "tenshi/ai/agents/RunLifecycle";
+import { OPEN_RUN_STATES, RunRepository, StoredRun } from "tenshi/ai/agents/RunRepository";
+import { RuleError } from "@TenshiJS/errors/RuleError";
+
+/*
+    What a user does with the runs of agents (; the routes of the module ai call it):
+
+        start      POST /ai/runs                  a new run of a registered agent run: a job of the queue
+        find       GET  /ai/runs/:id              the run and its steps (the owner, or the super admin)
+        list       GET  /ai/runs                  the runs of the user, the newest first
+        continue   POST /ai/runs/:id/continue     a paused run goes on from its last step
+        close      POST /ai/runs/:id/close        a paused run ends with its partial result
+        cancel     POST /ai/runs/:id/cancel       a run ends with its partial result (a running one at its next step)
+
+    Every change of state is ONE transaction with its job, its message in the conversation and its
+    event (audited). Only the owner acts on a run (the super admin can read it); multi-tenant, only
+    inside the organization of the run: a run of another organization does not exist (404).
+*/
+
+export type AgentRunErrorCode = "not_found" | "invalid" | "unknown_agent" | "not_paused" | "finished" | "no_credits" | "queue_off";
+
+/** A request about a run that cannot be done as it is (the routes answer it with its status). */
+export class AgentRunError extends RuleError<AgentRunErrorCode> {
+    constructor(code: AgentRunErrorCode, message: string, readonly data: AICreditBalance | null = null) {
+        super(code, message);
+    }
+}
+
+/** The states of the runs (the filter of GET /ai/runs). */
+export const RUN_STATES = ["queued", "running", "paused", "completed", "failed"];
+
+/** What POST /ai/runs/:id/continue may carry. */
+export interface ContinueInput {
+    /** The decision about the tool that waits (pause "approval") */
+    approve?: boolean;
+    /** The answer of the question (pause "user") */
+    answer?: string;
+}
+
+export class AgentRunService {
+    constructor(private readonly runs: RunRepository = new RunRepository(),
+                private readonly conversations: ConversationStore = new ConversationStore(),
+                private readonly lifecycle: RunLifecycle = new RunLifecycle(runs, conversations)) {}
+
+    /** Starts the agent run [name] with [body] (its input) for the viewer, in a conversation of the viewer (a new one by default). */
+    async start(viewer: AIViewer, name: string, body: unknown, conversationId: string | null, context: EventContext): Promise<StoredRun> {
+        if (!isModuleActive("queue")) throw new AgentRunError("queue_off", getMessage(ConstMessagesJson.AI_RUNS_NEED_QUEUE));
+        const definition = agentRunDefinition(name);
+        if (definition === null) throw new AgentRunError("unknown_agent", getMessage(ConstMessagesJson.AI_RUN_UNKNOWN_AGENT));
+        let input: unknown;
+        try {
+            input = definition.readInput(body ?? {});
+        } catch (error: any) {
+            throw new AgentRunError("invalid", String(error?.message ?? error));
+        }
+        const existing = conversationId === null ? null : await this.conversations.findOwned(conversationId, { userId: viewer.userId, isAdmin: false });
+        if (conversationId !== null && existing === null) throw new AgentRunError("not_found", "Conversation not found");
+        const text = (definition.describeInput ? definition.describeInput(input) : JSON.stringify(input)).slice(0, 20000);
+
+        const runId = randomUUID();
+        await withTransaction(async (manager) => {
+            const conversation = existing ?? await this.conversations.create(viewer.userId, text, "agents");
+            await this.runs.insertRun({ id: runId, user_id: viewer.userId, name, status: "queued", conversation_id: conversation.id,
+                                        input: JSON.stringify(input ?? null), resumes: 0 });
+            const job = await jobQueue.enqueue(AGENT_RUN_JOB, { runId }, { manager, idempotencyKey: `${AGENT_RUN_JOB}:${runId}:0` });
+            await this.runs.moveRun(runId, ["queued"], { job_id: job.id }, null, manager);
+            await this.conversations.append(conversation.id, [{ role: "user", kind: "message", runId, content: text }]);
+            await this.publish("ai_run.started", runId, name, viewer, context);
+        });
+        return (await this.runs.findOwned(runId, viewer)) as StoredRun;
+    }
+
+    /** The run [id] with its steps (the owner, or the super admin). */
+    async find(viewer: AIViewer, id: string): Promise<StoredRun> {
+        const stored = await this.runs.findOwned(id, viewer);
+        if (stored === null) throw new AgentRunError("not_found", "Run not found");
+        return stored;
+    }
+
+    /** A page of the runs of the viewer (status: one of RUN_STATES, or null for all). */
+    async list(viewer: AIViewer, page: number, size: number, status: string | null): Promise<{ rows: AiRun[]; total: number }> {
+        if (status !== null && !RUN_STATES.includes(status)) {
+            throw new AgentRunError("invalid", `"status" must be one of ${RUN_STATES.join(", ")}`);
+        }
+        return this.runs.page(viewer, page, size, status);
+    }
+
+    /**
+     * A paused run goes on from its last step: a new job of the queue. Its pause says what it needs:
+     * "approval" a decision (approve true or false), "user" an answer, "budget" credits (402 with the
+     * credits when none are left; after it, only running out of credits pauses it again).
+     */
+    async continue(viewer: AIViewer, id: string, body: ContinueInput, context: EventContext): Promise<StoredRun> {
+        const { run } = await this.ownedRun(viewer, id);
+        if (run.status !== "paused") throw new AgentRunError("not_paused", getMessage(ConstMessagesJson.AI_RUN_NOT_PAUSED));
+        const reason = (PAUSE_REASONS as string[]).includes(String(run.pause_reason)) ? run.pause_reason as PauseReason : "limit";
+        const detail = parseDetail(run.pause_detail);
+        const step = typeof detail.step === "number" ? detail.step : null;
+        let resume: RunResume = { step, decision: "continue" };
+        let decision = "Continue";
+        let override = Boolean(run.budget_override);
+
+        if (reason === "approval") {
+            if (typeof body?.approve !== "boolean") throw new AgentRunError("invalid", "\"approve\" is required: true to run the action, false to refuse it");
+            resume = { step, decision: body.approve ? "approved" : "rejected" };
+            decision = `${body.approve ? "Approve" : "Reject"} ${String(detail.tool ?? "the action")}`;
+        } else if (reason === "user") {
+            const answer = typeof body?.answer === "string" ? body.answer.trim() : "";
+            if (answer === "" || answer.length > 8000) throw new AgentRunError("invalid", "\"answer\" is required: a text of at most 8000 characters");
+            resume = { step, decision: "answer", answer };
+            decision = answer;
+        } else if (reason === "budget") {
+            const balance = (await currentCreditMeter()?.balanceOf?.({ userId: run.user_id })) ?? null;
+            if (balance !== null && balance.available <= 0) {
+                throw new AgentRunError("no_credits", getMessage(ConstMessagesJson.AI_RUN_NO_CREDITS), balance);
+            }
+            resume = { step: null, decision: "continue" };
+            override = true;
+        }
+
+        await withTransaction(async (manager) => {
+            const moved = await this.runs.moveRun(run.id, ["paused"], {
+                status: "queued", pause_reason: null, pause_detail: null, resume_decision: JSON.stringify(resume),
+                budget_override: override, resumes: run.resumes + 1,
+            }, null, manager);
+            if (!moved) throw new AgentRunError("not_paused", getMessage(ConstMessagesJson.AI_RUN_NOT_PAUSED));
+            const job = await jobQueue.enqueue(AGENT_RUN_JOB, { runId: run.id }, { manager, idempotencyKey: `${AGENT_RUN_JOB}:${run.id}:${run.resumes + 1}` });
+            await this.runs.moveRun(run.id, ["queued"], { job_id: job.id }, null, manager);
+            if (run.conversation_id) {
+                await this.conversations.append(run.conversation_id, [{ role: "user", kind: "run_decision", runId: run.id, content: decision }]);
+            }
+            await this.publish("ai_run.continued", run.id, run.name, viewer, context, { decision: resume.decision });
+        });
+        return this.find(viewer, run.id);
+    }
+
+    /** A paused run ends now with its partial result as its answer. */
+    async close(viewer: AIViewer, id: string, context: EventContext): Promise<StoredRun> {
+        const { run, steps } = await this.ownedRun(viewer, id);
+        if (run.status !== "paused" ||
+            !(await this.lifecycle.close(run, ["paused"], null, "closed", partialOf(run.name, steps), context, "Close with the partial result"))) {
+            throw new AgentRunError("not_paused", getMessage(ConstMessagesJson.AI_RUN_NOT_PAUSED));
+        }
+        return this.find(viewer, run.id);
+    }
+
+    /**
+     * Cancel is a close: the run ends with its partial result and its held credits are released. A
+     * paused run, or a queued one that no worker took yet, ends now; a running one stops at its next
+     * step (cancel_requested), and its worker ends it.
+     */
+    async cancel(viewer: AIViewer, id: string, context: EventContext): Promise<StoredRun> {
+        const { run, steps } = await this.ownedRun(viewer, id);
+        const partial = partialOf(run.name, steps);
+        if (run.status === "paused") {
+            // false: another request moved it in the same moment (continued, closed)
+            if (!(await this.lifecycle.close(run, ["paused"], null, "canceled", partial, context, "Cancel"))) {
+                throw new AgentRunError("finished", getMessage(ConstMessagesJson.AI_RUN_FINISHED));
+            }
+            return this.find(viewer, run.id);
+        }
+        if (!OPEN_RUN_STATES.includes(run.status) || !(await this.runs.requestCancel(run.id))) {
+            throw new AgentRunError("finished", getMessage(ConstMessagesJson.AI_RUN_FINISHED));
+        }
+        // A job that no worker took yet is canceled with it; else the worker sees the request at its next step
+        if (run.status === "queued" && run.job_id !== null && await new JobRepository().cancel(run.job_id)) {
+            await this.lifecycle.close(run, ["queued"], null, "canceled", partial, context, "Cancel");
+        } else {
+            await withTransaction(async () => {
+                if (run.conversation_id) {
+                    await this.conversations.append(run.conversation_id, [{ role: "user", kind: "run_decision", runId: run.id, content: "Cancel" }]);
+                }
+                await this.publish("ai_run.canceled", run.id, run.name, viewer, context);
+            });
+        }
+        return this.find(viewer, run.id);
+    }
+
+    /** The run [id] of the viewer (only the owner acts on it, not even the super admin). */
+    private async ownedRun(viewer: AIViewer, id: string): Promise<StoredRun> {
+        return this.find({ userId: viewer.userId, isAdmin: false }, id);
+    }
+
+    private publish(event: "ai_run.started" | "ai_run.continued" | "ai_run.canceled", id: string, name: string, viewer: AIViewer,
+                    context: EventContext, extra: Record<string, unknown> = {}): Promise<void> {
+        return eventBus.publish(event as any, { id, name, userId: viewer.userId, organizationId: context.organizationId ?? null, context, ...extra } as any);
+    }
+}
+
+/** The detail of a pause (JSON), or {}. */
+export function parseDetail(text: string | null): Record<string, any> {
+    try {
+        const value = text ? JSON.parse(text) : {};
+        return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+    } catch {
+        return {};
+    }
+}

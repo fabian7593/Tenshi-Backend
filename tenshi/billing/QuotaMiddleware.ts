@@ -1,0 +1,55 @@
+import { Request, Response, NextFunction } from "express";
+import HttpAction from "tenshi/helpers/HttpAction";
+import { ConstMessagesJson } from "tenshi/consts/Const";
+import { QuotaResult, QuotaService } from "tenshi/billing/QuotaService";
+
+/*
+    A route that spends a quota of the plan of the user (put it after the JWT check: every route of
+    the app has it unless it is public):
+
+        this.router.post("/matches", requireQuota("matches_per_week", 1), handler);
+
+    Allowed: the request goes on, with the headers
+        X-Quota-Limit, X-Quota-Remaining, X-Quota-Reset (ISO date of the next period; absent when it never resets)
+    Refused:
+        402 Payment Required  when a better plan allows more ("upgrade your plan")
+        429 Too Many Requests when no plan allows more (with Retry-After until the reset)
+    The quota is spent BEFORE the handler runs: when the work fails, give it back with
+    QuotaService.releaseQuota.
+*/
+
+/** The headers of a quota answer. */
+export function setQuotaHeaders(res: Response, result: QuotaResult): void {
+    if (result.limit === null) return;
+    res.setHeader("X-Quota-Limit", String(result.limit));
+    res.setHeader("X-Quota-Remaining", String(result.remaining ?? 0));
+    if (result.resetsAt) res.setHeader("X-Quota-Reset", result.resetsAt.toISOString());
+}
+
+export function requireQuota(metric: string, amount: number = 1, service: QuotaService = new QuotaService()) {
+    return async function quotaMiddleware(req: Request, res: Response, next: NextFunction) {
+        const httpExec = new HttpAction(res);
+        const userId = res.locals?.jwtData?.id;
+        if (userId === undefined || userId === null) {
+            return httpExec.unauthorizedError(ConstMessagesJson.INVALID_TOKEN);
+        }
+        let result: QuotaResult;
+        try {
+            result = await service.consumeQuota(String(userId), metric, amount);
+        } catch (error) {
+            return httpExec.generalError(error, "requireQuota", "QuotaMiddleware");
+        }
+        setQuotaHeaders(res, result);
+        if (result.allowed) {
+            res.locals.quota = result;
+            return next();
+        }
+        if (result.upgradeAvailable) {
+            return httpExec.dynamicError("PAYMENT_REQUIRED", "QUOTA_EXCEEDED_UPGRADE");
+        }
+        if (result.resetsAt) {
+            res.setHeader("Retry-After", String(Math.max(1, Math.ceil((result.resetsAt.getTime() - Date.now()) / 1000))));
+        }
+        return httpExec.dynamicError("TOO_MANY_REQUESTS", "QUOTA_EXCEEDED_WAIT");
+    };
+}

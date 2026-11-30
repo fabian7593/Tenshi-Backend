@@ -1,0 +1,227 @@
+/*
+    The events of Tenshi and what each one carries (the "payload").
+
+    An event says that something already happened ("user.registered"), so other parts of the app can
+    react without the endpoint calling them: the notification module sends a welcome, the audit module
+    writes a row... The endpoint only publishes; it does not know who listens.
+
+    Applications add their own events with TypeScript declaration merging, in any file of the app:
+
+        declare module "tenshi/events/TenshiEvents" {
+            interface TenshiEventMap {
+                "order.paid": { orderId: number; context: EventContext };
+            }
+        }
+
+    Rules for payloads: ids and small facts only. Never passwords, tokens, secrets or whole entities
+    (subscribers may log or store what they receive).
+*/
+
+/** Who did something and from where. Filled from the request; all null outside a request (jobs). */
+export interface EventContext {
+    /** The user of the JWT (null: a public route, a job, or the system) */
+    actorId: string | null;
+    actorRole: string | null;
+    ipAddress: string | null;
+    /** The X-Request-Id of the request (see RequestIdMiddleware), to join logs of one request */
+    requestId: string | null;
+    /** Multi-tenant: the active organization of the request (only set when there is one) */
+    organizationId?: string | null;
+}
+
+/** How a user got into the app. */
+export type LoginMethod = "password" | "oauth";
+
+/** Why a login was refused (never says more to the client than "incorrect credentials"). */
+export type LoginFailureReason = "unknown_account" | "wrong_password" | "account_locked" | "wrong_two_factor_code";
+
+export interface TenshiEventMap {
+    // Authentication
+    "user.registered": { userId: string; email: string; method: "password" | "oauth"; provider?: string; context: EventContext };
+    "user.logged_in": { userId: string; method: LoginMethod; provider?: string; twoFactor?: boolean; context: EventContext };
+    "user.login_failed": { userId: string | null; reason: LoginFailureReason; context: EventContext };
+    "user.password_changed": { userId: string; via: "reset" | "profile"; context: EventContext };
+    "user.two_factor_enabled": { userId: string; context: EventContext };
+    "user.two_factor_disabled": { userId: string; context: EventContext };
+    "user.role_changed": { userId: string; from: string | null; to: string; context: EventContext };
+    "oauth.linked": { userId: string; provider: string; context: EventContext };
+    "oauth.unlinked": { userId: string; provider: string; context: EventContext };
+
+    // Sessions: a logout ends the session of the token; a revocation ends one (sessionId) or
+    // every session (sessionId null) of the user
+    "user.logged_out": { userId: string; sessionId: string | null; context: EventContext };
+    "session.revoked": { userId: string; sessionId: string | null; reason: string; context: EventContext };
+
+    // Roles and permissions in the database
+    "role.created": { roleCode: string; level: number; context: EventContext };
+    "role.updated": { roleCode: string; changes: Record<string, { from: unknown; to: unknown }>; context: EventContext };
+    "role.deleted": { roleCode: string; context: EventContext };
+    "role.permissions_changed": { roleCode: string; added: string[]; removed: string[]; changed: string[]; context: EventContext };
+
+    // Organizations (multi-tenant, A2b): every one is a security event (always audited)
+    "organization.created": { organizationId: string; name: string; ownerId: string; context: EventContext };
+    "organization.updated": { organizationId: string; changes: Record<string, { from: unknown; to: unknown }>; context: EventContext };
+    "organization.closed": { organizationId: string; sessionsEnded: number; context: EventContext };
+    "organization.member_added": { organizationId: string; userId: string; roleCode: string; via: "creator" | "direct" | "invitation" | "migration"; context: EventContext };
+    "organization.member_changed": { organizationId: string; userId: string; changes: Record<string, { from: unknown; to: unknown }>; context: EventContext };
+    "organization.member_removed": { organizationId: string; userId: string; context: EventContext };
+    "organization.invitation_created": { organizationId: string; invitationId: number; roleCode: string; expiresAt: string; context: EventContext };
+    "organization.invitation_accepted": { organizationId: string; invitationId: number; userId: string; context: EventContext };
+    "organization.invitation_revoked": { organizationId: string; invitationId: number; context: EventContext };
+    "organization.switched": { userId: string; from: string | null; to: string | null; platformAdmin: boolean; context: EventContext };
+    // The filter of the organizations was skipped on purpose (withoutTenant), inside a request
+    "tenant.bypassed": { reason: string; organizationId: string | null; context: EventContext };
+
+    // Generic changes made through GenericController / GenericService
+    "entity.created": { entity: string; id: string | number | null; changes: Record<string, unknown>; context: EventContext };
+    "entity.updated": { entity: string; id: string | number | null; changes: Record<string, { from: unknown; to: unknown }>; context: EventContext };
+    "entity.deleted": { entity: string; id: string | number | null; logical: boolean; context: EventContext };
+
+    // Privacy
+    "privacy.data_exported": { userId: string; context: EventContext };
+    "privacy.account_deleted": { userId: string; anonymousId: string; context: EventContext };
+    "consent.granted": { userId: string; type: string; version: string; context: EventContext };
+    "consent.revoked": { userId: string; type: string; context: EventContext };
+
+    // The configuration file was changed while the server runs (ConfigManager.reload)
+    "config.changed": { file: string; changed: string[]; needRestart: string[] };
+
+    // Payments (tenshi/payments): amounts in minor units. Offered as outgoing webhooks (WEBHOOKS.EVENTS)
+    "payment.succeeded": PaymentEventPayload;
+    "payment.failed": PaymentEventPayload & { reason: string | null };
+    "payment.refunded": PaymentEventPayload & { refundId: number; refundedAmount: number; full: boolean };
+
+    // Subscriptions (tenshi/billing)
+    "subscription.activated": SubscriptionEventPayload;
+    "subscription.renewed": SubscriptionEventPayload;
+    "subscription.past_due": SubscriptionEventPayload;
+    "subscription.canceled": SubscriptionEventPayload & { atPeriodEnd: boolean };
+    "subscription.expired": SubscriptionEventPayload;
+
+    // A change of plan (upgrade now, downgrade scheduled or applied), the notice before a prepaid
+    // subscription ends, and one event per period that starts (gives the credits on it)
+    "subscription.changed": SubscriptionEventPayload & { changeId: number; fromPriceId: number | null; toPriceId: number; kind: string;
+                                                          status: string; credit: number; charge: number; effectiveAt: string };
+    "subscription.expiring": SubscriptionEventPayload & { expiresAt: string };
+    "billing.period_started": BillingPeriodEventPayload;
+    "coupon.redeemed": { couponId: number; code: string; redemptionId: number; ownerId: string; userId: string;
+                         organizationId: string | null; context: EventContext };
+    "coupon.created": CouponEventPayload;
+    "coupon.updated": CouponEventPayload;
+    "coupon.archived": CouponEventPayload;
+    "coupon.deleted": CouponEventPayload;
+
+    // The catalog of plans (admin routes /plan and /plan_price; always audited)
+    "plan.created": PlanCatalogEventPayload;
+    "plan.updated": PlanCatalogEventPayload;
+    "plan.archived": PlanCatalogEventPayload;
+    "plan.deleted": PlanCatalogEventPayload;
+    "plan_price.created": PlanCatalogEventPayload;
+    "plan_price.updated": PlanCatalogEventPayload;
+    "plan_price.archived": PlanCatalogEventPayload;
+    "plan_price.deleted": PlanCatalogEventPayload;
+
+    // The AI credits. The admin of the packs and the rates, and the adjustments of a wallet by
+    // an admin (always audited). The other movements are rows of the ledger (credit_ledger) itself
+    "credit_pack.created": CreditCatalogEventPayload;
+    "credit_pack.updated": CreditCatalogEventPayload;
+    "credit_pack.deleted": CreditCatalogEventPayload;
+    "ai_credit_rate.created": CreditCatalogEventPayload;
+    "ai_credit_rate.updated": CreditCatalogEventPayload;
+    "ai_credit_rate.deleted": CreditCatalogEventPayload;
+    "credits.adjusted": { id: number; walletId: number; owner: { type: string; id: string }; amount: number; reason: string; context: EventContext };
+
+    // The runs of agents. What a user does with a run is always audited (started, continued,
+    // closed, canceled); the system ends (paused, completed, failed) are events for subscribers
+    "ai_run.started": AgentRunEventPayload;
+    "ai_run.continued": AgentRunEventPayload & { decision: string };
+    "ai_run.closed": AgentRunEventPayload;
+    "ai_run.canceled": AgentRunEventPayload;
+    "ai_run.paused": AgentRunEventPayload & { reason: string };
+    "ai_run.completed": AgentRunEventPayload & { partial: boolean };
+    "ai_run.failed": AgentRunEventPayload & { error: string };
+}
+
+/** What the events of a run of agents carry (ids and the name, never the input nor the output). */
+export interface AgentRunEventPayload {
+    /** ai_runs.id */
+    id: string;
+    name: string;
+    userId: string | null;
+    organizationId: string | null;
+    context: EventContext;
+}
+
+/** What the admin events of a pack or a rate carry (id = the pack or the rate). */
+export interface CreditCatalogEventPayload {
+    id: number;
+    changes: Record<string, unknown>;
+    context: EventContext;
+}
+
+/** What the payment events carry (ids and amounts, never card or personal data). */
+export interface PaymentEventPayload {
+    paymentId: number;
+    reference: string;
+    userId: string;
+    amount: number;
+    currency: string;
+    provider: string;
+    flow: string;
+    purpose: string;
+    planCode: string | null;
+    context: EventContext;
+}
+
+/**
+ * One period of a subscription started (activated, renewed, or the next period of a prepaid or
+ * lifetime one). Published ONCE per period: periodId is unique (table subscription_periods), so a
+ * subscriber that gives something per period (: the credits of plan_credits) uses it as its
+ * idempotency key. The owner is the user (single mode) or the organization (multi-tenant mode).
+ */
+export interface BillingPeriodEventPayload {
+    periodId: number;
+    subscriptionId: number;
+    planCode: string;
+    priceId: number | null;
+    periodStart: string;
+    periodEnd: string;
+    owner: { type: "user" | "organization"; id: string };
+    /** Who subscribed (and pays) */
+    userId: string;
+    organizationId: string | null;
+    context: EventContext;
+}
+
+/** What the admin events of a coupon carry. */
+export interface CouponEventPayload {
+    id: number;
+    code: string;
+    changes: Record<string, unknown>;
+    context: EventContext;
+}
+
+/** What the events of the catalog carry (id = the plan or the price that changed). */
+export interface PlanCatalogEventPayload {
+    id: number;
+    planId: number;
+    planCode: string;
+    /** The fields that changed, or what was created (never secrets) */
+    changes: Record<string, unknown>;
+    context: EventContext;
+}
+
+/** What the subscription events carry. */
+export interface SubscriptionEventPayload {
+    subscriptionId: number;
+    userId: string;
+    planCode: string;
+    /** The price it is on, and its organization in multi-tenant mode */
+    priceId?: number | null;
+    organizationId?: string | null;
+    status: string;
+    periodEnd: string;
+    context: EventContext;
+}
+
+export type TenshiEventName = keyof TenshiEventMap;

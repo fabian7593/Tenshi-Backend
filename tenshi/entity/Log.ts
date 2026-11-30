@@ -1,4 +1,7 @@
-// src/entity/Log.ts
+/*
+    Entity of the logs (table logs): one row per backend or frontend log line.
+*/
+// tenshi/entity/Log.ts
 import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
 
 @Entity("logs")
