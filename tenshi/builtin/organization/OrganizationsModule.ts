@@ -37,11 +37,13 @@ export const organizationsModule = defineModule({
     ],
     privacy: [organizationPrivacyHandler],
     permissions: [
-        { key: ORGANIZATION_PERMISSIONS.LIST, description: "See every organization of the platform" },
+        { key: ORGANIZATION_PERMISSIONS.LIST, description: "See every organization of the platform", scope: "platform" },
         // Any account can create an organization (it becomes its owner): take it from the client role to stop it
         { key: ORGANIZATION_PERMISSIONS.CREATE, description: "Create an organization (its creator becomes its owner)", grantTo: ["admin", "client"] },
         { key: ORGANIZATION_PERMISSIONS.UPDATE, description: "Rename the active organization", grantTo: ["admin", "owner"] },
-        { key: ORGANIZATION_PERMISSIONS.CLOSE, description: "Close the active organization (its data stays)", grantTo: ["admin", "owner"] },
+        { key: ORGANIZATION_PERMISSIONS.CLOSE, description: "Close the active organization (its data stays)", grantTo: ["owner"] },
+        // Multi-tenant: the owner hands the ownership to another member and becomes an admin; an admin never does
+        { key: ORGANIZATION_PERMISSIONS.TRANSFER, description: "Transfer the ownership of the active organization to another member", grantTo: ["owner"] },
         { key: ORGANIZATION_PERMISSIONS.MEMBER_READ, description: "See the members of the active organization", grantTo: ["admin", "owner"] },
         { key: ORGANIZATION_PERMISSIONS.MEMBER_MANAGE, description: "Add, change and remove members (below the own level)", grantTo: ["admin", "owner"] },
         { key: ORGANIZATION_PERMISSIONS.INVITE, description: "Invite to the active organization and revoke its invitations", grantTo: ["admin", "owner"] },
@@ -51,6 +53,6 @@ export const organizationsModule = defineModule({
         "organization.created", "organization.updated", "organization.closed",
         "organization.member_added", "organization.member_changed", "organization.member_removed",
         "organization.invitation_created", "organization.invitation_accepted", "organization.invitation_revoked",
-        "organization.switched",
+        "organization.switched", "organization.ownership_transferred",
     ],
 });

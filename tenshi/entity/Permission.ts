@@ -27,6 +27,10 @@ export class Permission {
   @Column({ type: "tinyint", default: 0 })
   is_scoped: boolean;
 
+  /** Where it reaches (multi-tenant): "platform" or "organization" (see ModulePermission.scope) */
+  @Column({ type: "varchar", length: 20, default: "platform" })
+  scope: "platform" | "organization";
+
   @Column({ type: "tinyint", default: 0 })
   is_deleted: boolean;
 

@@ -54,9 +54,11 @@ describeWithDb('e2e journey (single): register to export, with the fake payment 
     const bearer = (token: string) => ({ authorization: `Bearer ${token}`, 'x-api-key': apiKey });
     const me = () => bearer(state.token);
     const credits = async () => (await api().get('/me/credits').set(me())).body.data;
+    // The emails lead to the front end (EMAIL.LINKS): the page of /confirm/{token} calls GET /confirmation_register/:token
+    const FRONT_PATH: Record<string, string> = { confirmation_register: 'confirm', verify_forgot_password: 'reset-password' };
     const linkToken = (kind: string) => {
-        const mail = [...sentEmails].reverse().find(item => item.toMail === email && item.message.includes(kind));
-        const match = mail?.message.match(new RegExp(`${kind}/([A-Za-z0-9._-]+)`));
+        const mail = [...sentEmails].reverse().find(item => item.toMail === email && item.message.includes(`/${FRONT_PATH[kind] ?? kind}/`));
+        const match = mail?.message.match(new RegExp(`/${FRONT_PATH[kind] ?? kind}/([A-Za-z0-9._-]+)`));
         if (!match) throw new Error(`no ${kind} link was sent to ${email}`);
         return match[1];
     };

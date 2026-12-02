@@ -63,6 +63,11 @@ export interface NearestResult {
 
 type WhereObject = Record<string, any>;
 
+/** [where] (one condition, or a list of alternatives) with "is_deleted = 0" in every alternative. */
+function notDeleted(where: any): any {
+    return Array.isArray(where) ? where.map(alternative => ({ ...alternative, is_deleted: 0 })) : { ...where, is_deleted: 0 };
+}
+
 export default  class GenericRepository implements IGenericRepository{
 
     //the ds to get it on hereby
@@ -487,12 +492,9 @@ export default  class GenericRepository implements IGenericRepository{
 
         const finalOptions: FindManyOptions = options !== null ? { ...options } : {};
 
-        // If logical deletion is required, set the where clause
+        // If logical deletion is required, set the where clause (in every alternative of a list of conditions)
         if(hasLogicalDeleted){
-            finalOptions.where = {
-                ...finalOptions.where,
-                is_deleted: 0
-            };
+            finalOptions.where = notDeleted(finalOptions.where);
         }
 
         // Set the skip and take options for pagination
@@ -510,12 +512,9 @@ export default  class GenericRepository implements IGenericRepository{
 
         const finalOptions: FindManyOptions = options !== null ? { ...options } : {};
 
-        // If logical deletion is required, set the where clause
+        // If logical deletion is required, set the where clause (in every alternative of a list of conditions)
         if(hasLogicalDeleted){
-            finalOptions.where = {
-                ...finalOptions.where,
-                is_deleted: 0
-            };
+            finalOptions.where = notDeleted(finalOptions.where);
         }
 
         // A real COUNT in the database (before, every row was loaded to count them). Only the

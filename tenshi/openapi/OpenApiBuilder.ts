@@ -3,6 +3,9 @@ import { ModuleRegistry, moduleRegistry } from "tenshi/modules/ModuleRegistry";
 import { entryMatchesPattern } from "tenshi/middlewares/PublicRoutes";
 import { ConstFunctions } from "tenshi/consts/Const";
 import { fieldsOf } from "tenshi/openapi/EntitySchema";
+import { regexFieldSchema } from "tenshi/openapi/RegexSchema";
+import { listQueryParameters } from "tenshi/generics/ListQuery";
+import { envelopeExample, exampleOf } from "tenshi/openapi/Examples";
 import { collectRoutes, DocumentedRoute } from "tenshi/openapi/RouteCollector";
 import { JsonSchema, RouteRegistry, routeRegistry } from "tenshi/openapi/RouteRegistry";
 
@@ -68,9 +71,12 @@ const ENVELOPE_ERROR: JsonSchema = {
 function baseComponents(): Record<string, any> {
     const responses: Record<string, any> = {};
     for (const { code, names } of errorStatuses()) {
+        const first = Object.values(statusResponse as Record<string, { name: string; httpStatus: number; id?: number }>).find(status => status.httpStatus === code);
         responses[`Error${code}`] = {
             description: names.join(" / "),
-            content: { "application/json": { schema: ENVELOPE_ERROR } },
+            content: { "application/json": { schema: ENVELOPE_ERROR, example: {
+                status: { id: first?.id ?? code, message: names[0], http_code: code }, data: null, info: names[0],
+            } } },
         };
     }
     return {
@@ -107,6 +113,8 @@ interface BuildContext {
     usedIds: Set<string>;
     /** The modules mounted before the security middlewares (health): no JWT and no API key */
     openModules: Set<string>;
+    /** By operation: the example of the "data" the route declared, and whether the answer has a pagination block */
+    responseExamples: Map<string, { data: unknown; paged: boolean }>;
 }
 
 const ANY_OBJECT: JsonSchema = { type: "object", additionalProperties: true };
@@ -132,7 +140,10 @@ function entityInputSchema(route: DocumentedRoute, context: BuildContext): JsonS
     const known = fieldsOf(route.entity!);
     const existing = context.schemas[name] ?? { type: "object", properties: {} };
     for (const field of route.bodyFields) {
-        existing.properties[field] = known.get(field)?.schema ?? {};
+        const base = known.get(field)?.schema ?? {};
+        const rule = route.regexFields[field];
+        // The routes share this schema: a field keeps the rule that one of them gives it
+        existing.properties[field] = rule !== undefined ? regexFieldSchema(rule, base) : (existing.properties[field]?.pattern !== undefined ? existing.properties[field] : base);
     }
     context.schemas[name] = existing;
     return { $ref: `#/components/schemas/${name}` };
@@ -157,7 +168,7 @@ function requestBodyOf(route: DocumentedRoute, context: BuildContext): Record<st
     } else if (route.bodyFields.length > 0) {
         schema = {
             type: "object",
-            properties: Object.fromEntries(route.bodyFields.map(field => [field, {}])),
+            properties: Object.fromEntries(route.bodyFields.map(field => [field, route.regexFields[field] !== undefined ? regexFieldSchema(route.regexFields[field], { type: "string" }) : {}])),
             ...(route.requiredFields.length > 0 ? { required: route.requiredFields } : {}),
         };
     } else if (description?.contentType !== undefined && description.contentType !== "application/json" && description.contentType !== "multipart/form-data") {
@@ -197,6 +208,10 @@ function parametersOf(route: DocumentedRoute, context: BuildContext): Array<Reco
     if (route.description?.query) {
         query.clear();
         for (const [field, schema] of Object.entries(route.description.query)) query.set(field, { schema, required: false });
+    }
+    // The list convention the route allows: sort, order, q and its filters (tenshi/generics/ListQuery.ts)
+    if (route.listSpec !== null) {
+        for (const [field, schema] of Object.entries(listQueryParameters(route.listSpec))) query.set(field, { schema, required: false });
     }
     for (const [name, { schema, required }] of query) {
         parameters.push({ name, in: "query", required, schema });
@@ -277,6 +292,7 @@ function operationOf(route: DocumentedRoute, context: BuildContext): Record<stri
         tags: [route.module],
     };
     if (route.description?.description) operation.description = route.description.description;
+    if (route.description?.deprecated === true) operation.deprecated = true;
     if (parameters.length > 0) operation.parameters = parameters;
     if (requestBody !== null) operation.requestBody = requestBody;
     operation.security = security;
@@ -285,7 +301,35 @@ function operationOf(route: DocumentedRoute, context: BuildContext): Record<stri
     if (route.roleModule !== null) operation["x-role-module"] = route.roleModule;
     if (route.credits !== null) operation["x-ai-credits"] = route.credits;
     if (route.transactional) operation["x-transactional"] = true;
+    // What the route says its answer looks like (describe({ responseExample })); the rest of the examples are made at the end
+    context.responseExamples.set(operationId, { data: route.description?.responseExample, paged: route.paged || route.listSpec !== null });
     return operation;
+}
+
+//*************************************** */
+//   Examples (every operation has one of its request and one of its answer)
+//*************************************** */
+
+/**
+ * Gives every operation an example of its body (when it has one) and of its 200 answer: the one the route declared, else
+ * made from the schemas (tenshi/openapi/Examples.ts). The mock backend of a web and the contract tests read them.
+ */
+function addExamples(paths: Record<string, Record<string, any>>, schemas: Record<string, JsonSchema>,
+                     declared: Map<string, { data: unknown; paged: boolean }>): void {
+    const lookup = (name: string) => schemas[name];
+    for (const operations of Object.values(paths)) {
+        for (const operation of Object.values(operations)) {
+            for (const media of Object.values<any>(operation.requestBody?.content ?? {})) {
+                if (media.example === undefined) media.example = exampleOf(lookup, media.schema);
+            }
+            const answer = operation.responses?.["200"]?.content?.["application/json"];
+            if (answer && answer.example === undefined) {
+                const known = declared.get(operation.operationId);
+                const data = known?.data !== undefined ? known.data : exampleOf(lookup, answer.schema?.properties?.data);
+                answer.example = envelopeExample(data, String(operation.summary ?? "Success"), known?.paged === true);
+            }
+        }
+    }
 }
 
 //*************************************** */
@@ -309,7 +353,7 @@ export async function buildOpenApiDocument(options: BuildOptions = {}): Promise<
     const routes = await collectRoutes(registry.routes(names));
 
     const context: BuildContext = {
-        config, schemas: {}, usedIds: new Set(),
+        config, schemas: {}, usedIds: new Set(), responseExamples: new Map(),
         openModules: new Set(modules.list().filter(definition => definition.mountsBeforeSecurity).map(definition => definition.name)),
     };
     const paths: Record<string, Record<string, any>> = {};
@@ -324,6 +368,7 @@ export async function buildOpenApiDocument(options: BuildOptions = {}): Promise<
     for (const name of Object.keys(context.schemas).sort()) {
         components.schemas[name] = context.schemas[name];
     }
+    addExamples(paths, components.schemas, context.responseExamples);
 
     const settings = config.OPENAPI;
     return {

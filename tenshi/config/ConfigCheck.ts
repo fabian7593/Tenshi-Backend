@@ -2,12 +2,18 @@ import fs from "fs";
 import path from "path";
 import {
     AppConfig, ENV_OVERRIDES, ENVIRONMENT_NAME, activeEnvironment, applyEnvOverrides, defaultSearchDirs, environmentConfigFile,
-    normalizeConfig, removedConfigKeysIn, resolveConfigPath, DEV_CONFIG_FILE,
+    normalizeConfig, removedConfigKeysIn, resolveConfigPath, DEV_CONFIG_FILE, PASSWORD_POLICY_LIMITS,
 } from "tenshi/config/ConfigManager";
 import { loadEnvFile } from "tenshi/config/EnvFile";
 import { OPTIONAL_SECRETS, REQUIRED_SECRETS, findProductionConfigProblems, readDevelopmentConfig } from "tenshi/config/StartupGuard";
 import { moduleRegistry } from "tenshi/modules/ModuleRegistry";
+import { credentialRule, superAdminProblems } from "tenshi/helpers/CredentialRules";
+import { ConstRegex } from "tenshi/consts/Const";
+import { customPasswordRule } from "tenshi/security/PasswordPolicy";
+import { blocklistFileProblem } from "tenshi/security/PasswordBlocklist";
 import { missingProviderKeys } from "tenshi/payments/PaymentConfig";
+import { API_KEY_ID } from "tenshi/utils/apiKeyUtils";
+import { findBrandProblems } from "tenshi/services/EmailServices/Layout/EmailBrand";
 
 /**
  * `npm run tenshi config check -- --env=staging`: what a CI/CD pipeline runs before it deploys.
@@ -109,6 +115,22 @@ function unknownKeys(raw: Record<string, unknown>, known: Record<string, unknown
 }
 
 /** What the modules that are on still need from the configuration (names only). */
+/** EMAIL.LINKS: the mode and the address of the front end its buttons need. */
+export function emailLinkAdvice(config: AppConfig): string[] {
+    const advice: string[] = [];
+    const links = config.EMAIL?.LINKS;
+    if (!links) return advice;
+    if (links.MODE === "frontend" && !/^https?:\/\//i.test(String(config.COMPANY?.FRONT_END_HOST ?? ""))) {
+        advice.push('EMAIL.LINKS.MODE is "frontend" but COMPANY.FRONT_END_HOST is not an http(s) address: the buttons of the emails will not open (use "backend" without a front end)');
+    }
+    for (const key of ["CONFIRM_ACCOUNT", "RESET_PASSWORD", "CONFIRM_EMAIL", "UNSUBSCRIBE", "ACCEPT_INVITATION"] as const) {
+        if (links.MODE === "frontend" && typeof links[key] === "string" && !String(links[key]).includes("{token}")) {
+            advice.push(`EMAIL.LINKS.${key} has no {token}: the link would not carry its token`);
+        }
+    }
+    return advice;
+}
+
 function moduleRequirements(config: AppConfig): string[] {
     const warnings: string[] = [];
     const on = (name: string) => moduleRegistry.has(name) && moduleRegistry.enabledIn(config, name);
@@ -131,6 +153,73 @@ function moduleRequirements(config: AppConfig): string[] {
     }
     if (on("oauth") && !Object.values(config.OAUTH?.PROVIDERS ?? {}).some(provider => provider?.ENABLED === true)) {
         warnings.push("MODULES.oauth is on but no provider of OAUTH.PROVIDERS is enabled");
+    }
+    return warnings;
+}
+
+/**
+ * The shape of SERVER.API_KEYS as the file wrote it (names and positions only, never a hash): a list; every entry with an id
+ * (letters, digits, . _ -), a name, a hash of 64 hex characters (the SHA-256 of the key) and enabled true or false; no id twice.
+ */
+export function apiKeyProblems(raw: unknown): string[] {
+    if (raw === undefined) return [];
+    if (!Array.isArray(raw)) return ["SERVER.API_KEYS must be a list"];
+    const problems: string[] = [];
+    const ids = new Set<string>();
+    raw.forEach((item, index) => {
+        const where = `SERVER.API_KEYS[${index}]`;
+        if (!isPlainObject(item)) { problems.push(`${where} must be an object { id, name, hash, enabled }`); return; }
+        if (typeof item.id !== "string" || !API_KEY_ID.test(item.id)) problems.push(`${where}.id must be letters, digits, dots, dashes or underscores (up to 64)`);
+        else if (ids.has(item.id)) problems.push(`${where}.id is repeated`);
+        else ids.add(item.id);
+        if (typeof item.name !== "string" || item.name.trim() === "") problems.push(`${where}.name is missing`);
+        if (typeof item.hash !== "string" || !/^[0-9a-fA-F]{64}$/.test(item.hash)) problems.push(`${where}.hash must be the SHA-256 of the key in 64 hex characters (npm run tenshi apikey create makes it)`);
+        if (typeof item.enabled !== "boolean") problems.push(`${where}.enabled must be true or false`);
+    });
+    return problems;
+}
+
+/**
+ * The shape of AUTH.PASSWORD_POLICY as the file wrote it (names only, never values): numbers inside their limits, true
+ * or false for the switches, a text or null for the file. A wrong value is clamped or defaulted at run time, so it is said here.
+ */
+export function passwordPolicyProblems(raw: unknown): string[] {
+    if (raw === undefined) return [];
+    const key = "AUTH.PASSWORD_POLICY";
+    if (!isPlainObject(raw)) return [`${key} must be an object`];
+    const problems: string[] = [];
+    const whole = (name: "MIN_LENGTH" | "MAX_LENGTH") => {
+        const [low, high] = PASSWORD_POLICY_LIMITS[name];
+        const value = raw[name];
+        if (value === undefined) return;
+        if (typeof value !== "number" || !Number.isInteger(value) || value < low || value > high) problems.push(`${key}.${name} must be a whole number from ${low} to ${high}`);
+    };
+    whole("MIN_LENGTH");
+    whole("MAX_LENGTH");
+    if (typeof raw.MIN_LENGTH === "number" && typeof raw.MAX_LENGTH === "number" && raw.MIN_LENGTH > raw.MAX_LENGTH) problems.push(`${key}.MIN_LENGTH is bigger than MAX_LENGTH`);
+    for (const name of ["REQUIRE_LOWERCASE", "REQUIRE_UPPERCASE", "REQUIRE_DIGIT", "REQUIRE_SYMBOL", "BLOCK_PERSONAL_INFO"]) {
+        if (raw[name] !== undefined && typeof raw[name] !== "boolean") problems.push(`${key}.${name} must be true or false`);
+    }
+    if (raw.BLOCKLIST_FILE !== undefined && raw.BLOCKLIST_FILE !== null && (typeof raw.BLOCKLIST_FILE !== "string" || raw.BLOCKLIST_FILE.trim() === "")) {
+        problems.push(`${key}.BLOCKLIST_FILE must be the path of a text file, or null`);
+    }
+    return problems;
+}
+
+/** Settings that work but weaken the sign-in: warnings of the check (names only). */
+export function authAdvice(config: AppConfig, production: boolean): string[] {
+    const warnings: string[] = [];
+    if (config.JWT?.REFRESH_TOKEN?.ROTATE !== true) {
+        warnings.push("JWT.REFRESH_TOKEN.ROTATE is false: a stolen refresh token keeps working until it expires (true rotates it and detects reuse)");
+    }
+    if (production && config.AUTH?.LEGACY_GET_REFRESH === true) {
+        warnings.push("AUTH.LEGACY_GET_REFRESH is true: GET /refresh_token/{refreshToken} puts the token in the URL and the access logs (false removes the route; it goes in 3.0)");
+    }
+    if (production && config.AUTH?.REQUIRE_EMAIL_CONFIRMATION === false) {
+        warnings.push("AUTH.REQUIRE_EMAIL_CONFIRMATION is false: a new account is active without proving that its email is its owner's");
+    }
+    if (config.AUTH?.SESSIONS?.MAX_PER_USER > 0 && config.AUTH.SESSIONS.ON_LIMIT === "refuse_new") {
+        warnings.push("AUTH.SESSIONS.ON_LIMIT is \"refuse_new\": a user who lost a device cannot log in until a session is closed (\"close_oldest\" never locks anyone out)");
     }
     return warnings;
 }
@@ -176,6 +265,7 @@ export function checkConfig(options: ConfigCheckOptions = {}): ConfigCheckResult
     result.problems.push(...shape.problems);
     result.warnings.push(...shape.warnings);
     removedConfigKeysIn(raw).forEach(item => result.warnings.push(`${item.key} was removed: use ${item.replacement}`));
+    result.problems.push(...apiKeyProblems(isPlainObject(raw.SERVER) ? raw.SERVER.API_KEYS : undefined));
     if (isPlainObject(raw.MODULES)) {
         for (const [name, value] of Object.entries(raw.MODULES)) {
             if (typeof value !== "boolean") result.problems.push(PLAIN_KEY.test(name) ? `MODULES.${name} must be true or false` : "MODULES has a value that is not true or false");
@@ -218,9 +308,24 @@ export function checkConfig(options: ConfigCheckOptions = {}): ConfigCheckResult
     // The production start guard: the same rules the server applies when NODE_ENV=production
     const production = options.production ?? (environment === "prod" || environment === "production" || env.NODE_ENV === "production");
     result.production = production;
+    result.warnings.push(...authAdvice(config, production));
+    if (production && config.AUTH.PASSWORD_POLICY.MIN_LENGTH < 12) {
+        result.warnings.push("AUTH.PASSWORD_POLICY.MIN_LENGTH is below 12: NIST SP 800-63B asks for 8 with a second factor and 15 without one (longer is better than more rules)");
+    }
+    result.problems.push(...passwordPolicyProblems(isPlainObject(raw) && isPlainObject(raw.AUTH) ? raw.AUTH.PASSWORD_POLICY : undefined));
+    // The look of the emails (colors, contrast) and where their buttons lead
+    result.problems.push(...findBrandProblems(config));
+    result.warnings.push(...emailLinkAdvice(config));
+    const blocklistProblem = blocklistFileProblem(config);
+    if (blocklistProblem !== null) result.problems.push(blocklistProblem);
+    if (customPasswordRule(credentialRule(ConstRegex.PASSWORD_REQUIRED_REGEX, config)) !== null) {
+        result.warnings.push("regex.json has its own PASSWORD_REQUIRED_REGEX: it is applied as one more rule (custom_rule); the place for the password rules is AUTH.PASSWORD_POLICY");
+    }
     if (production) {
         findProductionConfigProblems(config, readDevelopmentConfig(searchDirs), configPath).forEach(problem => result.problems.push(withVariable(problem)));
     } else {
+        // Without the production guard, the administrator is still checked: it is created by setup with these values
+        superAdminProblems(config).forEach(problem => result.problems.push(withVariable(problem)));
         result.notes.push("the production start guard was not applied (use --production, or --env=prod, or NODE_ENV=production)");
         REQUIRED_SECRETS.filter(key => key !== "DB.PASSWORD").forEach(key => {
             const value = key.split(".").reduce((acc: any, part) => (acc == null ? undefined : acc[part]), config);

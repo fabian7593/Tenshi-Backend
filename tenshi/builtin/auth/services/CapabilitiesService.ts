@@ -1,0 +1,68 @@
+import { AppConfig } from "@TenshiJS/config/ConfigManager";
+import { configuredOAuthProviders } from "@TenshiJS/oauth/OAuthConfig";
+import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
+import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
+import EmailService from "@TenshiJS/services/EmailServices/EmailService";
+import { availableEmailLanguages } from "@TenshiJS/utils/htmlTemplateUtils";
+import { TwoFactorService } from "@TenshiJS/builtin/auth/services/TwoFactorService";
+
+/*
+    What the backend really offers, for a front end that has not signed in yet (GET /app/capabilities): it shows only the
+    buttons that work. Every value comes from the configuration and from the modules that are on; it never has a secret, an
+    address of the server or anything of a user. Public: it needs the API key, not a JWT.
+*/
+
+/** The answer of GET /app/capabilities. */
+export interface Capabilities {
+    /** POST /auth/register is open (AUTH.REGISTRATION_ENABLED) */
+    registration: boolean;
+    /** A new account must confirm its email before it can log in (AUTH.REQUIRE_EMAIL_CONFIRMATION) */
+    require_email_confirmation: boolean;
+    /** The forgot password flow can send its email (the email provider sends or saves emails) */
+    password_recovery: boolean;
+    /** The server can set up and check two-factor authentication (TWO_FACTOR.ENCRYPTION_KEY is set) */
+    two_factor: boolean;
+    /** The social login providers that are on and configured ("google", "github"...) */
+    oauth_providers: string[];
+    tenancy: "single" | "multi";
+    /** The policy of the open sessions (AUTH.SESSIONS) */
+    sessions: { max_per_user: number; on_limit: "close_oldest" | "refuse_new" };
+    /** The module email is on: the emails of news, with their one-click unsubscribe and the switch of the profile */
+    news_emails: boolean;
+    /** The languages of the emails of the backend */
+    languages: string[];
+}
+
+/** How many seconds the answer is kept (the header Cache-Control of the route and the memory of the service). */
+export const CAPABILITIES_CACHE_SECONDS = 5;
+
+let cached: { at: number; value: Capabilities } | null = null;
+
+/** Tests only: forget the answer kept in memory. */
+export function resetCapabilitiesCacheForTests(): void {
+    cached = null;
+}
+
+/** The capabilities of [config] (not kept: see capabilities()). */
+export function capabilitiesOf(config: AppConfig): Capabilities {
+    return {
+        registration: config.AUTH.REGISTRATION_ENABLED,
+        require_email_confirmation: config.AUTH.REQUIRE_EMAIL_CONFIRMATION,
+        // A "log" transporter (or a provider without its settings, which becomes "log") sends nothing: the flow could not work
+        password_recovery: EmailService.getInstance().getTransporterName() !== "log",
+        two_factor: TwoFactorService.isConfigured(),
+        oauth_providers: configuredOAuthProviders(config.OAUTH).sort(),
+        tenancy: isMultiTenant() ? "multi" : "single",
+        sessions: { max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT },
+        news_emails: isModuleActive("email"),
+        languages: availableEmailLanguages(),
+    };
+}
+
+/** The capabilities, kept CAPABILITIES_CACHE_SECONDS seconds (a configuration change shows up within them). */
+export function capabilities(config: AppConfig, now: number = Date.now()): Capabilities {
+    if (cached === null || now - cached.at >= CAPABILITIES_CACHE_SECONDS * 1000) {
+        cached = { at: now, value: capabilitiesOf(config) };
+    }
+    return cached.value;
+}

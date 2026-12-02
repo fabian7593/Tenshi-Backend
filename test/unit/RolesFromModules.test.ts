@@ -40,7 +40,7 @@ function seedFromModules(mode: 'single' | 'multi' = 'single') {
     const catalog = permissionCatalog(moduleRegistry.permissions());
     const roles = desiredRoles({ ...config, TENANCY: { ...config.TENANCY, MODE: mode } })
         .map(role => ({ code: role.code, system_key: role.systemKey }));
-    const grants = plannedGrants(roles, catalog, new Set(roles.map(role => role.code)), new Set(catalog.map(entry => entry.key)));
+    const grants = plannedGrants(roles, catalog, new Set(roles.map(role => role.code)), new Set(catalog.map(entry => entry.key)), mode);
     const of = (code: string) => grants.filter(([role]) => role === code).map(([, key]) => key).sort();
     return { catalog, roles, of };
 }
@@ -62,9 +62,10 @@ describe('A new database gets its roles and permissions from the modules (no rol
         expect(of(config.ROLES.CLIENT_ROLE)).toEqual([...CLIENT_GRANTS_WITH_ROLES_JSON].sort());
     });
 
-    it('the admin role gets every permission of the modules except role.manage (the grants of the client are added at the start by holdClientPermissions)', () => {
+    it('the admin role gets every permission of the modules except role.manage and the ones only an owner has (the grants of the client are added at the start by holdClientPermissions)', () => {
         const { catalog, of } = seedFromModules();
-        const everything = catalog.map(entry => entry.key).filter(key => key !== 'role.manage').sort();
+        // Only the owner of an organization closes it or hands it over (and role.manage is the super admin's)
+        const everything = catalog.map(entry => entry.key).filter(key => !['role.manage', 'organization.close', 'organization.transfer'].includes(key)).sort();
         expect(of(config.ROLES.ADMIN_ROLE)).toEqual(everything);
         expect(everything).toEqual(expect.arrayContaining(['user.update', 'payment.update', 'audit.get_all', 'role.get_all', 'role.assign', 'session.revoke', 'ui.audit']));
         // The clients' functions are a subset of the admin's: nothing needs to be added for the admin to give the client role
@@ -76,6 +77,23 @@ describe('A new database gets its roles and permissions from the modules (no rol
         expect(of(SUPER)).toEqual([]);
         const keys = new Set(catalog.map(entry => entry.key));
         expect(SAMPLE_ONLY.filter(key => keys.has(key))).toEqual([]);
+    });
+
+    it('in multi-tenant mode the admin gets only permissions of the organization scope, and the owner what it needs to give the admin role', () => {
+        const { catalog, of } = seedFromModules('multi');
+        const scopeOf = new Map(catalog.map(entry => [entry.key, entry.scope]));
+        const admin = of(config.ROLES.ADMIN_ROLE);
+        expect(admin.length).toBeGreaterThan(10);
+        expect(admin.filter(key => scopeOf.get(key) !== 'organization')).toEqual([]);
+        expect(admin).toEqual(expect.arrayContaining(['organization.update', 'organization.invite', 'organization.member_manage', 'organization.member_read', 'ui.organizations', 'role.get_all']));
+        // Nothing that reaches the whole platform, and nothing only an owner has
+        expect(admin).not.toEqual(expect.arrayContaining(['user.get_all']));
+        for (const key of ['user.get_all', 'audit.get_all', 'organization.get_all', 'plan.create', 'credits.adjust', 'role.manage', 'role.assign', 'organization.close', 'organization.transfer']) {
+            expect(admin).not.toContain(key);
+        }
+        // The owner holds everything the admin has (it gives the role) and what only it has
+        const owner = of(config.TENANCY.OWNER_ROLE);
+        expect(owner).toEqual(expect.arrayContaining(['organization.close', 'organization.transfer']));
     });
 
     it('in multi-tenant mode the owner gets what the client gets, plus what the modules declare for it', () => {

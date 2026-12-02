@@ -1,5 +1,6 @@
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { WebhookEndpoint } from "tenshi/entity/WebhookEndpoint";
+import { ListQuery, applyListQuery } from "tenshi/generics/ListQuery";
 
 /** An endpoint and the role of its owner (to know whether it may receive the events of every user). */
 export interface EndpointWithOwnerRole {
@@ -20,11 +21,13 @@ export class WebhookEndpointRepository extends GenericRepository {
     }
 
     /** One page of endpoints (of [userId], or of everybody when null), the newest first. */
-    async listEndpoints(userId: string | null, page: number, size: number): Promise<{ rows: WebhookEndpoint[]; total: number }> {
+    async listEndpoints(userId: string | null, page: number, size: number, list: ListQuery | null = null): Promise<{ rows: WebhookEndpoint[]; total: number }> {
         await this.ready();
         const query = this.getRepository().createQueryBuilder("e");
         if (userId !== null) query.where("e.user_id = :userId", { userId });
-        const [rows, total] = await query.orderBy("e.id", "DESC").skip((page - 1) * size).take(size).getManyAndCount();
+        query.orderBy("e.id", "DESC");
+        if (list !== null) applyListQuery(query, "e", list);
+        const [rows, total] = await query.skip((page - 1) * size).take(size).getManyAndCount();
         return { rows, total };
     }
 

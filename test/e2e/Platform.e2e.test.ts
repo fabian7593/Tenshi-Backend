@@ -77,9 +77,11 @@ describeWithDb('e2e: readiness, cluster-safe sessions, lockout, uniform register
         jest.restoreAllMocks();
     });
 
+    // The emails lead to the front end (EMAIL.LINKS): the page of /confirm/{token} calls GET /confirmation_register/:token
+    const FRONT_PATH: Record<string, string> = { confirmation_register: 'confirm', verify_forgot_password: 'reset-password' };
     function linkToken(kind: string, toMail: string): string {
-        const email = [...sentEmails].reverse().find(e => e.toMail === toMail && e.message.includes(kind));
-        const match = email?.message.match(new RegExp(`${kind}/([A-Za-z0-9._-]+)`));
+        const email = [...sentEmails].reverse().find(e => e.toMail === toMail && e.message.includes(`/${FRONT_PATH[kind] ?? kind}/`));
+        const match = email?.message.match(new RegExp(`/${FRONT_PATH[kind] ?? kind}/([A-Za-z0-9._-]+)`));
         if (!match) throw new Error(`no ${kind} link was sent to ${toMail}`);
         return match[1];
     }
@@ -130,7 +132,7 @@ describeWithDb('e2e: readiness, cluster-safe sessions, lockout, uniform register
 
         const notice = sentEmails.slice(first).find(e => e.toMail === emailOf('ana'));
         expect(notice?.message).toContain('You already have an account');
-        expect(notice?.message).not.toContain('confirmation_register');
+        expect(notice?.message).not.toContain('/confirm/');
         // The existing account did not change: the old password still works
         expect((await login(emailOf('ana'))).status).toBe(200);
     });

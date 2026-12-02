@@ -15,6 +15,7 @@ import { SessionService, ChallengePayload } from "@TenshiJS/builtin/auth/service
 import { TwoFactorError, TwoFactorService } from "@TenshiJS/builtin/auth/services/TwoFactorService";
 import { TWO_FACTOR_RULES } from "@TenshiJS/builtin/auth/utils/TwoFactorErrorRules";
 import { answerRuleErrorOrGeneral } from "@TenshiJS/errors/answerRuleError";
+import { SESSION_LIMIT_RULES } from "@TenshiJS/builtin/auth/utils/AuthErrorRules";
 import RecoveryCodeRepository from "@TenshiJS/builtin/auth/repositories/RecoveryCodeRepository";
 
 /*
@@ -80,7 +81,7 @@ export default class TwoFactorController extends GenericController {
 
     /** The answer of a TwoFactorError (any other error is a general error). */
     private async answerError(reqHandler: RequestHandler, error: any) {
-        return answerRuleErrorOrGeneral(this.httpExec(reqHandler), error, TWO_FACTOR_RULES, { method: reqHandler.getMethod(), controller: this.getControllerName() });
+        return answerRuleErrorOrGeneral(this.httpExec(reqHandler), error, [TWO_FACTOR_RULES, SESSION_LIMIT_RULES], { method: reqHandler.getMethod(), controller: this.getControllerName() });
     }
 
     //*************************************** */

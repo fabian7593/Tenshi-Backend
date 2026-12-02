@@ -9,6 +9,16 @@ import GenericRepository from "@TenshiJS/generics/Repository/GenericRepository";
 import EmailService from "@TenshiJS/services/EmailServices/EmailService";
 import { getEmailTemplate, getMessageEmail } from "@TenshiJS/utils/htmlTemplateUtils";
 import { PreferenceService } from "@TenshiJS/preferences/PreferenceService";
+import { emailDefinition, renderEmail } from "@TenshiJS/services/EmailServices/EmailCatalog";
+
+// The variables of a notification as the strings the catalog needs
+function stringVariables(variables: Record<string, unknown>): Record<string, string> {
+    const result: Record<string, string> = {};
+    for (const [key, value] of Object.entries(variables)) {
+        if (value !== undefined && value !== null) result[key] = String(value);
+    }
+    return result;
+}
 
 // Sends an email and stores a user notification, on the channels the receiver allows (preferences)
 export async function sendEmailAndUserNotification(userNotifications: any, variables: any): Promise<UserNotification | null> {
@@ -74,7 +84,10 @@ export async function sendEmailAndUserNotification(userNotifications: any, varia
         };
 
         // Render the final HTML email using the selected template and variables
-        const htmlBody = await getEmailTemplate(template, user.language, variables);
+        // An email of the catalog (the default "notificationEmail", with the design of the brand) or, for a
+        // project's own HTML file in tenshi/templates, the plain variable replacement of before
+        const rendered = emailDefinition(template) ? renderEmail(template, user.language, stringVariables(variables)) : null;
+        const htmlBody = rendered ? rendered.html : getEmailTemplate(template, user.language, variables);
 
         // Send the email to the user who receives the notification
         const emailService = EmailService.getInstance();
@@ -83,6 +96,7 @@ export async function sendEmailAndUserNotification(userNotifications: any, varia
             subject,
             message: htmlBody,
             attachments: [],
+            ...(rendered ? { category: rendered.category } : {}),
         });
         }
     }

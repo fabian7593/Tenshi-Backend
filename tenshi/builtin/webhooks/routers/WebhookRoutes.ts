@@ -1,5 +1,6 @@
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
 import WebhookController from "@TenshiJS/builtin/webhooks/controllers/WebhookController";
+import { WEBHOOK_LIST } from "@TenshiJS/generics/CoreListSpecs";
 
 /** Permission module of the outgoing webhooks. */
 export const WEBHOOK_MODULE = "WEBHOOK";
@@ -34,6 +35,7 @@ class WebhookRoutes extends GenericRoutes {
 
         this.router.get(`${base}/events`, (req: Request, res: Response) => controller().events(this.handler(req, res, "webhookEvents")));
         this.router.get(`${base}/endpoints`, (req: Request, res: Response) => controller().list(this.handler(req, res, "listWebhookEndpoints")));
+        this.describe("get", `${base}/endpoints`, { summary: "The webhook endpoints", list: WEBHOOK_LIST });
         this.router.post(`${base}/endpoints`, (req: Request, res: Response) => controller().create(this.handler(req, res, "createWebhookEndpoint")));
         this.router.get(`${base}/endpoints/:id`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getWebhookEndpoint")));
         this.router.put(`${base}/endpoints/:id`, (req: Request, res: Response) => controller().update(this.handler(req, res, "updateWebhookEndpoint")));

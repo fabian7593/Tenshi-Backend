@@ -93,6 +93,12 @@ interface ServerConfig {
     /** Optional: extra API keys limited to some routes (see tenshi/utils/apiKeyUtils.ts). */
     SCOPED_API_KEYS?: ScopedApiKeyConfig[];
     /**
+     * The API keys of the clients (2.1): one for the web and one for each mobile app, so one can be turned off without
+     * touching the others. Only the SHA-256 of each key is stored (npm run tenshi apikey create). SECRET_API_KEY still works
+     * as one more key. See tenshi/utils/apiKeyUtils.ts.
+     */
+    API_KEYS?: ApiKeyConfig[];
+    /**
      * true (default) = the configuration file is watched and applied without a
      * restart (see ConfigManager.reload). Changing this key itself needs a restart.
      */
@@ -108,6 +114,18 @@ export interface TrustedClientIpConfig {
     PROXY_KEY_HEADER: string;
     /** The key of the trusted server (a secret) */
     PROXY_KEY: string;
+}
+
+/** One key of SERVER.API_KEYS (the value of the key is never stored: only its hash). */
+export interface ApiKeyConfig {
+    /** What the logs and the audit keep to say which key was used ("web", "ios-app") */
+    id: string;
+    /** A name for people ("Web of the company") */
+    name: string;
+    /** The SHA-256 of the key, 64 hex characters */
+    hash: string;
+    /** false = the key is turned off (it is refused) */
+    enabled: boolean;
 }
 
 export interface ScopedApiKeyConfig {
@@ -160,9 +178,24 @@ interface JwtTokenConfig {
     SECRET_KEY: string;
 }
 
+interface RefreshTokenConfig extends JwtTokenConfig {
+    /**
+     * true = every POST /auth/refresh_token answers a new refresh token and the old one stops working; using an
+     * old one again closes the whole session (reuse detection). false (default, so 2.0 clients keep working) =
+     * the refresh token stays the same until it expires. The file written by `tenshi init` sets it to true.
+     */
+    ROTATE: boolean;
+    /**
+     * Seconds after a rotation in which the token that was just replaced is still accepted ONCE MORE and answers the
+     * same successor (two instances of a web refreshing at the same moment). 0 = strict: any reuse closes the session.
+     * Default 10, at most 60. After the window a reuse closes the whole session.
+     */
+    REUSE_GRACE_SECONDS: number;
+}
+
 interface JwtConfig {
     MAIN_TOKEN: JwtTokenConfig;
-    REFRESH_TOKEN: JwtTokenConfig;
+    REFRESH_TOKEN: RefreshTokenConfig;
     FORGOT_PASS_TOKEN: JwtTokenConfig;
     REGISTER_TOKEN: JwtTokenConfig;
     /**
@@ -291,16 +324,19 @@ interface LogConfig {
 }
 
 /** The email providers Tenshi knows (EMAIL.PROVIDER). */
-export const EMAIL_PROVIDERS = ["smtp", "brevo", "resend", "log"] as const;
+export const EMAIL_PROVIDERS = ["smtp", "brevo", "resend", "log", "outbox"] as const;
 export type EmailProvider = typeof EMAIL_PROVIDERS[number];
 
 interface EmailConfig {
     /**
      * "smtp" (default: any SMTP server with HOST/PORT/SECURE), "brevo" (Brevo HTTP API, BREVO_API_KEY),
-     * "resend" (Resend HTTP API, RESEND_API_KEY) or "log" (nothing is sent; development and tests).
+     * "resend" (Resend HTTP API, RESEND_API_KEY), "log" (nothing is sent; development and tests) or
+     * "outbox" (nothing is sent; every email is saved in OUTBOX_DIR; development only, refused in production).
      * When the chosen provider has no settings, nothing is sent either (a warning is printed at startup).
      */
     PROVIDER: EmailProvider;
+    /** Folder of the "outbox" provider: one .html and one .eml per email (default ./.tenshi/outbox, in .gitignore) */
+    OUTBOX_DIR: string;
     /** SMTP server, e.g. smtp-relay.brevo.com or the host of your mail provider */
     HOST: string;
     PORT: number;
@@ -312,12 +348,53 @@ interface EmailConfig {
     BREVO_API_KEY: string;
     /** API key of Resend (a secret), only for PROVIDER "resend" (env TENSHI_EMAIL_RESEND_API_KEY) */
     RESEND_API_KEY: string;
+    /** Secret (whsec_...) of the webhook of Resend, which signs with Svix: bounces and complaints (env TENSHI_EMAIL_RESEND_WEBHOOK_SECRET) */
+    RESEND_WEBHOOK_SECRET: string;
     EMAIL_FROM: string;
     /**
      * true = EmailService.sendEmail() puts the email in the durable queue (job "email.send", retried
      * with backoff) and answers at once; false (default) = it is sent during the call.
      */
     USE_QUEUE: boolean;
+    /** The look of every email (tenshi/services/EmailServices/Layout): defaults match the neon template of Tenshi Frontend */
+    BRAND: EmailBrandConfig;
+    /** Where the buttons of the emails lead (EmailLinks.ts) */
+    LINKS: EmailLinksConfig;
+    /** true = an email welcomes the user once the account is confirmed (default false) */
+    WELCOME_EMAIL: boolean;
+    /** true = an email warns of a login from a device the user never used (default false) */
+    NEW_DEVICE_ALERT: boolean;
+}
+
+export interface EmailBrandConfig {
+    /** Name in the header and footer (default: COMPANY.NAME) */
+    NAME: string;
+    /** Optional logo (https image). Without it the header shows the diamond and the name */
+    LOGO_URL: string;
+    /** Color of the main button and the links (default #38BDF8) */
+    ACCENT: string;
+    /** Text color of the main button: "auto" picks black or white, the one with more WCAG contrast; or a hex color */
+    ACCENT_TEXT: string;
+    /** Background of the header (default #05070A) */
+    HEADER_BACKGROUND: string;
+    /** Extra line in the footer (an address, a legal note...) */
+    FOOTER_TEXT: string;
+}
+
+export interface EmailLinksConfig {
+    /** "frontend" (default): links to COMPANY.FRONT_END_HOST with the paths below; "backend": the links of 2.0 (backend routes) */
+    MODE: "frontend" | "backend";
+    /** Paths in "frontend" mode; {token} is replaced by the token */
+    CONFIRM_ACCOUNT: string;
+    RESET_PASSWORD: string;
+    CONFIRM_EMAIL: string;
+    UNSUBSCRIBE: string;
+    /** Where "log in" buttons go (default: COMPANY.LOGIN_URL) */
+    LOGIN: string;
+    /** Where the invitation button goes in "frontend" mode */
+    ACCEPT_INVITATION: string;
+    /** The page that asks for the email to recover the password ("recover your password" buttons) */
+    FORGOT_PASSWORD: string;
 }
 
 /** The durable job queue in the database (table jobs, see tenshi/queue). Every key is read live. */
@@ -806,6 +883,60 @@ export interface RolesConfig {
     CACHE_CHECK_SECONDS: number;
 }
 
+/** The policy of the open sessions of a user (AUTH.SESSIONS). */
+export interface AuthSessionsConfig {
+    /** 0 = no limit (default). 1 = one session: a login closes the others. N = at most N open sessions. */
+    MAX_PER_USER: number;
+    /** What a login does when the user already has MAX_PER_USER sessions: close the oldest ones, or refuse the new one (409 too_many_sessions) */
+    ON_LIMIT: "close_oldest" | "refuse_new";
+}
+
+/** The sign-in routes that Tenshi 2.x keeps only for compatibility (see docs UPGRADING). */
+export interface AuthConfig {
+    /**
+     * true (default in 2.x) = GET /refresh_token/{refreshToken} still works and answers a Deprecation header
+     * (the token travels in the URL and can land in access logs). false = it answers 404. Removed in 3.0.
+     */
+    LEGACY_GET_REFRESH: boolean;
+    /**
+     * true (default) = a new account is pending until the emailed link confirms it (and the login of a
+     * pending account answers 403 account_not_confirmed when the password is right). false = the account
+     * is active at once, for projects that do not want the confirmation (config check warns in production).
+     */
+    REQUIRE_EMAIL_CONFIRMATION: boolean;
+    /** How many sessions a user may have open at the same time (see AuthSessionsConfig) */
+    SESSIONS: AuthSessionsConfig;
+    /** false = POST /auth/register answers 403 registration_disabled (accounts come from an administrator or the social login); default true */
+    REGISTRATION_ENABLED: boolean;
+    /** How long the link of POST /me/email works, in minutes (default 60) */
+    EMAIL_CHANGE_TTL_MINUTES: number;
+    /** The limits of POST /auth/resend_confirmation, counted in a window (per email, and per client IP) */
+    RESEND_CONFIRMATION: { MAX_PER_EMAIL: number; MAX_PER_IP: number; WINDOW_SECONDS: number };
+    /** What a password must follow (register, reset, new users): see tenshi/security/PasswordPolicy.ts */
+    PASSWORD_POLICY: PasswordPolicyConfig;
+}
+
+/**
+ * The password policy (AUTH.PASSWORD_POLICY). The defaults are the rule of 2.1: 8 to 128 characters with a
+ * lowercase letter, an uppercase letter, a digit and a symbol. NIST SP 800-63B prefers length over
+ * composition rules: lower the REQUIRE_* flags and raise MIN_LENGTH if you follow it (see docs auth).
+ */
+export interface PasswordPolicyConfig {
+    /** 8 to 64. Default 8 (config check warns below 12 in production) */
+    MIN_LENGTH: number;
+    /** 64 to 1024. Default 128 */
+    MAX_LENGTH: number;
+    REQUIRE_LOWERCASE: boolean;
+    REQUIRE_UPPERCASE: boolean;
+    REQUIRE_DIGIT: boolean;
+    /** A symbol is anything that is not a letter, a mark, a digit or a space (Unicode aware) */
+    REQUIRE_SYMBOL: boolean;
+    /** Refuses a password that holds the part before the @ of the email or a part of the name of 4+ characters */
+    BLOCK_PERSONAL_INFO: boolean;
+    /** Path of a text file with one forbidden password per line (# starts a comment), or null for none */
+    BLOCKLIST_FILE: string | null;
+}
+
 /** The sessions of the users (table user_sessions, see tenshi/builtin/auth). */
 export interface SessionsConfig {
     /** Sessions that ended (or expired) more than this many days ago are deleted by a daily job (0 = keep them) */
@@ -880,6 +1011,7 @@ export interface AppConfig {
     PRIVACY: PrivacyConfig;
     ROLES: RolesConfig;
     SESSIONS: SessionsConfig;
+    AUTH: AuthConfig;
     TENANCY: TenancyConfig;
     QUEUE: QueueConfig;
     WEBHOOKS: WebhooksConfig;
@@ -1026,6 +1158,7 @@ export const ENV_OVERRIDES: ReadonlyArray<[string, string, OverrideType]> = Obje
     ["TENSHI_EMAIL_AUTH_PASSWORD", "EMAIL.AUTH_PASSWORD", "string"],
     ["TENSHI_EMAIL_FROM", "EMAIL.EMAIL_FROM", "string"],
     ["TENSHI_EMAIL_RESEND_API_KEY", "EMAIL.RESEND_API_KEY", "string"],
+    ["TENSHI_EMAIL_RESEND_WEBHOOK_SECRET", "EMAIL.RESEND_WEBHOOK_SECRET", "string"],
     ["TENSHI_EMAIL_BREVO_API_KEY", "EMAIL.BREVO_API_KEY", "string"],
     ["TENSHI_TRUSTED_PROXY_KEY", "SERVER.TRUSTED_CLIENT_IP.PROXY_KEY", "string"],
     ["TENSHI_AWS_BUCKET_NAME", "FILE_STORAGE.AWS.BUCKET_NAME", "string"],
@@ -1256,6 +1389,7 @@ export function normalizeConfig(config: any): AppConfig {
     config.SERVER.SHUTDOWN_TIMEOUT_MS = positiveNumber(config.SERVER.SHUTDOWN_TIMEOUT_MS, 15000);
     config.SERVER.RATE_LIMIT.STORE = config.SERVER.RATE_LIMIT.STORE === "database" ? "database" : "memory";
     config.SERVER.SCOPED_API_KEYS = Array.isArray(config.SERVER.SCOPED_API_KEYS) ? config.SERVER.SCOPED_API_KEYS : [];
+    config.SERVER.API_KEYS = normalizeApiKeys(config.SERVER.API_KEYS);
     config.SERVER.TRUSTED_CLIENT_IP = {
         ENABLED: false, HEADER: "x-client-ip", PROXY_KEY_HEADER: "x-proxy-key", PROXY_KEY: "",
         ...(config.SERVER.TRUSTED_CLIENT_IP ?? {}),
@@ -1274,6 +1408,9 @@ export function normalizeConfig(config: any): AppConfig {
     config.JWT = config.JWT ?? {};
     config.JWT.REVOCATION_STORE = config.JWT.REVOCATION_STORE === "memory" ? "memory" : "database";
     config.JWT.REVOCATION_CACHE_SECONDS = nonNegativeNumber(config.JWT.REVOCATION_CACHE_SECONDS, 5);
+    // Refresh token rotation: off unless asked (a 2.0 client keeps its refresh token), see JWT.REFRESH_TOKEN.ROTATE
+    config.JWT.REFRESH_TOKEN.ROTATE = flag(config.JWT.REFRESH_TOKEN.ROTATE, false);
+    config.JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS = Math.min(60, Math.floor(nonNegativeNumber(config.JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS, 10)));
 
     // Files: a local folder unless S3 is configured (older configs only had the AWS block)
     config.FILE_STORAGE = config.FILE_STORAGE ?? {};
@@ -1297,6 +1434,25 @@ export function normalizeConfig(config: any): AppConfig {
     config.EMAIL.AUTH_PASSWORD = config.EMAIL.AUTH_PASSWORD ?? "";
     config.EMAIL.BREVO_API_KEY = config.EMAIL.BREVO_API_KEY ?? "";
     config.EMAIL.RESEND_API_KEY = config.EMAIL.RESEND_API_KEY ?? "";
+    config.EMAIL.RESEND_WEBHOOK_SECRET = config.EMAIL.RESEND_WEBHOOK_SECRET ?? "";
+    config.EMAIL.OUTBOX_DIR = typeof config.EMAIL.OUTBOX_DIR === "string" && config.EMAIL.OUTBOX_DIR.trim() !== "" ? config.EMAIL.OUTBOX_DIR : "./.tenshi/outbox";
+    config.EMAIL.WELCOME_EMAIL = flag(config.EMAIL.WELCOME_EMAIL, false);
+    config.EMAIL.NEW_DEVICE_ALERT = flag(config.EMAIL.NEW_DEVICE_ALERT, false);
+    const text = (value: unknown, fallback: string): string => typeof value === "string" && value.trim() !== "" ? value.trim() : fallback;
+    const brand = config.EMAIL.BRAND ?? {};
+    config.EMAIL.BRAND = {
+        NAME: text(brand.NAME, ""), LOGO_URL: text(brand.LOGO_URL, ""), ACCENT: text(brand.ACCENT, "#38BDF8"),
+        ACCENT_TEXT: text(brand.ACCENT_TEXT, "auto"), HEADER_BACKGROUND: text(brand.HEADER_BACKGROUND, "#05070A"),
+        FOOTER_TEXT: text(brand.FOOTER_TEXT, ""),
+    };
+    const links = config.EMAIL.LINKS ?? {};
+    config.EMAIL.LINKS = {
+        MODE: links.MODE === "backend" ? "backend" : "frontend",
+        CONFIRM_ACCOUNT: text(links.CONFIRM_ACCOUNT, "/confirm/{token}"), RESET_PASSWORD: text(links.RESET_PASSWORD, "/reset-password/{token}"),
+        CONFIRM_EMAIL: text(links.CONFIRM_EMAIL, "/confirm-email/{token}"), UNSUBSCRIBE: text(links.UNSUBSCRIBE, "/unsubscribe/{token}"),
+        LOGIN: text(links.LOGIN, ""), ACCEPT_INVITATION: text(links.ACCEPT_INVITATION, "/accept-invitation/{token}"),
+        FORGOT_PASSWORD: text(links.FORGOT_PASSWORD, "/forgot-password"),
+    };
 
     // AI: off unless the configuration turns it on (older configs have no AI section)
     config.AI = normalizeAIConfig(config.AI);
@@ -1309,6 +1465,7 @@ export function normalizeConfig(config: any): AppConfig {
     // The roles in the database and the sessions of the users
     config.ROLES = normalizeRolesConfig(config.ROLES);
     config.SESSIONS = normalizeSessionsConfig(config.SESSIONS);
+    config.AUTH = normalizeAuthConfig(config.AUTH);
     // Single or multi-tenant (after ROLES: the member role defaults to the client role)
     config.TENANCY = normalizeTenancyConfig(config.TENANCY, config.ROLES);
     // The public routes of these flows, also for configs written before them (only added when missing)
@@ -1623,12 +1780,26 @@ export const SECURITY_ROUTES_WITHOUT_JWT: ReadonlyArray<string> = Object.freeze(
     "/auth/2fa/verify",
     "/auth/2fa/enroll",
     "/auth/2fa/enroll/confirm",
+    // The password policy is public (the sign-up form shows it before the user types): the API key still applies
+    "/auth/password-policy",
+    // A new confirmation email for an account that has none yet (the user cannot log in to ask)
+    "/auth/resend_confirmation",
+    // What the backend offers, before any sign-in (the API key still applies)
+    "/app/capabilities",
+    // The link of the email of a change of email (POST /me/email): the token of the link is the proof
+    "/me/email/confirm/:token",
+    // The links of the emails of news (unsubscribe in one click, RFC 8058; the signed token is the proof) and the
+    // webhooks of the email provider (the signature of the provider is the proof)
+    "/email/unsubscribe/:token", "/email/resubscribe/:token", "/email/webhooks/:provider",
 ]);
 
 /** The social login pages are opened by the browser (a link, the provider's redirect): no x-api-key. */
 export const SECURITY_ROUTES_WITHOUT_API_KEY: ReadonlyArray<string> = Object.freeze([
     "/auth/oauth/:provider/start",
     "/auth/oauth/:provider/callback",
+    // A link of an email is opened by a browser, which has no API key
+    "/me/email/confirm/:token",
+    "/email/unsubscribe/:token", "/email/resubscribe/:token", "/email/webhooks/:provider",
 ]);
 
 function addMissingEntries(list: string[], entries: ReadonlyArray<string>): void {
@@ -1726,6 +1897,78 @@ export function normalizeRolesConfig(raw: unknown): RolesConfig {
         ADMIN_ROLE: code(roles.ADMIN_ROLE, "admin"),
         CLIENT_ROLE: code(roles.CLIENT_ROLE, "client"),
         CACHE_CHECK_SECONDS: nonNegativeNumber(roles.CACHE_CHECK_SECONDS, 1),
+    };
+}
+
+/**
+ * SERVER.API_KEYS: only the entries with a valid id, a 64 hex hash and a name stay (config check says which ones are wrong);
+ * "enabled" is true unless it says false.
+ */
+export function normalizeApiKeys(raw: unknown): ApiKeyConfig[] {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set<string>();
+    const keys: ApiKeyConfig[] = [];
+    for (const item of raw) {
+        const entry = objectOrEmpty(item);
+        const id = typeof entry.id === "string" ? entry.id.trim() : "";
+        const hash = typeof entry.hash === "string" ? entry.hash.trim().toLowerCase() : "";
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id) || !/^[0-9a-f]{64}$/.test(hash) || seen.has(id)) continue;
+        seen.add(id);
+        keys.push({ id, name: typeof entry.name === "string" && entry.name.trim() !== "" ? entry.name.trim().slice(0, 100) : id, hash, enabled: flag(entry.enabled, true) });
+    }
+    return keys;
+}
+
+/** AUTH.SESSIONS with every key filled: no limit, and the oldest sessions close when there is one. */
+export function normalizeAuthSessions(raw: unknown): AuthSessionsConfig {
+    const sessions = objectOrEmpty(raw);
+    const max = Number(sessions.MAX_PER_USER);
+    return {
+        MAX_PER_USER: Number.isFinite(max) && max > 0 ? Math.min(1000, Math.trunc(max)) : 0,
+        ON_LIMIT: sessions.ON_LIMIT === "refuse_new" ? "refuse_new" : "close_oldest",
+    };
+}
+
+/** AUTH with every key filled: the deprecated GET refresh route stays on in 2.x. */
+export function normalizeAuthConfig(raw: unknown): AuthConfig {
+    const auth = objectOrEmpty(raw);
+    return {
+        LEGACY_GET_REFRESH: flag(auth.LEGACY_GET_REFRESH, true),
+        REQUIRE_EMAIL_CONFIRMATION: flag(auth.REQUIRE_EMAIL_CONFIRMATION, true),
+        SESSIONS: normalizeAuthSessions(auth.SESSIONS),
+        REGISTRATION_ENABLED: flag(auth.REGISTRATION_ENABLED, true),
+        EMAIL_CHANGE_TTL_MINUTES: clampedWhole(auth.EMAIL_CHANGE_TTL_MINUTES, 60, [5, 1440]),
+        RESEND_CONFIRMATION: {
+            MAX_PER_EMAIL: clampedWhole(objectOrEmpty(auth.RESEND_CONFIRMATION).MAX_PER_EMAIL, 3, [1, 1000]),
+            MAX_PER_IP: clampedWhole(objectOrEmpty(auth.RESEND_CONFIRMATION).MAX_PER_IP, 10, [1, 10000]),
+            WINDOW_SECONDS: clampedWhole(objectOrEmpty(auth.RESEND_CONFIRMATION).WINDOW_SECONDS, 3600, [1, 86400]),
+        },
+        PASSWORD_POLICY: normalizePasswordPolicy(auth.PASSWORD_POLICY),
+    };
+}
+
+/** The limits of AUTH.PASSWORD_POLICY (config check reports a value outside of them; the normalized value is clamped). */
+export const PASSWORD_POLICY_LIMITS = Object.freeze({ MIN_LENGTH: [8, 64], MAX_LENGTH: [64, 1024] }) as { MIN_LENGTH: [number, number]; MAX_LENGTH: [number, number] };
+
+function clampedWhole(value: unknown, fallback: number, [low, high]: [number, number]): number {
+    const parsed = Number(value);
+    if (value === undefined || value === null || value === "" || !Number.isFinite(parsed)) return fallback;
+    return Math.min(high, Math.max(low, Math.trunc(parsed)));
+}
+
+/** AUTH.PASSWORD_POLICY with every key filled and the numbers kept inside their limits. */
+export function normalizePasswordPolicy(raw: unknown): PasswordPolicyConfig {
+    const policy = objectOrEmpty(raw);
+    const file = typeof policy.BLOCKLIST_FILE === "string" && policy.BLOCKLIST_FILE.trim() !== "" ? policy.BLOCKLIST_FILE.trim() : null;
+    return {
+        MIN_LENGTH: clampedWhole(policy.MIN_LENGTH, 8, PASSWORD_POLICY_LIMITS.MIN_LENGTH),
+        MAX_LENGTH: clampedWhole(policy.MAX_LENGTH, 128, PASSWORD_POLICY_LIMITS.MAX_LENGTH),
+        REQUIRE_LOWERCASE: flag(policy.REQUIRE_LOWERCASE, true),
+        REQUIRE_UPPERCASE: flag(policy.REQUIRE_UPPERCASE, true),
+        REQUIRE_DIGIT: flag(policy.REQUIRE_DIGIT, true),
+        REQUIRE_SYMBOL: flag(policy.REQUIRE_SYMBOL, true),
+        BLOCK_PERSONAL_INFO: flag(policy.BLOCK_PERSONAL_INFO, true),
+        BLOCKLIST_FILE: file,
     };
 }
 

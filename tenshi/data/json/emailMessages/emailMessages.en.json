@@ -3,32 +3,122 @@
     "activeAccountPageTitle": "Account Activated Successfully",
     "activeAccountPageMessage": "Your account has been successfully activated. You can now access all the features of {{ companyName }}.",
     "activeAccountPageLogin": "Log in",
-    
-    "forgotPasswordEmailSubject": "Forgot Password",
-    "forgotPasswordEmailTitle": "Password Reset",
-    "forgotPasswordEmailMessage": "We received a request to reset your password for {{ companyName }}. If you did not make this request, you can ignore this email.",
-    "forgotPasswordEmailLink": "To reset your password, please click the following link:",
-    
-    "recoverUserByEmailSubject": "Recover User",
-    "recoverUserByEmailTitle": "Recover User",
-    "recoverUserByEmailMessage": "We received a request to recover your user for {{ companyName }}. If you did not make this request, you can ignore this email.",
-    "recoverUserByEmailLink": "To recover your user, please click the following link:",
-    
-    "registerEmailSubject": "Account Verification",
+
+    "registerEmailSubject": "Confirm your account",
     "registerEmailTitle": "Welcome to {{ companyName }}",
-    "registerEmailMessage": "Thank you for registering with {{ companyName }}. We're excited to have you with us.",
-    "registerEmailLink": "Please click the following link to confirm your registration:",
-    "registerEmailConfirmation": "Confirm Registration",
+    "registerEmailMessage": "Thank you for registering. Confirm your email address to activate your account.",
+    "registerEmailButton": "Confirm account",
 
     "registerExistingEmailSubject": "Registration attempt with your email",
     "registerExistingEmailTitle": "You already have an account",
-    "registerExistingEmailMessage": "Someone tried to create an account on {{ companyName }} with this email, which already has one. If it was you, log in or reset your password. If it was not you, you can ignore this email: your account did not change.",
-    "registerExistingEmailLink": "To log in, please click the following link:",
-    
-    "generalHello":"Hello {{ userName }},",
-    "generalQuestionContact":"If you have any questions, feel free to contact us.",
-    "generalProblemContact":"If you encounter any issues or need further assistance, feel free to contact us.",
-    "generalRegards":"Best regards,",
-    "generalSupport":"{{ companyName }} Support Team",
-    "generalCopyright":"{{ year }} @Copyright - {{ companyName }}"
-  }
+    "registerExistingEmailMessage": "Someone tried to create an account on {{ companyName }} with this email, which already has one.",
+    "registerExistingEmailMessage2": "If it was you, log in or reset your password. Your account did not change.",
+    "registerExistingEmailButton": "Log in",
+
+    "welcomeEmailSubject": "Welcome to {{ companyName }}",
+    "welcomeEmailTitle": "Your account is ready",
+    "welcomeEmailMessage": "Your email is confirmed and your account is active. Welcome aboard!",
+    "welcomeEmailButton": "Log in",
+
+    "accountCreatedByAdminEmailSubject": "Your {{ companyName }} account is ready",
+    "accountCreatedByAdminEmailTitle": "An account was created for you",
+    "accountCreatedByAdminEmailMessage": "An administrator created an account for you on {{ companyName }}. Choose your password to start using it.",
+    "accountCreatedByAdminEmailMessage2": "The link works once and expires soon.",
+    "accountCreatedByAdminEmailButton": "Set your password",
+
+    "recoverUserByEmailSubject": "Recover your account",
+    "recoverUserByEmailTitle": "Recover your account",
+    "recoverUserByEmailMessage": "We received a request to recover your account on {{ companyName }}. Use the button to continue.",
+    "recoverUserByEmailMessage2": "If you did not make this request, you can ignore this email.",
+    "recoverUserByEmailButton": "Recover account",
+
+    "forgotPasswordEmailSubject": "Reset your password",
+    "forgotPasswordEmailTitle": "Reset your password",
+    "forgotPasswordEmailMessage": "We received a request to reset the password of your {{ companyName }} account. The link works once and expires soon.",
+    "forgotPasswordEmailButton": "Reset password",
+
+    "passwordChangedEmailSubject": "Your password was changed",
+    "passwordChangedEmailTitle": "Your password was changed",
+    "passwordChangedEmailMessage": "The password of your {{ companyName }} account was just changed, and your other sessions were closed.",
+    "passwordChangedEmailMessage2": "If it was you, you do not need to do anything.",
+    "passwordChangedEmailButton": "Recover your password",
+
+    "emailChangeConfirmEmailSubject": "Confirm your new email",
+    "emailChangeConfirmEmailTitle": "Confirm your new email",
+    "emailChangeConfirmEmailMessage": "Someone asked to use this address as the email of a {{ companyName }} account. If it was you, confirm it with the button. The link works once and expires in {{ minutes }} minutes.",
+    "emailChangeConfirmEmailBoxLabel": "New email",
+    "emailChangeConfirmEmailButton": "Confirm email",
+    "emailChangeConfirmEmailSecurity": "If it was not you, ignore this email: nothing changes.",
+
+    "emailChangeRequestedEmailSubject": "A change of your email was requested",
+    "emailChangeRequestedEmailTitle": "A change of your email was requested",
+    "emailChangeRequestedEmailMessage": "Someone asked to change the email of your {{ companyName }} account. Nothing changes until the new address confirms it.",
+    "emailChangeRequestedEmailBoxLabel": "Requested email",
+    "emailChangeRequestedEmailButton": "Recover your password",
+
+    "emailChangedEmailSubject": "The email of your account was changed",
+    "emailChangedEmailTitle": "The email of your account was changed",
+    "emailChangedEmailMessage": "The email of your {{ companyName }} account was changed and every session was closed. From now on you log in with the new email and the emails go there.",
+    "emailChangedEmailBoxLabel": "New email",
+    "emailChangedEmailButton": "Log in",
+
+    "twoFactorEnabledEmailSubject": "Two-step verification is on",
+    "twoFactorEnabledEmailTitle": "Two-step verification is on",
+    "twoFactorEnabledEmailMessage": "Two-step verification was turned on for your {{ companyName }} account. From now on, logging in asks for a code from your authenticator app.",
+    "twoFactorEnabledEmailMessage2": "Keep your recovery codes in a safe place.",
+    "twoFactorEnabledEmailButton": "Recover your password",
+
+    "twoFactorDisabledEmailSubject": "Two-step verification was turned off",
+    "twoFactorDisabledEmailTitle": "Two-step verification is off",
+    "twoFactorDisabledEmailMessage": "Two-step verification was turned off for your {{ companyName }} account. Your account is now protected by your password only.",
+    "twoFactorDisabledEmailButton": "Recover your password",
+
+    "recoveryCodesRegeneratedEmailSubject": "New recovery codes were generated",
+    "recoveryCodesRegeneratedEmailTitle": "New recovery codes",
+    "recoveryCodesRegeneratedEmailMessage": "New recovery codes were generated for your {{ companyName }} account. The old ones no longer work.",
+    "recoveryCodesRegeneratedEmailButton": "Recover your password",
+
+    "accountLockedEmailSubject": "Your account was locked",
+    "accountLockedEmailTitle": "Your account was locked",
+    "accountLockedEmailMessage": "We locked your {{ companyName }} account for a while because of too many failed login attempts.",
+    "accountLockedEmailMessage2": "You can wait or recover your password now to get back in.",
+    "accountLockedEmailButton": "Recover your password",
+
+    "newDeviceLoginEmailSubject": "New login to your account",
+    "newDeviceLoginEmailTitle": "New login to your account",
+    "newDeviceLoginEmailMessage": "Your {{ companyName }} account was accessed from a device we have not seen before. If it was you, you do not need to do anything.",
+    "newDeviceLoginEmailBoxLabel": "Device",
+    "newDeviceLoginEmailButton": "Secure my account",
+
+    "accountDeletedEmailSubject": "Your account was deleted",
+    "accountDeletedEmailTitle": "Your account was deleted",
+    "accountDeletedEmailMessage": "Your {{ companyName }} account and its personal data were deleted, as you asked. We are sorry to see you go.",
+    "accountDeletedEmailMessage2": "This is the last email we send to this address.",
+    "accountDeletedEmailReason": "You received this email because your account was deleted.",
+
+    "dataExportReadyEmailSubject": "Your data export is ready",
+    "dataExportReadyEmailTitle": "Your data export is ready",
+    "dataExportReadyEmailMessage": "The export of your {{ companyName }} data is ready. Log in to download it.",
+    "dataExportReadyEmailButton": "Download my data",
+
+    "organizationInvitationEmailSubject": "You were invited to {{ organization }}",
+    "organizationInvitationEmailTitle": "Join {{ organization }}",
+    "organizationInvitationEmailMessage": "{{ inviter }} invited you to join {{ organization }} on {{ companyName }}.",
+    "organizationInvitationEmailMessage2": "The invitation works once and expires soon. If you did not expect it, ignore this email.",
+    "organizationInvitationEmailButton": "Accept invitation",
+
+    "newsEmailSubject": "News from {{ companyName }}",
+    "newsEmailTitle": "News from {{ companyName }}",
+    "newsEmailMessage": "",
+    "notificationEmailSubject": "{{ companyName }}",
+    "notificationEmailTitle": "{{ companyName }}",
+    "notificationEmailMessage": "",
+
+    "generalHello": "Hello {{ userName }},",
+    "generalFallbackLink": "If the button does not work, copy this link into your browser:",
+    "generalNotYou": "If you did not do this, recover your password right away and contact us.",
+    "generalReasonAccount": "You received this email because of your account on {{ companyName }}.",
+    "generalReasonSecurity": "You received this email because of a security change in your account on {{ companyName }}.",
+    "generalReasonNews": "You received this email because you are subscribed to the news of {{ companyName }}.",
+    "generalUnsubscribe": "Unsubscribe"
+}

@@ -19,6 +19,8 @@ export const SECURITY_AUDIT_ACTIONS: ReadonlyArray<string> = Object.freeze([
     "user.logged_in", "user.login_failed", "user.logged_out", "session.revoked",
     // Second factor and passwords
     "user.two_factor_enabled", "user.two_factor_disabled", "user.password_changed",
+    // The email of the account (the address that receives the reset links)
+    "user.email_change_requested", "user.email_changed",
     // Roles, permissions and their assignments
     "role.created", "role.updated", "role.deleted", "role.permissions_changed", "user.role_changed",
     // The configuration and the modules
@@ -31,7 +33,7 @@ export const SECURITY_AUDIT_ACTIONS: ReadonlyArray<string> = Object.freeze([
     "organization.created", "organization.updated", "organization.closed",
     "organization.member_added", "organization.member_changed", "organization.member_removed",
     "organization.invitation_created", "organization.invitation_accepted", "organization.invitation_revoked",
-    "organization.switched", "tenant.bypassed",
+    "organization.switched", "organization.ownership_transferred", "tenant.bypassed",
 ]);
 
 const SECURITY = new Set(SECURITY_AUDIT_ACTIONS);

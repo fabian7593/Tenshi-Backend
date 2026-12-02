@@ -1,6 +1,7 @@
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
 import CouponDTO from "@TenshiJS/builtin/billing/dtos/CouponDTO";
 import CouponController from "@TenshiJS/builtin/billing/controllers/CouponController";
+import { COUPON_LIST } from "@TenshiJS/generics/CoreListSpecs";
 
 /** Permission module of the admin routes of the coupons: coupon.get_all, coupon.create... */
 export const COUPON_MODULE = "COUPON";
@@ -35,6 +36,7 @@ class CouponRoutes extends GenericRoutes {
         const controller = () => this.getController() as CouponController;
 
         this.router.get(`${base}/get_all`, (req: Request, res: Response) => controller().list(this.handler(req, res, "getCoupons")));
+        this.describe("get", `${base}/get_all`, { summary: "Every coupon", list: COUPON_LIST });
         this.router.get(`${base}/get`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getCouponById")));
         this.router.post(`${base}/add`, (req: Request, res: Response) => controller().create(this.handler(req, res, "insertCoupon")));
         this.router.put(`${base}/edit`, (req: Request, res: Response) => controller().update(this.handler(req, res, "updateCoupon")));

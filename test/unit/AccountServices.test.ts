@@ -1,5 +1,6 @@
 import JWTService from '@TenshiJS/helpers/JWT';
 import HttpAction from '@TenshiJS/helpers/HttpAction';
+import { getMessage } from '@TenshiJS/utils/jsonUtils';
 import { ConstMessagesJson, ConstStatusJson } from '@TenshiJS/consts/Const';
 import { RuleError } from '@TenshiJS/errors/RuleError';
 import { answerRuleError, RuleTable } from '@TenshiJS/errors/answerRuleError';
@@ -7,7 +8,8 @@ import EmailService from '@TenshiJS/services/EmailServices/EmailService';
 import { OAuthError } from '@TenshiJS/oauth/OAuthErrors';
 import { createSignedDownload } from '@TenshiJS/uploads/SignedDownloads';
 import { AuthRuleError, AuthService } from '@TenshiJS/builtin/auth/services/AuthService';
-import { AUTH_RULES } from '@TenshiJS/builtin/auth/utils/AuthErrorRules';
+import { AUTH_RULES, SESSION_LIMIT_RULES } from '@TenshiJS/builtin/auth/utils/AuthErrorRules';
+import { SessionLimitError } from '@TenshiJS/builtin/auth/services/SessionLimit';
 import { OAuthAccountError, OAuthLoginService } from '@TenshiJS/builtin/auth/services/OAuthLoginService';
 import { OAUTH_ACCOUNT_RULES, OAUTH_PROVIDER_RULES } from '@TenshiJS/builtin/auth/utils/OAuthErrorRules';
 import { DocumentRuleError, DocumentService } from '@TenshiJS/builtin/document/services/DocumentService';
@@ -27,7 +29,7 @@ import { USER_RULES } from '@TenshiJS/builtin/user/utils/UserErrorRules';
 function fakeHttp() {
     const fake: any = {
         dynamicError: (status: string, key: string) => ({ kind: 'key', status, key }),
-        dynamicErrorMessageDirectly: (status: string, message: string) => ({ kind: 'message', status, message }),
+        dynamicErrorMessageDirectly: (status: string, message: string, data?: unknown) => ({ kind: 'message', status, message, ...(data !== undefined ? { data } : {}) }),
     };
     return fake as HttpAction;
 }
@@ -52,15 +54,33 @@ describe('the tables of the account routes answer the same statuses and texts', 
             ['consent_type_unknown', ConstStatusJson.VALIDATIONS, ConstMessagesJson.CONSENT_TYPE_UNKNOWN],
             ['role_not_public', ConstStatusJson.FORBIDDEN, ConstMessagesJson.ROLE_AUTH_ERROR],
             ['invalid_credentials', ConstStatusJson.UNAUTHORIZED, ConstMessagesJson.INVALID_CREDENTIALS],
-            ['account_locked', ConstStatusJson.UNAUTHORIZED, ConstMessagesJson.ACCOUNT_LOCKED],
             ['invalid_token', ConstStatusJson.UNAUTHORIZED, ConstMessagesJson.INVALID_TOKEN],
         ];
         for (const [code, status, key] of cases) {
             expect(await answer(new AuthRuleError(code as any, 'x'), AUTH_RULES)).toEqual({ kind: 'key', status, key });
         }
-        // The password policy answers its own message (what the password needs)
-        expect(await answer(new AuthRuleError('password_policy', 'At least 8 characters'), AUTH_RULES))
-            .toEqual({ kind: 'message', status: ConstStatusJson.REGEX, message: 'At least 8 characters' });
+        // The refusals a screen must tell apart carry a stable data { reason } next to the text
+        const withReason: [string, string, string, string][] = [
+            ['account_locked', ConstStatusJson.UNAUTHORIZED, ConstMessagesJson.ACCOUNT_LOCKED, 'account_locked'],
+            ['account_not_confirmed', ConstStatusJson.FORBIDDEN, ConstMessagesJson.ACCOUNT_NOT_CONFIRMED, 'account_not_confirmed'],
+            ['account_suspended', ConstStatusJson.FORBIDDEN, ConstMessagesJson.ACCOUNT_SUSPENDED, 'account_suspended'],
+            ['rate_limited', ConstStatusJson.TOO_MANY_REQUESTS, ConstMessagesJson.TOO_MANY_REQUESTS, 'rate_limited'],
+        ];
+        for (const [code, status, key, reason] of withReason) {
+            expect(await answer(new AuthRuleError(code as any, 'x'), AUTH_RULES))
+                .toEqual({ kind: 'message', status, message: getMessage(key), data: { reason } });
+        }        expect(await answer(new SessionLimitError(), SESSION_LIMIT_RULES))
+            .toEqual({ kind: 'message', status: ConstStatusJson.CONFLICT, message: getMessage(ConstMessagesJson.TOO_MANY_SESSIONS), data: { reason: 'too_many_sessions' } });
+        // The password policy answers the text of the failed rules and their codes (what the password needs)
+        expect(await answer(new AuthRuleError('password_policy', 'x', null, ['too_short', 'missing_symbol']), AUTH_RULES))
+            .toEqual({
+                kind: 'message', status: ConstStatusJson.REGEX,
+                message: 'The password needs at least 8 characters. The password needs a symbol (anything that is not a letter, a number or a space)',
+                data: { field: 'password', rules: ['too_short', 'missing_symbol'] },
+            });
+        // An error without rules still answers the 400 envelope
+        expect(await answer(new AuthRuleError('password_policy', 'x'), AUTH_RULES))
+            .toEqual({ kind: 'message', status: ConstStatusJson.REGEX, message: '', data: { field: 'password', rules: [] } });
     });
 
     it('OAUTH_PROVIDER_RULES and OAUTH_ACCOUNT_RULES', async () => {
@@ -149,6 +169,20 @@ describe('AuthService refuses before it touches an account', () => {
         expect(weak.message).not.toBe('');
         expect((await thrown(() => current.checkPasswordReset(forgotToken, undefined))).code).toBe('password_policy');
         expect((await current.checkPasswordReset(forgotToken, 'Str0ng!Passw0rd#2026')).id).toBe(7);
+    });
+
+    it('the reset accepts any symbol (also a Unicode one) and refuses a space as the only symbol and 129 characters', async () => {
+        const current = service(accountWith(forgotToken));
+        for (const accepted of ['Abc12345-', 'Ñandú2026?', 'frase Larga 9!', 'Aa1€aaaa']) {
+            expect((await current.checkPasswordReset(forgotToken, accepted)).id).toBe(7);
+        }
+        for (const refused of ['Abc 12345 xyz', 'Abcdefg12', 'Ab1!' + 'x'.repeat(125)]) {
+            expect((await thrown(() => current.checkPasswordReset(forgotToken, refused))).code).toBe('password_policy');
+        }
+    });
+
+    it('the login needs a password that is not empty (the rest, in the e2e of the auth routes)', async () => {
+        expect((await thrown(() => service().login(noRequest, { email: 'a@example.com', password: '' }))).code).toBe('required_fields');
     });
 });
 

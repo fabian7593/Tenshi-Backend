@@ -14,6 +14,8 @@ import { camelToUpperSnakeCase, getEntityName } from 'tenshi/utils/generalUtils'
 import IGenericService from 'tenshi/generics/Services/IGenericService';
 import GenericService, { ClientVisibleError } from 'tenshi/generics/Services/GenericService';
 import { runRequestTransaction } from 'tenshi/generics/RequestHandler/RequestTransaction';
+import { withListQuery } from 'tenshi/generics/ListQuery';
+import { listQueryOf } from 'tenshi/helpers/RequestParams';
 
 /** The id of the JWT as text for the logs, or null for a request without JWT. */
 export function jwtUserId(jwtData: JWTObject | null | undefined): string | null {
@@ -294,9 +296,16 @@ export default  class GenericController extends GenericValidation implements IGe
         return runRequestTransaction(reqHandler, () => this.service.getAllService(reqHandler, async (jwtData : JWTObject, httpExec: HttpAction, page: number, size: number) => {
             try {
 
-                // Execute the get all action in the database
-                const entities = await this.getRepository().findAll(reqHandler.getLogicalDelete(), reqHandler.getFilters(), page, size);
-                const pagination = await this.getRepository().count(reqHandler.getLogicalDelete(), reqHandler.getFilters(), page, size);
+                // The sort, the search and the filters the route allows (what it does not allow is ignored, with a Warning header)
+                const spec = reqHandler.getListSpec();
+                let options = reqHandler.getFilters();
+                if (spec !== null) {
+                    options = withListQuery(options, listQueryOf(reqHandler.getRequest(), spec));
+                }
+
+                // Execute the get all action in the database (the count only reads the conditions, never the order)
+                const entities = await this.getRepository().findAll(reqHandler.getLogicalDelete(), options, page, size);
+                const pagination = await this.getRepository().count(reqHandler.getLogicalDelete(), options, page, size);
 
                 if(entities != null && entities != undefined){
                     // Return the success response

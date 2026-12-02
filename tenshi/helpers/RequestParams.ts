@@ -1,6 +1,7 @@
 import { Request } from "express";
 import ConfigManager from "tenshi/config/ConfigManager";
 import { structPagination } from "tenshi/objects/BodyResObject";
+import { ListQuery, ListSpec, announceListWarnings, pageInMemory, parseListQuery } from "tenshi/generics/ListQuery";
 
 /*
     Small readers of the URL of a request, shared by the module controllers that do not use the
@@ -42,6 +43,19 @@ export function pageOf(req: Request): { page: number; size: number } {
         page: Number.isFinite(page) && page > 0 ? page : Number(config.HTTP_REQUEST.PAGE_OFFSET) || 1,
         size: Math.min(maxPageSize, Number.isFinite(size) && size > 0 ? size : Number(config.HTTP_REQUEST.PAGE_SIZE) || 50),
     };
+}
+
+/** The sort, search and filters of the request for the list [spec]. What the list does not allow is ignored and named in a Warning header. */
+export function listQueryOf(req: Request, spec: ListSpec): ListQuery {
+    const list = parseListQuery(req.query as Record<string, unknown>, spec);
+    announceListWarnings(req.res, list);
+    return list;
+}
+
+/** A list already in memory (the roles, the plans, the coupons) answered with the convention: the rows and the pagination block. */
+export function memoryListOf<T extends Record<string, any>>(req: Request, rows: T[], spec: ListSpec): { rows: T[]; pagination: structPagination } {
+    const maxPageSize = Number(ConfigManager.getInstance().getConfig().SERVER.MAX_PAGE_SIZE) > 0 ? Number(ConfigManager.getInstance().getConfig().SERVER.MAX_PAGE_SIZE) : 200;
+    return pageInMemory(rows, listQueryOf(req, spec), req.query as Record<string, unknown>, maxPageSize);
 }
 
 /** The pagination block of the answer. */

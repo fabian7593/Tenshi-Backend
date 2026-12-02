@@ -6,7 +6,8 @@ import { CreditWallet } from "@TenshiJS/entity/CreditRecords";
 import { User } from "@TenshiJS/entity/User";
 import { eventBus } from "@TenshiJS/events/EventBus";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
-import { idParam, pageOf, paginationOf, textQuery } from "@TenshiJS/helpers/RequestParams";
+import { idParam, listQueryOf, pageOf, paginationOf, textQuery } from "@TenshiJS/helpers/RequestParams";
+import { CREDIT_LEDGER_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { creditService } from "@TenshiJS/credits/CreditService";
 import { CreditOwner, creditOwnerOf } from "@TenshiJS/credits/CreditOwner";
 import { CreditError } from "@TenshiJS/credits/CreditErrors";
@@ -47,7 +48,7 @@ export default class CreditController extends ActionController {
     /** A page of the ledger of [owner] with its pagination block. */
     private async historyOf(reqHandler: RequestHandler, owner: CreditOwner) {
         const { page, size } = pageOf(reqHandler.getRequest());
-        const { rows, total } = await creditService().history(owner, page, size);
+        const { rows, total } = await creditService().history(owner, page, size, listQueryOf(reqHandler.getRequest(), CREDIT_LEDGER_LIST));
         return { rows: rows.map(entryToResponse), pagination: paginationOf(total, page, size) };
     }
 

@@ -12,6 +12,13 @@ export interface IEmailOptions {
     fromName?: string;
     /** One plain address for the replies */
     replyTo?: string;
+    /**
+     * "transactional" (default): the account and its security; sent always, except to an address that bounced.
+     * "news": news and marketing; sent only to an address whose status is "ok" (see EmailDelivery.ts) and with the List-Unsubscribe headers.
+     */
+    category?: "transactional" | "news";
+    /** Extra headers (for example List-Unsubscribe); a value with a line break is refused by the transporters */
+    headers?: Record<string, string>;
     attachments?: Array<{
         filename: string;  // File name
         path?: string;     // path of the archive

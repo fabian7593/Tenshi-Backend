@@ -7,6 +7,7 @@ import { Request, Response,
 import {  UserDTO, UserController, 
           regexValidationList, requiredBodyList, 
         } from "@TenshiJS/builtin/user/index";
+import { USER_LIST } from "@TenshiJS/generics/CoreListSpecs";
 
 class UserRoutes extends GenericRoutes {
 
@@ -40,6 +41,7 @@ class UserRoutes extends GenericRoutes {
             new RequestHandlerBuilder(res, req)
                 .setAdapter(new UserDTO(req))
                 .setMethod("get_all")
+                .setListQuery(USER_LIST)
                 .isLogicalDelete()
                 .isValidateRole("USER")
                 .build();

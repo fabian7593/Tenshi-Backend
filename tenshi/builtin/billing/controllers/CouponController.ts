@@ -2,6 +2,8 @@ import { RequestHandler } from "@TenshiJS/modules/index";
 import ActionController from "@TenshiJS/generics/Controller/ActionController";
 import { ConstFunctions, ConstHTTPRequest } from "@TenshiJS/consts/Const";
 import { Coupon } from "@TenshiJS/entity/Coupon";
+import { memoryListOf } from "@TenshiJS/helpers/RequestParams";
+import { COUPON_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
 import CouponDTO from "@TenshiJS/builtin/billing/dtos/CouponDTO";
 import { CouponAdminService } from "@TenshiJS/builtin/billing/services/CouponAdminService";
@@ -22,8 +24,10 @@ export default class CouponController extends ActionController {
 
     /** GET /coupon/get_all */
     async list(reqHandler: RequestHandler): Promise<any> {
-        return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ httpExec }) =>
-            httpExec.successAction(this.dto(reqHandler).entitiesToResponse(await this.coupons.list()), ConstHTTPRequest.GET_ALL_SUCCESS));
+        return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ httpExec }) => {
+            const { rows, pagination } = memoryListOf(reqHandler.getRequest(), this.dto(reqHandler).entitiesToResponse(await this.coupons.list()), COUPON_LIST);
+            return httpExec.successAction(rows, ConstHTTPRequest.GET_ALL_SUCCESS, pagination);
+        });
     }
 
     /** GET /coupon/get?id= */

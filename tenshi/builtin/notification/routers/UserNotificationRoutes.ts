@@ -2,6 +2,7 @@ import { Request, Response, GenericRoutes,
          RequestHandler, RequestHandlerBuilder, FindManyOptions } from "@TenshiJS/modules/index";
 import { default as UserNotificationController } from '@TenshiJS/builtin/notification/controllers/UserNotificationController';
 import { UserNotificationDTO, requiredBodyListUserNotifications } from '@TenshiJS/builtin/notification/index';
+import { USER_NOTIFICATION_LIST } from "@TenshiJS/generics/CoreListSpecs";
 
 /** Permission module of the user notifications. */
 export const USER_NOTIFICATION_MODULE = "USER_NOTIFICATION";
@@ -43,6 +44,7 @@ class UserNotificationRoutes extends GenericRoutes {
                                     new RequestHandlerBuilder(res,req)
                                     .setAdapter(new UserNotificationDTO(req))
                                     .setMethod("getUserNotification")
+                                    .setListQuery(USER_NOTIFICATION_LIST)
                                     .isValidateRole(USER_NOTIFICATION_MODULE)
                                     .isLogicalDelete()
                                     .setFilters({ ...withRelations(), order: { id: "DESC" } })

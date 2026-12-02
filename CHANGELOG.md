@@ -4,6 +4,55 @@ All notable changes to Tenshi are listed here. The format follows [Keep a Change
 
 How to move a project from 1.x to 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.md). Configuration keys: [docs/en/CONFIGURATION.md](docs/en/CONFIGURATION.md).
 
+## [2.1.0] - 2026-11-30
+
+Tenshi 2.1 adds what a web front end needs from the backend. It is a minor version: a 2.0 client keeps working with the default settings. How to move from 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.md), section 16.
+
+### Added
+
+- **Refresh token rotation** (`JWT.REFRESH_TOKEN.ROTATE`): `POST /auth/refresh_token` answers a new refresh token and the old one stops working; using an old one again closes the whole session (security event `session.revoked`). Only the SHA-256 of the token is stored. `JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS` (default 10, `0` = strict) lets two refreshes of the same token at the same moment end on the same successor, kept encrypted.
+- **`GET /me/context`**: the user, role, organization, permissions, `ui` keys, modules that are on, tenancy mode and preferences in one answer.
+- **Scope of the permissions** (`platform` or `organization`, declared in `defineModule`, shown by `GET /permissions`) and, in multi-tenant mode, **the admin as the administrator of one organization** (level 60, organization permissions only, assignable by the owner). New `POST /organization_member/:id/transfer_ownership` and permission `organization.transfer`; new command `npm run tenancy:admin-role`.
+- **The convention of the lists**: `sort`, `order`, `q` and simple filters on every `get_all` of the core, with the allowed values declared per entity (`defineListSpec`, `setListQuery`) and shown in the OpenAPI document; the generator writes them for new entities.
+- **Several API keys** (`SERVER.API_KEYS`, only the SHA-256 stored) and `npm run tenshi apikey create | list | revoke`; the logs and the audit keep the id of the key (`api_key_id`).
+- **Examples** of the request and of the answer of every operation of the OpenAPI document (a test fails without them).
+- **Rules for the password and the email** (`EMAIL_REGEX` and the password policy below): the password takes any symbol (8 to 128 characters, Unicode aware); the email follows a practical rule (254 characters, 64 before the `@`, no dots at the edges or doubled, labels of up to 63 characters). The entries of `regex.json` may have `flags`, `minLength` and `maxLength`, which the OpenAPI document shows as `pattern`, `minLength`, `maxLength` and `x-pattern-flags` on the email and password fields of register, create and edit user, reset password and invitations. The email of a body is trimmed and its domain lowered in one helper (`tenshi/helpers/CredentialRules.ts`). `npm run setup`, `config check` and the production guard validate `SUPER_ADMIN.USER_EMAIL` and `SUPER_ADMIN.PASSWORD`.
+- **Configurable password policy** (`AUTH.PASSWORD_POLICY`: `MIN_LENGTH`, `MAX_LENGTH`, `REQUIRE_LOWERCASE`, `REQUIRE_UPPERCASE`, `REQUIRE_DIGIT`, `REQUIRE_SYMBOL`, `BLOCK_PERSONAL_INFO`, `BLOCKLIST_FILE`), checked by named rules (`too_short`, `too_long`, `missing_lowercase`, `missing_uppercase`, `missing_digit`, `missing_symbol`, `contains_personal_info`, `common_password`, `custom_rule`) in register, reset password and create or edit user; a refused password answers `400` with `data: { field: "password", rules: [...] }`. New public `GET /auth/password-policy` (the rules, never the list). Tenshi ships no list of passwords: a file (`BLOCKLIST_FILE`, compared in lower case and without the digits and symbols at the end) or a `PasswordBlocklist` the project registers (`tenshi/security/PasswordBlocklist.ts`; the core never calls the network). The OpenAPI `pattern` of a password field comes from the policy.
+
+- **Your own account**: `GET` and `PUT /me/profile` (name, phone, language, picture; the email, the role and the status are never read) and `POST /me/password` (needs the current password, follows the password policy, ends the other sessions and keeps this one; a wrong current password answers 400 and counts for the lock of the account). Events `user.profile_updated` and `user.password_changed` with `via: "change"`; an email tells the owner that the password changed. `PUT /user/edit` is still the administration route (`user.update`).
+- **Local mailbox for development** (`EMAIL.PROVIDER: "outbox"`, `EMAIL.OUTBOX_DIR`): each email is saved as `.html` and `.eml` (nothing is sent, nothing of the body goes to the log); the production startup guard refuses it. Mailpit is documented as the external option.
+- **A clear login without enumeration**: a wrong password and an unknown account answer the same 401; with the right password the login says `data.reason` `account_not_confirmed` (403), `account_suspended` (403) or `account_locked` (401, `Retry-After`). `POST /auth/resend_confirmation` (always the same 200, limited per email and per IP), `AUTH.REQUIRE_EMAIL_CONFIRMATION` and `AUTH.REGISTRATION_ENABLED`.
+- **`data.reason` in rule errors** (`{ status, key, reason }` in a `RuleTable`): `current_password_wrong` and `same_as_current` in `POST /me/password`, and the reasons of every new rule below.
+- **Policy of sessions** (`AUTH.SESSIONS.MAX_PER_USER`, `ON_LIMIT` `close_oldest` or `refuse_new` with 409 `too_many_sessions`); the sessions it closes end with the reason `session_limit` and a security event; `GET /me/context` has `sessions`.
+- **Change of email**: `POST /me/email` (current password, new address that is valid, different and free) and the public link `GET /me/email/confirm/:token` (single use, only the SHA-256 stored, `AUTH.EMAIL_CHANGE_TTL_MINUTES`); the old address is told, every session ends, security events `user.email_change_requested` and `user.email_changed`; `GET /me/profile` shows `pending_email`. Migration `PendingEmail`.
+- **News emails and delivery**: `users.email_status` (`ok`, `unsubscribed`, `bounced`, `complained`; migration `EmailStatus`), two categories of email (`transactional`, `news`) checked before every send and counted (`EmailService.metrics()`), one-click unsubscribe (signed link, `List-Unsubscribe` and `List-Unsubscribe-Post`, RFC 8058; `GET`/`POST /email/unsubscribe/:token`, `POST /email/resubscribe/:token`), the switch `news_emails` in `/me/profile`, and the webhooks of the provider (`POST /email/webhooks/:provider`; Resend with the Svix signature, `IEmailWebhookProvider` for another one). No scheduler of campaigns.
+- **`GET /app/capabilities`**: what the backend offers before the sign-in (registration, confirmation, password recovery, 2FA, social login providers, tenancy, sessions, news emails, languages), public and kept for 5 seconds.
+- **Emails with the design of your brand, for every flow**: one base layout (dark header, light card, button with an automatic text color by WCAG contrast, the link in plain text, a footer with the reason; tables, inline CSS, 600 px, a plain-text part and a dark mode) and a catalog of 20 emails in en and es: account (confirm, resend, welcome, created by an admin), password, change of email, security (2FA on and off, recovery codes, account locked, new device), privacy (account deleted, data export ready), organization invitation and news. `EMAIL.BRAND`, `EMAIL.LINKS`, `EMAIL.WELCOME_EMAIL` and `EMAIL.NEW_DEVICE_ALERT`; `config check` validates colors, contrast and links. `renderEmail`, `sendTemplatedEmail` and `registerEmailDefinition` for your own emails.
+- **The buttons lead to the front end** (`COMPANY.FRONT_END_HOST` plus the paths of `EMAIL.LINKS`; `MODE: "backend"` keeps the routes of the server). `GET /confirmation_register/:token`, `/active_user/:token` and `/verify_forgot_password/:token` answer JSON with `Accept: application/json`.
+- **`DELETE /me/email`** cancels the pending change of email.
+- **`npm run tenshi email preview`** writes every email, in every language, light and dark, with an `index.html`; it needs no database and no network.
+
+### Changed
+
+- The `admin` role in multi-tenant mode (see above); `organization.close` belongs only to the owner. `tenancy:to-multi` and `tenancy:to-single` adjust the admin role (`to-single` now asks for `migrate to single` and writes a backup).
+- `AuthService.refresh` answers `{ accessToken, refreshToken }`; the refresh tokens carry a random `jti`; the file `tenshi init` writes has `ROTATE` on.
+- A `sort`, `order`, `q` or filter value a list does not allow is ignored (as in 2.0) and named in a `Warning: 299` header; it never reaches the query. The lists of roles, plans and coupons include the `pagination` block.
+- `config check` warns when `JWT.REFRESH_TOKEN.ROTATE` is off, and (with `--production`) when `AUTH.LEGACY_GET_REFRESH` is on; it validates `SERVER.API_KEYS`. In production one enabled key of `SERVER.API_KEYS` replaces `SERVER.SECRET_API_KEY`.
+
+- **The login no longer validates the complexity of the password** (only that it is not empty and has at most 128 characters; a longer one answers like a wrong password): an account made under an older rule keeps entering and the error does not reveal the rule.
+- A failed regex validation answers the text of the rule (it answered `Message Missed : ...`). The seed of the super administrator skips an email or password that the rules refuse (`npm run setup` stops first and says what is missing).
+- `PASSWORD_REQUIRED_REGEX` is no longer in the `regex.json` of the framework (the password has its own policy). A `PASSWORD_REQUIRED_REGEX` that a project changed in its own `regex.json` still applies, as the rule `custom_rule`, and `config check` says to move it to `AUTH.PASSWORD_POLICY`. The login limit of 128 characters is now `AUTH.PASSWORD_POLICY.MAX_LENGTH`.
+
+- The emails of Tenshi no longer come from HTML files: `registerEmail.html`, `registerExistingEmail.html`, `forgotPasswordEmail.html`, `recoverUserByEmail.html`, `passwordChangedEmail.html`, the three `emailChange...` files and `genericTemplateEmail.html` are removed (`activeAccountPage.html` stays) and the old keys of `emailMessages.<language>.json` with them. A template of your own in `Notification.email_template` still works. UPGRADING, section 16.
+
+### Deprecated
+
+- `GET /refresh_token/{refreshToken}` (the token travels in the URL): `AUTH.LEGACY_GET_REFRESH` (default `true`) keeps it with `Deprecation` and `Link` headers; `false` answers `404`. Removed in 3.0.
+
+### Security
+
+- A stolen refresh token stops working after one use, and its reuse closes the session. A key of a mobile app can be revoked without touching the web. The admin of an organization never reaches another organization or the routes of the platform, and cannot touch the owner.
+
 ## [2.0.0] - 2026-11-30
 
 Tenshi 2.0 turns the framework into a set of modules you turn on and off, splits the framework from the application, and adds the pieces a SaaS needs: organizations, plans, credits, AI agents, search, uploads and a generated API contract.

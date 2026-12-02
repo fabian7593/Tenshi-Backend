@@ -153,6 +153,22 @@ function getNamedLimiter(name: string, maxRequests: number, windowSeconds: numbe
 }
 
 /**
+ * Counts one use of [key] in the named budget (for code that is not a route middleware, for example
+ * "how many emails of this kind for this address"). Returns null while the key is inside its budget, or
+ * the seconds until it may try again. An error of the limiter itself never refuses (returns null).
+ */
+export async function consumeNamedLimit(name: string, key: string, maxRequests: number, windowSeconds: number): Promise<number | null> {
+    try {
+        await getNamedLimiter(name, maxRequests, windowSeconds).consume(key);
+    } catch (rejection) {
+        if (rejection instanceof RateLimiterRes) {
+            return Math.max(1, Math.ceil(rejection.msBeforeNext / 1000));
+        }
+    }
+    return null;
+}
+
+/**
  * A stricter limit for a group of routes (on top of SERVER.RATE_LIMIT), counted per user when the
  * request has a JWT (StartMiddleware runs before the routes) and per client IP otherwise.
  * Expensive routes (AI calls cost tokens and time) get their own budget this way:

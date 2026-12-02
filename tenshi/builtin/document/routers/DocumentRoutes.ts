@@ -10,6 +10,7 @@ import { config } from "@TenshiJS/index";
 import { DocumentController, DocumentDTO, multer } from '@TenshiJS/builtin/document/index';
 import { getUrlParam } from "@TenshiJS/utils/generalUtils";
 import { noProbe } from "@TenshiJS/openapi/RouteProbe";
+import { DOCUMENT_LIST } from "@TenshiJS/generics/CoreListSpecs";
 
 const storage = multer.memoryStorage(); // The file stays in memory until the controller stores it
 
@@ -140,6 +141,7 @@ class DocumentRoutes extends GenericRoutes {
                                     new RequestHandlerBuilder(res,req)
                                     .setAdapter(new DocumentDTO(req))
                                     .setMethod("getDocuments")
+                                    .setListQuery(DOCUMENT_LIST)
                                     .setDynamicRoleValidationByEntityField([["CUSTOMER", "user_id"]])
                                     .isValidateRole("DOCUMENT")
                                     .isLogicalDelete()

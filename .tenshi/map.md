@@ -9,15 +9,15 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 |--------|------|-------|--------|--------|
 | config | core | - | 0 | 1 |
 | health | core | - | 2 | 0 |
-| auth | core | - | 25 | 3 |
+| auth | core | - | 28 | 3 |
 | oauth | optional | - | 6 | 1 |
-| users | core | - | 5 | 1 |
-| roles | core | - | 10 | 3 |
-| organizations | optional, on by default | - | 16 | 3 |
+| users | core | - | 11 | 1 |
+| roles | core | - | 11 | 3 |
+| organizations | optional, on by default | - | 17 | 3 |
 | udc | optional, on by default | - | 10 | 1 |
 | notification | optional, on by default | - | 11 | 2 |
 | logs | core | - | 2 | 1 |
-| email | optional, on by default | - | 2 | 0 |
+| email | optional, on by default | - | 6 | 0 |
 | document | optional, on by default | - | 9 | 1 |
 | audit | core | - | 1 | 1 |
 | privacy | core | - | 5 | 1 |
@@ -69,15 +69,16 @@ Register, login, tokens, sessions, password recovery and 2FA
 
 - folder: `tenshi/builtin/auth`
 - module: AuthModule.ts, OAuthModule.ts
-- routers: AuthRoutes.ts, OAuthRoutes.ts, SessionRoutes.ts, TwoFactorRoutes.ts
-- controllers: AuthController.ts, OAuthController.ts, SessionController.ts, TwoFactorController.ts
-- services: AccountLock.ts, AuthService.ts, OAuthLoginService.ts, SessionService.ts, TwoFactorService.ts, UserSessionService.ts, answerLogin.ts
+- routers: AuthRoutes.ts, CapabilitiesRoutes.ts, OAuthRoutes.ts, SessionRoutes.ts, TwoFactorRoutes.ts
+- controllers: AuthController.ts, CapabilitiesController.ts, OAuthController.ts, SessionController.ts, TwoFactorController.ts
+- services: AccountLock.ts, AuthService.ts, CapabilitiesService.ts, OAuthLoginService.ts, SecurityEmails.ts, SessionLimit.ts, SessionService.ts, TwoFactorService.ts, UserSessionService.ts, answerLogin.ts
 - repositories: OAuthIdentityRepository.ts, RecoveryCodeRepository.ts, UserSessionRepository.ts
 - tests: test/unit/JWT.test.ts, test/e2e/AuthAndCrud.e2e.test.ts
 - events: consent.granted, oauth.linked, oauth.unlinked, session.revoked, user.logged_in, user.logged_out, user.login_failed, user.password_changed, user.registered, user.two_factor_disabled, user.two_factor_enabled
 - tables: auth_tickets, two_factor_recovery_codes, user_sessions
 - routes (who may call them):
   - GET /active_user/{registerToken} [public]
+  - GET /app/capabilities [public]
   - POST /auth/2fa/confirm [login]
   - POST /auth/2fa/disable [login]
   - POST /auth/2fa/enroll [public]
@@ -88,9 +89,11 @@ Register, login, tokens, sessions, password recovery and 2FA
   - POST /auth/login [public]
   - POST /auth/logout [login]
   - POST /auth/logout_all [login]
+  - GET /auth/password-policy [public]
   - POST /auth/recover_user [public]
   - POST /auth/refresh_token [public]
   - POST /auth/register [public]
+  - POST /auth/resend_confirmation [public]
   - GET /confirmation_register/{registerToken} [public]
   - POST /forgot_password [public]
   - GET /me/sessions [login]
@@ -109,9 +112,9 @@ Social login with Google, GitHub and LinkedIn
 
 - folder: `tenshi/builtin/auth`
 - module: AuthModule.ts, OAuthModule.ts
-- routers: AuthRoutes.ts, OAuthRoutes.ts, SessionRoutes.ts, TwoFactorRoutes.ts
-- controllers: AuthController.ts, OAuthController.ts, SessionController.ts, TwoFactorController.ts
-- services: AccountLock.ts, AuthService.ts, OAuthLoginService.ts, SessionService.ts, TwoFactorService.ts, UserSessionService.ts, answerLogin.ts
+- routers: AuthRoutes.ts, CapabilitiesRoutes.ts, OAuthRoutes.ts, SessionRoutes.ts, TwoFactorRoutes.ts
+- controllers: AuthController.ts, CapabilitiesController.ts, OAuthController.ts, SessionController.ts, TwoFactorController.ts
+- services: AccountLock.ts, AuthService.ts, CapabilitiesService.ts, OAuthLoginService.ts, SecurityEmails.ts, SessionLimit.ts, SessionService.ts, TwoFactorService.ts, UserSessionService.ts, answerLogin.ts
 - repositories: OAuthIdentityRepository.ts, RecoveryCodeRepository.ts, UserSessionRepository.ts
 - tests: test/unit/JWT.test.ts, test/e2e/AuthAndCrud.e2e.test.ts
 - events: consent.granted, oauth.linked, oauth.unlinked, session.revoked, user.logged_in, user.logged_out, user.login_failed, user.password_changed, user.registered, user.two_factor_disabled, user.two_factor_enabled
@@ -130,14 +133,20 @@ The accounts of the users and their profiles
 
 - folder: `tenshi/builtin/user`
 - module: UsersModule.ts
-- routers: UserRoutes.ts
-- controllers: UserController.ts
-- services: UserService.ts
+- routers: MeRoutes.ts, UserRoutes.ts
+- controllers: MeController.ts, UserController.ts
+- services: AccountService.ts, EmailChangeService.ts, UserService.ts
 - repositories: UserRepository.ts
 - tests: test/unit/BarridoModules.test.ts, test/integration/UserAndLogs.test.ts
-- events: user.password_changed, user.role_changed
+- events: user.email_change_requested, user.email_changed, user.email_status_changed, user.password_changed, user.profile_updated, user.role_changed
 - tables: users
 - routes (who may call them):
+  - DELETE /me/email [login]
+  - POST /me/email [login]
+  - GET /me/email/confirm/{token} [public]
+  - POST /me/password [login]
+  - GET /me/profile [login]
+  - PUT /me/profile [login]
   - POST /User/add [user.create]
   - DELETE /User/delete [user.delete]
   - PUT /User/edit [user.update]
@@ -152,12 +161,13 @@ The roles and their permissions
 - module: RolesModule.ts
 - routers: RbacRoutes.ts, RoleRoutes.ts
 - controllers: RbacController.ts, RoleController.ts
-- services: RoleService.ts
+- services: ContextService.ts, RoleService.ts
 - repositories: RoleDbRepository.ts
 - tests: test/unit/Rbac.test.ts, test/integration/RbacAndSessions.test.ts
 - events: role.created, role.deleted, role.permissions_changed, role.updated, user.role_changed
 - tables: permissions, role_permissions, roles
 - routes (who may call them):
+  - GET /me/context [login]
   - GET /me/permissions [login]
   - GET /permissions [role.get_all]
   - GET /role/get_all [role.get_all]
@@ -180,7 +190,7 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
 - services: InvitationService.ts, MemberService.ts, OrganizationService.ts
 - repositories: OrganizationRepositories.ts
 - tests: test/unit/Tenancy.test.ts, test/e2e/Organizations.e2e.test.ts
-- events: organization.closed, organization.created, organization.invitation_accepted, organization.invitation_created, organization.invitation_revoked, organization.member_added, organization.member_changed, organization.member_removed, organization.switched, organization.updated
+- events: organization.closed, organization.created, organization.invitation_accepted, organization.invitation_created, organization.invitation_revoked, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.switched, organization.updated
 - tables: organization_invitations, organization_members, organizations
 - routes (who may call them):
   - POST /me/organization [login]
@@ -190,6 +200,7 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
   - DELETE /organization_invitation/delete [organization.invite]
   - GET /organization_invitation/get [organization.invite]
   - GET /organization_invitation/get_all [organization.invite]
+  - POST /organization_member/{id}/transfer_ownership [organization.transfer]
   - POST /organization_member/add [organization.member_manage]
   - DELETE /organization_member/delete [organization.member_manage]
   - PUT /organization_member/edit [organization.member_manage]
@@ -272,13 +283,17 @@ Send emails to the users from the API
 - module: EmailModule.ts
 - routers: EmailRoutes.ts
 - controllers: EmailController.ts
-- services: UserEmailService.ts
+- services: EmailDeliveryService.ts, UserEmailService.ts
 - tests: test/unit/EmailTransporters.test.ts, test/e2e/EmailProviders.e2e.test.ts
 - events: -
 - tables: -
 - routes (who may call them):
+  - POST /email/resubscribe/{token} [public]
   - POST /email/send_email [role:SEND_MAIL]
   - POST /email/send_email_all_users [role:SEND_MAIL]
+  - GET /email/unsubscribe/{token} [public]
+  - POST /email/unsubscribe/{token} [public]
+  - POST /email/webhooks/{provider} [public]
 
 ## document
 

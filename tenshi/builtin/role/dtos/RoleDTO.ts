@@ -30,6 +30,8 @@ export function permissionToResponse(permission: PermissionInfo): any {
         module: permission.module,
         description: permission.description,
         scoped: permission.scoped,
+        // Where it reaches: "platform" (the whole application) or "organization" (inside the active organization)
+        scope: permission.scope ?? "platform",
         is_ui: isUiKey(permission.key),
     };
 }

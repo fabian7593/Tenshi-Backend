@@ -1,0 +1,109 @@
+import request from 'supertest';
+import { Express } from 'express';
+import { Like, MoreThanOrEqual } from 'typeorm';
+
+import ConfigManager from '@TenshiJS/config/ConfigManager';
+import { Database } from '@TenshiJS/persistance/TypeORMConnection';
+import EmailService from '@TenshiJS/services/EmailServices/EmailService';
+import { LogTransporter } from '@TenshiJS/services/EmailServices/Transporters/LogTransporter';
+import { resetCapabilitiesCacheForTests } from '@TenshiJS/builtin/auth/services/CapabilitiesService';
+import { getPermissionService } from '@TenshiJS/rbac/PermissionService';
+import { User } from '@TenshiJS/entity/User';
+import { Log } from '@TenshiJS/entity/Log';
+import { AuditLog } from '@TenshiJS/entity/AuditLog';
+import { createApp } from '@TenshiJS/app/App';
+import { describeWithDb, newRunId } from '../support/testEnv';
+
+/*
+    end to end: GET /app/capabilities (public: API key, no JWT) says what the backend offers, from the configuration and the
+    modules that are on, kept for a few seconds, with no secret. AUTH.REGISTRATION_ENABLED = false closes POST /auth/register.
+*/
+
+const run = newRunId();
+const startedAt = new Date(Date.now() - 5000);
+const config = ConfigManager.getInstance().getConfig();
+const apiKey = config.SERVER.SECRET_API_KEY;
+const KEYS = ['languages', 'news_emails', 'oauth_providers', 'password_recovery', 'registration', 'require_email_confirmation', 'sessions', 'tenancy', 'two_factor'];
+
+describeWithDb('e2e: GET /app/capabilities', () => {
+    let app: Express;
+    const api = () => request(app);
+    const get = () => api().get('/app/capabilities').set('x-api-key', apiKey);
+    const original = JSON.parse(JSON.stringify({ auth: config.AUTH, twoFactorKey: config.TWO_FACTOR.ENCRYPTION_KEY }));
+
+    beforeAll(async () => {
+        app = await createApp();
+    });
+
+    beforeEach(() => resetCapabilitiesCacheForTests());
+    afterEach(() => {
+        config.AUTH = JSON.parse(JSON.stringify(original.auth));
+        config.TWO_FACTOR.ENCRYPTION_KEY = original.twoFactorKey;
+        EmailService.useTransporter(new LogTransporter());
+        resetCapabilitiesCacheForTests();
+    });
+
+    afterAll(async () => {
+        EmailService.resetInstance();
+        const ds = await Database.getInstance();
+        await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
+        await ds.getRepository(AuditLog).delete({ created_date: MoreThanOrEqual(startedAt) });
+        await ds.getRepository(Log).delete({ created_date: MoreThanOrEqual(startedAt) });
+        getPermissionService().invalidate();
+        await Database.closeConnection();
+    });
+
+    it('is public: the API key is needed, a JWT is not', async () => {
+        expect((await api().get('/app/capabilities')).status).toBe(400);
+        const res = await get();
+        expect(res.status).toBe(200);
+        expect(Object.keys(res.body.data).sort()).toEqual(KEYS);
+    });
+
+    it('says what the configuration says, and never a secret', async () => {
+        config.TWO_FACTOR.ENCRYPTION_KEY = '';
+        EmailService.useTransporter(new LogTransporter());
+        const off = (await get()).body.data;
+        expect(off).toEqual(expect.objectContaining({
+            registration: true, require_email_confirmation: true, password_recovery: false, two_factor: false,
+            tenancy: 'single', sessions: { max_per_user: 0, on_limit: 'close_oldest' }, news_emails: true,
+        }));
+        expect(Array.isArray(off.oauth_providers)).toBe(true);
+        expect(off.languages).toEqual(expect.arrayContaining(['en', 'es']));
+
+        resetCapabilitiesCacheForTests();
+        config.TWO_FACTOR.ENCRYPTION_KEY = 'x'.repeat(40);
+        config.AUTH.REGISTRATION_ENABLED = false;
+        config.AUTH.REQUIRE_EMAIL_CONFIRMATION = false;
+        config.AUTH.SESSIONS = { MAX_PER_USER: 2, ON_LIMIT: 'refuse_new' };
+        EmailService.useTransporter({ name: 'outbox', sendMail: async () => true });
+        const body = (await get()).body;
+        expect(body.data).toEqual(expect.objectContaining({
+            registration: false, require_email_confirmation: false, password_recovery: true, two_factor: true,
+            sessions: { max_per_user: 2, on_limit: 'refuse_new' },
+        }));
+        const text = JSON.stringify(body);
+        for (const secret of [config.SERVER.SECRET_API_KEY, config.JWT.MAIN_TOKEN.SECRET_KEY, config.TWO_FACTOR.ENCRYPTION_KEY, config.DB.PASSWORD, config.COMPANY.BACKEND_HOST]) {
+            if (secret) expect(text).not.toContain(secret);
+        }
+    });
+
+    it('is kept for a few seconds (the header and the memory)', async () => {
+        const first = await get();
+        expect(first.headers['cache-control']).toBe('public, max-age=5');
+        config.AUTH.REGISTRATION_ENABLED = false;
+        // Still the old answer: the configuration change shows up when the memory expires
+        expect((await get()).body.data.registration).toBe(true);
+        resetCapabilitiesCacheForTests();
+        expect((await get()).body.data.registration).toBe(false);
+    });
+
+    it('AUTH.REGISTRATION_ENABLED = false closes POST /auth/register with 403 registration_disabled (and creates nothing)', async () => {
+        config.AUTH.REGISTRATION_ENABLED = false;
+        const email = `${run}-closed@example.com`;
+        const res = await api().post('/auth/register').set('x-api-key', apiKey).send({ email, password: 'Valid#Pass1', first_name: 'No', last_name: 'Way', language: 'en' });
+        expect(res.status).toBe(403);
+        expect(res.body.data).toEqual({ reason: 'registration_disabled' });
+        expect(await (await Database.getInstance()).getRepository(User).count({ where: { email } })).toBe(0);
+    });
+});

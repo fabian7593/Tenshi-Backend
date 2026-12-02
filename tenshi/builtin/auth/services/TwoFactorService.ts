@@ -10,6 +10,8 @@ import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { eventBus } from "@TenshiJS/events/EventBus";
 import { EventContext } from "@TenshiJS/events/TenshiEvents";
 import { RuleError } from "@TenshiJS/errors/RuleError";
+import { ConstTemplate } from "@TenshiJS/consts/Const";
+import { sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails";
 
 /*
     Two-factor authentication with TOTP codes (authenticator apps).
@@ -127,6 +129,7 @@ export class TwoFactorService {
         user.two_factor_enabled = true;
         user.two_factor_last_step = step;
         await eventBus.publish("user.two_factor_enabled", { userId: String(user.id), context });
+        await sendAccountEmail(user, ConstTemplate.TWO_FACTOR_ENABLED_EMAIL);
         return codes;
     }
 
@@ -178,5 +181,6 @@ export class TwoFactorService {
         });
         user.two_factor_enabled = false;
         await eventBus.publish("user.two_factor_disabled", { userId: String(user.id), context });
+        await sendAccountEmail(user, ConstTemplate.TWO_FACTOR_DISABLED_EMAIL);
     }
 }

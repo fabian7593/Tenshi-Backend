@@ -5,6 +5,7 @@ import { Request, Response,
          RequestHandler, RequestHandlerBuilder, 
           GenericRoutes } from "@TenshiJS/modules/index";
 import { RoleController } from "@TenshiJS/builtin/user/index";
+import { ROLE_LIST } from "@TenshiJS/generics/CoreListSpecs";
 
 class RoleRoutes extends GenericRoutes {
 
@@ -28,6 +29,7 @@ class RoleRoutes extends GenericRoutes {
             const requestHandler: RequestHandler = 
             new RequestHandlerBuilder(res, req)
                 .setMethod("GetAllRoles")
+                .setListQuery(ROLE_LIST)
                 .isValidateRole("ROLE")
                 .build();
 

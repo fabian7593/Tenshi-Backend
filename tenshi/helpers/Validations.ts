@@ -3,11 +3,12 @@ import JWTObject  from 'tenshi/objects/JWTObject';
 import HttpAction from 'tenshi/helpers/HttpAction';
 import { isAccessTokenRevoked, normalizeToken } from "tenshi/utils/nodeCacheUtils";
 import { touchSessionActivity } from "tenshi/security/SessionActivity";
-import { apiKeyClient } from "tenshi/utils/apiKeyUtils";
+import { apiKeyMatch } from "tenshi/utils/apiKeyUtils";
 
 import ConfigManager  from "tenshi/config/ConfigManager";
 import { getRegex } from "tenshi/utils/jsonUtils";
-import {  ConstStatusJson, ConstGeneral, ConstMessagesJson } from "tenshi/consts/Const";
+import RegexObject, { toRegExp } from "tenshi/objects/RegexObject";
+import {  ConstStatusJson, ConstGeneral, ConstMessagesJson, ConstRegex } from "tenshi/consts/Const";
 import { ServerResponse } from 'http';
 import JWTService from 'tenshi/helpers/JWT';
 import { requestIdentityOf } from 'tenshi/tenancy/TenantClaims';
@@ -77,6 +78,8 @@ export default class Validations{
         if (listRegex != null) {
             
             for (const [listKey, value] of listRegex) {
+                // The password has its own policy (AUTH.PASSWORD_POLICY): GenericValidation.validatePasswordPolicy checks it
+                if (listKey === ConstRegex.PASSWORD_REQUIRED_REGEX) continue;
                 // Get the regular expression object based on the name
                 const regexObject = getRegex(listKey);
                
@@ -89,7 +92,7 @@ export default class Validations{
                     }
 
                     // Validate the word, if there is an error, validate the regex and return an error validation
-                    const regexResult = this.validateRegex(String(value), regexObject.regex, regexObject.message);
+                    const regexResult = this.validateRegex(String(value), regexObject);
                     // Anything but true means the error response was already sent
                     if (regexResult !== true) {
                         return false;
@@ -121,11 +124,12 @@ public validateMultipleRegexPerItem(
     }
   
     for (const [regexKey, value] of listRegex) {
-      const { regex: pattern, message } = getRegex(regexKey);
-      const re = new RegExp(pattern);
-      if (!re.test(value)) {
+      // The password has its own policy (AUTH.PASSWORD_POLICY)
+      if (regexKey === ConstRegex.PASSWORD_REQUIRED_REGEX) continue;
+      const rule = getRegex(regexKey);
+      if (!toRegExp(rule).test(value)) {
         // Return the error message (do NOT send HTTP here)
-        return message;
+        return rule.message;
       }
     }
   
@@ -143,21 +147,20 @@ public validateMultipleRegexPerItem(
      * code and message.
      *
      * @param {string} validationWord - The word to be validated.
-     * @param {string} regexStr - The regular expression pattern.
-     * @param {string} message - The error message to be returned if the validation fails.
+     * @param {RegexObject} rule - The entry of regex.json: the pattern, its flags and the error message returned if the validation fails.
      * @return {object | null} - Returns null if the validation is successful, otherwise an error object.
      */
-    private validateRegex(validationWord: string, regexStr: string, message: string): ServerResponse | boolean {
-        // Create a regular expression object using the provided regular expression pattern.
-        const regex = new RegExp(regexStr);
+    private validateRegex(validationWord: string, rule: RegexObject): ServerResponse | boolean {
+        // Create a regular expression object using the pattern (and flags) of the rule.
+        const regex = toRegExp(rule);
 
         // Check if the validation word is not null or undefined and if it matches the regular expression.
         if (validationWord && regex.test(validationWord)) {
             // Valid format.
             return true;
         } else {
-            // Return an error object with a specific status code and message.
-            return this.httpAction.dynamicError(ConstStatusJson.REGEX, message);
+            // The message of the rule is the text itself (it says what the value needs), not the key of a message
+            return this.httpAction.dynamicErrorMessageDirectly(ConstStatusJson.REGEX, rule.message);
         }
     }
 
@@ -249,7 +252,10 @@ public validateMultipleRegexPerItem(
                     try {
                         // The main key opens every route; a scoped key (SERVER.SCOPED_API_KEYS) only its routes.
                         // Compared in constant time.
-                        if (apiKeyClient(xApiKey, this.req.path, config.SERVER) !== null) {
+                        const matched = apiKeyMatch(xApiKey, this.req.path, config.SERVER);
+                        if (matched !== null) {
+                            // The id of the key (never its value) goes to the logs and the audit of the request
+                            if (this.req.res) this.req.res.locals.apiKeyId = matched.id;
                             varReturn = true; // If the API keys match, set the return value to true
                         } else {
                             // If the API keys do not match, throw an unauthorized error

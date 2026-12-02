@@ -6,6 +6,7 @@ import { Database } from "tenshi/persistance/TypeORMConnection";
 import { MigrationRunner, APP_MIGRATIONS_DIR } from "tenshi/persistance/MigrationRunner";
 import { DatabaseStartupError, explainDatabaseError } from "tenshi/persistance/DatabaseErrors";
 import { seedSuperAdmin, SeedResult } from "tenshi/persistance/Seeder";
+import { superAdminProblems } from "tenshi/helpers/CredentialRules";
 import { assertVectorSupport } from "tenshi/persistance/Vector/VectorSupport";
 import { isModuleEnabledIn } from "tenshi/modules/ModuleRegistry";
 
@@ -98,6 +99,13 @@ export async function connectForMaintenance(entities: EntityList): Promise<DataS
  */
 export async function runSetup(config: AppConfig, entities: EntityList, io: SetupIO, options: SetupOptions = {}): Promise<SetupResult> {
     const result: SetupResult = { databaseCreated: false, migrationsExecuted: [], superAdmin: "skipped", vector: null, modules: [] };
+
+    // Before touching anything: an administrator that could not log in is not worth creating (names only, never the
+    // values). So the seed below never answers "invalid" here (it does when the server starts with a bad value).
+    const adminProblems = superAdminProblems(config);
+    if (adminProblems.length > 0) {
+        throw new Error(`The super administrator of the configuration cannot be created:\n - ${adminProblems.join("\n - ")}\nChange SUPER_ADMIN.USER_EMAIL / SUPER_ADMIN.PASSWORD (or TENSHI_SUPER_ADMIN_PASSWORD) and run "npm run setup" again.`);
+    }
 
     io.log(`1/4 Database server ${config.DB.TYPE} at ${config.DB.HOST}:${config.DB.PORT} (user "${config.DB.USER}")`);
     if (!(await databaseExists(config))) {

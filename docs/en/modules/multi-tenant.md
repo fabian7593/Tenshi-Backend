@@ -234,6 +234,10 @@ npm run tenancy:to-multi -- --owner=admin@example.com --name="My company"
 
 See [the configuration reference](../CONFIGURATION.md).
 
+**The admin of an organization (2.1).** In `multi` mode the `admin` role is the administrator of **one organization**: level 60 (below the owner, 70, so an owner can give it), `is_org_assignable`, and only permissions of the `organization` scope (see [roles and permissions](roles-and-permissions.md)). It manages members, invitations, roles below it and the billing and settings of its organization; it never sees another organization, the routes of the platform answer it `403`, and it cannot close the organization, transfer it, or demote, remove or suspend the owner. The **owner** has all of that plus closing the organization, transferring it (`POST /organization_member/:id/transfer_ownership`: the owner becomes an admin and the member an owner, in one transaction) and managing its admins; there is always one owner. No `org_admin` role is seeded, and the super admin is the only role with `platform` permissions. In `single` mode nothing changes (the admin has level 80 and its permissions).
+
+The admin role follows the mode: `npm run tenancy:to-multi` and `tenancy:to-single` (which now asks for `migrate to single`) change it after a backup and a typed confirmation. A 2.0 installation that already runs as multi-tenant is brought to the new shape with `npm run tenancy:admin-role` (it asks for `adjust admin role` and writes a backup of the roles first; it can run again).
+
 ## 4. Why it was built this way
 
 - **The same schema in both modes.** The alternative was a different set of tables for multi-tenant. That makes the migration between modes a risky schema change and doubles the test matrix. With one schema and a nullable `tenant_id`, going to `multi` only fills data, and `schemaDiff` stays empty in both modes. Cost: three small tables and a column that is unused in `single`. See [ADR 0003](../adr/0003-same-schema-single-and-multi-tenant.md).

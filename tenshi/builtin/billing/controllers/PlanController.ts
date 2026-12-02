@@ -2,6 +2,8 @@ import { RequestHandler } from "@TenshiJS/modules/index";
 import ActionController from "@TenshiJS/generics/Controller/ActionController";
 import { ConstFunctions, ConstHTTPRequest } from "@TenshiJS/consts/Const";
 import { Plan } from "@TenshiJS/entity/Plan";
+import { memoryListOf } from "@TenshiJS/helpers/RequestParams";
+import { PLAN_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { planCatalog, planToResponse } from "@TenshiJS/billing/Plans";
 import { CatalogPlan, CatalogPrice } from "@TenshiJS/billing/PlanCatalog";
@@ -44,8 +46,10 @@ export default class PlanController extends ActionController {
 
     /** GET /plan/get_all: every plan (also the archived and private ones) with every price */
     async list(reqHandler: RequestHandler): Promise<any> {
-        return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ httpExec }) =>
-            httpExec.successAction((await planCatalog()).plans.map(adminPlan), ConstHTTPRequest.GET_ALL_SUCCESS));
+        return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ httpExec }) => {
+            const { rows, pagination } = memoryListOf(reqHandler.getRequest(), (await planCatalog()).plans.map(adminPlan), PLAN_LIST);
+            return httpExec.successAction(rows, ConstHTTPRequest.GET_ALL_SUCCESS, pagination);
+        });
     }
 
     /** GET /plan/get?id= */

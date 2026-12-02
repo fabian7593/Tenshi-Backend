@@ -46,5 +46,6 @@ An upgrade is a sequence of small, reversible steps. Read what changed before to
 9. **If the project is multi-organization** (or will be), `npm run tenancy:status` explains the mode; moving a database
    with data between `single` and `multi` is `npm run tenancy:to-multi` / `npm run tenancy:to-single`, which ask for a
    written confirmation and make a backup first.
-10. **Report** the list of the steps done, the ones left for the user (keys in `.env`, restarting the processes) and
+10. **From 2.0 to 2.1** (`UPGRADING.md`, section 16): run the migrations; if the project already runs as `multi`, run `npm run tenancy:admin-role` once (backup and typed confirmation) so the admin role becomes the administrator of one organization; turn on `JWT.REFRESH_TOKEN.ROTATE` when the clients save the new `refresh_token`, and set `AUTH.LEGACY_GET_REFRESH` to `false` when nobody calls `GET /refresh_token/{token}`; one API key per client with `npm run tenshi apikey create` (never paste a key in chat or in a file that is committed); the password rules are now `AUTH.PASSWORD_POLICY` (move a changed `PASSWORD_REQUIRED_REGEX` of the project's `regex.json` there; Tenshi ships no list of passwords: `BLOCKLIST_FILE` or a registered `PasswordBlocklist` is the project's choice).
+11. **Report** the list of the steps done, the ones left for the user (keys in `.env`, restarting the processes) and
     anything in `UPGRADING.md` that needs a decision.

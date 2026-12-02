@@ -3,6 +3,8 @@ import path from 'path';
 import { AppConfig, DEV_CONFIG_FILE, defaultSearchDirs } from 'tenshi/config/ConfigManager';
 import { PROVIDER_SECRET_KEYS, missingProviderKeys } from 'tenshi/payments/PaymentConfig';
 import { isModuleEnabledIn } from "tenshi/modules/ModuleRegistry";
+import { superAdminProblems } from "tenshi/helpers/CredentialRules";
+import { blocklistFileProblem } from "tenshi/security/PasswordBlocklist";
 
 /**
  * Production startup guard.
@@ -29,6 +31,7 @@ export const OPTIONAL_SECRETS: ReadonlyArray<string> = Object.freeze([
     "EMAIL.AUTH_PASSWORD",
     "EMAIL.BREVO_API_KEY",
     "EMAIL.RESEND_API_KEY",
+    "EMAIL.RESEND_WEBHOOK_SECRET",
     "FILE_STORAGE.AWS.ACCESS_KEY",
     "FILE_STORAGE.AWS.SECRET_ACCESS_KEY",
     "SERVER.TRUSTED_CLIENT_IP.PROXY_KEY",
@@ -110,7 +113,20 @@ export function findProductionConfigProblems(config: AppConfig, devConfig: any |
         }
     };
 
-    REQUIRED_SECRETS.forEach(key => checkSecret(key, true));
+    // The outbox saves every email (with its activation and reset links) in a folder: development only
+    if (config.EMAIL?.PROVIDER === "outbox") {
+        problems.push("EMAIL.PROVIDER is \"outbox\", the development provider that saves the emails in a folder instead of sending them (use smtp, resend or brevo)");
+    }
+
+    // The first administrator is created with these two: an email or a password that the rules refuse could not log in
+    problems.push(...superAdminProblems(config));
+    // A password blocklist that is set but cannot be read would leave the server without it: it does not start
+    const blocklistProblem = blocklistFileProblem(config);
+    if (blocklistProblem !== null) problems.push(blocklistProblem);
+
+    // SERVER.API_KEYS can replace SERVER.SECRET_API_KEY: one enabled key is enough (the main one is still checked when it is set)
+    const hasApiKeys = (config.SERVER?.API_KEYS ?? []).some(entry => entry.enabled === true);
+    REQUIRED_SECRETS.forEach(key => checkSecret(key, !(key === "SERVER.SECRET_API_KEY" && hasApiKeys)));
     OPTIONAL_SECRETS.forEach(key => checkSecret(key, false));
     // The keys of the AI providers (AI.PROVIDERS.<NAME>.API_KEY): optional, never a development value
     Object.keys(config.AI?.PROVIDERS ?? {}).forEach(name => checkSecret(`AI.PROVIDERS.${name}.API_KEY`, false));

@@ -206,6 +206,16 @@ El viejo `GET /role/get_all` de Tenshi 1.x sigue funcionando y lee los mismos ro
 
 **Si vienes de Tenshi 1.x.** Los roles antes vivían en `roles.json`. Ese archivo ya no se lee. Para traerlo una sola vez: `npm run roles:import -- ./roles.json`. Valida el archivo antes de tocar la base de datos, muestra el plan, te pide escribir `import roles` y solo **agrega** roles (nivel 50), permisos y asignaciones; nunca quita ni cambia lo que existe, y correrlo dos veces no agrega nada. Ver [UPGRADING](../UPGRADING.md).
 
+**El alcance de un permiso (2.1).** Cada permiso dice hasta dónde llega: `scope: "platform"` (toda la aplicación: todas las organizaciones, los catálogos, la auditoría) o `scope: "organization"` (dentro de la organización activa). Se declara en `defineModule` (`permissions: [{ key: "order.refund", scope: "organization" }]`) y se guarda en `permissions.scope`; `GET /permissions` lo muestra. Sin declararlo, un permiso de un módulo que declara `tenantEntities` es `organization` (sus filas ya pertenecen a una organización) y cualquier otro es `platform`: seguro por defecto. No cambia nada en modo single. En modo multi-tenant el rol `admin` es el administrador de una organización: nivel 60 (debajo de su dueño, 70), marcado `is_org_assignable`, y tiene solo permisos `organization`, más los permisos del rol client (debe tenerlos para poder darlo). El super admin es el único rol sembrado con permisos `platform`. Qué alcance tiene cada permiso incluido:
+
+| Alcance | Permisos |
+|---------|----------|
+| `platform` | `user.*`, `audit.get_all`, `role.manage`, `role.assign`, `session.*`, `organization.get_all`, `plan.*`, `plan_price.*`, `coupon.*`, `credits.*`, `credit_pack.*`, `ai_credit_rate.*`, `cache.*`, `job.*`, `webhook.*`, `payment.*`, `embeddings.*`, `ai_prompt.*`, `mcp.*`, `document.*`, `notification.*`, `ui.audit`, `ui.roles`, `ui.sessions`, el resto de los módulos sin entidades de tenant |
+| `organization` | `organization.update`, `organization.invite`, `organization.member_read`, `organization.member_manage`, `organization.billing`, `ui.organizations`, `role.get_all`, `subscription.*`, `ai.*`, `rag.*`, `upload.*` |
+| `organization`, solo el dueño | `organization.close`, `organization.transfer` |
+
+`GET /me/context` responde el rol, sus permisos (clave y alcance `all` u `own`) y las claves `ui.*` de la sesión en una sola llamada (la misma fuente que `GET /me/permissions`).
+
 ## 4. Por qué se hizo así
 
 - **Un rol por usuario.** Varios roles por usuario volverían ambigua cada comprobación: qué `role` va en el JWT, qué nivel cuenta para la anti-escalada, qué rol muestra la auditoría. Una combinación de permisos es simplemente **otro rol**, creado en una sola petición. Costo: no existe «el usuario es soporte y facturación a la vez». Si lo necesitas más adelante, se puede agregar una tabla `user_roles`; `PermissionService.rolesOf()` es el único lugar que cambiaría. Ver [ADR 0002](../adr/0002-one-role-per-user.md).

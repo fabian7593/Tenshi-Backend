@@ -5,6 +5,7 @@ import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes
 import { routeRateLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
 import PaymentController from "@TenshiJS/builtin/payments/controllers/PaymentController";
 import { IDEMPOTENCY_KEY_HEADERS } from "@TenshiJS/openapi/RouteRegistry";
+import { PAYMENT_LIST } from "@TenshiJS/generics/CoreListSpecs";
 
 /** Permission module of the admin routes of the payments. */
 export const PAYMENT_MODULE = "PAYMENT";
@@ -68,6 +69,8 @@ class PaymentRoutes extends GenericRoutes {
             controller().proofFile(this.handler(req, res, "getMyPaymentProof"), false));
 
         this.router.get(base, (req: Request, res: Response) => controller().list(this.handler(req, res, "listPayments", true)));
+        this.describe("get", base, { summary: "Every payment (the admin)", list: PAYMENT_LIST });
+        this.describe("get", "/me/payments", { summary: "My payments", list: PAYMENT_LIST });
         this.router.get(`${base}/:id`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getPayment", true)));
         this.router.get(`${base}/:id/proofs/:proofId/file`, (req: Request, res: Response) =>
             controller().proofFile(this.handler(req, res, "getPaymentProof", true), true));

@@ -40,6 +40,7 @@
             "PROXY_KEY": ""
         },
         "SCOPED_API_KEYS": [],
+        "API_KEYS": [],
         "CORS": {
             "MODE": "enforce",
             "ALLOWED_ORIGINS": [
@@ -120,6 +121,8 @@
         },
         "REFRESH_TOKEN": {
             "EXPIRE": "1d",
+            "ROTATE": true,
+            "REUSE_GRACE_SECONDS": 10,
             "SECRET_KEY": "dev-only-jwt-refresh-e58513ce4bf19d6295bc8e2a3b72fca2d4bada5cb010750a2d80cc964377a017"
         },
         "FORGOT_PASS_TOKEN": {
@@ -162,7 +165,27 @@
         "BREVO_API_KEY": "",
         "RESEND_API_KEY": "",
         "EMAIL_FROM": "no-reply@example.com",
-        "USE_QUEUE": false
+        "USE_QUEUE": false,
+        "WELCOME_EMAIL": false,
+        "NEW_DEVICE_ALERT": false,
+        "BRAND": {
+            "NAME": "",
+            "LOGO_URL": "",
+            "ACCENT": "#38BDF8",
+            "ACCENT_TEXT": "auto",
+            "HEADER_BACKGROUND": "#05070A",
+            "FOOTER_TEXT": ""
+        },
+        "LINKS": {
+            "MODE": "frontend",
+            "CONFIRM_ACCOUNT": "/confirm/{token}",
+            "RESET_PASSWORD": "/reset-password/{token}",
+            "CONFIRM_EMAIL": "/confirm-email/{token}",
+            "UNSUBSCRIBE": "/unsubscribe/{token}",
+            "ACCEPT_INVITATION": "/accept-invitation/{token}",
+            "FORGOT_PASSWORD": "/forgot-password",
+            "LOGIN": ""
+        }
     },
     "AI": {
         "PROVIDER": "ollama",
@@ -297,6 +320,19 @@
     "SESSIONS": {
         "RETENTION_DAYS": 180,
         "ACTIVITY_WRITE_SECONDS": 300
+    },
+    "AUTH": {
+        "LEGACY_GET_REFRESH": true,
+        "PASSWORD_POLICY": {
+            "MIN_LENGTH": 8,
+            "MAX_LENGTH": 128,
+            "REQUIRE_LOWERCASE": true,
+            "REQUIRE_UPPERCASE": true,
+            "REQUIRE_DIGIT": true,
+            "REQUIRE_SYMBOL": true,
+            "BLOCK_PERSONAL_INFO": true,
+            "BLOCKLIST_FILE": null
+        }
     },
     "TENANCY": {
         "MODE": "single",

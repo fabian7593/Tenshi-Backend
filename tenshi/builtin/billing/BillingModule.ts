@@ -47,9 +47,9 @@ export const billingModule = defineModule({
     permissions: [
         { module: "SUBSCRIPTION", actions: ["CREATE", "UPDATE", "GET_ALL"], description: "Manage the subscriptions" },
         // The catalog of plans and prices of the platform (the admin gets them)
-        { module: PLAN_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the plans", scoped: false },
-        { module: PLAN_PRICE_MODULE, actions: ["CREATE", "UPDATE", "DELETE"], description: "Manage the prices of the plans", scoped: false },
-        { module: COUPON_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the coupons", scoped: false },
+        { module: PLAN_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the plans", scoped: false, scope: "platform" },
+        { module: PLAN_PRICE_MODULE, actions: ["CREATE", "UPDATE", "DELETE"], description: "Manage the prices of the plans", scoped: false, scope: "platform" },
+        { module: COUPON_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the coupons", scoped: false, scope: "platform" },
         // Multi-tenant: who buys, changes or cancels the plan of the active organization (the owner and the admin)
         { key: BILLING_PERMISSION, description: "Buy, change and cancel the plan of the active organization, and redeem its coupons", grantTo: ["admin", "owner"] },
     ],

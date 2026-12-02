@@ -311,14 +311,16 @@ describe('GenericValidation', () => {
                      .setRegexValidation(regexValidatorList)
                      .build();
 
-            const isValid = await genericValidation.validateRegex(requestHandler, validation);
-             expect(isValid).toBe(true);
-
+            // The password has its own policy: the regex step leaves it, the policy step checks it
+            expect(await genericValidation.validateRegex(requestHandler, validation)).toBe(true);
+            expect(await genericValidation.validatePasswordPolicy(requestHandler)).toBe(true);
+            expect(res.status).not.toHaveBeenCalled();
          });
 
          it('Should FAIL Validate Regex Password', async () => {
+            req.body = { password: 'Invalid Password', email: 'someone@example.com' };
             const regexValidatorList: [string, string][] = [
-                [ConstRegex.PASSWORD_REQUIRED_REGEX, "Invalid Password"]
+                [ConstRegex.PASSWORD_REQUIRED_REGEX, req.body.password as string]
             ];
 
              const requestHandler: RequestHandler =
@@ -326,8 +328,22 @@ describe('GenericValidation', () => {
                      .setRegexValidation(regexValidatorList)
                      .build();
 
-            const isValid = await genericValidation.validateRegex(requestHandler, validation);
-            expect(isValid).toBe(false);
+            // The regex step does not check the password (the policy step does)
+            expect(await genericValidation.validateRegex(requestHandler, validation)).toBe(true);
+            expect(await genericValidation.validatePasswordPolicy(requestHandler)).toBe(false);
+            expect(res.status).toHaveBeenCalledWith(400);
+            expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+                data: { field: 'password', rules: ['missing_digit', 'missing_symbol'] },
+            }));
+         });
+
+         it('Should not check a password that is not sent, or a route without the password rule', async () => {
+            const handler = (list: [string, string][]) => new RequestHandlerBuilder(res, req).setRegexValidation(list).build();
+            req.body = {};
+            expect(await genericValidation.validatePasswordPolicy(handler([[ConstRegex.PASSWORD_REQUIRED_REGEX, undefined as any]]))).toBe(true);
+            expect(await genericValidation.validatePasswordPolicy(handler([[ConstRegex.EMAIL_REGEX, 'a@b.co']]))).toBe(true);
+            expect(await genericValidation.validatePasswordPolicy(new RequestHandlerBuilder(res, req).build())).toBe(true);
+            expect(res.status).not.toHaveBeenCalled();
          });
 
          it('Should validate the regex of bulk items', () => {

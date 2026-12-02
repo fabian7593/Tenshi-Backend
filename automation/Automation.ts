@@ -125,6 +125,11 @@ export interface GeneratorImports {
     controllerImport?: string;
     /** The file with requiredBodyList(req), the fields the POST needs (default: the list written in the routes) */
     validationsImport?: string;
+    /**
+     * What the list answers (?sort=&order=&q= and the filters, see ListQuery): the columns it sorts by, the ones q searches
+     * and its simple filters. Default: sort by id, the required fields and created_date.
+     */
+    list?: { sort: string[]; search: string[]; filters: Record<string, "eq" | "number" | "bool" | "date"> };
 }
 
 /**
@@ -198,6 +203,11 @@ export function generateRoutesContent(entityName: string, relations: string[], r
 const moduleName = imports.roleModule ?? toModuleName(entityName);
 const dtoImport = imports.dtoImport ?? `@modules/${entityName.toLowerCase()}/dtos/${entityName}DTO`;
 const ownController = imports.controllerImport !== undefined;
+// The convention of the lists: every generated list brings its sort, search and filters (the user edits them)
+const list = imports.list ?? {
+    sort: [...new Set(['id', ...routeFields.map(field => field.replace(/^req\.body\./, '')), 'created_date'])], search: [], filters: {},
+};
+const listSource = `defineListSpec({ sort: ${JSON.stringify(list.sort)}, search: ${JSON.stringify(list.search)}, filters: ${JSON.stringify(list.filters)} })`;
 const controllerLine = ownController ? `import ${entityName}Controller from "${imports.controllerImport}";\n` : '';
 const validationsLine = imports.validationsImport !== undefined ? `import { requiredBodyList } from "${imports.validationsImport}";\n` : '';
 return `import { Request, Response,
@@ -206,6 +216,10 @@ return `import { Request, Response,
          FindManyOptions } from "@TenshiJS/modules/index";
 import { ${entityName} } from "${imports.entityImport ?? `@entity/${entityName}`}";
 ${controllerLine}${validationsLine}import ${entityName}DTO from "${dtoImport}";
+import { defineListSpec } from "@TenshiJS/generics/ListQuery";
+
+/** What the list of ${entityName} answers: ?sort=&order=&q= and its filters (a column that is not here is refused with a 400). */
+const ${entityName.toUpperCase()}_LIST = ${listSource};
 
 /**
  * The routes of ${entityName} (role module ${moduleName}): get, get_all, add, edit,
@@ -246,6 +260,7 @@ class ${entityName}Routes extends GenericRoutes {
                 new RequestHandlerBuilder(res, req)
                     .setAdapter(new ${entityName}DTO(req))
                     .setMethod("get${entityName}s")
+                    .setListQuery(${entityName.toUpperCase()}_LIST)
                     .isValidateRole("${moduleName}")
                     .isLogicalDelete()
                     .setFilters(this.buildBaseFilters())

@@ -180,6 +180,7 @@ export default  class GenericService extends GenericValidation implements IGener
             if(!this.validateRequiredFields(reqHandler, validation)){ return; }
             // Validate the regex of the entity
             if(!this.validateRegex(reqHandler, validation)){ return; }
+            if(!(await this.validatePasswordPolicy(reqHandler))){ return; }
 
             await executeInsertFunction(jwtData, httpExec, body);
             return true;
@@ -219,6 +220,7 @@ export default  class GenericService extends GenericValidation implements IGener
 
             // Validate the regex of the entity
             if (!this.validateRegex(reqHandler, validation)) { return; }
+            if (!(await this.validatePasswordPolicy(reqHandler))) { return; }
 
             if(reqHandler.getRequiredIdFromQuery()){
                 // Get the id from the URL params

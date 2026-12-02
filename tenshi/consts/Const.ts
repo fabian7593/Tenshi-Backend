@@ -234,6 +234,33 @@ export class ConstMessagesJson {
     public static readonly ORGANIZATION_INVITATION_CREATED: string = "ORGANIZATION_INVITATION_CREATED";
     public static readonly ORGANIZATION_INVITATION_REVOKED: string = "ORGANIZATION_INVITATION_REVOKED";
     public static readonly ORGANIZATION_INVITATION_ACCEPTED: string = "ORGANIZATION_INVITATION_ACCEPTED";
+    public static readonly ACCOUNT_NOT_CONFIRMED: string = "ACCOUNT_NOT_CONFIRMED";
+    public static readonly ACCOUNT_SUSPENDED: string = "ACCOUNT_SUSPENDED";
+    public static readonly CAPABILITIES_SUCCESS: string = "CAPABILITIES_SUCCESS";
+    public static readonly CONFIRMATION_EMAIL_SENT: string = "CONFIRMATION_EMAIL_SENT";
+    public static readonly CURRENT_PASSWORD_WRONG: string = "CURRENT_PASSWORD_WRONG";
+    public static readonly EMAIL_CHANGE_CANCELED: string = "EMAIL_CHANGE_CANCELED";
+    public static readonly RESET_LINK_VALID: string = "RESET_LINK_VALID";
+    public static readonly EMAIL_CHANGE_LINK_INVALID: string = "EMAIL_CHANGE_LINK_INVALID";
+    public static readonly EMAIL_CHANGE_REQUESTED: string = "EMAIL_CHANGE_REQUESTED";
+    public static readonly EMAIL_CHANGE_SAME: string = "EMAIL_CHANGE_SAME";
+    public static readonly EMAIL_CHANGED: string = "EMAIL_CHANGED";
+    public static readonly EMAIL_IN_USE: string = "EMAIL_IN_USE";
+    public static readonly EMAIL_SUBSCRIPTION_STATE: string = "EMAIL_SUBSCRIPTION_STATE";
+    public static readonly EMAIL_UNDELIVERABLE: string = "EMAIL_UNDELIVERABLE";
+    public static readonly EMAIL_UNSUBSCRIBE_LINK_INVALID: string = "EMAIL_UNSUBSCRIBE_LINK_INVALID";
+    public static readonly EMAIL_WEBHOOK_INVALID: string = "EMAIL_WEBHOOK_INVALID";
+    public static readonly EMAIL_WEBHOOK_NOT_CONFIGURED: string = "EMAIL_WEBHOOK_NOT_CONFIGURED";
+    public static readonly EMAIL_WEBHOOK_RECEIVED: string = "EMAIL_WEBHOOK_RECEIVED";
+    public static readonly EMAIL_WEBHOOK_UNKNOWN: string = "EMAIL_WEBHOOK_UNKNOWN";
+    public static readonly MY_CONTEXT: string = "MY_CONTEXT";
+    public static readonly ORGANIZATION_OWNERSHIP_TRANSFERRED: string = "ORGANIZATION_OWNERSHIP_TRANSFERRED";
+    public static readonly PASSWORD_CHANGED: string = "PASSWORD_CHANGED";
+    public static readonly PASSWORD_POLICY_SUCCESS: string = "PASSWORD_POLICY_SUCCESS";
+    public static readonly PASSWORD_SAME_AS_CURRENT: string = "PASSWORD_SAME_AS_CURRENT";
+    public static readonly PROFILE_NO_FIELDS: string = "PROFILE_NO_FIELDS";
+    public static readonly REGISTRATION_DISABLED: string = "REGISTRATION_DISABLED";
+    public static readonly TOO_MANY_SESSIONS: string = "TOO_MANY_SESSIONS";
 }
 
 export class ConstMessages {
@@ -304,6 +331,21 @@ export class ConstTemplate{
     public static readonly REGISTER_EXISTING_EMAIL: string = "registerExistingEmail";
     public static readonly RECOVER_USER_EMAIL: string = "recoverUserByEmail";
     public static readonly FORGOT_PASSWORD_EMAIL: string = "forgotPasswordEmail";
-    public static readonly GENERIC_TEMPLATE_EMAIL: string = "genericTemplateEmail";
+    public static readonly GENERIC_TEMPLATE_EMAIL: string = "notificationEmail";
+    public static readonly NEWS_EMAIL: string = "newsEmail";
+    public static readonly WELCOME_EMAIL: string = "welcomeEmail";
+    public static readonly ACCOUNT_CREATED_BY_ADMIN_EMAIL: string = "accountCreatedByAdminEmail";
+    public static readonly TWO_FACTOR_ENABLED_EMAIL: string = "twoFactorEnabledEmail";
+    public static readonly TWO_FACTOR_DISABLED_EMAIL: string = "twoFactorDisabledEmail";
+    public static readonly RECOVERY_CODES_REGENERATED_EMAIL: string = "recoveryCodesRegeneratedEmail";
+    public static readonly ACCOUNT_LOCKED_EMAIL: string = "accountLockedEmail";
+    public static readonly NEW_DEVICE_LOGIN_EMAIL: string = "newDeviceLoginEmail";
+    public static readonly ACCOUNT_DELETED_EMAIL: string = "accountDeletedEmail";
+    public static readonly DATA_EXPORT_READY_EMAIL: string = "dataExportReadyEmail";
+    public static readonly ORGANIZATION_INVITATION_EMAIL: string = "organizationInvitationEmail";
     public static readonly ACTIVE_ACCOUNT_PAGE: string = "activeAccountPage";
+    public static readonly EMAIL_CHANGE_CONFIRM_EMAIL: string = "emailChangeConfirmEmail";
+    public static readonly EMAIL_CHANGE_REQUESTED_EMAIL: string = "emailChangeRequestedEmail";
+    public static readonly EMAIL_CHANGED_EMAIL: string = "emailChangedEmail";
+    public static readonly PASSWORD_CHANGED_EMAIL: string = "passwordChangedEmail";
 }

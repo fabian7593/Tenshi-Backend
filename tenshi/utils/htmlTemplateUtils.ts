@@ -11,6 +11,18 @@ const config = ConfigManager.getInstance().getConfig();
 const templatesDir = () => path.join(__dirname, config.URL_FILES.TEMPLATES_PATH);
 const messagesMultiLanguagesDir = () => path.join(__dirname, config.URL_FILES.EMAIL_LANGUAGES_PATH);
 
+/** The languages the emails speak: the codes of the files emailMessages.<code>.json (sorted). */
+export function availableEmailLanguages(): string[] {
+    try {
+        return fs.readdirSync(messagesMultiLanguagesDir())
+            .map(name => /^emailMessages\.([A-Za-z0-9_-]+)\.json$/.exec(name)?.[1])
+            .filter((code): code is string => typeof code === "string")
+            .sort();
+    } catch {
+        return [];
+    }
+}
+
 /**
  * Loads the JSON file of messages for the selected language.
  *
@@ -34,6 +46,11 @@ function loadMessages(language: string): { [key: string]: string } {
 
 
 
+
+/** All the texts of the emails in [language] (English when that language has no file). */
+export function getEmailMessages(language: string): { [key: string]: string } {
+    return loadMessages(language);
+}
 
 export function getMessageEmail(key: string, language: string, acronymous: string | null = null): string {
     const messages = loadMessages(language);

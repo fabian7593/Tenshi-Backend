@@ -29,6 +29,31 @@
           "response": []
         },
         {
+          "name": "What the backend offers (before the sign-in)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/app/capabilities",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "app",
+                "capabilities"
+              ]
+            },
+            "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5)."
+          },
+          "response": []
+        },
+        {
           "name": "POST /auth/2fa/confirm",
           "request": {
             "method": "POST",
@@ -408,6 +433,31 @@
           "response": []
         },
         {
+          "name": "The rules a password must follow",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/auth/password-policy",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "auth",
+                "password-policy"
+              ]
+            },
+            "description": "Public: it needs the API key but no JWT. The sign-up and reset forms use it to show the rules (and tick them as the user types). It never has the list of forbidden passwords: blocks_common_passwords only says whether there is one. A password that fails a rule answers 400 with data { field: \"password\", rules: [...] }, with the codes too_short, too_long, missing_lowercase, missing_uppercase, missing_digit, missing_symbol, contains_personal_info, common_password and custom_rule."
+          },
+          "response": []
+        },
+        {
           "name": "POST /auth/recover_user",
           "request": {
             "method": "POST",
@@ -469,7 +519,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "The answer has a new access_token. With JWT.REFRESH_TOKEN.ROTATE on it also has a new refresh_token and the one you sent stops working: send the new one next time. Sending an old refresh token again closes the whole session (401)."
           },
           "response": [],
           "event": [
@@ -522,7 +573,41 @@
           "response": []
         },
         {
-          "name": "GET /confirmation_register/{registerToken}",
+          "name": "Send a new confirmation email",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/auth/resend_confirmation",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "auth",
+                "resend_confirmation"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"email\": \"ana@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Public (API key, no JWT). It always answers the same 200 whether the account exists, is already confirmed or not: nobody learns which emails have an account. A new link is sent only to an account that is still pending, and it replaces the old ones. Limits (AUTH.RESEND_CONFIRMATION): over the limit per email nothing is sent (the same 200); over the limit per IP it answers 429 with data { reason: \"rate_limited\" } and Retry-After."
+          },
+          "response": []
+        },
+        {
+          "name": "Confirm the account with the token of the confirmation email",
           "request": {
             "method": "GET",
             "header": [],
@@ -535,7 +620,8 @@
                 "confirmation_register",
                 "{{register_token}}"
               ]
-            }
+            },
+            "description": "Public. Answers JSON when the client sends Accept: application/json (a page of the front end that opens the link of the email); without it, the page of today while SERVER.IS_DEBUGGING and JSON otherwise. The link works once. With EMAIL.LINKS.MODE \"frontend\" (the default) the email leads to the front end, which calls this route."
           },
           "response": []
         },
@@ -631,7 +717,7 @@
           "response": []
         },
         {
-          "name": "GET /refresh_token/{refreshToken}",
+          "name": "Deprecated: get a new access token with the refresh token in the URL",
           "request": {
             "method": "GET",
             "header": [
@@ -650,7 +736,8 @@
                 "refresh_token",
                 "{{refresh_token}}"
               ]
-            }
+            },
+            "description": "Use POST /auth/refresh_token: a token in the URL ends up in access logs. It answers the headers Deprecation and Link while AUTH.LEGACY_GET_REFRESH is on (the default in 2.x) and 404 when it is off. Removed in 3.0."
           },
           "response": []
         },
@@ -712,7 +799,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "The password follows the same policy as the register (AUTH.PASSWORD_POLICY, see GET /auth/password-policy). A password that fails it answers 400 with data { field: \"password\", rules: [codes of the rules it failed] }."
           },
           "response": []
         },
@@ -808,7 +896,7 @@
           "response": []
         },
         {
-          "name": "GET /verify_forgot_password/{forgotPassToken}",
+          "name": "Check the token of the forgot password email",
           "request": {
             "method": "GET",
             "header": [],
@@ -821,7 +909,8 @@
                 "verify_forgot_password",
                 "{{forgot_pass_token}}"
               ]
-            }
+            },
+            "description": "Public. Redirects to the reset password page of the front end; with Accept: application/json it answers { reset_url } instead of the redirect."
           },
           "response": []
         }
@@ -1276,7 +1365,7 @@
           "response": []
         },
         {
-          "name": "GET /me/credits/history",
+          "name": "My AI credit ledger, the newest first",
           "request": {
             "method": "GET",
             "header": [
@@ -1300,6 +1389,38 @@
                 "me",
                 "credits",
                 "history"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "type",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             }
           },
@@ -1933,6 +2054,36 @@
                   "key": "to",
                   "value": "",
                   "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "is_security",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
                 }
               ]
             }
@@ -2401,7 +2552,7 @@
           "response": []
         },
         {
-          "name": "GET /coupon/get_all",
+          "name": "Every coupon",
           "request": {
             "method": "GET",
             "header": [
@@ -2424,6 +2575,43 @@
               "path": [
                 "coupon",
                 "get_all"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "discount_type",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             }
           },
@@ -3047,7 +3235,7 @@
           "response": []
         },
         {
-          "name": "GET /plan/get_all",
+          "name": "Every plan (also archived and private ones) with its prices",
           "request": {
             "method": "GET",
             "header": [
@@ -3070,6 +3258,33 @@
               "path": [
                 "plan",
                 "get_all"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "is_public",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             }
           },
@@ -3455,6 +3670,51 @@
                   "key": "size",
                   "value": "",
                   "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "type",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "extension",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "is_public",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
                 }
               ]
             }
@@ -3621,6 +3881,35 @@
       "description": "Send emails to the users from the API",
       "item": [
         {
+          "name": "Subscribe to the news emails again",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{host}}/email/resubscribe/{{token}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "email",
+                "resubscribe",
+                "{{token}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Public (the signed token is the proof). \"unsubscribed\" becomes \"ok\"; \"bounced\" and \"complained\" stay."
+          },
+          "response": []
+        },
+        {
           "name": "POST /email/send_email",
           "request": {
             "method": "POST",
@@ -3720,6 +4009,100 @@
                 }
               }
             }
+          },
+          "response": []
+        },
+        {
+          "name": "The state of the news emails (the page of the link)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{host}}/email/unsubscribe/{{token}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "email",
+                "unsubscribe",
+                "{{token}}"
+              ]
+            },
+            "description": "Public (no JWT, no API key): the signed token of the link of an email of news is the proof. A browser gets a small page in the language of the user; with Accept: application/json it answers the state. It changes nothing, so a mail scanner that opens the link unsubscribes nobody. A token that is not ours answers 401 data { reason: \"link_invalid\" }."
+          },
+          "response": []
+        },
+        {
+          "name": "Unsubscribe from the news emails in one click (RFC 8058)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{host}}/email/unsubscribe/{{token}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "email",
+                "unsubscribe",
+                "{{token}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Public. What a mail client sends for the header List-Unsubscribe-Post: List-Unsubscribe=One-Click. \"ok\" becomes \"unsubscribed\"; \"bounced\" and \"complained\" are facts of the email provider and stay. A client that sends JSON gets JSON; a browser gets a page. The transactional emails (account and security) keep coming."
+          },
+          "response": []
+        },
+        {
+          "name": "The webhook of the email provider (bounces and complaints)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "svix-id",
+                "value": "msg_123",
+                "type": "text"
+              },
+              {
+                "key": "svix-timestamp",
+                "value": "1700000000",
+                "type": "text"
+              },
+              {
+                "key": "svix-signature",
+                "value": "v1,signature",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/email/webhooks/{{provider}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "email",
+                "webhooks",
+                "{{provider}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"type\": \"email.bounced\",\n    \"data\": {\n        \"to\": [\n            \"ana@example.com\"\n        ],\n        \"bounce\": {\n            \"type\": \"Permanent\"\n        }\n    }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Public (no JWT, no API key): the signature of the provider is the proof, checked over the exact bytes of the body. \"resend\" is signed with Svix (headers svix-id, svix-timestamp, svix-signature; secret EMAIL.RESEND_WEBHOOK_SECRET). A permanent bounce makes the account \"bounced\" and a complaint \"complained\". 200 data { events, updated }; 401 data { reason: \"invalid_signature\" }; 400 data { reason: \"invalid_body\" }; 404 unknown provider; 503 without the secret. Another provider is added with registerEmailWebhookProvider."
           },
           "response": []
         }
@@ -4564,7 +4947,7 @@
       "description": "The durable job queue (retries, backoff, dead jobs)",
       "item": [
         {
-          "name": "GET /jobs",
+          "name": "The jobs of the queue, the newest first",
           "request": {
             "method": "GET",
             "header": [
@@ -4586,6 +4969,48 @@
               ],
               "path": [
                 "jobs"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "type",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "queue",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             }
           },
@@ -5226,6 +5651,902 @@
       ]
     },
     {
+      "name": "roles",
+      "description": "The roles and their permissions",
+      "item": [
+        {
+          "name": "The context of the session: user, role, organization, permissions, modules, tenancy and preferences",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/context",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "context"
+              ]
+            },
+            "description": "One answer for a web to build its menu and its guards. It comes from the cache of the permissions. Any signed-in user may read it."
+          },
+          "response": []
+        },
+        {
+          "name": "GET /me/permissions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/permissions",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "permissions"
+              ]
+            },
+            "description": "The role and the permissions of the token. The CI (newman) checks that the token of the login is accepted."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"the token of the login is accepted\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /permissions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/permissions",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "permissions"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /role/get_all",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/role/get_all",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "role",
+                "get_all"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "level",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "is_public",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "is_default",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "system_key",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Every role",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/roles",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "roles"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "level",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "is_public",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "is_default",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "system_key",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /roles",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/roles",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "roles"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /roles/{code}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/roles/{{code}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "roles",
+                "{{code}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /roles/{code}",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/roles/{{code}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "roles",
+                "{{code}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /roles/{code}",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/roles/{{code}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "roles",
+                "{{code}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /roles/{code}/permissions",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/roles/{{code}}/permissions",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "roles",
+                "{{code}}",
+                "permissions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /users/{id}/role",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/users/{{user_id}}/role",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "users",
+                "{{user_id}}",
+                "role"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "users",
+      "description": "The accounts of the users and their profiles",
+      "item": [
+        {
+          "name": "Change my email (step 1: ask)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/email",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "email"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"new_email\": \"ana.new@example.com\",\n    \"current_password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Needs the current password (a wrong one answers 400 data { reason: \"current_password_wrong\" } and counts for the lock like the login). The new address must be a valid email (400 data { field: \"new_email\", reason: \"invalid_email\" }), different from the current one (400 data { reason: \"same_as_current_email\" }) and not in use (409 data { reason: \"email_in_use\" }). The email does not change yet: a single-use link, valid AUTH.EMAIL_CHANGE_TTL_MINUTES minutes and stored only as a hash, goes to the NEW address, and a notice goes to the OLD one. A second request replaces the first. GET /me/profile shows the waiting address as pending_email."
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel my pending email change",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/email",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "email"
+              ]
+            },
+            "description": "Clears the address that waits for its link (pending_email) and its token, so the link sent to it stops working. It answers 200 with pending_email null also when there was nothing pending."
+          },
+          "response": []
+        },
+        {
+          "name": "Change my email (step 2: the link of the email)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{host}}/me/email/confirm/{{token}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "email",
+                "confirm",
+                "{{token}}"
+              ]
+            },
+            "description": "Public (no JWT, no API key): the link that arrives at the new address. It works once. It changes the email, closes EVERY session of the account (log in again with the new email), clears the old reset and activation links, tells the old address and writes the security event user.email_changed. A wrong, used or expired link answers 401 data { reason: \"link_invalid\" }; an address taken meanwhile answers 409 data { reason: \"email_in_use\" }."
+          },
+          "response": []
+        },
+        {
+          "name": "Change my password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/password",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "password"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"current_password\": \"{{password}}\",\n    \"new_password\": \"{{new_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Needs the current password. A wrong one answers 400 and counts for the lock of the account like a wrong password of the login (429 with Retry-After while it is locked). The new password follows the same policy as the register (GET /auth/password-policy): a password that fails it answers 400 with data { field: \"password\", rules: [...] }, and it cannot be the current one. On success the other sessions of the user end (their tokens stop at once), this session goes on, a \"forgot password\" link sent before stops working, and an email tells the owner that the password changed. An account without a password (social login only) uses the forgot password flow."
+          },
+          "response": []
+        },
+        {
+          "name": "My profile",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/profile",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "profile"
+              ]
+            },
+            "description": "The profile of the user of the token. Any JWT works: it needs no permission. email, user_name, role and account_status are read only."
+          },
+          "response": []
+        },
+        {
+          "name": "Edit my profile",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/profile",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "profile"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"first_name\": \"Ana\",\n    \"last_name\": \"Example\",\n    \"phone_number\": \"+506 5555 0000\",\n    \"language\": \"es\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Edits the user of the token; an id in the body or the URL is ignored. Send any of the fields: first_name, last_name, phone_number, language, profile_picture_url (an http(s) URL or a path of this server) and news_emails (true or false: whether you receive the emails of news; turning it on is refused with 409 data { reason: \"email_undeliverable\" } when the address bounced or marked an email as spam). An empty text clears phone_number and profile_picture_url. The email, the role, the status and everything of the security are ignored if sent. A field that is not valid answers 400 with data { field }; a body without any field answers 400. The answer is the profile after the change."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /User/add",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/User/add",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "User",
+                "add"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"email\": \"<email>\",\n    \"card_id\": 0,\n    \"first_name\": \"<first_name>\",\n    \"last_name\": \"<last_name>\",\n    \"user_name\": \"<user_name>\",\n    \"phone_number\": \"<phone_number>\",\n    \"bio\": \"<bio>\",\n    \"password\": \"<password>\",\n    \"gender\": \"<gender>\",\n    \"birth_date\": \"2026-01-01T00:00:00.000Z\",\n    \"country_iso_code\": \"<country_iso_code>\",\n    \"city_name\": \"<city_name>\",\n    \"postal_code\": \"<postal_code>\",\n    \"latitude\": 0,\n    \"longitude\": 0,\n    \"role_code\": \"<role_code>\",\n    \"language\": \"<language>\",\n    \"profile_picture_url\": \"<profile_picture_url>\",\n    \"is_active_from_email\": false,\n    \"account_status\": \"<account_status>\",\n    \"is_deleted\": false,\n    \"fail_login_number\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /User/delete",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/User/delete?id={{user_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "User",
+                "delete"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{user_id}}"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /User/edit",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/User/edit?id={{user_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "User",
+                "edit"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{user_id}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"email\": \"<email>\",\n    \"card_id\": 0,\n    \"first_name\": \"<first_name>\",\n    \"last_name\": \"<last_name>\",\n    \"user_name\": \"<user_name>\",\n    \"phone_number\": \"<phone_number>\",\n    \"bio\": \"<bio>\",\n    \"password\": \"<password>\",\n    \"gender\": \"<gender>\",\n    \"birth_date\": \"2026-01-01T00:00:00.000Z\",\n    \"country_iso_code\": \"<country_iso_code>\",\n    \"city_name\": \"<city_name>\",\n    \"postal_code\": \"<postal_code>\",\n    \"latitude\": 0,\n    \"longitude\": 0,\n    \"role_code\": \"<role_code>\",\n    \"language\": \"<language>\",\n    \"profile_picture_url\": \"<profile_picture_url>\",\n    \"is_active_from_email\": false,\n    \"account_status\": \"<account_status>\",\n    \"is_deleted\": false,\n    \"fail_login_number\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /User/get",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/User/get?id={{user_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "User",
+                "get"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{user_id}}"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /User/get_all",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/User/get_all",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "User",
+                "get_all"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "account_status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "is_active_from_email",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "organizations",
       "description": "Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)",
       "item": [
@@ -5336,6 +6657,43 @@
               "path": [
                 "organization_invitation",
                 "accept"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             },
             "body": {
@@ -5374,6 +6732,43 @@
               "path": [
                 "organization_invitation",
                 "add"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             },
             "body": {
@@ -5428,6 +6823,43 @@
               "path": [
                 "organization_invitation",
                 "delete"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             }
           },
@@ -5462,6 +6894,41 @@
                 {
                   "key": "id",
                   "value": "{{organization_invitation_id}}"
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
                 }
               ]
             }
@@ -5503,9 +6970,121 @@
                   "key": "size",
                   "value": "",
                   "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
                 }
               ]
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Hand the ownership of the active organization to another active member (the owner becomes an admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_member/{{organization_member_id}}/transfer_ownership",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_member",
+                "{{organization_member_id}}",
+                "transfer_ownership"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"user_id\": null,\n    \"email\": null,\n    \"role_code\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Only the owner (permission organization.transfer). The sessions of both in the organization end: they enter again with the new role."
           },
           "response": []
         },
@@ -5533,6 +7112,43 @@
               "path": [
                 "organization_member",
                 "add"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             },
             "body": {
@@ -5571,6 +7187,43 @@
               "path": [
                 "organization_member",
                 "delete"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             }
           },
@@ -5600,6 +7253,43 @@
               "path": [
                 "organization_member",
                 "edit"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             },
             "body": {
@@ -5643,6 +7333,41 @@
                 {
                   "key": "id",
                   "value": "{{organization_member_id}}"
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
                 }
               ]
             }
@@ -5682,6 +7407,41 @@
                 },
                 {
                   "key": "size",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
                   "value": "",
                   "disabled": true
                 }
@@ -5843,6 +7603,36 @@
                   "key": "size",
                   "value": "",
                   "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
                 }
               ]
             }
@@ -5856,7 +7646,7 @@
       "description": "Payments with Stripe, PayPal, Tilopay, a fake provider and manual payments",
       "item": [
         {
-          "name": "GET /me/payments",
+          "name": "My payments",
           "request": {
             "method": "GET",
             "header": [
@@ -5879,6 +7669,58 @@
               "path": [
                 "me",
                 "payments"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "provider",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "flow",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "currency",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             }
           },
@@ -6069,7 +7911,7 @@
           "response": []
         },
         {
-          "name": "GET /payments",
+          "name": "Every payment (the admin)",
           "request": {
             "method": "GET",
             "header": [
@@ -6091,6 +7933,58 @@
               ],
               "path": [
                 "payments"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "provider",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "flow",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "currency",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             }
           },
@@ -6351,363 +8245,6 @@
       ]
     },
     {
-      "name": "roles",
-      "description": "The roles and their permissions",
-      "item": [
-        {
-          "name": "GET /me/permissions",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/me/permissions",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "me",
-                "permissions"
-              ]
-            },
-            "description": "The role and the permissions of the token. The CI (newman) checks that the token of the login is accepted."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"the token of the login is accepted\", function () {",
-                  "    pm.response.to.have.status(200);",
-                  "});"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "GET /permissions",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/permissions",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "permissions"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "GET /role/get_all",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/role/get_all",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "role",
-                "get_all"
-              ],
-              "query": [
-                {
-                  "key": "page",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "size",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "GET /roles",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/roles",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "roles"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "POST /roles",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/roles",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "roles"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "GET /roles/{code}",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/roles/{{code}}",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "roles",
-                "{{code}}"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "PUT /roles/{code}",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/roles/{{code}}",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "roles",
-                "{{code}}"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "DELETE /roles/{code}",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/roles/{{code}}",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "roles",
-                "{{code}}"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "PUT /roles/{code}/permissions",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/roles/{{code}}/permissions",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "roles",
-                "{{code}}",
-                "permissions"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "PUT /users/{id}/role",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/users/{{user_id}}/role",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "users",
-                "{{user_id}}",
-                "role"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
       "name": "notification",
       "description": "Notifications and the notifications of each user",
       "item": [
@@ -6898,6 +8435,36 @@
                   "key": "size",
                   "value": "",
                   "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "type",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
                 }
               ]
             }
@@ -7074,6 +8641,36 @@
                 },
                 {
                   "key": "size",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "is_read",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
                   "value": "",
                   "disabled": true
                 }
@@ -8571,205 +10168,6 @@
       ]
     },
     {
-      "name": "users",
-      "description": "The accounts of the users and their profiles",
-      "item": [
-        {
-          "name": "POST /User/add",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/User/add",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "User",
-                "add"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"email\": \"<email>\",\n    \"card_id\": 0,\n    \"first_name\": \"<first_name>\",\n    \"last_name\": \"<last_name>\",\n    \"user_name\": \"<user_name>\",\n    \"phone_number\": \"<phone_number>\",\n    \"bio\": \"<bio>\",\n    \"password\": \"<password>\",\n    \"gender\": \"<gender>\",\n    \"birth_date\": \"2026-01-01T00:00:00.000Z\",\n    \"country_iso_code\": \"<country_iso_code>\",\n    \"city_name\": \"<city_name>\",\n    \"postal_code\": \"<postal_code>\",\n    \"latitude\": 0,\n    \"longitude\": 0,\n    \"role_code\": \"<role_code>\",\n    \"language\": \"<language>\",\n    \"profile_picture_url\": \"<profile_picture_url>\",\n    \"is_active_from_email\": false,\n    \"account_status\": \"<account_status>\",\n    \"is_deleted\": false,\n    \"fail_login_number\": 0\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "DELETE /User/delete",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/User/delete?id={{user_id}}",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "User",
-                "delete"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "{{user_id}}"
-                }
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "PUT /User/edit",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/User/edit?id={{user_id}}",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "User",
-                "edit"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "{{user_id}}"
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"email\": \"<email>\",\n    \"card_id\": 0,\n    \"first_name\": \"<first_name>\",\n    \"last_name\": \"<last_name>\",\n    \"user_name\": \"<user_name>\",\n    \"phone_number\": \"<phone_number>\",\n    \"bio\": \"<bio>\",\n    \"password\": \"<password>\",\n    \"gender\": \"<gender>\",\n    \"birth_date\": \"2026-01-01T00:00:00.000Z\",\n    \"country_iso_code\": \"<country_iso_code>\",\n    \"city_name\": \"<city_name>\",\n    \"postal_code\": \"<postal_code>\",\n    \"latitude\": 0,\n    \"longitude\": 0,\n    \"role_code\": \"<role_code>\",\n    \"language\": \"<language>\",\n    \"profile_picture_url\": \"<profile_picture_url>\",\n    \"is_active_from_email\": false,\n    \"account_status\": \"<account_status>\",\n    \"is_deleted\": false,\n    \"fail_login_number\": 0\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "GET /User/get",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/User/get?id={{user_id}}",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "User",
-                "get"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "{{user_id}}"
-                }
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "GET /User/get_all",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/User/get_all",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "User",
-                "get_all"
-              ],
-              "query": [
-                {
-                  "key": "page",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "size",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
       "name": "webhooks",
       "description": "Outgoing webhooks signed with HMAC, with retries",
       "item": [
@@ -8814,7 +10212,7 @@
           "response": []
         },
         {
-          "name": "GET /webhooks/endpoints",
+          "name": "The webhook endpoints",
           "request": {
             "method": "GET",
             "header": [
@@ -8837,6 +10235,33 @@
               "path": [
                 "webhooks",
                 "endpoints"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "is_active",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             }
           },
@@ -9537,6 +10962,18 @@
     {
       "key": "super_admin_email",
       "value": "admin@example.com"
+    },
+    {
+      "key": "svix_id",
+      "value": ""
+    },
+    {
+      "key": "svix_signature",
+      "value": ""
+    },
+    {
+      "key": "svix_timestamp",
+      "value": ""
     },
     {
       "key": "tag",

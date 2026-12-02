@@ -1,6 +1,8 @@
 import { config } from "@TenshiJS/index";
 import { User } from "@TenshiJS/entity/User";
+import { ConstTemplate } from "@TenshiJS/consts/Const";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
+import { sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails";
 
 /*
     The lock of an account after too many failed attempts (SERVER.FAIL_LOGIN_MAX_NUMBER), shared by the
@@ -67,9 +69,13 @@ export class AccountLock {
             .where("id = :id", { id: userId })
             .execute();
 
-        const current = await repository.findOne({ where: { id: userId }, select: ["id", "fail_login_number"] });
+        const current = await repository.findOne({ where: { id: userId }, select: ["id", "fail_login_number", "email", "first_name", "last_name", "language"] });
         if (current && current.fail_login_number >= this.maxFails() && this.lockMinutes() > 0) {
             await this.users.update(userId, { locked_until: new Date(Date.now() + this.lockMinutes() * 60_000) }, false);
+        }
+        // The attempt that reaches the limit locks the account: the user hears about it once (the next attempts do not repeat it)
+        if (current && current.fail_login_number === this.maxFails()) {
+            await sendAccountEmail(current, ConstTemplate.ACCOUNT_LOCKED_EMAIL, { minutes: String(this.lockMinutes()) });
         }
     }
 }

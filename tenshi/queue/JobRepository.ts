@@ -1,5 +1,6 @@
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { Job, JobStatus } from "tenshi/entity/Job";
+import { ListQuery, applyListQuery } from "tenshi/generics/ListQuery";
 import { maskSecretsForLog } from "tenshi/utils/httpUtils";
 
 /*
@@ -46,6 +47,8 @@ export interface JobFilters {
     queue?: string | null;
     from?: Date | null;
     to?: Date | null;
+    /** The sort, search and filters of the list convention (ListQuery.ts) */
+    list?: ListQuery | null;
 }
 
 /** MySQL / MariaDB "duplicate entry" (a unique index). */
@@ -210,7 +213,9 @@ export class JobRepository extends GenericRepository {
         if (filters.queue) query.andWhere("j.queue = :queue", { queue: filters.queue });
         if (filters.from) query.andWhere("j.created_date >= :from", { from: filters.from });
         if (filters.to) query.andWhere("j.created_date <= :to", { to: filters.to });
-        const [rows, total] = await query.orderBy("j.id", "DESC").skip((page - 1) * size).take(size).getManyAndCount();
+        query.orderBy("j.id", "DESC");
+        if (filters.list) applyListQuery(query, "j", filters.list);
+        const [rows, total] = await query.skip((page - 1) * size).take(size).getManyAndCount();
         return { rows, total };
     }
 

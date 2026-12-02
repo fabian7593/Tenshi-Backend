@@ -701,6 +701,25 @@ export default class ${spec.name}Controller extends ActionController {
 `;
 }
 
+/** The list convention of a table: it sorts by every column, searches its text columns and filters by the simple ones. */
+function listOf(spec: ModuleSpec): NonNullable<Parameters<typeof generateRoutesContent>[3]>["list"] {
+    const filters: Record<string, "eq" | "number" | "bool" | "date"> = {};
+    for (const field of spec.fields) {
+        // The names of the convention (?sort=, ?q=, ?page=...) cannot be a filter
+        if (["sort", "order", "q", "page", "size", "id"].includes(field.name) || /_(from|to)$/.test(field.name) && ["sort", "order", "q", "page", "size", "id"].includes(field.name.replace(/_(from|to)$/, ""))) continue;
+        if (field.type === "string") filters[field.name] = "eq";
+        else if (field.type === "int" || field.type === "number") filters[field.name] = "number";
+        else if (field.type === "boolean") filters[field.name] = "bool";
+        else if (field.type === "date") filters[field.name] = "date";
+    }
+    filters.created_date = "date";
+    return {
+        sort: [...new Set(["id", ...spec.fields.filter(field => field.type !== "json" && field.type !== "text").map(field => field.name), "created_date"])],
+        search: spec.fields.filter(field => field.type === "string" || field.type === "text").map(field => field.name),
+        filters,
+    };
+}
+
 /** The routes of a table: the CRUD of the generic generator, and the anchor where the extra endpoints go. */
 function routesContent(spec: ModuleSpec, imports: Imports): string {
     const text = generateRoutesContent(spec.name, [], requiredFieldsOf(spec).map(field => `req.body.${field.name}`), {
@@ -709,6 +728,7 @@ function routesContent(spec: ModuleSpec, imports: Imports): string {
         roleModule: roleModuleOf(spec),
         controllerImport: imports.table(spec.name, 'controller'),
         validationsImport: imports.table(spec.name, 'validations'),
+        list: listOf(spec),
     });
     return text.replace('\n    }\n}\n\nexport default',
         '\n\n        // tenshi:endpoints (npm run tenshi generate endpoint writes the extra routes above this line)\n    }\n}\n\nexport default');

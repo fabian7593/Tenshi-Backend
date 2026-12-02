@@ -403,8 +403,13 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/usage");
     }
 
+    /** What the backend offers (before the sign-in) */
+    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string> }>> {
+        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string> }>>("GET", "/app/capabilities");
+    }
+
     /** GET /audit */
-    getAudit(options?: { query?: { page?: number; size?: number; actor_id?: string; action?: string; entity?: string; entity_id?: string; request_id?: string; user_id?: string; security?: string; from?: string; to?: string } }): Promise<ApiEnvelope<unknown>> {
+    getAudit(options?: { query?: { page?: number; size?: number; actor_id?: string; action?: string; entity?: string; entity_id?: string; request_id?: string; user_id?: string; security?: string; from?: string; to?: string; sort?: string; order?: string; q?: string; is_security?: boolean; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/audit", options);
     }
 
@@ -488,6 +493,11 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/auth/oauth/identities");
     }
 
+    /** The rules a password must follow */
+    getAuthPasswordPolicy(): Promise<ApiEnvelope<{ min_length: number; max_length: number; require_lowercase: boolean; require_uppercase: boolean; require_digit: boolean; require_symbol: boolean; blocks_personal_info: boolean; blocks_common_passwords: boolean }>> {
+        return this.request<ApiEnvelope<{ min_length: number; max_length: number; require_lowercase: boolean; require_uppercase: boolean; require_digit: boolean; require_symbol: boolean; blocks_personal_info: boolean; blocks_common_passwords: boolean }>>("GET", "/auth/password-policy");
+    }
+
     /** POST /auth/recover_user */
     postAuthRecoverUser(options: { body: { email: string; card_id?: number | null; first_name?: string; last_name?: string; user_name?: string | null; phone_number?: string | null; bio?: string | null; password?: string; gender?: string | null; birth_date?: string | null; country_iso_code?: string | null; city_name?: string | null; postal_code?: string | null; latitude?: number | null; longitude?: number | null; role_code?: string; language?: string | null; profile_picture_url?: string | null; is_active_from_email?: boolean; account_status?: string; is_deleted?: boolean; fail_login_number?: number } }): Promise<ApiEnvelope<User>> {
         return this.request<ApiEnvelope<User>>("POST", "/auth/recover_user", options);
@@ -501,6 +511,11 @@ export class TenshiClient {
     /** POST /auth/register */
     postAuthRegister(options: { body: { email: string; card_id?: number | null; first_name: string; last_name: string; user_name?: string | null; phone_number?: string | null; bio?: string | null; password: string; gender?: string | null; birth_date?: string | null; country_iso_code?: string | null; city_name?: string | null; postal_code?: string | null; latitude?: number | null; longitude?: number | null; role_code?: string; language?: string | null; profile_picture_url?: string | null; is_active_from_email?: boolean; account_status?: string; is_deleted?: boolean; fail_login_number?: number } }): Promise<ApiEnvelope<User>> {
         return this.request<ApiEnvelope<User>>("POST", "/auth/register", options);
+    }
+
+    /** Send a new confirmation email */
+    postAuthResendConfirmation(options: { body: { email: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/auth/resend_confirmation", options);
     }
 
     /** DELETE /cache/namespaces/{name} */
@@ -518,7 +533,7 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/cache/stats");
     }
 
-    /** GET /confirmation_register/{registerToken} */
+    /** Confirm the account with the token of the confirmation email */
     getConfirmationRegisterByRegisterToken(options: { params: { registerToken: string } }): Promise<ApiEnvelope<User>> {
         return this.request<ApiEnvelope<User>>("GET", "/confirmation_register/{registerToken}", options);
     }
@@ -548,9 +563,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<Coupon>>("GET", "/coupon/get");
     }
 
-    /** GET /coupon/get_all */
-    getCouponGetAll(): Promise<ApiEnvelope<Coupon>> {
-        return this.request<ApiEnvelope<Coupon>>("GET", "/coupon/get_all");
+    /** Every coupon */
+    getCouponGetAll(options?: { query?: { sort?: string; order?: string; q?: string; status?: string; discount_type?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Coupon>> {
+        return this.request<ApiEnvelope<Coupon>>("GET", "/coupon/get_all", options);
     }
 
     /** POST /credit_pack/add */
@@ -619,7 +634,7 @@ export class TenshiClient {
     }
 
     /** GET /Document/get_all */
-    getDocumentGetAll(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+    getDocumentGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; type?: string; extension?: string; is_public?: boolean; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/Document/get_all", options);
     }
 
@@ -643,6 +658,11 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/Document/signed/{token}", options);
     }
 
+    /** Subscribe to the news emails again */
+    postEmailResubscribeByToken(options: { params: { token: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string }>> {
+        return this.request<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string }>>("POST", "/email/resubscribe/{token}", options);
+    }
+
     /** POST /email/send_email */
     postEmailSendEmail(options: { body: { email: unknown; subject: unknown; body_message: unknown } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/email/send_email", options);
@@ -651,6 +671,21 @@ export class TenshiClient {
     /** POST /email/send_email_all_users */
     postEmailSendEmailAllUsers(options: { query?: { gender?: string; country_code?: string; role?: string; first_name?: string; last_name?: string }; body: { subject: unknown; body_message: unknown } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/email/send_email_all_users", options);
+    }
+
+    /** The state of the news emails (the page of the link) */
+    getEmailUnsubscribeByToken(options: { params: { token: string } }): Promise<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string }>> {
+        return this.request<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string }>>("GET", "/email/unsubscribe/{token}", options);
+    }
+
+    /** Unsubscribe from the news emails in one click (RFC 8058) */
+    postEmailUnsubscribeByToken(options: { params: { token: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string }>> {
+        return this.request<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string }>>("POST", "/email/unsubscribe/{token}", options);
+    }
+
+    /** The webhook of the email provider (bounces and complaints) */
+    postEmailWebhooksByProvider(options: { params: { provider: string }; headers: { "svix-id": string; "svix-timestamp": string; "svix-signature": string }; body: { type: string; data: Record<string, unknown> } }): Promise<ApiEnvelope<{ events: number; updated: number }>> {
+        return this.request<ApiEnvelope<{ events: number; updated: number }>>("POST", "/email/webhooks/{provider}", options);
     }
 
     /** Embed again everything that has no vector of the active model (a job of the queue) */
@@ -718,9 +753,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/imports/importers");
     }
 
-    /** GET /jobs */
-    getJobs(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/jobs");
+    /** The jobs of the queue, the newest first */
+    getJobs(options?: { query?: { sort?: string; order?: string; q?: string; status?: string; type?: string; queue?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/jobs", options);
     }
 
     /** GET /jobs/{id} */
@@ -813,6 +848,11 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/mcp/tools");
     }
 
+    /** The context of the session: user, role, organization, permissions, modules, tenancy and preferences */
+    getMeContext(): Promise<ApiEnvelope<{ user: { id: string; email: string; name: string }; role: { code: string; name: string | null; level: number; system_key: string | null }; organization: { id: string; name: string | null; role: string } | null; permissions: Array<{ key: string; scope: string }>; ui: Array<string>; modules: Array<string>; tenancy: string; preferences: { locale: string; theme: string }; sessions: { max_per_user: number; on_limit: string } }>> {
+        return this.request<ApiEnvelope<{ user: { id: string; email: string; name: string }; role: { code: string; name: string | null; level: number; system_key: string | null }; organization: { id: string; name: string | null; role: string } | null; permissions: Array<{ key: string; scope: string }>; ui: Array<string>; modules: Array<string>; tenancy: string; preferences: { locale: string; theme: string }; sessions: { max_per_user: number; on_limit: string } }>>("GET", "/me/context");
+    }
+
     /** GET /me/coupons */
     getMeCoupons(): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/me/coupons");
@@ -828,9 +868,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/me/credits");
     }
 
-    /** GET /me/credits/history */
-    getMeCreditsHistory(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/me/credits/history");
+    /** My AI credit ledger, the newest first */
+    getMeCreditsHistory(options?: { query?: { sort?: string; order?: string; q?: string; type?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/me/credits/history", options);
     }
 
     /** GET /me/credits/packs */
@@ -843,6 +883,21 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/me/credits/packs/{id}/purchase", options);
     }
 
+    /** Change my email (step 1: ask) */
+    postMeEmail(options: { body: { new_email: string; current_password: string } }): Promise<ApiEnvelope<{ pending_email: string }>> {
+        return this.request<ApiEnvelope<{ pending_email: string }>>("POST", "/me/email", options);
+    }
+
+    /** Cancel my pending email change */
+    deleteMeEmail(): Promise<ApiEnvelope<{ pending_email: string }>> {
+        return this.request<ApiEnvelope<{ pending_email: string }>>("DELETE", "/me/email");
+    }
+
+    /** Change my email (step 2: the link of the email) */
+    getMeEmailConfirmByToken(options: { params: { token: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/me/email/confirm/{token}", options);
+    }
+
     /** POST /me/organization */
     postMeOrganization(options: { body: OrganizationInput }): Promise<ApiEnvelope<Organization>> {
         return this.request<ApiEnvelope<Organization>>("POST", "/me/organization", options);
@@ -853,9 +908,14 @@ export class TenshiClient {
         return this.request<ApiEnvelope<Organization>>("GET", "/me/organizations");
     }
 
-    /** GET /me/payments */
-    getMePayments(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/me/payments");
+    /** Change my password */
+    postMePassword(options: { body: { current_password: string; new_password: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/me/password", options);
+    }
+
+    /** My payments */
+    getMePayments(options?: { query?: { sort?: string; order?: string; q?: string; status?: string; provider?: string; flow?: string; currency?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/me/payments", options);
     }
 
     /** GET /me/payments/{id} */
@@ -896,6 +956,16 @@ export class TenshiClient {
     /** PUT /me/preferences */
     putMePreferences(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("PUT", "/me/preferences", options);
+    }
+
+    /** My profile */
+    getMeProfile(): Promise<ApiEnvelope<{ id: string; first_name: string; last_name: string; full_name: string; email: string; user_name: string; phone_number: string; language: string; profile_picture_url: string; role: string; account_status: string; email_status: string; news_emails: boolean; pending_email: string }>> {
+        return this.request<ApiEnvelope<{ id: string; first_name: string; last_name: string; full_name: string; email: string; user_name: string; phone_number: string; language: string; profile_picture_url: string; role: string; account_status: string; email_status: string; news_emails: boolean; pending_email: string }>>("GET", "/me/profile");
+    }
+
+    /** Edit my profile */
+    putMeProfile(options: { body: { first_name: string; last_name: string; phone_number: string; language: string; profile_picture_url: string; news_emails: boolean } }): Promise<ApiEnvelope<{ id: string; first_name: string; last_name: string; full_name: string; email: string; user_name: string; phone_number: string; language: string; profile_picture_url: string; role: string; account_status: string; email_status: string; news_emails: boolean; pending_email: string }>> {
+        return this.request<ApiEnvelope<{ id: string; first_name: string; last_name: string; full_name: string; email: string; user_name: string; phone_number: string; language: string; profile_picture_url: string; role: string; account_status: string; email_status: string; news_emails: boolean; pending_email: string }>>("PUT", "/me/profile", options);
     }
 
     /** GET /me/sessions */
@@ -954,7 +1024,7 @@ export class TenshiClient {
     }
 
     /** GET /Notification/get_all */
-    getNotificationGetAll(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<Array<Notification>>> {
+    getNotificationGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; type?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<Notification>>> {
         return this.request<ApiEnvelope<Array<Notification>>>("GET", "/Notification/get_all", options);
     }
 
@@ -969,52 +1039,57 @@ export class TenshiClient {
     }
 
     /** POST /organization_invitation/accept */
-    postOrganizationInvitationAccept(options: { body: { email: unknown; role_code: unknown } }): Promise<ApiEnvelope<unknown>> {
+    postOrganizationInvitationAccept(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string }; body: { email: unknown; role_code: unknown } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/organization_invitation/accept", options);
     }
 
-    /** POST /organization_invitation/add */
-    postOrganizationInvitationAdd(options: { body: { email: unknown; role_code: unknown } }): Promise<ApiEnvelope<unknown>> {
+    /** Invite an email to the active organization (the answer has the token, only now) */
+    postOrganizationInvitationAdd(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string }; body: { email: string; role_code: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/organization_invitation/add", options);
     }
 
     /** DELETE /organization_invitation/delete */
-    deleteOrganizationInvitationDelete(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("DELETE", "/organization_invitation/delete");
+    deleteOrganizationInvitationDelete(options?: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("DELETE", "/organization_invitation/delete", options);
     }
 
     /** GET /organization_invitation/get */
-    getOrganizationInvitationGet(options: { query: { id: string | number } }): Promise<ApiEnvelope<unknown>> {
+    getOrganizationInvitationGet(options: { query: { id: string | number; sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/organization_invitation/get", options);
     }
 
     /** GET /organization_invitation/get_all */
-    getOrganizationInvitationGetAll(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+    getOrganizationInvitationGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/organization_invitation/get_all", options);
     }
 
+    /** Hand the ownership of the active organization to another active member (the owner becomes an admin) */
+    postOrganizationMemberByIdTransferOwnership(options: { params: { id: string }; query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { user_id: unknown; email: unknown; role_code: unknown } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/organization_member/{id}/transfer_ownership", options);
+    }
+
     /** POST /organization_member/add */
-    postOrganizationMemberAdd(options: { body: { user_id: unknown; email: unknown; role_code: unknown } }): Promise<ApiEnvelope<unknown>> {
+    postOrganizationMemberAdd(options: { query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { user_id: unknown; email: unknown; role_code: unknown } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/organization_member/add", options);
     }
 
     /** DELETE /organization_member/delete */
-    deleteOrganizationMemberDelete(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("DELETE", "/organization_member/delete");
+    deleteOrganizationMemberDelete(options?: { query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("DELETE", "/organization_member/delete", options);
     }
 
     /** PUT /organization_member/edit */
-    putOrganizationMemberEdit(options: { body: { role_code: unknown; status: unknown } }): Promise<ApiEnvelope<unknown>> {
+    putOrganizationMemberEdit(options: { query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { role_code: unknown; status: unknown } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("PUT", "/organization_member/edit", options);
     }
 
     /** GET /organization_member/get */
-    getOrganizationMemberGet(options: { query: { id: string | number } }): Promise<ApiEnvelope<unknown>> {
+    getOrganizationMemberGet(options: { query: { id: string | number; sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/organization_member/get", options);
     }
 
     /** GET /organization_member/get_all */
-    getOrganizationMemberGetAll(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+    getOrganizationMemberGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/organization_member/get_all", options);
     }
 
@@ -1034,13 +1109,13 @@ export class TenshiClient {
     }
 
     /** GET /organization/get_all */
-    getOrganizationGetAll(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<Array<Organization>>> {
+    getOrganizationGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<Organization>>> {
         return this.request<ApiEnvelope<Array<Organization>>>("GET", "/organization/get_all", options);
     }
 
-    /** GET /payments */
-    getPayments(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/payments");
+    /** Every payment (the admin) */
+    getPayments(options?: { query?: { sort?: string; order?: string; q?: string; status?: string; provider?: string; flow?: string; currency?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/payments", options);
     }
 
     /** GET /payments/{id} */
@@ -1128,9 +1203,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/plan/get");
     }
 
-    /** GET /plan/get_all */
-    getPlanGetAll(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/plan/get_all");
+    /** Every plan (also archived and private ones) with its prices */
+    getPlanGetAll(options?: { query?: { sort?: string; order?: string; q?: string; status?: string; is_public?: boolean } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/plan/get_all", options);
     }
 
     /** GET /plans */
@@ -1263,9 +1338,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/ready");
     }
 
-    /** GET /refresh_token/{refreshToken} */
-    getRefreshTokenByRefreshToken(options: { params: { refreshToken: string } }): Promise<ApiEnvelope<User>> {
-        return this.request<ApiEnvelope<User>>("GET", "/refresh_token/{refreshToken}", options);
+    /** Deprecated: get a new access token with the refresh token in the URL */
+    getRefreshTokenByRefreshToken(options: { params: { refreshToken: string } }): Promise<ApiEnvelope<{ access_token: string; refresh_token: string }>> {
+        return this.request<ApiEnvelope<{ access_token: string; refresh_token: string }>>("GET", "/refresh_token/{refreshToken}", options);
     }
 
     /** GET /reports/logins */
@@ -1279,13 +1354,13 @@ export class TenshiClient {
     }
 
     /** GET /role/get_all */
-    getRoleGetAll(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+    getRoleGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; level?: number; is_public?: boolean; is_default?: boolean; system_key?: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/role/get_all", options);
     }
 
-    /** GET /roles */
-    getRoles(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/roles");
+    /** Every role */
+    getRoles(options?: { query?: { sort?: string; order?: string; q?: string; level?: number; is_public?: boolean; is_default?: boolean; system_key?: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/roles", options);
     }
 
     /** POST /roles */
@@ -1464,7 +1539,7 @@ export class TenshiClient {
     }
 
     /** GET /User/get_all */
-    getUserGetAll(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<Array<User>>> {
+    getUserGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; role_code?: string; account_status?: string; is_active_from_email?: boolean; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<User>>> {
         return this.request<ApiEnvelope<Array<User>>>("GET", "/User/get_all", options);
     }
 
@@ -1484,7 +1559,7 @@ export class TenshiClient {
     }
 
     /** GET /usernotification/get_all */
-    getUsernotificationGetAll(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+    getUsernotificationGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; is_read?: boolean; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/usernotification/get_all", options);
     }
 
@@ -1513,7 +1588,7 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("DELETE", "/users/{id}/sessions/{sessionId}", options);
     }
 
-    /** GET /verify_forgot_password/{forgotPassToken} */
+    /** Check the token of the forgot password email */
     getVerifyForgotPasswordByForgotPassToken(options: { params: { forgotPassToken: string } }): Promise<ApiEnvelope<User>> {
         return this.request<ApiEnvelope<User>>("GET", "/verify_forgot_password/{forgotPassToken}", options);
     }
@@ -1523,9 +1598,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/webhooks/deliveries/{id}/redeliver", options);
     }
 
-    /** GET /webhooks/endpoints */
-    getWebhooksEndpoints(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/webhooks/endpoints");
+    /** The webhook endpoints */
+    getWebhooksEndpoints(options?: { query?: { sort?: string; order?: string; q?: string; is_active?: boolean; user_id?: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/webhooks/endpoints", options);
     }
 
     /** POST /webhooks/endpoints */

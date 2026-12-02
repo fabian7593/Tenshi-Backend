@@ -6,9 +6,13 @@ import { Request, Response,
     RequestHandler, RequestHandlerBuilder, 
      GenericRoutes } from "@TenshiJS/modules/index";
 import {  UserDTO, AuthController, 
-     regexValidationList, requiredBodyList, 
+     regexValidationList, regexValidationLoginList, requiredBodyList,
      regexValidationRecoverUserAndPassList, requiredBodyRecoverUserAndPassList
    } from "@TenshiJS/builtin/auth/index";
+import { ConstRegex } from "@TenshiJS/consts/Const";
+import { regexFieldSchema } from "@TenshiJS/openapi/RegexSchema";
+import { passwordMaxLength } from "@TenshiJS/helpers/CredentialRules";
+import { config } from "@TenshiJS/index";
 
 class AuthRoutes extends GenericRoutes {
 
@@ -44,13 +48,23 @@ protected initializeRoutes() {
            new RequestHandlerBuilder(res, req)
                .setAdapter(new UserDTO(req))
                .setMethod("loginUser")
-               .setRegexValidation(regexValidationList(req))
+               .setRegexValidation(regexValidationLoginList(req))
                .build();
 
        (this.getController() as AuthController).loginUser(requestHandler);
    });
 
    
+   // The password policy for the sign-up form: public (API key, no JWT), never the list of forbidden passwords
+   this.router.get(`${this.getRouterName()}/password-policy`, async (req: Request, res: Response) => {
+       const requestHandler: RequestHandler =
+           new RequestHandlerBuilder(res, req)
+               .setMethod("passwordPolicy")
+               .build();
+
+       (this.getController() as AuthController).passwordPolicy(requestHandler);
+   });
+
    this.router.post(`${this.getRouterName()}/logout`, async (req: Request, res: Response) => {
        const requestHandler: RequestHandler = 
            new RequestHandlerBuilder(res, req)
@@ -86,6 +100,16 @@ protected initializeRoutes() {
        (this.getController() as AuthController).recoverUserByEmail(requestHandler);
    });
 
+
+   // A new confirmation email for an account that is still pending: always the same answer
+   this.router.post(`${this.getRouterName()}/resend_confirmation`, async (req: Request, res: Response) => {
+       const requestHandler: RequestHandler =
+       new RequestHandlerBuilder(res, req)
+           .setMethod("resendConfirmation")
+           .build();
+
+       (this.getController() as AuthController).resendConfirmation(requestHandler);
+   });
 
    this.router.get(`/active_user/:registerToken`, async (req: Request, res: Response) => {
        const requestHandler: RequestHandler = 
@@ -176,21 +200,58 @@ protected initializeRoutes() {
    const tokens = { type: "object", properties: { access_token: { type: "string" }, refresh_token: { type: "string" } } };
    this.describe("post", `${this.getRouterName()}/login`, {
        summary: "Log in with an email and a password",
-       description: "The answer has the access_token (send it as Bearer) and the refresh_token. With two-factor authentication on, it answers a challenge for POST /auth/2fa/verify.",
-       body: { type: "object", required: ["email", "password"], properties: { email: { type: "string", format: "email" }, password: { type: "string" } } },
+       description: "The answer has the access_token (send it as Bearer) and the refresh_token. With two-factor authentication on, it answers a challenge for POST /auth/2fa/verify. Errors: 401 \"Incorrect email, user name or password\" for a wrong password and for an account that does not exist (the same text). Only when the password is right it says why the account cannot enter: 403 with data { reason: \"account_not_confirmed\" } (use POST /auth/resend_confirmation), 403 with data { reason: \"account_suspended\" }, 401 with data { reason: \"account_locked\" } and a Retry-After header, and, with AUTH.SESSIONS.ON_LIMIT \"refuse_new\", 409 with data { reason: \"too_many_sessions\" }.",
+       body: { type: "object", required: ["email", "password"], properties: { email: { type: "string", format: "email" }, password: { type: "string", maxLength: passwordMaxLength(config) } } },
        example: { email: "{{super_admin_email}}", password: "{{super_admin_password}}" },
        response: tokens,
+       responseExample: { access_token: "<access-token>", refresh_token: "<refresh-token>", screens_access: ["USERS", "ORGANIZATIONS"] },
+   });
+   this.describe("post", `${this.getRouterName()}/resend_confirmation`, {
+       summary: "Send a new confirmation email",
+       description: "Public (API key, no JWT). It always answers the same 200 whether the account exists, is already confirmed or not: nobody learns which emails have an account. A new link is sent only to an account that is still pending, and it replaces the old ones. Limits (AUTH.RESEND_CONFIRMATION): over the limit per email nothing is sent (the same 200); over the limit per IP it answers 429 with data { reason: \"rate_limited\" } and Retry-After.",
+       body: { type: "object", required: ["email"], properties: { email: { type: "string", format: "email" } } },
+       example: { email: "ana@example.com" },
    });
    this.describe("post", `${this.getRouterName()}/refresh_token`, {
        summary: "Get new tokens with a refresh token",
+       description: "The answer has a new access_token. With JWT.REFRESH_TOKEN.ROTATE on it also has a new refresh_token and the one you sent stops working: send the new one next time. Sending an old refresh token again closes the whole session (401).",
        body: { type: "object", required: ["refresh_token"], properties: { refresh_token: { type: "string" } } },
        example: { refresh_token: "{{refresh_token}}" },
        response: tokens,
+       responseExample: { access_token: "<access-token>", refresh_token: "<refresh-token>" },
+   });
+   this.describe("get", `/refresh_token/:refreshToken`, {
+       summary: "Deprecated: get a new access token with the refresh token in the URL",
+       description: "Use POST /auth/refresh_token: a token in the URL ends up in access logs. It answers the headers Deprecation and Link while AUTH.LEGACY_GET_REFRESH is on (the default in 2.x) and 404 when it is off. Removed in 3.0.",
+       response: tokens,
+       deprecated: true,
+   });
+   this.describe("get", `/confirmation_register/:registerToken`, {
+       summary: "Confirm the account with the token of the confirmation email",
+       description: "Public. Answers JSON when the client sends Accept: application/json (a page of the front end that opens the link of the email); without it, the page of today while SERVER.IS_DEBUGGING and JSON otherwise. The link works once. With EMAIL.LINKS.MODE \"frontend\" (the default) the email leads to the front end, which calls this route.",
+   });
+   this.describe("get", `/verify_forgot_password/:forgotPassToken`, {
+       summary: "Check the token of the forgot password email",
+       description: "Public. Redirects to the reset password page of the front end; with Accept: application/json it answers { reset_url } instead of the redirect.",
    });
    this.describe("post", `/reset_password/:forgotPassToken`, {
        summary: "Set a new password with the token of the forgot password email",
-       body: { type: "object", required: ["password"], properties: { password: { type: "string" } } },
+       description: "The password follows the same policy as the register (AUTH.PASSWORD_POLICY, see GET /auth/password-policy). A password that fails it answers 400 with data { field: \"password\", rules: [codes of the rules it failed] }.",
+       body: { type: "object", required: ["password"], properties: { password: regexFieldSchema(ConstRegex.PASSWORD_REQUIRED_REGEX) } },
        example: { password: "{{password}}" },
+   });
+   this.describe("get", `${this.getRouterName()}/password-policy`, {
+       summary: "The rules a password must follow",
+       description: "Public: it needs the API key but no JWT. The sign-up and reset forms use it to show the rules (and tick them as the user types). It never has the list of forbidden passwords: blocks_common_passwords only says whether there is one. A password that fails a rule answers 400 with data { field: \"password\", rules: [...] }, with the codes too_short, too_long, missing_lowercase, missing_uppercase, missing_digit, missing_symbol, contains_personal_info, common_password and custom_rule.",
+       response: { type: "object", properties: {
+           min_length: { type: "integer" }, max_length: { type: "integer" },
+           require_lowercase: { type: "boolean" }, require_uppercase: { type: "boolean" }, require_digit: { type: "boolean" }, require_symbol: { type: "boolean" },
+           blocks_personal_info: { type: "boolean" }, blocks_common_passwords: { type: "boolean" },
+       } },
+       responseExample: {
+           min_length: 8, max_length: 128, require_lowercase: true, require_uppercase: true, require_digit: true, require_symbol: true,
+           blocks_personal_info: true, blocks_common_passwords: false,
+       },
    });
    this.describe("post", `${this.getRouterName()}/logout`, {
        summary: "Close the session of this token",

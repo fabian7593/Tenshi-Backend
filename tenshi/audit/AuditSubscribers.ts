@@ -10,7 +10,7 @@ import { isModuleEnabled, moduleRegistry } from "tenshi/modules/ModuleRegistry";
       entity.created / entity.updated / entity.deleted     published by GenericService
       user.logged_in, user.login_failed, user.logged_out,
       session.revoked, user.registered,
-      user.password_changed, user.role_changed,
+      user.password_changed, user.role_changed, user.profile_updated,
       user.two_factor_enabled / disabled,
       oauth.linked / unlinked                                published by the auth module
       role.created / updated / deleted,
@@ -42,6 +42,10 @@ const AUDITED: { [K in TenshiEventName]?: (event: TenshiEventMap[K]) => Omit<Aud
     "user.logged_out": (event) => ({ entity: "User", entityId: event.userId, actorId: event.userId, changes: { session_id: event.sessionId } }),
     "session.revoked": (event) => ({ entity: "User", entityId: event.userId, changes: { session_id: event.sessionId, reason: event.reason } }),
     "user.password_changed": (event) => ({ entity: "User", entityId: event.userId, actorId: event.userId, changes: { via: event.via } }),
+    "user.profile_updated": (event) => ({ entity: "User", entityId: event.userId, actorId: event.userId, changes: { fields: event.fields } }),
+    "user.email_change_requested": (event) => ({ entity: "User", entityId: event.userId, actorId: event.userId }),
+    "user.email_changed": (event) => ({ entity: "User", entityId: event.userId, actorId: event.userId }),
+    "user.email_status_changed": (event) => ({ entity: "User", entityId: event.userId, changes: { from: event.from, to: event.to, via: event.via } }),
     "user.two_factor_enabled": (event) => ({ entity: "User", entityId: event.userId, actorId: event.userId }),
     "user.two_factor_disabled": (event) => ({ entity: "User", entityId: event.userId, actorId: event.userId }),
     "user.role_changed": (event) => ({ entity: "User", entityId: event.userId, changes: { role_code: { from: event.from, to: event.to } } }),
@@ -65,6 +69,8 @@ const AUDITED: { [K in TenshiEventName]?: (event: TenshiEventMap[K]) => Omit<Aud
                                                changes: { user_id: event.userId, role_code: event.roleCode, via: event.via } }),
     "organization.member_changed": (event) => ({ entity: "Organization", entityId: event.organizationId,
                                                  changes: { user_id: event.userId, ...event.changes } }),
+    "organization.ownership_transferred": (event) => ({ entity: "Organization", entityId: event.organizationId,
+                                                        changes: { from_user_id: event.fromUserId, to_user_id: event.toUserId } }),
     "organization.member_removed": (event) => ({ entity: "Organization", entityId: event.organizationId, changes: { user_id: event.userId } }),
     "organization.invitation_created": (event) => ({ entity: "Organization", entityId: event.organizationId,
                                                      changes: { invitation_id: event.invitationId, role_code: event.roleCode, expires_at: event.expiresAt } }),

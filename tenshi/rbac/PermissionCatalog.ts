@@ -1,4 +1,4 @@
-import { ModulePermission, PERMISSION_KEY } from "tenshi/modules/defineModule";
+import { ModulePermission, PERMISSION_KEY, PermissionArea } from "tenshi/modules/defineModule";
 import type { PermissionScope } from "tenshi/entity/RolePermission";
 
 /*
@@ -14,7 +14,7 @@ import type { PermissionScope } from "tenshi/entity/RolePermission";
     Levels: nobody manages a role or a user of their level or higher (except the super admin).
 */
 
-export type { PermissionScope };
+export type { PermissionScope, PermissionArea };
 
 /** The keys of the system roles (roles.system_key). "owner": the owner of an organization (multi-tenant, A2b). */
 export type SystemRoleKey = "super_admin" | "admin" | "client" | "owner";
@@ -25,6 +25,8 @@ export const ROLE_LEVELS = Object.freeze({
     ADMIN: 80,
     /** The owner of an organization (multi-tenant): below the admin, so an owner never gives admin */
     ORGANIZATION_OWNER: 70,
+    /** The admin in multi-tenant mode: the administrator of an organization, below its owner so an owner can give the role */
+    ORGANIZATION_ADMIN: 60,
     CLIENT: 10,
     MIN: 1,
     MAX_CUSTOM: 99,
@@ -40,6 +42,18 @@ export interface CatalogEntry {
     scoped: boolean;
     /** The system roles that get it when it is first seeded */
     grantTo: Array<"admin" | "client" | "owner">;
+    /** Where it reaches: the admin of an organization (multi-tenant) only holds the ones of the "organization" scope */
+    scope: PermissionArea;
+}
+
+/**
+ * The scope of a declared permission: what it says, else "organization" when its module declares tenantEntities
+ * (its rows already belong to one organization), else "platform" (secure by default: a permission that opens
+ * data of every organization is never given to the admin of one).
+ */
+export function permissionAreaOf(permission: { scope?: PermissionArea; tenant?: boolean }): PermissionArea {
+    if (permission.scope === "platform" || permission.scope === "organization") return permission.scope;
+    return permission.tenant === true ? "organization" : "platform";
 }
 
 /** The permission of a route built with isValidateRole(module) for a function: ("PAYMENT", "UPDATE") -> "payment.update". */
@@ -66,7 +80,7 @@ export function isPermissionKey(key: unknown): key is string {
  * The catalog: what the modules declare (defineModule). A key declared twice keeps the first
  * declaration. Sorted by key.
  */
-export function permissionCatalog(declared: ReadonlyArray<ModulePermission & { declaredBy: string }>): CatalogEntry[] {
+export function permissionCatalog(declared: ReadonlyArray<ModulePermission & { declaredBy: string; tenant?: boolean }>): CatalogEntry[] {
     const entries = new Map<string, CatalogEntry>();
     const add = (entry: CatalogEntry) => {
         if (isPermissionKey(entry.key) && !entries.has(entry.key)) entries.set(entry.key, entry);
@@ -74,9 +88,10 @@ export function permissionCatalog(declared: ReadonlyArray<ModulePermission & { d
 
     for (const permission of declared) {
         const grantTo = permission.grantTo ? [...permission.grantTo] : ["admin" as const];
+        const scope = permissionAreaOf(permission);
         if (typeof permission.key === "string") {
             add({ key: permission.key, module: permission.declaredBy, description: permission.description ?? null,
-                  scoped: permission.scoped === true, grantTo });
+                  scoped: permission.scoped === true, grantTo, scope });
             continue;
         }
         for (const action of permission.actions ?? []) {
@@ -86,6 +101,7 @@ export function permissionCatalog(declared: ReadonlyArray<ModulePermission & { d
                 description: permission.description ? `${permission.description} (${action.toLowerCase()})` : null,
                 scoped: permission.scoped !== false,
                 grantTo,
+                scope,
             });
         }
     }

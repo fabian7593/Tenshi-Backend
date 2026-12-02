@@ -149,8 +149,9 @@ export class OrganizationService {
         const claims = claimsOf(user, user.id, newSessionId, organization);
         const permissions = getPermissionService();
         const screens = await permissions.screensOf(permissions.rolesOf(claims)[0]);
-        const answer = new UserDTO(reqHandler.getRequest()).tokenToResponse(
-            JWTService.generateToken(claims), JWTService.generateRefreshToken(claims), screens);
+        const refreshToken = JWTService.generateRefreshToken(claims);
+        await this.sessions.recordRefreshToken(newSessionId, refreshToken);
+        const answer = new UserDTO(reqHandler.getRequest()).tokenToResponse(JWTService.generateToken(claims), refreshToken, screens);
         return { ...answer, organization_id: organization?.id ?? null, organization_role: organization?.roleCode ?? null };
     }
 

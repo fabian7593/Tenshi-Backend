@@ -38,7 +38,7 @@ A problem that breaks one of these protections is in scope. Each line links to t
 
 | Area | Protection | Guide |
 |------|------------|-------|
-| Authentication | Passwords hashed with bcrypt; short access tokens and refresh tokens; account lock after failed logins; expiring single-use activation and reset links; uniform answers against user enumeration | [Authentication](docs/en/modules/auth.md) |
+| Authentication | Passwords hashed with bcrypt and checked by a configurable policy (length, character kinds, not the name or email, and a list of forbidden passwords the project provides); short access tokens and refresh tokens; account lock after failed logins; expiring single-use activation and reset links; uniform answers against user enumeration | [Authentication](docs/en/modules/auth.md) |
 | Sessions | Logout and revocation are shared by every process (`JWT.REVOCATION_STORE`); each session can be listed and closed; a password reset ends every session | [Authentication](docs/en/modules/auth.md) |
 | Two-factor | TOTP secret encrypted with AES-256-GCM; recovery codes; rate limit | [Two-factor](docs/en/modules/two-factor.md) |
 | Roles | Roles and permissions in the database; **anti-escalation**: you cannot give a role whose permissions you do not hold; a role cannot lose the permissions of `client` | [Roles and permissions](docs/en/modules/roles-and-permissions.md) |

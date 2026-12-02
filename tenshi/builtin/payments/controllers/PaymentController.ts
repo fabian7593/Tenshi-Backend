@@ -3,7 +3,8 @@ import ActionController, { ActionContext } from "@TenshiJS/generics/Controller/A
 import { ConstFunctions, ConstHTTPRequest, ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { Payment } from "@TenshiJS/entity/Payment";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
-import { dateQuery, idParam, pageOf, paginationOf, textQuery } from "@TenshiJS/helpers/RequestParams";
+import { dateQuery, idParam, listQueryOf, pageOf, paginationOf, textQuery } from "@TenshiJS/helpers/RequestParams";
+import { PAYMENT_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { isPaymentStatus } from "@TenshiJS/payments/PaymentStateMachine";
 import { PaymentEventRepository } from "@TenshiJS/payments/PaymentRecordsRepository";
 import { paymentServices } from "@TenshiJS/payments";
@@ -51,7 +52,7 @@ export default class PaymentController extends ActionController {
     async myPayments(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ viewer, httpExec }) => {
             const { page, size } = pageOf(reqHandler.getRequest());
-            const { rows, total } = await this.services.payments.payments.list({ userId: viewer.userId }, page, size);
+            const { rows, total } = await this.services.payments.payments.list({ userId: viewer.userId, list: listQueryOf(reqHandler.getRequest(), PAYMENT_LIST) }, page, size);
             return httpExec.successAction(rows.map(row => paymentToResponse(row)), ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
         });
     }
@@ -118,6 +119,7 @@ export default class PaymentController extends ActionController {
             const { page, size } = pageOf(reqHandler.getRequest());
             const { rows, total } = await this.services.payments.payments.list({
                 userId: textQuery(query.user_id, 100), status, provider: textQuery(query.provider, 30), flow: textQuery(query.flow, 20), from, to,
+                list: listQueryOf(reqHandler.getRequest(), PAYMENT_LIST),
             }, page, size);
             return httpExec.successAction(rows.map(row => paymentToResponse(row)), ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
         });

@@ -1,4 +1,5 @@
 import { EntityManager } from "typeorm";
+import { ListQuery } from "tenshi/generics/ListQuery";
 import ConfigManager from "tenshi/config/ConfigManager";
 import { withTransaction } from "tenshi/persistance/Transaction";
 import { withoutTenant } from "tenshi/tenancy/TenantContext";
@@ -116,9 +117,9 @@ export class CreditService {
     }
 
     /** A page of the ledger of [owner], newest first. */
-    async history(owner: CreditOwner, page: number, size: number): Promise<{ rows: CreditLedgerEntry[]; total: number }> {
+    async history(owner: CreditOwner, page: number, size: number, list: ListQuery | null = null): Promise<{ rows: CreditLedgerEntry[]; total: number }> {
         const wallet = await this.repository.findWallet(owner);
-        return wallet === null ? { rows: [], total: 0 } : this.repository.entriesOf(wallet.id, page, size);
+        return wallet === null ? { rows: [], total: 0 } : this.repository.entriesOf(wallet.id, page, size, list);
     }
 
     //*************************************** */

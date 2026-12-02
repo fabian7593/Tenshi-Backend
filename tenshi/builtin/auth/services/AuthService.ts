@@ -1,5 +1,6 @@
+import { createHash } from "crypto";
 import { config } from "@TenshiJS/index";
-import { ConstLogs, ConstRegex, ConstStatusJson, ConstTemplate, ConstUrls } from "@TenshiJS/consts/Const";
+import { ConstLogs, ConstStatusJson, ConstTemplate } from "@TenshiJS/consts/Const";
 import { User } from "@TenshiJS/entity/User";
 import { AccountStatusEnum } from "@TenshiJS/enums/AccountStatusEnum";
 import RequestHandler from "@TenshiJS/generics/RequestHandler/RequestHandler";
@@ -7,13 +8,15 @@ import JWTService from "@TenshiJS/helpers/JWT";
 import JWTObject from "@TenshiJS/objects/JWTObject";
 import { RuleError } from "@TenshiJS/errors/RuleError";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
-import EmailService from "@TenshiJS/services/EmailServices/EmailService";
-import { getEmailTemplate, getMessageEmail } from "@TenshiJS/utils/htmlTemplateUtils";
+import { getEmailTemplate } from "@TenshiJS/utils/htmlTemplateUtils";
+import { sendTemplatedEmail } from "@TenshiJS/services/EmailServices/SendTemplatedEmail";
 import { insertLogTracking } from "@TenshiJS/utils/logsUtils";
 import { blockToken, closeSessionsSignedBefore, isSessionClosed, isTokenBlocked, normalizeToken } from "@TenshiJS/utils/nodeCacheUtils";
 import { hashPassword, safeEqual, verifyPassword, verifyPasswordAgainstDummy } from "@TenshiJS/utils/encryptionUtils";
-import { getRegex } from "@TenshiJS/utils/jsonUtils";
+import { passwordMaxLength, normalizeEmail } from "@TenshiJS/helpers/CredentialRules";
+import { PasswordPolicy, PasswordRule } from "@TenshiJS/security/PasswordPolicy";
 import { withTransaction } from "@TenshiJS/persistance/Transaction";
+import { consumeNamedLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
 import { eventBus } from "@TenshiJS/events/EventBus";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { LoginFailureReason } from "@TenshiJS/events/TenshiEvents";
@@ -48,15 +51,29 @@ export type AuthRuleCode =
     | "consent_type_unknown"   // a consent of the register body is of an unknown type
     | "role_not_public"        // the role of the register body is not open for registration
     | "invalid_credentials"    // unknown account or wrong password (the same answer for both)
-    | "account_locked"         // too many failed logins (SERVER.FAIL_LOGIN_MAX_NUMBER)
+    | "account_locked"         // too many failed logins (SERVER.FAIL_LOGIN_MAX_NUMBER); said only with the right password
+    | "account_not_confirmed"  // the right password, but the email was not confirmed yet
+    | "account_suspended"      // the right password, but the account is suspended
+    | "rate_limited"           // too many requests of a kind that counts them (resend confirmation)
+    | "registration_disabled"  // AUTH.REGISTRATION_ENABLED is false
     | "invalid_token"          // a token or a link that is not valid (any more)
-    | "password_policy";       // the new password does not follow PASSWORD_REQUIRED_REGEX
+    | "password_policy";       // the new password does not follow the password policy (AUTH.PASSWORD_POLICY)
 
 export class AuthRuleError extends RuleError<AuthRuleCode> {
-    /** The seconds until a locked account opens by itself (the Retry-After header), or null. */
-    constructor(code: AuthRuleCode, message: string, public readonly retryAfterSeconds: number | null = null) {
+    /**
+     * [retryAfterSeconds]: the seconds until a locked account opens by itself (the Retry-After header), or null.
+     * [passwordRules]: the rules a refused password failed (code password_policy).
+     */
+    constructor(code: AuthRuleCode, message: string, public readonly retryAfterSeconds: number | null = null,
+                public readonly passwordRules: PasswordRule[] | null = null) {
         super(code, message);
     }
+}
+
+/** What a refresh answers: the new access token, and a new refresh token when JWT.REFRESH_TOKEN.ROTATE is on. */
+export interface RefreshResult {
+    accessToken: string;
+    refreshToken: string | null;
 }
 
 /** A registration that passed its checks: what to save, or that the email already has an account. */
@@ -88,6 +105,10 @@ export class AuthService {
      * When it has one, its owner gets a notice and the answer is the same as for a new account.
      */
     async checkRegistration(reqHandler: RequestHandler, userBody: any, rawConsents: unknown): Promise<CheckedRegistration> {
+        // Registration closed (AUTH.REGISTRATION_ENABLED = false): the first answer, before any work
+        if (config.AUTH.REGISTRATION_ENABLED === false) {
+            throw new AuthRuleError("registration_disabled", "Registration is closed");
+        }
         // The consents are checked before any work (an unknown type is the client's mistake)
         const consents: ConsentInput[] | null = parseConsentList(rawConsents);
         if (consents === null) {
@@ -123,8 +144,10 @@ export class AuthService {
         const { userBody, consents } = registration;
 
         // A new account is never active from the body: it is activated with the emailed link
-        userBody.is_active_from_email = false;
-        userBody.account_status = AccountStatusEnum.Pending;
+        // (unless AUTH.REQUIRE_EMAIL_CONFIRMATION is false: then it is active at once and no link is sent)
+        const needsConfirmation = config.AUTH.REQUIRE_EMAIL_CONFIRMATION !== false;
+        userBody.is_active_from_email = !needsConfirmation;
+        userBody.account_status = needsConfirmation ? AccountStatusEnum.Pending : AccountStatusEnum.Active;
         userBody.fail_login_number = 0;
         userBody.has_password = true;
 
@@ -134,7 +157,7 @@ export class AuthService {
             role: userBody.role_code,
             user_name: userBody.user_name ?? null
         });
-        userBody.active_register_token = registerToken;
+        userBody.active_register_token = needsConfirmation ? registerToken : null;
         userBody.language = userBody.language == null ? config.SERVER.DEFAULT_LANGUAGE : userBody.language;
 
         try {
@@ -151,10 +174,12 @@ export class AuthService {
             // Only the id: never the user object (password hash, register token)
             await insertLogTracking(reqHandler, `Register User`, ConstStatusJson.SUCCESS, null, user.id, ConstLogs.LOGIN_TRACKING);
 
-            await this.sendTemplateEmail(user, ConstTemplate.REGISTER_EMAIL, {
-                userName: user.first_name + " " + user.last_name,
-                confirmationLink: config.COMPANY.BACKEND_HOST + ConstUrls.CONFIRMATION_REGISTER + registerToken
-            });
+            if (needsConfirmation) {
+                await this.sendTemplateEmail(user, ConstTemplate.REGISTER_EMAIL, {
+                    userName: user.first_name + " " + user.last_name,
+                    token: registerToken
+                });
+            }
 
             // After the commit: the subscribers (welcome notification, audit) never see a rolled back account
             const context = eventContextOf(reqHandler.getResponse(), user.id);
@@ -187,9 +212,22 @@ export class AuthService {
         if (typeof password !== 'string' || (typeof credentials.email !== 'string' && typeof credentials.user_name !== 'string')) {
             throw new AuthRuleError("required_fields", "An email or a user name, and a password, are required");
         }
+        if (password === '') {
+            throw new AuthRuleError("required_fields", "An email or a user name, and a password, are required");
+        }
+        // The login does not check the complexity (an account of before a change of the rule must log in, and
+        // the error would tell the rule), only the maximum: a longer password is a wrong password
+        const maxLength = passwordMaxLength(config);
+        if (Array.from(password).length > maxLength) {
+            await verifyPasswordAgainstDummy(password.slice(0, maxLength));
+            await insertLogTracking(reqHandler, `Login failed: password too long`, ConstStatusJson.UNAUTHORIZED, null, null, ConstLogs.LOGIN_TRACKING);
+            await this.loginFailed(reqHandler, null, "wrong_password");
+            throw new AuthRuleError("invalid_credentials", "Wrong email or password");
+        }
 
-        const user = await this.users.getUserByEmail(credentials as any);
-        if (user == null) {
+        // Any account that is not deleted: why a right password cannot enter is told only after the password is checked
+        const user = await this.users.getUserByEmail(credentials as any, false);
+        if (user == null || user.account_status === AccountStatusEnum.Closed) {
             // Same time and same answer as a wrong password: nobody learns which accounts exist
             await verifyPasswordAgainstDummy(password);
             await insertLogTracking(reqHandler, `Login failed: unknown account`, ConstStatusJson.UNAUTHORIZED, null, null, ConstLogs.LOGIN_TRACKING);
@@ -200,14 +238,21 @@ export class AuthService {
         // Account lock after FAIL_LOGIN_MAX_NUMBER wrong passwords (or 2FA codes): it unlocks by itself
         // after SERVER.FAIL_LOGIN_LOCK_MINUTES (0 = only the recover_user link unlocks it)
         const lock = await this.accountLock.check(user);
+        const passwordOk = await verifyPassword(password, user.password);
+
         if (lock.locked) {
-            await verifyPasswordAgainstDummy(password);
+            // A wrong password gets the generic answer: "locked" is said only to who knows the password
+            if (!passwordOk) {
+                await insertLogTracking(reqHandler, `Login refused: account locked`, ConstStatusJson.UNAUTHORIZED, null, user.id, ConstLogs.LOGIN_TRACKING);
+                await this.loginFailed(reqHandler, String(user.id), "wrong_password");
+                throw new AuthRuleError("invalid_credentials", "Wrong email or password");
+            }
             await insertLogTracking(reqHandler, `Login refused: account locked`, ConstStatusJson.UNAUTHORIZED, null, user.id, ConstLogs.LOGIN_TRACKING);
             await this.loginFailed(reqHandler, String(user.id), "account_locked");
             throw new AuthRuleError("account_locked", "The account is locked", lock.retryAfterSeconds);
         }
 
-        if (!(await verifyPassword(password, user.password))) {
+        if (!passwordOk) {
             await this.accountLock.registerFailure(String(user.id));
             await insertLogTracking(reqHandler, `Incorrect Password Login`, ConstStatusJson.UNAUTHORIZED, null, user.id, ConstLogs.LOGIN_TRACKING);
             await this.loginFailed(reqHandler, String(user.id), "wrong_password");
@@ -215,6 +260,17 @@ export class AuthService {
             throw new AuthRuleError("invalid_credentials", "Wrong email or password");
         }
 
+        // The password is right: now the account may say why it cannot enter (an attacker never gets here)
+        if (user.account_status === AccountStatusEnum.Suspended) {
+            await insertLogTracking(reqHandler, `Login refused: account suspended`, ConstStatusJson.FORBIDDEN, null, user.id, ConstLogs.LOGIN_TRACKING);
+            await this.loginFailed(reqHandler, String(user.id), "account_suspended");
+            throw new AuthRuleError("account_suspended", "The account is suspended");
+        }
+        if (user.account_status !== AccountStatusEnum.Active || !user.is_active_from_email) {
+            await insertLogTracking(reqHandler, `Login refused: account not confirmed`, ConstStatusJson.FORBIDDEN, null, user.id, ConstLogs.LOGIN_TRACKING);
+            await this.loginFailed(reqHandler, String(user.id), "account_not_confirmed");
+            throw new AuthRuleError("account_not_confirmed", "The account is not confirmed yet");
+        }
         // The tokens, or the challenge of the second step (2FA)
         return this.sessions.continueLogin(user, reqHandler, "password");
     }
@@ -259,8 +315,12 @@ export class AuthService {
     /**
      * A new access token for [rawToken] (a refresh token). The account must still be active and the
      * session of the token still open; the new token has the role the user has now in the database.
+     *
+     * With JWT.REFRESH_TOKEN.ROTATE on, a new refresh token comes too and the old one stops working; an old
+     * one used again closes the whole session (event session.revoked, reason refresh_token_reused).
+     * [reqHandler] gives the event its IP and request id.
      */
-    async refresh(rawToken: unknown): Promise<string> {
+    async refresh(rawToken: unknown, reqHandler: RequestHandler | null = null): Promise<RefreshResult> {
         if (typeof rawToken !== 'string' || rawToken.trim() === '') {
             throw new AuthRuleError("required_fields", "The refresh token is required");
         }
@@ -288,15 +348,37 @@ export class AuthService {
         // The session of the token must still be open (read from the database, never a cache);
         // the refresh writes its last activity. A token of before 2.0 has no session
         const sessionId = typeof verify.sid === 'string' && verify.sid !== '' ? verify.sid : undefined;
+        // The new access token keeps the organization of its session (multi-tenant)
+        const claims = claimsOf(user, user.id, sessionId, organizationOfToken(verify));
+
+        if (sessionId !== undefined && config.JWT.REFRESH_TOKEN.ROTATE === true) {
+            // Rotation: the new refresh token takes the place of this one in one locked step
+            const replacement = JWTService.generateRefreshToken(claims);
+            const outcome = await this.userSessions.rotateRefreshToken(sessionId, String(user.id), refreshToken, replacement);
+            if (outcome.result === "grace") {
+                // A second refresh of the same token at the same moment: the same successor, a new access token
+                return { accessToken: JWTService.generateToken(claims), refreshToken: outcome.successor };
+            }
+            if (outcome.result === "reused") {
+                await eventBus.publish("session.revoked", {
+                    userId: String(user.id), sessionId, reason: "refresh_token_reused",
+                    context: eventContextOf(reqHandler?.getResponse(), user.id),
+                });
+                throw new AuthRuleError("invalid_token", "The refresh token was already used: the session was closed");
+            }
+            if (outcome.result === "closed") {
+                throw new AuthRuleError("invalid_token", "The session of the refresh token is closed");
+            }
+            return { accessToken: JWTService.generateToken(claims), refreshToken: replacement };
+        }
+
         if (sessionId !== undefined) {
             if (!(await this.userSessions.isOpen(sessionId, String(user.id)))) {
                 throw new AuthRuleError("invalid_token", "The session of the refresh token is closed");
             }
             await this.userSessions.touch(sessionId);
         }
-
-        // The new access token keeps the organization of its session (multi-tenant)
-        return JWTService.generateToken(claimsOf(user, user.id, sessionId, organizationOfToken(verify)));
+        return { accessToken: JWTService.generateToken(claims), refreshToken: null };
     }
 
     //*************************************** */
@@ -323,6 +405,10 @@ export class AuthService {
             verified_at: new Date(),
             active_register_token: null
         }, false);
+        // EMAIL.WELCOME_EMAIL (off by default): the welcome after the first confirmation
+        if (config.EMAIL.WELCOME_EMAIL === true && !user.is_active_from_email) {
+            await this.sendTemplateEmail(user, ConstTemplate.WELCOME_EMAIL, { userName: user.first_name + " " + user.last_name });
+        }
         return user;
     }
 
@@ -339,7 +425,7 @@ export class AuthService {
         if (typeof email !== 'string') {
             throw new AuthRuleError("required_fields", "The email is required");
         }
-        const user = await this.users.getUserByEmailParam(email);
+        const user = await this.users.getUserByEmailParam(normalizeEmail(email));
         if (user == undefined || user == null) return;
 
         const recoverEmailToken = JWTService.generateRegisterToken(claimsOf(user, 0));
@@ -347,17 +433,50 @@ export class AuthService {
         await this.users.update(user.id, { active_register_token: recoverEmailToken }, false);
         await this.sendTemplateEmail(user, ConstTemplate.RECOVER_USER_EMAIL, {
             userName: user.first_name + " " + user.last_name,
-            recoverLink: config.COMPANY.BACKEND_HOST + ConstUrls.ACTIVE_USER + recoverEmailToken
+            token: recoverEmailToken
         });
         await insertLogTracking(reqHandler, `Recover User`, ConstStatusJson.SUCCESS, null, user.id.toString(), ConstLogs.LOGIN_TRACKING);
     }
 
+    /**
+     * POST /auth/resend_confirmation: a new confirmation link for an account that is still pending. The caller
+     * answers the same 200 whether the account exists, is confirmed or was not sent anything. Counted per email
+     * (silently: over the limit nothing is sent) and per client IP (rate_limited, 429).
+     */
+    async resendConfirmation(reqHandler: RequestHandler, email: unknown, clientIp: string): Promise<void> {
+        if (typeof email !== 'string' || email.trim() === '') {
+            throw new AuthRuleError("required_fields", "The email is required");
+        }
+        const limits = config.AUTH.RESEND_CONFIRMATION;
+        const wait = await consumeNamedLimit("resend_confirmation_ip", clientIp, limits.MAX_PER_IP, limits.WINDOW_SECONDS);
+        if (wait !== null) {
+            throw new AuthRuleError("rate_limited", "Too many requests", wait);
+        }
+        const normalized = normalizeEmail(email);
+        // Only a hash of the email goes to the counters
+        const emailKey = createHash("sha256").update(normalized).digest("hex");
+        if (await consumeNamedLimit("resend_confirmation_email", emailKey, limits.MAX_PER_EMAIL, limits.WINDOW_SECONDS) !== null) {
+            return;
+        }
+
+        const user = await this.users.getUserByEmailParam(normalized);
+        if (user == null || user.account_status !== AccountStatusEnum.Pending || user.is_active_from_email) return;
+
+        const registerToken = JWTService.generateRegisterToken(claimsOf(user, 0));
+        // The new link replaces the old ones (single use, see activate)
+        await this.users.update(user.id, { active_register_token: registerToken }, false);
+        await this.sendTemplateEmail(user, ConstTemplate.REGISTER_EMAIL, {
+            userName: user.first_name + " " + user.last_name,
+            token: registerToken
+        });
+        await insertLogTracking(reqHandler, `Resend confirmation`, ConstStatusJson.SUCCESS, null, String(user.id), ConstLogs.LOGIN_TRACKING);
+    }
     /** Sends the reset password link to the account of [email], when there is one (the caller answers the same either way). */
     async forgotPassword(reqHandler: RequestHandler, email: unknown): Promise<void> {
         if (typeof email !== 'string') {
             throw new AuthRuleError("required_fields", "The email is required");
         }
-        const user = await this.users.getUserByEmailParam(email);
+        const user = await this.users.getUserByEmailParam(normalizeEmail(email));
         if (user == undefined || user == null) return;
 
         const forgotUserPasswordToken = JWTService.generateForgotPasswordToken(user.email);
@@ -365,7 +484,7 @@ export class AuthService {
         await this.users.update(user.id, { forgot_password_token: forgotUserPasswordToken }, false);
         await this.sendTemplateEmail(user, ConstTemplate.FORGOT_PASSWORD_EMAIL, {
             userName: user.first_name + " " + user.last_name,
-            resetLink: config.COMPANY.FRONT_END_HOST + ConstUrls.FORGOT_PASSWORD_VERIFICATION + forgotUserPasswordToken
+            token: forgotUserPasswordToken
         });
         await insertLogTracking(reqHandler, `Forgot passsword`, ConstStatusJson.SUCCESS, null, user.id.toString(), ConstLogs.LOGIN_TRACKING);
     }
@@ -378,14 +497,14 @@ export class AuthService {
 
     /**
      * The checks of a password reset: [rawToken] must be the last valid forgot password token and
-     * [password] must follow the password policy of the register (PASSWORD_REQUIRED_REGEX).
+     * [password] must follow the password policy (AUTH.PASSWORD_POLICY), also with the email and the name of the user.
      */
     async checkPasswordReset(rawToken: string, password: unknown): Promise<User> {
         const user = await this.userOfForgotToken(rawToken);
-        const policy = getRegex(ConstRegex.PASSWORD_REQUIRED_REGEX);
-        if (typeof password !== 'string' || !new RegExp(policy.regex).test(password)) {
-            // The message of the policy is the answer (it says what the password needs)
-            throw new AuthRuleError("password_policy", policy.message);
+        const rules = await PasswordPolicy.check(password, { email: user.email, firstName: user.first_name, lastName: user.last_name });
+        if (rules.length > 0) {
+            // The text of the failed rules is the answer (it says what the password needs)
+            throw new AuthRuleError("password_policy", PasswordPolicy.messageOfAll(rules), null, rules);
         }
         return user;
     }
@@ -450,7 +569,7 @@ export class AuthService {
             return null;
         }
         await this.users.ready();
-        return await this.users.getRepository().findOne({ where: { email: email } }) ?? null;
+        return await this.users.getRepository().findOne({ where: { email: normalizeEmail(email) } }) ?? null;
     }
 
     /**
@@ -460,8 +579,7 @@ export class AuthService {
     private async noticeExistingEmail(reqHandler: RequestHandler, existing: User, email: string): Promise<string> {
         if (!existing.is_deleted) {
             await this.sendTemplateEmail(existing, ConstTemplate.REGISTER_EXISTING_EMAIL, {
-                userName: existing.first_name + " " + existing.last_name,
-                loginLink: config.COMPANY.LOGIN_URL
+                userName: existing.first_name + " " + existing.last_name
             });
         }
         await insertLogTracking(reqHandler, `Register attempt with an existing email`, ConstStatusJson.SUCCESS,
@@ -474,15 +592,8 @@ export class AuthService {
         await eventBus.publish("user.login_failed", { userId, reason, context: eventContextOf(reqHandler.getResponse(), userId) });
     }
 
-    /** Sends an email; a failure is logged by the email service and never breaks the request. */
+    /** Sends an email of the catalog (EmailCatalog.ts); a failure is logged by the email service and never breaks the request. */
     private async sendTemplateEmail(user: User, template: string, variables: { [key: string]: string }): Promise<void> {
-        const htmlBody = await getEmailTemplate(template, user.language, variables);
-        const subject = getMessageEmail(template, user.language ?? config.SERVER.DEFAULT_LANGUAGE);
-        await EmailService.getInstance().sendEmail({
-            toMail: user.email,
-            subject: subject,
-            message: htmlBody,
-            attachments: []
-        });
+        await sendTemplatedEmail(template, user.email, user.language, variables);
     }
 }

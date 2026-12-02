@@ -60,6 +60,7 @@ export function auditRowOf(entry: AuditEntry): AuditLog {
     row.changes = changes;
     row.ip_address = cut(entry.context?.ipAddress, 45);
     row.request_id = cut(entry.context?.requestId, 64);
+    row.api_key_id = cut(entry.context?.apiKeyId, 64);
     row.is_security = entry.security ?? isSecurityAction(row.action);
     // The time of the app (the retention job compares with it too)
     row.created_date = new Date();

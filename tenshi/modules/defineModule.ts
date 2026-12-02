@@ -80,7 +80,18 @@ export interface ModulePermission {
      * the client gets.
      */
     grantTo?: Array<"admin" | "client" | "owner">;
+    /**
+     * Where the permission reaches (multi-tenant): "platform" = the whole application (every organization, the
+     * catalogs, the audit...), only for the super admin; "organization" = inside the active organization, so the
+     * admin of an organization may hold it. Default: "organization" when the module declares tenantEntities (its
+     * rows already belong to one organization), else "platform". In single mode it changes nothing. See
+     * docs roles-and-permissions.
+     */
+    scope?: PermissionArea;
 }
+
+/** Where a permission reaches (see ModulePermission.scope). */
+export type PermissionArea = "platform" | "organization";
 
 /** A permission key: lowercase words split by dots ("payment.update", "ui.menu.reports"). */
 export const PERMISSION_KEY = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+){1,4}$/;
@@ -299,6 +310,9 @@ export function defineModule(definition: TenshiModuleDefinition): Readonly<Tensh
         if (!legacy && !keyed) {
             throw new Error(`The module "${name}": every permission needs a module and a list of actions, ` +
                 `or a key such as "orders.refund" (lowercase words split by dots)`);
+        }
+        if (permission.scope !== undefined && permission.scope !== "platform" && permission.scope !== "organization") {
+            throw new Error(`The module "${name}": the scope of a permission is "platform" or "organization"`);
         }
         if (permission.grantTo !== undefined &&
             (!Array.isArray(permission.grantTo) || permission.grantTo.some(role => role !== "admin" && role !== "client" && role !== "owner"))) {

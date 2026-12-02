@@ -5,7 +5,12 @@ import { SessionEndReason, SessionMethod, UserSession } from "@TenshiJS/entity/U
 import RequestHandler from "@TenshiJS/generics/RequestHandler/RequestHandler";
 import DeviceInfo from "@TenshiJS/objects/DeviceInfo";
 import { clientIpAddress } from "@TenshiJS/utils/trustedClientIp";
-import { convertToSeconds, markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
+import { convertToSeconds, markSessionsEnded, tokenHash } from "@TenshiJS/utils/nodeCacheUtils";
+import { withTransaction } from "@TenshiJS/persistance/Transaction";
+import { SecretBox } from "@TenshiJS/security/SecretBox";
+import { ConstTemplate } from "@TenshiJS/consts/Const";
+import { sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails";
+import { SessionLimitError } from "@TenshiJS/builtin/auth/services/SessionLimit";
 import UserSessionRepository, { LoginReportRow } from "@TenshiJS/builtin/auth/repositories/UserSessionRepository";
 
 /*
@@ -29,6 +34,13 @@ export function deviceOf(deviceInfo: DeviceInfo | null | undefined): string | nu
     return cut([deviceInfo.platform, deviceInfo.environment].filter(part => typeof part === "string" && part !== "").join(" "), 200);
 }
 
+/** What a rotation of the refresh token answered (see UserSessionService.rotateRefreshToken). */
+export type RotationOutcome =
+    | { result: "rotated" }
+    | { result: "grace"; successor: string }
+    | { result: "reused" }
+    | { result: "closed" };
+
 export class UserSessionService {
 
     constructor(private readonly sessions: UserSessionRepository = new UserSessionRepository()) {}
@@ -42,6 +54,10 @@ export class UserSessionService {
         const req = reqHandler.getRequest();
         const now = new Date();
         const id = randomUUID();
+        const userAgent = cut(req.headers?.["user-agent"], 500);
+        const device = deviceOf(reqHandler.getResponse().locals?.deviceInfo);
+        // Read before the new session is written, or every device would look known
+        const newDevice = config.EMAIL.NEW_DEVICE_ALERT === true && await this.isNewDevice(String(user.id), userAgent);
         await this.sessions.add({
             id,
             user_id: String(user.id),
@@ -50,8 +66,8 @@ export class UserSessionService {
             provider: cut(provider, 30),
             two_factor: twoFactor,
             ip_address: cut(clientIpAddress(req), 45),
-            user_agent: cut(req.headers?.["user-agent"], 500),
-            device: deviceOf(reqHandler.getResponse().locals?.deviceInfo),
+            user_agent: userAgent,
+            device,
             started_at: now,
             last_activity_at: now,
             // A session never outlives its refresh token
@@ -60,14 +76,93 @@ export class UserSessionService {
             end_reason: null,
             ended_by: null,
         });
+        if (newDevice) {
+            await sendAccountEmail(user, ConstTemplate.NEW_DEVICE_LOGIN_EMAIL, {
+                device: (device ?? userAgent ?? "").slice(0, 120),
+                when: now.toISOString().replace("T", " ").slice(0, 16) + " UTC",
+            });
+        }
         return id;
     }
 
+    /**
+     * EMAIL.NEW_DEVICE_ALERT: a login is from a new device when the user has had sessions before, none with the same
+     * user agent. The very first login of an account never alerts (everything is new then).
+     */
+    private async isNewDevice(userId: string, userAgent: string | null): Promise<boolean> {
+        if (userAgent === null) return false;
+        await this.sessions.ready();
+        const repository = this.sessions.getRepository();
+        const before = await repository.count({ where: { user_id: userId } });
+        if (before === 0) return false;
+        return await repository.count({ where: { user_id: userId, user_agent: userAgent } }) === 0;
+    }
+
+    /**
+     * The policy of AUTH.SESSIONS before a new session starts for [userId]: with MAX_PER_USER = 0 nothing happens; with N,
+     * a user that already has N open sessions either loses the oldest ones ("close_oldest": 1 = a login closes the other
+     * sessions) or is refused (SessionLimitError, "refuse_new"). Returns the ids it ended (their tokens stop at once in
+     * every process). Two logins at the very same moment can both pass the check: the next login closes the extra one.
+     */
+    async enforceLimit(userId: string): Promise<string[]> {
+        const { MAX_PER_USER: max, ON_LIMIT: onLimit } = config.AUTH.SESSIONS;
+        if (!(max > 0)) return [];
+        const open = await this.sessions.openIdsOf(userId);
+        if (open.length < max) return [];
+        if (onLimit === "refuse_new") throw new SessionLimitError();
+        const toClose = open.slice(0, open.length - max + 1);
+        await this.sessions.endMany(toClose, "session_limit", userId);
+        await markSessionsEnded(toClose);
+        return toClose;
+    }
     /** Whether the session is open, read from the database (never a cache: the refresh needs the truth). */
     isOpen(sessionId: string, userId: string): Promise<boolean> {
         return this.sessions.isOpen(sessionId, userId);
     }
 
+    /** Remembers the hash (never the token) of the refresh token a session starts with. */
+    recordRefreshToken(sessionId: string, refreshToken: string): Promise<void> {
+        return this.sessions.setRefreshHash(sessionId, tokenHash(refreshToken));
+    }
+
+    /**
+     * Rotation: [presented] (the refresh token received) must be the one the session holds. Then [replacement] takes
+     * its place and the session lasts as long as the new token ("rotated"). The token that was replaced a moment ago
+     * (JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS, default 10) answers "grace" with the SAME successor, so two refreshes at the
+     * same moment both end with the same token; its successor is kept encrypted, never as text. Any other token is an
+     * old one used again: the session is closed and its tokens stop everywhere ("reused"). A session that is not open
+     * answers "closed". The row is locked, so two refreshes at the same time are done one after the other.
+     */
+    async rotateRefreshToken(sessionId: string, userId: string, presented: string, replacement: string): Promise<RotationOutcome> {
+        const graceSeconds = Math.max(0, Number(config.JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS ?? 0));
+        const box = new SecretBox(`${config.JWT.REFRESH_TOKEN.SECRET_KEY}:refresh-successor`);
+        const context = `refresh:${sessionId}`;
+        const outcome = await withTransaction(async (): Promise<RotationOutcome> => {
+            const state = await this.sessions.lockRefreshState(sessionId, userId);
+            if (state === null || !state.open) return { result: "closed" };
+            const presentedHash = tokenHash(presented);
+            // null = a session of before 2.1: its first refresh sets the hash
+            if (state.hash === null || state.hash === presentedHash) {
+                const lifetimeMs = convertToSeconds(config.JWT.REFRESH_TOKEN.EXPIRE ?? "1d") * 1000;
+                await this.sessions.rotate(sessionId, tokenHash(replacement), new Date(Date.now() + lifetimeMs),
+                    graceSeconds > 0 ? state.hash : null, graceSeconds > 0 ? box.encrypt(Buffer.from(replacement, "utf8"), context) : null);
+                return { result: "rotated" };
+            }
+            if (graceSeconds > 0 && state.previousHash === presentedHash && state.successor !== null && state.rotatedAt !== null &&
+                Date.now() - state.rotatedAt.getTime() <= graceSeconds * 1000) {
+                try {
+                    return { result: "grace", successor: box.decrypt(state.successor, context).toString("utf8") };
+                } catch {
+                    // The key changed since: it counts as a reuse
+                }
+            }
+            return { result: "reused" };
+        });
+        if (outcome.result === "reused") {
+            await this.end(sessionId, "refresh_token_reused", null);
+        }
+        return outcome;
+    }
     /** Writes the last activity of the session (the refresh of the token). */
     touch(sessionId: string): Promise<void> {
         return this.sessions.touch(sessionId);

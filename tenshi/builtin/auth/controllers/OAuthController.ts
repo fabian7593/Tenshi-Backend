@@ -11,6 +11,7 @@ import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { insertLogBackend } from "@TenshiJS/utils/logsUtils";
 import { maskSecretsForLog } from "@TenshiJS/utils/httpUtils";
 import { answerRuleErrorOrGeneral, RuleTable } from "@TenshiJS/errors/answerRuleError";
+import { SESSION_LIMIT_RULES } from "@TenshiJS/builtin/auth/utils/AuthErrorRules";
 import { OAuthError } from "@TenshiJS/oauth/OAuthErrors";
 import { OAuthLoginService } from "@TenshiJS/builtin/auth/services/OAuthLoginService";
 import { OAUTH_ACCOUNT_RULES, OAUTH_PROVIDER_RULES } from "@TenshiJS/builtin/auth/utils/OAuthErrorRules";
@@ -64,7 +65,7 @@ export default class OAuthController extends GenericController {
 
     /** The answer of an error with [tables] (anything else: a general error). */
     private answerError(reqHandler: RequestHandler, error: unknown, tables: RuleTable[]): Promise<any> {
-        return answerRuleErrorOrGeneral(this.httpExec(reqHandler), error, tables, { method: reqHandler.getMethod(), controller: this.getControllerName() });
+        return answerRuleErrorOrGeneral(this.httpExec(reqHandler), error, [...tables, SESSION_LIMIT_RULES], { method: reqHandler.getMethod(), controller: this.getControllerName() });
     }
 
     /** Writes why the flow failed (the details stay on the server). */

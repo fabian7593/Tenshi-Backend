@@ -282,8 +282,9 @@ export class ModuleRegistry {
     //*************************************** */
 
     /** The permissions of every module, with the module that declares them. */
-    permissions(): Array<ModulePermission & { declaredBy: string }> {
-        return this.list().flatMap(definition => (definition.permissions ?? []).map(permission => ({ ...permission, declaredBy: definition.name })));
+    permissions(): Array<ModulePermission & { declaredBy: string; tenant: boolean }> {
+        return this.list().flatMap(definition => (definition.permissions ?? []).map(permission =>
+            ({ ...permission, declaredBy: definition.name, tenant: (definition.tenantEntities ?? []).length > 0 })));
     }
 
     /** The audited actions of every module (sorted, without repeats). */

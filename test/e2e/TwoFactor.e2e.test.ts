@@ -15,6 +15,7 @@ import { AuthTicket } from '@TenshiJS/entity/AuthTicket';
 import { AuditLog } from '@TenshiJS/entity/AuditLog';
 import { TwoFactorRecoveryCode } from '@TenshiJS/entity/TwoFactorRecoveryCode';
 import { createApp } from '@TenshiJS/app/App';
+import { renderEmail } from '@TenshiJS/services/EmailServices/EmailCatalog';
 import { describeWithDb, newRunId } from '../support/testEnv';
 
 const run = newRunId();
@@ -28,11 +29,15 @@ const codeAt = (secret: Buffer, steps: number = 0) => totp(secret, Date.now() / 
 
 describeWithDb('e2e: two-factor authentication with TOTP (setup, login challenge, recovery codes, lock, disable)', () => {
     let app: Express;
+    let sendEmail: jest.SpyInstance;
+    /** The emails of the catalog [id] sent to [who] so far (found by their subject: the users have no language, so the default one) */
+    const mailsOf = (who: string, id: string) => sendEmail.mock.calls.map(call => call[0])
+        .filter(mail => mail.toMail === emailOf(who) && mail.subject === renderEmail(id, null, {}).subject);
     const api = () => request(app);
     const bearer = (token: string) => ({ authorization: `Bearer ${token}`, 'x-api-key': apiKey });
 
     beforeAll(async () => {
-        jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async () => true);
+        sendEmail = jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async () => true);
         config.TWO_FACTOR.RATE_LIMIT = { ENABLED: false, MAX_REQUESTS: 10, WINDOW_SECONDS: 60 };
         app = await createApp();
     });
@@ -100,6 +105,9 @@ describeWithDb('e2e: two-factor authentication with TOTP (setup, login challenge
         const confirm = await api().post('/auth/2fa/confirm').set(bearer(token)).send({ code: codeAt(secret) });
         expect(confirm.status).toBe(200);
         expect(confirm.body.data.recovery_codes).toHaveLength(10);
+        // The owner is told that 2FA is on (and never receives the recovery codes by email)
+        expect(mailsOf('setup', 'twoFactorEnabledEmail')).toHaveLength(1);
+        expect(mailsOf('setup', 'twoFactorEnabledEmail')[0].message).not.toContain(confirm.body.data.recovery_codes[0]);
         expect((await api().get('/auth/2fa/status').set(bearer(token))).body.data).toEqual({ enabled: true, required_by_role: false, recovery_codes_left: 10 });
 
         // Already on: setup again is a conflict
@@ -170,6 +178,36 @@ describeWithDb('e2e: two-factor authentication with TOTP (setup, login challenge
         expect(refused.status).toBe(401);
         expect(refused.body.info).toMatch(/locked/);
         expect(refused.headers['retry-after']).toBeDefined();
+        // The attempt that locked the account told its owner, once
+        expect(mailsOf('lock', 'accountLockedEmail')).toHaveLength(1);
+    });
+
+    it('EMAIL.NEW_DEVICE_ALERT: a login from a device the user has not used tells the owner (off by default; never the first login)', async () => {
+        await createUser('device');
+        const loginWith = (agent: string) => api().post('/auth/login').set('x-api-key', apiKey).set('user-agent', agent).send({ email: emailOf('device'), password: PASSWORD });
+        // Off (the default): no alert
+        expect((await loginWith('Agent-A')).status).toBe(200);
+        expect((await loginWith('Agent-B')).status).toBe(200);
+        expect(mailsOf('device', 'newDeviceLoginEmail')).toHaveLength(0);
+
+        config.EMAIL.NEW_DEVICE_ALERT = true;
+        try {
+            expect((await loginWith('Agent-A')).status).toBe(200);
+            expect(mailsOf('device', 'newDeviceLoginEmail')).toHaveLength(0);
+            expect((await loginWith('Agent-C')).status).toBe(200);
+            expect(mailsOf('device', 'newDeviceLoginEmail')).toHaveLength(1);
+            expect(mailsOf('device', 'newDeviceLoginEmail')[0].message).toContain('Agent-C');
+            // No user agent: nothing to compare, nothing is sent
+            expect((await api().post('/auth/login').set('x-api-key', apiKey).set('user-agent', '').send({ email: emailOf('device'), password: PASSWORD })).status).toBe(200);
+            expect(mailsOf('device', 'newDeviceLoginEmail')).toHaveLength(1);
+            // The first login of an account never alerts
+            await createUser('devicefirst');
+            const first = await api().post('/auth/login').set('x-api-key', apiKey).set('user-agent', 'Agent-Z').send({ email: emailOf('devicefirst'), password: PASSWORD });
+            expect(first.status).toBe(200);
+            expect(mailsOf('devicefirst', 'newDeviceLoginEmail')).toHaveLength(0);
+        } finally {
+            config.EMAIL.NEW_DEVICE_ALERT = false;
+        }
     });
 
     it('verify has its own rate limit per client IP (TWO_FACTOR.RATE_LIMIT)', async () => {
@@ -193,6 +231,7 @@ describeWithDb('e2e: two-factor authentication with TOTP (setup, login challenge
         expect((await api().post('/auth/2fa/disable').set(bearer(token)).send({ password: PASSWORD, code: '000000' === codeAt(secret, 1) ? '111111' : '000000' })).status).toBe(401);
         const off = await api().post('/auth/2fa/disable').set(bearer(token)).send({ password: PASSWORD, code: codeAt(secret, 1) });
         expect(off.status).toBe(200);
+        expect(mailsOf('disable', 'twoFactorDisabledEmail')).toHaveLength(1);
         expect((await api().post('/auth/2fa/disable').set(bearer(token)).send({ password: PASSWORD, code: codeAt(secret, 1) })).status).toBe(409);
 
         const again = await login('disable');

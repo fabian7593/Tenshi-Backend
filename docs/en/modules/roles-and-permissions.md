@@ -205,6 +205,16 @@ The old `GET /role/get_all` of Tenshi 1.x still works and reads the same roles.
 
 **Coming from Tenshi 1.x.** The roles used to live in `roles.json`. The file is not read any more. To bring it in once: `npm run roles:import -- ./roles.json`. It validates the file before touching the database, shows the plan, asks you to write `import roles`, and only **adds** roles (level 50), permissions and grants; it never removes or changes what exists, and running it twice adds nothing. See [UPGRADING](../UPGRADING.md).
 
+**The scope of a permission (2.1).** Every permission says where it reaches: `scope: "platform"` (the whole application: every organization, the catalogs, the audit) or `scope: "organization"` (inside the active organization). It is declared in `defineModule` (`permissions: [{ key: "order.refund", scope: "organization" }]`) and stored in `permissions.scope`; `GET /permissions` shows it. Without it, a permission of a module that declares `tenantEntities` is `organization` (its rows already belong to one organization) and any other is `platform`: secure by default. It changes nothing in single mode. In multi-tenant mode the `admin` role is the administrator of an organization: level 60 (below its owner, 70), marked `is_org_assignable`, and it holds only `organization` permissions, plus the permissions of the client role (it has to hold them to give that role). The super admin is the only role seeded with `platform` permissions. Which built-in permission has which scope:
+
+| Scope | Permissions |
+|-------|-------------|
+| `platform` | `user.*`, `audit.get_all`, `role.manage`, `role.assign`, `session.*`, `organization.get_all`, `plan.*`, `plan_price.*`, `coupon.*`, `credits.*`, `credit_pack.*`, `ai_credit_rate.*`, `cache.*`, `job.*`, `webhook.*`, `payment.*`, `embeddings.*`, `ai_prompt.*`, `mcp.*`, `document.*`, `notification.*`, `ui.audit`, `ui.roles`, `ui.sessions`, the rest of the modules without tenant entities |
+| `organization` | `organization.update`, `organization.invite`, `organization.member_read`, `organization.member_manage`, `organization.billing`, `ui.organizations`, `role.get_all`, `subscription.*`, `ai.*`, `rag.*`, `upload.*` |
+| `organization`, only the owner | `organization.close`, `organization.transfer` |
+
+`GET /me/context` answers the role, its permissions (key and scope `all` or `own`) and the `ui.*` keys of the session in one call (the same source as `GET /me/permissions`).
+
 ## 4. Why it was built this way
 
 - **One role per user.** Several roles per user would make every check ambiguous: which `role` goes in the JWT, which level counts for anti-escalation, which role does the audit show. A combination of permissions is simply **another role**, created in one request. Cost: no "user is both support and billing". If you need it later, a `user_roles` table can be added; `PermissionService.rolesOf()` is the one place that would change. See [ADR 0002](../adr/0002-one-role-per-user.md).

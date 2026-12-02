@@ -1,6 +1,7 @@
 
 import JWTObject  from 'tenshi/objects/JWTObject';
 import jwt from 'jsonwebtoken';
+import { randomUUID } from 'crypto';
 import ConfigManager  from "tenshi/config/ConfigManager";
 import { ConstMessages } from 'tenshi/consts/Const';
 
@@ -74,9 +75,11 @@ class JWTService {
         return this.generateTokenWithConfig(claimsOf(JWTObject), config.JWT.MAIN_TOKEN.SECRET_KEY, config.JWT.MAIN_TOKEN.EXPIRE ?? '1h');
     }
 
+    /** A refresh token. It carries a random id (jti) so two tokens made in the same second are never equal (rotation). */
     public generateRefreshToken(JWTObject: JWTObject): string {
         const config = ConfigManager.getInstance().getConfig();
-        return this.generateTokenWithConfig(claimsOf(JWTObject), config.JWT.REFRESH_TOKEN.SECRET_KEY, config.JWT.REFRESH_TOKEN.EXPIRE ?? '1d');
+        return jwt.sign(claimsOf(JWTObject), config.JWT.REFRESH_TOKEN.SECRET_KEY,
+            { algorithm: ALGORITHM, expiresIn: (config.JWT.REFRESH_TOKEN.EXPIRE ?? '1d') as any, jwtid: randomUUID() });
     }
 
     public generateForgotPasswordToken(email: string): string {

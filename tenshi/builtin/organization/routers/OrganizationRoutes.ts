@@ -2,6 +2,7 @@ import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes
 import OrganizationDTO from "@TenshiJS/builtin/organization/dtos/OrganizationDTO";
 import OrganizationController from "@TenshiJS/builtin/organization/controllers/OrganizationController";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
+import { ORGANIZATION_LIST } from "@TenshiJS/generics/CoreListSpecs";
 
 /**
  * The organizations (multi-tenant,; made with the generator of automation/, then adapted).
@@ -35,6 +36,7 @@ class OrganizationRoutes extends GenericRoutes {
                 new RequestHandlerBuilder(res, req)
                     .setAdapter(new OrganizationDTO(req))
                     .setMethod("getOrganizations")
+                    .setListQuery(ORGANIZATION_LIST)
                     .requirePermission(ORGANIZATION_PERMISSIONS.LIST)
                     .isLogicalDelete()
                     .build();

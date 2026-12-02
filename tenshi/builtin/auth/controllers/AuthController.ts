@@ -1,6 +1,6 @@
 import { config } from "@TenshiJS/index";
 import { UserDTO, UserRepository } from "@TenshiJS/builtin/user";
-import { ConstGeneral, ConstHTTPRequest, ConstMessagesJson, ConstMessages } from "@TenshiJS/consts/Const";
+import { ConstGeneral, ConstHTTPRequest, ConstMessagesJson, ConstMessages, ConstStatusJson } from "@TenshiJS/consts/Const";
 import { User } from "@TenshiJS/entity/User";
 import { RequestHandler } from "@TenshiJS/generics";
 import GenericController from "@TenshiJS/generics/Controller/GenericController";
@@ -9,8 +9,11 @@ import Validations from "@TenshiJS/helpers/Validations";
 import JWTObject from "@TenshiJS/objects/JWTObject";
 import { answerRuleError } from "@TenshiJS/errors/answerRuleError";
 import { AuthRuleError, AuthService, CheckedRegistration } from "@TenshiJS/builtin/auth/services/AuthService";
-import { AUTH_RULES } from "@TenshiJS/builtin/auth/utils/AuthErrorRules";
+import { AUTH_RULES, SESSION_LIMIT_RULES } from "@TenshiJS/builtin/auth/utils/AuthErrorRules";
 import { answerLogin } from "@TenshiJS/builtin/auth/services/answerLogin";
+import { PasswordPolicy } from "@TenshiJS/security/PasswordPolicy";
+import { clientIpAddress } from "@TenshiJS/utils/trustedClientIp";
+import { acceptsJson } from "@TenshiJS/utils/acceptsJson";
 
 /*
     The account routes of the auth module (see AuthRoutes.ts): register, login, logout, refresh token,
@@ -48,7 +51,7 @@ export default class AuthController extends GenericController{
         if (error instanceof AuthRuleError && error.retryAfterSeconds !== null) {
             reqHandler.getResponse().setHeader('Retry-After', String(error.retryAfterSeconds));
         }
-        const answered = await answerRuleError(httpExec, error, AUTH_RULES);
+        const answered = await answerRuleError(httpExec, error, [AUTH_RULES, SESSION_LIMIT_RULES]);
         if (answered !== null) return answered;
         return whileSaving
             ? httpExec.databaseError(error, null, reqHandler.getMethod(), this.getControllerName())
@@ -116,14 +119,18 @@ export default class AuthController extends GenericController{
     }
 
     /**
-     * POST /auth/refresh_token with { "refresh_token": "..." }: a new access token. The deprecated
-     * GET /refresh_token/:refreshToken still works (the token in the URL ends up in proxy logs:
-     * migrate the clients to the body version); it answers a Deprecation header.
+     * POST /auth/refresh_token with { "refresh_token": "..." }: a new access token (and a new refresh token
+     * when JWT.REFRESH_TOKEN.ROTATE is on). The deprecated GET /refresh_token/:refreshToken (the token in the URL
+     * ends up in proxy logs: migrate the clients to the body version) answers a Deprecation header and a Link
+     * to the new route while AUTH.LEGACY_GET_REFRESH is on (the default in 2.x); with it off it answers 404.
      */
     async refreshToken(reqHandler: RequestHandler){
         try {
             const fromParams = reqHandler.getRequest().params?.refreshToken;
             if (typeof fromParams === 'string') {
+                if (config.AUTH.LEGACY_GET_REFRESH !== true) {
+                    return this.httpExec(reqHandler).dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.ROUTE_DONT_EXISTS);
+                }
                 reqHandler.getResponse().setHeader('Deprecation', 'true');
                 reqHandler.getResponse().setHeader('Link', '</auth/refresh_token>; rel="successor-version"');
                 if (!AuthController.deprecationLogged) {
@@ -131,8 +138,8 @@ export default class AuthController extends GenericController{
                     console.warn(ConstMessages.DEPRECATED_REFRESH_ROUTE);
                 }
             }
-            const accessToken = await this.auth.refresh(reqHandler.getRequest().body?.refresh_token ?? fromParams);
-            return this.httpExec(reqHandler).successAction((reqHandler.getAdapter() as UserDTO).refreshToResponse(accessToken), ConstHTTPRequest.REFRESH_TOKEN_SUCCESS);
+            const refreshed = await this.auth.refresh(reqHandler.getRequest().body?.refresh_token ?? fromParams, reqHandler);
+            return this.httpExec(reqHandler).successAction((reqHandler.getAdapter() as UserDTO).refreshToResponse(refreshed.accessToken, refreshed.refreshToken), ConstHTTPRequest.REFRESH_TOKEN_SUCCESS);
         } catch (error) {
             return this.answerError(reqHandler, error);
         }
@@ -142,8 +149,9 @@ export default class AuthController extends GenericController{
     async activeRegisterUser(reqHandler: RequestHandler){
         try {
             const user = await this.auth.activate(String(reqHandler.getRequest().params.registerToken ?? ''));
-            // While debugging the backend answers the page itself; in production, JSON
-            if (config.SERVER.IS_DEBUGGING) {
+            // A client that asks for JSON (a front end page) always gets it; a browser gets the page while
+            // debugging the backend, and JSON in production
+            if (config.SERVER.IS_DEBUGGING && !acceptsJson(reqHandler.getRequest())) {
                 return this.httpExec(reqHandler).getHtml(this.auth.activationPage(user));
             }
             return this.httpExec(reqHandler).successAction(null, ConstMessagesJson.REGISTER_CONFIRMATION_SUCCESSFUL);
@@ -161,6 +169,19 @@ export default class AuthController extends GenericController{
 
             await this.auth.recoverAccount(reqHandler, (reqHandler.getAdapter() as UserDTO).userFromBodyRecoverUserByEmail().email);
             return this.httpExec(reqHandler).successAction(null, ConstMessagesJson.RECOVERY_EMAIL_SENT);
+        } catch (error) {
+            return this.answerError(reqHandler, error);
+        }
+    }
+
+    /**
+     * POST /auth/resend_confirmation { email }: a new confirmation email, always the same 200 answer (whether the
+     * account exists, is confirmed or not). Limited per email and per IP.
+     */
+    async resendConfirmation(reqHandler: RequestHandler){
+        try {
+            await this.auth.resendConfirmation(reqHandler, reqHandler.getRequest().body?.email, clientIpAddress(reqHandler.getRequest()));
+            return this.httpExec(reqHandler).successAction(null, ConstMessagesJson.CONFIRMATION_EMAIL_SENT);
         } catch (error) {
             return this.answerError(reqHandler, error);
         }
@@ -184,10 +205,19 @@ export default class AuthController extends GenericController{
     async verifyForgotPassToken(reqHandler: RequestHandler){
         try {
             const url = await this.auth.resetPageUrl(String(reqHandler.getRequest().params.forgotPassToken ?? ''));
+            // A client that asks for JSON gets the address instead of the redirect
+            if (acceptsJson(reqHandler.getRequest())) {
+                return this.httpExec(reqHandler).successAction({ reset_url: url }, ConstMessagesJson.RESET_LINK_VALID);
+            }
             return reqHandler.getResponse().redirect(url);
         } catch (error) {
             return this.answerError(reqHandler, error);
         }
+    }
+
+    /** GET /auth/password-policy: the rules a password follows (never the list of passwords). Public: it needs the API key, not a JWT. */
+    async passwordPolicy(reqHandler: RequestHandler){
+        return this.httpExec(reqHandler).successAction(PasswordPolicy.describe(), ConstMessagesJson.PASSWORD_POLICY_SUCCESS);
     }
 
     /** POST /reset_password/:forgotPassToken { password }: sets the new password (the link works once). */

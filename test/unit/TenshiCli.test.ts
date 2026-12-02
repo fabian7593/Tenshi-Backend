@@ -74,8 +74,10 @@ describe('what it delegates to the scripts of package.json', () => {
         expect(await run(['roles:import', 'roles.json'], io)).toBe(0);
         expect(await run(['embeddings:download'], io)).toBe(0);
         expect(await run(['rag', 'rebuild-fulltext'], io)).toBe(0);
+        expect(await run(['email', 'preview', '--out=./preview'], io)).toBe(0);
         expect(calls).toEqual([
             'module:status', 'module:purge queue --confirm=delete queue', 'migration:status', 'migration:run', 'tenancy:to-multi', 'contract --check', 'roles:import roles.json', 'embeddings:download', 'rag:rebuild-fulltext',
+            'email:preview --out=./preview',
         ]);
         // Every script it calls exists
         for (const call of calls) expect(packageJson.scripts[call.split(' ')[0]]).toBeDefined();

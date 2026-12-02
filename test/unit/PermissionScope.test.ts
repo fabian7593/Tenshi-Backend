@@ -1,0 +1,161 @@
+import { defineModule } from '@TenshiJS/modules/defineModule';
+import { moduleRegistry } from '@TenshiJS/modules/ModuleRegistry';
+import { CatalogEntry, ROLE_LEVELS, permissionAreaOf, permissionCatalog } from '@TenshiJS/rbac/PermissionCatalog';
+import { systemRoleLevel } from '@TenshiJS/rbac/PermissionService';
+import { adminRoleProblems, applyAdminRole, ownerOnlyKeys } from '@TenshiJS/rbac/AdminRole';
+import { plannedGrants } from '@TenshiJS/rbac/RbacSeeder';
+import { permissionToResponse } from '@TenshiJS/builtin/role/dtos/RoleDTO';
+import { loadAppModules } from '@TenshiJS/app/Composition';
+
+/*
+    The scope of the permissions (platform or organization) and the admin role of the multi-tenant mode, without a
+    database: the default of a permission, the catalog of the modules, the levels by mode, the grants of a new
+    database and the SQL of the change of the admin role.
+*/
+
+const entry = (key: string, scope: 'platform' | 'organization', grantTo: Array<'admin' | 'client' | 'owner'>): CatalogEntry =>
+    ({ key, module: 'm', description: null, scoped: false, grantTo, scope });
+
+/** A fake EntityManager that answers the queries by their first words and keeps them. */
+function fakeManager(answer: (sql: string) => unknown) {
+    const queries: string[] = [];
+    const manager: any = { query: async (sql: string) => { queries.push(sql); return answer(sql); } };
+    return { manager, queries };
+}
+
+describe('the scope of a permission', () => {
+    it('says what it says; else organization when its module has tenant entities; else platform', () => {
+        expect(permissionAreaOf({ scope: 'platform', tenant: true })).toBe('platform');
+        expect(permissionAreaOf({ scope: 'organization', tenant: false })).toBe('organization');
+        expect(permissionAreaOf({ tenant: true })).toBe('organization');
+        expect(permissionAreaOf({ tenant: false })).toBe('platform');
+        expect(permissionAreaOf({})).toBe('platform');
+    });
+
+    it('the catalog of a module with tenant entities defaults to organization, and every action of a declaration shares its scope', () => {
+        const catalog = permissionCatalog([
+            { module: 'ORDER', actions: ['CREATE', 'GET_ALL'], declaredBy: 'orders', tenant: true },
+            { module: 'PLAN', actions: ['CREATE'], declaredBy: 'orders', tenant: true, scope: 'platform' },
+            { key: 'report.sales', declaredBy: 'reports', tenant: false },
+            { key: 'role.get_all', declaredBy: 'roles', scope: 'organization' },
+        ]);
+        expect(Object.fromEntries(catalog.map(item => [item.key, item.scope]))).toEqual({
+            'order.create': 'organization', 'order.get_all': 'organization', 'plan.create': 'platform',
+            'report.sales': 'platform', 'role.get_all': 'organization',
+        });
+    });
+
+    it('a module refuses a scope that is not platform or organization', () => {
+        expect(() => defineModule({ name: 'scope_test', version: '1.0.0', description: 'x', permissions: [{ key: 'scope_test.read', scope: 'everywhere' as any }] }))
+            .toThrow(/platform.*organization/);
+        expect(() => defineModule({ name: 'scope_ok', version: '1.0.0', description: 'x', permissions: [{ key: 'scope_ok.read', scope: 'organization' }] })).not.toThrow();
+    });
+
+    it('the built-in modules: what reaches the platform is platform, what an organization does is organization', () => {
+        loadAppModules();
+        const scopes = new Map(permissionCatalog(moduleRegistry.permissions()).map(item => [item.key, item.scope]));
+        for (const key of ['user.get_all', 'audit.get_all', 'role.manage', 'role.assign', 'organization.get_all', 'plan.create', 'plan.get_all', 'coupon.create',
+                           'credits.adjust', 'credits.read', 'credit_pack.create', 'cache.clear', 'job.get_all', 'webhook.create', 'embeddings.reindex', 'ui.audit', 'session.revoke']) {
+            expect([key, scopes.get(key)]).toEqual([key, 'platform']);
+        }
+        for (const key of ['organization.update', 'organization.close', 'organization.transfer', 'organization.invite', 'organization.member_manage', 'organization.member_read',
+                           'organization.billing', 'ui.organizations', 'role.get_all', 'subscription.get_all', 'upload.create', 'rag.get_all', 'ai.create']) {
+            expect([key, scopes.get(key)]).toEqual([key, 'organization']);
+        }
+        // Every permission of the catalog has one
+        expect([...scopes.values()].every(scope => scope === 'platform' || scope === 'organization')).toBe(true);
+    });
+
+    it('GET /permissions says it', () => {
+        expect(permissionToResponse({ key: 'a.b', module: 'm', description: null, scoped: true, scope: 'organization' })).toEqual(expect.objectContaining({ scope: 'organization' }));
+    });
+});
+
+describe('the admin role by mode', () => {
+    it('the levels: 80 in single mode, 60 in multi-tenant mode (below the owner, 70)', () => {
+        expect(systemRoleLevel('admin', 'single')).toBe(80);
+        expect(systemRoleLevel('admin', 'multi')).toBe(ROLE_LEVELS.ORGANIZATION_ADMIN);
+        expect(ROLE_LEVELS.ORGANIZATION_ADMIN).toBeLessThan(ROLE_LEVELS.ORGANIZATION_OWNER);
+        expect(systemRoleLevel('owner', 'multi')).toBe(70);
+        expect(systemRoleLevel('super_admin', 'multi')).toBe(100);
+        expect(systemRoleLevel('client', 'multi')).toBe(10);
+    });
+
+    const catalog: CatalogEntry[] = [
+        entry('user.get_all', 'platform', ['admin']),
+        entry('organization.update', 'organization', ['admin', 'owner']),
+        entry('organization.close', 'organization', ['owner']),
+        entry('document.get_all', 'platform', ['admin', 'client']),
+        entry('role.manage', 'platform', []),
+    ];
+
+    it('a new database in multi mode gives the admin only the organization permissions it is meant to have', () => {
+        const roles = [{ code: 'admin', system_key: 'admin' as const }, { code: 'org_owner', system_key: 'owner' as const }];
+        const all = new Set(roles.map(role => role.code));
+        const keys = new Set(catalog.map(item => item.key));
+        const grants = (mode: 'single' | 'multi') => plannedGrants(roles, catalog, all, keys, mode).filter(([role]) => role === 'admin').map(([, key]) => key);
+        expect(grants('single')).toEqual(['user.get_all', 'organization.update', 'document.get_all']);
+        expect(grants('multi')).toEqual(['organization.update']);
+        expect(plannedGrants(roles, catalog, all, keys, 'multi').filter(([role]) => role === 'org_owner').map(([, key]) => key))
+            .toEqual(['organization.update', 'organization.close', 'document.get_all']);
+    });
+
+    it('the permissions only an owner has', () => {
+        expect(ownerOnlyKeys(catalog)).toEqual(['organization.close']);
+    });
+
+    it('multi: the level and the mark are set, the platform grants and the owner-only ones are taken away, the client and the owner are re-held', async () => {
+        const { manager, queries } = fakeManager(sql => (/^(UPDATE|DELETE|INSERT)/.test(sql) ? { affectedRows: 2 } : [{ role_id: 1, permission_id: 5 }, { role_id: 1, permission_id: 6 }]));
+        const result = await applyAdminRole(manager, 'multi', catalog);
+        expect(result).toEqual({ mode: 'multi', roleChanged: true, grantsRemoved: 4, grantsAdded: 8 });
+        expect(queries[0]).toMatch(/UPDATE roles SET level = \?, is_org_assignable = 1 WHERE system_key = 'admin'/);
+        expect(queries.filter(sql => sql.startsWith('DELETE'))).toHaveLength(2);
+        // MySQL (error 1093) and MariaDB both run it: a DELETE never reads its own table, it deletes by the ids it selected first
+        expect(queries.filter(sql => sql.startsWith('DELETE')).every(sql => !/JOIN|SELECT/i.test(sql))).toBe(true);
+        expect(queries.some(sql => sql.startsWith('SELECT rp.role_id') && /p\.scope = 'platform'/.test(sql))).toBe(true);
+        expect(queries.some(sql => /p\.code IN \(\?\)/.test(sql))).toBe(true);
+        // The client role is held by the admin and the owner, then the admin role by the owner (insert + widen each)
+        expect(queries.filter(sql => sql.startsWith('INSERT IGNORE INTO role_permissions'))).toHaveLength(2);
+        expect(queries.filter(sql => sql.startsWith('UPDATE role_permissions'))).toHaveLength(2);
+    });
+
+    it('multi without an owner-only permission in the catalog does not run the second delete; nothing changed = nothing to say', async () => {
+        const { manager, queries } = fakeManager(sql => (sql.startsWith('SELECT rp.role_id') ? [] : { affectedRows: 0 }));
+        const result = await applyAdminRole(manager, 'multi', catalog.filter(item => item.key !== 'organization.close'));
+        expect(result).toEqual({ mode: 'multi', roleChanged: false, grantsRemoved: 0, grantsAdded: 0 });
+        expect(queries.filter(sql => sql.startsWith('DELETE'))).toHaveLength(0);
+    });
+
+    it('multi: the grants to remove are deleted by their ids, per role and in batches of 200', async () => {
+        const rows = Array.from({ length: 450 }, (_, index) => ({ role_id: 1, permission_id: index + 1 })).concat([{ role_id: 2, permission_id: 9 }]);
+        const deletes: Array<{ sql: string; params: any[] }> = [];
+        const manager: any = {
+            query: async (sql: string, params: any[] = []) => {
+                if (sql.startsWith('DELETE')) { deletes.push({ sql, params }); return { affectedRows: params[1].length }; }
+                return sql.startsWith('SELECT rp.role_id') && sql.includes("p.scope = 'platform'") ? rows : /^(UPDATE|INSERT)/.test(sql) ? { affectedRows: 0 } : [];
+            },
+        };
+        const result = await applyAdminRole(manager, 'multi', [entry('organization.close', 'organization', ['owner'])]);
+        expect(result.grantsRemoved).toBe(451);
+        expect(deletes.map(item => [item.params[0], item.params[1].length])).toEqual([[1, 200], [1, 200], [1, 50], [2, 1]]);
+        expect(deletes.every(item => item.sql === 'DELETE FROM role_permissions WHERE role_id = ? AND permission_id IN (?)')).toBe(true);
+    });
+
+    it('single: the level goes back to 80 and the permissions the modules give the admin come back', async () => {
+        const { manager, queries } = fakeManager(() => ({ affectedRows: 3 }));
+        const result = await applyAdminRole(manager, 'single', catalog);
+        expect(result).toEqual({ mode: 'single', roleChanged: true, grantsRemoved: 0, grantsAdded: 3 });
+        expect(queries[0]).toMatch(/is_org_assignable = 0/);
+        expect(queries[1]).toMatch(/INSERT IGNORE INTO role_permissions/);
+    });
+
+    it('the problems of an admin role that still has the shape of single mode', async () => {
+        const sqlOf = (level: number, platform: number) => fakeManager(sql => (/FROM roles WHERE system_key = 'admin'/.test(sql) ? [{ level, is_org_assignable: 0 }] : [{ total: platform }]));
+        expect(await adminRoleProblems(sqlOf(80, 0).manager, 'single')).toEqual([]);
+        expect(await adminRoleProblems(sqlOf(60, 0).manager, 'multi')).toEqual([]);
+        const problems = await adminRoleProblems(sqlOf(80, 5).manager, 'multi');
+        expect(problems).toEqual([expect.stringContaining('level 80'), expect.stringContaining('5 permission(s) that reach the whole platform')]);
+        // No admin role in the database: nothing to say
+        expect(await adminRoleProblems(fakeManager(() => []).manager, 'multi')).toEqual([]);
+    });
+});

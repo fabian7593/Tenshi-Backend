@@ -7,6 +7,7 @@ import { refreshFileStorageFromConfig } from "tenshi/services/FileStorage/FileSt
 import { refreshLogDirFromConfig } from "tenshi/utils/logger";
 import { PaymentProviderFactory } from "tenshi/payments/PaymentProviderFactory";
 import { getPermissionService } from "tenshi/rbac/PermissionService";
+import { clearPasswordBlocklistCache } from "tenshi/security/PasswordBlocklist";
 
 /*
     What changes when the configuration file changes while the server runs (ConfigManager.reload
@@ -24,6 +25,7 @@ import { getPermissionService } from "tenshi/rbac/PermissionService";
       logger                 the folder of URL_FILES.SAVE_LOGS
       PermissionService      the roles in memory, when ROLES.* or SERVER.SUPER_ADMIN_ROLE change
       PaymentProviderFactory the adapters of the payment providers (keys, addresses)
+      PasswordBlocklist      the words of AUTH.PASSWORD_POLICY.BLOCKLIST_FILE (read again on the next check)
 
     Other new pieces read their keys on every use and need nothing here: the queue worker (QUEUE.*),
     the feature flags, the plans and quotas, the outgoing webhooks (they subscribe again to the events
@@ -40,6 +42,8 @@ export function registerConfigReactions(bus: Pick<EventBus<TenshiEventMap>, "on"
         EmailService.refreshFromConfig();
         refreshFileStorageFromConfig();
         refreshLogDirFromConfig();
+        // The file of forbidden passwords is read again the next time a password is checked
+        clearPasswordBlocklistCache();
         if (event.changed.some(key => key.startsWith("ROLES.") || key === "SERVER.SUPER_ADMIN_ROLE")) {
             getPermissionService().invalidate();
         }

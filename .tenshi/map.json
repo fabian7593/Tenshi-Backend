@@ -73,12 +73,14 @@
         ],
         "routers": [
           "tenshi/builtin/auth/routers/AuthRoutes.ts",
+          "tenshi/builtin/auth/routers/CapabilitiesRoutes.ts",
           "tenshi/builtin/auth/routers/OAuthRoutes.ts",
           "tenshi/builtin/auth/routers/SessionRoutes.ts",
           "tenshi/builtin/auth/routers/TwoFactorRoutes.ts"
         ],
         "controllers": [
           "tenshi/builtin/auth/controllers/AuthController.ts",
+          "tenshi/builtin/auth/controllers/CapabilitiesController.ts",
           "tenshi/builtin/auth/controllers/OAuthController.ts",
           "tenshi/builtin/auth/controllers/SessionController.ts",
           "tenshi/builtin/auth/controllers/TwoFactorController.ts"
@@ -86,7 +88,10 @@
         "services": [
           "tenshi/builtin/auth/services/AccountLock.ts",
           "tenshi/builtin/auth/services/AuthService.ts",
+          "tenshi/builtin/auth/services/CapabilitiesService.ts",
           "tenshi/builtin/auth/services/OAuthLoginService.ts",
+          "tenshi/builtin/auth/services/SecurityEmails.ts",
+          "tenshi/builtin/auth/services/SessionLimit.ts",
           "tenshi/builtin/auth/services/SessionService.ts",
           "tenshi/builtin/auth/services/TwoFactorService.ts",
           "tenshi/builtin/auth/services/UserSessionService.ts",
@@ -102,6 +107,11 @@
         {
           "method": "GET",
           "path": "/active_user/{registerToken}",
+          "access": "public"
+        },
+        {
+          "method": "GET",
+          "path": "/app/capabilities",
           "access": "public"
         },
         {
@@ -155,6 +165,11 @@
           "access": "login"
         },
         {
+          "method": "GET",
+          "path": "/auth/password-policy",
+          "access": "public"
+        },
+        {
           "method": "POST",
           "path": "/auth/recover_user",
           "access": "public"
@@ -167,6 +182,11 @@
         {
           "method": "POST",
           "path": "/auth/register",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/resend_confirmation",
           "access": "public"
         },
         {
@@ -262,12 +282,14 @@
         ],
         "routers": [
           "tenshi/builtin/auth/routers/AuthRoutes.ts",
+          "tenshi/builtin/auth/routers/CapabilitiesRoutes.ts",
           "tenshi/builtin/auth/routers/OAuthRoutes.ts",
           "tenshi/builtin/auth/routers/SessionRoutes.ts",
           "tenshi/builtin/auth/routers/TwoFactorRoutes.ts"
         ],
         "controllers": [
           "tenshi/builtin/auth/controllers/AuthController.ts",
+          "tenshi/builtin/auth/controllers/CapabilitiesController.ts",
           "tenshi/builtin/auth/controllers/OAuthController.ts",
           "tenshi/builtin/auth/controllers/SessionController.ts",
           "tenshi/builtin/auth/controllers/TwoFactorController.ts"
@@ -275,7 +297,10 @@
         "services": [
           "tenshi/builtin/auth/services/AccountLock.ts",
           "tenshi/builtin/auth/services/AuthService.ts",
+          "tenshi/builtin/auth/services/CapabilitiesService.ts",
           "tenshi/builtin/auth/services/OAuthLoginService.ts",
+          "tenshi/builtin/auth/services/SecurityEmails.ts",
+          "tenshi/builtin/auth/services/SessionLimit.ts",
           "tenshi/builtin/auth/services/SessionService.ts",
           "tenshi/builtin/auth/services/TwoFactorService.ts",
           "tenshi/builtin/auth/services/UserSessionService.ts",
@@ -352,12 +377,16 @@
           "tenshi/builtin/user/UsersModule.ts"
         ],
         "routers": [
+          "tenshi/builtin/user/routers/MeRoutes.ts",
           "tenshi/builtin/user/routers/UserRoutes.ts"
         ],
         "controllers": [
+          "tenshi/builtin/user/controllers/MeController.ts",
           "tenshi/builtin/user/controllers/UserController.ts"
         ],
         "services": [
+          "tenshi/builtin/user/services/AccountService.ts",
+          "tenshi/builtin/user/services/EmailChangeService.ts",
           "tenshi/builtin/user/services/UserService.ts"
         ],
         "repositories": [
@@ -365,6 +394,36 @@
         ]
       },
       "routes": [
+        {
+          "method": "DELETE",
+          "path": "/me/email",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/me/email",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/email/confirm/{token}",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/me/password",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/profile",
+          "access": "login"
+        },
+        {
+          "method": "PUT",
+          "path": "/me/profile",
+          "access": "login"
+        },
         {
           "method": "POST",
           "path": "/User/add",
@@ -392,7 +451,11 @@
         }
       ],
       "events": [
+        "user.email_change_requested",
+        "user.email_changed",
+        "user.email_status_changed",
         "user.password_changed",
+        "user.profile_updated",
         "user.role_changed"
       ],
       "tables": [
@@ -423,6 +486,7 @@
           "tenshi/builtin/role/controllers/RoleController.ts"
         ],
         "services": [
+          "tenshi/builtin/role/services/ContextService.ts",
           "tenshi/builtin/role/services/RoleService.ts"
         ],
         "repositories": [
@@ -430,6 +494,11 @@
         ]
       },
       "routes": [
+        {
+          "method": "GET",
+          "path": "/me/context",
+          "access": "login"
+        },
         {
           "method": "GET",
           "path": "/me/permissions",
@@ -566,6 +635,11 @@
         },
         {
           "method": "POST",
+          "path": "/organization_member/{id}/transfer_ownership",
+          "access": "organization.transfer"
+        },
+        {
+          "method": "POST",
           "path": "/organization_member/add",
           "access": "organization.member_manage"
         },
@@ -619,6 +693,7 @@
         "organization.member_added",
         "organization.member_changed",
         "organization.member_removed",
+        "organization.ownership_transferred",
         "organization.switched",
         "organization.updated"
       ],
@@ -862,10 +937,16 @@
           "tenshi/builtin/email/controllers/EmailController.ts"
         ],
         "services": [
+          "tenshi/builtin/email/services/EmailDeliveryService.ts",
           "tenshi/builtin/email/services/UserEmailService.ts"
         ]
       },
       "routes": [
+        {
+          "method": "POST",
+          "path": "/email/resubscribe/{token}",
+          "access": "public"
+        },
         {
           "method": "POST",
           "path": "/email/send_email",
@@ -875,6 +956,21 @@
           "method": "POST",
           "path": "/email/send_email_all_users",
           "access": "role:SEND_MAIL"
+        },
+        {
+          "method": "GET",
+          "path": "/email/unsubscribe/{token}",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/email/unsubscribe/{token}",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/email/webhooks/{provider}",
+          "access": "public"
         }
       ],
       "events": [],

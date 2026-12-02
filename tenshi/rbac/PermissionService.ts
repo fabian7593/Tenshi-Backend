@@ -3,8 +3,8 @@ import { isSuperAdminRole, getSuperAdminRole } from "tenshi/rbac/SuperAdmin";
 import { Database } from "tenshi/persistance/TypeORMConnection";
 import { isolatedNamespace } from "tenshi/cache/CacheFactory";
 import { ICacheStore } from "tenshi/cache/ICacheStore";
-import { isMultiTenant } from "tenshi/tenancy/Tenancy";
-import { PermissionScope, ROLE_LEVELS, SystemRoleKey, isUiKey, screenNameOf } from "tenshi/rbac/PermissionCatalog";
+import { isMultiTenant, tenancyMode } from "tenshi/tenancy/Tenancy";
+import { PermissionArea, PermissionScope, ROLE_LEVELS, SystemRoleKey, isUiKey, screenNameOf } from "tenshi/rbac/PermissionCatalog";
 
 /*
     The permissions of the roles, kept in memory (RBAC).
@@ -48,6 +48,8 @@ export interface PermissionInfo {
     module: string;
     description: string | null;
     scoped: boolean;
+    /** Where it reaches (multi-tenant): "platform" or "organization" */
+    scope?: PermissionArea;
 }
 
 /** The answer of a check. */
@@ -65,10 +67,13 @@ interface Snapshot {
 const DENIED: PermissionDecision = Object.freeze({ allowed: false, scope: null });
 const EVERYTHING: PermissionDecision = Object.freeze({ allowed: true, scope: "all" as PermissionScope });
 
-/** The level of a system role (null for the others). */
-export function systemRoleLevel(systemKey: SystemRoleKey | null): number | null {
+/**
+ * The level of a system role (null for the others). In multi-tenant mode the admin is the administrator of an
+ * organization and sits below its owner (60 < 70), so an owner can give the role; in single mode it is 80.
+ */
+export function systemRoleLevel(systemKey: SystemRoleKey | null, mode: "single" | "multi" = tenancyMode()): number | null {
     if (systemKey === "super_admin") return ROLE_LEVELS.SUPER_ADMIN;
-    if (systemKey === "admin") return ROLE_LEVELS.ADMIN;
+    if (systemKey === "admin") return mode === "multi" ? ROLE_LEVELS.ORGANIZATION_ADMIN : ROLE_LEVELS.ADMIN;
     if (systemKey === "client") return ROLE_LEVELS.CLIENT;
     if (systemKey === "owner") return ROLE_LEVELS.ORGANIZATION_OWNER;
     return null;
@@ -95,7 +100,7 @@ async function databaseSnapshot(): Promise<Snapshot> {
         "SELECT rp.role_id, p.code, rp.scope FROM role_permissions rp " +
         "INNER JOIN permissions p ON p.id = rp.permission_id AND p.is_deleted = 0");
     const permissionRows = await dataSource.query(
-        "SELECT code, module, description, is_scoped FROM permissions WHERE is_deleted = 0 ORDER BY code");
+        "SELECT code, module, description, is_scoped, scope FROM permissions WHERE is_deleted = 0 ORDER BY code");
 
     const grantsByRole = new Map<number, Map<string, PermissionScope>>();
     for (const row of grantRows) {
@@ -121,6 +126,7 @@ async function databaseSnapshot(): Promise<Snapshot> {
     }
     const catalog = permissionRows.map((row: any) => ({
         key: String(row.code), module: String(row.module), description: row.description ?? null, scoped: Number(row.is_scoped) === 1,
+        scope: (row.scope === "organization" ? "organization" : "platform") as PermissionArea,
     }));
     return { roles, catalog };
 }

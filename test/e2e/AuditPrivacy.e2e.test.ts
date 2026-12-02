@@ -25,6 +25,7 @@ import { Notification } from '@TenshiJS/entity/Notification';
 import { UserNotification } from '@TenshiJS/entity/UserNotification';
 import { UnitDynamicCentral } from '@TenshiJS/entity/UnitDynamicCentral';
 import { createApp } from '@TenshiJS/app/App';
+import { renderEmail } from '@TenshiJS/services/EmailServices/EmailCatalog';
 import { WELCOME_NOTIFICATION_CODE } from '@TenshiJS/builtin/notification/subscribers/WelcomeNotificationSubscriber';
 import { describeWithDb, newRunId } from '../support/testEnv';
 import { useAnalystRole } from '../support/rbac';
@@ -267,6 +268,9 @@ describeWithDb('e2e: audit trail, events between modules, consents, data export 
 
         const deleted = await api().delete('/privacy/account').set(bearer(token)).send({ password: PASSWORD });
         expect(deleted.status).toBe(200);
+        // The last email goes to the address the account had (it is gone from the database now)
+        const goodbye = sentEmails.filter(mail => mail.toMail === emailOf('export') && mail.subject === renderEmail('accountDeletedEmail', null, {}).subject);
+        expect(goodbye).toHaveLength(1);
 
         const row = await ds.getRepository(User).findOne({ where: { id: userId } });
         expect(row).toEqual(expect.objectContaining({ first_name: 'Deleted', last_name: 'User', account_status: 'closed', phone_number: null }));

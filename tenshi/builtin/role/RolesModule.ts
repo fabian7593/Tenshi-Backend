@@ -21,7 +21,8 @@ export const rolesModule = defineModule({
     // Roles.is_org_assignable (the roles an organization may give)
     migrations: [coreModuleMigrationsDir("roles")],
     permissions: [
-        { module: "ROLE", actions: ["GET_ALL"], description: "See the roles and the permissions" },
+        // The roles are global templates (no row of an organization): the admin of an organization lists them to give one
+        { module: "ROLE", actions: ["GET_ALL"], description: "See the roles and the permissions", scope: "organization" },
         // Only the super admin at first (it gives it to whoever it wants)
         { key: "role.manage", description: "Create, change and delete roles and set their permissions", grantTo: [] },
         { key: "role.assign", description: "Give a role to a user (a role below the own level)" },

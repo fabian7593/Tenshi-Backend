@@ -84,7 +84,7 @@ describe('The names of the permissions and the catalog', () => {
         ]);
         const byKey = new Map(catalog.map(entry => [entry.key, entry]));
         expect(catalog.map(entry => entry.key)).toEqual([...catalog.map(entry => entry.key)].sort());
-        expect(byKey.get('payment.update')).toEqual({ key: 'payment.update', module: 'payments', description: 'Payments (update)', scoped: true, grantTo: ['admin'] });
+        expect(byKey.get('payment.update')).toEqual({ key: 'payment.update', module: 'payments', description: 'Payments (update)', scoped: true, grantTo: ['admin'], scope: 'platform' });
         expect(byKey.get('job.get_all')).toEqual(expect.objectContaining({ description: null, scoped: false, grantTo: ['client'] }));
         expect(byKey.get('role.manage')).toEqual(expect.objectContaining({ module: 'roles', scoped: false, grantTo: [] }));
         expect(byKey.get('ui.audit')?.grantTo).toEqual(['admin']);
@@ -362,7 +362,7 @@ describe('The bodies and answers of the role routes', () => {
         const customer = (await getPermissionService().roleOf('CUSTOMER'))!;
         expect(roleToResponse(customer)).toEqual(expect.objectContaining({ code: 'CUSTOMER', system_key: 'client', permission_count: 4 }));
         expect(roleToResponse(customer, true).permissions.map((p: any) => p.key)).toContain('ui.products');
-        expect(permissionToResponse({ key: 'ui.x', module: 'm', description: null, scoped: false })).toEqual({ key: 'ui.x', module: 'm', description: null, scoped: false, is_ui: true });
+        expect(permissionToResponse({ key: 'ui.x', module: 'm', description: null, scoped: false })).toEqual({ key: 'ui.x', module: 'm', description: null, scoped: false, scope: 'platform', is_ui: true });
         const mine = myPermissionsToResponse(customer, 'CUSTOMER', 10, [{ key: 'doc.read', scope: 'own' }, { key: 'ui.home', scope: 'all' }]);
         expect(mine).toEqual({ role: { code: 'CUSTOMER', name: 'Customer', level: 10, system_key: 'client' }, permissions: [{ key: 'doc.read', scope: 'own' }], ui: ['ui.home'] });
         expect(myPermissionsToResponse(null, 'GONE', 0, []).role).toEqual({ code: 'GONE', name: null, level: 0, system_key: null });

@@ -1,6 +1,7 @@
 import { config } from "@TenshiJS/index";
 import { UserRepository, verifyPassword } from "@TenshiJS/builtin/user";
-import { ConstGeneral, ConstHTTPRequest, ConstMessagesJson } from "@TenshiJS/consts/Const";
+import { ConstGeneral, ConstHTTPRequest, ConstMessagesJson, ConstTemplate } from "@TenshiJS/consts/Const";
+import { sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails";
 import { User } from "@TenshiJS/entity/User";
 import { Consent } from "@TenshiJS/entity/Consent";
 import { RequestHandler } from "@TenshiJS/generics";
@@ -179,6 +180,8 @@ export default class PrivacyController extends GenericController {
                 userId: anonymousId, anonymousId,
                 context: { ...eventContextOf(reqHandler.getResponse()), actorId: anonymousId, ipAddress: null },
             });
+            // The address is gone from the database now: the last email goes to the one read before
+            await sendAccountEmail(user, ConstTemplate.ACCOUNT_DELETED_EMAIL);
             return httpExec.successAction(null, ConstMessagesJson.ACCOUNT_DELETED);
         } catch (error) {
             // The last active super admin (409): nothing was erased

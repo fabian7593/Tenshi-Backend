@@ -3,6 +3,7 @@ import { Request, Response,
    IRequestHandlerBuilder, RequestHandler} from 'tenshi/generics/index';
 import { TransactionalOptions } from 'tenshi/generics/RequestHandler/RequestHandler';
 import { stopProbe } from 'tenshi/openapi/RouteProbe';
+import type { ListSpec } from 'tenshi/generics/ListQuery';
 
 /*
 This class is the design patterns builder for the object Request handlers
@@ -42,6 +43,8 @@ private requiredPermission: string | null = null;
 private ownerField: string | null = null;
 //The AI credits the route needs available (module credits)
 private requiredCredits: number | null = null;
+//What the list of the route allows (sort, order, q, filters)
+private listSpec: ListSpec | null = null;
 
 constructor(res: Response, req: Request) {
   this.res = res;
@@ -135,6 +138,13 @@ requireCredits(credits: number): IRequestHandlerBuilder {
 
 
 
+//The list of the route answers ?sort=&order=&q= and the simple filters of [spec] (see tenshi/generics/ListQuery.ts):
+//use defineListSpec() to make it. Without it the route ignores those parameters, as in 2.0.
+setListQuery(spec: ListSpec): IRequestHandlerBuilder {
+  this.listSpec = spec;
+  return this;
+}
+
 //Return an object of request handler. While the OpenAPI generator probes the route (tenshi/openapi)
 //it stops here, with what the route declared, before anything else runs
 build(): RequestHandler {
@@ -152,7 +162,8 @@ build(): RequestHandler {
                             this.transactionalOptions,
                             this.requiredPermission,
                             this.ownerField,
-                            this.requiredCredits);
+                            this.requiredCredits,
+                            this.listSpec);
   stopProbe(handler);
   return handler;
 }

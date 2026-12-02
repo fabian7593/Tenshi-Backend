@@ -6,6 +6,7 @@ import { Request, Response, GenericRoutes,
         GenericController } from "@TenshiJS/modules/index";
 
 import { NotificationDTO, Notification, requiredBodyListNotifications, regexValidationList } from '@TenshiJS/builtin/notification/index';
+import { NOTIFICATION_LIST } from "@TenshiJS/generics/CoreListSpecs";
 
 class NotificationRoutes extends GenericRoutes {
     constructor() {
@@ -45,6 +46,7 @@ class NotificationRoutes extends GenericRoutes {
                                     new RequestHandlerBuilder(res,req)
                                     .setAdapter(new NotificationDTO(req))
                                     .setMethod("getNotifications")
+                                    .setListQuery(NOTIFICATION_LIST)
                                     .isValidateRole("NOTIFICATION")
                                     .isLogicalDelete()
                                     .build();

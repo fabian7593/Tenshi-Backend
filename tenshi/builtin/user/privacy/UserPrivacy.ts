@@ -50,6 +50,7 @@ export const userPrivacyHandler: PrivacyHandler = {
             password: await hashPassword(randomToken(32)),
             has_password: false,
             forgot_password_token: null, active_register_token: null,
+            pending_email: null, pending_email_token_hash: null, pending_email_expires_at: null,
             two_factor_enabled: false, two_factor_type: null, two_factor_secret: null, two_factor_last_step: null,
             is_active_from_email: false,
             account_status: "closed",

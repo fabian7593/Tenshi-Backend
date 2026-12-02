@@ -2,7 +2,8 @@ import { RequestHandler } from "@TenshiJS/modules/index";
 import ActionController from "@TenshiJS/generics/Controller/ActionController";
 import { ConstFunctions, ConstHTTPRequest } from "@TenshiJS/consts/Const";
 import { WebhookEndpoint } from "@TenshiJS/entity/WebhookEndpoint";
-import { idParam, pageOf, paginationOf, textQuery } from "@TenshiJS/helpers/RequestParams";
+import { idParam, listQueryOf, pageOf, paginationOf, textQuery } from "@TenshiJS/helpers/RequestParams";
+import { WEBHOOK_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { WebhookService } from "@TenshiJS/webhooks/WebhookService";
 import { WEBHOOK_RULES } from "@TenshiJS/builtin/webhooks/utils/WebhookErrorRules";
 import { deliveryToResponse, endpointToResponse } from "@TenshiJS/builtin/webhooks/dtos/WebhookDTO";
@@ -38,7 +39,8 @@ export default class WebhookController extends ActionController {
     async list(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ viewer, httpExec }) => {
             const { page, size } = pageOf(reqHandler.getRequest());
-            const { rows, total } = await this.webhooks.list(viewer, textQuery(reqHandler.getRequest().query.user_id, 100), page, size);
+            const { rows, total } = await this.webhooks.list(viewer, textQuery(reqHandler.getRequest().query.user_id, 100), page, size,
+                listQueryOf(reqHandler.getRequest(), WEBHOOK_LIST));
             return httpExec.successAction(rows.map(endpointToResponse), ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
         });
     }

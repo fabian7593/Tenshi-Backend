@@ -4,6 +4,7 @@ import HttpAction from "@TenshiJS/helpers/HttpAction";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 import AuditLogDTO from "@TenshiJS/builtin/audit/dtos/AuditLogDTO";
 import { auditFilters } from "@TenshiJS/builtin/audit/validations/AuditFilters";
+import { AUDIT_LIST } from "@TenshiJS/generics/CoreListSpecs";
 
 /** Permission module of the audit (only the administrator has it). */
 
@@ -31,6 +32,7 @@ class AuditRoutes extends GenericRoutes {
             const requestHandler: RequestHandler = new RequestHandlerBuilder(res, req)
                 .setAdapter(new AuditLogDTO(req))
                 .setMethod("getAuditLogs")
+                .setListQuery(AUDIT_LIST)
                 .setFilters(filters)
                 .requirePermission(AUDIT_READ_PERMISSION)
                 .build();

@@ -48,6 +48,10 @@ export class AuditLog {
   @Column({ type: "varchar", length: 64, nullable: true, default: null })
   request_id: string | null;
 
+  /** The id of the API key of the request (SERVER.API_KEYS; "main" for SECRET_API_KEY), never its value */
+  @Column({ type: "varchar", length: 64, nullable: true, default: null })
+  api_key_id: string | null;
+
   /**
    * 1 = a security event (login, revocation, role, 2FA, password, refund...): always written, even
    * with AUDIT.ENABLED=false, and kept for AUDIT.SECURITY_RETENTION_DAYS (see tenshi/audit)

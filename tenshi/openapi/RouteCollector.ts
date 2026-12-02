@@ -1,6 +1,7 @@
 import { ConstFunctions } from "tenshi/consts/Const";
 import { legacyPermissionKey } from "tenshi/rbac/PermissionCatalog";
 import { ProbeField, probeRoute } from "tenshi/openapi/RouteProbe";
+import type { ListSpec } from "tenshi/generics/ListQuery";
 import { permissionOfHandlers, RegisteredRoute, RouteDescription } from "tenshi/openapi/RouteRegistry";
 
 /*
@@ -26,6 +27,8 @@ export interface DocumentedRoute {
     /** CREATE, UPDATE, DELETE, GET_ALL or GET_BY_ID, when the generic controller method says it */
     action: string | null;
     requiredFields: string[];
+    /** Body fields that follow a rule of regex.json (setRegexValidation): the field and the key of the rule */
+    regexFields: Record<string, string>;
     bodyFields: string[];
     bodyShape: BodyShape;
     queryFields: string[];
@@ -38,6 +41,8 @@ export interface DocumentedRoute {
     /** The fields the DTO answers for an entity (null = unknown) */
     responseFields: string[] | null;
     credits: number | null;
+    /** The sort, search and filters the list allows (setListQuery, or describe({ list })), or null */
+    listSpec: ListSpec | null;
     transactional: boolean;
     /** false = the route does something before building its handler: only its method and path are known */
     probed: boolean;
@@ -116,6 +121,10 @@ export async function documentRoute(route: RegisteredRoute): Promise<DocumentedR
     const requiredFields = built
         ? ((built.getRequiredFieldsList() ?? []) as unknown[]).filter((item): item is ProbeField => item instanceof ProbeField).map(item => item.field)
         : [];
+    const regexFields: Record<string, string> = {};
+    for (const [regexKey, value] of ((built?.getRegexValidatorList() ?? []) as unknown[][])) {
+        if (value instanceof ProbeField) regexFields[value.field] = String(regexKey);
+    }
     const adapter = built ? readAdapter(built.getAdapter(), route, outcome!.bodyFields) : { entity: null, responseFields: null, bodyFields: [] };
     // "ids" of the bulk routes is the list of rows, not a field of the entity
     const bodyShape: BodyShape = call !== null && SHAPE_OF_CALL[call] ? SHAPE_OF_CALL[call] : "object";
@@ -131,6 +140,7 @@ export async function documentRoute(route: RegisteredRoute): Promise<DocumentedR
         roleModule,
         action,
         requiredFields: requiredFields.filter(isField),
+        regexFields,
         bodyFields,
         bodyShape,
         queryFields: outcome ? [...outcome.queryFields] : [],
@@ -139,6 +149,7 @@ export async function documentRoute(route: RegisteredRoute): Promise<DocumentedR
         entity: adapter.entity,
         responseFields: adapter.responseFields,
         credits: built ? built.getRequiredCredits() : null,
+        listSpec: (built ? built.getListSpec() : null) ?? route.description?.list ?? null,
         transactional: built ? built.getTransactional() !== null : false,
         probed: built !== null,
         description: route.description,

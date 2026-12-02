@@ -70,11 +70,11 @@ describeWithDb('e2e: register and forgot password send through the configured em
         const email = lastEmailTo(emailOf('ana'));
         expect(email).toBeDefined();
         expect(email.subject).toBe(messages('es').registerEmailSubject);
-        expect(email.message).toContain('confirmation_register/');
+        expect(email.message).toContain('/confirm/');
         expect(email.message).toContain('Hola');
         expect(await sendMail.mock.results[sendMail.mock.results.length - 1].value).toBe(true);
 
-        const token = email.message.match(/confirmation_register\/([A-Za-z0-9._-]+)/)[1];
+        const token = email.message.match(/\/confirm\/([A-Za-z0-9._-]+)/)[1];
         expect((await request(app).get(`/confirmation_register/${token}`)).status).toBe(200);
     });
 
@@ -82,7 +82,7 @@ describeWithDb('e2e: register and forgot password send through the configured em
         await request(app).post('/auth/register').set('x-api-key', apiKey).send({
             first_name: 'Mail', last_name: 'Test', email: emailOf('ben'), password: 'Valid#Pass1', role_code: 'CUSTOMER',
         }).expect(200);
-        const confirmation = lastEmailTo(emailOf('ben')).message.match(/confirmation_register\/([A-Za-z0-9._-]+)/)[1];
+        const confirmation = lastEmailTo(emailOf('ben')).message.match(/\/confirm\/([A-Za-z0-9._-]+)/)[1];
         await request(app).get(`/confirmation_register/${confirmation}`).expect(200);
         const before = sendMail.mock.calls.length;
         const forgot = await request(app).post('/forgot_password').set('x-api-key', apiKey).send({ email: emailOf('ben') });
@@ -90,6 +90,6 @@ describeWithDb('e2e: register and forgot password send through the configured em
         expect(sendMail.mock.calls.length).toBe(before + 1);
         const email = lastEmailTo(emailOf('ben'));
         expect(email.subject).toBe(messages('en').forgotPasswordEmailSubject);
-        expect(email.message).toMatch(/verify_forgot_password\/[A-Za-z0-9._-]+/);
+        expect(email.message).toMatch(/\/reset-password\/[A-Za-z0-9._-]+/);
     });
 });

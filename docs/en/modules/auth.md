@@ -40,6 +40,14 @@ curl -X POST http://localhost:3000/auth/register \
 }
 ```
 
+**The password policy** (`AUTH.PASSWORD_POLICY`, see [the policy](#the-password-policy)) and **the email rule** (`EMAIL_REGEX` in `tenshi/data/json/regex.json`) apply to register, create and edit user, reset password and the invitations (the email rule; the policy is for passwords):
+
+- A password follows the policy below: by default 8 to 128 characters with a lowercase letter, an uppercase letter, a digit and a **symbol: anything that is not a letter, a digit or a space** (`- _ . + = ~ ? ¡ €`, not only `!@#`), in any alphabet (`Ñandú2026?` is valid), without the name or the email of the person. A refused password answers `400` with the rules it failed, and never repeats the value.
+- An email has at most 254 characters, at most 64 before the `@`, no dot at the start or end of the name and no `..`, and a domain of labels of 1 to 63 characters with a TLD of 2 letters or more (`xn--` works). It is trimmed and its domain lowered before it is checked and saved.
+- **The login does not check the complexity**: only that the password is not empty and has at most `AUTH.PASSWORD_POLICY.MAX_LENGTH` characters (128 by default; a longer one answers like a wrong password). An account made under an older rule can still log in, and the error never tells what the rule is.
+- `npm run setup`, `config check` and the production start check `SUPER_ADMIN.USER_EMAIL` and `SUPER_ADMIN.PASSWORD` with the same rules (the password with the policy), and say what is missing without printing the value.
+- The OpenAPI document gives these fields `pattern`, `minLength` and `maxLength` (`x-pattern-flags: "u"` for the password), so a front end validates before it sends.
+
 Until the link is opened, a login answers `401` with `"Incorrect email, user name or password"`: the same text as a wrong password (see section 5). The link is `GET /confirmation_register/{{register_token}}` and works once (`info: "Register Successful"`).
 
 **Step 2. Log in.**
@@ -235,6 +243,141 @@ The same code a second time gives `401`: `"The login code expired or was already
 }
 ```
 
+### The password policy
+
+The rules of a password are `AUTH.PASSWORD_POLICY` in the configuration (every key is in [Configuration](../CONFIGURATION.md)), not a regex: a regex cannot say **which** rule failed, check a list of forbidden passwords or look at the name of the person. The email, the description and the language keep their regex in `regex.json`.
+
+| Rule code | Fails when |
+|-----------|------------|
+| `too_short`, `too_long` | fewer than `MIN_LENGTH` or more than `MAX_LENGTH` characters (counted as characters of any alphabet, not UTF-16 units) |
+| `missing_lowercase`, `missing_uppercase`, `missing_digit` | no lowercase letter, uppercase letter or digit (any alphabet) and the matching `REQUIRE_*` is on |
+| `missing_symbol` | no symbol and `REQUIRE_SYMBOL` is on. A symbol is anything that is not a letter, a mark, a digit or a space (`- _ . + = ~ ? ¡ €`). An accent apart from its letter is a mark, not a symbol. A space is allowed but is not a symbol |
+| `contains_personal_info` | with `BLOCK_PERSONAL_INFO` on: it holds, in any case, the part of the email before the `@` or a part of the first or the last name, as long as that part has 4 characters or more |
+| `common_password` | it is in the list of forbidden passwords (below) |
+| `custom_rule` | it fails the `PASSWORD_REQUIRED_REGEX` that a project of 1.x or 2.0 changed in its own `regex.json` (it is kept as one more rule; `config check` says the place is now `AUTH.PASSWORD_POLICY`) |
+
+**Where it applies:** register, reset password, and create or edit a user when the body has a password. `npm run setup`, `config check` and the production start check the password of `SUPER_ADMIN` with it (with the email and the name of the administrator). **The login does not apply it**: an old account must still log in.
+
+**What a refused password answers.** `400` in the usual envelope, with the text of the failed rules and their codes in `data`, in the order of the table, so a form can mark each rule of its list:
+
+```json
+{
+  "status": "Incorrect Regex Validation",
+  "data": { "field": "password", "rules": ["too_short", "missing_symbol"] },
+  "info": "The password needs at least 8 characters. The password needs a symbol (anything that is not a letter, a number or a space)"
+}
+```
+
+**`GET /auth/password-policy`** answers the rules for the form. It is public (the API key, no JWT) and never has the list:
+
+```json
+{ "min_length": 8, "max_length": 128, "require_lowercase": true, "require_uppercase": true, "require_digit": true,
+  "require_symbol": true, "blocks_personal_info": true, "blocks_common_passwords": false }
+```
+
+`blocks_common_passwords` is `true` when there is a file or a registered list. The OpenAPI `pattern` of a password field is built from this policy (length and kinds of character, flag `u`); the name of the person and the list cannot be a pattern, so the form asks this endpoint.
+
+**The list of forbidden passwords.** Tenshi ships **no list**: it only has the mechanism, and each project chooses its own.
+
+- `AUTH.PASSWORD_POLICY.BLOCKLIST_FILE`: a text file, one password per line, `#` starts a comment, up to 20 MB. It is read once and again when the configuration reloads. A password is compared in lower case, as it is and also without the digits and symbols it ends with, so `Password123!` falls when `password` is in the list. The list is never written to a log. If the file is missing or cannot be read, `config check` fails and the production start refuses to run.
+- A list of the project: register an object with `isBlocked(password): Promise<boolean>` in the composition of your application (in `src/`), for example one that asks a service of leaked passwords. The core never calls the network by itself. If your object throws, the error is logged and that password is not refused (a service that is down must not stop every sign-up).
+
+```ts
+import { registerPasswordBlocklist } from "tenshi/security/PasswordBlocklist";
+import { createHash } from "crypto";
+
+// Have I Been Pwned "range" API (k-anonymity: only the first 5 characters of the SHA-1 leave your server).
+registerPasswordBlocklist({
+    async isBlocked(password) {
+        const sha1 = createHash("sha1").update(password).digest("hex").toUpperCase();
+        const answer = await fetch(`https://api.pwnedpasswords.com/range/${sha1.slice(0, 5)}`, { headers: { "Add-Padding": "true" } });
+        if (!answer.ok) throw new Error("the range service did not answer");
+        return (await answer.text()).split("\n").some(line => line.startsWith(sha1.slice(5)) && Number(line.split(":")[1]) > 0);
+    },
+});
+```
+
+Lists a project may choose (check the licence and the terms of each before you use it; none is included in Tenshi):
+
+| Option | Licence or terms |
+|--------|------------------|
+| [SecLists](https://github.com/danielmiessler/SecLists) (`Passwords/Common-Credentials`) | MIT |
+| The NCSC "top 100k" most used passwords | published by the UK NCSC; read its terms |
+| The HIBP "range" service (above) | free API, with its own terms of use |
+
+**What NIST says** (SP 800-63B): length matters more than composition rules, so prefer a longer `MIN_LENGTH` and think about turning the `REQUIRE_*` rules off; at least 8 characters when the account has a second factor and 15 when it does not; do not force periodic changes; check new passwords against a list of common or leaked passwords. `config check --production` warns when `MIN_LENGTH` is below 12.
+
+### Your own account: `/me/profile` and `/me/password`
+
+`/user/*` manages other accounts and needs the `user.*` permissions. A customer needs something else: to edit **its own** profile and to change **its own** password. Those routes need only a JWT (no permission) and always work on the user of the token: an `id` in the body or in the URL is ignored.
+
+| Route | Body | Answer (`data`) |
+|---|---|---|
+| `GET /me/profile` | none | `{ id, first_name, last_name, full_name, email, user_name, phone_number, language, profile_picture_url, role, account_status, email_status, news_emails, pending_email }` |
+| `PUT /me/profile` | any of `first_name`, `last_name`, `phone_number`, `language`, `profile_picture_url`, `news_emails` (true or false) | the same profile, after the change |
+| `POST /me/password` | `{ "current_password": "...", "new_password": "..." }` | `null`, with the message "Your password was changed. Your other sessions were closed" |
+| `POST /me/email` | `{ "new_email": "...", "current_password": "..." }` | `{ "pending_email": "..." }`; the email changes when the link of the new address is opened |
+| `GET /me/email/confirm/:token` | none (public: the token is the proof) | `null`, with "Your email was changed..." |
+| `DELETE /me/email` | none | `{ "pending_email": null }`: cancels the pending change |
+
+`PUT /me/profile`:
+
+- Reads **only** those five fields. The email, the role, the status, the 2FA and everything else of the security are ignored if they come in the body (a test sends them and checks that nothing changed).
+- Text fields are trimmed; `first_name`, `last_name` and `language` cannot be empty (the language follows the same `LANGUAGE_MAX_LENGHT_REGEX` as creating a user); an empty text or `null` clears `phone_number` and `profile_picture_url`. The picture is an `http(s)` URL or a path of your server, never `javascript:` or `data:`.
+- A field that is not valid answers 400 with `data: { "field": "language" }` and nothing is saved. A body without any of the five fields answers 400.
+- It publishes `user.profile_updated` (audited, with the **names** of the fields, never their values).
+
+`POST /me/password`:
+
+1. The current password is checked first. A wrong one answers **400** (never 401: the user is logged in, and a front end that logs out on a 401 would close the session of someone who mistyped) with the same text every time, and counts for the lock of the account like a wrong password of the login (`SERVER.FAIL_LOGIN_MAX_NUMBER`). While the account is locked it answers 429, with `Retry-After` when it opens by itself.
+2. The new password follows the [password policy](#the-password-policy) with the email and the name of the user (400 with `data: { "field": "password", "rules": [...] }`, the same as the register), and cannot be the current one (400).
+3. The hash is saved, the counters of failed attempts start again and a "forgot password" link sent before stops working.
+4. **Every other session of the user ends** (its access and refresh tokens stop at once, in every process); the session of this request goes on, with the same tokens.
+5. The event `user.password_changed` (`via: "change"`, a security event) is published and an email (`passwordChanged` template, in the language of the user) tells the owner. If you use another channel, subscribe to that event.
+
+An account of a social login that never had a password cannot prove a current one: it sets its first password with the forgot password flow.
+
+`PUT /me/profile` also takes `news_emails` (`true` or `false`): whether the user receives the emails of news (see [Notifications and email](notifications-and-email.md#delivery-state-news-and-unsubscribe)). `false` makes `email_status` `unsubscribed`, `true` makes it `ok`; on an address that bounced or marked an email as spam `true` answers 409 `data: { "reason": "email_undeliverable" }`.
+
+**Every refusal that a screen must tell apart carries `data.reason`**, a stable code (the text can change or be translated, the code does not). `POST /me/password` answers `current_password_wrong` and `same_as_current` (400) and `account_locked` (429). A new rule error of your own should do the same: `{ status, key, reason }` in its `RuleTable` (see `answerRuleError`).
+
+### A clear login that does not open the door to enumeration
+
+`POST /auth/login` answers **401 with the same text** (`Incorrect email, user name or password`) for a wrong password and for an account that does not exist (and takes the same time). **Only when the password is right** does it say why the account cannot enter (OWASP: the reason is safe to say to someone who already proved they own the account):
+
+| Status | `data` | When |
+|---|---|---|
+| 403 | `{ "reason": "account_not_confirmed" }` | the email was not confirmed yet: use `POST /auth/resend_confirmation` |
+| 403 | `{ "reason": "account_suspended" }` | the account is suspended |
+| 401 | `{ "reason": "account_locked" }` and `Retry-After` | too many failed attempts (`SERVER.FAIL_LOGIN_MAX_NUMBER`). A **wrong** password on a locked account gets the generic 401 and does not count as one more failure |
+| 409 | `{ "reason": "too_many_sessions" }` | `AUTH.SESSIONS.ON_LIMIT` is `refuse_new` and the user already has `MAX_PER_USER` sessions |
+
+`POST /auth/resend_confirmation { "email": "ana@example.com" }` (public) **always answers the same 200** ("If the account exists and is not confirmed yet, a new confirmation email was sent"), whether the account exists, is confirmed or not. It sends a new link only to an account that is still `pending` (the new link replaces the old ones). It is limited per email (over `AUTH.RESEND_CONFIRMATION.MAX_PER_EMAIL` nothing is sent, still the same 200) and per client IP (over `MAX_PER_IP`: 429 `data: { "reason": "rate_limited" }` with `Retry-After`).
+
+`AUTH.REQUIRE_EMAIL_CONFIRMATION` (default `true`): with `false` a new account is active at once, with no link and no email (for projects that do not want the confirmation; `config check --production` warns). `AUTH.REGISTRATION_ENABLED` (default `true`): with `false` `POST /auth/register` answers 403 `data: { "reason": "registration_disabled" }`.
+
+### The policy of sessions (`AUTH.SESSIONS`)
+
+`MAX_PER_USER` is how many sessions a user may have open at the same time: `0` (default) no limit, `1` one session (a login closes the others), `N` at most N. `ON_LIMIT` says what a login does at the limit: `close_oldest` (default) ends the oldest sessions (reason `session_limit`; their tokens stop at once in every process; one security event `session.revoked` each) or `refuse_new` (409 `too_many_sessions`; the open sessions stay). It applies to every way of logging in (password, social login, second step of 2FA). `GET /me/context` has `sessions: { max_per_user, on_limit }` so the screen of sessions can explain it. Two logins at the very same moment can both pass the check; the next login closes the extra one.
+
+### Change of email (`POST /me/email`)
+
+1. `POST /me/email { "new_email", "current_password" }`. The current password proves who asks (a wrong one is the same 400 `current_password_wrong` and counts for the lock). The new address must be a valid email (400 `data: { "field": "new_email", "reason": "invalid_email" }`), not the current one (400 `same_as_current_email`) and not in use (409 `email_in_use`: the user is logged in and proved the password, so this is not an enumeration channel).
+2. The email **does not change yet**. The address waits in `pending_email` (`GET /me/profile` shows it) with the SHA-256 of a single-use token (never the token) that expires after `AUTH.EMAIL_CHANGE_TTL_MINUTES` (60). The **new** address gets the link; the **old** one gets a notice with the new address. A second request replaces the first.
+3. `GET /me/email/confirm/:token` (the link; public, no JWT and no API key): checks the hash and the expiry, checks again that nobody took the address (409 `email_in_use`, and the change is dropped), changes the email, clears the old reset and activation links, **ends every session** (the link has no session to keep: log in again with the new email, reason `email_changed`), tells the old address and writes the security event `user.email_changed` (`user.email_change_requested` at step 1). A wrong, used or expired link answers 401 `data: { "reason": "link_invalid" }`. The button of the email leads to the front end (`EMAIL.LINKS.CONFIRM_EMAIL`, default `/confirm-email/{token}`); that page calls this route, which answers JSON.
+4. `DELETE /me/email` (JWT, no permission) cancels the pending change: it clears the address, the token and the expiry and answers `{ "pending_email": null }` (the same 200 when nothing was pending). The link that was sent stops working.
+
+### What the backend offers: `GET /app/capabilities`
+
+Public (the API key, no JWT) and kept for 5 seconds, so a front end can show before the sign-in only what works:
+
+```json
+{ "registration": true, "require_email_confirmation": true, "password_recovery": true, "two_factor": true,
+  "oauth_providers": ["github", "google"], "tenancy": "single",
+  "sessions": { "max_per_user": 0, "on_limit": "close_oldest" }, "news_emails": true, "languages": ["en", "es"] }
+```
+
+`password_recovery` is `true` when the email provider sends (or saves, `outbox`) emails; `two_factor` when `TWO_FACTOR.ENCRYPTION_KEY` is set; `oauth_providers` lists only the providers that are on and configured; `news_emails` when the module `email` is on; `languages` are the languages of the emails. It never has a secret, an address of the server or data of a user.
 ## 3. How it works inside
 
 **The layers.** A request goes `route -> RequestHandlerBuilder -> controller -> service -> repository` ([request lifecycle](../core/request-lifecycle.md)). The routes are in `tenshi/builtin/auth/routers/` (`AuthRoutes`, `OAuthRoutes`, `SessionRoutes`), the controllers in `controllers/` (they only read the request and answer), the rules of the account routes in `services/AuthService.ts` (a refusal is an `AuthRuleError`, answered by `AUTH_RULES` of `utils/AuthErrorRules.ts`) and the logic of a login in `services/SessionService.ts`.
@@ -287,6 +430,21 @@ flowchart TD
 | `MODULES.oauth` and `OAUTH.PROVIDERS.<NAME>.*` | off | Social login; changes apply without a restart. |
 
 **Routes and permissions.** `/auth/*`, `/forgot_password` and the OAuth start, callback and exchange are public (no JWT, API key required except `start` and `callback`). `/me/sessions` needs only a JWT. The admin routes `GET /users/:id/sessions`, `DELETE /users/:id/sessions[/:sessionId]` and `GET /reports/logins` need the permissions `session.read`, `session.revoke` and `session.report`, and you can only close the sessions of users **below your level** ([roles guide](roles-and-permissions.md)). The `users` module adds `/user/get`, `/get_all`, `/add`, `/edit`, `/delete` with the `USER` permissions.
+
+**Refresh token rotation (2.1).** With `JWT.REFRESH_TOKEN.ROTATE` on (the file written by `tenshi init` has it on; the framework default is off so a 2.0 client keeps working), every `POST /auth/refresh_token` answers a **new** `refresh_token` and the old one stops working:
+
+```json
+{ "status": { "id": 1, "message": "Success", "http_code": 200 },
+  "data": { "access_token": "<access-token>", "refresh_token": "<new-refresh-token>" } }
+```
+
+The session keeps only the SHA-256 of the refresh token it holds (`user_sessions.refresh_token_hash`), never the token. Using an old token again means someone kept a copy: the **whole session is closed** (`end_reason: refresh_token_reused`, a `session.revoked` security event) and the answer is `401`. Two instances of a web may refresh the same token at the same moment, so for `JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS` (default 10, at most 60, `0` = strict) the token that was just replaced answers the **same successor** again (with a new access token); the successor is kept encrypted for that window, never as text, and after it a reuse closes the session. The session also slides: each rotation moves its end to `JWT.REFRESH_TOKEN.EXPIRE` from now. `config check` warns when `ROTATE` is off.
+
+**The old route.** `GET /refresh_token/{refreshToken}` puts the token in the URL, where access logs keep it. While `AUTH.LEGACY_GET_REFRESH` is on (the default in 2.x) it works and answers `Deprecation: true` and a `Link` to `POST /auth/refresh_token`; with it off it answers `404`. `config check --production` warns while it is on. It goes away in 3.0.
+
+**One answer for a web.** `GET /me/context` (any signed-in user) returns the user, the role and its level, the active organization, the permissions with their scope, the `ui.*` keys, the modules that are on, the tenancy mode and the locale and theme: the menu and the guards of a web come from one call. It reads the cache of the permissions.
+
+**Several API keys.** `SERVER.API_KEYS` lists `{ id, name, hash, enabled }` (the SHA-256 of each key): one key for the web and one for each mobile app, so a key that leaks is turned off alone. `npm run tenshi apikey create -- --name="Web"` prints the key **once** on your terminal and saves only its hash; `apikey revoke <id>` turns one off. `SERVER.SECRET_API_KEY` still works as one more key. The keys are compared in constant time, and the logs and the audit keep the **id** of the key (`api_key_id`), never its value.
 
 ## 4. Why it was built this way
 

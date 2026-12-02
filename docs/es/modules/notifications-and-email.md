@@ -152,10 +152,55 @@ flowchart LR
 | `resend` | `RESEND_API_KEY` | API HTTP, sin SDK, con un timeout. |
 | `brevo` | `BREVO_API_KEY` | API HTTP v3, la llave solo va en el encabezado `api-key`. |
 | `log` | nada | No envía nada. Renderiza el correo (una plantilla rota igual falla) y cuenta. |
+| `outbox` | nada (`OUTBOX_DIR`, por defecto `./.tenshi/outbox`) | **La forma recomendada de probar correos en local.** No envía nada; guarda cada correo como `<fecha>_<destinatario>_<asunto>.html` (ábrelo en el navegador y pulsa el enlace de confirmación o de restablecimiento) y `.eml` (para un cliente de correo). El log solo dice dónde quedó el archivo, nunca el cuerpo. El guardia de arranque de producción lo rechaza y `npm run tenshi config check` explica por qué. |
+
+**Un receptor local como alternativa.** [Mailpit](https://mailpit.axllent.org) es una herramienta externa que recibe SMTP y muestra una bandeja web: la ejecutas tú y usas `EMAIL.PROVIDER: "smtp"` con `HOST: "127.0.0.1"`, `PORT: 1025` y `SECURE: false`. Tenshi no la instala ni la arranca.
 
 Otras claves: `EMAIL_FROM` (por defecto `no-reply@example.com`; puede ser `Name <address>`) y `USE_QUEUE` (por defecto `false`). Los secretos vienen del entorno (`TENSHI_EMAIL_AUTH_USER`, `TENSHI_EMAIL_AUTH_PASSWORD`, `TENSHI_EMAIL_RESEND_API_KEY`, `TENSHI_EMAIL_BREVO_API_KEY`, `TENSHI_EMAIL_FROM`), nunca del archivo de configuración del repositorio.
 
 **Un proveedor sin su configuración se convierte en `log`**, con una advertencia al arrancar que nombra la clave que falta (nunca su valor). Nada se envía por sorpresa, y la aplicación nunca se cae por la configuración del correo. Un nombre de proveedor desconocido sí lanza un error.
+
+### Estado de entrega, novedades y baja
+
+Cada cuenta tiene `users.email_status`, y cada correo declara su **categoría** (`IEmailOptions.category`, `"transactional"` por defecto). `EmailService` revisa el estado de la dirección antes de enviar:
+
+| `email_status` | `transactional` (cuenta y seguridad: confirmación, reinicio, avisos) | `news` (novedades y marketing) |
+|---|---|---|
+| `ok` (por defecto) | se envía | se envía |
+| `unsubscribed` (el usuario pidió no recibir novedades) | se envía | **no se envía** |
+| `complained` (el usuario marcó un correo como spam) | se envía | **no se envía** |
+| `bounced` (rebote duro: la dirección no recibe) | **no se envía** | **no se envía** |
+
+Lo que no se envía no es un error: `sendEmail` responde `false`, el trabajo de la cola termina (no se reintenta) y `EmailService.metrics()` lo cuenta (`suppressed`, por motivo y por categoría; el log nunca trae la dirección). Una dirección que no es una cuenta nunca se suprime.
+
+**Enviar un correo `news` desde tu proyecto** (Tenshi no trae planificador ni herramienta de campañas: eso es lógica de tu negocio):
+
+```ts
+import EmailService from "@TenshiJS/services/EmailServices/EmailService";
+import { unsubscribeHeaders, unsubscribeUrl } from "@TenshiJS/services/EmailServices/Unsubscribe";
+
+await EmailService.getInstance().sendEmail({
+    toMail: user.email,
+    subject: "Las novedades del mes",
+    message: html,                                   // pon unsubscribeUrl(String(user.id)) en un enlace visible del cuerpo
+    category: "news",                                // se omite si el usuario se dio de baja, se quejó o rebotó
+    headers: unsubscribeHeaders(String(user.id)),    // List-Unsubscribe y List-Unsubscribe-Post (RFC 8058)
+});
+```
+
+`POST /email/send_email_all_users` (administradores) ya es un correo `news`. **Baja con un clic:** el enlace va firmado (HMAC con una clave derivada de `JWT.FORGOT_PASS_TOKEN.SECRET_KEY`, sin secreto nuevo; no vence, un correo viejo debe seguir sirviendo) y es público (sin JWT ni API key):
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /email/unsubscribe/:token` | Una página pequeña en el idioma del usuario con el estado y un botón. **No cambia nada** (un escáner de correo que abre el enlace no da de baja a nadie). Con `Accept: application/json` da el estado en JSON |
+| `POST /email/unsubscribe/:token` | El un clic de RFC 8058 (`List-Unsubscribe=One-Click`): `ok` pasa a `unsubscribed`. 200 `data: { email_status, subscribed, language }` (una página para un navegador) |
+| `POST /email/resubscribe/:token` | `unsubscribed` pasa a `ok` |
+
+Un enlace que no es nuestro responde 401 `data: { "reason": "link_invalid" }`. `bounced` y `complained` son hechos del proveedor: ningún enlace ni interruptor los deshace. El usuario también puede encender y apagar las novedades en `PUT /me/profile` (`news_emails`, ver [auth](auth.md)). Todo cambio de estado queda auditado (`user.email_status_changed`).
+
+**Webhooks del proveedor (rebotes y quejas).** `POST /email/webhooks/:provider` es público: la firma del proveedor es la prueba, revisada sobre los bytes exactos recibidos (la ruta conserva el cuerpo crudo). Tenshi trae `resend`, que firma con **Svix**: revisa `svix-id`, `svix-timestamp` (de no más de 5 minutos) y `svix-signature` (HMAC-SHA256 con el secreto `EMAIL.RESEND_WEBHOOK_SECRET`, `TENSHI_EMAIL_RESEND_WEBHOOK_SECRET`, comparado en tiempo constante). En el panel de Resend apunta el webhook a `<backend>/email/webhooks/resend` con los eventos `email.bounced` y `email.complained`. Un rebote **permanente** deja la cuenta en `bounced`, una queja en `complained` (una queja nunca baja a rebote); un rebote temporal, una entrega o una apertura no cambian nada. Respuestas: 200 `data: { events, updated }`, 401 `data: { "reason": "invalid_signature" }`, 400 `invalid_body`, 404 proveedor desconocido, 503 sin el secreto.
+
+**Otro proveedor (por ejemplo Brevo):** escribe una clase que implemente `IEmailWebhookProvider` (`name`, `isConfigured()`, `verify(request)`, `parse(request)` que devuelve `{ status: "bounced" | "complained", email }[]`) y regístrala al arrancar con `registerEmailWebhookProvider(new BrevoWebhookProvider())`: desde entonces existe la ruta `POST /email/webhooks/brevo`. Mira `ResendWebhookProvider` para ver la forma.
 
 **Envío.** `EmailService.sendEmail(options)` nunca lanza un error: un fallo se registra y el método responde `false`. Cada correo es **multipart** (HTML y una versión de texto plano hecha desde el HTML por `PlainText.ts`). El encabezado `From` se construye para que un nombre no pueda inyectar otro encabezado (`buildFromHeader`).
 
@@ -163,13 +208,34 @@ Otras claves: `EMAIL_FROM` (por defecto `no-reply@example.com`; puede ser `Name 
 
 **Cambiar el proveedor sin reiniciar.** Una recarga de la configuración (mira [Plataforma](platform.md)) construye el transporter otra vez (`EmailService.refreshFromConfig`), a menos que la aplicación haya puesto el suyo con `EmailService.useTransporter(...)`.
 
-**Plantillas.** Archivos HTML en `tenshi/templates/` (`genericTemplateEmail.html`, `registerEmail.html`, `forgotPasswordEmail.html`, ...). Las rutas son `URL_FILES.TEMPLATES_PATH` y `URL_FILES.EMAIL_LANGUAGES_PATH`. `getEmailTemplate(name, language, variables)` (`tenshi/utils/htmlTemplateUtils.ts`):
+**Los correos de Tenshi (un solo diseño para todos).** Cada correo se arma con una plantilla base (`tenshi/services/EmailServices/Layout/EmailLayout.ts`): un encabezado oscuro con la marca, una tarjeta clara, un botón con color de texto automático, el enlace en texto debajo del botón y un pie que dice por qué la persona recibió el correo. Está hecha para clientes de correo: tablas, CSS en línea, 600 px como máximo, sin scripts, un logo opcional, una versión de texto plano de cada correo y un modo oscuro donde el cliente soporta `prefers-color-scheme`. `EMAIL.BRAND` cambia el aspecto (ver [CONFIGURATION](../CONFIGURATION.md)); `npm run tenshi config check` valida los colores y su contraste.
 
-1. carga `emailMessages.<language>.json` (si no existe usa `en`) y rellena los marcadores `{{ key }}` con esos textos;
-2. rellena los marcadores de la empresa (`companyName`, `companyLogo`, `companyDomain`, `year`) desde `COMPANY.*`;
-3. rellena tus variables (`userName`, `emailSubject`, `emailContent`...).
+El catálogo (`tenshi/services/EmailServices/EmailCatalog.ts`) lista los correos. Cada uno tiene una categoría (`transactional` o `news`, ver arriba) y sus textos en `emailMessages.<language>.json` (`<id>Subject`, `<id>Title`, `<id>Message`, `<id>Button`...), en el idioma del usuario:
 
-Para agregar un idioma, agrega `emailMessages.<code>.json`. Para agregar una plantilla, agrega el archivo HTML y pon su nombre (sin `.html`) en `Notification.email_template`.
+| Grupo | Correos (id) | Se envía cuando |
+|---|---|---|
+| Cuenta | `registerEmail`, `registerExistingEmail`, `recoverUserByEmail` | registro, un registro con un email que ya existe, reenvío de la confirmación |
+| Cuenta | `welcomeEmail` | la cuenta se confirma (`EMAIL.WELCOME_EMAIL`, apagado por defecto) |
+| Cuenta | `accountCreatedByAdminEmail` | un admin crea un usuario (`POST /user/add`): un enlace para elegir su propia contraseña |
+| Contraseña | `forgotPasswordEmail`, `passwordChangedEmail` | olvidé mi contraseña; la contraseña cambió |
+| Email | `emailChangeConfirmEmail`, `emailChangeRequestedEmail`, `emailChangedEmail` | los tres pasos de `POST /me/email` |
+| Seguridad | `twoFactorEnabledEmail`, `twoFactorDisabledEmail` | 2FA activado y desactivado |
+| Seguridad | `accountLockedEmail` | el intento fallido que llega a `SERVER.FAIL_LOGIN_MAX_NUMBER` |
+| Seguridad | `newDeviceLoginEmail` | un inicio de sesión desde un user agent no visto antes (`EMAIL.NEW_DEVICE_ALERT`, apagado por defecto) |
+| Seguridad | `recoveryCodesRegeneratedEmail` | para tu código: Tenshi aún no tiene una ruta que regenere los códigos |
+| Privacidad | `accountDeletedEmail` | `DELETE /privacy/account` (a la dirección que tenía la cuenta) |
+| Privacidad | `dataExportReadyEmail` | para tu código: la exportación de Tenshi es síncrona, un proyecto con exportación asíncrona lo envía |
+| Organizaciones | `organizationInvitationEmail` | para tu código: la ruta de invitación responde el token y no envía nada |
+| Notificaciones | `notificationEmail` | `sendEmailAndUserNotification` y `POST /email/send_email` (la plantilla por defecto) |
+| Novedades | `newsEmail` | `POST /email/send_email_all_users`: con la baja con un clic |
+
+Los correos de seguridad terminan con «si no fuiste tú» y qué hacer. Para enviar uno desde tu código: `sendTemplatedEmail("welcomeEmail", to, language, { userName })` (`tenshi/services/EmailServices/SendTemplatedEmail.ts`; nunca lanza error). Para agregar uno propio, `registerEmailDefinition({ id, group, category, link?, sample })` y sus textos en tus propios archivos `emailMessages`. `renderEmail(id, language, variables)` responde `{ subject, html, text, url, headers }` sin enviar.
+
+**A dónde llevan los botones.** A tu front: `COMPANY.FRONT_END_HOST` más la ruta de `EMAIL.LINKS` (por defecto `/confirm/{token}`, `/reset-password/{token}`, `/confirm-email/{token}`, `/unsubscribe/{token}`, `/accept-invitation/{token}`). La página del front lee el token y llama la ruta del servidor: `GET /confirmation_register/:token`, `POST /reset_password/:token`, `GET /me/email/confirm/:token` y la baja. Esas rutas de confirmación responden JSON cuando la petición trae `Accept: application/json`; sin eso mantienen la respuesta de antes (una página con `SERVER.IS_DEBUGGING`, JSON si no; `GET /verify_forgot_password/:token` redirige, o responde `{ reset_url }` para JSON). Un proyecto sin front pone `EMAIL.LINKS.MODE: "backend"` y los enlaces son las rutas del servidor, como en 2.0.
+
+**La vista previa.** `npm run tenshi email preview -- --out=./.tenshi/email-preview` escribe todos los correos con datos de ejemplo, en cada idioma, en claro y oscuro (HTML y texto plano), y un `index.html` que los lista. No necesita base de datos ni red: ábrelo para aprobar el aspecto.
+
+**Plantillas HTML propias.** Un proyecto puede seguir con su propio archivo HTML en `tenshi/templates/` (las rutas son `URL_FILES.TEMPLATES_PATH` y `URL_FILES.EMAIL_LANGUAGES_PATH`) y poner su nombre (sin `.html`) en `Notification.email_template`: `getEmailTemplate(name, language, variables)` (`tenshi/utils/htmlTemplateUtils.ts`) carga `emailMessages.<language>.json` (si no existe usa `en`), rellena los marcadores `{{ key }}`, los de la empresa (`companyName`, `companyLogo`, `companyDomain`, `year`) y tus variables. Un nombre que es un id del catálogo usa el diseño de la marca. Para agregar un idioma, agrega `emailMessages.<code>.json`.
 
 **Notificaciones y preferencias.** `sendEmailAndUserNotification` (`tenshi/builtin/notification/utils/NotificationUtils.ts`) es la función que debes llamar desde tu código:
 

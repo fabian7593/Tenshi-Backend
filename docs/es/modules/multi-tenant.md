@@ -235,6 +235,10 @@ npm run tenancy:to-multi -- --owner=admin@example.com --name="My company"
 
 Mira [la referencia de configuración](../CONFIGURATION.md).
 
+**El admin de una organización (2.1).** En modo `multi` el rol `admin` es el administrador de **una organización**: nivel 60 (debajo del dueño, 70, para que un dueño pueda darlo), `is_org_assignable`, y solo permisos del alcance `organization` (ver [roles y permisos](roles-and-permissions.md)). Maneja miembros, invitaciones, roles por debajo de él y la facturación y los ajustes de su organización; nunca ve otra organización, las rutas de la plataforma le responden `403`, y no puede cerrar la organización, transferirla, ni degradar, quitar o suspender al dueño. El **dueño** tiene todo eso más cerrar la organización, transferirla (`POST /organization_member/:id/transfer_ownership`: el dueño pasa a admin y el miembro a dueño, en una transacción) y manejar a sus admins; siempre queda un dueño. No se siembra ningún rol `org_admin`, y el super admin es el único rol con permisos `platform`. En modo `single` no cambia nada (el admin tiene nivel 80 y sus permisos).
+
+El rol admin sigue al modo: `npm run tenancy:to-multi` y `tenancy:to-single` (que ahora pide `migrate to single`) lo cambian tras un respaldo y una confirmación escrita. Una instalación 2.0 que ya corre en multi-tenant se lleva a la forma nueva con `npm run tenancy:admin-role` (pide `adjust admin role` y escribe antes un respaldo de los roles; se puede repetir).
+
 ## 4. Por qué se hizo así
 
 - **El mismo esquema en los dos modos.** La alternativa era un conjunto distinto de tablas para multi-tenant. Eso convierte la migración entre modos en un cambio de esquema arriesgado y duplica la matriz de pruebas. Con un solo esquema y un `tenant_id` que admite nulos, pasar a `multi` solo llena datos, y `schemaDiff` queda vacío en los dos modos. Costo: tres tablas pequeñas y una columna que no se usa en `single`. Mira el [ADR 0003](../adr/0003-same-schema-single-and-multi-tenant.md).

@@ -41,6 +41,12 @@ export async function activeMembershipIn(userId: string, organizationId: string,
     return rows.length > 0 ? toMembership(rows[0]) : null;
 }
 
+/** The name of the organization [organizationId] (null when it does not exist or was deleted). */
+export async function organizationNameOf(organizationId: string, manager: EntityManager | null = null): Promise<string | null> {
+    const rows = await (await managerOf(manager)).query("SELECT name FROM organizations WHERE id = ? AND is_deleted = 0 LIMIT 1", [organizationId]);
+    return rows.length > 0 ? String(rows[0].name) : null;
+}
+
 /** The organization a login enters: the one the user used last (none when it has no active membership). */
 export async function loginOrganizationOf(userId: string): Promise<OrganizationClaim | null> {
     const [first] = await activeMembershipsOf(userId);

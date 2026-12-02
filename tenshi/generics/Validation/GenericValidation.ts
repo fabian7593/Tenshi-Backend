@@ -3,7 +3,8 @@ import Validations  from 'tenshi/helpers/Validations';
 import HttpAction from 'tenshi/helpers/HttpAction';
 import IGenericRepository from 'tenshi/generics/Repository/IGenericRepository';
 import {  RequestHandler } from 'tenshi/generics/index';
-import { ConstStatusJson, ConstMessagesJson, ConstGeneral } from "tenshi/consts/Const";
+import { ConstStatusJson, ConstMessagesJson, ConstGeneral, ConstRegex } from "tenshi/consts/Const";
+import { PasswordPolicy, answerPasswordPolicy, subjectOfBody } from "tenshi/security/PasswordPolicy";
 import { isSuperAdminRole } from "tenshi/rbac/SuperAdmin";
 import { getPermissionService } from "tenshi/rbac/PermissionService";
 import { legacyPermissionKey } from "tenshi/rbac/PermissionCatalog";
@@ -191,6 +192,25 @@ export default  class GenericValidation{
 
         // If all the regex validations pass, return true
         return true;
+    }
+
+    /**
+     * Validates the password of the body against the password policy (AUTH.PASSWORD_POLICY) when the route lists the
+     * rule PASSWORD_REQUIRED_REGEX in its regex validations and the body has a password. On a failure it answers
+     * a 400 with data { field: "password", rules: [...] } and returns false.
+     *
+     * @param {RequestHandler} reqHandler - The request handler object.
+     * @returns {Promise<boolean>} - true when there is nothing to check or the password follows the policy.
+     */
+    public async validatePasswordPolicy(reqHandler: RequestHandler): Promise<boolean> {
+        const entry = reqHandler.getRegexValidatorList()?.find(([key]) => key === ConstRegex.PASSWORD_REQUIRED_REGEX);
+        // A password that is not sent is not checked (use the required fields for that)
+        if (!entry || entry[1] === null || entry[1] === undefined) return true;
+
+        const rules = await PasswordPolicy.check(entry[1], subjectOfBody(reqHandler.getRequest().body));
+        if (rules.length === 0) return true;
+        answerPasswordPolicy(reqHandler.getResponse().locals.httpExec, rules);
+        return false;
     }
 
     /**

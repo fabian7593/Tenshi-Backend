@@ -5,8 +5,10 @@ import { DataSource } from "typeorm";
 import { User } from "tenshi/entity/User";
 import { AppConfig } from "tenshi/config/ConfigManager";
 import { hashPassword } from "tenshi/utils/encryptionUtils";
+import { superAdminProblems } from "tenshi/helpers/CredentialRules";
 
-export type SeedResult = "created" | "exists" | "skipped";
+/** "invalid": the email or the password of SUPER_ADMIN do not follow the rules, so the account would not log in. */
+export type SeedResult = "created" | "exists" | "skipped" | "invalid";
 
 /** Duplicate key: another process (a cluster worker) created the same row first. */
 function isDuplicateError(error: any): boolean {
@@ -22,6 +24,10 @@ export async function seedSuperAdmin(dataSource: DataSource, config: AppConfig):
     const admin = config.SUPER_ADMIN;
     if (!admin?.USER_EMAIL || !admin?.PASSWORD) {
         return "skipped";
+    }
+    // An account that cannot log in is worse than none: the problems are named by setup and config check
+    if (superAdminProblems(config).length > 0) {
+        return "invalid";
     }
 
     const users = dataSource.getRepository(User);

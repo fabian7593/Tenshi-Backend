@@ -47,4 +47,8 @@ export class Log {
 
   @Column({ type: "varchar", length: 1000, nullable: true, default: null })
   device_information: string | null;
+
+  /** The id of the API key the request used (SERVER.API_KEYS; "main" for SECRET_API_KEY), never its value */
+  @Column({ type: "varchar", length: 64, nullable: true, default: null })
+  api_key_id: string | null;
 }

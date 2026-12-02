@@ -1,6 +1,7 @@
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
 import CreditController from "@TenshiJS/builtin/credits/controllers/CreditController";
 import { IDEMPOTENCY_KEY_HEADERS } from "@TenshiJS/openapi/RouteRegistry";
+import { CREDIT_LEDGER_LIST } from "@TenshiJS/generics/CoreListSpecs";
 
 /** Who sees the wallet of any owner, and who adjusts it (the admin gets them). */
 export const CREDITS_READ_PERMISSION = "credits.read";
@@ -39,6 +40,7 @@ class CreditRoutes extends GenericRoutes {
 
         this.router.get("/me/credits", (req: Request, res: Response) => controller().myCredits(this.handler(req, res, "getMyCredits")));
         this.router.get("/me/credits/history", (req: Request, res: Response) => controller().myHistory(this.handler(req, res, "getMyCreditHistory")));
+        this.describe("get", "/me/credits/history", { summary: "My AI credit ledger, the newest first", list: CREDIT_LEDGER_LIST });
         this.router.get("/me/credits/packs", (req: Request, res: Response) => controller().packsOnSale(this.handler(req, res, "getCreditPacksOnSale")));
         this.router.post("/me/credits/packs/:id/purchase", (req: Request, res: Response) => controller().purchase(this.handler(req, res, "purchaseCreditPack")));
 

@@ -1,4 +1,8 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import nodemailer from 'nodemailer';
+import { OutboxTransporter, DEFAULT_OUTBOX_DIR, fileNamePart } from '@TenshiJS/services/EmailServices/Transporters/OutboxTransporter';
 import { htmlToPlainText, decodeEntities } from '@TenshiJS/services/EmailServices/PlainText';
 import { buildFromHeader, emailAddress } from '@TenshiJS/services/EmailServices/EmailFrom';
 import { SmtpTransporter, isSmtpConfigured } from '@TenshiJS/services/EmailServices/Transporters/SmtpTransporter';
@@ -155,6 +159,59 @@ describe('Brevo transporter (HTTP API v3, no SDK)', () => {
     });
 });
 
+describe('Outbox transporter (development)', () => {
+    let dir: string;
+    beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tenshi-outbox-')); });
+    afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); jest.restoreAllMocks(); });
+
+    it('saves each email as .html and .eml with a safe, sorted name, and logs no body', async () => {
+        const outbox = new OutboxTransporter({ EMAIL_FROM: 'no-reply@example.com', OUTBOX_DIR: path.join(dir, 'nested', 'box') });
+        const info = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+        const ok = await outbox.sendMail({
+            toMail: 'Ana.Pérez+x@Example.com', subject: '../../Confirm your account: ¡hola!', message: html,
+            replyTo: 'help@example.com', fromName: 'App', headers: { 'X-Test': 'yes' },
+        });
+        expect(ok).toBe(true);
+        const files = fs.readdirSync(path.join(dir, 'nested', 'box')).sort();
+        expect(files).toHaveLength(2);
+        expect(files[0]).toMatch(/^\d{8}-\d{9}-\d{3}_ana\.perez-x-example\.com_confirm-your-account-hola\.eml$/);
+        expect(files[1]).toBe(files[0].replace(/\.eml$/, '.html'));
+        expect(files.join('')).not.toMatch(/[\\/ ]|\.\./);
+        const base = path.join(dir, 'nested', 'box', files[1]);
+        expect(fs.readFileSync(base, 'utf-8')).toBe(html);
+        const eml = fs.readFileSync(base.replace(/\.html$/, '.eml'), 'utf-8');
+        expect(eml).toContain('multipart/alternative');
+        expect(eml).toContain('X-Test: yes');
+        expect(eml).toContain('Reply-To: help@example.com');
+        expect(eml).toContain('From: App <no-reply@example.com>');
+        expect(info).not.toHaveBeenCalled();
+    });
+
+    it('keeps two emails of the same instant apart and works without headers, text or from', async () => {
+        const outbox = new OutboxTransporter({ EMAIL_FROM: '', OUTBOX_DIR: dir });
+        await outbox.sendMail({ toMail: 'a@example.com', subject: 's', message: '<p>one</p>', text: 'plain one' });
+        await outbox.sendMail({ toMail: 'a@example.com', subject: 's', message: '<p>two</p>' });
+        expect(fs.readdirSync(dir).filter(name => name.endsWith('.html'))).toHaveLength(2);
+        const eml = fs.readdirSync(dir).filter(name => name.endsWith('.eml')).map(name => fs.readFileSync(path.join(dir, name), 'utf-8')).join('\n');
+        expect(eml).toContain('plain one');
+        expect(eml).toContain('no-reply@example.com');
+    });
+
+    it('answers false (and writes nothing) when the folder cannot be written', async () => {
+        const blocker = path.join(dir, 'file');
+        fs.writeFileSync(blocker, 'x');
+        const outbox = new OutboxTransporter({ EMAIL_FROM: 'no-reply@example.com', OUTBOX_DIR: path.join(blocker, 'box') });
+        expect(await outbox.sendMail({ toMail: 'a@example.com', subject: 's', message: 'x' })).toBe(false);
+    });
+
+    it('makes file name parts safe', () => {
+        expect(fileNamePart('Ñandú <b>X</b>!!', 10)).toBe('nandu-b-x');
+        expect(fileNamePart('...', 10)).toBe('x');
+        expect(fileNamePart(undefined as any, 10)).toBe('x');
+        expect(fileNamePart('a..b', 10)).toBe('a.b');
+    });
+});
+
 describe('transporter factory', () => {
     const email = ConfigManager.getInstance().getConfig().EMAIL;
     const original = { ...email };
@@ -171,7 +228,7 @@ describe('transporter factory', () => {
         expect(EmailTransporterFactory.createEmailTransporter('log')).toBeInstanceOf(LogTransporter);
         expect(() => EmailTransporterFactory.createEmailTransporter('carrier-pigeon')).toThrow('not supported');
         // No provider is built in: a well-known name alone is not a configuration
-        expect(() => EmailTransporterFactory.createEmailTransporter('webmail')).toThrow('use smtp, brevo, resend or log');
+        expect(() => EmailTransporterFactory.createEmailTransporter('webmail')).toThrow('use smtp, brevo, resend, log or outbox');
     });
 
     it('warns once, when it is created (at startup), saying which key is missing and never its value', () => {
@@ -195,6 +252,14 @@ describe('transporter factory', () => {
         // Brevo's SMTP relay is just another SMTP host
         Object.assign(email, { PROVIDER: 'smtp', HOST: 'smtp-relay.brevo.com', PORT: 587, AUTH_USER: 'login', AUTH_PASSWORD: 'test-smtp-key' });
         expect(EmailTransporterFactory.createEmailTransporter()).toBeInstanceOf(SmtpTransporter);
+    });
+
+    it('builds the outbox transporter with its folder (and the default one)', () => {
+        Object.assign(email, { PROVIDER: 'outbox', OUTBOX_DIR: './.tmp-test/outbox-factory' });
+        const outbox = EmailTransporterFactory.createEmailTransporter() as OutboxTransporter;
+        expect(outbox).toBeInstanceOf(OutboxTransporter);
+        expect(outbox.dir).toBe(path.resolve('./.tmp-test/outbox-factory'));
+        expect(new OutboxTransporter({ EMAIL_FROM: '', OUTBOX_DIR: '' }).dir).toBe(path.resolve(DEFAULT_OUTBOX_DIR));
     });
 
     it('the email service never throws and can use the application transporter', async () => {

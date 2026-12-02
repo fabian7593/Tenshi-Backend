@@ -1,7 +1,7 @@
 import HttpAction from "@TenshiJS/helpers/HttpAction";
 import { ConstStatusJson } from "@TenshiJS/consts/Const";
 import { insertLogBackend } from "@TenshiJS/utils/logsUtils";
-import { getStatus } from "@TenshiJS/utils/jsonUtils";
+import { getMessage, getStatus } from "@TenshiJS/utils/jsonUtils";
 
 /*
     answerRuleError: the one place where a rule error becomes an HTTP answer.
@@ -22,6 +22,8 @@ import { getStatus } from "@TenshiJS/utils/jsonUtils";
       - a status: the message of the error goes to the client (it is written for it);
       - { status, key }: the text of that key of messages.json goes to the client instead;
       - { status, key, log: true }: the same, and the message of the error goes to the server log;
+      - { status, key, reason: "some_code" }: the same, and the answer carries data { reason }, a stable
+        code the client can switch on (every rule error that a screen must tell apart has one);
       - a function, for the rare answer that needs more (extra data, a masked log...).
 */
 
@@ -34,7 +36,7 @@ export interface RuleContext {
 
 export type RuleAnswer =
     | string
-    | { status: string; key: string; log?: boolean }
+    | { status: string; key: string; log?: boolean; reason?: string }
     | ((error: any, httpExec: HttpAction, context: RuleContext) => any);
 
 /** The statuses of one error class, by code. */
@@ -51,6 +53,10 @@ async function send(answer: RuleAnswer, error: Error, httpExec: HttpAction, cont
     if (answer.log) {
         const httpStatus = getStatus(answer.status)?.httpStatus ?? 500;
         await insertLogBackend(context.method ?? "", context.controller ?? "", error.message, httpStatus, ConstStatusJson.ERROR, null, null);
+    }
+    // A reason is a stable code for the client (data { reason }): the text can change or be translated, the code does not
+    if (answer.reason !== undefined) {
+        return httpExec.dynamicErrorMessageDirectly(answer.status, getMessage(answer.key), { reason: answer.reason });
     }
     return httpExec.dynamicError(answer.status, answer.key);
 }

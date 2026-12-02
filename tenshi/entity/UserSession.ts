@@ -6,7 +6,13 @@ export type SessionMethod = "password" | "oauth" | "switch";
 /** Why a session ended. */
 export type SessionEndReason =
   | "logout" | "logout_all" | "revoked_by_user" | "revoked_by_admin"
-  | "password_reset" | "role_changed" | "account_deleted" | "account_closed"
+  | "password_reset" | "password_changed" | "role_changed" | "account_deleted" | "account_closed"
+  // A refresh token that was already rotated came back: the session is closed (2.1)
+  | "refresh_token_reused"
+  // AUTH.SESSIONS.MAX_PER_USER: a new login closed the oldest sessions (2.1)
+  | "session_limit"
+  // The email of the account changed (POST /me/email): the other sessions end (2.1)
+  | "email_changed"
   // A2b (multi-tenant): the user changed of organization, left it or was removed, got another role
   // in it, or the organization was closed
   | "organization_switched" | "organization_removed" | "organization_role_changed" | "organization_closed";
@@ -67,6 +73,25 @@ export class UserSession {
   /** When its refresh token expires: the session cannot last longer */
   @Column({ type: "datetime" })
   expires_at: Date;
+
+  /**
+   * SHA-256 (hex) of the refresh token the session holds now, never the token. Rotation (JWT.REFRESH_TOKEN.ROTATE)
+   * compares the hash of the token it receives with this one: another hash means an old token was used again.
+   * null = a session of before 2.1 (its first refresh sets it).
+   */
+  @Column({ type: "varchar", length: 64, nullable: true, default: null })
+  refresh_token_hash: string | null;
+
+  /** The hash of the refresh token held before the last rotation (for the grace window of REUSE_GRACE_SECONDS) */
+  @Column({ type: "varchar", length: 64, nullable: true, default: null })
+  previous_refresh_hash: string | null;
+
+  @Column({ type: "datetime", nullable: true, default: null })
+  refresh_rotated_at: Date | null;
+
+  /** The refresh token of the last rotation, ENCRYPTED (SecretBox), given again to a refresh inside the grace window */
+  @Column({ type: "text", nullable: true })
+  refresh_successor: string | null;
 
   @Column({ type: "datetime", nullable: true, default: null })
   ended_at: Date | null;

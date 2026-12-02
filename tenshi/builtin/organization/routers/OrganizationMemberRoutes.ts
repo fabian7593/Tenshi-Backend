@@ -2,6 +2,7 @@ import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes
 import OrganizationMemberDTO from "@TenshiJS/builtin/organization/dtos/OrganizationMemberDTO";
 import OrganizationMemberController from "@TenshiJS/builtin/organization/controllers/OrganizationMemberController";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
+import { MEMBER_LIST } from "@TenshiJS/generics/CoreListSpecs";
 
 /**
  * The members of the active organization (multi-tenant,; made with the generator of
@@ -12,6 +13,7 @@ import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/Organiz
  *   GET    /organization_member/get_all                                                (organization.member_read)
  *   POST   /organization_member/add          { user_id | email, role_code? }           (organization.member_manage)
  *   PUT    /organization_member/edit?id=     { role_code?, status? }: ends its sessions (organization.member_manage)
+ *   POST   /organization_member/:id/transfer_ownership   the owner hands the organization over (organization.transfer)
  *   DELETE /organization_member/delete?id=   removes it (the row stays as "removed")   (organization.member_manage)
  */
 class OrganizationMemberRoutes extends GenericRoutes {
@@ -24,6 +26,7 @@ class OrganizationMemberRoutes extends GenericRoutes {
         return new RequestHandlerBuilder(res, req)
             .setAdapter(new OrganizationMemberDTO(req))
             .setMethod(method)
+            .setListQuery(MEMBER_LIST)
             .requirePermission(permission)
             .isLogicalDelete()
             .build();
@@ -42,6 +45,12 @@ class OrganizationMemberRoutes extends GenericRoutes {
             controller().addMember(this.handler(req, res, "addOrganizationMember", MEMBER_MANAGE)));
         this.router.put(`${base}/edit`, (req: Request, res: Response) =>
             controller().changeMember(this.handler(req, res, "updateOrganizationMember", MEMBER_MANAGE)));
+        this.router.post(`${base}/:id/transfer_ownership`, (req: Request, res: Response) =>
+            controller().transferOwnership(this.handler(req, res, "transferOrganizationOwnership", ORGANIZATION_PERMISSIONS.TRANSFER)));
+        this.describe("post", `${base}/:id/transfer_ownership`, {
+            summary: "Hand the ownership of the active organization to another active member (the owner becomes an admin)",
+            description: "Only the owner (permission organization.transfer). The sessions of both in the organization end: they enter again with the new role.",
+        });
         this.router.delete(`${base}/delete`, (req: Request, res: Response) =>
             controller().removeMember(this.handler(req, res, "deleteOrganizationMember", MEMBER_MANAGE)));
     }

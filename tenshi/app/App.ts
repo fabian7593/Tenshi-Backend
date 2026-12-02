@@ -175,6 +175,8 @@ export async function createApp(options: TenshiAppOptions = {}): Promise<Express
     // The webhooks of the payment providers are signed over the exact bytes they sent: that route
     // keeps the raw body (a Buffer in req.body); express.json below skips a body already read
     app.use('/payments/webhooks', express.raw({ type: () => true, limit: '1mb' }));
+    // The same for the webhooks of the email provider (Svix signs the exact bytes)
+    app.use('/email/webhooks', express.raw({ type: () => true, limit: '1mb' }));
     app.use(express.json({ limit: '1mb' }));
     // Express 5 leaves req.body undefined when the request has no body; the routes read it as an
     // object (as with Express 4), so it starts empty

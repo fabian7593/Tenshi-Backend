@@ -1,6 +1,18 @@
 import { GenericRepository } from "@TenshiJS/modules/index";
 import { SessionEndReason, UserSession } from "@TenshiJS/entity/UserSession";
 
+/** What a refresh needs to know about the refresh token of a session (read with the row locked). */
+export interface RefreshState {
+    open: boolean;
+    /** SHA-256 of the refresh token the session holds now (null before 2.1) */
+    hash: string | null;
+    /** The hash of the token it held just before the last rotation, and when that rotation happened */
+    previousHash: string | null;
+    rotatedAt: Date | null;
+    /** The token that replaced it, encrypted (SecretBox) */
+    successor: string | null;
+}
+
 /** One row of the login report: one user on one day. */
 export interface LoginReportRow {
     user_id: string;
@@ -38,6 +50,42 @@ export default class UserSessionRepository extends GenericRepository {
         return rows.length > 0;
     }
 
+    /**
+     * Reads the state of the refresh token of a session and locks its row until the transaction in course ends
+     * (two refreshes of the same session wait for each other). null = no such session of that user.
+     */
+    async lockRefreshState(sessionId: string, userId: string, now: Date = new Date()): Promise<RefreshState | null> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query(
+            "SELECT refresh_token_hash AS hash, previous_refresh_hash AS previous_hash, refresh_rotated_at AS rotated_at, refresh_successor AS successor, " +
+            "(ended_at IS NULL AND expires_at > ?) AS is_open FROM user_sessions WHERE id = ? AND user_id = ? FOR UPDATE",
+            [now, sessionId, userId]);
+        if (rows.length === 0) return null;
+        return {
+            open: Number(rows[0].is_open) === 1, hash: rows[0].hash ?? null, previousHash: rows[0].previous_hash ?? null,
+            rotatedAt: rows[0].rotated_at ? new Date(rows[0].rotated_at) : null, successor: rows[0].successor ?? null,
+        };
+    }
+
+    /**
+     * A rotation: the session holds [hash] now and lasts until [expiresAt]; the hash it held is kept as [previousHash] with
+     * the time and the successor token ENCRYPTED ([successor], never the token), so a refresh that arrives just after
+     * (REUSE_GRACE_SECONDS) gets the same successor. Without a grace window [previousHash] and [successor] are null.
+     */
+    async rotate(sessionId: string, hash: string, expiresAt: Date, previousHash: string | null, successor: string | null): Promise<void> {
+        const manager = await this.getEntityManager();
+        const now = new Date();
+        await manager.query(
+            "UPDATE user_sessions SET refresh_token_hash = ?, expires_at = ?, last_activity_at = ?, previous_refresh_hash = ?, refresh_rotated_at = ?, refresh_successor = ? " +
+            "WHERE id = ? AND ended_at IS NULL", [hash, expiresAt, now, previousHash, now, successor, sessionId]);
+    }
+
+    /** Saves the hash of the refresh token a session starts with. */
+    async setRefreshHash(sessionId: string, hash: string): Promise<void> {
+        const manager = await this.getEntityManager();
+        await manager.query("UPDATE user_sessions SET refresh_token_hash = ? WHERE id = ?", [hash, sessionId]);
+    }
+
     /** Writes the last activity of an open session. */
     async touch(sessionId: string, at: Date = new Date()): Promise<void> {
         const manager = await this.getEntityManager();
@@ -66,6 +114,35 @@ export default class UserSessionRepository extends GenericRepository {
         return ids;
     }
 
+    /** Ends every open session of [userId] except [keepSessionId] (null = none is kept). Returns their ids. */
+    async endOthersOf(userId: string, keepSessionId: string | null, reason: SessionEndReason, endedBy: string | null): Promise<string[]> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query("SELECT id FROM user_sessions WHERE user_id = ? AND ended_at IS NULL", [userId]);
+        const ids: string[] = rows.map((row: any) => String(row.id)).filter((id: string) => id !== keepSessionId);
+        if (ids.length > 0) {
+            await manager.query(
+                "UPDATE user_sessions SET ended_at = ?, end_reason = ?, ended_by = ? WHERE id IN (?) AND ended_at IS NULL",
+                [new Date(), reason, endedBy, ids]);
+        }
+        return ids;
+    }
+
+    /** The ids of the open sessions of [userId] (not ended, refresh token not expired), the oldest first. */
+    async openIdsOf(userId: string, now: Date = new Date()): Promise<string[]> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query(
+            "SELECT id FROM user_sessions WHERE user_id = ? AND ended_at IS NULL AND expires_at > ? ORDER BY started_at ASC, id ASC", [userId, now]);
+        return rows.map((row: any) => String(row.id));
+    }
+
+    /** Ends the open sessions in [ids] (the ids of openIdsOf). */
+    async endMany(ids: string[], reason: SessionEndReason, endedBy: string | null): Promise<void> {
+        if (ids.length === 0) return;
+        const manager = await this.getEntityManager();
+        await manager.query(
+            "UPDATE user_sessions SET ended_at = ?, end_reason = ?, ended_by = ? WHERE id IN (?) AND ended_at IS NULL",
+            [new Date(), reason, endedBy, ids]);
+    }
     /**
      * Ends every open session in the organization [organizationId] (multi-tenant): of [userId] only,
      * or of every user when it is null. Returns their ids.

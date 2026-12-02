@@ -27,20 +27,32 @@ export interface EventContext {
     requestId: string | null;
     /** Multi-tenant: the active organization of the request (only set when there is one) */
     organizationId?: string | null;
+    /** The id of the API key the request used (never its value), when there is a request */
+    apiKeyId?: string | null;
 }
 
 /** How a user got into the app. */
 export type LoginMethod = "password" | "oauth";
 
 /** Why a login was refused (never says more to the client than "incorrect credentials"). */
-export type LoginFailureReason = "unknown_account" | "wrong_password" | "account_locked" | "wrong_two_factor_code";
+export type LoginFailureReason = "unknown_account" | "wrong_password" | "account_locked" | "wrong_two_factor_code"
+    // The password was right but the account cannot log in (said only to its owner)
+    | "account_not_confirmed" | "account_suspended" | "too_many_sessions";
 
 export interface TenshiEventMap {
     // Authentication
     "user.registered": { userId: string; email: string; method: "password" | "oauth"; provider?: string; context: EventContext };
     "user.logged_in": { userId: string; method: LoginMethod; provider?: string; twoFactor?: boolean; context: EventContext };
     "user.login_failed": { userId: string | null; reason: LoginFailureReason; context: EventContext };
-    "user.password_changed": { userId: string; via: "reset" | "profile"; context: EventContext };
+    // via: "reset" = the forgot password link, "profile" = an edit of the account, "change" = POST /me/password
+    "user.password_changed": { userId: string; via: "reset" | "profile" | "change"; context: EventContext };
+    // The user edited its own profile (PUT /me/profile): only the names of the fields, never their values
+    "user.profile_updated": { userId: string; fields: string[]; context: EventContext };
+    // POST /me/email asked for a new address (nothing of the addresses is in the event) and its link was opened
+    "user.email_change_requested": { userId: string; context: EventContext };
+    "user.email_changed": { userId: string; context: EventContext };
+    // The delivery state of the emails of the account changed (unsubscribe, a bounce or a complaint of the provider, the switch of the profile)
+    "user.email_status_changed": { userId: string; from: string; to: string; via: "webhook" | "unsubscribe" | "profile" | "resubscribe"; context: EventContext };
     "user.two_factor_enabled": { userId: string; context: EventContext };
     "user.two_factor_disabled": { userId: string; context: EventContext };
     "user.role_changed": { userId: string; from: string | null; to: string; context: EventContext };
@@ -63,6 +75,7 @@ export interface TenshiEventMap {
     "organization.updated": { organizationId: string; changes: Record<string, { from: unknown; to: unknown }>; context: EventContext };
     "organization.closed": { organizationId: string; sessionsEnded: number; context: EventContext };
     "organization.member_added": { organizationId: string; userId: string; roleCode: string; via: "creator" | "direct" | "invitation" | "migration"; context: EventContext };
+    "organization.ownership_transferred": { organizationId: string; fromUserId: string; toUserId: string; context: EventContext };
     "organization.member_changed": { organizationId: string; userId: string; changes: Record<string, { from: unknown; to: unknown }>; context: EventContext };
     "organization.member_removed": { organizationId: string; userId: string; context: EventContext };
     "organization.invitation_created": { organizationId: string; invitationId: number; roleCode: string; expiresAt: string; context: EventContext };

@@ -7,6 +7,7 @@ import {
 import { loadAppModules } from '@TenshiJS/app/Composition';
 import { ConfigCheckResult, checkConfig, jsonErrorWhere, checkPasses, envVariableFor, formatCheckResult } from '@TenshiJS/config/ConfigCheck';
 import { runConfigCommand } from '@TenshiJS/config/ConfigCommand';
+import { findProductionConfigProblems } from '@TenshiJS/config/StartupGuard';
 import { buildConfig, defaultAnswers, environmentConfig } from '../../automation/Init';
 import { loadModuleCatalog } from '../../automation/ModuleCatalog';
 
@@ -30,7 +31,7 @@ function productionEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
         NODE_ENV: 'production',
         TENSHI_SECRET_API_KEY: `${SECRET}-api`, TENSHI_JWT_MAIN_SECRET: `${SECRET}-main`, TENSHI_JWT_REFRESH_SECRET: `${SECRET}-refresh`,
         TENSHI_JWT_FORGOT_SECRET: `${SECRET}-forgot`, TENSHI_JWT_REGISTER_SECRET: `${SECRET}-register`,
-        TENSHI_SUPER_ADMIN_PASSWORD: `${SECRET}-admin`, TENSHI_DB_PASSWORD: `${SECRET}-db`,
+        TENSHI_SUPER_ADMIN_PASSWORD: `${SECRET}-owner`, TENSHI_DB_PASSWORD: `${SECRET}-db`,
         TENSHI__SERVER__IS_DEBUGGING: 'false',
         ...extra,
     } as NodeJS.ProcessEnv;
@@ -346,5 +347,93 @@ describe('the command: exit code and what it prints', () => {
         expect(runConfigCommand(['check', `--password=${SECRET}`, '--env=x'], {} as any, log)).toBe(1);
         expect(lines.join('\n')).toContain('1 option(s) are not options of config check');
         expect(lines.join('\n')).not.toContain(SECRET);
+    });
+});
+
+describe('config check and the super administrator', () => {
+    it('names an email or a password of SUPER_ADMIN that the rules refuse, also outside production, and never prints them', () => {
+        const config = copyOfTemplate();
+        config.SUPER_ADMIN.USER_EMAIL = 'admin-without-domain';
+        config.SUPER_ADMIN.PASSWORD = 'madeupweakvalue';
+        write('tenshi-config.json', config);
+        const result = check();
+        expect(result.problems).toEqual(expect.arrayContaining([
+            expect.stringContaining('SUPER_ADMIN.USER_EMAIL is not a valid email'),
+            expect.stringContaining('SUPER_ADMIN.PASSWORD does not follow the password policy'),
+        ]));
+        expect(checkPasses(result)).toBe(false);
+        expect(everything(result)).not.toContain('madeupweakvalue');
+        expect(everything(result)).not.toContain('admin-without-domain');
+        // The tracked development values follow the rules
+        write('tenshi-config.json', TEMPLATE);
+        expect(check().problems.filter(problem => problem.includes('SUPER_ADMIN'))).toEqual([]);
+    });
+});
+
+describe('config check and the password policy', () => {
+    const withPolicy = (policy: unknown, extra: Record<string, unknown> = {}) => {
+        const config = copyOfTemplate();
+        config.AUTH.PASSWORD_POLICY = policy;
+        Object.assign(config, extra);
+        write('tenshi-config.json', config);
+        return check();
+    };
+
+    it('accepts the policy of the template and says nothing about it', () => {
+        const result = check();
+        expect([...result.problems, ...result.warnings].filter(line => line.includes('PASSWORD_POLICY'))).toEqual([]);
+    });
+
+    it('names a value outside the limits, a wrong type and a MIN_LENGTH bigger than MAX_LENGTH, without printing the values', () => {
+        const result = withPolicy({ MIN_LENGTH: 3, MAX_LENGTH: 5000, REQUIRE_DIGIT: 'yes-please', BLOCK_PERSONAL_INFO: 1, BLOCKLIST_FILE: 42 });
+        expect(result.problems).toEqual(expect.arrayContaining([
+            'AUTH.PASSWORD_POLICY.MIN_LENGTH must be a whole number from 8 to 64',
+            'AUTH.PASSWORD_POLICY.MAX_LENGTH must be a whole number from 64 to 1024',
+            'AUTH.PASSWORD_POLICY.REQUIRE_DIGIT must be true or false',
+            'AUTH.PASSWORD_POLICY.BLOCK_PERSONAL_INFO must be true or false',
+            'AUTH.PASSWORD_POLICY.BLOCKLIST_FILE must be the path of a text file, or null',
+        ]));
+        expect(everything(result)).not.toContain('yes-please');
+        expect(withPolicy({ MIN_LENGTH: 40, MAX_LENGTH: 64.5 }).problems).toContain('AUTH.PASSWORD_POLICY.MAX_LENGTH must be a whole number from 64 to 1024');
+        expect(withPolicy({ MIN_LENGTH: 64, MAX_LENGTH: 64, BLOCKLIST_FILE: null }).problems.filter(line => line.startsWith('AUTH.PASSWORD_POLICY'))).toEqual([]);
+        expect(withPolicy('not an object').problems).toContain('AUTH.PASSWORD_POLICY must be an object');
+        expect(withPolicy({ BLOCKLIST_FILE: '   ' }).problems).toContain('AUTH.PASSWORD_POLICY.BLOCKLIST_FILE must be the path of a text file, or null');
+    });
+
+    it('fails when the file of forbidden passwords does not exist, and passes when it does', () => {
+        const missing = withPolicy({ BLOCKLIST_FILE: path.join(dir, 'no-such-list.txt') });
+        expect(missing.problems).toContain('AUTH.PASSWORD_POLICY.BLOCKLIST_FILE does not exist');
+        expect(everything(missing)).not.toContain('no-such-list');
+        fs.writeFileSync(path.join(dir, 'list.txt'), 'password\n');
+        expect(withPolicy({ BLOCKLIST_FILE: path.join(dir, 'list.txt') }).problems.filter(line => line.includes('BLOCKLIST'))).toEqual([]);
+    });
+
+    it('warns in production when MIN_LENGTH is below 12, and not outside it', () => {
+        const low = 'AUTH.PASSWORD_POLICY.MIN_LENGTH is below 12';
+        const config = copyOfTemplate();
+        write('tenshi-config.json', config);
+        expect(check().warnings.some(line => line.startsWith(low))).toBe(false);
+        expect(check({ production: true }).warnings.some(line => line.startsWith(low))).toBe(true);
+        config.AUTH.PASSWORD_POLICY.MIN_LENGTH = 12;
+        write('tenshi-config.json', config);
+        expect(check({ production: true }).warnings.some(line => line.startsWith(low))).toBe(false);
+    });
+
+    it('refuses to start in production with a list that cannot be read (the startup guard)', () => {
+        const config = normalizeConfig(JSON.parse(JSON.stringify(TEMPLATE)));
+        config.AUTH.PASSWORD_POLICY.BLOCKLIST_FILE = path.join(dir, 'no-such-list.txt');
+        expect(findProductionConfigProblems(config, null)).toContain('AUTH.PASSWORD_POLICY.BLOCKLIST_FILE does not exist');
+    });
+
+    it('tells a project with its own PASSWORD_REQUIRED_REGEX that the place is AUTH.PASSWORD_POLICY', () => {
+        const regexFile = path.join(dir, 'regex.json');
+        write('regex.json', { PASSWORD_REQUIRED_REGEX: { message: 'mine', regex: '^.{20,}$' } });
+        const config = copyOfTemplate();
+        config.URL_FILES.REGEX_JSON = regexFile;
+        write('tenshi-config.json', config);
+        expect(check().warnings).toEqual(expect.arrayContaining([expect.stringContaining('custom_rule')]));
+        // The regex Tenshi 2.0 brought is not a change of the project
+        write('regex.json', { PASSWORD_REQUIRED_REGEX: { message: 'old', regex: '^(?=.*\\d)(?=.*[!@#$%^&*/])(?=.*[a-z])(?=.*[A-Z]).{8,}$' } });
+        expect(check().warnings.filter(line => line.includes('custom_rule'))).toEqual([]);
     });
 });

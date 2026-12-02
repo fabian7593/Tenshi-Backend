@@ -90,7 +90,8 @@ describe('migration files', () => {
         const core = loadMigrationClasses(CORE_MIGRATIONS_DIR).map(m => m.name);
         const app = loadMigrationClasses(APP_MIGRATIONS_DIR).map(m => m.name);
         expect(core).toEqual(['CoreSchema1795478400000', 'LogProcedures1795478400100', 'SessionsAndRateLimits1795478400200', 'SecurityAndPrivacy1795478400600',
-            'TenshiModules1795478401000', 'RolesAndPermissions1795478401300', 'UserSessions1795478401310']);
+            'TenshiModules1795478401000', 'RolesAndPermissions1795478401300', 'UserSessions1795478401310',
+            'RefreshTokenRotation1795478402200', 'PermissionScope1795478402210', 'RefreshTokenGrace1795478402220', 'ApiKeyId1795478402230', 'PendingEmail1795478402240', 'EmailStatus1795478402250']);
         // Nothing of the framework is in src/migrations: it holds only the migrations of the application
         expect(app).toEqual([]);
         expect(appModuleMigrationsDir('catalog')).toBe(path.join(APP_MIGRATIONS_DIR, 'catalog'));

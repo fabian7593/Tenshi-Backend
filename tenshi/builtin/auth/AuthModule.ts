@@ -9,6 +9,7 @@ import { coreModuleMigrationsDir } from "@TenshiJS/persistance/MigrationRunner";
 import AuthRoutes from "@TenshiJS/builtin/auth/routers/AuthRoutes";
 import TwoFactorRoutes from "@TenshiJS/builtin/auth/routers/TwoFactorRoutes";
 import SessionRoutes from "@TenshiJS/builtin/auth/routers/SessionRoutes";
+import CapabilitiesRoutes from "@TenshiJS/builtin/auth/routers/CapabilitiesRoutes";
 import { authPrivacyHandler } from "@TenshiJS/builtin/auth/privacy/AuthPrivacy";
 import { sessionPrivacyHandler } from "@TenshiJS/builtin/auth/privacy/SessionPrivacy";
 import { purgeOldSessions } from "@TenshiJS/builtin/auth/services/UserSessionService";
@@ -24,7 +25,7 @@ export const authModule = defineModule({
     description: "Register, login, tokens, sessions, password recovery and 2FA",
     core: true,
     // A user with 2FA on needs /auth/2fa/verify: both routers are always mounted
-    routes: () => [new AuthRoutes(), new TwoFactorRoutes(), new SessionRoutes()],
+    routes: () => [new AuthRoutes(), new TwoFactorRoutes(), new SessionRoutes(), new CapabilitiesRoutes()],
     entities: [AuthTicket, TwoFactorRecoveryCode, UserSession],
     // User_sessions.organization_id (the organization of the tokens of a session, multi-tenant)
     migrations: [coreModuleMigrationsDir("auth")],

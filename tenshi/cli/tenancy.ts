@@ -10,8 +10,13 @@
 //             owner (default: the oldest active super admin); --name="..." names the organization;
 //             --backup-dir=<folder> chooses where the backup goes (default: backups/).
 //             Then set TENANCY.MODE = "multi" and restart. Nothing is deleted.
-// to-single   checks that the data can go back to single-tenant (refused with more than one
-//             organization). Nothing is changed or deleted.
+//             The admin role becomes the administrator of an organization (level 60, organization permissions).
+// to-single   refused with more than one organization; else asks you to write "migrate to single", writes a
+//             backup and gives the admin role back its single-mode shape (level 80, its permissions).
+//             Then set TENANCY.MODE to "single" and restart. Nothing is deleted.
+// admin-role  only the change of the admin role for the mode of the configuration (an application of 2.0 that
+//             already runs as multi-tenant): asks you to write "adjust admin role" and writes a backup first.
+//             --confirm="..." answers the question (scripts); --backup-dir=<folder> as in to-multi.
 // Never prints passwords or secrets.
 import '../aliases';
 import path from 'path';
@@ -41,7 +46,7 @@ async function askText(question: string): Promise<string> {
     const configManager = ConfigManager.getInstance();
     const config = configManager.getConfig();
     const configuredMode = config.TENANCY.MODE;
-    if (command === 'to-multi') {
+    if (command === 'to-multi' || (command === 'admin-role' && configuredMode === 'multi')) {
         // This process works as multi-tenant (its tables and the owner role); the file is not changed
         config.TENANCY.MODE = 'multi';
         config.MODULES.organizations = true;
@@ -53,7 +58,8 @@ async function askText(question: string): Promise<string> {
     const { moduleRegistry } = await import('@TenshiJS/modules/ModuleRegistry');
     const { fixTenancyModeAtStart } = await import('@TenshiJS/tenancy/Tenancy');
     const { seedRolesAndPermissions } = await import('@TenshiJS/rbac/RbacSeeder');
-    const { TO_MULTI_CONFIRMATION, migrateToMulti, planToMulti, planToSingle } = await import('@TenshiJS/tenancy/TenancyMigration');
+    const { ADMIN_ROLE_CONFIRMATION, TO_MULTI_CONFIRMATION, TO_SINGLE_CONFIRMATION, adjustAdminRole, migrateToMulti, migrateToSingle, planToMulti, planToSingle } =
+        await import('@TenshiJS/tenancy/TenancyMigration');
     const { applicationEntities } = await import('@TenshiJS/app/Entities');
     fixTenancyModeAtStart(config);
 
@@ -90,6 +96,7 @@ async function askText(question: string): Promise<string> {
             const result = await migrateToMulti(dataSource, moduleRegistry, config,
                 { confirmation, backupDir, ownerEmail, name: option(args, 'name') });
             console.log(`Backup: ${result.backupFile}`);
+            console.log(`Admin role: level 60, ${result.adminRole.grantsRemoved} platform grant(s) removed, ${result.adminRole.grantsAdded} grant(s) added.`);
             console.log(`Organization ${result.organizationId} (${result.organizationCreated ? 'created' : 'reused'}); ` +
                 `${result.membershipsCreated} membership(s) created.`);
             console.log(`Now set TENANCY.MODE to "multi" in ${configManager.getConfigPath()} and restart.`);
@@ -98,10 +105,28 @@ async function askText(question: string): Promise<string> {
             if (plan.problems.length > 0) {
                 throw new Error(`Refused: ${plan.problems.join('; ')}.`);
             }
-            console.log(`${plan.organizations} organization(s): nothing to move. Set TENANCY.MODE to "single" in ` +
-                `${configManager.getConfigPath()} and restart (the organization and its members stay).`);
+            let confirmation = option(args, 'confirm');
+            if (confirmation === null && process.stdin.isTTY) {
+                confirmation = await askText(`Write "${TO_SINGLE_CONFIRMATION}" to go on (a backup is written first): `);
+            }
+            const backupDir = path.resolve(option(args, 'backup-dir') ?? path.join(APP_ROOT, 'backups'));
+            const changed = await migrateToSingle(dataSource, moduleRegistry, { confirmation, backupDir });
+            console.log(`Backup: ${changed.backupFile}`);
+            console.log(`Admin role: level 80 again, ${changed.result.grantsAdded} grant(s) added.`);
+            console.log(`Set TENANCY.MODE to "single" in ${configManager.getConfigPath()} and restart ` +
+                `(the organization and its members stay).`);
+        } else if (command === 'admin-role') {
+            let confirmation = option(args, 'confirm');
+            if (confirmation === null && process.stdin.isTTY) {
+                confirmation = await askText(`Write "${ADMIN_ROLE_CONFIRMATION}" to go on (a backup is written first): `);
+            }
+            const backupDir = path.resolve(option(args, 'backup-dir') ?? path.join(APP_ROOT, 'backups'));
+            const changed = await adjustAdminRole(dataSource, moduleRegistry, configuredMode === 'multi' ? 'multi' : 'single', { confirmation, backupDir });
+            console.log(`Backup: ${changed.backupFile}`);
+            console.log(`Admin role for ${changed.result.mode} mode: ${changed.result.roleChanged ? 'changed' : 'already right'}, ` +
+                `${changed.result.grantsRemoved} grant(s) removed, ${changed.result.grantsAdded} grant(s) added.`);
         } else {
-            throw new Error(`Unknown command "${command}": use status, to-multi or to-single`);
+            throw new Error(`Unknown command "${command}": use status, to-multi, to-single or admin-role`);
         }
     } finally {
         await Database.closeConnection();

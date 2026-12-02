@@ -50,7 +50,7 @@ describe('sendEmailAndUserNotification', () => {
         rows.users = { 'u-1': { id: 'u-1', first_name: 'Ana', last_name: 'Ejemplo', email: 'ana@example.com', language: 'en' } };
     });
 
-    it('sends the email to the receiving user, with their name', async () => {
+    it('sends the email to the receiving user, with their name, in the design of the brand', async () => {
         const render = jest.spyOn(templates, 'getEmailTemplate');
         const saved = await sendEmailAndUserNotification({ notification: 'WELCOME', user_receive: 'u-1' }, {});
         expect(sendEmail).toHaveBeenCalledTimes(1);
@@ -58,7 +58,11 @@ describe('sendEmailAndUserNotification', () => {
         expect(options.toMail).toBe('ana@example.com');
         expect(options.subject).toBe('Welcome');
         expect(options.message).toContain('Hello there');
-        expect(render).toHaveBeenCalledWith(expect.any(String), 'en', expect.objectContaining({ userName: 'Ana Ejemplo' }));
+        expect(options.message).toContain('Ana Ejemplo');
+        expect(options.message).toContain('lang="en"');
+        expect(options.category).toBe('transactional');
+        // The default template is an email of the catalog, not an HTML file
+        expect(render).not.toHaveBeenCalled();
         render.mockRestore();
         // The relations are saved as objects (the way TypeORM saves a ManyToOne)
         expect(saved).toEqual(expect.objectContaining({ id: 10, notification: { code: 'WELCOME' }, user_receive: { id: 'u-1' }, user_send: null }));
@@ -86,9 +90,26 @@ describe('sendEmailAndUserNotification', () => {
 
     it('uses the language of the preferences over the one of the account', async () => {
         preferences.language = 'es';
-        const render = jest.spyOn(templates, 'getEmailTemplate');
         await sendEmailAndUserNotification({ notification: 'WELCOME', user_receive: 'u-1' }, {});
-        expect(render).toHaveBeenCalledWith(expect.any(String), 'es', expect.any(Object));
+        const options: any = (sendEmail.mock.calls[0] as any[])[0];
+        expect(options.message).toContain('lang="es"');
+    });
+
+    it('a template of the project that is not in the catalog is still an HTML file with variables', async () => {
+        rows.notification.email_template = 'projectOwnTemplate';
+        const render = jest.spyOn(templates, 'getEmailTemplate').mockReturnValue('<p>own template</p>');
+        preferences.language = 'es';
+        await sendEmailAndUserNotification({ notification: 'WELCOME', user_receive: 'u-1' }, { extra: 1, skipped: null });
+        expect(render).toHaveBeenCalledWith('projectOwnTemplate', 'es', expect.objectContaining({ userName: 'Ana Ejemplo' }));
+        const options: any = (sendEmail.mock.calls[0] as any[])[0];
+        expect(options.message).toBe('<p>own template</p>');
+        expect(options.category).toBeUndefined();
         render.mockRestore();
+    });
+
+    it('turns the variables into the strings the catalog needs (the ones without value are left out)', async () => {
+        await sendEmailAndUserNotification({ notification: 'WELCOME', user_receive: 'u-1' }, { buttonLabel: 'Open', buttonUrl: 'https://example.com/x', skipped: null, gone: undefined });
+        const options: any = (sendEmail.mock.calls[0] as any[])[0];
+        expect(options.message).toContain('https://example.com/x');
     });
 });

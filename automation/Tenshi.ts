@@ -7,6 +7,7 @@ import { Command, USAGE as GENERATE_USAGE, parseCommand, runContract, runGenerat
 import { ModuleInfo, loadModuleCatalog, switchModule } from './ModuleCatalog';
 import { createPrompter } from './Prompter';
 import { SpecError } from './Spec';
+import { createApiKey, listApiKeys, revokeApiKey } from './ApiKeys';
 
 /*
     The command of the framework: npm run tenshi <command>
@@ -24,6 +25,8 @@ import { SpecError } from './Spec';
         tenancy             status, to-multi, to-single
         embeddings:download the local embedding model
         config check        the configuration of an environment, for CI/CD (names only, never values)
+        email preview       every email with sample data, light and dark, in a folder with an index.html
+        apikey              create, list, revoke: one API key for the web and one for each mobile app
         map                 .tenshi/map.md: the project in a few lines for an LLM
 
     The commands that already existed as scripts of package.json are run from here (nothing is written twice): module,
@@ -49,6 +52,8 @@ export const COMMANDS: ReadonlyArray<{ usage: string; text: string }> = [
     { usage: 'tenancy status | to-multi | to-single', text: 'The tenancy mode of the data' },
     { usage: 'embeddings:download', text: 'Download the local embedding model (about 240 MB)' },
     { usage: 'config check [--env=<name>] [--production] [--strict] [--json]', text: 'Check the configuration of an environment (CI/CD): shape, known keys, start guard, modules, secrets in the environment. It prints names, never values, and exits with 1 when something fails' },
+    { usage: 'email preview [--out=<folder>] [--lang=en,es]', text: 'Write every email with sample data, in every language, light and dark, with an index.html (default folder ./.tenshi/email-preview). No database, no network' },
+    { usage: 'apikey create --name=<name> [--id=<id>] | list | revoke <id>', text: 'The API keys of SERVER.API_KEYS: create prints the key ONCE on your terminal and saves only its hash; revoke turns one off without touching the others' },
     { usage: 'map [--check]', text: 'Write .tenshi/map.md and .tenshi/map.json: the modules, routes with their permission, events, tables and tests (an LLM reads it instead of the code). --check only compares' },
     { usage: 'rag rebuild-fulltext', text: 'Rebuild the FULLTEXT index of the RAG (after an abrupt shutdown of MariaDB), without losing rows' },
 ];
@@ -68,6 +73,7 @@ const DELEGATED: Record<string, { script: (sub: string) => string; subs: string[
     tenancy: { script: sub => `tenancy:${sub}`, subs: ['status', 'to-multi', 'to-single'] },
     rag: { script: sub => `rag:${sub}`, subs: ['rebuild-fulltext'] },
     config: { script: sub => `config:${sub}`, subs: ['check'] },
+    email: { script: sub => `email:${sub}`, subs: ['preview'] },
 };
 
 /** What the CLI needs from the outside (a test gives its own). */
@@ -135,6 +141,28 @@ export async function run(argv: string[], io: CliIO): Promise<number> {
                     return 0;
                 }
                 io.log('Usage: npm run tenshi module status | enable <name> | disable <name> | purge <name>');
+                return 1;
+            }
+            case 'apikey': {
+                const [sub, value] = rest;
+                const option = (name: string) => rest.find(arg => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
+                if (sub === 'create') {
+                    const made = createApiKey(io.configFile(), { name: option('name'), id: option('id') });
+                    io.log(`API key "${made.id}" created. Copy it now: it is not shown again and only its hash is saved.`);
+                    io.log(`  ${made.key}`);
+                    io.log('Send it as the x-api-key header of that client (one key for the web, one for each mobile app).');
+                    return 0;
+                }
+                if (sub === 'list') {
+                    const keys = listApiKeys(io.configFile());
+                    io.log(keys.length === 0 ? 'There are no keys in SERVER.API_KEYS.' : keys.map(key => `  ${key.id}  ${key.name}  ${key.enabled ? 'on' : 'off'}`).join('\n'));
+                    return 0;
+                }
+                if (sub === 'revoke' && value && !value.startsWith('--')) {
+                    io.log(revokeApiKey(io.configFile(), value) ? `The key "${value}" is off. The other keys are not touched.` : `The key "${value}" was off already.`);
+                    return 0;
+                }
+                io.log('Usage: npm run tenshi apikey create -- --name=<name> [--id=<id>] | list | revoke <id>');
                 return 1;
             }
             case 'contract':

@@ -492,6 +492,7 @@ describe('the answers and the bodies of the routes of the organizations', () => 
             'organization.member_added': { organizationId: ORG, userId: 'u', roleCode: 'r', via: 'direct' },
             'organization.member_changed': { organizationId: ORG, userId: 'u', changes: {} },
             'organization.member_removed': { organizationId: ORG, userId: 'u' },
+            'organization.ownership_transferred': { organizationId: ORG, fromUserId: 'u', toUserId: 'v' },
             'organization.invitation_created': { organizationId: ORG, invitationId: 1, roleCode: 'r', expiresAt: 'x' },
             'organization.invitation_accepted': { organizationId: ORG, invitationId: 1, userId: 'u' },
             'organization.invitation_revoked': { organizationId: ORG, invitationId: 1 },
@@ -502,7 +503,7 @@ describe('the answers and the bodies of the routes of the organizations', () => 
             await handlers.get(name)!({ ...event, context });
             expect(recorded).toHaveBeenLastCalledWith(expect.objectContaining({ action: name, context }));
         }
-        expect(recorded.mock.calls.filter(([entry]: any[]) => entry.entity === 'Organization')).toHaveLength(10);
+        expect(recorded.mock.calls.filter(([entry]: any[]) => entry.entity === 'Organization')).toHaveLength(11);
         recorded.mockRestore();
     });
 });

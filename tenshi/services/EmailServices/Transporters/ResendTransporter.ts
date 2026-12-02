@@ -1,6 +1,6 @@
 import { IEmailTransporter } from 'tenshi/services/EmailServices/Interfaces/IEmailTransporter';
 import { IEmailOptions } from 'tenshi/services/EmailServices/Interfaces/IEmailOptions';
-import { buildFromHeader, emailAddress } from 'tenshi/services/EmailServices/EmailFrom';
+import { buildFromHeader, emailAddress, safeHeaders } from 'tenshi/services/EmailServices/EmailFrom';
 import { htmlToPlainText } from 'tenshi/services/EmailServices/PlainText';
 import { ConstLogs } from 'tenshi/consts/Const';
 import logger from 'tenshi/utils/logger';
@@ -46,6 +46,8 @@ export class ResendTransporter implements IEmailTransporter {
         };
         const replyTo = emailAddress(options.replyTo);
         if (replyTo) payload.reply_to = replyTo;
+        const headers = safeHeaders(options.headers);
+        if (Object.keys(headers).length > 0) payload.headers = headers;
         if (options.attachments && options.attachments.length > 0) {
             payload.attachments = options.attachments
                 .filter(attachment => attachment.content)

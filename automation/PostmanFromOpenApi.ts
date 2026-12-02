@@ -5,6 +5,7 @@
     automation/postman-scenarios.json (scripts that save the token, requests that run 10 times at
     once...): the generator adds it.
 */
+import { exampleOf as exampleFromSchema } from "../tenshi/openapi/Examples";
 
 type Json = Record<string, any>;
 
@@ -113,20 +114,9 @@ function flatten(document: Json, schema: Json | undefined, depth = 0): Json {
     return merged;
 }
 
-/** An example value for [schema]: texts are "<field>" so it is clear what to fill in. */
+/** An example value for [schema]: texts are "<field>" so it is clear what to fill in (the same function the OpenAPI document uses for its examples). */
 export function exampleOf(document: Json, schema: Json | undefined, field = "value", depth = 0): unknown {
-    const flat = flatten(document, schema);
-    if (flat.example !== undefined) return flat.example;
-    if (depth > 4) return null;
-    const type = Array.isArray(flat.type) ? flat.type.find((item: string) => item !== "null") : flat.type;
-    if (type === "object" || flat.properties) {
-        return Object.fromEntries(Object.entries<Json>(flat.properties ?? {}).map(([key, value]) => [key, exampleOf(document, value, key, depth + 1)]));
-    }
-    if (type === "array") return [exampleOf(document, flat.items, field, depth + 1)];
-    if (type === "integer" || type === "number") return 0;
-    if (type === "boolean") return false;
-    if (type === "string") return flat.format === "date-time" ? "2026-01-01T00:00:00.000Z" : flat.format === "date" ? "2026-01-01" : `<${field}>`;
-    return null;
+    return exampleFromSchema(name => document.components?.schemas?.[name], schema, field, depth);
 }
 
 //*************************************** */

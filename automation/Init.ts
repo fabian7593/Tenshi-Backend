@@ -100,7 +100,7 @@ export const AI_PROVIDERS = ['ollama', 'openai', 'anthropic', 'gemini'] as const
 export const AI_DEFAULT_MODELS: Record<string, string> = {
     ollama: 'qwen2.5:7b-instruct', openai: 'gpt-4o-mini', anthropic: 'claude-haiku-4-5', gemini: 'gemini-2.0-flash',
 };
-export const EMAIL_PROVIDERS = ['smtp', 'resend', 'log'] as const;
+export const EMAIL_PROVIDERS = ['smtp', 'resend', 'log', 'outbox'] as const;
 export const PLACEHOLDER = 'CHANGE_ME';
 
 /** The answers when nobody says otherwise: the smallest project that runs. */

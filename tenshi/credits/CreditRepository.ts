@@ -1,4 +1,5 @@
 import { EntityManager } from "typeorm";
+import { ListQuery, withListQuery } from "tenshi/generics/ListQuery";
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { CreditLedgerEntry, CreditLot, CreditReservation, CreditWallet } from "tenshi/entity/CreditRecords";
 import { CreditOwner } from "tenshi/credits/CreditOwner";
@@ -77,9 +78,10 @@ export class CreditRepository extends GenericRepository {
     }
 
     /** A page of the rows of a wallet, newest first. */
-    async entriesOf(walletId: number, page: number, size: number): Promise<{ rows: CreditLedgerEntry[]; total: number }> {
+    async entriesOf(walletId: number, page: number, size: number, list: ListQuery | null = null): Promise<{ rows: CreditLedgerEntry[]; total: number }> {
         const manager = await this.getEntityManager();
-        const [rows, total] = await manager.findAndCount(CreditLedgerEntry, { where: { wallet_id: walletId }, order: { id: "DESC" }, skip: (page - 1) * size, take: size });
+        const options = { where: { wallet_id: walletId }, order: { id: "DESC" as const }, skip: (page - 1) * size, take: size };
+        const [rows, total] = await manager.findAndCount(CreditLedgerEntry, list === null ? options : withListQuery(options, list));
         return { rows, total };
     }
 

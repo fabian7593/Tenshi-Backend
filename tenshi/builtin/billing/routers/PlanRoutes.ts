@@ -1,5 +1,6 @@
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
 import PlanController from "@TenshiJS/builtin/billing/controllers/PlanController";
+import { PLAN_LIST } from "@TenshiJS/generics/CoreListSpecs";
 
 /** Permission module of the admin routes of the plans: plan.get_all, plan.create, plan.update... */
 export const PLAN_MODULE = "PLAN";
@@ -35,6 +36,7 @@ class PlanRoutes extends GenericRoutes {
         const controller = () => this.getController() as PlanController;
 
         this.router.get(`${base}/get_all`, (req: Request, res: Response) => controller().list(this.handler(req, res, "getPlans")));
+        this.describe("get", `${base}/get_all`, { summary: "Every plan (also archived and private ones) with its prices", list: PLAN_LIST });
         this.router.get(`${base}/get`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getPlanById")));
         this.router.post(`${base}/add`, (req: Request, res: Response) => controller().create(this.handler(req, res, "insertPlan")));
         this.router.put(`${base}/edit`, (req: Request, res: Response) => controller().update(this.handler(req, res, "updatePlan")));

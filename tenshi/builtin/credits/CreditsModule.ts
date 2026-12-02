@@ -63,10 +63,10 @@ export const creditsModule = defineModule({
     seed: (dataSource) => seedCreditRates(dataSource),
     privacy: [creditPrivacyHandler],
     permissions: [
-        { module: CREDIT_PACK_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the packs of AI credits", scoped: false },
-        { module: AI_CREDIT_RATE_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the AI credit rates of the models", scoped: false },
-        { key: CREDITS_READ_PERMISSION, description: "See the AI credit wallet and ledger of any user or organization" },
-        { key: CREDITS_ADJUST_PERMISSION, description: "Add or take AI credits of a wallet (an adjustment, always audited)" },
+        { module: CREDIT_PACK_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the packs of AI credits", scoped: false, scope: "platform" },
+        { module: AI_CREDIT_RATE_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the AI credit rates of the models", scoped: false, scope: "platform" },
+        { key: CREDITS_READ_PERMISSION, description: "See the AI credit wallet and ledger of any user or organization", scope: "platform" },
+        { key: CREDITS_ADJUST_PERMISSION, description: "Add or take AI credits of a wallet (an adjustment, always audited)", scope: "platform" },
     ],
     auditedActions: [
         "credit_pack.created", "credit_pack.updated", "credit_pack.deleted",

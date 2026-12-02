@@ -3,6 +3,8 @@ import path from 'path';
 import { randomBytes } from 'crypto';
 import { assertSafeProductionConfig, findProductionConfigProblems, readDevelopmentConfig } from '@TenshiJS/config/StartupGuard';
 import { normalizeConfig } from '@TenshiJS/config/ConfigManager';
+import { seedSuperAdmin } from '@TenshiJS/persistance/Seeder';
+import { runSetup } from '@TenshiJS/persistance/Setup';
 
 const ROOT = path.resolve(__dirname, '../..');
 const devConfig = JSON.parse(fs.readFileSync(path.join(ROOT, 'tenshi-config.json'), 'utf8'));
@@ -83,6 +85,12 @@ describe('StartupGuard', () => {
         expect(findProductionConfigProblems(config, tracked)).toContain('JWT.REFRESH_TOKEN.SECRET_KEY still has the value of the tracked tenshi-config.json');
     });
 
+    it('refuses the development email provider "outbox" in production', () => {
+        const config = productionConfig();
+        config.EMAIL.PROVIDER = 'outbox';
+        expect(findProductionConfigProblems(config, devConfig)).toEqual([expect.stringContaining('EMAIL.PROVIDER is "outbox"')]);
+    });
+
     it('detects short and repeated JWT secrets', () => {
         const config = productionConfig();
         config.JWT.MAIN_TOKEN.SECRET_KEY = 'short';
@@ -98,6 +106,34 @@ describe('StartupGuard', () => {
         expect(findProductionConfigProblems(config, devConfig)).toEqual([]);
         config.EMAIL.AUTH_PASSWORD = 'dev-only-mail';
         expect(findProductionConfigProblems(config, devConfig)).toContain('EMAIL.AUTH_PASSWORD is a development-only value');
+    });
+
+    it('refuses an administrator email or password that the rules refuse (it could not log in), without printing them', () => {
+        const config = productionConfig();
+        config.SUPER_ADMIN.PASSWORD = 'nosymbolsorcapitals1';
+        config.SUPER_ADMIN.USER_EMAIL = 'admin-at-example';
+        const problems = findProductionConfigProblems(config, devConfig);
+        expect(problems).toEqual(expect.arrayContaining([
+            expect.stringContaining('SUPER_ADMIN.USER_EMAIL is not a valid email'),
+            expect.stringContaining('SUPER_ADMIN.PASSWORD does not follow the password policy'),
+        ]));
+        expect(problems.join('\n')).not.toContain('nosymbolsorcapitals1');
+        expect(problems.join('\n')).not.toContain('admin-at-example');
+    });
+
+    it('the seed does not create an administrator that could not log in, and setup stops before it touches anything', async () => {
+        const config = normalizeConfig(JSON.parse(JSON.stringify(devConfig)));
+        config.SUPER_ADMIN.PASSWORD = 'weakpassword';
+        // "invalid" is answered before the database is used
+        await expect(seedSuperAdmin({} as any, config)).resolves.toBe('invalid');
+        const lines: string[] = [];
+        const refused = await runSetup(config, [], { log: line => lines.push(line), ask: null }).catch(error => error);
+        expect(refused.message).toContain('SUPER_ADMIN.PASSWORD does not follow the password policy');
+        expect(refused.message).not.toContain('weakpassword');
+        expect(lines).toEqual([]);
+        // An empty value is still "skipped": the setup does not create an administrator
+        config.SUPER_ADMIN.PASSWORD = '';
+        await expect(seedSuperAdmin({} as any, config)).resolves.toBe('skipped');
     });
 
     it('finds the tracked development configuration in the project folder', () => {

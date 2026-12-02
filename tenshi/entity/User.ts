@@ -132,4 +132,22 @@ export class User {
   // Shared by every process through the database; null = no session was closed
   @Column({ type: "bigint", unsigned: true, nullable: true, default: null, transformer: bigintAsNumber })
   sessions_valid_after: number | null;
+
+  // POST /me/email: the new address waits here until its link is opened (2.1). The token is kept only as a SHA-256 hash.
+  @Column({ type: "varchar", length: 250, nullable: true, default: null })
+  pending_email: string | null;
+
+  @Column({ type: "varchar", length: 64, nullable: true, default: null })
+  pending_email_token_hash: string | null;
+
+  @Column({ type: "datetime", nullable: true, default: null })
+  pending_email_expires_at: Date | null;
+
+  // The delivery state of the emails of the account (2.1): "ok", "unsubscribed" (no news), "bounced" (the address does not
+  // receive: nothing is sent) or "complained" (marked as spam: no news). See tenshi/services/EmailServices/EmailDelivery.ts
+  @Column({ type: "enum", enum: ["ok", "unsubscribed", "bounced", "complained"], default: "ok" })
+  email_status: "ok" | "unsubscribed" | "bounced" | "complained";
+
+  @Column({ type: "datetime", nullable: true, default: null })
+  email_status_updated_at: Date | null;
 }

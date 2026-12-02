@@ -14,13 +14,17 @@ import { RoleRuleError, assertKeepsAnActiveOwner, assertKeepsAnActiveSuperAdmin,
 import { setTenancyModeForTests } from '@TenshiJS/tenancy/Tenancy';
 import { TenantRequiredError, runWithTenant, withoutTenant } from '@TenshiJS/tenancy/TenantContext';
 import { activeMembershipIn, activeMembershipsOf, loginOrganizationOf, touchMembership } from '@TenshiJS/tenancy/Memberships';
-import { TenancyMigrationError, TO_MULTI_CONFIRMATION, migrateToMulti, planToMulti, planToSingle } from '@TenshiJS/tenancy/TenancyMigration';
+import {
+    ADMIN_ROLE_CONFIRMATION, TO_MULTI_CONFIRMATION, TO_SINGLE_CONFIRMATION, TenancyMigrationError, adjustAdminRole, migrateToMulti, migrateToSingle, planToMulti, planToSingle,
+} from '@TenshiJS/tenancy/TenancyMigration';
+import { adminRoleProblems } from '@TenshiJS/rbac/AdminRole';
 import { User } from '@TenshiJS/entity/User';
 import { hashPassword } from '@TenshiJS/utils/encryptionUtils';
 import UserSessionRepository from '@TenshiJS/builtin/auth/repositories/UserSessionRepository';
 import { applicationEntities } from '@TenshiJS/app/Entities';
 import { TestTenantNote } from '../support/entities/TestTenantNote';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { snapshotAdminRole } from '../support/rbac';
 
 /*
     against MariaDB: the filter of the tenant entities in GenericRepository (every generic
@@ -47,6 +51,7 @@ describeWithDb('integration: the tenant filter, the last owner and the move betw
     const orgA = randomUUID();
     const orgB = randomUUID();
     const migrated: string[] = [];
+    let restoreAdminRole: () => Promise<void> = async () => undefined;
 
     async function organization(id: string, name: string) {
         await ds.query("INSERT INTO organizations (id, name, status, created_by) VALUES (?, ?, 'active', NULL)", [id, name]);
@@ -59,6 +64,8 @@ describeWithDb('integration: the tenant filter, the last owner and the move betw
     beforeAll(async () => {
         ds = await Database.getInstance([...applicationEntities(config), TestTenantNote]);
         setTenancyModeForTests('multi');
+        // The move to multi-tenant changes the admin role: it is put back as it was at the end
+        restoreAdminRole = await snapshotAdminRole();
         // The owner role of the multi-tenant mode (removed at the end when this run created it)
         await seedRolesAndPermissions(ds, multiConfig);
         for (const who of ['first', 'second', 'plain']) {
@@ -85,6 +92,7 @@ describeWithDb('integration: the tenant filter, the last owner and the move betw
             await ds.query('DELETE FROM role_permissions WHERE role_id = ?', [ownerRole.id]);
             await ds.query('DELETE FROM roles WHERE id = ?', [ownerRole.id]);
         }
+        await restoreAdminRole();
         fs.rmSync(BACKUP_DIR, { recursive: true, force: true });
         setTenancyModeForTests(null);
         await Database.closeConnection();
@@ -248,5 +256,78 @@ describeWithDb('integration: the tenant filter, the last owner and the move betw
         const again = await migrateToMulti(ds, moduleRegistry, multiConfig, { confirmation: TO_MULTI_CONFIRMATION, backupDir: BACKUP_DIR, ownerEmail: emailOf('first') });
         expect(again).toEqual(expect.objectContaining({ organizationId: result.organizationId, organizationCreated: false, membershipsCreated: 0 }));
         expect((await planToSingle(ds)).problems).toEqual([]);
+        expect(again.adminRole).toEqual(expect.objectContaining({ mode: 'multi', roleChanged: false, grantsRemoved: 0 }));
+    });
+
+    //*************************************** */
+    //   The admin role follows the mode
+    //*************************************** */
+    const admin = async () => (await ds.query("SELECT id, level, is_org_assignable FROM roles WHERE system_key = 'admin'"))[0];
+    const adminGrants = async (area: 'platform' | 'organization'): Promise<string[]> => (await ds.query(
+        'SELECT p.code FROM role_permissions rp INNER JOIN roles r ON r.id = rp.role_id AND r.system_key = \'admin\' ' +
+        'INNER JOIN permissions p ON p.id = rp.permission_id WHERE p.scope = ?', [area])).map((row: any) => row.code as string);
+    const ownerHolds = async (): Promise<string[]> => (await ds.query(
+        'SELECT p.code FROM role_permissions rp INNER JOIN roles r ON r.id = rp.role_id AND r.system_key = \'owner\' ' +
+        'INNER JOIN permissions p ON p.id = rp.permission_id')).map((row: any) => row.code as string);
+    const clientHolds = async (): Promise<string[]> => (await ds.query(
+        'SELECT p.code FROM role_permissions rp INNER JOIN roles r ON r.id = rp.role_id AND r.system_key = \'client\' ' +
+        'INNER JOIN permissions p ON p.id = rp.permission_id')).map((row: any) => row.code as string);
+
+    it('multi: the admin is the administrator of an organization (level 60, assignable, organization permissions and what the client has); the owner holds all of it', async () => {
+        // The move of the test above already did it
+        expect(await admin()).toEqual(expect.objectContaining({ level: 60, is_org_assignable: 1 }));
+        const client = new Set<string>(await clientHolds());
+        const platform = await adminGrants('platform');
+        // Only the permissions of the client role (for its own rows) reach beyond the organization
+        expect(platform.filter(key => !client.has(key))).toEqual([]);
+        const held = new Set<string>(await adminGrants('organization'));
+        for (const key of ['organization.update', 'organization.invite', 'organization.member_manage']) expect(held.has(key)).toBe(true);
+        for (const key of ['organization.close', 'organization.transfer']) expect(held.has(key)).toBe(false);
+        const owner = new Set<string>(await ownerHolds());
+        for (const key of [...held, ...platform]) expect(owner.has(key)).toBe(true);
+        expect(owner.has('organization.close') && owner.has('organization.transfer')).toBe(true);
+        expect(await adminRoleProblems(ds.manager, 'multi')).toEqual([]);
+        expect(await adminRoleProblems(ds.manager, 'single')).toEqual([]);
+    });
+
+    it('adjust-admin-role: it needs its written confirmation, writes a backup and can run again', async () => {
+        await expect(adjustAdminRole(ds, moduleRegistry, 'multi', { confirmation: 'yes', backupDir: BACKUP_DIR })).rejects.toThrow(ADMIN_ROLE_CONFIRMATION);
+        const first = await adjustAdminRole(ds, moduleRegistry, 'multi', { confirmation: ADMIN_ROLE_CONFIRMATION, backupDir: BACKUP_DIR });
+        expect(fs.readFileSync(first.backupFile, 'utf8')).toContain('role_permissions');
+        expect(first.result).toEqual({ mode: 'multi', roleChanged: false, grantsRemoved: 0, grantsAdded: 0 });
+    });
+
+    it('a 2.0 database already in multi (admin at level 80 with every permission) is brought to the new shape by the command, and the problems say so first', async () => {
+        await ds.query('UPDATE roles SET level = 80, is_org_assignable = 0 WHERE system_key = \'admin\'');
+        await ds.query("INSERT IGNORE INTO role_permissions (role_id, permission_id, scope) SELECT r.id, p.id, 'all' FROM roles r JOIN permissions p ON p.code IN ('user.get_all', 'organization.close') WHERE r.system_key = 'admin'");
+        const problems = await adminRoleProblems(ds.manager, 'multi');
+        expect(problems.join(' ')).toMatch(/level 80/);
+        expect(problems.join(' ')).toMatch(/whole platform/);
+        const changed = await adjustAdminRole(ds, moduleRegistry, 'multi', { confirmation: ADMIN_ROLE_CONFIRMATION, backupDir: BACKUP_DIR });
+        expect(changed.result.roleChanged).toBe(true);
+        expect(changed.result.grantsRemoved).toBeGreaterThanOrEqual(2);
+        expect(await admin()).toEqual(expect.objectContaining({ level: 60, is_org_assignable: 1 }));
+        expect(await adminRoleProblems(ds.manager, 'multi')).toEqual([]);
+        expect(await adminGrants('organization')).not.toContain('organization.close');
+    });
+
+    it('multi -> single: it needs its confirmation, gives the admin its single-mode shape back and the owner keeps its permissions', async () => {
+        // Organizations of other tests are gone: there is only the default one of the move above
+        await expect(migrateToSingle(ds, moduleRegistry, { confirmation: 'yes', backupDir: BACKUP_DIR })).rejects.toThrow(TO_SINGLE_CONFIRMATION);
+        const back = await migrateToSingle(ds, moduleRegistry, { confirmation: TO_SINGLE_CONFIRMATION, backupDir: BACKUP_DIR });
+        expect(back.result.mode).toBe('single');
+        expect(await admin()).toEqual(expect.objectContaining({ level: 80, is_org_assignable: 0 }));
+        expect(await adminGrants('platform')).toEqual(expect.arrayContaining(['user.get_all', 'audit.get_all']));
+        expect(await adminRoleProblems(ds.manager, 'single')).toEqual([]);
+        // Again: nothing to change
+        expect((await migrateToSingle(ds, moduleRegistry, { confirmation: TO_SINGLE_CONFIRMATION, backupDir: BACKUP_DIR })).result)
+            .toEqual({ mode: 'single', roleChanged: false, grantsRemoved: 0, grantsAdded: 0 });
+    });
+
+    it('multi -> single is refused while there are several organizations', async () => {
+        const extra = randomUUID();
+        await organization(extra, `${run} extra`);
+        migrated.push(extra);
+        await expect(migrateToSingle(ds, moduleRegistry, { confirmation: TO_SINGLE_CONFIRMATION, backupDir: BACKUP_DIR })).rejects.toBeInstanceOf(TenancyMigrationError);
     });
 });

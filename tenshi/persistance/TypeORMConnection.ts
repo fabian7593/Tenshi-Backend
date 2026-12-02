@@ -266,7 +266,10 @@ export class Database {
                 // (only what is missing)
                 await require("tenshi/rbac/RbacSeeder").seedRolesAndPermissions(dataSource, config, registry);
                 //Create First User, as a User Admin
-                await seedSuperAdmin(dataSource, config);
+                if ((await seedSuperAdmin(dataSource, config)) === "invalid") {
+                    // Names only, never the values (npm run tenshi config check says what is missing)
+                    console.warn("[tenshi] The super administrator was not created: SUPER_ADMIN.USER_EMAIL or SUPER_ADMIN.PASSWORD do not follow the rules of the email and the password.");
+                }
                 // The rows the loaded modules need (the sample plans of billing...)
                 await Database.seedModules(dataSource, config, modules);
             }

@@ -115,6 +115,7 @@ export async function insertLogTracking(reqHandler: RequestHandler,
             log.message = message;
             log.data = data;
             log.ip_address = reqHandler.getResponse().locals.ipAddress;
+            log.api_key_id = typeof reqHandler.getResponse().locals.apiKeyId === "string" ? reqHandler.getResponse().locals.apiKeyId.slice(0, 64) : null;
             log.user_id = userId != null ? String(userId) : null;
             if(reqHandler.getResponse().locals.deviceInfo != null){
                 log.environment = reqHandler.getResponse().locals.deviceInfo.environment;

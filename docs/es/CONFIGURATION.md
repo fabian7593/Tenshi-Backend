@@ -148,7 +148,7 @@ Los nombres fijos (también están en la columna «Variable» de cada sección):
 | `TENSHI_DB_TYPE`, `TENSHI_DB_HOST`, `TENSHI_DB_PORT`, `TENSHI_DB_USER`, `TENSHI_DB_PASSWORD`, `TENSHI_DB_NAME` | `DB.TYPE`, `DB.HOST`, `DB.PORT`, `DB.USER`, `DB.PASSWORD`, `DB.NAME` |
 | `TENSHI_JWT_MAIN_SECRET`, `TENSHI_JWT_REFRESH_SECRET`, `TENSHI_JWT_FORGOT_SECRET`, `TENSHI_JWT_REGISTER_SECRET` | las cuatro `JWT.*.SECRET_KEY` |
 | `TENSHI_SUPER_ADMIN_EMAIL`, `TENSHI_SUPER_ADMIN_PASSWORD` | `SUPER_ADMIN.USER_EMAIL`, `SUPER_ADMIN.PASSWORD` |
-| `TENSHI_EMAIL_AUTH_USER`, `TENSHI_EMAIL_AUTH_PASSWORD`, `TENSHI_EMAIL_FROM`, `TENSHI_EMAIL_BREVO_API_KEY`, `TENSHI_EMAIL_RESEND_API_KEY` | `EMAIL.AUTH_USER`, `EMAIL.AUTH_PASSWORD`, `EMAIL.EMAIL_FROM`, `EMAIL.BREVO_API_KEY`, `EMAIL.RESEND_API_KEY` |
+| `TENSHI_EMAIL_AUTH_USER`, `TENSHI_EMAIL_AUTH_PASSWORD`, `TENSHI_EMAIL_FROM`, `TENSHI_EMAIL_BREVO_API_KEY`, `TENSHI_EMAIL_RESEND_API_KEY`, `TENSHI_EMAIL_RESEND_WEBHOOK_SECRET` | `EMAIL.AUTH_USER`, `EMAIL.AUTH_PASSWORD`, `EMAIL.EMAIL_FROM`, `EMAIL.BREVO_API_KEY`, `EMAIL.RESEND_API_KEY`, `EMAIL.RESEND_WEBHOOK_SECRET` |
 | `TENSHI_AWS_BUCKET_NAME`, `TENSHI_AWS_ACCESS_KEY`, `TENSHI_AWS_SECRET_ACCESS_KEY` | `FILE_STORAGE.AWS.BUCKET_NAME`, `.ACCESS_KEY`, `.SECRET_ACCESS_KEY` |
 | `TENSHI_TWO_FACTOR_ENCRYPTION_KEY` | `TWO_FACTOR.ENCRYPTION_KEY` |
 | `TENSHI_WEBHOOKS_ENCRYPTION_KEY` | `WEBHOOKS.ENCRYPTION_KEY` |
@@ -243,6 +243,7 @@ Con `NODE_ENV=production` el servidor **se niega a arrancar** (y una recarga en 
 
 - el archivo en uso es `tenshi-config.json` (usa el archivo del entorno, `tenshi-config.prod.json` o `TENSHI_ENV=<entorno>`, o `TENSHI_CONFIG`);
 - `JWT.*.SECRET_KEY`, `SERVER.SECRET_API_KEY`, `SUPER_ADMIN.PASSWORD` o `DB.PASSWORD` está vacío;
+- `AUTH.PASSWORD_POLICY.BLOCKLIST_FILE` tiene una ruta pero el archivo no existe o no se puede leer, o `SUPER_ADMIN.PASSWORD` no cumple la política de contraseñas;
 - algún secreto todavía tiene un valor `dev-only` o el valor del `tenshi-config.json` que está en git;
 - un secreto JWT, `SERVER.SECRET_API_KEY`, `TWO_FACTOR.ENCRYPTION_KEY`, `WEBHOOKS.ENCRYPTION_KEY` o
   `MCP.ENCRYPTION_KEY` tiene menos de 32 caracteres (una llave opcional vacía sí se permite), o dos secretos JWT
@@ -354,6 +355,7 @@ Se usa en los emails y en los enlaces.
 | `SERVER.TRUSTED_CLIENT_IP.HEADER` | texto | `"x-client-ip"` | live | — | Encabezado con la IP del cliente. |
 | `SERVER.TRUSTED_CLIENT_IP.PROXY_KEY_HEADER` | texto | `"x-proxy-key"` | live | — | Encabezado con la llave que prueba que la petición viene del servidor de confianza. |
 | `SERVER.TRUSTED_CLIENT_IP.PROXY_KEY` | texto (secreto) | `""` | live | `TENSHI_TRUSTED_PROXY_KEY` | La llave del servidor de confianza (32 o más caracteres en producción). |
+| `SERVER.API_KEYS` | lista | `[]` | live | — | Las API keys de los clientes: `[{ "id": "web", "name": "Web", "hash": "<sha256 de la llave>", "enabled": true }]`. Una llave para la web y una para cada app móvil, así una llave filtrada se apaga sola (`enabled: false`). Solo se guarda el SHA-256: `npm run tenshi apikey create -- --name="Web"` imprime la llave una vez. `SERVER.SECRET_API_KEY` sigue funcionando como una llave más. Los logs y la auditoría guardan el id de la llave (`api_key_id`), nunca su valor. `config check` valida la forma. |
 | `SERVER.SCOPED_API_KEYS` | lista | `[]` | live | — | API keys extra limitadas a algunas rutas: `[{ "NAME": "partner-web", "KEY": "<secret>", "ROUTES": ["/plans", "/public/*"] }]`. |
 | `SERVER.CORS.MODE` | `"enforce"` o `"observe"` | `"enforce"` | live | — | `enforce` = solo los `ALLOWED_ORIGINS` reciben encabezados CORS. `observe` responde a todos los orígenes y registra los desconocidos (una ayuda para migrar, nunca para producción). |
 | `SERVER.CORS.ALLOWED_ORIGINS` | lista de textos | `[]` | live | — | Orígenes exactos: esquema + host + puerto, sin ruta (`"http://localhost:4200"`). |
@@ -372,7 +374,7 @@ cambia una cuenta que ya existe.
 | Clave | Tipo | Por defecto | Aplicado | Variable | Qué hace |
 |-------|------|-------------|----------|----------|----------|
 | `SUPER_ADMIN.USER_EMAIL` | texto | — | live | `TENSHI_SUPER_ADMIN_EMAIL` | Email del administrador. Vacío = no se crea. |
-| `SUPER_ADMIN.PASSWORD` | texto (secreto) | `obligatorio` en producción | live | `TENSHI_SUPER_ADMIN_PASSWORD` | Su primera contraseña. Cámbiala después del primer inicio de sesión en un despliegue real. |
+| `SUPER_ADMIN.PASSWORD` | texto (secreto) | `obligatorio` en producción | live | `TENSHI_SUPER_ADMIN_PASSWORD` | Su primera contraseña. Debe cumplir la política de contraseñas (`AUTH.PASSWORD_POLICY`, y no contener el correo ni el nombre del administrador) o `setup` y `config check` la rechazan. Cámbiala después del primer inicio de sesión en un despliegue real. |
 | `SUPER_ADMIN.FIRST_NAME` | texto | — | live | — | Nombre. |
 | `SUPER_ADMIN.LAST_NAME` | texto | — | live | — | Apellido. |
 | `SUPER_ADMIN.USERNAME` | texto | — | live | — | Nombre de usuario (el inicio de sesión también acepta `user_name`). |
@@ -452,6 +454,8 @@ Todos los tokens son HS256. Los cuatro secretos deben ser diferentes. Mira [Aute
 | `JWT.MAIN_TOKEN.SECRET_KEY` | texto (secreto) | `obligatorio` | live | `TENSHI_JWT_MAIN_SECRET` | Firma los tokens de acceso. |
 | `JWT.REFRESH_TOKEN.EXPIRE` | texto | — | live | — | Vida del token de refresco (`"1d"`). |
 | `JWT.REFRESH_TOKEN.SECRET_KEY` | texto (secreto) | `obligatorio` | live | `TENSHI_JWT_REFRESH_SECRET` | Firma los tokens de refresco. |
+| `JWT.REFRESH_TOKEN.ROTATE` | booleano | `false` (el archivo que escribe `tenshi init` trae `true`) | live | — | `true` = `POST /auth/refresh_token` responde un token de refresco nuevo y el anterior deja de servir; usar uno viejo otra vez cierra la sesión completa. `false` mantiene el token hasta que vence (clientes 2.0). `config check` avisa mientras sea `false`. |
+| `JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS` | número | `10` (máx. `60`, `0` = estricto) | live | — | Segundos después de una rotación en los que el token recién reemplazado responde otra vez el mismo sucesor (dos instancias de una web que refrescan en el mismo instante). Pasado ese tiempo, un reuso cierra la sesión. |
 | `JWT.FORGOT_PASS_TOKEN.EXPIRE` | texto | — | live | — | Vida del enlace para restablecer la contraseña (`"900s"`). |
 | `JWT.FORGOT_PASS_TOKEN.SECRET_KEY` | texto (secreto) | `obligatorio` | live | `TENSHI_JWT_FORGOT_SECRET` | Lo firma. |
 | `JWT.REGISTER_TOKEN.EXPIRE` | texto | — | live | — | Vida de los enlaces de activación y de recuperar usuario (`"1d"`). |
@@ -481,6 +485,30 @@ Las sesiones de las personas (tabla `user_sessions`: «mis dispositivos», cerra
 |-------|------|-------------|----------|----------|----------|
 | `SESSIONS.RETENTION_DAYS` | número | `180` | live | — | Las sesiones que terminaron (o expiraron) hace más de esta cantidad de días las borra un trabajo («job») diario. `0` = conservarlas. |
 | `SESSIONS.ACTIVITY_WRITE_SECONDS` | número | `300` (`0` permitido) | live | — | Una petición autenticada escribe la última actividad de su sesión como máximo con esta frecuencia. |
+
+### AUTH
+
+Rutas que Tenshi 2.x conserva solo por compatibilidad. Ver [Autenticación y OAuth](modules/auth.md).
+
+| Clave | Tipo | Defecto | Se aplica | Variable | Qué hace |
+|-------|------|---------|-----------|----------|----------|
+| `AUTH.LEGACY_GET_REFRESH` | booleano | `true` | live | — | `GET /refresh_token/{refreshToken}` (el token viaja en la URL y puede quedar en los logs de acceso) sigue funcionando y responde `Deprecation: true` y un `Link` a `POST /auth/refresh_token`. `false` = responde `404`. `config check --production` avisa mientras sea `true`. Se quita en 3.0. |
+| `AUTH.REQUIRE_EMAIL_CONFIRMATION` | booleano | `true` | live | — | `true` = una cuenta nueva queda `pending` hasta que el enlace del correo la confirme (el login con la contraseña correcta responde entonces 403 `account_not_confirmed`). `false` = la cuenta queda activa al instante, sin enlace ni correo. `config check --production` avisa mientras sea `false`. |
+| `AUTH.REGISTRATION_ENABLED` | booleano | `true` | live | — | `false` = `POST /auth/register` responde 403 `data: { reason: "registration_disabled" }` (las cuentas vienen de un administrador o del login social, ver `OAUTH.ALLOW_SIGNUP`). `GET /app/capabilities` lo dice. |
+| `AUTH.RESEND_CONFIRMATION.MAX_PER_EMAIL` | entero | `3` | live | — | Correos que `POST /auth/resend_confirmation` envía a la misma dirección en la ventana; pasado el límite no se envía nada y la respuesta es el mismo 200. |
+| `AUTH.RESEND_CONFIRMATION.MAX_PER_IP` | entero | `10` | live | — | Peticiones de una IP a `POST /auth/resend_confirmation` en la ventana; pasado el límite: 429 `data: { reason: "rate_limited" }` con `Retry-After`. |
+| `AUTH.RESEND_CONFIRMATION.WINDOW_SECONDS` | entero | `3600` | live | — | La ventana de los dos límites anteriores (de 1 a 86400). |
+| `AUTH.EMAIL_CHANGE_TTL_MINUTES` | entero | `60` | live | — | Cuánto sirve el enlace de `POST /me/email` (de 5 a 1440). |
+| `AUTH.SESSIONS.MAX_PER_USER` | entero | `0` | live | — | Sesiones abiertas que puede tener un usuario: `0` = sin límite, `1` = una (un login cierra las demás), `N` = como máximo N (se cierran las más viejas). `GET /me/context` y `GET /app/capabilities` lo muestran. |
+| `AUTH.SESSIONS.ON_LIMIT` | `"close_oldest"` o `"refuse_new"` | `"close_oldest"` | live | — | Qué hace un login en el límite: cerrar las sesiones más viejas (motivo `session_limit`, evento de seguridad) o responder 409 `data: { reason: "too_many_sessions" }`. `config check` avisa de `refuse_new` (quien perdió un dispositivo no puede entrar hasta cerrar una sesión). |
+| `AUTH.PASSWORD_POLICY.MIN_LENGTH` | entero | `8` | live | — | Contraseña más corta: de 8 a 64. `config check --production` avisa por debajo de 12 (NIST SP 800-63B: 8 con segundo factor, 15 sin él; el largo vale más que las reglas de composición). |
+| `AUTH.PASSWORD_POLICY.MAX_LENGTH` | entero | `128` | live | — | Contraseña más larga: de 64 a 1024. El login la usa como su único límite (una contraseña más larga responde como una incorrecta). |
+| `AUTH.PASSWORD_POLICY.REQUIRE_LOWERCASE` | booleano | `true` | live | — | La contraseña necesita una minúscula (de cualquier alfabeto). |
+| `AUTH.PASSWORD_POLICY.REQUIRE_UPPERCASE` | booleano | `true` | live | — | La contraseña necesita una mayúscula (de cualquier alfabeto). |
+| `AUTH.PASSWORD_POLICY.REQUIRE_DIGIT` | booleano | `true` | live | — | La contraseña necesita un dígito. |
+| `AUTH.PASSWORD_POLICY.REQUIRE_SYMBOL` | booleano | `true` | live | — | La contraseña necesita un símbolo: todo lo que no sea letra, marca, dígito ni espacio. Los espacios se permiten. |
+| `AUTH.PASSWORD_POLICY.BLOCK_PERSONAL_INFO` | booleano | `true` | live | — | Rechaza una contraseña que contenga, sin importar mayúsculas, la parte del correo antes de la `@` o una parte del nombre o del apellido de 4 caracteres o más. |
+| `AUTH.PASSWORD_POLICY.BLOCKLIST_FILE` | texto o `null` | `null` | live (se lee de nuevo al recargar el archivo) | — | Ruta de un archivo de texto con una contraseña prohibida por línea (`#` inicia un comentario, hasta 20 MB). Tenshi no trae ninguna lista; mira [la política de contraseñas](modules/auth.md#la-política-de-contraseñas). Un archivo que no existe o no se puede leer hace fallar `config check` y detiene el arranque en producción. |
 
 ### TENANCY
 
@@ -517,7 +545,8 @@ Mira [Notificaciones y email](modules/notifications-and-email.md).
 
 | Clave | Tipo | Por defecto | Aplicado | Variable | Qué hace |
 |-------|------|-------------|----------|----------|----------|
-| `EMAIL.PROVIDER` | `"smtp"`, `"brevo"`, `"resend"` o `"log"` | `"smtp"` | live | — | El transportador. Un proveedor sin su configuración no envía nada (una advertencia nombra la clave que falta). `log` no envía nada a propósito (desarrollo y pruebas). |
+| `EMAIL.PROVIDER` | `"smtp"`, `"brevo"`, `"resend"`, `"log"` u `"outbox"` | `"smtp"` | live | — | El transportador. Un proveedor sin su configuración no envía nada (una advertencia nombra la clave que falta). `log` no envía nada a propósito (desarrollo y pruebas). `outbox` no envía nada y guarda cada correo como `.html` y `.eml` en `EMAIL.OUTBOX_DIR` (solo desarrollo: el guardia de arranque de producción lo rechaza). |
+| `EMAIL.OUTBOX_DIR` | texto (carpeta) | `"./.tenshi/outbox"` | live | `TENSHI__EMAIL__OUTBOX_DIR` | Donde `PROVIDER: "outbox"` guarda los correos (la carpeta por defecto está en `.gitignore`). |
 | `EMAIL.HOST` | texto | `""` | live | — | Servidor SMTP (el host de tu proveedor). |
 | `EMAIL.PORT` | número | `587` | live | — | Puerto SMTP. |
 | `EMAIL.SECURE` | booleano | `false` | live | — | `true` = TLS desde el inicio (puerto 465); `false` = STARTTLS cuando se ofrece. |
@@ -525,8 +554,13 @@ Mira [Notificaciones y email](modules/notifications-and-email.md).
 | `EMAIL.AUTH_PASSWORD` | texto (secreto) | `""` | live | `TENSHI_EMAIL_AUTH_PASSWORD` | Contraseña o llave de SMTP. |
 | `EMAIL.BREVO_API_KEY` | texto (secreto) | `""` | live | `TENSHI_EMAIL_BREVO_API_KEY` | Llave de la API HTTP de Brevo (`PROVIDER: "brevo"`). |
 | `EMAIL.RESEND_API_KEY` | texto (secreto) | `""` | live | `TENSHI_EMAIL_RESEND_API_KEY` | Llave de la API de Resend (`PROVIDER: "resend"`). |
+| `EMAIL.RESEND_WEBHOOK_SECRET` | texto (secreto) | `""` | live | `TENSHI_EMAIL_RESEND_WEBHOOK_SECRET` | Secreto (`whsec_...`) del webhook de Resend, que firma con Svix. Sin él `POST /email/webhooks/resend` responde 503. Los rebotes duros marcan la cuenta `bounced` y las quejas `complained`. |
 | `EMAIL.EMAIL_FROM` | texto | — | live | `TENSHI_EMAIL_FROM` | Remitente: `no-reply@example.com` o `Name <no-reply@example.com>`. Debe estar verificado en tu proveedor. |
 | `EMAIL.USE_QUEUE` | booleano | `false` | live | — | `true` = los emails se convierten en trabajos («jobs») de la cola durable (`email.send`) con reintentos. Necesita `MODULES.queue`. |
+| `EMAIL.WELCOME_EMAIL` | booleano | `false` | live | `TENSHI__EMAIL__WELCOME_EMAIL` | `true` = sale un correo de bienvenida la primera vez que se confirma una cuenta. |
+| `EMAIL.NEW_DEVICE_ALERT` | booleano | `false` | live | `TENSHI__EMAIL__NEW_DEVICE_ALERT` | `true` = un inicio de sesión desde un user agent que el usuario no había usado envía un correo de «nuevo inicio de sesión» (nunca en el primer inicio de una cuenta). |
+| `EMAIL.BRAND` | objeto | ver abajo | live | — | El aspecto de todos los correos. Claves: `NAME` (por defecto `COMPANY.NAME`), `LOGO_URL` (imagen http(s) opcional; sin ella el nombre es texto), `ACCENT` (color del botón, por defecto `"#38BDF8"`), `ACCENT_TEXT` (`"auto"` elige negro o blanco, el de más contraste WCAG sobre `ACCENT`; o un color hex fijo), `HEADER_BACKGROUND` (por defecto `"#05070A"`) y `FOOTER_TEXT`. `config check` falla con un color que no es `#RRGGBB`, con un `ACCENT_TEXT` fijo bajo 4.5:1 de contraste y con un `LOGO_URL` que no es http(s). |
+| `EMAIL.LINKS` | objeto | ver abajo | live | — | A dónde llevan los botones de los correos. `MODE`: `"frontend"` (por defecto: `COMPANY.FRONT_END_HOST` más una ruta) o `"backend"` (las rutas de este servidor, para un proyecto sin front). Rutas con `{token}`: `CONFIRM_ACCOUNT` (`/confirm/{token}`), `RESET_PASSWORD` (`/reset-password/{token}`), `CONFIRM_EMAIL` (`/confirm-email/{token}`), `UNSUBSCRIBE` (`/unsubscribe/{token}`), `ACCEPT_INVITATION` (`/accept-invitation/{token}`); `FORGOT_PASSWORD` (`/forgot-password`, sin token) y `LOGIN` (por defecto `COMPANY.LOGIN_URL`). `config check` avisa cuando el modo es `"frontend"` sin un `COMPANY.FRONT_END_HOST` http(s), o una ruta no tiene `{token}`. |
 
 ### AI
 

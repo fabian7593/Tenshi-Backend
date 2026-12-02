@@ -18,6 +18,10 @@ export function eventContextOf(res: Response | null | undefined, actorId: string
         ipAddress: typeof locals.ipAddress === "string" ? locals.ipAddress : null,
         requestId: typeof locals.requestId === "string" ? locals.requestId : null,
     };
+    // The API key of the request (its id, never its value)
+    if (typeof locals.apiKeyId === "string" && locals.apiKeyId !== "") {
+        context.apiKeyId = locals.apiKeyId;
+    }
     // The active organization (multi-tenant), only when the token has one
     if (typeof locals.jwtData?.org === "string" && locals.jwtData.org !== "") {
         context.organizationId = locals.jwtData.org;

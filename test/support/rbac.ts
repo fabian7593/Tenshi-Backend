@@ -69,3 +69,25 @@ export function useAnalystRole(): void {
     beforeAll(async () => { cleanup = await ensureAnalystRole(); });
     afterAll(async () => { await cleanup?.(); });
 }
+/**
+ * Remembers the admin role (level, is_org_assignable and every grant) so a test that changes it (the move to
+ * multi-tenant gives it the shape of the administrator of an organization) can put it back exactly as it was.
+ * Returns the restore function: call it in afterAll. Nothing is deleted from the database but the grants the test added.
+ */
+export async function snapshotAdminRole(): Promise<() => Promise<void>> {
+    const ds = await Database.getInstance();
+    const [role] = await ds.query("SELECT id, level, is_org_assignable FROM roles WHERE system_key = 'admin' AND is_deleted = 0 LIMIT 1");
+    if (!role) return async () => undefined;
+    const grants: Array<{ permission_id: number; scope: string }> = await ds.query(
+        'SELECT permission_id, scope FROM role_permissions WHERE role_id = ?', [role.id]);
+    return async () => {
+        const current = await Database.getInstance();
+        await current.query('UPDATE roles SET level = ?, is_org_assignable = ? WHERE id = ?', [role.level, role.is_org_assignable, role.id]);
+        await current.query('DELETE FROM role_permissions WHERE role_id = ?', [role.id]);
+        for (const grant of grants) {
+            await current.query('INSERT IGNORE INTO role_permissions (role_id, permission_id, scope) VALUES (?, ?, ?)', [role.id, grant.permission_id, grant.scope]);
+        }
+        await bumpStamp('permissions');
+        getPermissionService().invalidate();
+    };
+}

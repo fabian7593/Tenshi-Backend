@@ -1,6 +1,7 @@
 import { EntityManager } from "typeorm";
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { Payment } from "tenshi/entity/Payment";
+import { ListQuery, applyListQuery } from "tenshi/generics/ListQuery";
 
 /** Filters of the admin listing (GET /payments). */
 export interface PaymentFilters {
@@ -10,6 +11,8 @@ export interface PaymentFilters {
     flow?: string | null;
     from?: Date | null;
     to?: Date | null;
+    /** The sort, search and filters of the list convention (ListQuery.ts) */
+    list?: ListQuery | null;
 }
 
 /** The SQL of payments. Methods with [manager] work inside a transaction of the caller. */
@@ -60,7 +63,9 @@ export class PaymentRepository extends GenericRepository {
         if (filters.flow) query.andWhere("p.flow = :flow", { flow: filters.flow });
         if (filters.from) query.andWhere("p.created_date >= :from", { from: filters.from });
         if (filters.to) query.andWhere("p.created_date <= :to", { to: filters.to });
-        const [rows, total] = await query.orderBy("p.id", "DESC").skip((page - 1) * size).take(size).getManyAndCount();
+        query.orderBy("p.id", "DESC");
+        if (filters.list) applyListQuery(query, "p", filters.list);
+        const [rows, total] = await query.skip((page - 1) * size).take(size).getManyAndCount();
         return { rows, total };
     }
 

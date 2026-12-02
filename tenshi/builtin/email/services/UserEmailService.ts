@@ -2,8 +2,8 @@ import { FindManyOptions } from "typeorm";
 import { ConstTemplate } from "@TenshiJS/consts/Const";
 import { User } from "@TenshiJS/entity/User";
 import { RuleError } from "@TenshiJS/errors/RuleError";
+import { renderEmail } from "@TenshiJS/services/EmailServices/EmailCatalog";
 import EmailService from "@TenshiJS/services/EmailServices/EmailService";
-import { getEmailTemplate } from "@TenshiJS/utils/htmlTemplateUtils";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 
 /*
@@ -16,7 +16,8 @@ import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 
 export type EmailRuleCode =
     | "user_not_found"   // no user has that email
-    | "no_recipients";   // no user matches the filters
+    | "no_recipients"    // no user matches the filters
+    | "invalid_link";    // the link of unsubscribe is not one of this server
 
 export class EmailRuleError extends RuleError<EmailRuleCode> {}
 
@@ -31,17 +32,21 @@ export class UserEmailService {
     constructor(private readonly users: UserRepository = new UserRepository()) {}
 
     /** Sends [message] to [user] with the generic template; true when the transport accepted it. */
-    private async sendTo(user: User, message: EmailMessage): Promise<boolean> {
-        const htmlBody = getEmailTemplate(ConstTemplate.GENERIC_TEMPLATE_EMAIL, user.language, {
+    private async sendTo(user: User, message: EmailMessage, news: boolean = false): Promise<boolean> {
+        // A message to many users is news ("newsEmail": it skips who unsubscribed and carries the one-click unsubscribe)
+        const email = renderEmail(news ? ConstTemplate.NEWS_EMAIL : ConstTemplate.GENERIC_TEMPLATE_EMAIL, user.language, {
             userName: user.first_name + " " + user.last_name,
+            userId: String(user.id),
             emailSubject: message.subject,
             emailContent: message.body
         });
         return EmailService.getInstance().sendEmail({
             toMail: user.email,
-            subject: message.subject,
-            message: htmlBody,
-            attachments: []
+            subject: email.subject,
+            message: email.html,
+            attachments: [],
+            category: email.category,
+            ...(email.headers ? { headers: email.headers } : {}),
         });
     }
 
@@ -67,7 +72,7 @@ export class UserEmailService {
         // unhandled rejections and the answer came before any email)
         let sent = 0;
         for (const user of users) {
-            if (await this.sendTo(user, message)) sent++;
+            if (await this.sendTo(user, message, true)) sent++;
         }
         return { recipients: users.length, sent };
     }

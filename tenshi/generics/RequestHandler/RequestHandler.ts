@@ -1,5 +1,6 @@
 import { Request, Response, 
     IAdapterFromBody, FindManyOptions} from 'tenshi/generics/index';
+import type { ListSpec } from 'tenshi/generics/ListQuery';
 
 /** The options of a route built with .transactional() (see RequestTransaction.ts). */
 export interface TransactionalOptions {
@@ -33,6 +34,8 @@ private ownerField: string | null = null;
 private permissionScope: "own" | "all" | null = null;
 //The AI credits the route needs available (requireCredits)
 private requiredCredits: number | null = null;
+//What the list of the route allows: sort, order, q and filters (setListQuery, see ListQuery.ts)
+private listSpec: ListSpec | null = null;
 
 constructor(res: Response, req: Request, 
            method: string, 
@@ -49,7 +52,9 @@ constructor(res: Response, req: Request,
            transactionalOptions: TransactionalOptions | null = null,
            requiredPermission: string | null = null,
            ownerField: string | null = null,
-           requiredCredits: number | null = null) {
+           requiredCredits: number | null = null,
+           listSpec: ListSpec | null = null) {
+   this.listSpec = listSpec;
    this.requiredCredits = requiredCredits;
    this.requiredPermission = requiredPermission;
    this.ownerField = ownerField;
@@ -148,6 +153,11 @@ constructor(res: Response, req: Request,
 
     setPermissionScope(scope: "own" | "all"): void {
         this.permissionScope = scope;
+    }
+
+    /** What the list of the route allows (setListQuery), or null: sort, order, q and the filters are ignored. */
+    getListSpec(): ListSpec | null {
+        return this.listSpec;
     }
 
     /** The AI credits of requireCredits(n), or null (the route needs none). */

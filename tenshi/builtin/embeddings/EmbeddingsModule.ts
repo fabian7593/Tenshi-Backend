@@ -40,8 +40,8 @@ export const embeddingsModule = defineModule({
         { name: "tenshi:embeddings", cron: "* * * * *", handler: () => embeddingIndex().syncActiveModel() },
     ],
     permissions: [
-        { key: EMBEDDINGS_READ_PERMISSION, description: "See the model of the embeddings and the progress of its re-indexing" },
-        { key: EMBEDDINGS_REINDEX_PERMISSION, description: "Start a re-indexing of the embeddings (audited)" },
+        { key: EMBEDDINGS_READ_PERMISSION, description: "See the model of the embeddings and the progress of its re-indexing", scope: "platform" },
+        { key: EMBEDDINGS_REINDEX_PERMISSION, description: "Start a re-indexing of the embeddings (audited)", scope: "platform" },
     ],
     auditedActions: ["embeddings.reindex_started"],
 });

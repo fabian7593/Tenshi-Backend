@@ -96,6 +96,55 @@ describeWithDb('e2e E: the contract of the API (OpenAPI, Swagger UI, Postman, Ty
     //*************************************** */
     //   Who may read the contract
     //*************************************** */
+    it('contract: every operation has an example of its request body and of its answer (a mock backend and the tests of a client use them)', async () => {
+        config.SERVER.IS_DEBUGGING = true;
+        const document = JSON.parse((await api().get('/openapi.json')).text);
+        const missing: string[] = [];
+        let operations = 0;
+        for (const [route, methods] of Object.entries<any>(document.paths)) {
+            for (const [method, operation] of Object.entries<any>(methods)) {
+                operations++;
+                const where = `${method.toUpperCase()} ${route}`;
+                for (const media of Object.values<any>(operation.requestBody?.content ?? {})) {
+                    if (media.example === undefined) missing.push(`${where}: request`);
+                }
+                const answer = operation.responses?.['200']?.content?.['application/json'];
+                if (!answer || answer.example === undefined || answer.example.status?.http_code !== 200) missing.push(`${where}: response`);
+            }
+        }
+        expect(operations).toBeGreaterThan(100);
+        expect(missing).toEqual([]);
+        // The ones the guides document are written, not made: login, refresh and the context of the session
+        const login = document.paths['/auth/login'].post;
+        expect(login.requestBody.content['application/json'].example).toEqual({ email: '{{super_admin_email}}', password: '{{super_admin_password}}' });
+        expect(login.responses['200'].content['application/json'].example.data).toEqual(expect.objectContaining({ access_token: '<access-token>' }));
+        expect(document.paths['/me/context'].get.responses['200'].content['application/json'].example.data.tenancy).toBe('multi');
+        // A list shows its pagination block, a failure its envelope
+        expect(document.paths['/User/get_all'].get.responses['200'].content['application/json'].example.pagination.total).toBe(1);
+        expect(document.components.responses.Error401.content['application/json'].example).toEqual(expect.objectContaining({ data: null }));
+    });
+
+    it('contract: the email and the password of the routes that follow a rule carry its pattern and lengths (a client validates before it sends)', async () => {
+        config.SERVER.IS_DEBUGGING = true;
+        const document = JSON.parse((await api().get('/openapi.json')).text);
+        const passwordRule = { pattern: expect.stringContaining('\\p{Ll}'), 'x-pattern-flags': 'u', minLength: 8, maxLength: 128 };
+        const emailRule = { pattern: expect.stringContaining('(?=.{3,254}$)'), minLength: 3, maxLength: 254 };
+        // Register and create user share the input of the user (the entity); forgot password only reads the email
+        const user = document.components.schemas.UserInput.properties;
+        expect(user.password).toMatchObject(passwordRule);
+        expect(user.email).toMatchObject(emailRule);
+        // The reset of the password and the invitations describe their own body
+        const reset = document.paths['/reset_password/{forgotPassToken}'].post.requestBody.content['application/json'].schema;
+        expect(reset.properties.password).toMatchObject(passwordRule);
+        // (the organizations are not mounted in this app: the invitation is read from the generated openapi.json, which another test keeps up to date)
+        const generated = JSON.parse(fs.readFileSync(path.join(ROOT, 'openapi.json'), 'utf8'));
+        const invite = generated.paths['/organization_invitation/add'].post.requestBody.content['application/json'].schema;
+        expect(invite.properties.email).toMatchObject(emailRule);
+        // The login does not check the complexity: only the maximum
+        const login = document.paths['/auth/login'].post.requestBody.content['application/json'].schema;
+        expect(login.properties.password).toEqual({ type: 'string', maxLength: 128 });
+    });
+
     it('development: the document is open (no token, no key), valid OpenAPI 3.1, and the same answer twice', async () => {
         config.SERVER.IS_DEBUGGING = true;
         const answer = await api().get('/openapi.json');

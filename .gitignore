@@ -23,6 +23,10 @@ unbreakable.config.json
 unbreakable.local.json
 unbreakable.empty.json
 
+# The emails saved by EMAIL.PROVIDER = "outbox" (development only; they hold activation and reset links)
+.tenshi/outbox/
+.tenshi/email-preview/
+
 # Uploaded files of the local storage (FILE_STORAGE.LOCAL.PATH) and the PM2 home of npm run start:cluster
 storage/
 .pm2/

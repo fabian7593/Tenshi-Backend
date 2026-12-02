@@ -16,6 +16,7 @@ import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import UserDTO from "@TenshiJS/builtin/user/dtos/UserDTO";
 import { TwoFactorService } from "@TenshiJS/builtin/auth/services/TwoFactorService";
 import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionService";
+import { SessionLimitError } from "@TenshiJS/builtin/auth/services/SessionLimit";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { OrganizationClaim, organizationClaims } from "@TenshiJS/tenancy/TenantClaims";
 import { loginOrganizationOf } from "@TenshiJS/tenancy/Memberships";
@@ -91,6 +92,16 @@ export class SessionService {
      * published (the audit writes it).
      */
     async issueSession(user: User, reqHandler: RequestHandler, method: LoginMethod, provider?: string, twoFactor: boolean = false): Promise<any> {
+        // AUTH.SESSIONS: the sessions the policy closes (or the refusal, 409) come before anything of the login changes
+        let closedByLimit: string[];
+        try {
+            closedByLimit = await this.userSessions.enforceLimit(String(user.id));
+        } catch (error) {
+            if (error instanceof SessionLimitError) {
+                await eventBus.publish("user.login_failed", { userId: String(user.id), reason: "too_many_sessions", context: eventContextOf(reqHandler.getResponse(), user.id) });
+            }
+            throw error;
+        }
         // Multi-tenant, the login enters the organization the user used last (if any)
         const organization = isMultiTenant() ? await loginOrganizationOf(String(user.id)) : null;
         // The "ui.*" permissions of the role (its effective role), with the names of the screens of 1.x
@@ -110,6 +121,15 @@ export class SessionService {
         const claims = claimsOf(user, user.id, sessionId, organization);
         const accessToken = JWTService.generateToken(claims);
         const refreshToken = JWTService.generateRefreshToken(claims);
+        // Only its hash is kept: rotation (JWT.REFRESH_TOKEN.ROTATE) compares it with the token that comes back
+        await this.userSessions.recordRefreshToken(sessionId, refreshToken);
+
+        // The sessions the limit closed: a security event each (the audit writes it)
+        for (const closedId of closedByLimit) {
+            await eventBus.publish("session.revoked", {
+                userId: String(user.id), sessionId: closedId, reason: "session_limit", context: eventContextOf(reqHandler.getResponse(), user.id),
+            });
+        }
 
         // Never the token in the logs
         await insertLogTracking(reqHandler, `Last Login`, ConstStatusJson.SUCCESS, null, String(user.id), ConstLogs.LOGIN_TRACKING);

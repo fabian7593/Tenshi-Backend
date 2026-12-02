@@ -3,7 +3,8 @@ import HttpAction from "@TenshiJS/helpers/HttpAction";
 import { ConstFunctions, ConstHTTPRequest, ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
 import { Job } from "@TenshiJS/entity/Job";
 import { JobRepository, JobFilters } from "@TenshiJS/queue/JobRepository";
-import { dateQuery, idParam, paginationOf, textQuery } from "@TenshiJS/helpers/RequestParams";
+import { dateQuery, idParam, listQueryOf, paginationOf, textQuery } from "@TenshiJS/helpers/RequestParams";
+import { JOB_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { jobToResponse } from "@TenshiJS/builtin/jobs/dtos/JobDTO";
 
 /** The states the listing can filter by. */
@@ -39,7 +40,8 @@ export default class JobController extends GenericController {
             if ((status !== null && !STATUSES.includes(status)) || from === "invalid" || to === "invalid") {
                 return httpExec.validationError(ConstMessagesJson.INVALID_QUERY_PARAMS);
             }
-            const filters: JobFilters = { status, type: textQuery(query.type, 100), queue: textQuery(query.queue, 50), from, to };
+            const list = listQueryOf(reqHandler.getRequest(), JOB_LIST);
+            const filters: JobFilters = { status, type: textQuery(query.type, 100), queue: textQuery(query.queue, 50), from, to, list };
             const { rows, total } = await this.jobs.list(filters, page, size);
             return httpExec.successAction(rows.map(jobToResponse), ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
         });

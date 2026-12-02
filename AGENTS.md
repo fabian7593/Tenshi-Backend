@@ -16,7 +16,8 @@ Everything repetitive is done by a script; you decide with the user what to buil
 5. **Style:** routes, controller, `RequestHandlerBuilder` (build it first in every handler), service, repository;
    comments in English; multi-table flows in a transaction (`.transactional()`).
 6. **After changing a route:** `npm run contract`.
-7. **Follow the conventions** of `docs/en/CONVENTIONS.md` (names, errors, headers, tests); `npm run lint` and the convention tests check them.
+7. **Lists and permissions:** `get_all` takes `sort`, `order`, `q`, filters declared with `defineListSpec` + `.setListQuery(spec)`; a permission has a `scope` (`platform` or `organization`). Every route needs an OpenAPI example.
+8. **Follow the conventions** of `docs/en/CONVENTIONS.md` (names, errors, headers, tests); `npm run lint` and the convention tests check them.
 
 ## Commands
 
@@ -31,6 +32,8 @@ Everything repetitive is done by a script; you decide with the user what to buil
 | Migrations | `npm run tenshi migrate status`, `migrate run` |
 | Contract | `npm run contract` (`-- --check` only compares) |
 | Map of the project | `npm run tenshi map` (`.tenshi/map.md`, `-- --check` only compares) |
+| API keys | `npm run tenshi apikey create -- --name="Web"` (shown once), `apikey list`, `apikey revoke <id>` |
+| Tenancy | `npm run tenancy:status`, `tenancy:to-multi`, `tenancy:to-single`, `tenancy:admin-role` |
 | Check an environment (CI/CD) | `npm run tenshi config check -- --env=staging` (prints names, never values) |
 | Verify | `npm run typecheck`, `npm audit`, `npm run test:unit`, `npm run test:integration`, `npm run test:e2e` (or `npm run test:modules`: only the core and the modules that are on) |
 

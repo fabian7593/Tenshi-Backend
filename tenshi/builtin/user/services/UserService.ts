@@ -1,6 +1,9 @@
 import { FindManyOptions } from "typeorm";
 import { User } from "@TenshiJS/entity/User";
 import { RuleError } from "@TenshiJS/errors/RuleError";
+import { ConstTemplate } from "@TenshiJS/consts/Const";
+import JWTService from "@TenshiJS/helpers/JWT";
+import { sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails";
 import RequestHandler from "@TenshiJS/generics/RequestHandler/RequestHandler";
 import IGenericService from "@TenshiJS/generics/Services/IGenericService";
 import JWTObject from "@TenshiJS/objects/JWTObject";
@@ -48,11 +51,13 @@ export type EntityNotifier = Pick<IGenericService, "notifyCreated" | "notifyUpda
 const PRIVILEGED_FIELDS = [
     "role_code", "account_status", "is_active_from_email", "fail_login_number", "is_deleted",
     "forgot_password_token", "active_register_token", "verified_at", "locked_until", "sessions_valid_after",
-    "two_factor_enabled", "two_factor_type", "two_factor_secret", "two_factor_last_step", "has_password"
+    "two_factor_enabled", "two_factor_type", "two_factor_secret", "two_factor_last_step", "has_password",
+    "pending_email", "pending_email_token_hash", "pending_email_expires_at", "email_status", "email_status_updated_at"
 ];
 
 /** Fields nobody changes through this route: 2FA has its own routes, sessions and locks their own flows. */
-const NEVER_FROM_BODY = ["two_factor_enabled", "two_factor_type", "two_factor_secret", "two_factor_last_step", "sessions_valid_after"];
+const NEVER_FROM_BODY = ["two_factor_enabled", "two_factor_type", "two_factor_secret", "two_factor_last_step", "sessions_valid_after",
+    "pending_email", "pending_email_token_hash", "pending_email_expires_at", "email_status", "email_status_updated_at"];
 
 /** Whether a change of [body] leaves the account active (false: suspended, closed or deleted), undefined = not touched. */
 function activeAfter(body: any): boolean | undefined {
@@ -174,7 +179,24 @@ export class UserService {
         userBody.has_password = true;
         const user: User = await this.users.add(userBody);
         await this.notifier.notifyCreated?.(reqHandler, user);
+        await this.noticeCreatedByAdmin(user);
         return user;
+    }
+
+    /**
+     * Tells the owner of an account an admin created that it exists, with the link of the reset password page to
+     * choose a password of its own. A courtesy: a failure never undoes the account.
+     */
+    private async noticeCreatedByAdmin(user: User): Promise<void> {
+        try {
+            if (!user.email) return;
+            const token = JWTService.generateForgotPasswordToken(user.email);
+            // Stored so the link works once, like the one of "forgot password"
+            await this.users.update(user.id, { forgot_password_token: token }, false);
+            await sendAccountEmail(user, ConstTemplate.ACCOUNT_CREATED_BY_ADMIN_EMAIL, { token });
+        } catch {
+            // The account stays; the user can still use "forgot password"
+        }
     }
 
     /**

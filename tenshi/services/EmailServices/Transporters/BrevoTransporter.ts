@@ -1,6 +1,6 @@
 import { IEmailTransporter } from 'tenshi/services/EmailServices/Interfaces/IEmailTransporter';
 import { IEmailOptions } from 'tenshi/services/EmailServices/Interfaces/IEmailOptions';
-import { buildFromHeader, emailAddress } from 'tenshi/services/EmailServices/EmailFrom';
+import { safeHeaders, buildFromHeader, emailAddress } from 'tenshi/services/EmailServices/EmailFrom';
 import { htmlToPlainText } from 'tenshi/services/EmailServices/PlainText';
 import { ConstLogs } from 'tenshi/consts/Const';
 import logger from 'tenshi/utils/logger';
@@ -58,6 +58,8 @@ export class BrevoTransporter implements IEmailTransporter {
         };
         const replyTo = emailAddress(options.replyTo);
         if (replyTo) payload.replyTo = { email: replyTo };
+        const headers = safeHeaders(options.headers);
+        if (Object.keys(headers).length > 0) payload.headers = headers;
         const attachments = (options.attachments ?? []).filter(attachment => attachment.content);
         if (attachments.length > 0) {
             payload.attachment = attachments.map(attachment => ({ name: attachment.filename, content: attachment.content!.toString("base64") }));

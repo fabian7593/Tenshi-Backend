@@ -7,6 +7,7 @@ import { debuggingMessage } from "tenshi/utils/logsUtils";
 import { CatalogEntry, SystemRoleKey, permissionCatalog } from "tenshi/rbac/PermissionCatalog";
 import { systemRoleLevel } from "tenshi/rbac/PermissionService";
 import { tenancyModeIn } from "tenshi/tenancy/Tenancy";
+import { adminRoleProblems } from "tenshi/rbac/AdminRole";
 
 /*
     The seed of the roles and permissions in the database. It runs at every start (and
@@ -53,11 +54,14 @@ export function desiredRoles(config: AppConfig): DesiredRole[] {
         if (role.code !== "" && !roles.some(existing => existing.code === role.code)) roles.push(role);
     };
     const system = (code: string, systemKey: SystemRoleKey, name: string, description: string, isPublic: boolean) => {
-        add({ code: cut(code, 100) ?? "", name, description, level: systemRoleLevel(systemKey) as number, systemKey, isPublic });
+        add({ code: cut(code, 100) ?? "", name, description, level: systemRoleLevel(systemKey, tenancyModeIn(config)) as number, systemKey, isPublic });
     };
     system(getSuperAdminRole() ?? "super_admin", "super_admin", "Super administrator",
         "Every permission, always. Manages the roles, the permissions and the other administrators.", false);
-    system(config.ROLES.ADMIN_ROLE, "admin", "Administrator", "Manages the application below the super admin.", false);
+    // Multi-tenant: the administrator of an organization (level 60, below its owner); single: the helper of the super admin
+    system(config.ROLES.ADMIN_ROLE, "admin", "Administrator", tenancyModeIn(config) === "multi"
+        ? "Manages an organization: its members, invitations, roles inside it, billing and settings."
+        : "Manages the application below the super admin.", false);
     system(config.ROLES.CLIENT_ROLE, "client", "Client", "The role of the accounts that register.", true);
     // The owner of an organization, only in multi-tenant mode (what a client can do, and manage its organization)
     if (tenancyModeIn(config) === "multi") {
@@ -92,7 +96,7 @@ async function withSeedLock<T>(dataSource: DataSource, work: () => Promise<T>): 
 }
 
 interface RoleRow { id: number; code: string; system_key: SystemRoleKey | null }
-interface PermissionRow { id: number; code: string; module: string; description: string | null; is_scoped: boolean }
+interface PermissionRow { id: number; code: string; module: string; description: string | null; is_scoped: boolean; scope: string }
 
 async function roleRows(dataSource: DataSource): Promise<Map<string, RoleRow>> {
     const rows = await dataSource.query("SELECT id, code, system_key FROM roles");
@@ -100,15 +104,15 @@ async function roleRows(dataSource: DataSource): Promise<Map<string, RoleRow>> {
 }
 
 async function permissionRows(dataSource: DataSource): Promise<Map<string, PermissionRow>> {
-    const rows = await dataSource.query("SELECT id, code, module, description, is_scoped FROM permissions");
+    const rows = await dataSource.query("SELECT id, code, module, description, is_scoped, scope FROM permissions");
     return new Map(rows.map((row: any) => [String(row.code), {
         id: Number(row.id), code: String(row.code), module: String(row.module), description: row.description ?? null,
-        is_scoped: Number(row.is_scoped) === 1,
+        is_scoped: Number(row.is_scoped) === 1, scope: String(row.scope ?? "platform"),
     }]));
 }
 
 /** 1. The roles that are missing (and the system roles marked). Returns the codes created. */
-async function seedRoles(dataSource: DataSource, desired: DesiredRole[]): Promise<{ created: Set<string>; changed: boolean }> {
+async function seedRoles(dataSource: DataSource, desired: DesiredRole[], mode: "single" | "multi"): Promise<{ created: Set<string>; changed: boolean }> {
     const existing = await roleRows(dataSource);
     const systemTaken = new Set([...existing.values()].map(row => row.system_key).filter(key => key !== null));
     const defaultRows = await dataSource.query("SELECT COUNT(*) AS n FROM roles WHERE is_default = 1 AND is_deleted = 0");
@@ -123,7 +127,7 @@ async function seedRoles(dataSource: DataSource, desired: DesiredRole[]): Promis
             // A role that already exists (made by hand, or imported) becomes the system role once
             if (systemFree && row.system_key === null) {
                 await dataSource.query("UPDATE roles SET system_key = ?, level = ?, is_org_assignable = ? WHERE id = ? AND system_key IS NULL",
-                    [role.systemKey, role.level, orgAssignable(role.systemKey) ? 1 : 0, row.id]);
+                    [role.systemKey, role.level, orgAssignable(role.systemKey, mode) ? 1 : 0, row.id]);
                 systemTaken.add(role.systemKey!);
                 changed = true;
             }
@@ -138,7 +142,7 @@ async function seedRoles(dataSource: DataSource, desired: DesiredRole[]): Promis
         const result = await dataSource.query(
             "INSERT IGNORE INTO roles (code, name, description, level, system_key, is_public, is_default, is_org_assignable) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             [role.code, role.name, role.description, role.level, role.systemKey, role.isPublic ? 1 : 0, isDefault ? 1 : 0,
-             orgAssignable(role.systemKey) ? 1 : 0]);
+             orgAssignable(role.systemKey, mode) ? 1 : 0]);
         if (Number(result?.affectedRows ?? 0) === 1) {
             created.add(role.code);
             if (role.systemKey) systemTaken.add(role.systemKey);
@@ -158,15 +162,15 @@ async function seedPermissions(dataSource: DataSource, catalog: CatalogEntry[]):
         const row = existing.get(entry.key);
         if (!row) {
             const result = await dataSource.query(
-                "INSERT IGNORE INTO permissions (code, module, description, is_scoped) VALUES (?, ?, ?, ?)",
-                [entry.key, entry.module.slice(0, 60), entry.description ? entry.description.slice(0, 500) : null, entry.scoped ? 1 : 0]);
+                "INSERT IGNORE INTO permissions (code, module, description, is_scoped, scope) VALUES (?, ?, ?, ?, ?)",
+                [entry.key, entry.module.slice(0, 60), entry.description ? entry.description.slice(0, 500) : null, entry.scoped ? 1 : 0, entry.scope]);
             if (Number(result?.affectedRows ?? 0) === 1) {
                 created.add(entry.key);
                 changed = true;
             }
-        } else if ((row.module !== entry.module || row.description !== entry.description || row.is_scoped !== entry.scoped)) {
-            await dataSource.query("UPDATE permissions SET module = ?, description = ?, is_scoped = ? WHERE id = ?",
-                [entry.module.slice(0, 60), entry.description ? entry.description.slice(0, 500) : null, entry.scoped ? 1 : 0, row.id]);
+        } else if ((row.module !== entry.module || row.description !== entry.description || row.is_scoped !== entry.scoped || row.scope !== entry.scope)) {
+            await dataSource.query("UPDATE permissions SET module = ?, description = ?, is_scoped = ?, scope = ? WHERE id = ?",
+                [entry.module.slice(0, 60), entry.description ? entry.description.slice(0, 500) : null, entry.scoped ? 1 : 0, entry.scope, row.id]);
             changed = true;
         }
     }
@@ -179,13 +183,15 @@ async function seedPermissions(dataSource: DataSource, catalog: CatalogEntry[]):
  * [role code, permission key]. The super admin has none: it has every permission without rows.
  */
 export function plannedGrants(roles: Iterable<{ code: string; system_key: SystemRoleKey | null }>, catalog: CatalogEntry[],
-                              newRoles: Set<string>, newPermissions: Set<string>): Array<[string, string]> {
+                              newRoles: Set<string>, newPermissions: Set<string>, mode: "single" | "multi" = "single"): Array<[string, string]> {
     const pairs: Array<[string, string]> = [];
     for (const role of roles) {
         if (role.system_key === null || role.system_key === "super_admin") continue;
         const roleIsNew = newRoles.has(role.code);
         for (const entry of catalog) {
             if (!roleIsNew && !newPermissions.has(entry.key)) continue;
+            // Multi-tenant: the admin of an organization never gets what reaches the whole platform
+            if (mode === "multi" && role.system_key === "admin" && entry.scope === "platform") continue;
             if (entry.grantTo.includes(role.system_key) || (role.system_key === "owner" && entry.grantTo.includes("client"))) {
                 pairs.push([role.code, entry.key]);
             }
@@ -196,13 +202,13 @@ export function plannedGrants(roles: Iterable<{ code: string; system_key: System
 
 /** 3. The grants of the roles and permissions created now. Returns how many were added. */
 async function seedGrants(dataSource: DataSource, catalog: CatalogEntry[],
-                          newRoles: Set<string>, newPermissions: Set<string>): Promise<number> {
+                          newRoles: Set<string>, newPermissions: Set<string>, mode: "single" | "multi"): Promise<number> {
     if (newRoles.size === 0 && newPermissions.size === 0) return 0;
     const roles = await roleRows(dataSource);
     const permissions = await permissionRows(dataSource);
 
     const values: Array<[number, number]> = [];
-    for (const [roleCode, key] of plannedGrants(roles.values(), catalog, newRoles, newPermissions)) {
+    for (const [roleCode, key] of plannedGrants(roles.values(), catalog, newRoles, newPermissions, mode)) {
         const permission = permissions.get(key);
         if (permission) values.push([roles.get(roleCode)!.id, permission.id]);
     }
@@ -218,9 +224,9 @@ async function seedGrants(dataSource: DataSource, catalog: CatalogEntry[],
     return added;
 }
 
-/** The system roles that an organization may give (roles.is_org_assignable). */
-function orgAssignable(systemKey: SystemRoleKey | null): boolean {
-    return systemKey === "client" || systemKey === "owner";
+/** The system roles that an organization may give (roles.is_org_assignable): the admin too in multi-tenant mode (an owner gives it). */
+function orgAssignable(systemKey: SystemRoleKey | null, mode: "single" | "multi"): boolean {
+    return systemKey === "client" || systemKey === "owner" || (mode === "multi" && systemKey === "admin");
 }
 
 /**
@@ -247,21 +253,50 @@ export async function holdClientPermissions(manager: EntityManager): Promise<num
 }
 
 /**
+ * The owner role holds every organization-scope permission of the admin role, with a scope at least as wide
+ * (multi-tenant): an owner gives the admin role, and giving a role is giving its permissions (RoleGuard, rule 2).
+ * Never a permission that reaches the whole platform (an admin of a database made in single mode may still hold some:
+ * the owner must not get them). Returns how many grants it added or widened.
+ */
+export async function holdAdminPermissions(manager: EntityManager): Promise<number> {
+    const inserted = await manager.query(
+        "INSERT IGNORE INTO role_permissions (role_id, permission_id, scope) " +
+        "SELECT o.id, rp.permission_id, rp.scope FROM role_permissions rp " +
+        "INNER JOIN permissions p ON p.id = rp.permission_id AND p.scope = 'organization' " +
+        "INNER JOIN roles a ON a.id = rp.role_id AND a.system_key = 'admin' " +
+        "INNER JOIN roles o ON o.system_key = 'owner' AND o.is_deleted = 0");
+    const widened = await manager.query(
+        "UPDATE role_permissions h " +
+        "INNER JOIN roles o ON o.id = h.role_id AND o.system_key = 'owner' " +
+        "INNER JOIN permissions p ON p.id = h.permission_id AND p.scope = 'organization' " +
+        "INNER JOIN role_permissions rp ON rp.permission_id = h.permission_id AND rp.scope = 'all' " +
+        "INNER JOIN roles a ON a.id = rp.role_id AND a.system_key = 'admin' " +
+        "SET h.scope = 'all' WHERE h.scope = 'own'");
+    return Number(inserted?.affectedRows ?? 0) + Number(widened?.affectedRows ?? 0);
+}
+
+/**
  * Seeds the system roles, the catalog of permissions of the modules and their first
  * grants (only what is missing). Moves the stamp "permissions" when something changed.
  */
 export async function seedRolesAndPermissions(dataSource: DataSource, config: AppConfig = ConfigManager.getInstance().getConfig(),
                                               registry: Pick<ModuleRegistry, "permissions"> = require("tenshi/modules/ModuleRegistry").moduleRegistry): Promise<RbacSeedResult> {
     const catalog = permissionCatalog(registry.permissions());
+    const mode = tenancyModeIn(config);
     return withSeedLock(dataSource, async () => {
-        const roles = await seedRoles(dataSource, desiredRoles(config));
+        const roles = await seedRoles(dataSource, desiredRoles(config), mode);
         const permissions = await seedPermissions(dataSource, catalog);
-        const grantsAdded = await seedGrants(dataSource, catalog, roles.created, permissions.created) +
-            await holdClientPermissions(dataSource.manager);
+        const grantsAdded = await seedGrants(dataSource, catalog, roles.created, permissions.created, mode) +
+            await holdClientPermissions(dataSource.manager) + (mode === "multi" ? await holdAdminPermissions(dataSource.manager) : 0);
         if (roles.changed || permissions.changed || grantsAdded > 0) {
             // The other processes load the roles again; a database without the stamps table (synchronize) only logs it
             await bumpStamp("permissions", dataSource.manager).catch((error: any) =>
                 debuggingMessage(`The permissions stamp could not be moved: ${String(error?.message ?? error)}`));
+        }
+        // Multi-tenant on a database made in single mode (or by 2.0): the admin role is not changed here, a command does it
+        const adminProblems = mode === "multi" && !roles.created.has(config.ROLES.ADMIN_ROLE) ? await adminRoleProblems(dataSource.manager, mode) : [];
+        if (adminProblems.length > 0) {
+            console.warn(`Multi-tenant: ${adminProblems.join("; ")}. Run npm run tenancy:admin-role (it writes a backup first).`);
         }
         return { rolesCreated: [...roles.created], permissionsCreated: [...permissions.created], grantsAdded };
     });

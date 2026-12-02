@@ -1,3 +1,6 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import request from 'supertest';
 import jsonwebtoken from 'jsonwebtoken';
 import { Express } from 'express';
@@ -9,13 +12,16 @@ import EmailService from '@TenshiJS/services/EmailServices/EmailService';
 import { legacyPermissionKey } from '@TenshiJS/rbac/PermissionCatalog';
 import { resetRateLimitForTests } from '@TenshiJS/middlewares/RateLimitMiddleware';
 import { User } from '@TenshiJS/entity/User';
+import { hashPassword } from '@TenshiJS/utils/encryptionUtils';
 import { Log } from '@TenshiJS/entity/Log';
 import { UnitDynamicCentral } from '@TenshiJS/entity/UnitDynamicCentral';
 import { createApp } from '@TenshiJS/app/App';
+import { renderEmail } from '@TenshiJS/services/EmailServices/EmailCatalog';
 import { TestItem } from '../support/entities/TestItem';
 import { TestItemRoutes, TEST_ITEM_MODULE } from './fixtures/TestItemRoutes';
 import { describeWithDb, newRunId } from '../support/testEnv';
 import { grantForTest } from '../support/rbac';
+import { clearPasswordBlocklistCache } from '@TenshiJS/security/PasswordBlocklist';
 
 const run = newRunId();
 const startedAt = new Date(Date.now() - 5000);
@@ -26,9 +32,13 @@ const PASSWORD = 'Valid#Pass1';
 /** The emails "sent" during the run (EmailService.sendEmail is replaced: nothing leaves the machine). */
 const sentEmails: Array<{ toMail: string; subject: string; message: string }> = [];
 
+/** The emails lead to the front end (EMAIL.LINKS): the page that calls the route of [kind] is /confirm/{token} or /reset-password/{token}. */
+const FRONT_END_PATH: Record<string, string> = { confirmation_register: 'confirm', verify_forgot_password: 'reset-password' };
+
 function linkToken(kind: string, toMail: string): string {
-    const email = [...sentEmails].reverse().find(e => e.toMail === toMail && e.message.includes(kind));
-    const match = email?.message.match(new RegExp(`${kind}/([A-Za-z0-9._-]+)`));
+    const segment = FRONT_END_PATH[kind] ?? kind;
+    const email = [...sentEmails].reverse().find(e => e.toMail === toMail && e.message.includes(`/${segment}/`));
+    const match = email?.message.match(new RegExp(`/${segment}/([A-Za-z0-9._-]+)`));
     if (!match) throw new Error(`no ${kind} link was sent to ${toMail}`);
     return match[1];
 }
@@ -112,10 +122,13 @@ describeWithDb('e2e: register, activate, login, CRUD, refresh, logout and securi
         expect(res.body.data.email).toBe(emailOf('alice'));
         expect(JSON.stringify(res.body)).not.toMatch(/password|\$2[aby]\$/);
 
-        // Not active yet: the login answers like any wrong credentials
+        // Not active yet: a wrong password answers like for an account that does not exist; the right one says why it cannot enter
+        const wrong = await login(emailOf('alice'), 'Wrong#Pass9');
+        expect(wrong.status).toBe(401);
+        expect(wrong.body.info).toBe('Incorrect email, user name or password');
         const early = await login(emailOf('alice'));
-        expect(early.status).toBe(401);
-        expect(early.body.info).toBe('Incorrect email, user name or password');
+        expect(early.status).toBe(403);
+        expect(early.body.data).toEqual({ reason: 'account_not_confirmed' });
     });
 
     it('activates the account once with the emailed link', async () => {
@@ -125,6 +138,33 @@ describeWithDb('e2e: register, activate, login, CRUD, refresh, logout and securi
         expect(first.body.info).toBe('Register Successful');
         // The link works once
         expect((await api().get(`/confirmation_register/${token}`)).status).toBe(401);
+    });
+
+    it('the confirmation link answers the page while debugging, and JSON when the client asks for it', async () => {
+        const previous = config.SERVER.IS_DEBUGGING;
+        config.SERVER.IS_DEBUGGING = true;
+        // EMAIL.WELCOME_EMAIL (off by default) sends the welcome once the account is confirmed
+        config.EMAIL.WELCOME_EMAIL = true;
+        const welcomes = (who: string) => sentEmails.filter(mail => mail.toMail === emailOf(who) && mail.subject === renderEmail('welcomeEmail', null, {}).subject);
+        try {
+            expect((await register('page')).status).toBe(200);
+            const page = await api().get(`/confirmation_register/${linkToken('confirmation_register', emailOf('page'))}`).set('Accept', 'text/html');
+            expect(page.status).toBe(200);
+            expect(page.type).toBe('text/html');
+
+            expect((await register('json')).status).toBe(200);
+            const json = await api().get(`/confirmation_register/${linkToken('confirmation_register', emailOf('json'))}`).set('Accept', 'application/json');
+            expect(json.status).toBe(200);
+            expect(json.type).toBe('application/json');
+            expect(json.body.info).toBe('Register Successful');
+            expect(welcomes('page')).toHaveLength(1);
+            expect(welcomes('json')).toHaveLength(1);
+        } finally {
+            config.SERVER.IS_DEBUGGING = previous;
+            config.EMAIL.WELCOME_EMAIL = false;
+        }
+        // Off by default: the account confirmed in the other tests got no welcome
+        expect(welcomes('alice')).toHaveLength(0);
     });
 
     it('logs in and gets an access token, a refresh token and the screens', async () => {
@@ -224,6 +264,10 @@ describeWithDb('e2e: register, activate, login, CRUD, refresh, logout and securi
         const res = await api().post('/auth/refresh_token').set('x-api-key', apiKey).send({ refresh_token: tokens.alice.refresh });
         expect(res.status).toBe(200);
         const refreshed = res.body.data.access_token;
+        // tenshi-config.json rotates the refresh token (JWT.REFRESH_TOKEN.ROTATE): the new one replaces the old one
+        expect(res.body.data.refresh_token).toEqual(expect.any(String));
+        expect(res.body.data.refresh_token).not.toBe(tokens.alice.refresh);
+        tokens.alice.refresh = res.body.data.refresh_token;
         expect((jsonwebtoken.decode(refreshed) as any).role).toBe('CUSTOMER');
 
         const list = await api().get('/test_item/get_all').set({ authorization: refreshed, 'x-api-key': apiKey });
@@ -277,9 +321,14 @@ describeWithDb('e2e: register, activate, login, CRUD, refresh, logout and securi
 
         const verify = await api().get(`/verify_forgot_password/${token}`);
         expect(verify.status).toBe(302);
+        // A front end page that asks for JSON gets the address instead of the redirect
+        const asJson = await api().get(`/verify_forgot_password/${token}`).set('Accept', 'application/json');
+        expect(asJson.status).toBe(200);
+        expect(asJson.body.data.reset_url).toContain(token);
 
         const weak = await api().post(`/reset_password/${token}`).set('x-api-key', apiKey).send({ password: 'weak' });
         expect(weak.status).toBe(400);
+        expect(weak.body.data).toEqual({ field: 'password', rules: ['too_short', 'missing_uppercase', 'missing_digit', 'missing_symbol'] });
 
         // Sessions are closed by second: the new tokens must be signed after the reset second
         await new Promise(resolve => setTimeout(resolve, 1100));
@@ -310,6 +359,145 @@ describeWithDb('e2e: register, activate, login, CRUD, refresh, logout and securi
         expect(unknown.status).toBe(401);
         expect(wrong.status).toBe(401);
         expect(unknown.body).toEqual(wrong.body);
+    });
+
+    //*************************************** */
+    //   Password and email rules
+    //*************************************** */
+    it('registers with any symbol in the password and refuses the ones that lack a part of the rule', async () => {
+        const ok = await register('symbols', { password: 'Ñandú2026?' });
+        expect(ok.status).toBe(200);
+        for (const [who, password] of [['nosymbol', 'Abcdefg12'], ['spaces', 'Abc 12345 xyz'], ['long', 'Ab1!' + 'x'.repeat(125)]]) {
+            const res = await register(who, { password });
+            expect(res.status).toBe(400);
+            // The answer says which rules failed (the codes, to mark a list) and never repeats the password
+            expect(res.body.data).toEqual({ field: 'password', rules: [password.length > 100 ? 'too_long' : 'missing_symbol'] });
+            expect(res.body.info).toBe(password.length > 100
+                ? 'The password can have at most 128 characters'
+                : 'The password needs a symbol (anything that is not a letter, a number or a space)');
+            expect(JSON.stringify(res.body)).not.toContain(password);
+        }
+    });
+
+    it('serves the password policy without JWT, and never the list of passwords', async () => {
+        const res = await api().get('/auth/password-policy').set('x-api-key', apiKey);
+        expect(res.status).toBe(200);
+        expect(res.body.data).toEqual({
+            min_length: 8, max_length: 128, require_lowercase: true, require_uppercase: true, require_digit: true,
+            require_symbol: true, blocks_personal_info: true, blocks_common_passwords: false,
+        });
+        // The API key still applies (without it: the incomplete header answer)
+        expect((await api().get('/auth/password-policy')).status).toBe(400);
+    });
+
+    it('refuses a password with the name or the email of the person, in register and in the admin routes', async () => {
+        const register400 = await register('named', { last_name: 'Zebrowski', password: 'Zebrowski#2026' });
+        expect(register400.status).toBe(400);
+        expect(register400.body.data).toEqual({ field: 'password', rules: ['contains_personal_info'] });
+
+        const email = emailOf('byadmin');
+        const weak = await api().post('/user/add').set(auth('admin')).send({ first_name: 'By', last_name: 'Admin', email, password: 'weak' });
+        expect(weak.status).toBe(400);
+        expect(weak.body.data).toEqual({ field: 'password', rules: ['too_short', 'missing_uppercase', 'missing_digit', 'missing_symbol'] });
+
+        const own = await api().post('/user/add').set(auth('admin')).send({ first_name: 'By', last_name: 'Admin', email, password: `${run}-byadmin#A1` });
+        expect(own.status).toBe(400);
+        expect(own.body.data.rules).toEqual(['contains_personal_info']);
+
+        const created = await api().post('/user/add').set(auth('admin')).send({ first_name: 'By', last_name: 'Admin', email, password: 'Fresh#Pass-77', role_code: 'CUSTOMER' });
+        expect(created.status).toBe(200);
+        const id = created.body.data.id;
+
+        // The owner is told, with a link of the front end to choose its own password (it works once)
+        const notice = sentEmails.filter(mail => mail.toMail === email && mail.subject === renderEmail('accountCreatedByAdminEmail', null, {}).subject);
+        expect(notice).toHaveLength(1);
+        const resetToken = /\/reset-password\/([A-Za-z0-9._-]+)/.exec(notice[0].message)?.[1] ?? '';
+        expect(resetToken.length).toBeGreaterThan(20);
+        expect((await api().post(`/reset_password/${resetToken}`).set('x-api-key', apiKey).send({ password: 'Chosen#Pass-88' })).status).toBe(200);
+        expect((await api().post(`/reset_password/${resetToken}`).set('x-api-key', apiKey).send({ password: 'Chosen#Pass-99' })).status).toBe(401);
+
+        // Editing without a password leaves the policy alone; with a password it applies
+        const rename = await api().put('/user/edit').query({ id }).set(auth('admin')).send({ first_name: 'Renamed' });
+        expect(rename.status).toBe(200);
+        const weakEdit = await api().put('/user/edit').query({ id }).set(auth('admin')).send({ password: 'weak' });
+        expect(weakEdit.status).toBe(400);
+        expect(weakEdit.body.data.field).toBe('password');
+        const strongEdit = await api().put('/user/edit').query({ id }).set(auth('admin')).send({ password: 'Another#Pass-88' });
+        expect(strongEdit.status).toBe(200);
+        const pending = await login(email, 'Another#Pass-88');
+        expect(pending.status).toBe(403); // still pending: not active yet (the password is right, so it says why)
+        expect(pending.body.data).toEqual({ reason: 'account_not_confirmed' });
+    });
+
+    it('follows the configuration of the policy and the file of forbidden passwords, with no restart', async () => {
+        const policy = config.AUTH.PASSWORD_POLICY;
+        const original = { ...policy };
+        const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'tenshi-e2e-policy-'));
+        const list = path.join(folder, 'list.txt');
+        fs.writeFileSync(list, '# forbidden\npassword\n');
+        try {
+            policy.MIN_LENGTH = 14;
+            policy.REQUIRE_SYMBOL = false;
+            const short = await register('strictpolicy', { password: 'Abcdefgh12' });
+            expect(short.status).toBe(400);
+            expect(short.body.data.rules).toEqual(['too_short']);
+            expect((await api().get('/auth/password-policy').set('x-api-key', apiKey)).body.data).toMatchObject({ min_length: 14, require_symbol: false });
+
+            policy.MIN_LENGTH = 8;
+            policy.BLOCKLIST_FILE = list;
+            clearPasswordBlocklistCache();
+            const listed = await register('listed', { password: 'Password123' });
+            expect(listed.status).toBe(400);
+            expect(listed.body.data.rules).toEqual(['common_password']);
+            const view = await api().get('/auth/password-policy').set('x-api-key', apiKey);
+            expect(view.body.data.blocks_common_passwords).toBe(true);
+            expect(JSON.stringify(view.body)).not.toContain('forbidden');
+            expect((await register('notlisted', { password: 'Purple-Engine-42' })).status).toBe(200);
+        } finally {
+            Object.assign(policy, original);
+            clearPasswordBlocklistCache();
+            fs.rmSync(folder, { recursive: true, force: true });
+        }
+    });
+
+    it('trims the email and lowers its domain before it validates and saves it, and refuses the ones that are not emails', async () => {
+        const res = await register('norm', { email: `  ${run}-Norm@EXAMPLE.COM ` });
+        expect(res.status).toBe(200);
+        expect(res.body.data.email).toBe(`${run}-Norm@example.com`);
+        for (const email of ['.a@b.com', 'a..b@c.com', 'a@b', 'a@-b.com', `${'a'.repeat(65)}@example.com`]) {
+            const refused = await register('bademail', { email });
+            expect(refused.status).toBe(400);
+            expect(refused.body.info).toBe('Incorrect Email Format');
+        }
+        // The login also normalizes: the same account with the domain in capitals
+        const upper = await login(`${emailOf('alice').split('@')[0]}@EXAMPLE.COM`, 'Other#Pass2');
+        expect(upper.status).toBe(200);
+    });
+
+    it('the login checks no complexity: an account with an old, weaker password still enters', async () => {
+        const ds = await Database.getInstance();
+        const legacy = new User();
+        legacy.email = emailOf('legacy');
+        legacy.password = await hashPassword('weakpass');
+        legacy.first_name = 'E2E';
+        legacy.last_name = 'legacy';
+        legacy.user_name = `${run}-legacy`;
+        legacy.role_code = 'CUSTOMER';
+        legacy.is_active_from_email = true;
+        legacy.account_status = 'active';
+        await ds.getRepository(User).save(legacy);
+
+        expect((await login(emailOf('legacy'), 'weakpass')).status).toBe(200);
+        // A wrong password that does not follow the rule answers like any wrong password, and so does one over 128 characters
+        const wrong = await login(emailOf('legacy'), 'nope');
+        const tooLong = await login(emailOf('legacy'), 'Aa1!'.repeat(33));
+        const unknown = await login(emailOf('ghost'), 'Aa1!'.repeat(33));
+        expect(wrong.status).toBe(401);
+        expect(tooLong.status).toBe(401);
+        expect(tooLong.body).toEqual(wrong.body);
+        expect(unknown.body).toEqual(wrong.body);
+        // No password at all is a missing field
+        expect((await login(emailOf('legacy'), '')).status).toBe(400);
     });
 
     it('refuses expired and forged activation links', async () => {

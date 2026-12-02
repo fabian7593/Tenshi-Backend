@@ -1,5 +1,6 @@
 import type { Router } from "express";
 import type { RouterSource } from "tenshi/modules/defineModule";
+import type { ListSpec } from "tenshi/generics/ListQuery";
 
 /*
     The registry of routes: where the OpenAPI document gets its information.
@@ -27,8 +28,14 @@ export interface RouteDescription {
     query?: Record<string, JsonSchema>;
     /** The schema of "data" in the answer (replaces the DTO) */
     response?: JsonSchema;
+    /** The list convention of a route that answers its own list (sort, order, q, filters): the document shows its parameters */
+    list?: ListSpec;
     /** Postman and the client use this as the example body */
     example?: unknown;
+    /** The example of the "data" of the answer (the mock servers and the contract tests of a client use it) */
+    responseExample?: unknown;
+    /** true = the route still works but will be removed (the operation is marked deprecated) */
+    deprecated?: boolean;
     /** The media type of the body (default "application/json"; "multipart/form-data" for a file) */
     contentType?: string;
     /** Headers the route reads besides the security ones ("Idempotency-Key"). Required unless it says false */

@@ -3,12 +3,14 @@ import ActionController from "@TenshiJS/generics/Controller/ActionController";
 import { ConstHTTPRequest, ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
 import { Role } from "@TenshiJS/entity/Role";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
-import { uuidParam } from "@TenshiJS/helpers/RequestParams";
+import { memoryListOf, uuidParam } from "@TenshiJS/helpers/RequestParams";
+import { ROLE_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { RoleRuleError, actorOf } from "@TenshiJS/rbac/RoleGuard";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import UserDTO from "@TenshiJS/builtin/user/dtos/UserDTO";
 import { RoleService } from "@TenshiJS/builtin/role/services/RoleService";
+import { ContextService } from "@TenshiJS/builtin/role/services/ContextService";
 import { myPermissionsToResponse, permissionToResponse, roleToResponse } from "@TenshiJS/builtin/role/dtos/RoleDTO";
 import { parsePermissionGrants, parseRoleAssignment, parseRoleInput } from "@TenshiJS/builtin/role/validations/RoleValidations";
 import { ROLE_RULES } from "@TenshiJS/builtin/role/utils/RoleErrorRules";
@@ -20,7 +22,8 @@ import { ROLE_RULES } from "@TenshiJS/builtin/role/utils/RoleErrorRules";
 export default class RbacController extends ActionController {
 
     constructor(private readonly roles: RoleService = new RoleService(),
-                private readonly users: UserRepository = new UserRepository()) {
+                private readonly users: UserRepository = new UserRepository(),
+                private readonly context: ContextService = new ContextService(users)) {
         super(Role);
     }
 
@@ -35,10 +38,18 @@ export default class RbacController extends ActionController {
         });
     }
 
+    /** GET /me/context: user, role, organization, permissions, modules, tenancy and preferences in one answer */
+    async myContext(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, httpExec }) =>
+            httpExec.successAction(await this.context.contextOf(jwt), ConstMessagesJson.MY_CONTEXT));
+    }
+
     /** GET /roles */
     async listRoles(reqHandler: RequestHandler): Promise<any> {
-        return this.run(reqHandler, null, async ({ httpExec }) =>
-            httpExec.successAction((await getPermissionService().roles()).map(role => roleToResponse(role)), ConstHTTPRequest.GET_ALL_SUCCESS));
+        return this.run(reqHandler, null, async ({ httpExec }) => {
+            const { rows, pagination } = memoryListOf(reqHandler.getRequest(), (await getPermissionService().roles()).map(role => roleToResponse(role)), ROLE_LIST);
+            return httpExec.successAction(rows, ConstHTTPRequest.GET_ALL_SUCCESS, pagination);
+        });
     }
 
     /** GET /roles/:code (with its permissions) */

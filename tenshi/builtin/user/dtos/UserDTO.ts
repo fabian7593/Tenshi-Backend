@@ -4,12 +4,16 @@
 import { Request, IAdapterFromBody } from "@TenshiJS/modules/index";
 import { User } from "@TenshiJS/entity/User";
 import { config } from "@TenshiJS/index";
+import { normalizeEmailOfBody } from "@TenshiJS/helpers/CredentialRules";
 
 export default  class UserDTO implements IAdapterFromBody{
     req: Request;
 
     constructor(req: Request) {
         this.req = req;
+        // The email of the body is trimmed and its domain lowered once, before it is validated and saved
+        // (register, login, forgot password, recover user, create and edit user)
+        normalizeEmailOfBody(req.body);
     }
 
 
@@ -107,10 +111,11 @@ export default  class UserDTO implements IAdapterFromBody{
         };
     }
 
-    refreshToResponse(accessToken: string) : any{
-        return  {
-            access_token : accessToken
-        };
+    /** The answer of a refresh: the access token, and the new refresh token when JWT.REFRESH_TOKEN.ROTATE is on. */
+    refreshToResponse(accessToken: string, refreshToken: string | null = null) : any{
+        return refreshToken === null
+            ? { access_token : accessToken }
+            : { access_token : accessToken, refresh_token: refreshToken };
     }
 
     userFromBodyLogin(): User{

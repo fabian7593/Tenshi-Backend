@@ -8,6 +8,7 @@ import { EmailTransporterFactory } from 'tenshi/services/EmailServices/EmailTran
 import { ConstLogs } from 'tenshi/consts/Const';
 import logger from 'tenshi/utils/logger';
 import ConfigManager from 'tenshi/config/ConfigManager';
+import { emailMetrics, emailStatusOf, suppressionReason } from 'tenshi/services/EmailServices/EmailDelivery';
 
 export default class EmailService {
     private static instance: EmailService | null = null;
@@ -77,14 +78,40 @@ export default class EmailService {
         return this.sendNow(options);
     }
 
-    /** Sends at once with the transporter, without the queue. A failure is logged (returns false). */
-    public async sendNow(options: IEmailOptions): Promise<boolean> {
+    /**
+     * Sends at once with the transporter, without the queue. A failure is logged (returns false).
+     * First the delivery state of the address (EmailDelivery.ts): an email that its category does not allow to that
+     * state is not sent (returns false) and is counted in emailMetrics.
+     */
+    public async sendNow(options: IEmailOptions, alreadyChecked: boolean = false): Promise<boolean> {
         try {
-            return await this.transporter.sendMail(options);
+            if (!alreadyChecked && await this.suppress(options)) return false;
+            const sent = await this.transporter.sendMail(options);
+            if (sent) emailMetrics.sent(); else emailMetrics.failed();
+            return sent;
         } catch (error) {
+            emailMetrics.failed();
             await logger(ConstLogs.LOG_ERROR, `EmailService.sendEmail: ` + error);
             return false;
         }
+    }
+
+    /**
+     * Whether the delivery state of the address does not allow [options] (its category): then it counts it and logs it (the reason and
+     * the category, never the address) and the email must not be sent. A final answer: the queue does not retry it.
+     */
+    async suppress(options: IEmailOptions): Promise<boolean> {
+        const category = options.category === "news" ? "news" : "transactional";
+        const reason = suppressionReason(await emailStatusOf(options.toMail), category);
+        if (reason === null) return false;
+        emailMetrics.suppressed(reason, category);
+        await logger(ConstLogs.SERVER, `EmailService: an email of category ${category} was not sent (the address is ${reason})`);
+        return true;
+    }
+
+    /** What this process sent, failed and did not send (suppressed by the delivery state) since it started. */
+    public static metrics() {
+        return emailMetrics.snapshot();
     }
 
     /**
@@ -93,7 +120,11 @@ export default class EmailService {
      */
     public static registerQueueHandler(queue: { register: (type: string, handler: (payload: any) => unknown) => void }): void {
         queue.register(EMAIL_JOB_TYPE, async (payload: any) => {
-            const sent = await EmailService.getInstance().sendNow(emailFromJobPayload(payload));
+            const service = EmailService.getInstance();
+            const options = emailFromJobPayload(payload);
+            // A suppressed email is a final answer: retrying it would never change it
+            if (await service.suppress(options)) return;
+            const sent = await service.sendNow(options, true);
             if (!sent) {
                 throw new Error("The email transporter did not send the email (see the previous log line); it will be retried");
             }

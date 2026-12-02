@@ -1,6 +1,10 @@
 import { Request } from "@TenshiJS/modules/index";
 import { ROLE_CODE } from "@TenshiJS/builtin/role/validations/RoleValidations";
 import { RuleError } from "@TenshiJS/errors/RuleError";
+import { ConstRegex } from "@TenshiJS/consts/Const";
+import { getRegex } from "@TenshiJS/utils/jsonUtils";
+import { toRegExp } from "@TenshiJS/objects/RegexObject";
+import { normalizeEmail } from "@TenshiJS/helpers/CredentialRules";
 
 /*
     The rules and the bodies of the routes of the organizations (multi-tenant). A mistake
@@ -27,8 +31,6 @@ const invalid = (message: string) => new OrganizationRuleError("invalid", messag
 /** A UUID (the id of an organization or a user). */
 export const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
-/** An email: one @, a dot after it, no spaces, up to 250 characters. */
-const EMAIL = /^[^\s@]{1,200}@[^\s@]+\.[^\s@]+$/;
 
 /** The name of an organization: 1 to 150 characters. */
 export function parseOrganizationName(value: unknown): string {
@@ -47,12 +49,16 @@ function optionalRoleCode(value: unknown): string | null {
     return value.trim();
 }
 
-/** An email of a body, in lower case. */
+/**
+ * An email of a body: it must follow EMAIL_REGEX (the same rule as the register) and it is returned in
+ * lower case (the members and the invitations compare the whole email in lower case).
+ */
 function emailOf(value: unknown): string {
-    if (typeof value !== "string" || value.trim().length > 250 || !EMAIL.test(value.trim())) {
+    const email = typeof value === "string" ? normalizeEmail(value) : "";
+    if (!toRegExp(getRegex(ConstRegex.EMAIL_REGEX)).test(email)) {
         throw invalid("email must be a valid email address");
     }
-    return value.trim().toLowerCase();
+    return email.toLowerCase();
 }
 
 /** POST /organization_member/add: { user_id } or { email }, and an optional role_code. */
@@ -106,6 +112,15 @@ export function rowIdOf(req: Request): number {
     const raw = String(req.query?.id ?? "");
     if (!/^[1-9]\d{0,9}$/.test(raw)) {
         throw invalid("Send the id in the URL: ?id=");
+    }
+    return Number(raw);
+}
+
+/** The :id of a route of a member (a positive whole number). */
+export function memberIdParam(req: Request): number {
+    const raw = String(req.params?.id ?? "");
+    if (!/^[1-9]\d{0,9}$/.test(raw)) {
+        throw invalid("The id of the member is a positive whole number: /organization_member/<id>/transfer_ownership");
     }
     return Number(raw);
 }

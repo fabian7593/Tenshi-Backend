@@ -1,4 +1,5 @@
 import ConfigManager from "tenshi/config/ConfigManager";
+import { ListQuery } from "tenshi/generics/ListQuery";
 import { WebhookEndpoint } from "tenshi/entity/WebhookEndpoint";
 import { WebhookDelivery } from "tenshi/entity/WebhookDelivery";
 import { randomToken } from "tenshi/security/randomTokens";
@@ -55,9 +56,9 @@ export class WebhookService {
         return [...this.settings().EVENTS];
     }
 
-    async list(viewer: WebhookViewer, ownerFilter: string | null, page: number, size: number) {
+    async list(viewer: WebhookViewer, ownerFilter: string | null, page: number, size: number, list: ListQuery | null = null) {
         const userId = viewer.isAdmin ? ownerFilter : viewer.userId;
-        return this.endpoints.listEndpoints(userId, page, size);
+        return this.endpoints.listEndpoints(userId, page, size, list);
     }
 
     /** The endpoint [id] when the viewer may see it, or WebhookError("not_found") (also for another user's). */
