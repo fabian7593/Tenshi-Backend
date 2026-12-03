@@ -1,5 +1,6 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
 import { bigintAsNumber } from "tenshi/entity/Payment";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * What the tokens of a model cost in credits (table ai_credit_rates): credits per million
@@ -30,7 +31,7 @@ export class AiCreditRate {
   @Column({ type: "bigint", unsigned: true, nullable: true, default: null, transformer: bigintAsNumber })
   cached_input_per_million: number | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

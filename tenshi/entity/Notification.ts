@@ -5,6 +5,7 @@
 import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
 import ConfigManager from "tenshi/config/ConfigManager";
 import type { EntityApiDocs } from "tenshi/openapi/EntitySchema";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 @Entity("notifications")
 export class Notification {
@@ -59,12 +60,12 @@ export class Notification {
   notification_message: string;
 
   // This is a boolean to indicate if the notification requires to send an email.
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   required_send_email: boolean;
 
   // This is a boolean to indicate if the notification requires to get the text of the message from the emailMessages.json file.
   //If this is true, the subject, message and another_message will be taken from codes of the emailMessages.json file.
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   text_from_email_message_json: boolean;
 
   // This is the email template to use, you can write the specific template, if yopu dont have specific tempalte, just send a text
@@ -84,10 +85,10 @@ export class Notification {
   language: string | null;
 
   // 1 = a notification the framework needs (WELCOME...): it cannot be deleted, its texts can be edited.
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_system: boolean;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

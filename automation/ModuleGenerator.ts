@@ -395,7 +395,7 @@ function columnOptions(field: FieldSpec): string {
         case 'text': parts.push('type: "text"'); break;
         case 'int': parts.push('type: "int"'); if (field.references) parts.push('unsigned: true'); break;
         case 'number': parts.push('type: "double"'); break;
-        case 'boolean': parts.push('type: "tinyint"', 'default: 0'); break;
+        case 'boolean': parts.push('type: "tinyint"', 'default: 0', 'transformer: booleanTinyint'); break;
         case 'date': parts.push('type: "datetime"'); break;
         case 'json': parts.push('type: "json"'); break;
     }
@@ -430,6 +430,7 @@ function entityContent(spec: ModuleSpec): string {
     const parents = [...new Set(references.map(field => field.references!.entity))].filter(entity => entity !== spec.name)
         .map(entity => `import { ${entity} } from "./${entity}";\n`).join('');
     return `import { ${imported.join(', ')} } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 ${parents}
 /**
  * ${spec.name} (table ${table}). Written by npm run tenshi generate: change it freely, and
@@ -445,7 +446,7 @@ ${members}${tenantColumn}
   @Column({ type: "varchar", length: 100, nullable: true, default: null })
   user_id: string | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

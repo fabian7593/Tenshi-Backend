@@ -1,4 +1,5 @@
 import { Entity, PrimaryColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * A chat of one user (table ai_conversations). Its messages are in ai_messages.
@@ -27,7 +28,7 @@ export class AiConversation {
   @Column({ type: "varchar", length: 50 })
   profile: string;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

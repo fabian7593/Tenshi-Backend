@@ -245,7 +245,7 @@ The security emails end with "if it was not you" and what to do. To send one fro
 
 Important: `POST /usernotification/add` only **stores** the row; it does not send the email. The email goes out when your code (or a subscriber) calls `sendEmailAndUserNotification`.
 
-**A notification between modules: the welcome message.** Nobody calls the notification module on registration. The auth module publishes `user.registered`, and `tenshi/builtin/notification/subscribers/WelcomeNotificationSubscriber.ts` reacts in `async` mode: the registration answers without waiting, and if the subscriber fails the registration is not affected. To turn it on, create a template with the code `WELCOME`. Without it, the subscriber does nothing.
+**A notification between modules: the welcome message.** Nobody calls the notification module on registration. The auth module publishes `user.registered`, and `tenshi/builtin/notification/subscribers/WelcomeNotificationSubscriber.ts` reacts in `async` mode: the registration answers without waiting, and if the subscriber fails the registration is not affected. The migration `SeedWelcomeNotification` creates the template `WELCOME` (in-app only, no email, `is_system`) in every database; edit its texts with `PUT /notification/edit`. If someone removes the row by hand, the subscriber does nothing.
 
 **Routes and permissions**
 

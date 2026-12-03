@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * One row of the audit trail (table audit_logs): who did what, to which entry, what changed, from
@@ -56,7 +57,7 @@ export class AuditLog {
    * 1 = a security event (login, revocation, role, 2FA, password, refund...): always written, even
    * with AUDIT.ENABLED=false, and kept for AUDIT.SECURITY_RETENTION_DAYS (see tenshi/audit)
    */
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_security: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

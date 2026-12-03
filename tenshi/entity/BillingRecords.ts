@@ -1,5 +1,6 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
 import { bigintAsNumber } from "tenshi/entity/Payment";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /*
     The records of billing that hang from a subscription (module billing). In multi-tenant
@@ -39,7 +40,7 @@ export class BillingTrial {
   @Column({ type: "datetime" })
   ends_at: Date;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
@@ -109,7 +110,7 @@ export class SubscriptionChange {
   @Column({ type: "char", length: 64, nullable: true, default: null })
   request_hash: string | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

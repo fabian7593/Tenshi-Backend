@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /** The state of an invitation: it is accepted once, or revoked; after expires_at it is useless. */
 export type InvitationStatus = "pending" | "accepted" | "revoked";
@@ -52,7 +53,7 @@ export class OrganizationInvitation {
   @Column({ type: "datetime", nullable: true, default: null })
   revoked_date: Date | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

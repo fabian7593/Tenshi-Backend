@@ -1,4 +1,5 @@
 import { Entity, PrimaryColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /** How a session started ("switch": another session changed its organization, multi-tenant). */
 export type SessionMethod = "password" | "oauth" | "switch";
@@ -51,7 +52,7 @@ export class UserSession {
   provider: string | null;
 
   /** Whether the second factor (2FA) was used */
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   two_factor: boolean;
 
   @Column({ type: "varchar", length: 45, nullable: true, default: null })

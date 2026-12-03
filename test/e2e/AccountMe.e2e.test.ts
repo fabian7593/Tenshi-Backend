@@ -125,8 +125,8 @@ describeWithDb('e2e: /me/profile and /me/password', () => {
             expect(res.body.data).toEqual(expect.objectContaining({ id: ids.ana, first_name: 'Carla', email: emailOf('ana'), role: 'CUSTOMER', account_status: 'active', user_name: null }));
 
             const mine = await rowOf('ana');
-            expect(mine).toEqual(expect.objectContaining({ email: emailOf('ana'), role_code: 'CUSTOMER', account_status: 'active', is_deleted: 0,
-                is_active_from_email: 1, two_factor_enabled: 0, fail_login_number: 0, user_name: null }));
+            expect(mine).toEqual(expect.objectContaining({ email: emailOf('ana'), role_code: 'CUSTOMER', account_status: 'active', is_deleted: false,
+                is_active_from_email: true, two_factor_enabled: false, fail_login_number: 0, user_name: null }));
             // The same password still works
             expect((await login('ana')).status).toBe(200);
             const untouched = await rowOf('other');

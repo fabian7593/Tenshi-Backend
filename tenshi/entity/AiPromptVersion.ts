@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /** The states of a version: a draft is edited; a published one never changes (a new version replaces it). */
 export const PROMPT_VERSION_STATES = ["draft", "published", "archived"] as const;
@@ -80,7 +81,7 @@ export class AiPromptVersion {
   @Column({ type: "datetime", nullable: true, default: null })
   published_date: Date | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

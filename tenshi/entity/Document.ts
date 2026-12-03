@@ -3,6 +3,7 @@
 */
 // tenshi/entity/Document.ts
 import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 @Entity("documents")
 export class Document {
@@ -44,10 +45,10 @@ export class Document {
   @Column({ type: "varchar", length: 100, default: "GENERAL" })
   table: string;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_public: boolean;
 
   @Column({ type: "varchar", length: 500, nullable: true, default: null  })

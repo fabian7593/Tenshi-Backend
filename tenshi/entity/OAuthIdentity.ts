@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * One account of a login provider linked to one user (table oauth_identities).
@@ -31,7 +32,7 @@ export class OAuthIdentity {
   email: string | null;
 
   /** Whether the provider said that email is verified */
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   email_verified: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

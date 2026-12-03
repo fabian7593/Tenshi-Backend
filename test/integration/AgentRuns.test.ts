@@ -196,7 +196,7 @@ describeWithDb('Runs of agents in MariaDB (queue, checkpoints, leases, budget, w
         expect(job).toEqual(expect.objectContaining({ type: AGENT_RUN_JOB, status: 'pending', idempotency_key: `${AGENT_RUN_JOB}:${started.run.id}:0` }));
 
         const done = await drain(started.run.id);
-        expect(done).toEqual(expect.objectContaining({ status: 'completed', output: 'second', is_partial: 0 as any, lease_token: null, steps: 2 }));
+        expect(done).toEqual(expect.objectContaining({ status: 'completed', output: 'second', is_partial: false, lease_token: null, steps: 2 }));
         expect(done.finished_date).toBeInstanceOf(Date);
         expect(await stepsOf(done.id)).toEqual(['0:a:ok', '1:b:ok']);
         expect(await messagesOf(done.conversation_id!)).toEqual(['user:message', 'assistant:message']);
@@ -350,7 +350,7 @@ describeWithDb('Runs of agents in MariaDB (queue, checkpoints, leases, budget, w
 
         // Only a paused run can be continued (a second "continue" is a conflict)
         const continued = await service.continue(viewerOf('budget'), paused.id, {}, systemContext());
-        expect(continued.run).toEqual(expect.objectContaining({ status: 'queued', budget_override: 1 as any, resumes: 1 }));
+        expect(continued.run).toEqual(expect.objectContaining({ status: 'queued', budget_override: true, resumes: 1 }));
         await expect(service.continue(viewerOf('budget'), paused.id, {}, systemContext())).rejects.toMatchObject({ code: 'not_paused' });
         const done = await drain(paused.id);
         expect(done).toEqual(expect.objectContaining({ status: 'completed', output: '4', credits: 800 }));
@@ -385,7 +385,7 @@ describeWithDb('Runs of agents in MariaDB (queue, checkpoints, leases, budget, w
         expect(await stepsOf(paused.id)).toEqual(['0:one:ok']);
         // Close: the partial result is its answer (the last agent answer)
         const closed = await service.close(viewerOf('planned'), paused.id, systemContext());
-        expect(closed.run).toEqual(expect.objectContaining({ status: 'completed', is_partial: 1 as any, close_reason: 'closed', output: '1' }));
+        expect(closed.run).toEqual(expect.objectContaining({ status: 'completed', is_partial: true, close_reason: 'closed', output: '1' }));
         await expect(service.close(viewerOf('planned'), paused.id, systemContext())).rejects.toMatchObject({ code: 'not_paused' });
         expect((await ds.getRepository(AiMessage).find({ where: { run_id: paused.id }, order: { id: 'ASC' } })).map(m => m.kind))
             .toEqual(['message', 'run_pause', 'run_decision', 'run_partial']);
@@ -435,7 +435,7 @@ describeWithDb('Runs of agents in MariaDB (queue, checkpoints, leases, budget, w
         // Queued: its job is canceled with it
         const queued = await start('alice', name);
         const canceled = await service.cancel(viewerOf('alice'), queued.run.id, systemContext());
-        expect(canceled.run).toEqual(expect.objectContaining({ status: 'completed', is_partial: 1 as any, close_reason: 'canceled', output: 'partial of 0 step(s)' }));
+        expect(canceled.run).toEqual(expect.objectContaining({ status: 'completed', is_partial: true, close_reason: 'canceled', output: 'partial of 0 step(s)' }));
         expect((await new JobRepository().findJob(queued.run.job_id!))!.status).toBe('canceled');
         await expect(service.cancel(viewerOf('alice'), queued.run.id, systemContext())).rejects.toMatchObject({ code: 'finished' });
 
@@ -446,10 +446,10 @@ describeWithDb('Runs of agents in MariaDB (queue, checkpoints, leases, budget, w
         const working = drain(running.run.id);
         while ((await ds.getRepository(AiRun).findOneByOrFail({ id: running.run.id })).status !== 'running') await sleep(10);
         const asked = await service.cancel(viewerOf('alice'), running.run.id, systemContext());
-        expect(asked.run).toEqual(expect.objectContaining({ status: 'running', cancel_requested: 1 as any }));
+        expect(asked.run).toEqual(expect.objectContaining({ status: 'running', cancel_requested: true }));
         fake.release();
         const stopped = await working;
-        expect(stopped).toEqual(expect.objectContaining({ status: 'completed', is_partial: 1 as any, close_reason: 'canceled', output: 'partial of 1 step(s)' }));
+        expect(stopped).toEqual(expect.objectContaining({ status: 'completed', is_partial: true, close_reason: 'canceled', output: 'partial of 1 step(s)' }));
         expect(await stepsOf(stopped.id)).toEqual(['0:a:ok']);
         expect((await ds.getRepository(AiMessage).find({ where: { run_id: stopped.id }, order: { id: 'ASC' } })).map(m => m.kind))
             .toEqual(['message', 'run_decision', 'run_partial']);

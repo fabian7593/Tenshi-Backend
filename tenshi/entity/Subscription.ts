@@ -1,5 +1,6 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
 import { bigintAsNumber } from "tenshi/entity/Payment";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * The states of a subscription:
@@ -82,7 +83,7 @@ export class Subscription {
   current_period_end: Date;
 
   /** true = it ends at current_period_end instead of renewing */
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   cancel_at_period_end: boolean;
 
   @Column({ type: "datetime", nullable: true, default: null })

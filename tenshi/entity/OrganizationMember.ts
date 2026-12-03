@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /** The state of a membership: only an active one lets the user enter the organization. */
 export type MemberStatus = "active" | "suspended" | "removed";
@@ -38,7 +39,7 @@ export class OrganizationMember {
   @Column({ type: "datetime", nullable: true, default: null })
   last_used_at: Date | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

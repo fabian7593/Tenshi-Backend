@@ -1,6 +1,7 @@
 import { DataSource } from 'typeorm';
 import { Database } from '@TenshiJS/persistance/TypeORMConnection';
 import { NotificationTypesAndSystem1795478402260 } from '@TenshiJS/migrations/notification/1795478402260-NotificationTypesAndSystem';
+import { SeedWelcomeNotification1795478403000 } from '@TenshiJS/migrations/notification/1795478403000-SeedWelcomeNotification';
 import { describeWithDb, newRunId } from '../support/testEnv';
 
 const run = newRunId();
@@ -64,12 +65,37 @@ describeWithDb('migration NotificationTypesAndSystem (up, down and up again)', (
 
     it('up marks WELCOME as a notification of the system', async () => {
         const runner = dataSource.createQueryRunner();
+        // The seed migration already created it: this test only unmarks it and runs the migration again
+        const existed = (await dataSource.query("SELECT id FROM notifications WHERE code = 'WELCOME'")).length > 0;
         try {
-            await dataSource.query("INSERT INTO notifications (code, type, subject, email_message, another_message, notification_message) VALUES ('WELCOME', 'GENERAL', 's', 'm', '', '')");
+            if (existed) await dataSource.query("UPDATE notifications SET is_system = 0 WHERE code = 'WELCOME'");
+            else await dataSource.query("INSERT INTO notifications (code, type, subject, email_message, another_message, notification_message) VALUES ('WELCOME', 'GENERAL', 's', 'm', '', '')");
             await migration.up(runner);
             expect((await dataSource.query("SELECT is_system FROM notifications WHERE code = 'WELCOME'"))[0].is_system).toBe(1);
         } finally {
-            await dataSource.query("DELETE FROM notifications WHERE code = 'WELCOME'");
+            if (!existed) await dataSource.query("DELETE FROM notifications WHERE code = 'WELCOME'");
+            await runner.release();
+        }
+    });
+
+    it('2.1h seed: WELCOME exists after the migrations, a second run changes nothing and an edited one is kept', async () => {
+        const seed = new SeedWelcomeNotification1795478403000();
+        const runner = dataSource.createQueryRunner();
+        const before = await dataSource.query("SELECT subject, is_system FROM notifications WHERE code = 'WELCOME'");
+        try {
+            await dataSource.query("DELETE FROM user_notifications WHERE notification = 'WELCOME' AND user_receive IS NULL").catch(() => undefined);
+            if (before.length === 0) {
+                await seed.up(runner);
+            }
+            await dataSource.query("UPDATE notifications SET subject = ?, is_system = 0 WHERE code = 'WELCOME'", [run + " edited"]);
+            await seed.up(runner);
+            await seed.up(runner);
+            const rows = await dataSource.query("SELECT subject, is_system FROM notifications WHERE code = 'WELCOME'");
+            expect(rows).toHaveLength(1);
+            expect(rows[0].is_system).toBe(1);
+            expect(rows[0].subject).toBe(run + " edited");
+        } finally {
+            await dataSource.query("UPDATE notifications SET subject = ?, is_system = 1 WHERE code = 'WELCOME'", [before[0]?.subject ?? 'Welcome']);
             await runner.release();
         }
     });

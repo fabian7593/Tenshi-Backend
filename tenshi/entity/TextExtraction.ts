@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /** The states of an extraction: waiting in the queue, running, done or failed. */
 export type TextExtractionStatus = "queued" | "running" | "completed" | "failed";
@@ -45,7 +46,7 @@ export class TextExtraction {
   char_count: number;
 
   /** true when the text was cut at UPLOADS.EXTRACT_MAX_CHARS */
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   truncated: boolean;
 
   @Column({ type: "longtext", nullable: true, default: null })
@@ -54,7 +55,7 @@ export class TextExtraction {
   @Column({ type: "varchar", length: 300, nullable: true, default: null })
   error_message: string | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

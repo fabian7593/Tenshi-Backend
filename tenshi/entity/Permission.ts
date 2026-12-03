@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * A permission of the catalog (table permissions): "module.action" ("payment.update",
@@ -24,14 +25,14 @@ export class Permission {
   @Column({ type: "varchar", length: 500, nullable: true, default: null })
   description: string | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_scoped: boolean;
 
   /** Where it reaches (multi-tenant): "platform" or "organization" (see ModulePermission.scope) */
   @Column({ type: "varchar", length: 20, default: "platform" })
   scope: "platform" | "organization";
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

@@ -1,5 +1,6 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
 import { bigintAsNumber } from "tenshi/entity/Payment";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /** The states of an import: waiting in the queue, running, done (maybe with bad rows) or failed as a whole. */
 export type DataImportStatus = "queued" | "running" | "completed" | "failed";
@@ -67,7 +68,7 @@ export class DataImport {
   @Column({ type: "datetime", nullable: true, default: null })
   finished_at: Date | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

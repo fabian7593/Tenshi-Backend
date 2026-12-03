@@ -246,7 +246,7 @@ Los correos de seguridad terminan con «si no fuiste tú» y qué hacer. Para en
 
 Importante: `POST /usernotification/add` solo **guarda** la fila; no envía el correo. El correo sale cuando tu código (o un suscriptor) llama a `sendEmailAndUserNotification`.
 
-**Una notificación entre módulos: el mensaje de bienvenida.** Nadie llama al módulo de notificaciones durante el registro. El módulo auth publica `user.registered`, y `tenshi/builtin/notification/subscribers/WelcomeNotificationSubscriber.ts` reacciona en modo `async`: el registro responde sin esperar, y si el suscriptor falla, el registro no se ve afectado. Para activarlo, crea una plantilla con el código `WELCOME`. Sin ella, el suscriptor no hace nada.
+**Una notificación entre módulos: el mensaje de bienvenida.** Nadie llama al módulo de notificaciones durante el registro. El módulo auth publica `user.registered`, y `tenshi/builtin/notification/subscribers/WelcomeNotificationSubscriber.ts` reacciona en modo `async`: el registro responde sin esperar, y si el suscriptor falla, el registro no se ve afectado. La migración `SeedWelcomeNotification` crea la plantilla `WELCOME` (solo en la app, sin correo, `is_system`) en cada base; edita sus textos con `PUT /notification/edit`. Si alguien borra la fila a mano, el suscriptor no hace nada.
 
 **Rutas y permisos**
 

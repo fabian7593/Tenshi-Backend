@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * A plan of the platform (table plans, module billing): what a subscription gives (its
@@ -28,11 +29,11 @@ export class Plan {
   description: string | null;
 
   /** false = not listed by GET /plans and cannot be bought (an admin can still assign it) */
-  @Column({ type: "tinyint", default: 1 })
+  @Column({ type: "tinyint", default: 1, transformer: booleanTinyint })
   is_public: boolean;
 
   /** The plan of the owners without a subscription (only one plan has it) */
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_default: boolean;
 
   /** The order of GET /plans (lower first) */
@@ -46,7 +47,7 @@ export class Plan {
   @Column({ type: "datetime", nullable: true, default: null })
   archived_date: Date | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

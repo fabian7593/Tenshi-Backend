@@ -1,5 +1,6 @@
 // tenshi/entity/User.ts
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /** BIGINT columns come back as text from the driver: numbers in the entity. */
 const bigintAsNumber = {
@@ -58,10 +59,10 @@ export class User {
   @Column({ type: "varchar", length: 100 })
   role_code: string;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_active_from_email: boolean;
 
   @Column({ type: "enum", enum: ["active", "pending", "suspended", "closed"], default: "pending" })
@@ -94,7 +95,7 @@ export class User {
   @Column({ type: "varchar", length: 45, nullable: true, default: null })
   login_ip_address: string | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   two_factor_enabled: boolean;
 
   @Column({ type: "enum", enum: ["SMS", "EMAIL", "TOTP", null], nullable: true, default: null })
@@ -111,7 +112,7 @@ export class User {
 
   // false for accounts created by a social login (their random password is unknown to everybody):
   // such an account cannot unlink its last login provider until it sets a password (forgot password)
-  @Column({ type: "tinyint", default: 1 })
+  @Column({ type: "tinyint", default: 1, transformer: booleanTinyint })
   has_password: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

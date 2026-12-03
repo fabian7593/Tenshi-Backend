@@ -1,5 +1,6 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
 import { bigintAsNumber } from "tenshi/entity/Payment";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * The kinds of price:
@@ -75,7 +76,7 @@ export class PlanPrice {
   @Column({ type: "int", default: 0 })
   sort_order: number;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

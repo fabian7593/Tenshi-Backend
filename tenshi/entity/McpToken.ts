@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * A token of the MCP server of Tenshi (table mcp_tokens, module mcp): what an MCP client
@@ -52,7 +53,7 @@ export class McpToken {
   @Column({ type: "datetime", nullable: true, default: null })
   revoked_date: Date | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

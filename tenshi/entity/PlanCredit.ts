@@ -1,5 +1,6 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
 import { bigintAsNumber } from "tenshi/entity/Payment";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * The credits a plan includes in each period (table plan_credits). only keeps them: the
@@ -22,7 +23,7 @@ export class PlanCredit {
   @Column({ type: "bigint", unsigned: true, transformer: bigintAsNumber })
   credits: number;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

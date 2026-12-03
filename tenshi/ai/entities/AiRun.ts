@@ -1,4 +1,5 @@
 import { Entity, PrimaryColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * One run of an orchestration of agents (table ai_runs). Every run is a job of the durable
@@ -73,11 +74,11 @@ export class AiRun {
   resume_decision: string | null;
 
   /** 1 = the owner chose to go on past the percent of the credits (only the 402 of no credits stops it then) */
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   budget_override: boolean;
 
   /** 1 = POST /cancel asked a running run to stop at its next step */
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   cancel_requested: boolean;
 
   /** closed (POST /close) or canceled (POST /cancel): the run ended before its last step */
@@ -85,7 +86,7 @@ export class AiRun {
   close_reason: string | null;
 
   /** 1 = output is the partial result of a run that was closed or canceled */
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_partial: boolean;
 
   @Column({ type: "int", unsigned: true, default: 0 })

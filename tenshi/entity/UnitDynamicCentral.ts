@@ -1,5 +1,6 @@
 // tenshi/entity/UnitDynamicCentral.ts
 import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * A row of a simple list of the application (module udc): reasons, categories, regions...
@@ -46,7 +47,7 @@ export class UnitDynamicCentral {
   @Column({ type: "datetime", nullable: true, default: null })
   updated_date: Date | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "varchar", length: 300, nullable: true, default: null })

@@ -6,6 +6,7 @@ import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn } from "t
 import { Notification } from "@TenshiJS/entity/Notification";
 import { User } from "@TenshiJS/entity/User";
 import type { EntityApiDocs } from "tenshi/openapi/EntitySchema";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 @Entity("user_notifications")
 export class UserNotification {
@@ -51,11 +52,11 @@ export class UserNotification {
   payload: any;
 
   // this identify if the notification is read or not, 0 for not read, 1 for read
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_read: boolean;
 
   // this identify if the notification is deleted or not, 0 for not deleted, 1 for deleted
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

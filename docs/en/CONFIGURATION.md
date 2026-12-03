@@ -966,6 +966,7 @@ The types a notification may have, and the limit of the "send me a test" button 
 |-----|------|---------|---------|---------|--------------|
 | `NOTIFICATIONS.TYPES` | list of texts | `["GENERAL", "SYSTEM", "SECURITY", "BILLING"]` | live | — | The values `type` accepts when a notification is created or edited (`400` with `data.reason: "invalid_type"` otherwise). Each name is UPPER_CASE with `_` (up to 40 characters); `config check` reports an empty list or a bad name. The list is also in the OpenAPI document (`enum`) and in `GET /app/capabilities` (`notifications.types`). |
 | `NOTIFICATIONS.TEST_RATE_LIMIT` | `{ ENABLED, MAX_REQUESTS, WINDOW_SECONDS }` | `{ true, 5, 60 }` | live | — | Limit per user of `POST /notification/send_test`. |
+| `NOTIFICATIONS.WELCOME_ENABLED` | boolean | `true` | live | `TENSHI__NOTIFICATIONS__WELCOME_ENABLED` | `false` = new users do not get the notification `WELCOME`. |
 
 ### OPENAPI
 

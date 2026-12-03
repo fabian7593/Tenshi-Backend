@@ -1,3 +1,4 @@
+import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { Notification } from "@TenshiJS/entity/Notification";
 import GenericRepository from "@TenshiJS/generics/Repository/GenericRepository";
 import { EventBus, eventBus } from "@TenshiJS/events/EventBus";
@@ -21,6 +22,7 @@ export const WELCOME_NOTIFICATION_CODE = "WELCOME";
 
 export function registerWelcomeNotification(bus: Pick<EventBus<TenshiEventMap>, "on"> = eventBus): void {
     bus.on("user.registered", async (event) => {
+        if (ConfigManager.getInstance().getConfig().NOTIFICATIONS.WELCOME_ENABLED === false) return;
         const welcome: Notification | null = await new GenericRepository(Notification).findByCode(WELCOME_NOTIFICATION_CODE, true);
         if (!welcome) {
             debuggingMessage(`No notification with code ${WELCOME_NOTIFICATION_CODE}: no welcome notification for the new user.`);

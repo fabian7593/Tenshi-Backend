@@ -7,5 +7,8 @@ process.env.TENSHI__LOG__LOG_DATABASE = 'true';
 process.env.TENSHI__SERVER__RATE_LIMIT__ENABLED = 'false';
 // The limit of the AI routes too (the AI suite turns it on for its own test)
 process.env.TENSHI__AI__RATE_LIMIT__ENABLED = 'false';
+// The migrations seed the notification WELCOME: without this, every user a suite registers would get a
+// user notification and the cleanup of the users would hit its foreign key (the suite of the welcome turns it on)
+process.env.TENSHI__NOTIFICATIONS__WELCOME_ENABLED = 'false';
 // The modules of the application are registered by tenshi/app/App.ts (every e2e suite imports it). Not
 // here: a suite may point TENSHI_CONFIG to a copy of the configuration before the first import

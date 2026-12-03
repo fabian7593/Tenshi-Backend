@@ -1,5 +1,6 @@
 import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
 import { bigintAsNumber } from "tenshi/entity/Payment";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * A pack of credits sold with a one-time payment (table credit_packs). The price is in
@@ -26,13 +27,13 @@ export class CreditPack {
   currency: string;
 
   /** false = it is not sold any more */
-  @Column({ type: "tinyint", default: 1 })
+  @Column({ type: "tinyint", default: 1, transformer: booleanTinyint })
   is_active: boolean;
 
   @Column({ type: "int", default: 0 })
   sort_order: number;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

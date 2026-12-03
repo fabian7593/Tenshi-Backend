@@ -1,5 +1,6 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
 import { bigintAsNumber } from "tenshi/entity/Payment";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /*
     The credits of the AI (module credits; see tenshi/credits/CreditService.ts):
@@ -47,7 +48,7 @@ export class CreditWallet {
   @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
   reserved: number;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
@@ -149,7 +150,7 @@ export class CreditReservation {
   @Column({ type: "datetime" })
   expires_at: Date;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
@@ -201,7 +202,7 @@ export class CreditLot {
   @Column({ type: "datetime", nullable: true, default: null })
   expires_at: Date | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

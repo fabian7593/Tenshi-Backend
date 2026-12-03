@@ -530,6 +530,8 @@ export interface NotificationsConfig {
     TYPES: string[];
     /** The limit of POST /notification/send_test (the "send me a test" button), per user */
     TEST_RATE_LIMIT: { ENABLED: boolean; MAX_REQUESTS: number; WINDOW_SECONDS: number };
+    /** true (default) = every new user gets the notification WELCOME (when the row exists); false = nobody does */
+    WELCOME_ENABLED: boolean;
 }
 
 export interface CreditsConfig {
@@ -2235,6 +2237,7 @@ export function normalizeNotificationsConfig(raw: unknown): NotificationsConfig 
             MAX_REQUESTS: Math.floor(positiveNumber(limit.MAX_REQUESTS, 5)),
             WINDOW_SECONDS: Math.floor(positiveNumber(limit.WINDOW_SECONDS, 60)),
         },
+        WELCOME_ENABLED: flag(section.WELCOME_ENABLED, true),
     };
 }
 

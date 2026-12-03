@@ -1,4 +1,5 @@
 import { Entity, PrimaryColumn, Column } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * The real state of one module of the application (table tenshi_modules). The desired state is
@@ -18,13 +19,13 @@ export class TenshiModule {
   @Column({ type: "varchar", length: 20 })
   version: string;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_installed: boolean;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_enabled: boolean;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   has_data: boolean;
 
   @Column({ type: "datetime", nullable: true, default: null })

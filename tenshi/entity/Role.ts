@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * A role of the application (table roles). users.role_code holds its code.
@@ -35,10 +36,10 @@ export class Role {
   @Column({ type: "varchar", length: 30, nullable: true, default: null })
   system_key: string | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_public: boolean;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_default: boolean;
 
   @Column({ type: "varchar", length: 36, nullable: true, default: null })
@@ -49,10 +50,10 @@ export class Role {
    * invitations. Only the super admin changes it; the seed marks client and owner. A role of the
    * platform (support, billing staff...) stays unmarked, so no organization can hand it out.
    */
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_org_assignable: boolean;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

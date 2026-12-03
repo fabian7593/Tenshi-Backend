@@ -5,6 +5,7 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
 import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { vectorTransformer } from "@TenshiJS/persistance/Vector/VectorSupport";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 const vectorConfig = ConfigManager.getInstance().getConfig().VECTOR;
 
@@ -30,7 +31,7 @@ export class SemanticNote {
   @Column({ type: "varchar", length: 100, nullable: true, default: null })
   user_id: string | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

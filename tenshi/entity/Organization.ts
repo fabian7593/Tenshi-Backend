@@ -1,4 +1,5 @@
 import { Entity, PrimaryColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /** The state of an organization: closed = nobody can enter it any more (its data stays). */
 export type OrganizationStatus = "active" | "closed";
@@ -31,7 +32,7 @@ export class Organization {
   @Column({ type: "varchar", length: 100, nullable: true, default: null })
   closed_by: string | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

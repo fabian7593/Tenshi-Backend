@@ -21,7 +21,6 @@ import { OAuthIdentity } from '@TenshiJS/entity/OAuthIdentity';
 import { AuthTicket } from '@TenshiJS/entity/AuthTicket';
 import { TwoFactorRecoveryCode } from '@TenshiJS/entity/TwoFactorRecoveryCode';
 import { Document } from '@TenshiJS/entity/Document';
-import { Notification } from '@TenshiJS/entity/Notification';
 import { UserNotification } from '@TenshiJS/entity/UserNotification';
 import { UnitDynamicCentral } from '@TenshiJS/entity/UnitDynamicCentral';
 import { createApp } from '@TenshiJS/app/App';
@@ -70,7 +69,7 @@ describeWithDb('e2e: audit trail, events between modules, consents, data export 
             }
             await ds.getRepository(Document).delete({ user_id: In(ids) });
         }
-        await ds.getRepository(Notification).delete({ code: WELCOME_NOTIFICATION_CODE });
+        config.NOTIFICATIONS.WELCOME_ENABLED = false;
         await ds.getRepository(UnitDynamicCentral).delete({ code: Like(`${run}-%`) });
         await ds.getRepository(AuditLog).delete({ created_date: MoreThanOrEqual(startedAt) });
         await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
@@ -177,9 +176,14 @@ describeWithDb('e2e: audit trail, events between modules, consents, data export 
     //   Events between endpoints
     //*************************************** */
     it('user.registered: the notification module sends the welcome notification by itself (async subscriber)', async () => {
-        const created = await api().post('/notification/add').set(bearer(adminToken))
-            .send({ code: WELCOME_NOTIFICATION_CODE, subject: 'Welcome', email_message: 'Hello from the sample' });
-        expect(created.status).toBe(200);
+        // The migration seeds WELCOME (is_system); the suites turn the welcome off, this one turns it on
+        config.NOTIFICATIONS.WELCOME_ENABLED = true;
+        const hasWelcome = (await api().get('/notification/get_by_code').query({ code: WELCOME_NOTIFICATION_CODE }).set(bearer(adminToken))).status === 200;
+        if (!hasWelcome) {
+            const created = await api().post('/notification/add').set(bearer(adminToken))
+                .send({ code: WELCOME_NOTIFICATION_CODE, subject: 'Welcome', email_message: 'Hello from the sample' });
+            expect(created.status).toBe(200);
+        }
 
         const registered = await api().post('/auth/register').set('x-api-key', apiKey)
             .send({ first_name: 'Ana', last_name: 'Ejemplo', email: emailOf('welcome'), password: PASSWORD, role_code: 'CUSTOMER',

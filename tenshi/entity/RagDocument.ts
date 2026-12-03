@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /** The states of a document: waiting in the queue, being split and indexed, ready, or failed. */
 export type RagDocumentStatus = "queued" | "indexing" | "indexed" | "failed";
@@ -72,7 +73,7 @@ export class RagDocument {
   @Column({ type: "datetime", nullable: true, default: null })
   indexed_date: Date | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

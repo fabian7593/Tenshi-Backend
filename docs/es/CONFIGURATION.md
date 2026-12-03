@@ -968,6 +968,7 @@ Los tipos que puede tener una notificación y el límite del botón «enviarme u
 |-------|------|-------------|----------|----------|----------|
 | `NOTIFICATIONS.TYPES` | lista de textos | `["GENERAL", "SYSTEM", "SECURITY", "BILLING"]` | live | — | Los valores que acepta `type` al crear o editar una notificación (si no, `400` con `data.reason: "invalid_type"`). Cada nombre va en MAYÚSCULAS con `_` (hasta 40 caracteres); `config check` avisa de una lista vacía o de un nombre malo. La lista también está en el documento OpenAPI (`enum`) y en `GET /app/capabilities` (`notifications.types`). |
 | `NOTIFICATIONS.TEST_RATE_LIMIT` | `{ ENABLED, MAX_REQUESTS, WINDOW_SECONDS }` | `{ true, 5, 60 }` | live | — | Límite por usuario de `POST /notification/send_test`. |
+| `NOTIFICATIONS.WELCOME_ENABLED` | boolean | `true` | live | `TENSHI__NOTIFICATIONS__WELCOME_ENABLED` | `false` = los usuarios nuevos no reciben la notificación `WELCOME`. |
 
 ### OPENAPI
 

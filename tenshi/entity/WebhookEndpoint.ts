@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * An address that receives the outgoing webhooks of some events (table webhook_endpoints).
@@ -32,7 +33,7 @@ export class WebhookEndpoint {
   @Column({ type: "text" })
   events: string;
 
-  @Column({ type: "tinyint", default: 1 })
+  @Column({ type: "tinyint", default: 1, transformer: booleanTinyint })
   is_active: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })

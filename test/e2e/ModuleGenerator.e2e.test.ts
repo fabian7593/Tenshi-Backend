@@ -102,7 +102,7 @@ describe('e2e: the module generator writes a module that compiles and tests that
         expect(entity).toContain('@Entity("gen_widgets")');
         expect(entity).toContain('@Column({ type: "varchar", length: 255, unique: true })\n  title: string;');
         expect(entity).toContain('notes: string | null;');
-        expect(entity).toContain('@Column({ type: "tinyint", default: 0 })\n  active: boolean;');
+        expect(entity).toContain('@Column({ type: "tinyint", default: 0, transformer: booleanTinyint })\n  active: boolean;');
         const migration = fs.readFileSync(byId.migration, 'utf8');
         expect(migration).toContain('CREATE TABLE IF NOT EXISTS `gen_widgets`');
         expect(migration).toContain('UNIQUE INDEX `UQ_gen_widgets_title`');

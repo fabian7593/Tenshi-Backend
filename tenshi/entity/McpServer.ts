@@ -1,4 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
  * An external MCP server of the allowlist (table mcp_servers, module mcp,; made with
@@ -61,14 +62,14 @@ export class McpServer {
   @Column({ type: "int", unsigned: true, default: 15000 })
   timeout_ms: number;
 
-  @Column({ type: "tinyint", default: 1 })
+  @Column({ type: "tinyint", default: 1, transformer: booleanTinyint })
   is_active: boolean;
 
   /** The admin who registered it */
   @Column({ type: "varchar", length: 100, nullable: true, default: null })
   user_id: string | null;
 
-  @Column({ type: "tinyint", default: 0 })
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
