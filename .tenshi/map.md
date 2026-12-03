@@ -15,7 +15,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | roles | core | - | 11 | 3 |
 | organizations | optional, on by default | - | 17 | 3 |
 | udc | optional, on by default | - | 10 | 1 |
-| notification | optional, on by default | - | 11 | 2 |
+| notification | optional, on by default | - | 16 | 2 |
 | logs | core | - | 2 | 1 |
 | email | optional, on by default | - | 6 | 0 |
 | document | optional, on by default | - | 9 | 1 |
@@ -242,7 +242,7 @@ Notifications and the notifications of each user
 - folder: `tenshi/builtin/notification`
 - module: NotificationModule.ts
 - routers: NotificationRoutes.ts, UserNotificationRoutes.ts
-- controllers: UserNotificationController.ts
+- controllers: NotificationController.ts, UserNotificationController.ts
 - tests: test/unit/NotificationUtils.test.ts, test/e2e/ModulesReview.e2e.test.ts
 - events: user.registered
 - tables: notifications, user_notifications
@@ -253,11 +253,16 @@ Notifications and the notifications of each user
   - GET /Notification/get [notification.get_by_id]
   - GET /Notification/get_all [notification.get_all]
   - GET /Notification/get_by_code [role:NOTIFICATION]
+  - POST /Notification/send_test [role:NOTIFICATION]
   - POST /usernotification/add [user_notification.create]
   - DELETE /usernotification/delete [user_notification.delete]
   - GET /usernotification/get [user_notification.get_by_id]
   - GET /usernotification/get_all [user_notification.get_all]
   - PUT /usernotification/is_read [user_notification.update]
+  - PUT /usernotification/mark_read [role:USER_NOTIFICATION]
+  - GET /usernotification/mine [role:USER_NOTIFICATION]
+  - PUT /usernotification/read_all [role:USER_NOTIFICATION]
+  - GET /usernotification/unread_count [role:USER_NOTIFICATION]
 
 ## logs
 

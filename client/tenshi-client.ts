@@ -116,7 +116,23 @@ export interface Notification {
     action_url: string | null;
     language: string | null;
     text_from_email_message_json: boolean;
+    is_system: boolean;
     created_date: string;
+}
+
+export interface NotificationEditInput {
+    type?: string;
+    subject?: string;
+    email_message?: string;
+    notification_message?: string;
+    another_message?: string;
+    required_send_email?: boolean;
+    email_template?: string | null;
+    action_text?: string | null;
+    action_url?: string | null;
+    language?: string | null;
+    text_from_email_message_json?: boolean;
+    is_deleted?: boolean;
 }
 
 export interface NotificationInput {
@@ -404,8 +420,8 @@ export class TenshiClient {
     }
 
     /** What the backend offers (before the sign-in) */
-    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string> }>> {
-        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string> }>>("GET", "/app/capabilities");
+    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
+        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
     }
 
     /** GET /audit */
@@ -614,13 +630,13 @@ export class TenshiClient {
     }
 
     /** Upload a document (a form with the file and its data) */
-    postDocumentAdd(options?: { body?: FormData }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/Document/add", options);
+    postDocumentAdd(options?: { body?: FormData }): Promise<ApiEnvelope<Document>> {
+        return this.request<ApiEnvelope<Document>>("POST", "/Document/add", options);
     }
 
     /** DELETE /Document/delete */
-    deleteDocumentDelete(options: { query: { id: string | number } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("DELETE", "/Document/delete", options);
+    deleteDocumentDelete(options: { query: { id: string | number } }): Promise<ApiEnvelope<Document>> {
+        return this.request<ApiEnvelope<Document>>("DELETE", "/Document/delete", options);
     }
 
     /** Edit a document, with a new file if the form has one */
@@ -629,28 +645,28 @@ export class TenshiClient {
     }
 
     /** GET /Document/file */
-    getDocumentFile(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/Document/file");
+    getDocumentFile(): Promise<ApiEnvelope<Document>> {
+        return this.request<ApiEnvelope<Document>>("GET", "/Document/file");
     }
 
     /** GET /Document/get_all */
-    getDocumentGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; type?: string; extension?: string; is_public?: boolean; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/Document/get_all", options);
+    getDocumentGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; type?: string; extension?: string; is_public?: boolean; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<Document>>> {
+        return this.request<ApiEnvelope<Array<Document>>>("GET", "/Document/get_all", options);
     }
 
     /** GET /Document/get_by_code */
-    getDocumentGetByCode(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/Document/get_by_code");
+    getDocumentGetByCode(): Promise<ApiEnvelope<Document>> {
+        return this.request<ApiEnvelope<Document>>("GET", "/Document/get_by_code");
     }
 
     /** GET /Document/get_by_filters */
-    getDocumentGetByFilters(options?: { query?: { page?: number; size?: number; name?: string; ext?: string; action_type?: string; type?: string; table?: string; user_id?: string; id_for_table?: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/Document/get_by_filters", options);
+    getDocumentGetByFilters(options?: { query?: { page?: number; size?: number; name?: string; ext?: string; action_type?: string; type?: string; table?: string; user_id?: string; id_for_table?: string } }): Promise<ApiEnvelope<Array<Document>>> {
+        return this.request<ApiEnvelope<Array<Document>>>("GET", "/Document/get_by_filters", options);
     }
 
     /** GET /Document/signed_url */
-    getDocumentSignedUrl(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/Document/signed_url");
+    getDocumentSignedUrl(): Promise<ApiEnvelope<Document>> {
+        return this.request<ApiEnvelope<Document>>("GET", "/Document/signed_url");
     }
 
     /** GET /Document/signed/{token} */
@@ -1014,7 +1030,7 @@ export class TenshiClient {
     }
 
     /** PUT /Notification/edit */
-    putNotificationEdit(options: { query: { id: string | number }; body: NotificationInput }): Promise<ApiEnvelope<Notification>> {
+    putNotificationEdit(options: { query: { id: string | number }; body: NotificationEditInput }): Promise<ApiEnvelope<Notification>> {
         return this.request<ApiEnvelope<Notification>>("PUT", "/Notification/edit", options);
     }
 
@@ -1031,6 +1047,11 @@ export class TenshiClient {
     /** GET /Notification/get_by_code */
     getNotificationGetByCode(): Promise<ApiEnvelope<Notification>> {
         return this.request<ApiEnvelope<Notification>>("GET", "/Notification/get_by_code");
+    }
+
+    /** POST /Notification/send_test */
+    postNotificationSendTest(options: { body: { code: string; subject?: string; email_message?: string; type?: string; notification_message?: string; another_message?: string; required_send_email?: boolean; email_template?: string | null; action_text?: string | null; action_url?: string | null; text_from_email_message_json?: boolean; is_deleted?: boolean; language?: string | null } }): Promise<ApiEnvelope<Notification>> {
+        return this.request<ApiEnvelope<Notification>>("POST", "/Notification/send_test", options);
     }
 
     /** The OpenAPI 3.1 document of this API */
@@ -1566,6 +1587,26 @@ export class TenshiClient {
     /** PUT /usernotification/is_read */
     putUsernotificationIsRead(options: { query: { id: string | number }; body: { user_send_id: unknown; user_receive_id: unknown; notification_code: unknown; is_read: unknown; subject: unknown; payload: unknown; another_message: unknown; email_message: unknown; notification_message: unknown } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("PUT", "/usernotification/is_read", options);
+    }
+
+    /** PUT /usernotification/mark_read */
+    putUsernotificationMarkRead(options: { body: { user_send_id: unknown; user_receive_id: unknown; notification_code: unknown; is_read: unknown; subject: unknown; payload: unknown; another_message: unknown; email_message: unknown; notification_message: unknown } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/usernotification/mark_read", options);
+    }
+
+    /** GET /usernotification/mine */
+    getUsernotificationMine(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/usernotification/mine");
+    }
+
+    /** PUT /usernotification/read_all */
+    putUsernotificationReadAll(options: { body: { user_send_id: unknown; user_receive_id: unknown; notification_code: unknown; is_read: unknown; subject: unknown; payload: unknown; another_message: unknown; email_message: unknown; notification_message: unknown } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/usernotification/read_all", options);
+    }
+
+    /** GET /usernotification/unread_count */
+    getUsernotificationUnreadCount(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/usernotification/unread_count");
     }
 
     /** PUT /users/{id}/role */

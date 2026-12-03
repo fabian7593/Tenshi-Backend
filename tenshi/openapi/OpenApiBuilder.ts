@@ -2,7 +2,7 @@ import ConfigManager, { AppConfig } from "tenshi/config/ConfigManager";
 import { ModuleRegistry, moduleRegistry } from "tenshi/modules/ModuleRegistry";
 import { entryMatchesPattern } from "tenshi/middlewares/PublicRoutes";
 import { ConstFunctions } from "tenshi/consts/Const";
-import { fieldsOf } from "tenshi/openapi/EntitySchema";
+import { apiDocsOf, fieldsOf } from "tenshi/openapi/EntitySchema";
 import { regexFieldSchema } from "tenshi/openapi/RegexSchema";
 import { listQueryParameters } from "tenshi/generics/ListQuery";
 import { envelopeExample, exampleOf } from "tenshi/openapi/Examples";
@@ -136,10 +136,12 @@ function entityResponseSchema(route: DocumentedRoute, context: BuildContext): Js
 
 /** The input schema of an entity ("<Entity>Input"): the union of the fields its routes read. */
 function entityInputSchema(route: DocumentedRoute, context: BuildContext): JsonSchema {
-    const name = `${route.entity!.name}Input`;
+    // The edit body of an entity that declares editExcludes (fields read only after creating) is its own schema
+    const excludes = ["put", "patch"].includes(route.method) ? (apiDocsOf(route.entity!)?.editExcludes ?? []) : [];
+    const name = `${route.entity!.name}${excludes.length > 0 ? "EditInput" : "Input"}`;
     const known = fieldsOf(route.entity!);
     const existing = context.schemas[name] ?? { type: "object", properties: {} };
-    for (const field of route.bodyFields) {
+    for (const field of route.bodyFields.filter(item => !excludes.includes(item))) {
         const base = known.get(field)?.schema ?? {};
         const rule = route.regexFields[field];
         // The routes share this schema: a field keeps the rule that one of them gives it

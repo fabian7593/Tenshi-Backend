@@ -1809,6 +1809,33 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "notifications": {
+                          "type": "object",
+                          "description": "What a front end needs for the screens of the notifications",
+                          "properties": {
+                            "types": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "NOTIFICATIONS.TYPES: the types a notification accepts"
+                            },
+                            "email_templates": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "The emails of the catalog and the HTML templates of the project: the values of email_template"
+                            },
+                            "languages": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "The languages the server has texts for"
+                            }
+                          }
                         }
                       }
                     },
@@ -1844,7 +1871,23 @@
                     "languages": [
                       "en",
                       "es"
-                    ]
+                    ],
+                    "notifications": {
+                      "types": [
+                        "GENERAL",
+                        "SYSTEM",
+                        "SECURITY",
+                        "BILLING"
+                      ],
+                      "email_templates": [
+                        "activeAccountPage",
+                        "confirmAccount"
+                      ],
+                      "languages": [
+                        "en",
+                        "es"
+                      ]
+                    }
                   },
                   "info": "What the backend offers (before the sign-in)"
                 }
@@ -5694,7 +5737,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/Document"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -5709,7 +5754,21 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": {
+                    "id": 0,
+                    "name": null,
+                    "code": "<code>",
+                    "file_name": "<file_name>",
+                    "type": "<type>",
+                    "extension": "<extension>",
+                    "description": "<description>",
+                    "url": "<url>",
+                    "id_for_table": 0,
+                    "table": "<table>",
+                    "user_id": "<user_id>",
+                    "is_public": false,
+                    "created_date": "2026-01-01T00:00:00.000Z"
+                  },
                   "info": "Upload a document (a form with the file and its data)"
                 }
               }
@@ -5776,7 +5835,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/Document"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -5791,7 +5852,21 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": {
+                    "id": 0,
+                    "name": null,
+                    "code": "<code>",
+                    "file_name": "<file_name>",
+                    "type": "<type>",
+                    "extension": "<extension>",
+                    "description": "<description>",
+                    "url": "<url>",
+                    "id_for_table": 0,
+                    "table": "<table>",
+                    "user_id": "<user_id>",
+                    "is_public": false,
+                    "created_date": "2026-01-01T00:00:00.000Z"
+                  },
                   "info": "DELETE /Document/delete"
                 }
               }
@@ -5976,7 +6051,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/Document"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -5991,7 +6068,21 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": {
+                    "id": 0,
+                    "name": null,
+                    "code": "<code>",
+                    "file_name": "<file_name>",
+                    "type": "<type>",
+                    "extension": "<extension>",
+                    "description": "<description>",
+                    "url": "<url>",
+                    "id_for_table": 0,
+                    "table": "<table>",
+                    "user_id": "<user_id>",
+                    "is_public": false,
+                    "created_date": "2026-01-01T00:00:00.000Z"
+                  },
                   "info": "GET /Document/file"
                 }
               }
@@ -6160,7 +6251,12 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Document"
+                      }
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -6178,7 +6274,23 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": [
+                    {
+                      "id": 0,
+                      "name": null,
+                      "code": "<code>",
+                      "file_name": "<file_name>",
+                      "type": "<type>",
+                      "extension": "<extension>",
+                      "description": "<description>",
+                      "url": "<url>",
+                      "id_for_table": 0,
+                      "table": "<table>",
+                      "user_id": "<user_id>",
+                      "is_public": false,
+                      "created_date": "2026-01-01T00:00:00.000Z"
+                    }
+                  ],
                   "info": "GET /Document/get_all",
                   "pagination": {
                     "total": 1,
@@ -6238,7 +6350,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/Document"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -6253,7 +6367,21 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": {
+                    "id": 0,
+                    "name": null,
+                    "code": "<code>",
+                    "file_name": "<file_name>",
+                    "type": "<type>",
+                    "extension": "<extension>",
+                    "description": "<description>",
+                    "url": "<url>",
+                    "id_for_table": 0,
+                    "table": "<table>",
+                    "user_id": "<user_id>",
+                    "is_public": false,
+                    "created_date": "2026-01-01T00:00:00.000Z"
+                  },
                   "info": "GET /Document/get_by_code"
                 }
               }
@@ -6382,7 +6510,12 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Document"
+                      }
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -6400,7 +6533,23 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": [
+                    {
+                      "id": 0,
+                      "name": null,
+                      "code": "<code>",
+                      "file_name": "<file_name>",
+                      "type": "<type>",
+                      "extension": "<extension>",
+                      "description": "<description>",
+                      "url": "<url>",
+                      "id_for_table": 0,
+                      "table": "<table>",
+                      "user_id": "<user_id>",
+                      "is_public": false,
+                      "created_date": "2026-01-01T00:00:00.000Z"
+                    }
+                  ],
                   "info": "GET /Document/get_by_filters",
                   "pagination": {
                     "total": 1,
@@ -6460,7 +6609,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/Document"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -6475,7 +6626,21 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": {
+                    "id": 0,
+                    "name": null,
+                    "code": "<code>",
+                    "file_name": "<file_name>",
+                    "type": "<type>",
+                    "extension": "<extension>",
+                    "description": "<description>",
+                    "url": "<url>",
+                    "id_for_table": 0,
+                    "table": "<table>",
+                    "user_id": "<user_id>",
+                    "is_public": false,
+                    "created_date": "2026-01-01T00:00:00.000Z"
+                  },
                   "info": "GET /Document/signed_url"
                 }
               }
@@ -13029,19 +13194,19 @@
                 ]
               },
               "example": {
-                "code": "<code>",
-                "subject": "<subject>",
-                "email_message": "<email_message>",
-                "type": "<type>",
-                "notification_message": "<notification_message>",
-                "another_message": "<another_message>",
-                "required_send_email": false,
-                "email_template": "<email_template>",
-                "action_text": "<action_text>",
-                "action_url": "<action_url>",
+                "code": "PASSWORD_CHANGED",
+                "subject": "Your password was changed",
+                "email_message": "We changed the password of your account.",
+                "type": "SECURITY",
+                "notification_message": "Your password was changed",
+                "another_message": "If it was not you, contact support.",
+                "required_send_email": true,
+                "email_template": "notification",
+                "action_text": "Review my account",
+                "action_url": "https://example.com/account/security",
                 "text_from_email_message_json": false,
                 "is_deleted": false,
-                "language": "<language>"
+                "language": "en"
               }
             }
           }
@@ -13085,20 +13250,21 @@
                     "http_code": 200
                   },
                   "data": {
-                    "id": 0,
-                    "code": "<code>",
-                    "type": "<type>",
-                    "subject": "<subject>",
-                    "email_message": "<email_message>",
-                    "notification_message": "<notification_message>",
-                    "another_message": "<another_message>",
-                    "required_send_email": false,
-                    "email_template": "<email_template>",
-                    "action_text": "<action_text>",
-                    "action_url": "<action_url>",
-                    "language": "<language>",
+                    "id": 3,
+                    "code": "PASSWORD_CHANGED",
+                    "type": "SECURITY",
+                    "subject": "Your password was changed",
+                    "email_message": "We changed the password of your account.",
+                    "notification_message": "Your password was changed",
+                    "another_message": "If it was not you, contact support.",
+                    "required_send_email": true,
+                    "email_template": "notification",
+                    "action_text": "Review my account",
+                    "action_url": "https://example.com/account/security",
+                    "language": "en",
                     "text_from_email_message_json": false,
-                    "created_date": "2026-01-01T00:00:00.000Z"
+                    "is_system": false,
+                    "created_date": "2026-01-15T10:30:00.000Z"
                   },
                   "info": "POST /Notification/add"
                 }
@@ -13184,20 +13350,21 @@
                     "http_code": 200
                   },
                   "data": {
-                    "id": 0,
-                    "code": "<code>",
-                    "type": "<type>",
-                    "subject": "<subject>",
-                    "email_message": "<email_message>",
-                    "notification_message": "<notification_message>",
-                    "another_message": "<another_message>",
-                    "required_send_email": false,
-                    "email_template": "<email_template>",
-                    "action_text": "<action_text>",
-                    "action_url": "<action_url>",
-                    "language": "<language>",
+                    "id": 3,
+                    "code": "PASSWORD_CHANGED",
+                    "type": "SECURITY",
+                    "subject": "Your password was changed",
+                    "email_message": "We changed the password of your account.",
+                    "notification_message": "Your password was changed",
+                    "another_message": "If it was not you, contact support.",
+                    "required_send_email": true,
+                    "email_template": "notification",
+                    "action_text": "Review my account",
+                    "action_url": "https://example.com/account/security",
+                    "language": "en",
                     "text_from_email_message_json": false,
-                    "created_date": "2026-01-01T00:00:00.000Z"
+                    "is_system": false,
+                    "created_date": "2026-01-15T10:30:00.000Z"
                   },
                   "info": "DELETE /Notification/delete"
                 }
@@ -13252,22 +13419,21 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NotificationInput"
+                "$ref": "#/components/schemas/NotificationEditInput"
               },
               "example": {
-                "code": "<code>",
-                "subject": "<subject>",
-                "email_message": "<email_message>",
-                "type": "<type>",
-                "notification_message": "<notification_message>",
-                "another_message": "<another_message>",
-                "required_send_email": false,
-                "email_template": "<email_template>",
-                "action_text": "<action_text>",
-                "action_url": "<action_url>",
+                "type": "SECURITY",
+                "subject": "Your password was changed",
+                "email_message": "We changed the password of your account.",
+                "notification_message": "Your password was changed",
+                "another_message": "If it was not you, contact support.",
+                "required_send_email": true,
+                "email_template": "notification",
+                "action_text": "Review my account",
+                "action_url": "https://example.com/account/security",
+                "language": "en",
                 "text_from_email_message_json": false,
-                "is_deleted": false,
-                "language": "<language>"
+                "is_deleted": false
               }
             }
           }
@@ -13311,20 +13477,21 @@
                     "http_code": 200
                   },
                   "data": {
-                    "id": 0,
-                    "code": "<code>",
-                    "type": "<type>",
-                    "subject": "<subject>",
-                    "email_message": "<email_message>",
-                    "notification_message": "<notification_message>",
-                    "another_message": "<another_message>",
-                    "required_send_email": false,
-                    "email_template": "<email_template>",
-                    "action_text": "<action_text>",
-                    "action_url": "<action_url>",
-                    "language": "<language>",
+                    "id": 3,
+                    "code": "PASSWORD_CHANGED",
+                    "type": "SECURITY",
+                    "subject": "Your password was changed",
+                    "email_message": "We changed the password of your account.",
+                    "notification_message": "Your password was changed",
+                    "another_message": "If it was not you, contact support.",
+                    "required_send_email": true,
+                    "email_template": "notification",
+                    "action_text": "Review my account",
+                    "action_url": "https://example.com/account/security",
+                    "language": "en",
                     "text_from_email_message_json": false,
-                    "created_date": "2026-01-01T00:00:00.000Z"
+                    "is_system": false,
+                    "created_date": "2026-01-15T10:30:00.000Z"
                   },
                   "info": "PUT /Notification/edit"
                 }
@@ -13413,20 +13580,21 @@
                     "http_code": 200
                   },
                   "data": {
-                    "id": 0,
-                    "code": "<code>",
-                    "type": "<type>",
-                    "subject": "<subject>",
-                    "email_message": "<email_message>",
-                    "notification_message": "<notification_message>",
-                    "another_message": "<another_message>",
-                    "required_send_email": false,
-                    "email_template": "<email_template>",
-                    "action_text": "<action_text>",
-                    "action_url": "<action_url>",
-                    "language": "<language>",
+                    "id": 3,
+                    "code": "PASSWORD_CHANGED",
+                    "type": "SECURITY",
+                    "subject": "Your password was changed",
+                    "email_message": "We changed the password of your account.",
+                    "notification_message": "Your password was changed",
+                    "another_message": "If it was not you, contact support.",
+                    "required_send_email": true,
+                    "email_template": "notification",
+                    "action_text": "Review my account",
+                    "action_url": "https://example.com/account/security",
+                    "language": "en",
                     "text_from_email_message_json": false,
-                    "created_date": "2026-01-01T00:00:00.000Z"
+                    "is_system": false,
+                    "created_date": "2026-01-15T10:30:00.000Z"
                   },
                   "info": "GET /Notification/get"
                 }
@@ -13600,20 +13768,21 @@
                   },
                   "data": [
                     {
-                      "id": 0,
-                      "code": "<code>",
-                      "type": "<type>",
-                      "subject": "<subject>",
-                      "email_message": "<email_message>",
-                      "notification_message": "<notification_message>",
-                      "another_message": "<another_message>",
-                      "required_send_email": false,
-                      "email_template": "<email_template>",
-                      "action_text": "<action_text>",
-                      "action_url": "<action_url>",
-                      "language": "<language>",
+                      "id": 3,
+                      "code": "PASSWORD_CHANGED",
+                      "type": "SECURITY",
+                      "subject": "Your password was changed",
+                      "email_message": "We changed the password of your account.",
+                      "notification_message": "Your password was changed",
+                      "another_message": "If it was not you, contact support.",
+                      "required_send_email": true,
+                      "email_template": "notification",
+                      "action_text": "Review my account",
+                      "action_url": "https://example.com/account/security",
+                      "language": "en",
                       "text_from_email_message_json": false,
-                      "created_date": "2026-01-01T00:00:00.000Z"
+                      "is_system": false,
+                      "created_date": "2026-01-15T10:30:00.000Z"
                     }
                   ],
                   "info": "GET /Notification/get_all",
@@ -13693,25 +13862,147 @@
                     "http_code": 200
                   },
                   "data": {
-                    "id": 0,
-                    "code": "<code>",
-                    "type": "<type>",
-                    "subject": "<subject>",
-                    "email_message": "<email_message>",
-                    "notification_message": "<notification_message>",
-                    "another_message": "<another_message>",
-                    "required_send_email": false,
-                    "email_template": "<email_template>",
-                    "action_text": "<action_text>",
-                    "action_url": "<action_url>",
-                    "language": "<language>",
+                    "id": 3,
+                    "code": "PASSWORD_CHANGED",
+                    "type": "SECURITY",
+                    "subject": "Your password was changed",
+                    "email_message": "We changed the password of your account.",
+                    "notification_message": "Your password was changed",
+                    "another_message": "If it was not you, contact support.",
+                    "required_send_email": true,
+                    "email_template": "notification",
+                    "action_text": "Review my account",
+                    "action_url": "https://example.com/account/security",
+                    "language": "en",
                     "text_from_email_message_json": false,
-                    "created_date": "2026-01-01T00:00:00.000Z"
+                    "is_system": false,
+                    "created_date": "2026-01-15T10:30:00.000Z"
                   },
                   "info": "GET /Notification/get_by_code"
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "NOTIFICATION"
+      }
+    },
+    "/Notification/send_test": {
+      "post": {
+        "operationId": "postNotificationSendTest",
+        "summary": "POST /Notification/send_test",
+        "tags": [
+          "notification"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/NotificationInput"
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "code"
+                    ]
+                  }
+                ]
+              },
+              "example": {
+                "code": "PASSWORD_CHANGED",
+                "subject": "Your password was changed",
+                "email_message": "We changed the password of your account.",
+                "type": "SECURITY",
+                "notification_message": "Your password was changed",
+                "another_message": "If it was not you, contact support.",
+                "required_send_email": true,
+                "email_template": "notification",
+                "action_text": "Review my account",
+                "action_url": "https://example.com/account/security",
+                "text_from_email_message_json": false,
+                "is_deleted": false,
+                "language": "en"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Notification"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": 3,
+                    "code": "PASSWORD_CHANGED",
+                    "type": "SECURITY",
+                    "subject": "Your password was changed",
+                    "email_message": "We changed the password of your account.",
+                    "notification_message": "Your password was changed",
+                    "another_message": "If it was not you, contact support.",
+                    "required_send_email": true,
+                    "email_template": "notification",
+                    "action_text": "Review my account",
+                    "action_url": "https://example.com/account/security",
+                    "language": "en",
+                    "text_from_email_message_json": false,
+                    "is_system": false,
+                    "created_date": "2026-01-15T10:30:00.000Z"
+                  },
+                  "info": "POST /Notification/send_test"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -25034,6 +25325,336 @@
         "x-role-module": "USER_NOTIFICATION"
       }
     },
+    "/usernotification/mark_read": {
+      "put": {
+        "operationId": "putUsernotificationMarkRead",
+        "summary": "PUT /usernotification/mark_read",
+        "tags": [
+          "notification"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "user_send_id": {},
+                  "user_receive_id": {},
+                  "notification_code": {},
+                  "is_read": {},
+                  "subject": {},
+                  "payload": {},
+                  "another_message": {},
+                  "email_message": {},
+                  "notification_message": {}
+                }
+              },
+              "example": {
+                "user_send_id": null,
+                "user_receive_id": null,
+                "notification_code": null,
+                "is_read": null,
+                "subject": null,
+                "payload": null,
+                "another_message": null,
+                "email_message": null,
+                "notification_message": null
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "PUT /usernotification/mark_read"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "USER_NOTIFICATION"
+      }
+    },
+    "/usernotification/mine": {
+      "get": {
+        "operationId": "getUsernotificationMine",
+        "summary": "GET /usernotification/mine",
+        "tags": [
+          "notification"
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "GET /usernotification/mine"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "USER_NOTIFICATION"
+      }
+    },
+    "/usernotification/read_all": {
+      "put": {
+        "operationId": "putUsernotificationReadAll",
+        "summary": "PUT /usernotification/read_all",
+        "tags": [
+          "notification"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "user_send_id": {},
+                  "user_receive_id": {},
+                  "notification_code": {},
+                  "is_read": {},
+                  "subject": {},
+                  "payload": {},
+                  "another_message": {},
+                  "email_message": {},
+                  "notification_message": {}
+                }
+              },
+              "example": {
+                "user_send_id": null,
+                "user_receive_id": null,
+                "notification_code": null,
+                "is_read": null,
+                "subject": null,
+                "payload": null,
+                "another_message": null,
+                "email_message": null,
+                "notification_message": null
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "PUT /usernotification/read_all"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "USER_NOTIFICATION"
+      }
+    },
+    "/usernotification/unread_count": {
+      "get": {
+        "operationId": "getUsernotificationUnreadCount",
+        "summary": "GET /usernotification/unread_count",
+        "tags": [
+          "notification"
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "GET /usernotification/unread_count"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "USER_NOTIFICATION"
+      }
+    },
     "/users/{id}/role": {
       "put": {
         "operationId": "putUsersByIdRole",
@@ -26796,68 +27417,201 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Identifier of the notification.",
+            "example": 3,
+            "readOnly": true
           },
           "code": {
             "type": "string",
-            "maxLength": 60
+            "maxLength": 60,
+            "description": "Unique code that identifies the notification. Other code refers to it, so it cannot change after it was created.",
+            "example": "PASSWORD_CHANGED"
           },
           "type": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 40,
+            "description": "Category of the notification. One of NOTIFICATIONS.TYPES of the configuration.",
+            "example": "SECURITY",
+            "enum": [
+              "GENERAL",
+              "SYSTEM",
+              "SECURITY",
+              "BILLING"
+            ]
           },
           "subject": {
             "type": "string",
-            "maxLength": 100
+            "maxLength": 100,
+            "description": "Subject of the email, or the name of a text of the email messages file.",
+            "example": "Your password was changed"
           },
           "email_message": {
             "type": "string",
-            "maxLength": 800
+            "maxLength": 800,
+            "description": "Body of the email, or the name of a text of the email messages file.",
+            "example": "We changed the password of your account."
           },
           "notification_message": {
             "type": "string",
-            "maxLength": 800
+            "maxLength": 800,
+            "description": "Short text the bell of the front end shows.",
+            "example": "Your password was changed"
           },
           "another_message": {
             "type": "string",
-            "maxLength": 800
+            "maxLength": 800,
+            "description": "Extra text for the front end. The email does not use it.",
+            "example": "If it was not you, contact support."
           },
           "required_send_email": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "true = sending this notification also sends an email.",
+            "example": true
           },
           "email_template": {
             "type": [
               "string",
               "null"
             ],
-            "maxLength": 100
+            "maxLength": 100,
+            "description": "Name of the email template to use, or null for a plain text email.",
+            "example": "notification"
           },
           "action_text": {
             "type": [
               "string",
               "null"
             ],
-            "maxLength": 400
+            "maxLength": 400,
+            "description": "Text of the button of the email.",
+            "example": "Review my account"
           },
           "action_url": {
             "type": [
               "string",
               "null"
             ],
-            "maxLength": 800
+            "maxLength": 800,
+            "description": "Address the user opens when clicking the notification or the button of the email.",
+            "example": "https://example.com/account/security"
           },
           "language": {
             "type": [
               "string",
               "null"
             ],
-            "maxLength": 10
+            "maxLength": 10,
+            "description": "Language of the texts (a two-letter code).",
+            "example": "en"
           },
           "text_from_email_message_json": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "true = subject and messages are names of the email messages file, not plain texts.",
+            "example": false
+          },
+          "is_system": {
+            "type": "boolean",
+            "description": "true = the framework needs it: its texts can be edited but it cannot be deleted.",
+            "example": false,
+            "readOnly": true
           },
           "created_date": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When it was created.",
+            "example": "2026-01-15T10:30:00.000Z",
+            "readOnly": true
+          }
+        }
+      },
+      "NotificationEditInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Category of the notification. One of NOTIFICATIONS.TYPES of the configuration.",
+            "example": "SECURITY",
+            "enum": [
+              "GENERAL",
+              "SYSTEM",
+              "SECURITY",
+              "BILLING"
+            ]
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Subject of the email, or the name of a text of the email messages file.",
+            "example": "Your password was changed"
+          },
+          "email_message": {
+            "type": "string",
+            "maxLength": 800,
+            "description": "Body of the email, or the name of a text of the email messages file.",
+            "example": "We changed the password of your account."
+          },
+          "notification_message": {
+            "type": "string",
+            "maxLength": 800,
+            "description": "Short text the bell of the front end shows.",
+            "example": "Your password was changed"
+          },
+          "another_message": {
+            "type": "string",
+            "maxLength": 800,
+            "description": "Extra text for the front end. The email does not use it.",
+            "example": "If it was not you, contact support."
+          },
+          "required_send_email": {
+            "type": "boolean",
+            "description": "true = sending this notification also sends an email.",
+            "example": true
+          },
+          "email_template": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100,
+            "description": "Name of the email template to use, or null for a plain text email.",
+            "example": "notification"
+          },
+          "action_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 400,
+            "description": "Text of the button of the email.",
+            "example": "Review my account"
+          },
+          "action_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 800,
+            "description": "Address the user opens when clicking the notification or the button of the email.",
+            "example": "https://example.com/account/security"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10,
+            "description": "Language of the texts (a two-letter code).",
+            "example": "en"
+          },
+          "text_from_email_message_json": {
+            "type": "boolean",
+            "description": "true = subject and messages are names of the email messages file, not plain texts.",
+            "example": false
+          },
+          "is_deleted": {
+            "type": "boolean"
           }
         }
       },
@@ -26866,53 +27620,82 @@
         "properties": {
           "code": {
             "type": "string",
-            "maxLength": 60
+            "maxLength": 60,
+            "description": "Unique code that identifies the notification. Other code refers to it, so it cannot change after it was created.",
+            "example": "PASSWORD_CHANGED"
           },
           "subject": {
             "type": "string",
-            "maxLength": 100
+            "maxLength": 100,
+            "description": "Subject of the email, or the name of a text of the email messages file.",
+            "example": "Your password was changed"
           },
           "email_message": {
             "type": "string",
-            "maxLength": 800
+            "maxLength": 800,
+            "description": "Body of the email, or the name of a text of the email messages file.",
+            "example": "We changed the password of your account."
           },
           "type": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 40,
+            "description": "Category of the notification. One of NOTIFICATIONS.TYPES of the configuration.",
+            "example": "SECURITY",
+            "enum": [
+              "GENERAL",
+              "SYSTEM",
+              "SECURITY",
+              "BILLING"
+            ]
           },
           "notification_message": {
             "type": "string",
-            "maxLength": 800
+            "maxLength": 800,
+            "description": "Short text the bell of the front end shows.",
+            "example": "Your password was changed"
           },
           "another_message": {
             "type": "string",
-            "maxLength": 800
+            "maxLength": 800,
+            "description": "Extra text for the front end. The email does not use it.",
+            "example": "If it was not you, contact support."
           },
           "required_send_email": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "true = sending this notification also sends an email.",
+            "example": true
           },
           "email_template": {
             "type": [
               "string",
               "null"
             ],
-            "maxLength": 100
+            "maxLength": 100,
+            "description": "Name of the email template to use, or null for a plain text email.",
+            "example": "notification"
           },
           "action_text": {
             "type": [
               "string",
               "null"
             ],
-            "maxLength": 400
+            "maxLength": 400,
+            "description": "Text of the button of the email.",
+            "example": "Review my account"
           },
           "action_url": {
             "type": [
               "string",
               "null"
             ],
-            "maxLength": 800
+            "maxLength": 800,
+            "description": "Address the user opens when clicking the notification or the button of the email.",
+            "example": "https://example.com/account/security"
           },
           "text_from_email_message_json": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "true = subject and messages are names of the email messages file, not plain texts.",
+            "example": false
           },
           "is_deleted": {
             "type": "boolean"
@@ -26922,7 +27705,9 @@
               "string",
               "null"
             ],
-            "maxLength": 10
+            "maxLength": 10,
+            "description": "Language of the texts (a two-letter code).",
+            "example": "en"
           }
         }
       },

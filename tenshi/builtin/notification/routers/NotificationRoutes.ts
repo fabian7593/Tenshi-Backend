@@ -2,15 +2,16 @@
     The routes of the notification module: the CRUD of notification templates, also by code.
 */
 import { Request, Response, GenericRoutes,
-        RequestHandler, RequestHandlerBuilder, 
-        GenericController } from "@TenshiJS/modules/index";
+        RequestHandler, RequestHandlerBuilder } from "@TenshiJS/modules/index";
 
-import { NotificationDTO, Notification, requiredBodyListNotifications, regexValidationList } from '@TenshiJS/builtin/notification/index';
+import { NotificationDTO, NotificationController, requiredBodyListNotifications, regexValidationList } from '@TenshiJS/builtin/notification/index';
+import { config } from "@TenshiJS/index";
+import { routeRateLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
 import { NOTIFICATION_LIST } from "@TenshiJS/generics/CoreListSpecs";
 
 class NotificationRoutes extends GenericRoutes {
     constructor() {
-        super(new GenericController(Notification));
+        super(new NotificationController());
     }
 
     protected initializeRoutes() {
@@ -68,6 +69,21 @@ class NotificationRoutes extends GenericRoutes {
             this.getController().insert(requestHandler);
         });
         
+        // "Send me a test": the notification goes to the user who calls (needs the permission to edit notifications)
+        const testLimit = routeRateLimit("notification-test", () => config.NOTIFICATIONS.TEST_RATE_LIMIT);
+        this.router.post(`${this.getRouterName()}/send_test`, testLimit, async (req: Request, res: Response) => {
+            const requestHandler : RequestHandler =
+                                    new RequestHandlerBuilder(res,req)
+                                    .setAdapter(new NotificationDTO(req))
+                                    .setMethod("sendTestNotification")
+                                    .setRequiredFiles([req.body?.code])
+                                    .isValidateRole("NOTIFICATION")
+                                    .isRequireIdFromQueryParams(false)
+                                    .build();
+
+            (this.getController() as NotificationController).sendTest(requestHandler);
+        });
+
         this.router.put(`${this.getRouterName()}/edit`,  async (req: Request, res: Response) => {
             const requestHandler : RequestHandler = 
                                     new RequestHandlerBuilder(res,req)

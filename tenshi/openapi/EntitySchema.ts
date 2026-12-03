@@ -14,7 +14,54 @@ export interface FieldInfo {
     required: boolean;
 }
 
-const INTEGER_TYPES = new Set(["int", "integer", "tinyint", "smallint", "mediumint", "bigint", "int2", "int4", "int8"]);
+/**
+ * What an entity says about its fields in the contract (OpenAPI). It is ONE place per entity: a static property
+ * `apiDocs` on the class, next to its columns.
+ *
+ *   static apiDocs: EntityApiDocs = {
+ *       code: { description: "Unique code of the notification. It cannot change after it was created.", example: "WELCOME" },
+ *       type: { description: "...", example: "GENERAL", enum: () => config.NOTIFICATIONS.TYPES },   // a list or a function that gives it
+ *   };
+ *
+ * `editExcludes` lists the fields the edit (PUT/PATCH) body does not carry (they are read only after creating), so the
+ * front end shows them as read only. A field without docs gets the example the schema makes up ("<field>").
+ */
+export interface FieldApiDoc {
+    /** Short and clear, in English */
+    description?: string;
+    /** A real value, not a marker */
+    example?: unknown;
+    /** The values it accepts (a function is read each time the contract is built: the list may come from the configuration) */
+    enum?: string[] | (() => string[]);
+    /** The API never accepts it in a body: only answers carry it */
+    readOnly?: boolean;
+}
+export interface EntityApiDocs {
+    fields: Record<string, FieldApiDoc>;
+    /** Fields the edit body does not carry */
+    editExcludes?: string[];
+}
+
+/** The docs an entity declares (its own `apiDocs`), or null. */
+export function apiDocsOf(entity: Function): EntityApiDocs | null {
+    const docs = (entity as any).apiDocs;
+    return docs && typeof docs === "object" && docs.fields ? docs as EntityApiDocs : null;
+}
+
+/** [schema] with the description, the example, the enum and readOnly of [doc]. */
+function withDoc(schema: JsonSchema, doc: FieldApiDoc | undefined): JsonSchema {
+    if (!doc) return schema;
+    const values = typeof doc.enum === "function" ? doc.enum() : doc.enum;
+    return {
+        ...schema,
+        ...(doc.description !== undefined ? { description: doc.description } : {}),
+        ...(doc.example !== undefined ? { example: doc.example } : {}),
+        ...(values !== undefined ? { enum: values } : {}),
+        ...(doc.readOnly === true ? { readOnly: true } : {}),
+    };
+}
+
+const INTEGER_TYPES =new Set(["int", "integer", "tinyint", "smallint", "mediumint", "bigint", "int2", "int4", "int8"]);
 const NUMBER_TYPES = new Set(["float", "double", "decimal", "real", "numeric", "double precision"]);
 const TEXT_TYPES = new Set(["varchar", "char", "text", "tinytext", "mediumtext", "longtext", "uuid", "string", "character varying", "nvarchar"]);
 
@@ -59,6 +106,7 @@ function chainOf(entity: Function): Function[] {
 /** The fields of an entity class by property name (an empty map for anything that is not an entity). */
 export function fieldsOf(entity: Function): Map<string, FieldInfo> {
     const fields = new Map<string, FieldInfo>();
+    const docs = apiDocsOf(entity);
     const storage = getMetadataArgsStorage();
     const generated = new Set(storage.generations.filter(item => chainOf(entity).includes(item.target as Function)).map(item => item.propertyName));
     for (const owner of chainOf(entity).reverse()) {
@@ -67,7 +115,7 @@ export function fieldsOf(entity: Function): Map<string, FieldInfo> {
             const designType = typeof Reflect !== "undefined" && (Reflect as any).getMetadata
                 ? (Reflect as any).getMetadata("design:type", owner.prototype, column.propertyName) : undefined;
             const nullable = options.nullable === true;
-            const base = typeSchema(options.type, designType, options.length);
+            const base = withDoc(typeSchema(options.type, designType, options.length), docs?.fields[column.propertyName]);
             fields.set(column.propertyName, {
                 schema: nullable ? orNull(base) : base,
                 required: !nullable && options.default === undefined && !generated.has(column.propertyName)

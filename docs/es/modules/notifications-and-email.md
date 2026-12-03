@@ -257,6 +257,31 @@ Importante: `POST /usernotification/add` solo **guarda** la fila; no envía el c
 | `/usernotification/get`, `get_all`, `is_read`, `delete` | `USER_NOTIFICATION` (administrador y cliente; un cliente solo alcanza sus propias filas) |
 | `POST /email/send_email`, `/email/send_email_all_users` | `SEND_MAIL` (administrador) |
 
+### Notificaciones para un front end (2.1g)
+
+- **Tipos:** `type` debe ser uno de `NOTIFICATIONS.TYPES` (por defecto `GENERAL`, `SYSTEM`, `SECURITY`, `BILLING`); si no, `400` con `data: { reason: "invalid_type", field: "type" }`.
+- **Código fijo:** una edición con otro `code` responde `400` `code_immutable`; el cuerpo de editar del contrato no trae `code`.
+- **Notificaciones del sistema:** `is_system = 1` (la migración marca `WELCOME`) no se puede borrar (`400` `system_notification`); sus textos sí se editan. `is_system` es solo lectura.
+- **La campana:** `GET /usernotification/mine` (solo las de quien llama, las más nuevas primero, paginada, con `notification_message`, `action_url`, `action_text`, `type` e `is_read`), `GET /usernotification/unread_count`, `PUT /usernotification/mark_read?id=` y `PUT /usernotification/read_all`. El id de otro usuario da `404`.
+- **Enviarme una de prueba:** `POST /notification/send_test { code }` (permiso `NOTIFICATION` editar, límite `NOTIFICATIONS.TEST_RATE_LIMIT`) la envía a quien llama y responde `{ code, channels }`.
+- **Listas para las pantallas:** `GET /app/capabilities` trae `notifications { types, email_templates, languages }`.
+
+### Documentar los campos de una entidad
+
+El documento OpenAPI toma la `description`, el `example`, el `enum` y `readOnly` de cada campo de **un solo lugar por entidad**: un `static apiDocs` en la clase, junto a sus columnas (mira `tenshi/entity/Notification.ts`).
+
+```ts
+static readonly apiDocs: EntityApiDocs = {
+  fields: {
+    code: { description: "Unique code of the thing.", example: "WELCOME" },
+    type: { description: "Its category.", example: "GENERAL", enum: () => config.NOTIFICATIONS.TYPES }, // una lista o una función
+  },
+  editExcludes: ["code"],   // el cuerpo de editar (<Entidad>EditInput) no los trae: el front los muestra de solo lectura
+};
+```
+
+Un campo sin docs recibe el ejemplo que inventa el esquema. Los ejemplos de los cuerpos de las operaciones salen de estos mismos valores. Corre `npm run contract` después de cambiarlos.
+
 ## 4. Por qué se hizo así
 
 - **Decisión:** el proveedor de correo es una interfaz más una fábrica, y un proveedor al que le falta configuración baja a `log`. Mira el [ADR 0008](../adr/0008-modules-as-single-source-of-truth.md): cada módulo declara sus rutas y permisos en un solo lugar (`defineModule`), y el proveedor de correo sigue la misma forma Adapter + Factory que los adaptadores de base de datos.

@@ -42,6 +42,86 @@ export default  class UserNotificationController extends GenericController{
         });
     }
 
+    /** The conditions of "the notifications of the user who calls": never the ones of another user, whatever the role. */
+    private ofCaller(userId: string, extra: Record<string, unknown> = {}): any {
+        return { relations: { notification: true }, where: { user_receive: { id: userId }, ...extra }, order: { created_date: "DESC", id: "DESC" } };
+    }
+
+    /** What the bell of the front end shows of one notification. */
+    private bellItem(row: UserNotification): any {
+        const template: Notification | null = row.notification ?? null;
+        return {
+            id: row.id,
+            notification_code: template?.code ?? null,
+            type: template?.type ?? null,
+            subject: row.subject,
+            notification_message: row.notification_message || template?.notification_message || "",
+            action_url: template?.action_url ?? null,
+            action_text: template?.action_text ?? null,
+            is_read: Boolean(row.is_read),
+            created_date: row.created_date,
+        };
+    }
+
+    /** GET /usernotification/mine: the notifications of the user who calls, newest first, paginated. */
+    async mine(reqHandler: RequestHandler): Promise<any> {
+        return this.getService().getAllService(reqHandler, async (jwtData, httpExec, page, size) => {
+            try {
+                const options = this.ofCaller(String(jwtData.id));
+                const rows: UserNotification[] = (await this.getRepository().findAll(true, options, page, size)) ?? [];
+                const pagination = await this.getRepository().count(true, options, page, size);
+                return httpExec.successAction(rows.map(row => this.bellItem(row)), ConstHTTPRequest.GET_ALL_SUCCESS, pagination);
+            } catch (error: any) {
+                return await httpExec.databaseError(error, jwtUserId(jwtData), reqHandler.getMethod(), this.getControllerName());
+            }
+        });
+    }
+
+    /** GET /usernotification/unread_count: how many unread notifications the user who calls has. */
+    async unreadCount(reqHandler: RequestHandler): Promise<any> {
+        return this.getService().getAllService(reqHandler, async (jwtData, httpExec, page, size) => {
+            try {
+                const pagination = await this.getRepository().count(true, this.ofCaller(String(jwtData.id), { is_read: false }), page, size);
+                return httpExec.successAction({ unread: pagination?.total ?? 0 }, ConstHTTPRequest.GET_ALL_SUCCESS);
+            } catch (error: any) {
+                return await httpExec.databaseError(error, jwtUserId(jwtData), reqHandler.getMethod(), this.getControllerName());
+            }
+        });
+    }
+
+    /** PUT /usernotification/mark_read?id=: marks one notification of the user who calls as read (another user's is a 404). */
+    async markMine(reqHandler: RequestHandler): Promise<any> {
+        return this.getService().updateService(reqHandler, async (jwtData, httpExec, id) => {
+            if (id === null || id === undefined) {
+                return httpExec.paramsError();
+            }
+            try {
+                const own: UserNotification[] = (await this.getRepository().findAll(true, this.ofCaller(String(jwtData.id), { id }), 1, 1)) ?? [];
+                if (own.length === 0) {
+                    return httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.DONT_EXISTS);
+                }
+                await this.updateAndNotify(reqHandler, id, { is_read: true });
+                return httpExec.successAction(this.bellItem({ ...own[0], is_read: true } as UserNotification), ConstHTTPRequest.UPDATE_SUCCESS);
+            } catch (error: any) {
+                return await httpExec.databaseError(error, jwtUserId(jwtData), reqHandler.getMethod(), this.getControllerName());
+            }
+        });
+    }
+
+    /** PUT /usernotification/read_all: marks every unread notification of the user who calls as read. */
+    async readAll(reqHandler: RequestHandler): Promise<any> {
+        return this.getService().updateService(reqHandler, async (jwtData, httpExec) => {
+            try {
+                const result = await (this.getRepository() as unknown as GenericRepository).getRepository().createQueryBuilder()
+                    .update(UserNotification).set({ is_read: true })
+                    .where("user_receive = :userId AND is_read = 0 AND is_deleted = 0", { userId: String(jwtData.id) }).execute();
+                return httpExec.successAction({ marked: result.affected ?? 0 }, ConstHTTPRequest.UPDATE_SUCCESS);
+            } catch (error: any) {
+                return await httpExec.databaseError(error, jwtUserId(jwtData), reqHandler.getMethod(), this.getControllerName());
+            }
+        });
+    }
+
     /** PUT /usernotification/is_read?id=: marks it as read (inside the scope of the route: the owner). */
     async update(reqHandler: RequestHandler): Promise<any>{
         return this.getService().updateService(reqHandler, async (jwtData, httpExec, id) => {

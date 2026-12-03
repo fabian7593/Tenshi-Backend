@@ -23,6 +23,18 @@ export function availableEmailLanguages(): string[] {
     }
 }
 
+/** The names (without ".html") of the HTML templates of the project (the folder of URL_FILES.TEMPLATES_PATH), sorted. */
+export function availableHtmlTemplates(): string[] {
+    try {
+        return fs.readdirSync(templatesDir())
+            .map(name => /^([A-Za-z0-9_-]+)\.html$/.exec(name)?.[1])
+            .filter((name): name is string => typeof name === "string")
+            .sort();
+    } catch {
+        return [];
+    }
+}
+
 /**
  * Loads the JSON file of messages for the selected language.
  *

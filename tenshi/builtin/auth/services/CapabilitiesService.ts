@@ -3,7 +3,8 @@ import { configuredOAuthProviders } from "@TenshiJS/oauth/OAuthConfig";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import EmailService from "@TenshiJS/services/EmailServices/EmailService";
-import { availableEmailLanguages } from "@TenshiJS/utils/htmlTemplateUtils";
+import { availableEmailLanguages, availableHtmlTemplates } from "@TenshiJS/utils/htmlTemplateUtils";
+import { allEmailDefinitions } from "@TenshiJS/services/EmailServices/EmailCatalog";
 import { TwoFactorService } from "@TenshiJS/builtin/auth/services/TwoFactorService";
 
 /*
@@ -31,6 +32,15 @@ export interface Capabilities {
     news_emails: boolean;
     /** The languages of the emails of the backend */
     languages: string[];
+    /** What a front end needs to build the screens of the notifications (no secret, no user data) */
+    notifications: {
+        /** NOTIFICATIONS.TYPES of the configuration: the types a notification accepts */
+        types: string[];
+        /** The emails of the catalog plus the HTML templates of the project: the values email_template accepts */
+        email_templates: string[];
+        /** The languages the server has texts for */
+        languages: string[];
+    };
 }
 
 /** How many seconds the answer is kept (the header Cache-Control of the route and the memory of the service). */
@@ -56,6 +66,11 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
         sessions: { max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT },
         news_emails: isModuleActive("email"),
         languages: availableEmailLanguages(),
+        notifications: {
+            types: [...config.NOTIFICATIONS.TYPES],
+            email_templates: Array.from(new Set([...allEmailDefinitions().map(definition => definition.id), ...availableHtmlTemplates()])).sort(),
+            languages: availableEmailLanguages(),
+        },
     };
 }
 

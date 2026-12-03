@@ -256,6 +256,31 @@ Important: `POST /usernotification/add` only **stores** the row; it does not sen
 | `/usernotification/get`, `get_all`, `is_read`, `delete` | `USER_NOTIFICATION` (administrator and client; a client only reaches its own rows) |
 | `POST /email/send_email`, `/email/send_email_all_users` | `SEND_MAIL` (administrator) |
 
+### Notifications for a front end (2.1g)
+
+- **Types:** `type` must be one of `NOTIFICATIONS.TYPES` (default `GENERAL`, `SYSTEM`, `SECURITY`, `BILLING`); otherwise `400` with `data: { reason: "invalid_type", field: "type" }`.
+- **Fixed code:** an edit with another `code` answers `400` `code_immutable`; the edit body of the contract has no `code`.
+- **System notifications:** `is_system = 1` (the migration marks `WELCOME`) cannot be deleted (`400` `system_notification`); their texts can be edited. `is_system` is read only.
+- **The bell:** `GET /usernotification/mine` (only the caller's, newest first, paginated, with `notification_message`, `action_url`, `action_text`, `type` and `is_read`), `GET /usernotification/unread_count`, `PUT /usernotification/mark_read?id=` and `PUT /usernotification/read_all`. Another user's id is a `404`.
+- **Send me a test:** `POST /notification/send_test { code }` (permission `NOTIFICATION` update, limit `NOTIFICATIONS.TEST_RATE_LIMIT`) sends it to the caller and answers `{ code, channels }`.
+- **Lists for the screens:** `GET /app/capabilities` has `notifications { types, email_templates, languages }`.
+
+### Documenting the fields of an entity
+
+The OpenAPI document takes the `description`, the `example`, the `enum` and `readOnly` of each field from **one place per entity**: a `static apiDocs` on the class, next to its columns (see `tenshi/entity/Notification.ts`).
+
+```ts
+static readonly apiDocs: EntityApiDocs = {
+  fields: {
+    code: { description: "Unique code of the thing.", example: "WELCOME" },
+    type: { description: "Its category.", example: "GENERAL", enum: () => config.NOTIFICATIONS.TYPES }, // a list or a function
+  },
+  editExcludes: ["code"],   // the edit body (<Entity>EditInput) does not carry them: the front end shows them read only
+};
+```
+
+A field without docs gets the example the schema makes up. The examples of the bodies of the operations come from these same values. Run `npm run contract` after changing them.
+
 ## 4. Why it was built this way
 
 - **Decision:** the email provider is an interface plus a factory, and a provider with missing settings degrades to `log`. See [ADR 0008](../adr/0008-modules-as-single-source-of-truth.md): each module declares its routes and permissions in one place (`defineModule`), and the email provider follows the same Adapter + Factory shape as the database adapters.

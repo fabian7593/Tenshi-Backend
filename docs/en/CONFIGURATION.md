@@ -958,6 +958,15 @@ limit `uploads.max_file_mb` in the database. See [Uploads (tus), files and impor
 | `UPLOADS.EXTRACT_MAX_MB` | number | `50` | live | — | Largest PDF or DOCX whose text is extracted (the file is read into memory). |
 | `UPLOADS.EXTRACT_MAX_CHARS` | integer | `2000000` | live | — | Characters of text kept per extraction. |
 
+### NOTIFICATIONS
+
+The types a notification may have, and the limit of the "send me a test" button of the notification screens.
+
+| Key | Type | Default | Applied | Env var | What it does |
+|-----|------|---------|---------|---------|--------------|
+| `NOTIFICATIONS.TYPES` | list of texts | `["GENERAL", "SYSTEM", "SECURITY", "BILLING"]` | live | — | The values `type` accepts when a notification is created or edited (`400` with `data.reason: "invalid_type"` otherwise). Each name is UPPER_CASE with `_` (up to 40 characters); `config check` reports an empty list or a bad name. The list is also in the OpenAPI document (`enum`) and in `GET /app/capabilities` (`notifications.types`). |
+| `NOTIFICATIONS.TEST_RATE_LIMIT` | `{ ENABLED, MAX_REQUESTS, WINDOW_SECONDS }` | `{ true, 5, 60 }` | live | — | Limit per user of `POST /notification/send_test`. |
+
 ### OPENAPI
 
 The contract of the API (module `openapi`, on by default): `GET /openapi.json` and the Swagger UI at

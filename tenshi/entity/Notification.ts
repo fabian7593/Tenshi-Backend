@@ -3,9 +3,33 @@
 */
 // tenshi/entity/Notification.ts
 import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
+import ConfigManager from "tenshi/config/ConfigManager";
+import type { EntityApiDocs } from "tenshi/openapi/EntitySchema";
 
 @Entity("notifications")
 export class Notification {
+  /** What the contract (OpenAPI) says about each field: see EntityApiDocs. The type list is the one of the configuration. */
+  static readonly apiDocs: EntityApiDocs = {
+    fields: {
+      id: { description: "Identifier of the notification.", example: 3, readOnly: true },
+      code: { description: "Unique code that identifies the notification. Other code refers to it, so it cannot change after it was created.", example: "PASSWORD_CHANGED" },
+      type: { description: "Category of the notification. One of NOTIFICATIONS.TYPES of the configuration.", example: "SECURITY", enum: () => ConfigManager.getInstance().getConfig().NOTIFICATIONS.TYPES },
+      subject: { description: "Subject of the email, or the name of a text of the email messages file.", example: "Your password was changed" },
+      email_message: { description: "Body of the email, or the name of a text of the email messages file.", example: "We changed the password of your account." },
+      another_message: { description: "Extra text for the front end. The email does not use it.", example: "If it was not you, contact support." },
+      notification_message: { description: "Short text the bell of the front end shows.", example: "Your password was changed" },
+      required_send_email: { description: "true = sending this notification also sends an email.", example: true },
+      text_from_email_message_json: { description: "true = subject and messages are names of the email messages file, not plain texts.", example: false },
+      email_template: { description: "Name of the email template to use, or null for a plain text email.", example: "notification" },
+      action_url: { description: "Address the user opens when clicking the notification or the button of the email.", example: "https://example.com/account/security" },
+      action_text: { description: "Text of the button of the email.", example: "Review my account" },
+      language: { description: "Language of the texts (a two-letter code).", example: "en" },
+      is_system: { description: "true = the framework needs it: its texts can be edited but it cannot be deleted.", example: false, readOnly: true },
+      created_date: { description: "When it was created.", example: "2026-01-15T10:30:00.000Z", readOnly: true },
+    },
+    editExcludes: ["code"],
+  };
+
   @PrimaryGeneratedColumn({ type: "int" })
   id: number;
 
@@ -14,10 +38,9 @@ export class Notification {
   code: string;
 
   //This is the type of notificaction, it can be used to categorize notifications.
-  @Column({ type: "enum", 
-            enum: ["APPOINTMENT", "APPOINTMENT_CREDIT", "GENERAL", "SYSTEM"], 
-            default: "GENERAL" })
-  type: string; 
+  //The allowed values come from NOTIFICATIONS.TYPES in the configuration (checked on create and edit), not from the column.
+  @Column({ type: "varchar", length: 40, default: "GENERAL" })
+  type: string;
 
   //This is the subject of the notification, you can write the specific subject, or just the name from the emailMessages.json
   @Column({ type: "varchar", length: 100, charset: "utf8mb4", collation: "utf8mb4_unicode_ci" })
@@ -59,6 +82,10 @@ export class Notification {
   // This is the language of the notification, you can use the default language from the config, or just send a specific language
   @Column({ type: "varchar", length: 10, nullable: true, default: "es" })
   language: string | null;
+
+  // 1 = a notification the framework needs (WELCOME...): it cannot be deleted, its texts can be edited.
+  @Column({ type: "tinyint", default: 0 })
+  is_system: boolean;
 
   @Column({ type: "tinyint", default: 0 })
   is_deleted: boolean;

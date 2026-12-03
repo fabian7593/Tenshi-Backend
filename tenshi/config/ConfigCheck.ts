@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import {
     AppConfig, ENV_OVERRIDES, ENVIRONMENT_NAME, activeEnvironment, applyEnvOverrides, defaultSearchDirs, environmentConfigFile,
-    normalizeConfig, removedConfigKeysIn, resolveConfigPath, DEV_CONFIG_FILE, PASSWORD_POLICY_LIMITS,
+    normalizeConfig, notificationTypesProblems, removedConfigKeysIn, resolveConfigPath, DEV_CONFIG_FILE, PASSWORD_POLICY_LIMITS,
 } from "tenshi/config/ConfigManager";
 import { loadEnvFile } from "tenshi/config/EnvFile";
 import { OPTIONAL_SECRETS, REQUIRED_SECRETS, findProductionConfigProblems, readDevelopmentConfig } from "tenshi/config/StartupGuard";
@@ -315,6 +315,7 @@ export function checkConfig(options: ConfigCheckOptions = {}): ConfigCheckResult
     result.problems.push(...passwordPolicyProblems(isPlainObject(raw) && isPlainObject(raw.AUTH) ? raw.AUTH.PASSWORD_POLICY : undefined));
     // The look of the emails (colors, contrast) and where their buttons lead
     result.problems.push(...findBrandProblems(config));
+    result.problems.push(...notificationTypesProblems(isPlainObject(raw) ? raw.NOTIFICATIONS : undefined));
     result.warnings.push(...emailLinkAdvice(config));
     const blocklistProblem = blocklistFileProblem(config);
     if (blocklistProblem !== null) result.problems.push(blocklistProblem);

@@ -524,6 +524,14 @@ export interface PlansConfig {
  * The credits of the AI (module credits). The packs, their prices and the rates of the
  * models are NOT here: they live in the database (credit_packs, ai_credit_rates).
  */
+/** The notifications: the types a notification may have (the list the front end shows, and what create/edit accept). */
+export interface NotificationsConfig {
+    /** Names in UPPER_CASE with "_" (a project that used APPOINTMENT adds it here). Default: GENERAL, SYSTEM, SECURITY, BILLING */
+    TYPES: string[];
+    /** The limit of POST /notification/send_test (the "send me a test" button), per user */
+    TEST_RATE_LIMIT: { ENABLED: boolean; MAX_REQUESTS: number; WINDOW_SECONDS: number };
+}
+
 export interface CreditsConfig {
     /** false (default) = the credits of a period of the plan expire when the period ends; true = they add up */
     ROLLOVER: boolean;
@@ -1022,6 +1030,7 @@ export interface AppConfig {
     CREDITS: CreditsConfig;
     CACHE: CacheConfig;
     UPLOADS: UploadsConfig;
+    NOTIFICATIONS: NotificationsConfig;
     OPENAPI: OpenApiConfig;
     EMBEDDINGS: EmbeddingsConfig;
     MATCHER: MatcherConfig;
@@ -1486,6 +1495,8 @@ export function normalizeConfig(config: any): AppConfig {
     config.CACHE = normalizeCacheConfig(config.CACHE);
     // Large files
     config.UPLOADS = normalizeUploadsConfig(config.UPLOADS);
+    // The types of the notifications
+    config.NOTIFICATIONS = normalizeNotificationsConfig(config.NOTIFICATIONS);
     // The contract of the API
     config.OPENAPI = normalizeOpenApiConfig(config.OPENAPI);
     // The embeddings and the thresholds of the semantic matcher
@@ -2193,6 +2204,40 @@ export function normalizeCacheConfig(raw: unknown): CacheConfig {
         HTTP: { RULES: rules.map(normalizeHttpCacheRule).filter((rule): rule is HttpCacheRule => rule !== null) },
     };
 }
+/** The default notification types. */
+export const DEFAULT_NOTIFICATION_TYPES: ReadonlyArray<string> = ["GENERAL", "SYSTEM", "SECURITY", "BILLING"];
+
+/** A notification type: UPPER_CASE words joined by "_" (up to 40 characters, the size of the column). */
+export const NOTIFICATION_TYPE_PATTERN = /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$/;
+
+/** What is wrong with NOTIFICATIONS.TYPES as written in the file (names only). Used by `config check`. */
+export function notificationTypesProblems(raw: unknown): string[] {
+    if (raw === undefined) return [];
+    const section = objectOrEmpty(raw);
+    const types = section.TYPES;
+    if (types === undefined) return [];
+    if (!Array.isArray(types) || types.length === 0) return ["NOTIFICATIONS.TYPES must be a list with at least one type"];
+    const bad = types.filter(type => typeof type !== "string" || type.length > 40 || !NOTIFICATION_TYPE_PATTERN.test(type));
+    return bad.length > 0 ? ["NOTIFICATIONS.TYPES has names that are not UPPER_CASE words joined by \"_\" (up to 40 characters)"] : [];
+}
+
+/** NOTIFICATIONS with every key filled: a list that is not valid falls back to the default one (`config check` reports it). */
+export function normalizeNotificationsConfig(raw: unknown): NotificationsConfig {
+    const section = objectOrEmpty(raw);
+    const types = section.TYPES;
+    const limit = objectOrEmpty(section.TEST_RATE_LIMIT);
+    const valid =Array.isArray(types) && types.length > 0
+        && types.every(type => typeof type === "string" && type.length <= 40 && NOTIFICATION_TYPE_PATTERN.test(type));
+    return {
+        TYPES: valid ? Array.from(new Set(types as string[])) : [...DEFAULT_NOTIFICATION_TYPES],
+        TEST_RATE_LIMIT: {
+            ENABLED: flag(limit.ENABLED, true),
+            MAX_REQUESTS: Math.floor(positiveNumber(limit.MAX_REQUESTS, 5)),
+            WINDOW_SECONDS: Math.floor(positiveNumber(limit.WINDOW_SECONDS, 60)),
+        },
+    };
+}
+
 /** UPLOADS with every key filled. */
 export function normalizeUploadsConfig(raw: unknown): UploadsConfig {
     const uploads = objectOrEmpty(raw);

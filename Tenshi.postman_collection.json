@@ -8276,7 +8276,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"code\": \"<code>\",\n    \"subject\": \"<subject>\",\n    \"email_message\": \"<email_message>\",\n    \"type\": \"<type>\",\n    \"notification_message\": \"<notification_message>\",\n    \"another_message\": \"<another_message>\",\n    \"required_send_email\": false,\n    \"email_template\": \"<email_template>\",\n    \"action_text\": \"<action_text>\",\n    \"action_url\": \"<action_url>\",\n    \"text_from_email_message_json\": false,\n    \"is_deleted\": false,\n    \"language\": \"<language>\"\n}",
+              "raw": "{\n    \"code\": \"PASSWORD_CHANGED\",\n    \"subject\": \"Your password was changed\",\n    \"email_message\": \"We changed the password of your account.\",\n    \"type\": \"SECURITY\",\n    \"notification_message\": \"Your password was changed\",\n    \"another_message\": \"If it was not you, contact support.\",\n    \"required_send_email\": true,\n    \"email_template\": \"notification\",\n    \"action_text\": \"Review my account\",\n    \"action_url\": \"https://example.com/account/security\",\n    \"text_from_email_message_json\": false,\n    \"is_deleted\": false,\n    \"language\": \"en\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -8355,7 +8355,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"code\": \"<code>\",\n    \"subject\": \"<subject>\",\n    \"email_message\": \"<email_message>\",\n    \"type\": \"<type>\",\n    \"notification_message\": \"<notification_message>\",\n    \"another_message\": \"<another_message>\",\n    \"required_send_email\": false,\n    \"email_template\": \"<email_template>\",\n    \"action_text\": \"<action_text>\",\n    \"action_url\": \"<action_url>\",\n    \"text_from_email_message_json\": false,\n    \"is_deleted\": false,\n    \"language\": \"<language>\"\n}",
+              "raw": "{\n    \"type\": \"SECURITY\",\n    \"subject\": \"Your password was changed\",\n    \"email_message\": \"We changed the password of your account.\",\n    \"notification_message\": \"Your password was changed\",\n    \"another_message\": \"If it was not you, contact support.\",\n    \"required_send_email\": true,\n    \"email_template\": \"notification\",\n    \"action_text\": \"Review my account\",\n    \"action_url\": \"https://example.com/account/security\",\n    \"language\": \"en\",\n    \"text_from_email_message_json\": false,\n    \"is_deleted\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -8496,6 +8496,44 @@
                 "Notification",
                 "get_by_code"
               ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /Notification/send_test",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/Notification/send_test",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "Notification",
+                "send_test"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"code\": \"PASSWORD_CHANGED\",\n    \"subject\": \"Your password was changed\",\n    \"email_message\": \"We changed the password of your account.\",\n    \"type\": \"SECURITY\",\n    \"notification_message\": \"Your password was changed\",\n    \"another_message\": \"If it was not you, contact support.\",\n    \"required_send_email\": true,\n    \"email_template\": \"notification\",\n    \"action_text\": \"Review my account\",\n    \"action_url\": \"https://example.com/account/security\",\n    \"text_from_email_message_json\": false,\n    \"is_deleted\": false,\n    \"language\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "response": []
@@ -8719,6 +8757,140 @@
                   "language": "json"
                 }
               }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /usernotification/mark_read",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/usernotification/mark_read",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "usernotification",
+                "mark_read"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"user_send_id\": null,\n    \"user_receive_id\": null,\n    \"notification_code\": null,\n    \"is_read\": null,\n    \"subject\": null,\n    \"payload\": null,\n    \"another_message\": null,\n    \"email_message\": null,\n    \"notification_message\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /usernotification/mine",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/usernotification/mine",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "usernotification",
+                "mine"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /usernotification/read_all",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/usernotification/read_all",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "usernotification",
+                "read_all"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"user_send_id\": null,\n    \"user_receive_id\": null,\n    \"notification_code\": null,\n    \"is_read\": null,\n    \"subject\": null,\n    \"payload\": null,\n    \"another_message\": null,\n    \"email_message\": null,\n    \"notification_message\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /usernotification/unread_count",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/usernotification/unread_count",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "usernotification",
+                "unread_count"
+              ]
             }
           },
           "response": []

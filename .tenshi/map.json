@@ -805,6 +805,7 @@
           "tenshi/builtin/notification/routers/UserNotificationRoutes.ts"
         ],
         "controllers": [
+          "tenshi/builtin/notification/controllers/NotificationController.ts",
           "tenshi/builtin/notification/controllers/UserNotificationController.ts"
         ]
       },
@@ -841,6 +842,11 @@
         },
         {
           "method": "POST",
+          "path": "/Notification/send_test",
+          "access": "role:NOTIFICATION"
+        },
+        {
+          "method": "POST",
           "path": "/usernotification/add",
           "access": "user_notification.create"
         },
@@ -863,6 +869,26 @@
           "method": "PUT",
           "path": "/usernotification/is_read",
           "access": "user_notification.update"
+        },
+        {
+          "method": "PUT",
+          "path": "/usernotification/mark_read",
+          "access": "role:USER_NOTIFICATION"
+        },
+        {
+          "method": "GET",
+          "path": "/usernotification/mine",
+          "access": "role:USER_NOTIFICATION"
+        },
+        {
+          "method": "PUT",
+          "path": "/usernotification/read_all",
+          "access": "role:USER_NOTIFICATION"
+        },
+        {
+          "method": "GET",
+          "path": "/usernotification/unread_count",
+          "access": "role:USER_NOTIFICATION"
         }
       ],
       "events": [

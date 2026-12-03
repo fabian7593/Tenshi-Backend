@@ -82,6 +82,8 @@ describeWithDb('e2e: review of every module route (right role, role without perm
             await ds.query('DELETE FROM user_notifications WHERE user_receive IN (?)', [userIds]);
             await ds.getRepository(Document).delete({ user_id: In(userIds) });
         }
+        // The ones the tests sent (also to the admin, who is not a user of the run) before their notifications go
+        await ds.query('DELETE FROM user_notifications WHERE notification LIKE ?', [`${run}%`]);
         await ds.query('DELETE FROM semantic_notes WHERE title LIKE ?', [`${run}%`]);
         await ds.getRepository(Notification).delete({ code: Like(`${run}%`) });
         await ds.getRepository(UnitDynamicCentral).delete({ code: Like(`${run}-%`) });
@@ -309,6 +311,96 @@ describeWithDb('e2e: review of every module route (right role, role without perm
         expect((await api().delete('/usernotification/delete').query({ id }).set(as('other'))).status).toBe(403);
         expect((await api().delete('/usernotification/delete').query({ id }).set(as('customer'))).status).toBe(200);
         expect((await api().delete('/usernotification/delete').query({ id }).set(as('customer'))).status).toBe(404);
+    });
+
+    it('notification 2.1: types from the configuration, fixed code, system notifications, send_test, capabilities', async () => {
+        const code = `${run}T1`;
+        const body = { code, subject: 'Tipo', email_message: 'Mensaje' };
+        // A type that is not in NOTIFICATIONS.TYPES is refused, with the reason and the field
+        const bad = await api().post('/notification/add').set(as('admin')).send({ ...body, type: 'APPOINTMENT' });
+        expect(bad.status).toBe(400);
+        expect(bad.body.data).toEqual({ reason: 'invalid_type', field: 'type' });
+        const added = await api().post('/notification/add').set(as('admin')).send({ ...body, type: 'SECURITY' });
+        expect(added.status).toBe(200);
+        expect(added.body.data).toEqual(expect.objectContaining({ type: 'SECURITY', is_system: false }));
+        const id = added.body.data.id;
+        // Edit: a bad type, a different code (refused) and the same code (fine)
+        const badEdit = await api().put('/notification/edit').query({ id }).set(as('admin')).send({ type: 'NOPE' });
+        expect(badEdit.body.data).toEqual({ reason: 'invalid_type', field: 'type' });
+        const renamed = await api().put('/notification/edit').query({ id }).set(as('admin')).send({ code: `${code}X` });
+        expect(renamed.status).toBe(400);
+        expect(renamed.body.data).toEqual({ reason: 'code_immutable', field: 'code' });
+        expect((await api().put('/notification/edit').query({ id }).set(as('admin')).send({ code, type: 'BILLING' })).body.data.type).toBe('BILLING');
+
+        // A notification of the system: its texts can change, it cannot be deleted
+        const ds = await Database.getInstance();
+        await ds.query('UPDATE notifications SET is_system = 1 WHERE code = ?', [code]);
+        expect((await api().put('/notification/edit').query({ id }).set(as('admin')).send({ subject: 'Nuevo' })).status).toBe(200);
+        const refused = await api().delete('/notification/delete').query({ id }).set(as('admin'));
+        expect(refused.status).toBe(400);
+        expect(refused.body.data).toEqual({ reason: 'system_notification' });
+        await ds.query('UPDATE notifications SET is_system = 0 WHERE code = ?', [code]);
+
+        // "Send me a test": to the user who calls, and it says the channels
+        const test = await api().post('/notification/send_test').set(as('admin')).send({ code });
+        expect(test.status).toBe(200);
+        expect(test.body.data).toEqual({ code, channels: ['in_app'] });
+        expect((await api().post('/notification/send_test').set(as('admin')).send({ code: 'NOPE-NOPE' })).status).toBe(404);
+        expect((await api().post('/notification/send_test').set(as('admin')).send({})).status).toBe(400);
+        expect((await api().post('/notification/send_test').set(as('customer')).send({ code })).status).toBe(403);
+        // The limit of frequency: after a few calls the endpoint answers 429
+        const statuses: number[] = [];
+        for (let i = 0; i < config.NOTIFICATIONS.TEST_RATE_LIMIT.MAX_REQUESTS + 2; i++) {
+            statuses.push((await api().post('/notification/send_test').set(as('admin')).send({ code })).status);
+        }
+        expect(statuses).toContain(429);
+
+        // The delete of a normal notification works
+        expect((await api().delete('/notification/delete').query({ id }).set(as('admin'))).status).toBe(200);
+
+        // The lists of the front end
+        const capabilities = await api().get('/app/capabilities').set('x-api-key', apiKey);
+        expect(capabilities.body.data.notifications.types).toEqual(config.NOTIFICATIONS.TYPES);
+        expect(capabilities.body.data.notifications.email_templates).toEqual(expect.arrayContaining(['notificationEmail']));
+        expect(capabilities.body.data.notifications.languages).toEqual(expect.arrayContaining(['en']));
+        await ds.query('DELETE FROM user_notifications WHERE user_receive IN (?)', [[ids.admin].filter(Boolean)]).catch(() => undefined);
+    });
+
+    it('usernotification 2.1: the bell lists, counts and marks only the notifications of who calls', async () => {
+        const code = `${run}B1`;
+        expect((await api().post('/notification/add').set(as('admin')).send({ code, subject: 'Campana', email_message: 'm', notification_message: 'Hola campana', type: 'GENERAL' })).status).toBe(200);
+        const first = await api().post('/usernotification/add').set(as('admin')).send({ user_receive_id: ids.customer, notification_code: code });
+        const second = await api().post('/usernotification/add').set(as('admin')).send({ user_receive_id: ids.customer, notification_code: code });
+        const foreign = await api().post('/usernotification/add').set(as('admin')).send({ user_receive_id: ids.other, notification_code: code });
+        expect([first.status, second.status, foreign.status]).toEqual([200, 200, 200]);
+
+        // Newest first, only the caller's, with the texts of the bell
+        const mine = await api().get('/usernotification/mine').set(as('customer'));
+        expect(mine.status).toBe(200);
+        expect(mine.body.data.map((n: any) => n.id)).toEqual([second.body.data.id, first.body.data.id]);
+        expect(mine.body.data[0]).toEqual(expect.objectContaining({ notification_code: code, type: 'GENERAL', notification_message: 'Hola campana', is_read: false }));
+        expect(mine.body.pagination.total).toBe(2);
+        expect((await api().get('/usernotification/mine').query({ page: 1, size: 1 }).set(as('customer'))).body.data).toHaveLength(1);
+        expect((await api().get('/usernotification/mine').set(as('other'))).body.data.map((n: any) => n.id)).toEqual([foreign.body.data.id]);
+        // The admin sees only its own too (the ones it sent to others are not in its bell)
+        expect((await api().get('/usernotification/mine').set(as('admin'))).body.data.map((n: any) => n.id)).not.toContain(first.body.data.id);
+
+        expect((await api().get('/usernotification/unread_count').set(as('customer'))).body.data).toEqual({ unread: 2 });
+        // Nobody marks the notification of another user (404, as if it did not exist)
+        expect((await api().put('/usernotification/mark_read').query({ id: first.body.data.id }).set(as('other'))).status).toBe(404);
+        expect((await api().put('/usernotification/mark_read').query({ id: first.body.data.id }).set(as('admin'))).status).toBe(404);
+        expect((await api().get('/usernotification/unread_count').set(as('customer'))).body.data).toEqual({ unread: 2 });
+        const marked = await api().put('/usernotification/mark_read').query({ id: first.body.data.id }).set(as('customer'));
+        expect(marked.status).toBe(200);
+        expect(marked.body.data.is_read).toBe(true);
+        expect((await api().put('/usernotification/mark_read').set(as('customer'))).status).toBe(400);
+        expect((await api().get('/usernotification/unread_count').set(as('customer'))).body.data).toEqual({ unread: 1 });
+
+        // Mark all: only the caller's
+        expect((await api().put('/usernotification/read_all').set(as('customer'))).body.data).toEqual({ marked: 1 });
+        expect((await api().get('/usernotification/unread_count').set(as('customer'))).body.data).toEqual({ unread: 0 });
+        expect((await api().get('/usernotification/unread_count').set(as('other'))).body.data).toEqual({ unread: 1 });
+        expect((await api().get('/usernotification/mine').set('x-api-key', apiKey)).status).toBeGreaterThanOrEqual(400);
     });
 
     //*************************************** */

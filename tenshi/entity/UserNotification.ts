@@ -5,9 +5,28 @@
 import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn } from "typeorm";
 import { Notification } from "@TenshiJS/entity/Notification";
 import { User } from "@TenshiJS/entity/User";
+import type { EntityApiDocs } from "tenshi/openapi/EntitySchema";
 
 @Entity("user_notifications")
 export class UserNotification {
+  /** What the contract (OpenAPI) says about each field: see EntityApiDocs. */
+  static readonly apiDocs: EntityApiDocs = {
+    fields: {
+      id: { description: "Identifier of the notification of the user.", example: 41, readOnly: true },
+      subject: { description: "Subject of the email that was sent.", example: "Your password was changed" },
+      email_message: { description: "Body of the email that was sent.", example: "We changed the password of your account." },
+      another_message: { description: "Extra text for the front end.", example: "If it was not you, contact support." },
+      notification_message: { description: "Short text the bell of the front end shows.", example: "Your password was changed" },
+      payload: { description: "Data attached to this notification (any JSON), or null.", example: { order_id: 1234 } },
+      is_read: { description: "true = the user already read it.", example: false },
+      is_deleted: { description: "true = removed from the list of the user.", example: false, readOnly: true },
+      created_date: { description: "When it was sent.", example: "2026-01-15T10:30:00.000Z", readOnly: true },
+      notification: { description: "Code of the notification (template) that was sent.", example: "PASSWORD_CHANGED" },
+      user_send: { description: "Who sent it, or null when the system did.", example: null },
+      user_receive: { description: "Who receives it.", example: "8f14e45f-ceea-467a-9575-1a1b3c7d5e21" },
+    },
+  };
+
   @PrimaryGeneratedColumn({ type: "int" })
   id: number;
 

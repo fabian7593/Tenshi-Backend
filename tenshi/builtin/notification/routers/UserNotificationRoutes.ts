@@ -54,6 +54,55 @@ class UserNotificationRoutes extends GenericRoutes {
           this.getController().getAll(requestHandler);
         });
 
+        // The bell of the front end: only the notifications of the user who calls (an admin too), never another user's
+        this.router.get(`${this.getRouterName()}/mine`, async (req: Request, res: Response) => {
+            const requestHandler : RequestHandler =
+                                    new RequestHandlerBuilder(res,req)
+                                    .setAdapter(new UserNotificationDTO(req))
+                                    .setMethod("getMyUserNotifications")
+                                    .isValidateRole(USER_NOTIFICATION_MODULE)
+                                    .isLogicalDelete()
+                                    .build();
+
+            (this.getController() as UserNotificationController).mine(requestHandler);
+        });
+
+        this.router.get(`${this.getRouterName()}/unread_count`, async (req: Request, res: Response) => {
+            const requestHandler : RequestHandler =
+                                    new RequestHandlerBuilder(res,req)
+                                    .setAdapter(new UserNotificationDTO(req))
+                                    .setMethod("countMyUnreadUserNotifications")
+                                    .isValidateRole(USER_NOTIFICATION_MODULE)
+                                    .isLogicalDelete()
+                                    .build();
+
+            (this.getController() as UserNotificationController).unreadCount(requestHandler);
+        });
+
+        this.router.put(`${this.getRouterName()}/mark_read`, async (req: Request, res: Response) => {
+            const requestHandler : RequestHandler =
+                                    new RequestHandlerBuilder(res,req)
+                                    .setAdapter(new UserNotificationDTO(req))
+                                    .setMethod("markMyUserNotificationRead")
+                                    .isValidateRole(USER_NOTIFICATION_MODULE)
+                                    .isLogicalDelete()
+                                    .build();
+
+            (this.getController() as UserNotificationController).markMine(requestHandler);
+        });
+
+        this.router.put(`${this.getRouterName()}/read_all`, async (req: Request, res: Response) => {
+            const requestHandler : RequestHandler =
+                                    new RequestHandlerBuilder(res,req)
+                                    .setAdapter(new UserNotificationDTO(req))
+                                    .setMethod("markAllMyUserNotificationsRead")
+                                    .isValidateRole(USER_NOTIFICATION_MODULE)
+                                    .isRequireIdFromQueryParams(false)
+                                    .build();
+
+            (this.getController() as UserNotificationController).readAll(requestHandler);
+        });
+
         this.router.post(`${this.getRouterName()}/add`, async (req: Request, res: Response) => {
 
             const requestHandler : RequestHandler =

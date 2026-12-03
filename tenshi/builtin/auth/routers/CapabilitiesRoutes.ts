@@ -32,12 +32,22 @@ class CapabilitiesRoutes extends GenericRoutes {
                     tenancy: { type: "string", enum: ["single", "multi"] },
                     sessions: { type: "object", properties: { max_per_user: { type: "integer", description: "0 = no limit" }, on_limit: { type: "string", enum: ["close_oldest", "refuse_new"] } } },
                     news_emails: { type: "boolean" }, languages: { type: "array", items: { type: "string" } },
+                    notifications: {
+                        type: "object",
+                        description: "What a front end needs for the screens of the notifications",
+                        properties: {
+                            types: { type: "array", items: { type: "string" }, description: "NOTIFICATIONS.TYPES: the types a notification accepts" },
+                            email_templates: { type: "array", items: { type: "string" }, description: "The emails of the catalog and the HTML templates of the project: the values of email_template" },
+                            languages: { type: "array", items: { type: "string" }, description: "The languages the server has texts for" },
+                        },
+                    },
                 },
             },
             responseExample: {
                 registration: true, require_email_confirmation: true, password_recovery: true, two_factor: true,
                 oauth_providers: ["github", "google"], tenancy: "single", sessions: { max_per_user: 0, on_limit: "close_oldest" },
                 news_emails: true, languages: ["en", "es"],
+                notifications: { types: ["GENERAL", "SYSTEM", "SECURITY", "BILLING"], email_templates: ["activeAccountPage", "confirmAccount"], languages: ["en", "es"] },
             },
         });
     }

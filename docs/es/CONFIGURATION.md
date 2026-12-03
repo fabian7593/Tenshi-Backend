@@ -960,6 +960,15 @@ de texto. Necesita `document` y `queue`. El límite de tamaño de un archivo **p
 | `UPLOADS.EXTRACT_MAX_MB` | número | `50` | live | — | El PDF o DOCX más grande del que se extrae el texto (el archivo se lee entero en memoria). |
 | `UPLOADS.EXTRACT_MAX_CHARS` | entero | `2000000` | live | — | Caracteres de texto que se conservan por extracción. |
 
+### NOTIFICATIONS
+
+Los tipos que puede tener una notificación y el límite del botón «enviarme una de prueba» de las pantallas de notificaciones.
+
+| Clave | Tipo | Por defecto | Aplicado | Variable | Qué hace |
+|-------|------|-------------|----------|----------|----------|
+| `NOTIFICATIONS.TYPES` | lista de textos | `["GENERAL", "SYSTEM", "SECURITY", "BILLING"]` | live | — | Los valores que acepta `type` al crear o editar una notificación (si no, `400` con `data.reason: "invalid_type"`). Cada nombre va en MAYÚSCULAS con `_` (hasta 40 caracteres); `config check` avisa de una lista vacía o de un nombre malo. La lista también está en el documento OpenAPI (`enum`) y en `GET /app/capabilities` (`notifications.types`). |
+| `NOTIFICATIONS.TEST_RATE_LIMIT` | `{ ENABLED, MAX_REQUESTS, WINDOW_SECONDS }` | `{ true, 5, 60 }` | live | — | Límite por usuario de `POST /notification/send_test`. |
+
 ### OPENAPI
 
 El contrato de la API (módulo `openapi`, encendido por defecto): `GET /openapi.json` y la Swagger UI en

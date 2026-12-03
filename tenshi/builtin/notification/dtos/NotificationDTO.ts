@@ -76,6 +76,7 @@ export default  class NotificationDTO implements IAdapterFromBody{
             action_url: entity.action_url,
             language: entity.language,
             text_from_email_message_json: entity.text_from_email_message_json,
+            is_system: Boolean(entity.is_system),
             created_date: entity.created_date
         };
     }

@@ -11,8 +11,9 @@ export default  class DocumentDTO implements IAdapterFromBody{
         this.req = req;
     }
 
+    // An empty Document, not null: the contract (OpenAPI) reads the entity and its answer from it, so the rows of the list are typed
     entityFromPostBody(): any {
-        return null;
+        return new Document();
     }
 
     //POST
