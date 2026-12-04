@@ -519,6 +519,13 @@ Single or multi-tenant. See [Multi-tenant](modules/multi-tenant.md). `npm run se
 | `TENANCY.MEMBER_ROLE` | string | `ROLES.CLIENT_ROLE` | live | — | Role of a new member when the invitation does not name one. |
 | `TENANCY.INVITATION_TTL_HOURS` | number (1 to 720) | `72` | live | — | Hours an invitation can be accepted. |
 | `TENANCY.INVITATION_MAX_RESENDS` | number (0 to 50) | `5` | live | — | How many times an invitation can be sent again (`POST /organization_invitation/:id/resend`); then `409` with `reason` `resend_limit`. |
+| `TENANCY.USERS_CAN_CREATE_ORGANIZATIONS` | boolean | `true` | live | — | Whether an account may create companies (`POST /organization/add`). Off: `403` with `reason` `creation_not_allowed`. Turning it off deletes nothing. |
+| `TENANCY.MAX_OWNED_ORGANIZATIONS` | number (0 to 1000) | `5` | live | — | How many active companies one account may own. `0` = no limit. Over it: `409` with `reason` `organization_limit`. The platform super admin has no limit. |
+| `TENANCY.SIGNUP_CREATES_ORGANIZATION` | boolean | `false` | live | — | A hint for the front end (`saas.signup_creates_organization` of `GET /app/capabilities`): after the sign-up it asks for the name of the first company. The backend does not create it by itself. |
+| `TENANCY.SEATS` | boolean | `true` | live | — | The plan limit `members` counts the active members plus the pending invitations; going over answers `402` with `reason` `seats_limit`. Needs the module `billing`; a plan without the limit has no cap. |
+| `TENANCY.ORG_CUSTOM_ROLES` | boolean | `false` | live | — | Each company may edit its copy of the role templates and make roles of its own (`/organization_role`). Off: `409` with `reason` `custom_roles_disabled`, the members work with the templates and nothing is deleted. |
+| `TENANCY.ORG_BRANDING` | string | `"off"` | live | — | Reserved (the logo and colors of a company): nothing reads it yet. |
+| `TENANCY.SUB_ACCOUNTS` | boolean | `false` | live | — | Reserved (an agency's sub-accounts): nothing reads it yet. |
 
 ### FILE_STORAGE
 
@@ -896,6 +903,7 @@ in the database (tables `plans`, `plan_prices`...) and you manage them with the 
 | `PLANS.TIMEZONE` | string (IANA) | `"UTC"` | live | — | Time zone of the billing calendar: ends of month and 29 February. An unknown name becomes `UTC`. |
 | `PLANS.RETRY_DAYS` | list of numbers | `[1, 2]` | live | — | Days after a renewal charge failed (`past_due_since`) when the saved method is charged again. Only days before `PLANS.GRACE_DAYS` count. `[]` = no retries. |
 | `PLANS.TRIAL_NOTICE_DAYS` | number | `3` (`0` allowed) | live | — | Days before a free trial ends when the owner is told (once). `0` = no notice. |
+| `PLANS.TRIAL_PER_OWNER_ACCOUNT` | boolean | `true` | live | — | One free trial per owner account, not per company: creating more companies never gives more trials (a unique index on `billing_trials.owner_account_id` decides concurrent requests). `false` = one per company, as before. |
 | `PLANS.MAINTENANCE_INTERVAL_MINUTES` | number | `60` | live | — | How often the job `tenshi:subscriptions` runs: renewals, retries, `past_due`, expiry, cancel at the end of the period, scheduled downgrades and notices. Allowed: 1, 2, 3, 5, 10, 15, 20, 30 minutes or 60, 120, 180, 240, 360, 480, 720, 1440; another number is rounded down. **Live:** a hot reload replaces the task of the scheduler, no restart needed (`JOBS.ENABLED` and `JOBS.TIMEZONE` still need one). Every action is by due date, so a longer interval only delays it. |
 
 `PLANS.CATALOG` and `PLANS.DEFAULT_PLAN` are **no longer read**. If an old file still has them and the

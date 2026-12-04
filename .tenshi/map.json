@@ -581,17 +581,22 @@
         "routers": [
           "tenshi/builtin/organization/routers/OrganizationInvitationRoutes.ts",
           "tenshi/builtin/organization/routers/OrganizationMemberRoutes.ts",
+          "tenshi/builtin/organization/routers/OrganizationRoleRoutes.ts",
           "tenshi/builtin/organization/routers/OrganizationRoutes.ts"
         ],
         "controllers": [
           "tenshi/builtin/organization/controllers/OrganizationController.ts",
           "tenshi/builtin/organization/controllers/OrganizationInvitationController.ts",
-          "tenshi/builtin/organization/controllers/OrganizationMemberController.ts"
+          "tenshi/builtin/organization/controllers/OrganizationMemberController.ts",
+          "tenshi/builtin/organization/controllers/OrganizationRoleController.ts"
         ],
         "services": [
           "tenshi/builtin/organization/services/InvitationService.ts",
           "tenshi/builtin/organization/services/MemberService.ts",
           "tenshi/builtin/organization/services/OrganizationClosingService.ts",
+          "tenshi/builtin/organization/services/OrganizationCreation.ts",
+          "tenshi/builtin/organization/services/OrganizationRoleService.ts",
+          "tenshi/builtin/organization/services/OrganizationSeats.ts",
           "tenshi/builtin/organization/services/OrganizationService.ts"
         ],
         "repositories": [
@@ -602,6 +607,11 @@
         {
           "method": "POST",
           "path": "/me/organization",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/me/organization/leave",
           "access": "login"
         },
         {
@@ -671,8 +681,38 @@
         },
         {
           "method": "POST",
+          "path": "/organization_role/add",
+          "access": "organization.role_manage"
+        },
+        {
+          "method": "DELETE",
+          "path": "/organization_role/delete",
+          "access": "organization.role_manage"
+        },
+        {
+          "method": "PUT",
+          "path": "/organization_role/edit",
+          "access": "organization.role_manage"
+        },
+        {
+          "method": "GET",
+          "path": "/organization_role/get",
+          "access": "organization.member_read"
+        },
+        {
+          "method": "GET",
+          "path": "/organization_role/get_all",
+          "access": "organization.member_read"
+        },
+        {
+          "method": "POST",
+          "path": "/organization_role/reset",
+          "access": "organization.role_manage"
+        },
+        {
+          "method": "POST",
           "path": "/organization/add",
-          "access": "organization.create"
+          "access": "login"
         },
         {
           "method": "GET",
@@ -713,6 +753,10 @@
         "organization.member_changed",
         "organization.member_removed",
         "organization.ownership_transferred",
+        "organization.role_created",
+        "organization.role_deleted",
+        "organization.role_reset",
+        "organization.role_updated",
         "organization.switched",
         "organization.updated"
       ],

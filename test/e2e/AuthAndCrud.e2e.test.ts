@@ -216,7 +216,7 @@ describeWithDb('e2e: register, activate, login, CRUD, refresh, logout and securi
         const bulk = await api().post('/test_item/delete_multiple').set(auth('bob')).send({ ids: [id] });
         expect(bulk.status).toBe(200);
         expect(bulk.body.data.success).toEqual([]);
-        expect(bulk.body.data.errors).toEqual([{ index: 0, error: 'Not authorized for this entry' }]);
+        expect(bulk.body.data.errors).toEqual([{ index: 0, error: 'Not authorized for this entry', reason: 'unauthorized_item' }]);
 
         const bobList = await api().get('/test_item/get_all').set(auth('bob'));
         expect(bobList.body.data.map((i: any) => i.code)).not.toContain(`${run}-a2`);
@@ -249,8 +249,10 @@ describeWithDb('e2e: register, activate, login, CRUD, refresh, logout and securi
 
         // A duplicated code: the client gets the curated message, never the SQL text with the value
         const duplicate = await api().post('/udc/add').set(auth('admin')).send({ code: `${run}-u1`, name: 'dup', value1: 'v' });
-        expect(duplicate.status).toBe(500);
-        expect(duplicate.body.data).toEqual(expect.objectContaining({ code: 'ER_DUP_ENTRY' }));
+        expect(duplicate.status).toBe(409);
+        // Our own stable code (the engine's errno and code never reach the client)
+        expect(JSON.stringify(duplicate.body.data)).not.toMatch(/ER_DUP|1062|errno/);
+        expect(duplicate.body.data).toEqual(expect.objectContaining(duplicate.body.data.reason ? { reason: 'conflict' } : { errors: [{ field: 'code', code: 'duplicate' }] }));
         expect(JSON.stringify(duplicate.body)).not.toContain(`${run}-u1`);
 
         const removed = await api().post('/udc/delete_multiple').set(auth('admin')).send({ ids: [...ids, id] });

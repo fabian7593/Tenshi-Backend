@@ -1,4 +1,5 @@
 import { config } from "@TenshiJS/index";
+import { requiredFields } from "@TenshiJS/errors/FieldErrors";
 import { UserRepository, verifyPassword } from "@TenshiJS/builtin/user";
 import { ConstHTTPRequest, ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
 import { User } from "@TenshiJS/entity/User";
@@ -67,7 +68,7 @@ export default class TwoFactorController extends GenericController {
         const httpExec = this.httpExec(reqHandler);
         const challenge = reqHandler.getRequest().body?.challenge;
         if (typeof challenge !== "string" || challenge.trim() === "") {
-            httpExec.validationError(ConstMessagesJson.REQUIRED_FIELDS);
+            httpExec.validationError(ConstMessagesJson.REQUIRED_FIELDS, requiredFields(["challenge"]));
             return null;
         }
         const ticket = await this.tickets.findValid(kind, challenge);
@@ -122,7 +123,7 @@ export default class TwoFactorController extends GenericController {
             if (!user) return;
             const code = reqHandler.getRequest().body?.code;
             if (typeof code !== "string" && typeof code !== "number") {
-                return this.httpExec(reqHandler).validationError(ConstMessagesJson.REQUIRED_FIELDS);
+                return this.httpExec(reqHandler).validationError(ConstMessagesJson.REQUIRED_FIELDS, requiredFields(["code"]));
             }
             const recoveryCodes = await this.twoFactor.confirmSetup(user, String(code), eventContextOf(reqHandler.getResponse()));
             return this.httpExec(reqHandler).successAction({ recovery_codes: recoveryCodes }, ConstMessagesJson.TWO_FACTOR_ENABLED);
@@ -178,7 +179,7 @@ export default class TwoFactorController extends GenericController {
         try {
             const code = reqHandler.getRequest().body?.code;
             if (typeof code !== "string" || code.trim() === "") {
-                return httpExec.validationError(ConstMessagesJson.REQUIRED_FIELDS);
+                return httpExec.validationError(ConstMessagesJson.REQUIRED_FIELDS, requiredFields(["code"]));
             }
             const found = await this.userOfChallenge(reqHandler, "two_factor_login");
             if (!found) return;
@@ -235,7 +236,7 @@ export default class TwoFactorController extends GenericController {
         try {
             const code = reqHandler.getRequest().body?.code;
             if (typeof code !== "string" || code.trim() === "") {
-                return httpExec.validationError(ConstMessagesJson.REQUIRED_FIELDS);
+                return httpExec.validationError(ConstMessagesJson.REQUIRED_FIELDS, requiredFields(["code"]));
             }
             const found = await this.userOfChallenge(reqHandler, "two_factor_enroll");
             if (!found) return;

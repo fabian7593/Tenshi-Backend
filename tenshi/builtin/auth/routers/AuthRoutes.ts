@@ -1,3 +1,4 @@
+import { requiredNamesOf } from "@TenshiJS/helpers/RequiredFields";
 /*
     The routes of the auth module (register, login, logout, refresh token, password recovery...): each one
     builds its RequestHandlerBuilder and calls the controller.
@@ -37,7 +38,7 @@ protected initializeRoutes() {
            .setAdapter(new UserDTO(req))
            .setMethod("registerUser")
            .setRegexValidation(regexValidationList(req))
-           .setRequiredFiles(requiredBodyList(req))
+           .setRequiredFiles(requiredBodyList(req), requiredNamesOf(requiredBodyList))
            .build();
 
          (this.getController() as AuthController).register(requestHandler);
@@ -94,7 +95,7 @@ protected initializeRoutes() {
            .setAdapter(new UserDTO(req))
            .setMethod("recoverUser")
            .setRegexValidation(regexValidationRecoverUserAndPassList(req))
-           .setRequiredFiles(requiredBodyRecoverUserAndPassList(req))
+           .setRequiredFiles(requiredBodyRecoverUserAndPassList(req), requiredNamesOf(requiredBodyRecoverUserAndPassList))
            .build();
 
        (this.getController() as AuthController).recoverUserByEmail(requestHandler);
@@ -168,7 +169,7 @@ protected initializeRoutes() {
            .setAdapter(new UserDTO(req))
            .setMethod("forgotPassword")
            .setRegexValidation(regexValidationRecoverUserAndPassList(req))
-           .setRequiredFiles(requiredBodyRecoverUserAndPassList(req))
+           .setRequiredFiles(requiredBodyRecoverUserAndPassList(req), requiredNamesOf(requiredBodyRecoverUserAndPassList))
            .build();
 
        (this.getController() as AuthController).forgotPassword(requestHandler);

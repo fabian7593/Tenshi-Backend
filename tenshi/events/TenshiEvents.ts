@@ -81,10 +81,15 @@ export interface TenshiEventMap {
     "organization.member_added": { organizationId: string; userId: string; roleCode: string; via: "creator" | "direct" | "invitation" | "migration"; context: EventContext };
     "organization.ownership_transferred": { organizationId: string; fromUserId: string; toUserId: string; context: EventContext };
     "organization.member_changed": { organizationId: string; userId: string; changes: Record<string, { from: unknown; to: unknown }>; context: EventContext };
-    "organization.member_removed": { organizationId: string; userId: string; context: EventContext };
+    "organization.member_removed": { organizationId: string; userId: string; via?: "leave"; context: EventContext };
     "organization.invitation_created": { organizationId: string; invitationId: number; roleCode: string; expiresAt: string; sendEmail?: boolean; context: EventContext };
     // A new token (the old link stops working) and a new period; resendCount counts the times it was sent again
     "organization.invitation_resent": { organizationId: string; invitationId: number; expiresAt: string; resendCount: number; sendEmail: boolean; context: EventContext };
+    // Roles per company: a role of the company created (own or the copy of a template), changed, deleted, or a copy reset to its template
+    "organization.role_created": { organizationId: string; roleCode: string; level: number; basedOn: string | null; context: EventContext };
+    "organization.role_updated": { organizationId: string; roleCode: string; changes: Record<string, { from: unknown; to: unknown }>; added: string[]; removed: string[]; context: EventContext };
+    "organization.role_deleted": { organizationId: string; roleCode: string; context: EventContext };
+    "organization.role_reset": { organizationId: string; roleCode: string; context: EventContext };
     "organization.invitation_accepted": { organizationId: string; invitationId: number; userId: string; context: EventContext };
     "organization.invitation_revoked": { organizationId: string; invitationId: number; context: EventContext };
     "organization.switched": { userId: string; from: string | null; to: string | null; platformAdmin: boolean; context: EventContext };

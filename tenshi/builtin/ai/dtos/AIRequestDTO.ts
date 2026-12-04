@@ -28,10 +28,10 @@ export interface AgentRunInput {
 export function requiredText(body: any, field: string, maxChars: number): string {
     const value = body?.[field];
     if (typeof value !== "string" || value.trim() === "") {
-        throw AIRequestError.invalid(`"${field}" is required and must be a text`);
+        throw AIRequestError.invalid(`"${field}" is required and must be a text`, field, value === undefined || value === null || (typeof value === "string" && value.trim() === "") ? "required" : "invalid");
     }
     if (value.length > maxChars) {
-        throw AIRequestError.invalid(`"${field}" is longer than ${maxChars} characters`);
+        throw AIRequestError.invalid(`"${field}" is longer than ${maxChars} characters`, field, "too_long", { max: maxChars });
     }
     return value.trim();
 }
@@ -40,8 +40,8 @@ export function requiredText(body: any, field: string, maxChars: number): string
 export function optionalText(body: any, field: string, maxChars: number, fallback: string): string {
     const value = body?.[field];
     if (value === undefined || value === null || value === "") return fallback;
-    if (typeof value !== "string") throw AIRequestError.invalid(`"${field}" must be a text`);
-    if (value.length > maxChars) throw AIRequestError.invalid(`"${field}" is longer than ${maxChars} characters`);
+    if (typeof value !== "string") throw AIRequestError.invalid(`"${field}" must be a text`, field, "invalid");
+    if (value.length > maxChars) throw AIRequestError.invalid(`"${field}" is longer than ${maxChars} characters`, field, "too_long", { max: maxChars });
     return value.trim();
 }
 
@@ -51,7 +51,7 @@ export function optionalInteger(body: any, field: string, min: number, max: numb
     if (value === undefined || value === null || value === "") return null;
     const number = Number(value);
     if (!Number.isInteger(number) || number < min || number > max) {
-        throw AIRequestError.invalid(`"${field}" must be an integer between ${min} and ${max}`);
+        throw AIRequestError.invalid(`"${field}" must be an integer between ${min} and ${max}`, field, "out_of_range", { min, max });
     }
     return number;
 }
@@ -68,10 +68,10 @@ export function readChatInput(body: any, ai: AIConfig): ChatInput {
 export function readEmbedInput(body: any, ai: AIConfig): EmbedInput {
     const texts = body?.texts;
     if (!Array.isArray(texts) || texts.length === 0) {
-        throw AIRequestError.invalid(`"texts" is required and must be a list of texts`);
+        throw AIRequestError.invalid(`"texts" is required and must be a list of texts`, "texts", texts === undefined ? "required" : "invalid");
     }
     if (texts.length > ai.LIMITS.MAX_EMBED_TEXTS) {
-        throw AIRequestError.invalid(`"texts" has more than ${ai.LIMITS.MAX_EMBED_TEXTS} items (AI.LIMITS.MAX_EMBED_TEXTS)`);
+        throw AIRequestError.invalid(`"texts" has more than ${ai.LIMITS.MAX_EMBED_TEXTS} items (AI.LIMITS.MAX_EMBED_TEXTS)`, "texts", "too_long", { max: ai.LIMITS.MAX_EMBED_TEXTS });
     }
     return { texts: texts.map((_, index) => requiredText(texts, String(index), ai.LIMITS.MAX_INPUT_CHARS)) };
 }
@@ -87,7 +87,7 @@ export function readRunStartInput(body: any): RunStartInput {
     const agent = requiredText(body, "agent", 100);
     const input = body?.input ?? {};
     if (input === null || typeof input !== "object" || Array.isArray(input)) {
-        throw AIRequestError.invalid(`"input" must be an object with the input of the agent run`);
+        throw AIRequestError.invalid(`"input" must be an object with the input of the agent run`, "input", "invalid");
     }
     const conversationId = optionalText(body, "conversation_id", 36, "");
     return { agent, input, conversationId: conversationId === "" ? null : conversationId };
@@ -97,11 +97,11 @@ export function readRunStartInput(body: any): RunStartInput {
 export function readContinueInput(body: any): { approve?: boolean; answer?: string } {
     const input: { approve?: boolean; answer?: string } = {};
     if (body?.approve !== undefined) {
-        if (typeof body.approve !== "boolean") throw AIRequestError.invalid(`"approve" must be true or false`);
+        if (typeof body.approve !== "boolean") throw AIRequestError.invalid(`"approve" must be true or false`, "approve", "invalid");
         input.approve = body.approve;
     }
     if (body?.answer !== undefined) {
-        if (typeof body.answer !== "string") throw AIRequestError.invalid(`"answer" must be a text`);
+        if (typeof body.answer !== "string") throw AIRequestError.invalid(`"answer" must be a text`, "answer", "invalid");
         input.answer = body.answer;
     }
     return input;
@@ -110,7 +110,7 @@ export function readContinueInput(body: any): { approve?: boolean; answer?: stri
 export function readAgentRunInput(body: any, ai: AIConfig): AgentRunInput {
     const keywords = body?.keywords ?? [];
     if (!Array.isArray(keywords) || keywords.length > 10 || keywords.some(k => typeof k !== "string" || k.trim() === "" || k.length > 50)) {
-        throw AIRequestError.invalid(`"keywords" must be a list of at most 10 short texts`);
+        throw AIRequestError.invalid(`"keywords" must be a list of at most 10 short texts`, "keywords", "invalid");
     }
     return {
         text: requiredText(body, "text", ai.LIMITS.MAX_INPUT_CHARS),

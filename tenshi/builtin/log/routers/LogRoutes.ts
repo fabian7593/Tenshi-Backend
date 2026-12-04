@@ -35,7 +35,7 @@ class LogRoutes extends GenericRoutes {
                                     new RequestHandlerBuilder(res,req)
                                     .setAdapter(new LogDTO(req))
                                     .setMethod("insertLog")
-                                    .setRequiredFiles(requiredBodyList)
+                                    .setRequiredFiles(requiredBodyList, ["method", "class", "message"])
                                     .isValidateRole("LOG")
                                     .build();
         

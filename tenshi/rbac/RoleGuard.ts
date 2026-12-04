@@ -32,7 +32,9 @@ export type RoleRuleCode =
     | "system_role" | "last_super_admin" | "role_in_use" | "unknown_role" | "unknown_permission"
     | "code_taken" | "invalid" | "not_found"
     // An organization would stay without an active owner; a role an organization cannot give
-    | "last_owner" | "not_assignable";
+    | "last_owner" | "not_assignable"
+    // Roles per company: a platform permission given to a company's role; a template a company may not edit
+    | "platform_permission" | "not_editable";
 
 /** A rule of the roles that refuses the change. The message is safe to show. */
 export class RoleRuleError extends RuleError<RoleRuleCode> {}
@@ -43,6 +45,8 @@ export interface RoleActor {
     roleCode: string;
     level: number;
     isSuperAdmin: boolean;
+    /** The company the actor acts in (multi-tenant): its role is the company's version of it (roles per company) */
+    organizationId?: string | null;
 }
 
 /**
@@ -52,11 +56,13 @@ export interface RoleActor {
 export async function actorOf(jwt: { id: string | number; role?: string | null; platform_role?: string | null; org?: string | null; org_role?: string | null },
                               service: PermissionService = getPermissionService()): Promise<RoleActor> {
     const roleCode = service.rolesOf(jwt)[0] ?? "";
+    const organizationId = isMultiTenant() && typeof jwt.org === "string" && jwt.org !== "" ? jwt.org : null;
     return {
         userId: String(jwt.id),
         roleCode,
-        level: await service.levelOf(roleCode),
+        level: await service.levelOf(roleCode, organizationId),
         isSuperAdmin: await service.isSuperAdmin(roleCode),
+        organizationId,
     };
 }
 
@@ -93,7 +99,7 @@ export function assertCanAssignRole(actor: RoleActor, targetUserId: string, targ
 
 /** The permissions of the effective role of [actor]: key -> scope (the super admin: the whole catalog). */
 export async function permissionsHeldBy(actor: RoleActor, service: PermissionService = getPermissionService()): Promise<Map<string, PermissionScope>> {
-    return new Map((await service.permissionsOf(actor.roleCode)).map(permission => [permission.key, permission.scope]));
+    return new Map((await service.permissionsOf(actor.roleCode, actor.organizationId ?? null)).map(permission => [permission.key, permission.scope]));
 }
 
 /**

@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { DataSource, Like } from 'typeorm';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
 import { Database } from '@TenshiJS/persistance/TypeORMConnection';
@@ -208,6 +209,46 @@ describeWithDb('Roles, permissions and sessions in the database', () => {
             expect((await otherProcess.check(ANALYST, key)).allowed).toBe(false);
         } finally {
             config.ROLES.CACHE_CHECK_SECONDS = previous;
+        }
+    });
+
+    it('the roles of a company follow their own stamp "roles:<id>": another process sees that company change, the others keep their memory', async () => {
+        const key = `probe3.${run}`;
+        const code = `${run}-company-role`;
+        const [companyA, companyB] = [randomUUID(), randomUUID()];
+        const previous = config.ROLES.CACHE_CHECK_SECONDS;
+        // Every check compares the stamps (the slowest case for the cache: still no new read while nothing moved)
+        config.ROLES.CACHE_CHECK_SECONDS = 0;
+        try {
+            const otherProcess = new PermissionService();
+            expect(await otherProcess.organizationRoles(companyA)).toEqual([]);
+            expect(await otherProcess.organizationRoles(companyB)).toEqual([]);
+
+            // Another process writes a role of each company (with a permission of scope "own"), but moves only the stamp of A
+            await ds.query("INSERT INTO permissions (code, module, description, is_scoped, scope) VALUES (?, 'test', 'probe', 1, 'organization')", [key]);
+            for (const company of [companyA, companyB]) {
+                const made: any = await ds.query(
+                    'INSERT INTO roles (code, name, level, is_org_assignable, org_editable, organization_id) VALUES (?, ?, 30, 1, 0, ?)', [code, 'Company role', company]);
+                await ds.query("INSERT INTO role_permissions (role_id, permission_id, scope) SELECT ?, id, 'own' FROM permissions WHERE code = ?", [made.insertId, key]);
+            }
+            expect(await otherProcess.organizationRoles(companyA)).toEqual([]);
+            await bumpStamp(`roles:${companyA}`);
+            await refreshStamps();
+
+            const [role] = await otherProcess.organizationRoles(companyA);
+            expect(role).toEqual(expect.objectContaining({ code, level: 30, organizationId: companyA, basedOn: null, description: null, isOrgAssignable: true }));
+            expect([...role.permissions.entries()]).toEqual([[key, 'own']]);
+            // B's stamp did not move: it keeps what it loaded, even with a check on every call
+            expect(await otherProcess.organizationRoles(companyB)).toEqual([]);
+            // A change of the platform (stamp "permissions") reloads every company
+            await bumpStamp('permissions');
+            await refreshStamps();
+            expect((await otherProcess.organizationRoles(companyB)).map(row => row.code)).toEqual([code]);
+        } finally {
+            config.ROLES.CACHE_CHECK_SECONDS = previous;
+            await ds.query('DELETE FROM role_permissions WHERE role_id IN (SELECT id FROM roles WHERE organization_id IN (?, ?))', [companyA, companyB]);
+            await ds.query('DELETE FROM roles WHERE organization_id IN (?, ?)', [companyA, companyB]);
+            await ds.query('DELETE FROM tenshi_cache_versions WHERE name IN (?, ?)', [`roles:${companyA}`, `roles:${companyB}`]);
         }
     });
 

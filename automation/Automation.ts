@@ -278,7 +278,7 @@ ${imports.validationsImport !== undefined ? '' : `            const requiredBody
                 new RequestHandlerBuilder(res, req)
                     .setAdapter(new ${entityName}DTO(req))
                     .setMethod("insert${entityName}")
-                    .setRequiredFiles(${imports.validationsImport !== undefined ? 'requiredBodyList(req)' : 'requiredBodyList'})
+                    .setRequiredFiles(${imports.validationsImport !== undefined ? 'requiredBodyList(req)' : 'requiredBodyList'}, ${JSON.stringify(routeFields.map(field => field.replace(/^req\.body\./, '')))})
                     .isValidateRole("${moduleName}")
                     .build();
 
@@ -346,7 +346,7 @@ ${imports.validationsImport !== undefined ? '' : `            const requiredBody
                 new RequestHandlerBuilder(res, req)
                     .setAdapter(new ${entityName}DTO(req))
                     .setMethod("updateMultiple${entityName}ByIds")
-                    .setRequiredFiles([req.body.ids])
+                    .setRequiredFiles([req.body.ids], ["ids"])
                     .isValidateRole("${moduleName}")
                     .isLogicalDelete()
                     .build();

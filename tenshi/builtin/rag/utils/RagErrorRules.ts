@@ -1,5 +1,5 @@
 import { ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
-import { RuleTable } from "@TenshiJS/errors/answerRuleError";
+import { RuleTable, dataOf } from "@TenshiJS/errors/answerRuleError";
 import { RagError } from "@TenshiJS/ai/rag/RagService";
 import { EmbeddingsError } from "@TenshiJS/embeddings/EmbeddingTypes";
 import { RagRequestError } from "@TenshiJS/builtin/rag/dtos/RagDTO";
@@ -11,7 +11,7 @@ import { AI_RULES } from "@TenshiJS/builtin/ai/utils/AIErrorRules";
     AI layer (provider down, no credits, limits...) answer as in the AI routes.
 */
 export const RAG_RULES: RuleTable[] = [
-    { errorClass: RagRequestError, codes: {}, otherwise: ConstStatusJson.VALIDATIONS },
+    { errorClass: RagRequestError, codes: {}, otherwise: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.VALIDATIONS, error.message, dataOf(error, null)) },
     {
         errorClass: RagError,
         codes: {

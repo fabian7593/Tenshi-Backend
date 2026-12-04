@@ -72,7 +72,7 @@ describe('planFeature for the catalog (3 tables, a 1-N relation, a N-N relation)
         const routes = text('src/modules/catalog/routers/ProductRoutes.ts');
         expect(routes).toContain('// PATCH /product/adjust_stock: Add or remove units of a product');
         expect(routes).toContain('this.describe("patch", `${this.getRouterName()}/adjust_stock`, {');
-        expect(routes).toContain('.setRequiredFiles([req.body.id, req.body.delta])');
+        expect(routes).toContain('.setRequiredFiles([req.body.id, req.body.delta], ["id","delta"])');
         expect(routes).toContain('.requirePermission("product.adjust_stock")');
         expect(routes).toContain('.transactional()');
         expect(routes).toContain('(this.getController() as ProductController).adjustStock(requestHandler);');
@@ -165,7 +165,7 @@ describe('the endpoints: every shape', () => {
 
     it('a GET reads the query string, needs no transaction and says nothing about a description it does not have', () => {
         const withQuery = endpointSnippets(table, { ...base, body: [{ name: 'from', type: 'date', nullable: false, unique: false }, { name: 'tag', type: 'string', nullable: true, unique: false }], response: [{ name: 'rows', type: 'json', nullable: false, unique: false }] });
-        expect(withQuery.route).toContain('.setRequiredFiles([req.query.from])');
+        expect(withQuery.route).toContain('.setRequiredFiles([req.query.from], ["from"])');
         expect(withQuery.route).not.toContain('.transactional()');
         expect(withQuery.route).toContain('query: { from: { type: "string", format: "date-time" }, tag: { type: "string" } },');
         expect(withQuery.route).toContain('response: { type: "object", required: ["rows"], properties: { rows: {} } },');

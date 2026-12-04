@@ -94,7 +94,9 @@ export default  class GenericValidation{
         }
 
         const key = requiredPermission ?? legacyPermissionKey(reqHandler.getModule(), action);
-        const decision = await getPermissionService().check(role, key);
+        // Roles per company: the role is the company's version of it (the organization of the token)
+        const organization = reqHandler.getResponse().locals.jwtData?.org;
+        const decision = await getPermissionService().check(role, key, typeof organization === "string" ? organization : null);
 
         // The user is known but the role has no permission for this: 403 (before 2.0 it was 401,
         // which clients read as "log in again")
@@ -127,7 +129,7 @@ export default  class GenericValidation{
         // Check if the required fields list is not null
         if (reqHandler.getRequiredFieldsList() != null) {
             // Validate the required fields
-            if (!validation.validateRequiredFields(reqHandler.getRequiredFieldsList())) {
+            if (!validation.validateRequiredFields(reqHandler.getRequiredFieldsList(), reqHandler.getRequiredFieldNames())) {
                 // If any of the required fields are missing, return false
                 return false;
             }

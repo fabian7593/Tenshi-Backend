@@ -157,11 +157,11 @@ describeWithDb('e2e B7: closing an organization on the last paid day', () => {
         expect((await organizationRow('A')).status).toBe('active');
         // Everyone keeps working until that day
         expect((await api().get('/me/context').set(as('memberA'))).status).toBe(200);
-        // A second request, in the language asked
+        // A second request: the API speaks English only, the stable code is data.reason
         const again = await api().delete('/organization/delete').query({ id: orgs.A }).set(as('ownerA')).set('Accept-Language', 'es');
         expect(again.status).toBe(409);
         expect(again.body.data).toEqual({ reason: 'closing_scheduled' });
-        expect(again.body.info ?? again.body.message ?? JSON.stringify(again.body)).toMatch(/programada|cerrarse/);
+        expect(again.body.info).toMatch(/set to close/);
         const after = await api().get('/organization/close_preview').query({ id: orgs.A }).set(as('ownerA'));
         expect(after.body.data).toEqual(expect.objectContaining({ already_scheduled: true, reason: 'already_scheduled' }));
     });

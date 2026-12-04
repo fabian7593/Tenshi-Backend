@@ -12,6 +12,13 @@ import {  ConstStatusJson, ConstGeneral, ConstMessagesJson, ConstRegex } from "t
 import { ServerResponse } from 'http';
 import JWTService from 'tenshi/helpers/JWT';
 import { requestIdentityOf } from 'tenshi/tenancy/TenantClaims';
+import { fieldError, fieldErrorsData, requiredFields } from 'tenshi/errors/FieldErrors';
+
+/** The field a regex rule of regex.json checks, from its name: EMAIL_REGEX -> email, LANGUAGE_MAX_LENGHT_REGEX -> language. */
+function fieldOfRule(ruleName: string): string {
+    const field = ruleName.replace(/_(REGEX|REQUIRED|MAX_LENGHT|MAX_LENGTH)$/g, "").replace(/_(REGEX|REQUIRED|MAX_LENGHT|MAX_LENGTH)$/g, "").toLowerCase();
+    return field === "" ? "body" : field;
+}
 /*
     This Validations Class have all the required validation in the app
 */
@@ -32,27 +39,30 @@ export default class Validations{
      * @param {string[] | null} listRequiredFields - The list of required fields.
      * @return {Boolean} - Returns true if all the required fields are present, false otherwise.
      */
-    public validateRequiredFields(listRequiredFields: string[] | null): Boolean {
+    public validateRequiredFields(listRequiredFields: string[] | null, fieldNames: string[] | null = null): Boolean {
         // Initialize a flag to track if all required fields are present
         let haveAllRequiredFields = true;
+        // The stable codes of what is missing (data.errors); a route that did not say its field names answers "body"
+        const missing: string[] = [];
 
         // Check if the list of required fields is not null
         if (listRequiredFields != null) {
             // Iterate over each required field
-            listRequiredFields.forEach((requiredField) => {
+            listRequiredFields.forEach((requiredField, index) => {
                 // If any of the required fields are undefined, set haveAllRequiredFields to false
                 if (requiredField == undefined) {
                     haveAllRequiredFields = false;
+                    missing.push(fieldNames?.[index] || "body");
                 }
             });
         } else {
             // If the list of required fields is null, return an error indicating incomplete request body
-            this.httpAction.validationError(ConstMessagesJson.INCOMPLETE_BODY_REQUEST);
+            this.httpAction.validationError(ConstMessagesJson.INCOMPLETE_BODY_REQUEST, requiredFields(["body"]));
         }
 
         // If haveAllRequiredFields is still true, return an error indicating missing required fields
         if (!haveAllRequiredFields) {
-            this.httpAction.validationError(ConstMessagesJson.REQUIRED_FIELDS);
+            this.httpAction.validationError(ConstMessagesJson.REQUIRED_FIELDS, requiredFields([...new Set(missing)]));
         }
 
         // Return the status of haveAllRequiredFields
@@ -92,7 +102,7 @@ export default class Validations{
                     }
 
                     // Validate the word, if there is an error, validate the regex and return an error validation
-                    const regexResult = this.validateRegex(String(value), regexObject);
+                    const regexResult = this.validateRegex(String(value), regexObject, listKey);
                     // Anything but true means the error response was already sent
                     if (regexResult !== true) {
                         return false;
@@ -150,7 +160,7 @@ public validateMultipleRegexPerItem(
      * @param {RegexObject} rule - The entry of regex.json: the pattern, its flags and the error message returned if the validation fails.
      * @return {object | null} - Returns null if the validation is successful, otherwise an error object.
      */
-    private validateRegex(validationWord: string, rule: RegexObject): ServerResponse | boolean {
+    private validateRegex(validationWord: string, rule: RegexObject, ruleName: string = ""): ServerResponse | boolean {
         // Create a regular expression object using the pattern (and flags) of the rule.
         const regex = toRegExp(rule);
 
@@ -160,7 +170,8 @@ public validateMultipleRegexPerItem(
             return true;
         } else {
             // The message of the rule is the text itself (it says what the value needs), not the key of a message
-            return this.httpAction.dynamicErrorMessageDirectly(ConstStatusJson.REGEX, rule.message);
+            // data.errors: the field is the one the rule is named after (EMAIL_REGEX -> email), the code is "format"
+            return this.httpAction.dynamicErrorMessageDirectly(ConstStatusJson.REGEX, rule.message, fieldErrorsData([fieldError(fieldOfRule(ruleName), "format")]));
         }
     }
 

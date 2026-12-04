@@ -1,0 +1,82 @@
+import { EntityManager } from "typeorm";
+import ConfigManager from "@TenshiJS/config/ConfigManager";
+import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
+import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
+import { defaultPlanCode, getPlan, hasBetterPlan, limitOf } from "@TenshiJS/billing/Plans";
+import { SubscriptionRepository } from "@TenshiJS/billing/SubscriptionRepository";
+import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
+
+/*
+    Seats: the plan limit "members" counts the ACTIVE members of a company plus its PENDING invitations (an invitation that
+    has not expired holds its seat, so two invitations never go past the last free seat). Inviting, adding a member,
+    bringing a suspended one back and accepting an invitation all pass through assertSeatFree(), inside their own transaction:
+    it locks the row of the company first, so two requests at the same moment are done one after the other and the count
+    they read is the count the other one left.
+
+    It is a no-op unless the app is multi-tenant, TENANCY.SEATS is on and the module billing is on; a plan without the limit
+    "members" has no cap. A refused request answers 402 in the shape of the other limits: data { reason: "seats_limit",
+    metric: "members", limit, used, plan, upgrade_available }.
+*/
+
+/** The metric of the plan that sets the seats. */
+export const SEATS_METRIC = "members";
+
+export interface SeatsInfo {
+    /** null: no cap */
+    limit: number | null;
+    /** Active members + pending invitations */
+    used: number;
+    members: number;
+    invitations: number;
+    plan: string | null;
+    /** Another plan for sale allows more seats */
+    upgrade_available: boolean;
+}
+
+/** The refusal of a seat: carries the numbers the answer shows (see OrganizationErrorRules). */
+export class SeatsLimitError extends OrganizationRuleError {
+    constructor(message: string, public readonly seats: SeatsInfo) {
+        super("seats_limit", message);
+    }
+}
+
+/** Whether the seats are enforced in this app now (read live: the switch changes without a restart). */
+export function seatsEnforced(): boolean {
+    return isMultiTenant() && ConfigManager.getInstance().getConfig().TENANCY.SEATS === true && isModuleActive("billing");
+}
+
+/** The plan of [organizationId]: the one of its current subscription (when it still exists), else the default plan. */
+async function planOf(organizationId: string): Promise<string | null> {
+    const current = await new SubscriptionRepository().currentOf(organizationId);
+    return current && (await getPlan(current.plan_code)) ? current.plan_code : defaultPlanCode();
+}
+
+/** The seats of a company now (two grouped counts, no row per member). */
+export async function seatsOf(manager: EntityManager, organizationId: string): Promise<SeatsInfo> {
+    const [members] = await manager.query(
+        "SELECT COUNT(*) AS n FROM organization_members WHERE organization_id = ? AND status = 'active' AND is_deleted = 0", [organizationId]);
+    const [invitations] = await manager.query(
+        "SELECT COUNT(*) AS n FROM organization_invitations WHERE organization_id = ? AND status = 'pending' AND expires_at > ? AND is_deleted = 0", [organizationId, new Date()]);
+    const plan = await planOf(organizationId);
+    const limit = await limitOf(plan, SEATS_METRIC);
+    return {
+        limit, used: Number(members.n) + Number(invitations.n), members: Number(members.n), invitations: Number(invitations.n), plan,
+        upgrade_available: limit !== null && await hasBetterPlan(plan, SEATS_METRIC),
+    };
+}
+
+/**
+ * Refuses (SeatsLimitError, 402) when [adding] more seats would go past the limit. Call it INSIDE the transaction that
+ * makes the member or the invitation, before doing it: it locks the row of the company until the commit. Pass [adding] 0 to
+ * check that what already exists still fits (accepting an invitation: its own seat is already counted).
+ */
+export async function assertSeatFree(manager: EntityManager, organizationId: string, adding: number): Promise<void> {
+    if (!seatsEnforced()) return;
+    await manager.query("SELECT id FROM organizations WHERE id = ? FOR UPDATE", [organizationId]);
+    const seats = await seatsOf(manager, organizationId);
+    if (seats.limit !== null && seats.used + adding > seats.limit) {
+        throw new SeatsLimitError(
+            `The plan "${seats.plan ?? ""}" allows ${seats.limit} members (active members plus pending invitations) and the organization has ${seats.used}: remove an invitation or a member, or move to a plan with more members`,
+            seats);
+    }
+}

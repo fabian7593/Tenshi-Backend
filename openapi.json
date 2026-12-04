@@ -1785,6 +1785,62 @@
                             "multi"
                           ]
                         },
+                        "saas": {
+                          "type": "object",
+                          "description": "What kind of SaaS this is and the live switches of TENANCY (spec 110). Turning a switch off keeps the data.",
+                          "required": [
+                            "shape",
+                            "signup_creates_organization",
+                            "users_can_create_organizations",
+                            "max_owned_organizations",
+                            "seats",
+                            "org_custom_roles",
+                            "org_branding",
+                            "sub_accounts"
+                          ],
+                          "properties": {
+                            "shape": {
+                              "type": "string",
+                              "enum": [
+                                "personal",
+                                "team",
+                                "agency"
+                              ]
+                            },
+                            "signup_creates_organization": {
+                              "type": "boolean",
+                              "description": "After sign-up the web asks the company name and creates it (an invitation skips the step)"
+                            },
+                            "users_can_create_organizations": {
+                              "type": "boolean"
+                            },
+                            "max_owned_organizations": {
+                              "type": "integer",
+                              "description": "0 = no limit"
+                            },
+                            "seats": {
+                              "type": "boolean",
+                              "description": "The plan limit members counts active members and pending invitations"
+                            },
+                            "org_custom_roles": {
+                              "type": "boolean",
+                              "description": "Each company may edit role templates and make its own roles"
+                            },
+                            "org_branding": {
+                              "type": "string",
+                              "enum": [
+                                "off",
+                                "basic",
+                                "white_label"
+                              ],
+                              "description": "Reserved (2.1l)"
+                            },
+                            "sub_accounts": {
+                              "type": "boolean",
+                              "description": "Reserved (2.1l)"
+                            }
+                          }
+                        },
                         "sessions": {
                           "type": "object",
                           "properties": {
@@ -1863,6 +1919,16 @@
                       "google"
                     ],
                     "tenancy": "single",
+                    "saas": {
+                      "shape": "personal",
+                      "signup_creates_organization": false,
+                      "users_can_create_organizations": false,
+                      "max_owned_organizations": 5,
+                      "seats": false,
+                      "org_custom_roles": false,
+                      "org_branding": "off",
+                      "sub_accounts": false
+                    },
                     "sessions": {
                       "max_per_user": 0,
                       "on_limit": "close_oldest"
@@ -10262,6 +10328,7 @@
                       "name": "Example Inc.",
                       "role": "admin"
                     },
+                    "can_create_organization": true,
                     "permissions": [
                       {
                         "key": "user.get_all",
@@ -11157,6 +11224,89 @@
                     "updated_date": "2026-01-01T00:00:00.000Z"
                   },
                   "info": "POST /me/organization"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/organization/leave": {
+      "post": {
+        "operationId": "postMeOrganizationLeave",
+        "summary": "Leave a company on your own (the active one, or organization_id)",
+        "tags": [
+          "organizations"
+        ],
+        "description": "Any member may leave; 409 (reason last_owner) for the last active owner: hand the ownership over first. Nothing is deleted: the membership stays as removed and the sessions of the person in that company end.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationInput"
+              },
+              "example": {
+                "name": "<name>"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationLeaveResult"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                    "left": true
+                  },
+                  "info": "Leave a company on your own (the active one, or organization_id)"
                 }
               }
             }
@@ -16586,6 +16736,544 @@
         "x-permission": "organization.member_read"
       }
     },
+    "/organization_role/add": {
+      "post": {
+        "operationId": "postOrganizationRoleAdd",
+        "summary": "Make a role of the organization's own (level 11 to 59, below yours)",
+        "tags": [
+          "organizations"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "constructor": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "constructor": "<constructor>"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationRole"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "code": "support",
+                    "name": "Support",
+                    "description": null,
+                    "level": 30,
+                    "kind": "own",
+                    "based_on": null,
+                    "assignable": true,
+                    "editable": true,
+                    "in_effect": true,
+                    "permission_count": 2,
+                    "members_count": 0
+                  },
+                  "info": "Make a role of the organization's own (level 11 to 59, below yours)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.role_manage"
+      }
+    },
+    "/organization_role/delete": {
+      "delete": {
+        "operationId": "deleteOrganizationRoleDelete",
+        "summary": "Delete a role of the organization's own that no member or invitation has (?code=)",
+        "tags": [
+          "organizations"
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationRoleDeleted"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "code": "support"
+                  },
+                  "info": "Delete a role of the organization's own that no member or invitation has (?code=)"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.role_manage"
+      }
+    },
+    "/organization_role/edit": {
+      "put": {
+        "operationId": "putOrganizationRoleEdit",
+        "summary": "Edit a role (?code=); editing a template makes the organization's copy",
+        "tags": [
+          "organizations"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "constructor": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "constructor": "<constructor>"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationRole"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "code": "support",
+                    "name": "Support",
+                    "description": null,
+                    "level": 30,
+                    "kind": "own",
+                    "based_on": null,
+                    "assignable": true,
+                    "editable": true,
+                    "in_effect": true,
+                    "permission_count": 2,
+                    "members_count": 0
+                  },
+                  "info": "Edit a role (?code=); editing a template makes the organization's copy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.role_manage"
+      }
+    },
+    "/organization_role/get": {
+      "get": {
+        "operationId": "getOrganizationRoleGet",
+        "summary": "One role of the active organization with its permissions (?code=)",
+        "tags": [
+          "organizations"
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationRole"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "code": "support",
+                    "name": "Support",
+                    "description": null,
+                    "level": 30,
+                    "kind": "own",
+                    "based_on": null,
+                    "assignable": true,
+                    "editable": true,
+                    "in_effect": true,
+                    "permission_count": 2,
+                    "members_count": 0
+                  },
+                  "info": "One role of the active organization with its permissions (?code=)"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.member_read"
+      }
+    },
+    "/organization_role/get_all": {
+      "get": {
+        "operationId": "getOrganizationRoleGetAll",
+        "summary": "The roles of the active organization below your level, and yours (templates, its copies and its own roles)",
+        "tags": [
+          "organizations"
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OrganizationRole"
+                      }
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": [
+                    {
+                      "code": "support",
+                      "name": "Support",
+                      "description": null,
+                      "level": 30,
+                      "kind": "own",
+                      "based_on": null,
+                      "assignable": true,
+                      "editable": true,
+                      "in_effect": true,
+                      "permission_count": 2,
+                      "members_count": 0
+                    }
+                  ],
+                  "info": "The roles of the active organization below your level, and yours (templates, its copies and its own roles)"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.member_read"
+      }
+    },
+    "/organization_role/reset": {
+      "post": {
+        "operationId": "postOrganizationRoleReset",
+        "summary": "Delete the organization's copy of a template: its members get the template again (?code=)",
+        "tags": [
+          "organizations"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "constructor": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "constructor": "<constructor>"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationRole"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "code": "<code>",
+                    "name": "<name>",
+                    "description": "<description>",
+                    "level": 0,
+                    "kind": "<kind>",
+                    "based_on": "<based_on>",
+                    "assignable": false,
+                    "editable": false,
+                    "in_effect": false,
+                    "permission_count": 0,
+                    "members_count": 0,
+                    "permissions": [
+                      {
+                        "key": "<key>",
+                        "scope": "<scope>"
+                      }
+                    ]
+                  },
+                  "info": "Delete the organization's copy of a template: its members get the template again (?code=)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.role_manage"
+      }
+    },
     "/organization/add": {
       "post": {
         "operationId": "postOrganizationAdd",
@@ -16665,17 +17353,13 @@
           "401": {
             "$ref": "#/components/responses/Error401"
           },
-          "403": {
-            "$ref": "#/components/responses/Error403"
-          },
           "429": {
             "$ref": "#/components/responses/Error429"
           },
           "500": {
             "$ref": "#/components/responses/Error500"
           }
-        },
-        "x-permission": "organization.create"
+        }
       }
     },
     "/organization/close_preview": {
@@ -28410,6 +29094,61 @@
           }
         }
       },
+      "FieldError": {
+        "type": "object",
+        "required": [
+          "field",
+          "code"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "The name of the field in the request. A technical name: the client shows its own label, never this name"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "required",
+              "invalid",
+              "too_long",
+              "too_short",
+              "not_found",
+              "out_of_range",
+              "format",
+              "duplicate"
+            ],
+            "description": "A stable code: the client writes its own text in each language"
+          },
+          "params": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "description": "The facts for the text: max, min..."
+          }
+        }
+      },
+      "ApiErrorData": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "The stable code of a business rule that refused the request (invitation_used, last_owner...)"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            },
+            "description": "One entry per field that is wrong, for a validation"
+          }
+        },
+        "additionalProperties": true
+      },
       "Pagination": {
         "type": "object",
         "required": [
@@ -29578,6 +30317,7 @@
           "user",
           "role",
           "organization",
+          "can_create_organization",
           "permissions",
           "ui",
           "modules",
@@ -29586,6 +30326,10 @@
           "sessions"
         ],
         "properties": {
+          "can_create_organization": {
+            "type": "boolean",
+            "description": "Whether this account may create a company now (platform role, TENANCY.USERS_CAN_CREATE_ORGANIZATIONS and the limit TENANCY.MAX_OWNED_ORGANIZATIONS); always false in single mode. Hide the button when false."
+          },
           "user": {
             "type": "object",
             "required": [
@@ -29745,6 +30489,24 @@
                 ]
               }
             }
+          }
+        }
+      },
+      "OrganizationLeaveResult": {
+        "type": "object",
+        "required": [
+          "organization_id",
+          "left"
+        ],
+        "properties": {
+          "organization_id": {
+            "type": "string"
+          },
+          "left": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
           }
         }
       },
@@ -30565,6 +31327,107 @@
           "updated_date": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "OrganizationRole": {
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "description",
+          "level",
+          "kind",
+          "based_on",
+          "assignable",
+          "editable",
+          "in_effect",
+          "permission_count",
+          "members_count"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "level": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "template",
+              "customized",
+              "own"
+            ],
+            "description": "template: the platform's; customized: the company's copy of a template; own: made by the company"
+          },
+          "based_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The template a copy comes from"
+          },
+          "assignable": {
+            "type": "boolean",
+            "description": "The company can give it to members and in invitations"
+          },
+          "editable": {
+            "type": "boolean",
+            "description": "The caller may edit it (switch on, and the role is below the caller's level)"
+          },
+          "in_effect": {
+            "type": "boolean",
+            "description": "false: the switch TENANCY.ORG_CUSTOM_ROLES is off and the members work with the template"
+          },
+          "permission_count": {
+            "type": "integer"
+          },
+          "members_count": {
+            "type": "integer"
+          },
+          "permissions": {
+            "type": "array",
+            "description": "Only in GET /organization_role/get",
+            "items": {
+              "type": "object",
+              "required": [
+                "key",
+                "scope"
+              ],
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "scope": {
+                  "type": "string",
+                  "enum": [
+                    "own",
+                    "all"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "OrganizationRoleDeleted": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
           }
         }
       },
@@ -31555,10 +32418,16 @@
                   "$ref": "#/components/schemas/ApiStatus"
                 },
                 "data": {
-                  "type": [
-                    "string",
-                    "object",
-                    "null"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorData"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "info": {
@@ -31597,10 +32466,16 @@
                   "$ref": "#/components/schemas/ApiStatus"
                 },
                 "data": {
-                  "type": [
-                    "string",
-                    "object",
-                    "null"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorData"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "info": {
@@ -31639,10 +32514,16 @@
                   "$ref": "#/components/schemas/ApiStatus"
                 },
                 "data": {
-                  "type": [
-                    "string",
-                    "object",
-                    "null"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorData"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "info": {
@@ -31681,10 +32562,16 @@
                   "$ref": "#/components/schemas/ApiStatus"
                 },
                 "data": {
-                  "type": [
-                    "string",
-                    "object",
-                    "null"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorData"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "info": {
@@ -31723,10 +32610,16 @@
                   "$ref": "#/components/schemas/ApiStatus"
                 },
                 "data": {
-                  "type": [
-                    "string",
-                    "object",
-                    "null"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorData"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "info": {
@@ -31765,10 +32658,16 @@
                   "$ref": "#/components/schemas/ApiStatus"
                 },
                 "data": {
-                  "type": [
-                    "string",
-                    "object",
-                    "null"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorData"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "info": {
@@ -31807,10 +32706,16 @@
                   "$ref": "#/components/schemas/ApiStatus"
                 },
                 "data": {
-                  "type": [
-                    "string",
-                    "object",
-                    "null"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorData"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "info": {
@@ -31849,10 +32754,16 @@
                   "$ref": "#/components/schemas/ApiStatus"
                 },
                 "data": {
-                  "type": [
-                    "string",
-                    "object",
-                    "null"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorData"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "info": {
@@ -31891,10 +32802,16 @@
                   "$ref": "#/components/schemas/ApiStatus"
                 },
                 "data": {
-                  "type": [
-                    "string",
-                    "object",
-                    "null"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorData"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "info": {
@@ -31933,10 +32850,16 @@
                   "$ref": "#/components/schemas/ApiStatus"
                 },
                 "data": {
-                  "type": [
-                    "string",
-                    "object",
-                    "null"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorData"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "info": {
@@ -31975,10 +32898,16 @@
                   "$ref": "#/components/schemas/ApiStatus"
                 },
                 "data": {
-                  "type": [
-                    "string",
-                    "object",
-                    "null"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorData"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
                   ]
                 },
                 "info": {

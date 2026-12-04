@@ -1,3 +1,4 @@
+import { fieldError } from "@TenshiJS/errors/FieldErrors";
 import { Request } from "@TenshiJS/modules/index";
 import { checkedPromptKey, MAX_NOTES_CHARS } from "@TenshiJS/ai/prompts/PromptContent";
 import { PromptError } from "@TenshiJS/ai/prompts/PromptTemplate";
@@ -36,7 +37,7 @@ export function keyParam(req: Request): string {
 function wholeNumber(value: unknown, name: string, min: number, max: number): number {
     const number = Number(value);
     if (!Number.isInteger(number) || number < min || number > max) {
-        throw new PromptError("invalid", `${name} must be a whole number from ${min} to ${max}`);
+        throw new PromptError("invalid", `${name} must be a whole number from ${min} to ${max}`).withFields(fieldError(name, "out_of_range", { min, max }));
     }
     return number;
 }
@@ -48,7 +49,7 @@ export function versionParam(req: Request): number {
 
 function optionalText(value: unknown, name: string, max: number): string | null {
     if (value === undefined || value === null) return null;
-    if (typeof value !== "string") throw new PromptError("invalid", `${name} must be a text`);
+    if (typeof value !== "string") throw new PromptError("invalid", `${name} must be a text`).withFields(fieldError(name, "invalid"));
     return value.trim() === "" ? null : value.trim().slice(0, max);
 }
 
@@ -69,7 +70,7 @@ function schemaOf(value: unknown): unknown {
     try {
         return JSON.parse(value);
     } catch {
-        throw new PromptError("invalid", "output_schema must be a JSON schema (an object, or its JSON text)");
+        throw new PromptError("invalid", "output_schema must be a JSON schema (an object, or its JSON text)").withFields(fieldError("output_schema", "invalid"));
     }
 }
 
@@ -80,7 +81,7 @@ function schemaOf(value: unknown): unknown {
 export function readVersionBody(req: Request, partial: boolean): VersionInput {
     const values = body(req);
     if (!partial && values.template === undefined) {
-        throw new PromptError("invalid", "template is required");
+        throw new PromptError("invalid", "template is required").withFields(fieldError("template", "required"));
     }
     const input: VersionInput = {};
     if (values.template !== undefined) input.template = values.template;
@@ -89,7 +90,7 @@ export function readVersionBody(req: Request, partial: boolean): VersionInput {
     if (values.output_schema !== undefined) input.outputSchema = values.output_schema === null ? null : schemaOf(values.output_schema);
     if (values.notes !== undefined) input.notes = optionalText(values.notes, "notes", MAX_NOTES_CHARS);
     if (partial && Object.keys(input).length === 0) {
-        throw new PromptError("invalid", "Send at least one of template, model, temperature, output_schema or notes");
+        throw new PromptError("invalid", "Send at least one of template, model, temperature, output_schema or notes").withFields(fieldError("template", "required"));
     }
     return input;
 }
@@ -98,7 +99,7 @@ export function readVersionBody(req: Request, partial: boolean): VersionInput {
 export function readActivateFlag(req: Request): boolean {
     const value = body(req).activate;
     if (value === undefined || value === null) return true;
-    if (typeof value !== "boolean") throw new PromptError("invalid", "activate must be true or false");
+    if (typeof value !== "boolean") throw new PromptError("invalid", "activate must be true or false").withFields(fieldError("activate", "invalid"));
     return value;
 }
 
@@ -123,7 +124,7 @@ export function readRenderBody(req: Request): { values: Record<string, unknown>;
     const values = body(req);
     const variables = values.variables ?? {};
     if (variables === null || typeof variables !== "object" || Array.isArray(variables)) {
-        throw new PromptError("invalid", "variables must be an object (name: value)");
+        throw new PromptError("invalid", "variables must be an object (name: value)").withFields(fieldError("variables", "invalid"));
     }
     return { values: variables, version: values.version === undefined || values.version === null ? null : wholeNumber(values.version, "version", 0, 1_000_000) };
 }

@@ -30,6 +30,8 @@ Todos los ADR tienen el mismo formato: **Estado**, **Contexto**, **Decisión**, 
 | [0018](0018-tenant-filter-fails-closed.md) | El filtro de tenant falla cerrado | Multi-tenant |
 | [0019](0019-generator-first.md) | Primero el generador: los módulos nuevos se generan y luego se adaptan | Herramientas |
 | [0020](0020-optional-dependencies.md) | Las dependencias pesadas o poco usadas son opcionales | Dependencias |
+| [0021](0021-roles-per-company.md) | Roles por empresa: las plantillas se copian en la primera edición, con una escalera de niveles | Multi-tenant |
+| [0022](0022-english-api-with-stable-codes.md) | La API habla inglés, con códigos estables que el cliente traduce | API |
 
 ## Cómo escribir un ADR nuevo
 

@@ -230,7 +230,7 @@ describeWithDb('e2e: delivery state, news, unsubscribe and webhooks', () => {
         it('only a boolean; on an address that bounced it cannot be turned on', async () => {
             const bad = await api().put('/me/profile').set(bearer(access)).send({ news_emails: 'yes' });
             expect(bad.status).toBe(400);
-            expect(bad.body.data).toEqual({ field: 'news_emails' });
+            expect(bad.body.data).toEqual({ field: 'news_emails', errors: [{ field: 'news_emails', code: 'invalid' }] });
 
             await setStatus('switch', 'bounced');
             const refused = await api().put('/me/profile').set(bearer(access)).send({ news_emails: true });

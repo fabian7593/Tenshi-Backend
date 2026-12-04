@@ -2,6 +2,7 @@ import ConfigManager, { AppConfig } from "tenshi/config/ConfigManager";
 import { isSuperAdminRole, getSuperAdminRole } from "tenshi/rbac/SuperAdmin";
 import { Database } from "tenshi/persistance/TypeORMConnection";
 import { isolatedNamespace } from "tenshi/cache/CacheFactory";
+import { refreshStamps, stampOf, stampsAgeMs } from "tenshi/cache/VersionStamps";
 import { ICacheStore } from "tenshi/cache/ICacheStore";
 import { isMultiTenant, tenancyMode } from "tenshi/tenancy/Tenancy";
 import { PermissionArea, PermissionScope, ROLE_LEVELS, SystemRoleKey, isUiKey, screenNameOf } from "tenshi/rbac/PermissionCatalog";
@@ -38,6 +39,12 @@ export interface RoleInfo {
     isDefault: boolean;
     /** An organization may give it to its members (roles.is_org_assignable) */
     isOrgAssignable?: boolean;
+    /** Global template: a company may copy and edit it (roles.org_editable) */
+    orgEditable?: boolean;
+    /** The company this role belongs to (a copy of a template, or an own role); null/undefined: a global role */
+    organizationId?: string | null;
+    /** The template a company's copy comes from (its code is the same); null for a template and for an own role */
+    basedOn?: string | null;
     /** permission key -> scope */
     permissions: ReadonlyMap<string, PermissionScope>;
 }
@@ -95,9 +102,10 @@ export function systemKeyOfCode(code: string, config: AppConfig = ConfigManager.
 async function databaseSnapshot(): Promise<Snapshot> {
     const dataSource = await Database.getInstance();
     const roleRows = await dataSource.query(
-        "SELECT id, code, name, description, level, system_key, is_public, is_default, is_org_assignable FROM roles WHERE is_deleted = 0");
+        "SELECT id, code, name, description, level, system_key, is_public, is_default, is_org_assignable, org_editable FROM roles WHERE is_deleted = 0 AND organization_id IS NULL");
     const grantRows = await dataSource.query(
         "SELECT rp.role_id, p.code, rp.scope FROM role_permissions rp " +
+        "INNER JOIN roles r ON r.id = rp.role_id AND r.organization_id IS NULL " +
         "INNER JOIN permissions p ON p.id = rp.permission_id AND p.is_deleted = 0");
     const permissionRows = await dataSource.query(
         "SELECT code, module, description, is_scoped, scope FROM permissions WHERE is_deleted = 0 ORDER BY code");
@@ -121,6 +129,9 @@ async function databaseSnapshot(): Promise<Snapshot> {
             isPublic: Number(row.is_public) === 1,
             isDefault: Number(row.is_default) === 1,
             isOrgAssignable: Number(row.is_org_assignable) === 1,
+            orgEditable: Number(row.org_editable) === 1,
+            organizationId: null,
+            basedOn: null,
             permissions: grantsByRole.get(id) ?? new Map(),
         });
     }
@@ -131,7 +142,43 @@ async function databaseSnapshot(): Promise<Snapshot> {
     return { roles, catalog };
 }
 
+/** The roles of one company (its copies of the templates and its own roles), by code. */
+async function organizationSnapshot(organizationId: string): Promise<Map<string, RoleInfo>> {
+    const dataSource = await Database.getInstance();
+    const roleRows = await dataSource.query(
+        "SELECT id, code, name, description, level, system_key, is_public, is_default, is_org_assignable, org_editable, based_on FROM roles WHERE is_deleted = 0 AND organization_id = ?",
+        [organizationId]);
+    const grantRows = roleRows.length === 0 ? [] : await dataSource.query(
+        "SELECT rp.role_id, p.code, rp.scope FROM role_permissions rp " +
+        "INNER JOIN roles r ON r.id = rp.role_id AND r.organization_id = ? AND r.is_deleted = 0 " +
+        "INNER JOIN permissions p ON p.id = rp.permission_id AND p.is_deleted = 0", [organizationId]);
+    const grantsByRole = new Map<number, Map<string, PermissionScope>>();
+    for (const row of grantRows) {
+        const roleId = Number(row.role_id);
+        if (!grantsByRole.has(roleId)) grantsByRole.set(roleId, new Map());
+        grantsByRole.get(roleId)!.set(String(row.code), row.scope === "own" ? "own" : "all");
+    }
+    const roles = new Map<string, RoleInfo>();
+    for (const row of roleRows) {
+        roles.set(String(row.code), {
+            id: Number(row.id), code: String(row.code), name: String(row.name), description: row.description ?? null,
+            level: Number(row.level) || 0, systemKey: null, isPublic: false, isDefault: false,
+            isOrgAssignable: Number(row.is_org_assignable) === 1, orgEditable: false, organizationId, basedOn: row.based_on ?? null,
+            permissions: grantsByRole.get(Number(row.id)) ?? new Map(),
+        });
+    }
+    return roles;
+}
+
+/** How many companies keep their roles in memory (the least recently used one leaves first). */
+const ORGANIZATION_CACHE_MAX = 500;
+
+interface OrganizationEntry { roles: Map<string, RoleInfo>; version: number; globalVersion: number; checkedAt: number }
+
 export class PermissionService {
+
+    /** The roles of the companies read lately: each follows the stamp "roles:<id>" (and "permissions"), checked like the snapshot. */
+    private readonly organizations = new Map<string, OrganizationEntry>();
 
     /**
      * @param cache where the snapshot lives. The default is a namespace with its own memory that
@@ -143,6 +190,71 @@ export class PermissionService {
         checkSeconds: () => ConfigManager.getInstance().getConfig().ROLES.CACHE_CHECK_SECONDS,
     })) {}
 
+    /**
+     * The roles of the company [organizationId], kept per company with the stamp "roles:<id>": a change in one company moves
+     * only its stamp, so the other companies keep their memory. At most every ROLES.CACHE_CHECK_SECONDS it compares the stamp.
+     */
+    private async companyRoles(organizationId: string): Promise<Map<string, RoleInfo>> {
+        const entry = this.organizations.get(organizationId);
+        const every = ConfigManager.getInstance().getConfig().ROLES.CACHE_CHECK_SECONDS * 1000;
+        const now = Date.now();
+        if (entry && now - entry.checkedAt < every) return entry.roles;
+        if (entry) {
+            if (stampsAgeMs() >= every) await refreshStamps();
+            if (stampOf(`roles:${organizationId}`) === entry.version && stampOf("permissions") === entry.globalVersion) {
+                entry.checkedAt = now;
+                this.organizations.delete(organizationId);
+                this.organizations.set(organizationId, entry);
+                return entry.roles;
+            }
+        } else if (stampsAgeMs() >= every) {
+            await refreshStamps();
+        }
+        // The versions are read BEFORE the rows: a change that lands in between is seen at the next comparison
+        const version = stampOf(`roles:${organizationId}`);
+        const globalVersion = stampOf("permissions");
+        const roles = await organizationSnapshot(organizationId);
+        this.organizations.delete(organizationId);
+        this.organizations.set(organizationId, { roles, version, globalVersion, checkedAt: now });
+        while (this.organizations.size > ORGANIZATION_CACHE_MAX) {
+            this.organizations.delete(this.organizations.keys().next().value as string);
+        }
+        return roles;
+    }
+
+    /** The roles the company [organizationId] has of its own (copies of templates and own roles), sorted by level then code. */
+    async organizationRoles(organizationId: string): Promise<RoleInfo[]> {
+        return [...(await this.companyRoles(organizationId)).values()].sort((a, b) => b.level - a.level || a.code.localeCompare(b.code));
+    }
+
+    /** Forgets the roles of the company [organizationId] (or of every company): the next check reads them again. */
+    invalidateOrganization(organizationId: string | null = null): void {
+        if (organizationId === null) this.organizations.clear();
+        else this.organizations.delete(organizationId);
+    }
+
+    /**
+     * The role [code] as it works in the company [organizationId] (roles per company):
+     *  - TENANCY.ORG_CUSTOM_ROLES on: the company's own version when it has one (a copy of the template with the same code, or a
+     *    role of its own), else the global role;
+     *  - off: the global role (the template); a role of the company's own falls back to the template it came from, or to
+     *    TENANCY.MEMBER_ROLE. Nothing is deleted: turning the switch on again brings the company's roles back.
+     * Without a company (single mode, or no organization chosen) it is the global role.
+     */
+    async effectiveRole(code: string | null | undefined, organizationId?: string | null): Promise<RoleInfo | null> {
+        if (typeof code !== "string" || code === "") return null;
+        const global = (await this.current()).roles.get(code) ?? null;
+        if (typeof organizationId !== "string" || organizationId === "" || !isMultiTenant()) return global;
+        const tenancy = ConfigManager.getInstance().getConfig().TENANCY;
+        // Switch off and a template with this code exists: the template, without reading the company at all
+        if (!tenancy.ORG_CUSTOM_ROLES && global !== null) return global;
+        const own = (await this.companyRoles(organizationId)).get(code);
+        if (own === undefined) return global;
+        if (tenancy.ORG_CUSTOM_ROLES) return own;
+        const snapshot = (await this.current()).roles;
+        return (own.basedOn !== null && own.basedOn !== undefined ? snapshot.get(own.basedOn) : undefined) ?? snapshot.get(tenancy.MEMBER_ROLE) ?? null;
+    }
+
     /** The roles and permissions in use (loaded again only when they changed). Never expires: the stamp decides. */
     private current(): Promise<Snapshot> {
         return this.cache.wrap("snapshot", 0, databaseSnapshot);
@@ -150,6 +262,7 @@ export class PermissionService {
 
     /** Forgets what was loaded: the next check reads the roles again (call it after a change). */
     invalidate(): Promise<void> {
+        this.organizations.clear();
         return this.cache.invalidateLocal();
     }
 
@@ -175,40 +288,39 @@ export class PermissionService {
     }
 
     /** Whether the role [code] has the permission [key], and with which scope. */
-    async check(code: string | null | undefined, key: string): Promise<PermissionDecision> {
+    async check(code: string | null | undefined, key: string, organizationId: string | null = null): Promise<PermissionDecision> {
         if (typeof code !== "string" || code === "") return DENIED;
         if (await this.isSuperAdmin(code)) return EVERYTHING;
-        const scope = (await this.current()).roles.get(code)?.permissions.get(key);
+        const scope = (await this.effectiveRole(code, organizationId))?.permissions.get(key);
         return scope ? { allowed: true, scope } : DENIED;
     }
 
     /** The role [code], or null when it does not exist (or was deleted). */
-    async roleOf(code: string | null | undefined): Promise<RoleInfo | null> {
+    async roleOf(code: string | null | undefined, organizationId: string | null = null): Promise<RoleInfo | null> {
         if (typeof code !== "string" || code === "") return null;
-        return (await this.current()).roles.get(code) ?? null;
+        return this.effectiveRole(code, organizationId);
     }
 
     /** The level of the role [code]: the super admin 100, an unknown role 0. */
-    async levelOf(code: string | null | undefined): Promise<number> {
+    async levelOf(code: string | null | undefined, organizationId: string | null = null): Promise<number> {
         if (await this.isSuperAdmin(code)) return ROLE_LEVELS.SUPER_ADMIN;
-        return (await this.roleOf(code))?.level ?? 0;
+        return (await this.roleOf(code, organizationId))?.level ?? 0;
     }
 
     /** Every permission of the role [code] (the super admin: the whole catalog), sorted by key. */
-    async permissionsOf(code: string | null | undefined): Promise<Array<{ key: string; scope: PermissionScope }>> {
-        const snapshot = await this.current();
+    async permissionsOf(code: string | null | undefined, organizationId: string | null = null): Promise<Array<{ key: string; scope: PermissionScope }>> {
         if (await this.isSuperAdmin(code)) {
-            return snapshot.catalog.map(permission => ({ key: permission.key, scope: "all" as PermissionScope }));
+            return (await this.current()).catalog.map(permission => ({ key: permission.key, scope: "all" as PermissionScope }));
         }
-        const role = typeof code === "string" ? snapshot.roles.get(code) : undefined;
+        const role = await this.effectiveRole(code, organizationId);
         return [...(role?.permissions ?? new Map<string, PermissionScope>()).entries()]
             .map(([key, scope]) => ({ key, scope }))
             .sort((a, b) => a.key.localeCompare(b.key));
     }
 
     /** The screens of the role [code] with the names of 1.x (the "ui.*" keys, for the answer of the login). */
-    async screensOf(code: string | null | undefined): Promise<string[]> {
-        return (await this.permissionsOf(code)).filter(permission => isUiKey(permission.key)).map(permission => screenNameOf(permission.key));
+    async screensOf(code: string | null | undefined, organizationId: string | null = null): Promise<string[]> {
+        return (await this.permissionsOf(code, organizationId)).filter(permission => isUiKey(permission.key)).map(permission => screenNameOf(permission.key));
     }
 
     /** Every role, the highest level first. */

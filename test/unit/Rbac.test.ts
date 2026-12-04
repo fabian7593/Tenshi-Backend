@@ -160,8 +160,8 @@ describe('The permissions of the roles (test double of the roles)', () => {
     });
 
     it('the actor of a JWT: its level and whether it is the super admin', async () => {
-        expect(await actorOf({ id: 7, role: SUPER })).toEqual({ userId: '7', roleCode: SUPER, level: 100, isSuperAdmin: true });
-        expect(await actorOf({ id: 'u', role: 'ANALYST' })).toEqual({ userId: 'u', roleCode: 'ANALYST', level: 50, isSuperAdmin: false });
+        expect(await actorOf({ id: 7, role: SUPER })).toEqual({ userId: '7', roleCode: SUPER, level: 100, isSuperAdmin: true, organizationId: null });
+        expect(await actorOf({ id: 'u', role: 'ANALYST' })).toEqual({ userId: 'u', roleCode: 'ANALYST', level: 50, isSuperAdmin: false, organizationId: null });
         expect((await actorOf({ id: 'u' })).level).toBe(0);
     });
 });

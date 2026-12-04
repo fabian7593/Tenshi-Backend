@@ -86,7 +86,7 @@ class UdcRoutes extends GenericRoutes{
                                     new RequestHandlerBuilder(res,req)
                                     .setAdapter(new UdcDTO(req))
                                     .setMethod("insertUdc")
-                                    .setRequiredFiles(requiredBodyList)
+                                    .setRequiredFiles(requiredBodyList, ["code", "name", "value1"])
                                     .isValidateRole("UNIT_DYNAMIC_CENTRAL")
                                     .build();
         
@@ -156,7 +156,7 @@ class UdcRoutes extends GenericRoutes{
               const requestHandler: RequestHandler = new RequestHandlerBuilder(res, req)
                 .setAdapter(new UdcDTO(req))
                 .setMethod('editMultipleByIds')
-                .setRequiredFiles([req.body.ids])       // ensure `ids` is present
+                .setRequiredFiles([req.body.ids], ["ids"])       // ensure `ids` is present
                 .isValidateRole('UNIT_DYNAMIC_CENTRAL') // role validation
                 .build();
       

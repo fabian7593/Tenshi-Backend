@@ -1,0 +1,114 @@
+/**
+ * The context of a session (GET /me/context) when the data is partial: a token without some claims, an account that is
+ * gone, a role that no longer exists, the module preferences off or preferences of the wrong type. The answer must always
+ * be complete (the web builds its menu from it) and must never invent a permission or a company.
+ */
+const state = {
+    multi: true,
+    preferencesOn: true,
+    preferences: {} as Record<string, unknown>,
+    account: null as Record<string, unknown> | null,
+    role: null as Record<string, unknown> | null,
+    denied: null as string | null,
+    deniedCalls: [] as Array<[string, string]>,
+    roleCalls: [] as Array<[string, string | null]>,
+};
+
+jest.mock('@TenshiJS/rbac/PermissionService', () => ({
+    getPermissionService: () => ({
+        roleOf: async (code: string, organizationId: string | null) => { state.roleCalls.push([code, organizationId]); return state.role; },
+        permissionsOf: async () => state.role === null ? [] : [{ key: 'organization.member_read', scope: 'all' }, { key: 'ui.members', scope: 'all' }],
+        levelOf: async () => (state.role === null ? 0 : Number(state.role.level)),
+    }),
+}));
+jest.mock('@TenshiJS/modules/ModuleRegistry', () => ({
+    moduleRegistry: {
+        list: () => [{ name: 'preferences' }, { name: 'billing' }, { name: 'audit' }],
+        isActive: (name: string) => name === 'audit' || (name === 'preferences' && state.preferencesOn),
+    },
+}));
+jest.mock('@TenshiJS/tenancy/Tenancy', () => ({ isMultiTenant: () => state.multi }));
+jest.mock('@TenshiJS/tenancy/Memberships', () => ({ organizationNameOf: async () => 'Bakery' }));
+jest.mock('@TenshiJS/builtin/organization/services/OrganizationCreation', () => ({
+    creationDeniedFor: async (userId: string, platformRole: string) => { state.deniedCalls.push([userId, platformRole]); return state.denied; },
+}));
+jest.mock('@TenshiJS/builtin/user/repositories/UserRepository', () => ({ __esModule: true, default: class {} }));
+jest.mock('@TenshiJS/preferences/PreferenceService', () => ({ PreferenceService: class {} }));
+
+import ConfigManager from '@TenshiJS/config/ConfigManager';
+import { ContextService } from '@TenshiJS/builtin/role/services/ContextService';
+
+const users = { findById: async () => state.account } as any;
+const preferences = { getAll: async () => state.preferences } as any;
+const service = new ContextService(users, preferences);
+const config = ConfigManager.getInstance().getConfig();
+
+describe('ContextService: the context of a session with partial data', () => {
+    beforeEach(() => {
+        Object.assign(state, {
+            multi: true, preferencesOn: true, preferences: {}, account: null, role: null, denied: null, deniedCalls: [], roleCalls: [],
+        });
+    });
+
+    it('a token without role, organization or e-mail, and an account that is gone: empty values, never a guess', async () => {
+        const context = await service.contextOf({ id: 7 } as any);
+        expect(context.user).toEqual({ id: '7', email: '', name: '' });
+        expect(context.role).toEqual({ code: '', name: null, level: 0, system_key: null });
+        expect(context.organization).toBeNull();
+        expect(context.permissions).toEqual([]);
+        expect(context.ui).toEqual([]);
+        // The permission check of the company creation reads the role of the platform; with none, an empty one
+        expect(state.deniedCalls).toEqual([['7', '']]);
+        expect(context.can_create_organization).toBe(true);
+    });
+
+    it('an empty organization claim is no organization; the e-mail of the token stands in for a missing account', async () => {
+        const context = await service.contextOf({ id: '8', role: 'client', org: '', email: 'ana@example.com' } as any);
+        expect(context.organization).toBeNull();
+        expect(state.roleCalls).toEqual([['client', null]]);
+        expect(context.user.email).toBe('ana@example.com');
+    });
+
+    it('inside a company: the role there is the membership one; without org_role the code of the token stands in', async () => {
+        state.role = { name: 'Support', level: 30, systemKey: null };
+        state.account = { email: 'ana@example.com', first_name: ' Ana ', last_name: '' };
+        const context = await service.contextOf({ id: '9', role: 'support', org: 'org-1', platform_role: 'client' } as any);
+        expect(context.organization).toEqual({ id: 'org-1', name: 'Bakery', role: 'support' });
+        expect(state.roleCalls).toEqual([['support', 'org-1']]);
+        expect(context.role).toEqual({ code: 'support', name: 'Support', level: 30, system_key: null });
+        expect(context.user.name).toBe('Ana');
+        // ui.* keys go to "ui", the rest to "permissions"
+        expect(context.permissions).toEqual([{ key: 'organization.member_read', scope: 'all' }]);
+        expect(context.ui).toEqual(['ui.members']);
+        // The platform role (not the role in the company) decides whether the account may create a company
+        expect(state.deniedCalls).toEqual([['9', 'client']]);
+    });
+
+    it('a company may not be created when the rules say so, and never in single mode', async () => {
+        state.denied = 'limit';
+        expect((await service.contextOf({ id: '1', role: 'client' } as any)).can_create_organization).toBe(false);
+        state.denied = null;
+        state.multi = false;
+        const single = await service.contextOf({ id: '1', role: 'client' } as any);
+        expect(single.can_create_organization).toBe(false);
+        expect(single.tenancy).toBe('single');
+    });
+
+    it('preferences: the module off gives the defaults; a value of another type is ignored', async () => {
+        state.preferencesOn = false;
+        state.preferences = { language: 'es', theme: 'dark' };
+        const off = await service.contextOf({ id: '1', role: 'client' } as any);
+        expect(off.preferences).toEqual({ locale: config.SERVER.DEFAULT_LANGUAGE, theme: 'system' });
+        expect(off.modules).toEqual(['audit']);
+
+        state.preferencesOn = true;
+        state.preferences = { language: 3, theme: { dark: true } };
+        expect((await service.contextOf({ id: '1', role: 'client' } as any)).preferences)
+            .toEqual({ locale: config.SERVER.DEFAULT_LANGUAGE, theme: 'system' });
+        state.preferences = { language: 'es', theme: 'dark' };
+        const on = await service.contextOf({ id: '1', role: 'client' } as any);
+        expect(on.preferences).toEqual({ locale: 'es', theme: 'dark' });
+        expect(on.modules).toEqual(['audit', 'preferences']);
+        expect(on.sessions).toEqual({ max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT });
+    });
+});

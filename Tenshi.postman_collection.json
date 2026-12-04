@@ -6686,6 +6686,46 @@
           ]
         },
         {
+          "name": "Leave a company on your own (the active one, or organization_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/organization/leave",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "organization",
+                "leave"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"<name>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Any member may leave; 409 (reason last_owner) for the last active owner: hand the ownership over first. Nothing is deleted: the membership stays as removed and the sessions of the person in that company end."
+          },
+          "response": []
+        },
+        {
           "name": "The organizations where the user is an active member",
           "request": {
             "method": "GET",
@@ -7604,6 +7644,207 @@
                   "disabled": true
                 }
               ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Make a role of the organization's own (level 11 to 59, below yours)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_role/add",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_role",
+                "add"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"constructor\": \"<constructor>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete a role of the organization's own that no member or invitation has (?code=)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_role/delete",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_role",
+                "delete"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Edit a role (?code=); editing a template makes the organization's copy",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_role/edit",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_role",
+                "edit"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"constructor\": \"<constructor>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "One role of the active organization with its permissions (?code=)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_role/get",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_role",
+                "get"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "The roles of the active organization below your level, and yours (templates, its copies and its own roles)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_role/get_all",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_role",
+                "get_all"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete the organization's copy of a template: its members get the template again (?code=)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_role/reset",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_role",
+                "reset"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"constructor\": \"<constructor>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "response": []

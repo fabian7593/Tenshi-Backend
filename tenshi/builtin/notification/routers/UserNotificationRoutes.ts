@@ -1,3 +1,4 @@
+import { requiredNamesOf } from "@TenshiJS/helpers/RequiredFields";
 import { Request, Response, GenericRoutes,
          RequestHandler, RequestHandlerBuilder, FindManyOptions } from "@TenshiJS/modules/index";
 import { default as UserNotificationController } from '@TenshiJS/builtin/notification/controllers/UserNotificationController';
@@ -109,7 +110,7 @@ class UserNotificationRoutes extends GenericRoutes {
                                     new RequestHandlerBuilder(res,req)
                                     .setAdapter(new UserNotificationDTO(req))
                                     .setMethod("insertUserNotification")
-                                    .setRequiredFiles(requiredBodyListUserNotifications(req))
+                                    .setRequiredFiles(requiredBodyListUserNotifications(req), requiredNamesOf(requiredBodyListUserNotifications))
                                     .isValidateRole(USER_NOTIFICATION_MODULE)
                                     .build();
 

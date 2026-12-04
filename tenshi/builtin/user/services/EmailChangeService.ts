@@ -1,4 +1,5 @@
 import { config } from "@TenshiJS/index";
+import { requiredFields } from "@TenshiJS/errors/FieldErrors";
 import { ConstLogs, ConstStatusJson, ConstTemplate } from "@TenshiJS/consts/Const";
 import RequestHandler from "@TenshiJS/generics/RequestHandler/RequestHandler";
 import JWTObject from "@TenshiJS/objects/JWTObject";
@@ -41,7 +42,8 @@ export class EmailChangeService {
         const newEmail = body?.new_email;
         const current = body?.current_password;
         if (typeof newEmail !== "string" || newEmail.trim() === "" || typeof current !== "string" || current === "") {
-            throw new AccountRuleError("required_fields", "new_email and current_password are required");
+            throw new AccountRuleError("required_fields", "new_email and current_password are required")
+                .withFields(...requiredFields([...(typeof newEmail !== "string" || newEmail.trim() === "" ? ["new_email"] : []), ...(typeof current !== "string" || current === "" ? ["current_password"] : [])]));
         }
         await this.account.proveCurrentPassword(reqHandler, user, current);
 

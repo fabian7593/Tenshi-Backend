@@ -1,4 +1,5 @@
 import { config } from "@TenshiJS/index";
+import { FieldErrorCode, FieldErrorParams, fieldError, requiredFields } from "@TenshiJS/errors/FieldErrors";
 import { ConstLogs, ConstRegex, ConstStatusJson, ConstTemplate } from "@TenshiJS/consts/Const";
 import { User } from "@TenshiJS/entity/User";
 import { RuleError } from "@TenshiJS/errors/RuleError";
@@ -159,7 +160,7 @@ export class AccountService {
     private checkedNewsSwitch(body: any): boolean | null {
         const raw = body?.news_emails;
         if (raw === undefined) return null;
-        if (typeof raw !== "boolean") throw new AccountRuleError("invalid_field", "news_emails must be true or false", "news_emails");
+        if (typeof raw !== "boolean") throw new AccountRuleError("invalid_field", "news_emails must be true or false", "news_emails").withFields(fieldError("news_emails", "invalid"));
         return raw;
     }
 
@@ -184,22 +185,23 @@ export class AccountService {
             const raw = body?.[name];
             if (raw === undefined) continue;
             const rule = PROFILE_FIELDS[name];
-            const invalid = (message: string) => new AccountRuleError("invalid_field", message, name);
+            const invalid = (code: FieldErrorCode, message: string, params?: FieldErrorParams) =>
+                new AccountRuleError("invalid_field", message, name).withFields(fieldError(name, code, params));
 
             if (raw === null && rule.nullable) {
                 changes[name] = null;
                 continue;
             }
-            if (typeof raw !== "string") throw invalid(`${name} must be a text`);
+            if (typeof raw !== "string") throw invalid(raw === null ? "required" : "invalid", `${name} must be a text`);
             const value = raw.trim();
             if (value === "") {
-                if (!rule.nullable) throw invalid(`${name} cannot be empty`);
+                if (!rule.nullable) throw invalid("required", `${name} cannot be empty`);
                 changes[name] = null;
                 continue;
             }
-            if (value.length > rule.maxLength) throw invalid(`${name} can have up to ${rule.maxLength} characters`);
+            if (value.length > rule.maxLength) throw invalid("too_long", `${name} can have up to ${rule.maxLength} characters`, { max: rule.maxLength });
             const problem = rule.check?.(value) ?? null;
-            if (problem !== null) throw invalid(problem);
+            if (problem !== null) throw invalid("format", problem);
             changes[name] = value;
         }
         return changes;
@@ -215,7 +217,8 @@ export class AccountService {
         const current = body?.current_password;
         const next = body?.new_password;
         if (typeof current !== "string" || current === "" || typeof next !== "string" || next === "") {
-            throw new AccountRuleError("required_fields", "current_password and new_password are required");
+            throw new AccountRuleError("required_fields", "current_password and new_password are required")
+                .withFields(...requiredFields([...(typeof current !== "string" || current === "" ? ["current_password"] : []), ...(typeof next !== "string" || next === "" ? ["new_password"] : [])]));
         }
 
         await this.proveCurrentPassword(reqHandler, user, current);

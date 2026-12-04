@@ -390,7 +390,13 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
         expect((await api().post('/organization_invitation/add').set(as('ownerA')).send({ email: emailOf('invitee'), role_code: ADMIN })).status).toBe(403);
         expect((await api().post('/organization_invitation/add').set(as('ownerA')).send({ email: 'not-an-email' })).status).toBe(400);
 
-        expect((await api().post('/organization_invitation/accept').set(as('outsider')).send({ token })).status).toBe(403);
+        const otherEmail = await api().post('/organization_invitation/accept').set(as('outsider')).send({ token });
+        expect(otherEmail.status).toBe(403);
+        // Accepting never reveals an address: not the invited one, and an unknown token answers like any wrong token
+        expect(JSON.stringify(otherEmail.body)).not.toContain(emailOf('invitee'));
+        const unknownToken = await api().post('/organization_invitation/accept').set(as('invitee')).send({ token: `${token}x` });
+        expect(Object.keys(unknownToken.body.data ?? {})).toEqual(['reason']);
+        expect(JSON.stringify(unknownToken.body)).not.toContain(emailOf('invitee'));
         expect((await api().post('/organization_invitation/accept').set(as('invitee')).send({ token: `${token}x` })).status).toBe(404);
         expect((await api().post('/organization_invitation/accept').set(as('invitee')).send({ token: 'short' })).status).toBe(400);
         const accepted = await api().post('/organization_invitation/accept').set(as('invitee')).send({ token });
@@ -420,7 +426,7 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
         // A stable code for the screen, whatever the language of the text
         expect(expired.body.data).toEqual({ reason: 'invitation_expired' });
         const spanish = await api().post('/organization_invitation/accept').set({ ...as('invitee2'), 'accept-language': 'es-CR,es;q=0.9' }).send({ token: third.body.data.token });
-        expect(spanish.body.info).toMatch(/venci/);
+        expect(spanish.body.info).toMatch(/expired/); // English only, whatever Accept-Language says
         expect(spanish.body.data).toEqual({ reason: 'invitation_expired' });
     });
 
@@ -494,7 +500,7 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
             expect([over.status, over.body.data]).toEqual([409, { reason: 'resend_limit' }]);
             const spanishOver = await api().post(`/organization_invitation/${limited.body.data.id}/resend`)
                 .set({ ...as('ownerA'), 'accept-language': 'es' }).send({});
-            expect(spanishOver.body.info).toMatch(/máximo de veces/);
+            expect(spanishOver.body.info).toMatch(/most times allowed/);
         } finally {
             config.TENANCY.INVITATION_MAX_RESENDS = limit;
         }

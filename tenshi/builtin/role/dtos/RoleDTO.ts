@@ -14,6 +14,8 @@ export function roleToResponse(role: RoleInfo, withPermissions: boolean = false)
         is_default: role.isDefault,
         // The organizations may give it (multi-tenant)
         is_org_assignable: role.isOrgAssignable === true,
+        // A company may copy and edit it (roles per company)
+        org_editable: role.orgEditable === true,
         permission_count: role.permissions.size,
     };
     if (withPermissions) {

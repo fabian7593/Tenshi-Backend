@@ -48,6 +48,13 @@ export interface InitAnswers {
     /** The optional modules that are on (what they need is added) */
     modules: string[];
     tenancy: 'single' | 'multi';
+    /**
+     * What kind of SaaS it is (a preset of switches, see docs): personal = single; team = multi with a company per customer;
+     * team-solo = team sold also to one person (the plan sets members = 1); agency = team + sub-accounts (reserved, 2.1l).
+     */
+    shape: SaasShape;
+    /** Multi only: each company may edit the role templates and create its own roles (TENANCY.ORG_CUSTOM_ROLES) */
+    customRoles: boolean;
     /** The payment providers that are on (only when the module payments is) */
     payments: string[];
     ai: { provider: string; model: string; credits: boolean; pausePercent: number; embeddings: 'local' | 'ai' };
@@ -66,6 +73,15 @@ export interface InitSecrets {
 }
 
 export const DB_TYPES = ['mariadb', 'mysql'] as const;
+
+/** The shapes of a SaaS (spec 110): each one is a preset of the switches of TENANCY. */
+export const SAAS_SHAPES = ['personal', 'team', 'team-solo', 'agency'] as const;
+export type SaasShape = typeof SAAS_SHAPES[number];
+
+/** The switches of TENANCY a shape sets (the ones the shape does not name keep the default). MODE is written apart. */
+export function shapeSwitches(shape: SaasShape): { SIGNUP_CREATES_ORGANIZATION: boolean; SEATS: boolean; SUB_ACCOUNTS: boolean } {
+    return { SIGNUP_CREATES_ORGANIZATION: shape !== 'personal', SEATS: true, SUB_ACCOUNTS: shape === 'agency' };
+}
 
 /** The shortcuts of the first question. Each one is a list of optional modules (what they need is turned on too). */
 export const PRESET_NAMES = ['basic', 'saas', 'saas-ai', 'custom'] as const;
@@ -109,7 +125,7 @@ export function defaultAnswers(): InitAnswers {
         preset: 'custom', environments: [],
         name: 'my-project', description: 'A project made with Tenshi',
         db: { type: 'mariadb', host: 'localhost', port: 3306, name: 'tenshi', user: 'root' },
-        modules: [], tenancy: 'single', payments: [],
+        modules: [], tenancy: 'single', shape: 'personal', customRoles: false, payments: [],
         ai: { provider: 'ollama', model: AI_DEFAULT_MODELS.ollama, credits: false, pausePercent: 90, embeddings: 'local' },
         cache: 'memory', files: 'local', email: 'log', superAdminEmail: 'admin@example.com',
     };
@@ -131,7 +147,7 @@ export interface InitFlags {
 
 /** The flags that carry a value, and the flags that do not. */
 const VALUE_FLAGS = [
-    'name', 'description', 'db-type', 'db-host', 'db-port', 'db-name', 'db-user', 'modules', 'tenancy', 'payments',
+    'name', 'description', 'db-type', 'db-host', 'db-port', 'db-name', 'db-user', 'modules', 'tenancy', 'shape', 'custom-roles', 'payments',
     'ai-provider', 'ai-model', 'credits', 'credits-pause', 'embeddings', 'cache-driver', 'file-storage', 'email-provider', 'super-admin-email', 'answers',
     'preset', 'environments',
 ];
@@ -261,6 +277,12 @@ export function mergeAnswers(base: InitAnswers, file: Partial<InitAnswers>, pres
     set('environments', value => { answers.environments = csv(value); });
     set('modules', value => { answers.modules = csv(value); });
     set('tenancy', value => { answers.tenancy = value as InitAnswers['tenancy']; });
+    set('shape', value => { answers.shape = value as SaasShape; });
+    set('custom-roles', value => { answers.customRoles = /^(1|true|yes|on)$/i.test(value); });
+    // The shape and the tenancy go together: the one that is not said follows the one that is
+    const said = (key: 'tenancy' | 'shape') => file[key] !== undefined || preset[key] !== undefined;
+    if (said('shape') && !said('tenancy')) answers.tenancy = answers.shape === 'personal' ? 'single' : 'multi';
+    if (!said('shape')) answers.shape = answers.tenancy === 'multi' ? 'team' : 'personal';
     set('payments', value => { answers.payments = csv(value); });
     set('ai-provider', value => { answers.ai.provider = value; answers.ai.model = preset['ai-model'] ?? AI_DEFAULT_MODELS[value] ?? answers.ai.model; });
     set('ai-model', value => { answers.ai.model = value; });
@@ -301,6 +323,12 @@ export function validateAnswers(answers: InitAnswers, catalog: ModuleInfo[]): st
         }
     }
     if (!oneOf(answers.tenancy, ['single', 'multi'])) problems.push('tenancy must be "single" or "multi"');
+    if (!oneOf(answers.shape, SAAS_SHAPES)) problems.push(`shape must be one of ${SAAS_SHAPES.join(', ')}`);
+    else if (oneOf(answers.tenancy, ['single', 'multi']) && (answers.shape === 'personal') !== (answers.tenancy === 'single')) {
+        problems.push(`the shape "${answers.shape}" needs tenancy "${answers.shape === 'personal' ? 'single' : 'multi'}"`);
+    }
+    if (typeof answers.customRoles !== 'boolean') problems.push('customRoles must be true or false');
+    else if (answers.customRoles && answers.tenancy !== 'multi') problems.push('customRoles needs tenancy "multi" (the roles belong to each company)');
     if (!Array.isArray(answers.payments) || answers.payments.some(name => !oneOf(name, PAYMENT_PROVIDERS))) problems.push(`payments must be a list with ${PAYMENT_PROVIDERS.join(', ')}`);
     if (!oneOf(answers.ai?.provider, AI_PROVIDERS)) problems.push(`ai.provider must be one of ${AI_PROVIDERS.join(', ')}`);
     if (typeof answers.ai?.model !== 'string' || answers.ai.model.trim() === '' || /\s/.test(answers.ai.model)) problems.push('ai.model must be a model name without spaces');
@@ -395,6 +423,11 @@ export function buildConfig(base: any, answers: InitAnswers, catalog: ModuleInfo
     setPath(config, 'DB.USER', answers.db.user);
     setPath(config, 'SUPER_ADMIN.USER_EMAIL', answers.superAdminEmail);
     setPath(config, 'TENANCY.MODE', answers.tenancy);
+    if (answers.tenancy === 'multi') {
+        // The shape is a preset of switches; each one can be changed alone later (they are live: no restart)
+        for (const [key, value] of Object.entries(shapeSwitches(answers.shape))) setPath(config, `TENANCY.${key}`, value);
+        setPath(config, 'TENANCY.ORG_CUSTOM_ROLES', answers.customRoles);
+    }
     // Only what is on is written: a module the file does not name uses its default, so a module that is on by default and was not
     // chosen needs its line with false
     const switches: Record<string, boolean> = {};
@@ -585,10 +618,18 @@ export async function askAnswers(prompter: Prompter, base: InitAnswers, catalog:
     const resolved = finalModules(answers, catalog);
     resolved.added.forEach(item => say(`  ${item.name} is turned on too: ${item.because} needs it.`));
 
-    say('\nTenancy. "single" is one organization (most projects). "multi" gives every customer its own organization and isolated data; you can switch later with npm run tenancy:to-multi.');
-    answers.tenancy = await prompter.select('Tenancy', [
-        { value: 'single', label: 'single', hint: 'recommended' }, { value: 'multi', label: 'multi' },
-    ], answers.tenancy) as InitAnswers['tenancy'];
+    say('\nWhat kind of SaaS is it? The answer sets the switches of TENANCY; each one can be changed alone later (turning one off keeps the data). ' +
+        'The tenancy mode itself changes later with npm run tenancy:to-multi.');
+    answers.shape = await prompter.select('What kind of SaaS is it?', [
+        { value: 'personal', label: 'personal', hint: 'one account, no companies (notes, personal tools): tenancy single' },
+        { value: 'team', label: 'team', hint: 'a company with owner, admins and members (issue trackers, team chat): tenancy multi, seats' },
+        { value: 'team-solo', label: 'team, solo plans', hint: 'the same, sold also to one person: a plan with members = 1' },
+        { value: 'agency', label: 'agency', hint: 'an agency with client workspaces under it (reserved: not built yet)' },
+    ], answers.shape) as SaasShape;
+    answers.tenancy = answers.shape === 'personal' ? 'single' : 'multi';
+    answers.customRoles = answers.tenancy === 'multi'
+        ? await prompter.confirm('May each company edit the role templates and create its own roles (TENANCY.ORG_CUSTOM_ROLES)?', answers.customRoles)
+        : false;
 
     if (resolved.modules.includes('payments')) {
         say('\nPayments. "fake" needs no account (development); "manual" is a bank transfer you confirm. The keys of the others go in .env, never here.');
@@ -678,6 +719,9 @@ export const INIT_HELP = [
     '  --db-type=mariadb|mysql --db-host --db-port --db-name --db-user',
     '  --modules=a,b,c                            optional modules that are on (their dependencies are turned on too)',
     '  --tenancy=single|multi',
+    '  --shape=personal|team|team-solo|agency     what kind of SaaS: sets the tenancy and the switches (team: SIGNUP_CREATES_ORGANIZATION, SEATS);',
+    '                                             without it, single is personal and multi is team',
+    '  --custom-roles=true|false                  multi only: each company edits role templates and makes its own roles (TENANCY.ORG_CUSTOM_ROLES)',
     '  --preset=basic|saas|saas-ai|custom         the shortcut: basic = core + email, notification, openapi; saas = basic + billing, payments,',
     '                                             organizations; saas-ai = saas + ai, credits, prompts, rag; custom = --modules decides',
     '  --environments=local,dev,staging,prod      write tenshi-config.<environment>.json for each (no secrets)',
@@ -746,7 +790,7 @@ export async function runInit(args: string[], io: InitIO): Promise<number> {
     }
 
     io.log('');
-    io.log(`Project:   ${answers.name} (${answers.db.type} ${answers.db.host}:${answers.db.port}/${answers.db.name}, tenancy ${answers.tenancy})`);
+    io.log(`Project:   ${answers.name} (${answers.db.type} ${answers.db.host}:${answers.db.port}/${answers.db.name}, tenancy ${answers.tenancy}${answers.tenancy === 'multi' ? `, shape ${answers.shape}` : ''})`);
     io.log(`Modules:   ${modules.join(', ') || '(only the core ones)'}`);
     added.forEach(item => io.log(`           ${item.name} was turned on because ${item.because} needs it`));
     if (effectivePayments(answers).length > 0 && modules.includes('payments')) io.log(`Payments:  ${effectivePayments(answers).join(', ')}`);

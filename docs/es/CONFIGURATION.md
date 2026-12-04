@@ -521,6 +521,13 @@ Una organización o varias (single o multi-tenant). Mira [Multi-tenant](modules/
 | `TENANCY.MEMBER_ROLE` | texto | `ROLES.CLIENT_ROLE` | live | — | Rol de un miembro nuevo cuando la invitación no nombra uno. |
 | `TENANCY.INVITATION_TTL_HOURS` | número (1 a 720) | `72` | live | — | Horas durante las que se puede aceptar una invitación. |
 | `TENANCY.INVITATION_MAX_RESENDS` | número (0 a 50) | `5` | live | — | Cuántas veces se puede volver a enviar una invitación (`POST /organization_invitation/:id/resend`); después `409` con `reason` `resend_limit`. |
+| `TENANCY.USERS_CAN_CREATE_ORGANIZATIONS` | booleano | `true` | live | — | Si una cuenta puede crear empresas (`POST /organization/add`). Apagado: `403` con `reason` `creation_not_allowed`. Apagarlo no borra nada. |
+| `TENANCY.MAX_OWNED_ORGANIZATIONS` | número (0 a 1000) | `5` | live | — | Cuántas empresas activas puede tener una cuenta como dueña. `0` = sin tope. Pasarse: `409` con `reason` `organization_limit`. El super admin de la plataforma no tiene tope. |
+| `TENANCY.SIGNUP_CREATES_ORGANIZATION` | booleano | `false` | live | — | Una pista para el front end (`saas.signup_creates_organization` de `GET /app/capabilities`): después del registro pide el nombre de la primera empresa. El backend no la crea por sí solo. |
+| `TENANCY.SEATS` | booleano | `true` | live | — | El límite de plan `members` cuenta los miembros activos más las invitaciones pendientes; pasarse responde `402` con `reason` `seats_limit`. Necesita el módulo `billing`; un plan sin el límite no tiene tope. |
+| `TENANCY.ORG_CUSTOM_ROLES` | booleano | `false` | live | — | Cada empresa puede editar su copia de las plantillas de roles y crear roles propios (`/organization_role`). Apagado: `409` con `reason` `custom_roles_disabled`, los miembros trabajan con las plantillas y no se borra nada. |
+| `TENANCY.ORG_BRANDING` | texto | `"off"` | live | — | Reservado (el logo y los colores de una empresa): nada lo lee todavía. |
+| `TENANCY.SUB_ACCOUNTS` | booleano | `false` | live | — | Reservado (las subcuentas de una agencia): nada lo lee todavía. |
 
 ### FILE_STORAGE
 
@@ -898,6 +905,7 @@ en la base de datos (tablas `plans`, `plan_prices`...) y los administras con las
 | `PLANS.TIMEZONE` | texto (IANA) | `"UTC"` | live | — | Zona horaria del calendario de facturación: fines de mes y 29 de febrero. Un nombre desconocido se convierte en `UTC`. |
 | `PLANS.RETRY_DAYS` | lista de números | `[1, 2]` | live | — | Días después de que falló el cobro de una renovación (`past_due_since`) en que se vuelve a cobrar el método guardado. Solo cuentan los días menores que `PLANS.GRACE_DAYS`. `[]` = sin reintentos. |
 | `PLANS.TRIAL_NOTICE_DAYS` | número | `3` (`0` permitido) | live | — | Días antes de que termine una prueba gratis en que se le avisa al dueño (una vez). `0` = sin aviso. |
+| `PLANS.TRIAL_PER_OWNER_ACCOUNT` | booleano | `true` | live | — | Una prueba gratis por cuenta dueña, no por empresa: crear más empresas nunca da más pruebas (un índice único en `billing_trials.owner_account_id` decide las peticiones simultáneas). `false` = una por empresa, como antes. |
 | `PLANS.MAINTENANCE_INTERVAL_MINUTES` | número | `60` | live | — | Cada cuánto corre el job `tenshi:subscriptions`: renovaciones, reintentos, `past_due`, vencimiento, cancelar al fin del período, bajadas programadas y avisos. Permitido: 1, 2, 3, 5, 10, 15, 20, 30 minutos o 60, 120, 180, 240, 360, 480, 720, 1440; otro número se redondea hacia abajo. **Live:** una recarga en caliente reemplaza la tarea del planificador, sin reiniciar (`JOBS.ENABLED` y `JOBS.TIMEZONE` sí lo piden). Toda acción es por fecha de vencimiento, así que un intervalo más largo solo la retrasa. |
 
 `PLANS.CATALOG` y `PLANS.DEFAULT_PLAN` **ya no se leen**. Si un archivo viejo todavía los tiene y la

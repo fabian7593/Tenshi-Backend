@@ -20,7 +20,7 @@ class SemanticNoteRoutes extends GenericRoutes {
                     .setAdapter(new SemanticNoteDTO(req))
                     .setMethod("insertSemanticNote")
                     .isValidateRole("SEMANTIC_NOTE")
-                    .setRequiredFiles([req.body?.title, req.body?.content, req.body?.embedding])
+                    .setRequiredFiles([req.body?.title, req.body?.content, req.body?.embedding], ["title", "content", "embedding"])
                     .build();
 
             this.getController().insert(requestHandler);

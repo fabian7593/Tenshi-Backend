@@ -1,3 +1,4 @@
+import { FieldError, fieldError } from "tenshi/errors/FieldErrors";
 import HttpAction from 'tenshi/helpers/HttpAction';
 import { RequestHandler } from 'tenshi/generics/index';
 import JWTObject from 'tenshi/objects/JWTObject';
@@ -448,7 +449,7 @@ export default  class GenericService extends GenericValidation implements IGener
             // Check if the request body is an array
             const data: any[] = reqHandler.getRequest().body;
             if (!Array.isArray(data)) {
-                return httpExec.dynamicError(ConstStatusJson.VALIDATIONS, ConstMessagesJson.EXPECTED_OBJECT_ARRAY);
+                return httpExec.validationError(ConstMessagesJson.EXPECTED_OBJECT_ARRAY, [fieldError("body", "invalid")]);
             }
 
             const successList: any[] = [];
@@ -461,7 +462,7 @@ export default  class GenericService extends GenericValidation implements IGener
                     reqHandler.getRequest().body = item;
 
                     if (item === null || typeof item !== 'object' || Array.isArray(item)) {
-                        errorList.push({ index, error: getMessage(ConstMessagesJson.INVALID_BODY_REQUEST) });
+                        errorList.push({ index, error: getMessage(ConstMessagesJson.INVALID_BODY_REQUEST), field_errors: [fieldError("body", "invalid")] });
                         continue;
                     }
 
@@ -518,7 +519,7 @@ export default  class GenericService extends GenericValidation implements IGener
             // 2) Ensure request body is an array
             const data: any[] = reqHandler.getRequest().body;
             if (!Array.isArray(data)) {
-                return httpExec.dynamicError(ConstStatusJson.VALIDATIONS, ConstMessagesJson.EXPECTED_OBJECT_ARRAY);
+                return httpExec.validationError(ConstMessagesJson.EXPECTED_OBJECT_ARRAY, [fieldError("body", "invalid")]);
             }
 
             // Owner scope for every item (users of a dynamic role only change their rows)
@@ -537,7 +538,7 @@ export default  class GenericService extends GenericValidation implements IGener
 
                   // 4) Check that an identifier is present
                   if (item === null || typeof item !== 'object' || item.id == null) {
-                    errorList.push({ index, error: getMessage(ConstMessagesJson.MISSING_ID) });
+                    errorList.push({ index, error: getMessage(ConstMessagesJson.MISSING_ID), field_errors: [fieldError("id", "required")] });
                     continue;
                   }
 
@@ -550,7 +551,7 @@ export default  class GenericService extends GenericValidation implements IGener
 
                   // 6) Enforce dynamic-role access for this item
                   if ( jwtData != null && (await this.validateDynamicRoleAccess(reqHandler, httpExec, jwtData, item.id, false, false)) !== true ) {
-                    errorList.push({ index, error: getMessage(ConstMessagesJson.UNAUTHORIZED_ITEM) });
+                    errorList.push({ index, error: getMessage(ConstMessagesJson.UNAUTHORIZED_ITEM), reason: "unauthorized_item" });
                     continue;
                   }
 
@@ -607,14 +608,14 @@ async updateMultipleByIdsService(
       delete payload.id;
 
       if (!Array.isArray(ids)) {
-        return httpExec.dynamicError(ConstStatusJson.VALIDATIONS, ConstMessagesJson.INVALID_BODY_REQUEST);
+        return httpExec.validationError(ConstMessagesJson.INVALID_BODY_REQUEST, [fieldError("body", "invalid")]);
       }
 
       // Owner scope for every id
       await this.applyDynamicRoleScope(reqHandler, jwtData);
 
       const successList: any[] = [];
-      const errorList: { index: number; error: string }[] = [];
+      const errorList: { index: number; error: string; field_errors?: FieldError[]; reason?: string }[] = [];
 
       // 3) Loop over each id
       for (const [index, id] of ids.entries()) {
@@ -625,7 +626,7 @@ async updateMultipleByIdsService(
         try {
           // 3a) ID must exist
           if (id == null) {
-            errorList.push({ index, error: getMessage(ConstMessagesJson.MISSING_ID) });
+            errorList.push({ index, error: getMessage(ConstMessagesJson.MISSING_ID), field_errors: [fieldError("id", "required")] });
             continue;
           }
 
@@ -633,7 +634,7 @@ async updateMultipleByIdsService(
           if (jwtData) {
             const accessOk = await this.validateDynamicRoleAccess(reqHandler, httpExec, jwtData, id, false, false);
             if (accessOk !== true) {
-              errorList.push({ index, error: getMessage(ConstMessagesJson.UNAUTHORIZED_ITEM) });
+              errorList.push({ index, error: getMessage(ConstMessagesJson.UNAUTHORIZED_ITEM), reason: "unauthorized_item" });
               continue;
             }
           }
@@ -697,19 +698,19 @@ async updateMultipleByIdsService(
         await this.applyDynamicRoleScope(reqHandler, jwtData);
 
         const success: any[] = [];
-        const errors: { index:number, error:string }[] = [];
+        const errors: { index: number; error: string; field_errors?: FieldError[]; reason?: string }[] = [];
 
         // 3) loop
         for (const [i, id] of body.ids.entries()) {
             try {
             if (id == null) {
-                errors.push({ index: i, error: getMessage(ConstMessagesJson.MISSING_ID) });
+                errors.push({ index: i, error: getMessage(ConstMessagesJson.MISSING_ID), field_errors: [fieldError("id", "required")] });
                 continue;
             }
 
             // (before, the promise was not awaited, so this check never refused anything)
             if (jwtData != null && await this.validateDynamicRoleAccess(reqHandler, httpExec, jwtData, id, false, false) !== true) {
-              errors.push({ index: i, error: getMessage(ConstMessagesJson.UNAUTHORIZED_ITEM) });
+              errors.push({ index: i, error: getMessage(ConstMessagesJson.UNAUTHORIZED_ITEM), reason: "unauthorized_item" });
               continue;
             }
 

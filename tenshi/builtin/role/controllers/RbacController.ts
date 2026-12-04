@@ -8,7 +8,7 @@ import { ROLE_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { permissionTextsByKey } from "@TenshiJS/rbac/PermissionCatalog";
 import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
-import { messageLanguageOf } from "@TenshiJS/utils/jsonUtils";
+import { contentLanguageOf } from "@TenshiJS/utils/jsonUtils";
 import { RoleRuleError, actorOf } from "@TenshiJS/rbac/RoleGuard";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import UserDTO from "@TenshiJS/builtin/user/dtos/UserDTO";
@@ -35,8 +35,9 @@ export default class RbacController extends ActionController {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
             const service = getPermissionService();
             const roleCode = String(jwt.role ?? "");
-            const answer = myPermissionsToResponse(await service.roleOf(roleCode), roleCode,
-                await service.levelOf(roleCode), await service.permissionsOf(roleCode));
+            const organizationId = typeof jwt.org === "string" && jwt.org !== "" ? jwt.org : null;
+            const answer = myPermissionsToResponse(await service.roleOf(roleCode, organizationId), roleCode,
+                await service.levelOf(roleCode, organizationId), await service.permissionsOf(roleCode, organizationId));
             return httpExec.successAction(answer, ConstMessagesJson.MY_PERMISSIONS);
         });
     }
@@ -65,7 +66,7 @@ export default class RbacController extends ActionController {
     async listPermissions(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ httpExec }) => {
             const texts = permissionTextsByKey(moduleRegistry.permissions());
-            const language = messageLanguageOf(reqHandler.getRequest().headers?.["accept-language"]);
+            const language = contentLanguageOf(reqHandler.getRequest().headers?.["accept-language"]);
             const catalog = (await getPermissionService().catalog()).map(permission => permissionToResponse(permission, texts.get(permission.key) ?? null, language));
             return httpExec.successAction(catalog, ConstHTTPRequest.GET_ALL_SUCCESS);
         });

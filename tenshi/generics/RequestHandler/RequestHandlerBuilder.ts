@@ -30,6 +30,8 @@ private requireLogicalRemove: boolean = false;
 private regexValidatorList: [string, string][];
 //List of required fields
 private requiredFieldsList: Array<string>;
+//The names of the required fields (same order), for data.errors
+private requiredFieldNames: Array<string> | null = null;
 //the filters for the gets
 private filters: FindManyOptions;
 //If the update service need the id required into url, by default it is true
@@ -61,8 +63,11 @@ isRequireIdFromQueryParams(isRequired : boolean): IRequestHandlerBuilder {
   return this;
 }
 
-setRequiredFiles(requiredFieldsList: Array<string>): IRequestHandlerBuilder {
+//The VALUES of the required fields (req.body.email...) and, optionally, their names in the same order: the answer
+//of a missing field then says which one (data.errors: [{ field, code: "required" }])
+setRequiredFiles(requiredFieldsList: Array<string>, requiredFieldNames: Array<string> | null = null): IRequestHandlerBuilder {
   this.requiredFieldsList = requiredFieldsList;
+  this.requiredFieldNames = requiredFieldNames;
   return this;
 }
 
@@ -163,7 +168,8 @@ build(): RequestHandler {
                             this.requiredPermission,
                             this.ownerField,
                             this.requiredCredits,
-                            this.listSpec);
+                            this.listSpec,
+                            this.requiredFieldNames);
   stopProbe(handler);
   return handler;
 }

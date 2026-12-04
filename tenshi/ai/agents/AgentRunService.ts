@@ -1,3 +1,4 @@
+import { fieldError } from "@TenshiJS/errors/FieldErrors";
 import { randomUUID } from "crypto";
 import { withTransaction } from "tenshi/persistance/Transaction";
 import { eventBus } from "tenshi/events/EventBus";
@@ -117,12 +118,15 @@ export class AgentRunService {
         let override = Boolean(run.budget_override);
 
         if (reason === "approval") {
-            if (typeof body?.approve !== "boolean") throw new AgentRunError("invalid", "\"approve\" is required: true to run the action, false to refuse it");
+            if (typeof body?.approve !== "boolean") throw new AgentRunError("invalid", "\"approve\" is required: true to run the action, false to refuse it").withFields(fieldError("approve", body?.approve === undefined ? "required" : "invalid"));
             resume = { step, decision: body.approve ? "approved" : "rejected" };
             decision = `${body.approve ? "Approve" : "Reject"} ${String(detail.tool ?? "the action")}`;
         } else if (reason === "user") {
             const answer = typeof body?.answer === "string" ? body.answer.trim() : "";
-            if (answer === "" || answer.length > 8000) throw new AgentRunError("invalid", "\"answer\" is required: a text of at most 8000 characters");
+            if (answer === "" || answer.length > 8000) {
+                throw new AgentRunError("invalid", "\"answer\" is required: a text of at most 8000 characters")
+                    .withFields(answer === "" ? fieldError("answer", "required") : fieldError("answer", "too_long", { max: 8000 }));
+            }
             resume = { step, decision: "answer", answer };
             decision = answer;
         } else if (reason === "budget") {

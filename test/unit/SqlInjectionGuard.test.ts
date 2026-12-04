@@ -110,6 +110,10 @@ const REVIEWED: Record<string, Record<string, string>> = {
     'tenshi/ai/rag/RagMaintenance.ts': {
         'table': 'the table name of the entity RagChunk (metadata of the code), never data of a request',
     },
+    'tenshi/builtin/organization/services/OrganizationRoleService.ts': {
+        'rows.map(() => "(?, ?, ?)").join(", ")': 'one fixed group of placeholders per row: the values go as parameters',
+        'sets.join(", ")': 'fixed fragments "name = ?", "description = ?", "level = ?" chosen by the code; the values go as parameters',
+    },
     'tenshi/billing/SubscriptionRepository.ts': {
         'manager ? " FOR UPDATE" : ""': 'fixed keyword: the row is locked only inside a transaction of the caller',
     },

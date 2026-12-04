@@ -8,6 +8,7 @@ import { OrganizationInvitation } from "@TenshiJS/entity/OrganizationInvitation"
 import OrganizationRoutes from "@TenshiJS/builtin/organization/routers/OrganizationRoutes";
 import OrganizationMemberRoutes from "@TenshiJS/builtin/organization/routers/OrganizationMemberRoutes";
 import OrganizationInvitationRoutes from "@TenshiJS/builtin/organization/routers/OrganizationInvitationRoutes";
+import OrganizationRoleRoutes from "@TenshiJS/builtin/organization/routers/OrganizationRoleRoutes";
 import { organizationPrivacyHandler } from "@TenshiJS/builtin/organization/privacy/OrganizationPrivacy";
 import { organizationClosingService } from "@TenshiJS/builtin/organization/services/OrganizationClosingService";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
@@ -29,7 +30,7 @@ export const organizationsModule = defineModule({
     enabledByDefault: true,
     activeWhen: () => isMultiTenant(),
     disabledMessage: ConstMessagesJson.ORGANIZATIONS_SINGLE_MODE,
-    routes: () => [new OrganizationRoutes(), new OrganizationMemberRoutes(), new OrganizationInvitationRoutes()],
+    routes: () => [new OrganizationRoutes(), new OrganizationMemberRoutes(), new OrganizationInvitationRoutes(), new OrganizationRoleRoutes()],
     entities: [Organization, OrganizationMember, OrganizationInvitation],
     migrations: [coreModuleMigrationsDir("organization")],
     tenantEntities: [
@@ -101,6 +102,13 @@ export const organizationsModule = defineModule({
             },
         },
         {
+            key: ORGANIZATION_PERMISSIONS.ROLE_MANAGE, description: "Edit the roles of the active organization (below the own level)", grantTo: ["owner"],
+            texts: {
+                en: { name: "Manage roles", description: "Edit the roles of the organization and create its own roles. Only roles below your own level." },
+                es: { name: "Gestionar roles", description: "Editar los roles de la organización y crear roles propios. Solo roles por debajo de tu nivel." },
+            },
+        },
+        {
             key: "ui.organizations", description: "The screens of the organizations and the switch of organization", grantTo: ["admin", "client"],
             texts: {
                 en: { name: "Organization screens", description: "Show the organization screens and the switch between organizations." },
@@ -113,5 +121,6 @@ export const organizationsModule = defineModule({
         "organization.member_added", "organization.member_changed", "organization.member_removed",
         "organization.invitation_created", "organization.invitation_accepted", "organization.invitation_revoked", "organization.invitation_resent",
         "organization.switched", "organization.ownership_transferred",
+        "organization.role_created", "organization.role_updated", "organization.role_deleted", "organization.role_reset",
     ],
 });

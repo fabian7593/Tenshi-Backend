@@ -22,6 +22,7 @@ private requireValidateRole: boolean = false;
 private requireLogicalRemove: boolean = false;
 private regexValidatorList: [string, string][] | null = null;
 private requiredFieldsList: Array<string> | null = null;
+private requiredFieldNames: Array<string> | null = null;
 private filters: FindManyOptions | null = null;
 private codeMessageResponse: string | null = null;
 private requireIdFromQueryParam: boolean = true;
@@ -53,7 +54,9 @@ constructor(res: Response, req: Request,
            requiredPermission: string | null = null,
            ownerField: string | null = null,
            requiredCredits: number | null = null,
-           listSpec: ListSpec | null = null) {
+           listSpec: ListSpec | null = null,
+           requiredFieldNames: Array<string> | null = null) {
+   this.requiredFieldNames = requiredFieldNames;
    this.listSpec = listSpec;
    this.requiredCredits = requiredCredits;
    this.requiredPermission = requiredPermission;
@@ -113,6 +116,11 @@ constructor(res: Response, req: Request,
 
     getRequiredFieldsList(): Array<string> | null {
     return this.requiredFieldsList;
+    }
+
+    /** The names of the required fields, in the order of the list of values (null when the route did not say them). */
+    getRequiredFieldNames(): Array<string> | null {
+    return this.requiredFieldNames;
     }
 
     setFilters(filters: FindManyOptions): void {

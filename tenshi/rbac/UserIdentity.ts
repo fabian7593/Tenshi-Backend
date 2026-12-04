@@ -55,7 +55,7 @@ export async function identityOfUser(userId: string, organizationId: string | nu
 /** Whether [identity] has [permission] (the effective role; the super admin always). */
 export async function identityCan(identity: JWTObject | null, permission: string): Promise<boolean> {
     if (identity === null) return false;
-    return (await getPermissionService().check(identity.role, permission)).allowed;
+    return (await getPermissionService().check(identity.role, permission, typeof identity.org === "string" ? identity.org : null)).allowed;
 }
 
 /**

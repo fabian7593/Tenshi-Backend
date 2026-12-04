@@ -2,6 +2,7 @@ import HttpAction from "@TenshiJS/helpers/HttpAction";
 import { ConstStatusJson } from "@TenshiJS/consts/Const";
 import { insertLogBackend } from "@TenshiJS/utils/logsUtils";
 import { getMessage, getStatus } from "@TenshiJS/utils/jsonUtils";
+import { fieldErrorsData, fieldErrorsOf } from "@TenshiJS/errors/FieldErrors";
 
 /*
     answerRuleError: the one place where a rule error becomes an HTTP answer.
@@ -46,29 +47,41 @@ export interface RuleTable {
     otherwise: RuleAnswer;
 }
 
-/** The text of [error] for the client: its messages.json key in the language of the request, or its own message. */
+/** The English text of [error] for developers: its messages.json key, or its own message. */
 export function textOf(error: Error, httpExec: HttpAction): string {
     const key = (error as { messageKey?: string }).messageKey;
     return key !== undefined ? messageIn(httpExec, key) : error.message;
 }
 
-/** The text of a messages.json key in the language of the request (the English text when the handler cannot tell the language). */
+/** The text of a messages.json key (English: the API speaks English only). */
 function messageIn(httpExec: HttpAction, key: string): string {
     return typeof httpExec.messageOf === "function" ? httpExec.messageOf(key) : getMessage(key);
+}
+
+/** The `data` of an answer: the stable codes of the error (data.errors) when it carries them, joined to [data]. */
+export function dataOf(error: Error, data: object | null): object | null {
+    const errors = fieldErrorsOf(error);
+    if (errors.length === 0) return data;
+    return { ...(data ?? {}), ...fieldErrorsData(errors) };
 }
 
 /** Sends [answer] for [error] (see the forms of RuleAnswer above). */
 async function send(answer: RuleAnswer, error: Error, httpExec: HttpAction, context: RuleContext): Promise<any> {
     if (typeof answer === "function") return answer(error, httpExec, context);
-    if (typeof answer === "string") return httpExec.dynamicErrorMessageDirectly(answer, textOf(error, httpExec));
+    if (typeof answer === "string") {
+        const data = dataOf(error, null);
+        return data === null ? httpExec.dynamicErrorMessageDirectly(answer, textOf(error, httpExec)) : httpExec.dynamicErrorMessageDirectly(answer, textOf(error, httpExec), data);
+    }
     if (answer.log) {
         const httpStatus = getStatus(answer.status)?.httpStatus ?? 500;
         await insertLogBackend(context.method ?? "", context.controller ?? "", error.message, httpStatus, ConstStatusJson.ERROR, null, null);
     }
     // A reason is a stable code for the client (data { reason }): the text can change or be translated, the code does not
     if (answer.reason !== undefined) {
-        return httpExec.dynamicErrorMessageDirectly(answer.status, messageIn(httpExec, answer.key), { reason: answer.reason });
+        return httpExec.dynamicErrorMessageDirectly(answer.status, messageIn(httpExec, answer.key), dataOf(error, { reason: answer.reason }));
     }
+    const errors = fieldErrorsOf(error);
+    if (errors.length > 0) return httpExec.dynamicErrorMessageDirectly(answer.status, messageIn(httpExec, answer.key), dataOf(error, null));
     return httpExec.dynamicError(answer.status, answer.key);
 }
 

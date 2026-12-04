@@ -7,6 +7,17 @@ export interface ApiStatus {
     http_code: number;
 }
 
+export interface FieldError {
+    field: string;
+    code: string;
+    params: Record<string, unknown>;
+}
+
+export interface ApiErrorData {
+    reason: string;
+    errors: Array<FieldError>;
+}
+
 export interface Pagination {
     total: number;
     page: number;
@@ -258,6 +269,7 @@ export interface UserInput {
 }
 
 export interface SessionContext {
+    can_create_organization: boolean;
     user: { id: string; email: string; name: string };
     role: { code: string; name: string | null; level: number; system_key: string | null };
     organization: { id: string; name: string | null; role: string } | null;
@@ -267,6 +279,11 @@ export interface SessionContext {
     tenancy: string;
     preferences: { locale: string; theme: string };
     sessions: { max_per_user: number; on_limit: string };
+}
+
+export interface OrganizationLeaveResult {
+    organization_id: string;
+    left: boolean;
 }
 
 export interface MyOrganization {
@@ -413,6 +430,25 @@ export interface OrganizationMember {
     last_used_at: string | null;
     created_date: string;
     updated_date: string;
+}
+
+export interface OrganizationRole {
+    code: string;
+    name: string;
+    description: string | null;
+    level: number;
+    kind: string;
+    based_on: string | null;
+    assignable: boolean;
+    editable: boolean;
+    in_effect: boolean;
+    permission_count: number;
+    members_count: number;
+    permissions: Array<{ key: string; scope: string }>;
+}
+
+export interface OrganizationRoleDeleted {
+    code: string;
 }
 
 export interface OrganizationDetail {
@@ -747,8 +783,8 @@ export class TenshiClient {
     }
 
     /** What the backend offers (before the sign-in) */
-    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
-        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
+    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; org_branding: string; sub_accounts: boolean }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
+        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; org_branding: string; sub_accounts: boolean }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
     }
 
     /** GET /audit */
@@ -1246,6 +1282,11 @@ export class TenshiClient {
         return this.request<ApiEnvelope<Organization>>("POST", "/me/organization", options);
     }
 
+    /** Leave a company on your own (the active one, or organization_id) */
+    postMeOrganizationLeave(options: { body: OrganizationInput }): Promise<ApiEnvelope<OrganizationLeaveResult>> {
+        return this.request<ApiEnvelope<OrganizationLeaveResult>>("POST", "/me/organization/leave", options);
+    }
+
     /** The organizations where the user is an active member */
     getMeOrganizations(): Promise<ApiEnvelope<Array<MyOrganization>>> {
         return this.request<ApiEnvelope<Array<MyOrganization>>>("GET", "/me/organizations");
@@ -1454,6 +1495,36 @@ export class TenshiClient {
     /** The members of the active organization */
     getOrganizationMemberGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<OrganizationMember>>> {
         return this.request<ApiEnvelope<Array<OrganizationMember>>>("GET", "/organization_member/get_all", options);
+    }
+
+    /** Make a role of the organization's own (level 11 to 59, below yours) */
+    postOrganizationRoleAdd(options: { body: { constructor: string } }): Promise<ApiEnvelope<OrganizationRole>> {
+        return this.request<ApiEnvelope<OrganizationRole>>("POST", "/organization_role/add", options);
+    }
+
+    /** Delete a role of the organization's own that no member or invitation has (?code=) */
+    deleteOrganizationRoleDelete(): Promise<ApiEnvelope<OrganizationRoleDeleted>> {
+        return this.request<ApiEnvelope<OrganizationRoleDeleted>>("DELETE", "/organization_role/delete");
+    }
+
+    /** Edit a role (?code=); editing a template makes the organization's copy */
+    putOrganizationRoleEdit(options: { body: { constructor: string } }): Promise<ApiEnvelope<OrganizationRole>> {
+        return this.request<ApiEnvelope<OrganizationRole>>("PUT", "/organization_role/edit", options);
+    }
+
+    /** One role of the active organization with its permissions (?code=) */
+    getOrganizationRoleGet(): Promise<ApiEnvelope<OrganizationRole>> {
+        return this.request<ApiEnvelope<OrganizationRole>>("GET", "/organization_role/get");
+    }
+
+    /** The roles of the active organization below your level, and yours (templates, its copies and its own roles) */
+    getOrganizationRoleGetAll(): Promise<ApiEnvelope<Array<OrganizationRole>>> {
+        return this.request<ApiEnvelope<Array<OrganizationRole>>>("GET", "/organization_role/get_all");
+    }
+
+    /** Delete the organization's copy of a template: its members get the template again (?code=) */
+    postOrganizationRoleReset(options: { body: { constructor: string } }): Promise<ApiEnvelope<OrganizationRole>> {
+        return this.request<ApiEnvelope<OrganizationRole>>("POST", "/organization_role/reset", options);
     }
 
     /** Create an organization (its creator becomes its owner) */

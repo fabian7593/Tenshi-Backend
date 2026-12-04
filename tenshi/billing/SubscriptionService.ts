@@ -115,13 +115,16 @@ export class SubscriptionService {
         const price = plan ? purchasePrice(plan, priceId) : null;
         if (!plan || !price || price.trialDays <= 0) return null;
         const owner = billingOwnerOf(userId);
-        if (await this.repository.hasHadTrial(owner.ownerId)) return null;
+        // One trial per owner account too (PLANS.TRIAL_PER_OWNER_ACCOUNT): creating more companies never gives more trials
+        const perAccount = ConfigManager.getInstance().getConfig().PLANS.TRIAL_PER_OWNER_ACCOUNT;
+        const accountId = perAccount ? await this.repository.accountOf(owner) : null;
+        if (await this.repository.hasHadTrial(owner.ownerId, undefined, accountId)) return null;
         const events = new PendingEvents();
         const subscription = await withTransaction(async (manager) => {
             if (await this.repository.currentOf(owner.ownerId, manager)) return null;
             const now = new Date();
             const ends = addDays(now, price.trialDays);
-            if (!(await this.repository.insertTrial({ owner_id: owner.ownerId, tenant_id: owner.tenantId, user_id: userId, plan_code: planCode,
+            if (!(await this.repository.insertTrial({ owner_id: owner.ownerId, owner_account_id: accountId, tenant_id: owner.tenantId, user_id: userId, plan_code: planCode,
                                                       price_id: price.id, ends_at: ends }, manager))) {
                 return null;
             }

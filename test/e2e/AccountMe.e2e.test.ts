@@ -146,7 +146,9 @@ describeWithDb('e2e: /me/profile and /me/password', () => {
             ];
             for (const [field, value] of cases) {
                 const res = await api().put('/me/profile').set(withToken(token)).send({ first_name: 'Valid', [field]: value });
-                expect([field, res.status, res.body.data]).toEqual([field, 400, { field }]);
+                expect([field, res.status, res.body.data.field]).toEqual([field, 400, field]);
+                // The same field, in the list every error carries (stable code for the client)
+                expect(res.body.data.errors.map((error: { field: string }) => error.field)).toContain(field);
             }
             // Nothing of the invalid bodies was saved (not even the valid field next to the invalid one)
             expect((await rowOf('ana')).first_name).toBe('Carla');

@@ -14,9 +14,14 @@ import { booleanTinyint } from "tenshi/entity/booleanTinyint";
  */
 @Entity("billing_trials")
 @Index("IDX_billing_trials_owner", ["owner_id"], { unique: true })
+@Index("IDX_billing_trials_account", ["owner_account_id"], { unique: true })
 export class BillingTrial {
   @PrimaryGeneratedColumn({ type: "int", unsigned: true })
   id: number;
+
+  /** The person behind the owner (PLANS.TRIAL_PER_OWNER_ACCOUNT): one trial per account; NULL = not counted */
+  @Column({ type: "varchar", length: 100, nullable: true, default: null })
+  owner_account_id: string | null;
 
   @Column({ type: "varchar", length: 100 })
   owner_id: string;

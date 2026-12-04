@@ -9,7 +9,7 @@ import JWTObject from "@TenshiJS/objects/JWTObject";
 import RequestHandler from "@TenshiJS/generics/RequestHandler/RequestHandler";
 import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
-import { ownerRoleCode } from "@TenshiJS/rbac/RoleGuard";
+import { assertKeepsAnActiveOwner, ownerRoleCode } from "@TenshiJS/rbac/RoleGuard";
 import { isSuperAdminRole } from "@TenshiJS/rbac/SuperAdmin";
 import { runWithTenant } from "@TenshiJS/tenancy/TenantContext";
 import { ActiveMembership, activeMembershipIn, activeMembershipsOf, touchMembership } from "@TenshiJS/tenancy/Memberships";
@@ -21,6 +21,8 @@ import { claimsOf } from "@TenshiJS/builtin/auth/services/SessionService";
 import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionService";
 import { OrganizationMemberRepository, OrganizationRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
 import { OrganizationRuleError, organizationRule } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
+import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
+import { ownedOrganizationsCount } from "@TenshiJS/builtin/organization/services/OrganizationCreation";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 
 /*
@@ -51,15 +53,42 @@ export class OrganizationService {
         return organization;
     }
 
-    /** POST /organization/add: a new organization whose owner is [userId] (TENANCY.OWNER_ROLE). */
-    async create(userId: string, name: string, context: EventContext): Promise<Organization> {
+    /**
+     * Creating a company is an ACCOUNT action, not an action inside a company: it is checked against the role of the
+     * platform ([platformRole]: the permission organization.create), never against the role the person has in the company
+     * they happen to be in. Then TENANCY.USERS_CAN_CREATE_ORGANIZATIONS (off = only the platform super admin creates).
+     */
+    private async assertMayCreate(platformRole: string): Promise<boolean> {
+        const permissions = getPermissionService();
+        const superAdmin = await permissions.isSuperAdmin(platformRole);
+        if (!superAdmin && !(await permissions.check(platformRole, ORGANIZATION_PERMISSIONS.CREATE)).allowed) {
+            throw new OrganizationRuleError("creation_not_allowed", "Your account may not create organizations");
+        }
+        if (!superAdmin && !config.TENANCY.USERS_CAN_CREATE_ORGANIZATIONS) {
+            throw new OrganizationRuleError("creation_not_allowed", "Creating organizations is turned off: ask an administrator");
+        }
+        return superAdmin;
+    }
+
+    /** POST /organization/add: a new organization whose owner is [userId] (TENANCY.OWNER_ROLE); [platformRole] is the platform role of the account. */
+    async create(userId: string, name: string, context: EventContext, platformRole: string): Promise<Organization> {
         const ownerRole = ownerRoleCode();
         if ((await getPermissionService().roleOf(ownerRole)) === null) {
             // The seed creates it at the start in multi-tenant mode (npm run setup)
             throw new Error(`The owner role "${ownerRole}" does not exist: start the app in multi-tenant mode once (or run npm run setup)`);
         }
+        const superAdmin = await this.assertMayCreate(platformRole);
         const id = randomUUID();
-        await withTransaction(async () => {
+        await withTransaction(async (manager) => {
+            const limit = config.TENANCY.MAX_OWNED_ORGANIZATIONS;
+            if (limit > 0 && !superAdmin) {
+                // The row of the account is locked: two creations at the same moment are done one after the other, so the
+                // count below is never stale and the limit cannot be passed
+                await manager.query("SELECT id FROM users WHERE id = ? FOR UPDATE", [userId]);
+                if (await ownedOrganizationsCount(userId, manager) >= limit) {
+                    throw new OrganizationRuleError("organization_limit", `An account may own at most ${limit} organizations`);
+                }
+            }
             await this.organizations.add(Object.assign(new Organization(), { id, name, status: "active", created_by: userId }));
             await runWithTenant(id, () => this.members.add({ user_id: userId, role_code: ownerRole, status: "active", added_by: userId }));
             await eventBus.publish("organization.created", { organizationId: id, name, ownerId: userId, context });
@@ -129,11 +158,33 @@ export class OrganizationService {
 
         const claims = claimsOf(user, user.id, newSessionId, organization);
         const permissions = getPermissionService();
-        const screens = await permissions.screensOf(permissions.rolesOf(claims)[0]);
+        const screens = await permissions.screensOf(permissions.rolesOf(claims)[0], organization?.id ?? null);
         const refreshToken = JWTService.generateRefreshToken(claims);
         await this.sessions.recordRefreshToken(newSessionId, refreshToken);
         const answer = new UserDTO(reqHandler.getRequest()).tokenToResponse(JWTService.generateToken(claims), refreshToken, screens);
         return { ...answer, organization_id: organization?.id ?? null, organization_role: organization?.roleCode ?? null };
+    }
+
+    /**
+     * POST /me/organization/leave: the member [userId] leaves [organizationId] on their own (the row stays as removed; nothing
+     * else is deleted). The last active owner cannot leave (409 last_owner: hand the ownership over first). The sessions of
+     * the person in that organization end.
+     */
+    async leave(userId: string, organizationId: string, context: EventContext): Promise<{ organization_id: string; left: true }> {
+        const membership = await activeMembershipIn(userId, organizationId);
+        if (membership === null) throw new OrganizationRuleError("not_member", "You are not an active member of that organization");
+        const ended = await withTransaction(() => runWithTenant(organizationId, async () => {
+            const manager = await this.members.getEntityManager();
+            await assertKeepsAnActiveOwner(manager, organizationId, userId, { active: false });
+            const mine = await this.members.findOfUser(userId);
+            if (mine === null || mine.status !== "active") throw new OrganizationRuleError("not_member", "You are not an active member of that organization");
+            await this.members.update(mine.id, { status: "removed" }, false);
+            const sessions = await this.sessions.endInOrganization(organizationId, userId, "organization_removed", userId);
+            await eventBus.publish("organization.member_removed", { organizationId, userId, via: "leave", context });
+            return sessions;
+        }));
+        await markSessionsEnded(ended);
+        return { organization_id: organizationId, left: true };
     }
 
     /** The answer of GET /me/organizations ([current] marks the organization of the token). */

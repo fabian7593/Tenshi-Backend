@@ -21,7 +21,8 @@ const PENDING_DIR = path.resolve(__dirname, '../../.tmp-test/migrations-pending'
 
 async function tables(dataSource: DataSource): Promise<string[]> {
     const rows = await dataSource.query('SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME');
-    return rows.map((row: any) => row.name);
+    // typeorm_metadata is TypeORM's own bookkeeping (the expression of the generated columns), not a table of the schema
+    return rows.map((row: any) => row.name).filter((name: string) => name !== 'typeorm_metadata');
 }
 
 /** A second DataSource on the same database (another process of a cluster). */

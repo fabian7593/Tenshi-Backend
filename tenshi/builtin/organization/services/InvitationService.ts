@@ -14,6 +14,7 @@ import { displayName, sendAccountEmail } from "@TenshiJS/builtin/auth/services/S
 import { OrganizationInvitationRepository, OrganizationMemberRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
 import { OrganizationService } from "@TenshiJS/builtin/organization/services/OrganizationService";
 import { MemberService } from "@TenshiJS/builtin/organization/services/MemberService";
+import { assertSeatFree } from "@TenshiJS/builtin/organization/services/OrganizationSeats";
 import { organizationRule } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
 /*
@@ -70,7 +71,7 @@ export class InvitationService {
 
     /** POST /organization_invitation/add: the invitation, its token (shown only now), its link and the email. */
     async invite(actor: RoleActor, organizationId: string, input: { email: string; roleCode: string | null; sendEmail: boolean },
-                 context: EventContext, language: string | null = null): Promise<InvitationDelivery> {
+                 context: EventContext, language: string | null): Promise<InvitationDelivery> {
         const organization = await this.organizations.activeOrganization(organizationId);
         const roleCode = input.roleCode ?? OrganizationService.memberRoleCode();
         // The same rules as adding a member: a role the organizations may give, below the own level, no permission the actor lacks
@@ -82,6 +83,8 @@ export class InvitationService {
 
         const { token, expiresAt } = this.newToken();
         const invitation: OrganizationInvitation = await withTransaction(() => runWithTenant(organizationId, async () => {
+            // The plan limit of members (active + pending invitations): checked with the row of the company locked
+            await assertSeatFree(await this.members.getEntityManager(), organizationId, 1);
             const saved = await this.invitations.add({
                 email: input.email, role_code: roleCode, token_hash: sha256Hex(token), status: "pending",
                 expires_at: expiresAt, last_sent_at: new Date(), invited_by: actor.userId,
@@ -100,7 +103,7 @@ export class InvitationService {
      * link stops working at once). Accepted or canceled: 409. Over TENANCY.INVITATION_MAX_RESENDS: 409.
      */
     async resend(actor: RoleActor, organizationId: string, invitationId: number, input: { sendEmail: boolean },
-                 context: EventContext, language: string | null = null): Promise<InvitationDelivery> {
+                 context: EventContext, language: string | null): Promise<InvitationDelivery> {
         const organization = await this.organizations.activeOrganization(organizationId);
         const { token, expiresAt } = this.newToken();
         const stored: OrganizationInvitation = await withTransaction(() => runWithTenant(organizationId, async () => {
@@ -116,6 +119,10 @@ export class InvitationService {
             await this.memberRules.assertCanGive(actor, "", 0, current.role_code);
             if (await this.isMember(organizationId, current.email)) {
                 throw organizationRule("already_member", ConstMessagesJson.INVITED_ALREADY_MEMBER);
+            }
+            // An expired invitation sent again holds a seat again; one still pending already has it
+            if (new Date(current.expires_at).getTime() <= Date.now() || current.status !== "pending") {
+                await assertSeatFree(await this.members.getEntityManager(), organizationId, 1);
             }
             const count = Number(current.resend_count) + 1;
             await this.invitations.update(current.id, {
@@ -180,6 +187,8 @@ export class InvitationService {
             await this.organizations.activeOrganization(organizationId);
 
             await runWithTenant(organizationId, async () => {
+                // The invitation holds its seat already: it must still fit (a plan that went down since may not allow it)
+                await assertSeatFree(await this.members.getEntityManager(), organizationId, 0);
                 const existing = await this.members.findOfUser(userId);
                 if (existing !== null && existing.status !== "removed") {
                     throw organizationRule("already_member", ConstMessagesJson.YOU_ALREADY_MEMBER);

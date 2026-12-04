@@ -95,7 +95,7 @@ export async function importRoles(dataSource: DataSource, roles: ImportedRole[],
     const result: RolesImportResult = { rolesCreated: [], rolesFound: [], permissionsCreated: [], grantsAdded: 0 };
     const run = async (manager: DataSource["manager"]) => {
         const existing = new Map<string, { id: number; system_key: string | null }>();
-        for (const row of await manager.query("SELECT id, code, system_key FROM roles")) {
+        for (const row of await manager.query("SELECT id, code, system_key FROM roles WHERE organization_id IS NULL")) {
             existing.set(String(row.code), { id: Number(row.id), system_key: row.system_key ?? null });
         }
         const knownKeys = new Set<string>((await manager.query("SELECT code FROM permissions")).map((row: any) => String(row.code)));
@@ -110,7 +110,7 @@ export async function importRoles(dataSource: DataSource, roles: ImportedRole[],
                     await manager.query(
                         "INSERT INTO roles (code, name, description, level, system_key, is_public, is_default, is_org_assignable) VALUES (?, ?, ?, ?, NULL, ?, 0, 0)",
                         [role.code, role.name, role.description, IMPORTED_ROLE_LEVEL, role.isPublic ? 1 : 0]);
-                    const [created] = await manager.query("SELECT id FROM roles WHERE code = ?", [role.code]);
+                    const [created] = await manager.query("SELECT id FROM roles WHERE code = ? AND organization_id IS NULL", [role.code]);
                     found = { id: Number(created.id), system_key: null };
                     existing.set(role.code, found);
                 }

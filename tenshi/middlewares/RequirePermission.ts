@@ -34,7 +34,7 @@ export function requirePermission(permission: string): ExpressHandler {
             return httpExec.unauthorizedError(ConstMessagesJson.INVALID_TOKEN);
         }
         try {
-            const decision = await getPermissionService().check(jwt.role, permission);
+            const decision = await getPermissionService().check(jwt.role, permission, typeof jwt.org === "string" ? jwt.org : null);
             if (!decision.allowed) {
                 return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
             }

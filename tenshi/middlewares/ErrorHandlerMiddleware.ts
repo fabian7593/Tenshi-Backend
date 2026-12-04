@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import HttpAction from 'tenshi/helpers/HttpAction';
+import { fieldError } from 'tenshi/errors/FieldErrors';
 import { maskUrlSecrets } from 'tenshi/utils/httpUtils';
 import { ConstMessagesJson } from 'tenshi/consts/Const';
 
@@ -24,7 +25,7 @@ export default async function ErrorHandlerMiddleware(
 
         // A body that is not valid JSON (or is too large) is the client's mistake: 400, not 500
         if (err?.type === 'entity.parse.failed' || err?.type === 'entity.too.large' || err instanceof SyntaxError) {
-            return httpExec.validationError(ConstMessagesJson.INVALID_BODY_REQUEST);
+            return httpExec.validationError(ConstMessagesJson.INVALID_BODY_REQUEST, [fieldError("body", err?.type === "entity.too.large" ? "too_long" : "format")]);
         }
 
         const route = maskUrlSecrets(req.path ?? 'UNKNOWN_ROUTE');

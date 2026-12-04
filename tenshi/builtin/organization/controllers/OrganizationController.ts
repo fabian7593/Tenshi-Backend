@@ -11,7 +11,7 @@ import { OrganizationService } from "@TenshiJS/builtin/organization/services/Org
 import { OrganizationClosingService } from "@TenshiJS/builtin/organization/services/OrganizationClosingService";
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 import { ORGANIZATION_RULES } from "@TenshiJS/builtin/organization/utils/OrganizationErrorRules";
-import { organizationIdOf, parseOrganizationName, parseSwitchTarget } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
+import { organizationIdOf, parseLeaveTarget, parseOrganizationName, parseSwitchTarget } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
 /** The active organization of the token, or TenantRequiredError (403: choose one first). */
 export function activeOrganizationOf(jwt: JWTObject, entity: string): string {
@@ -35,10 +35,20 @@ export default class OrganizationController extends ActionController {
 
     /** POST /organization/add { name }: the user creates an organization and is its first owner */
     async create(reqHandler: RequestHandler): Promise<any> {
-        return this.run(reqHandler, null, async ({ viewer, httpExec }) => {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
             const name = parseOrganizationName((reqHandler.getAdapter() as OrganizationDTO).entityFromPostBody().name);
-            const organization = await this.organizations.create(viewer.userId, name, eventContextOf(reqHandler.getResponse()));
+            const platformRole = String(jwt.platform_role ?? jwt.role ?? "");
+            const organization = await this.organizations.create(viewer.userId, name, eventContextOf(reqHandler.getResponse()), platformRole);
             return httpExec.successAction(reqHandler.getAdapter().entityToResponse(organization), ConstMessagesJson.ORGANIZATION_CREATED);
+        });
+    }
+
+    /** POST /me/organization/leave { organization_id? }: the person leaves a company on their own (default: the active one) */
+    async leave(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            const target = parseLeaveTarget(reqHandler.getRequest().body) ?? activeOrganizationOf(jwt, "Organization");
+            const answer = await this.organizations.leave(viewer.userId, target, eventContextOf(reqHandler.getResponse()));
+            return httpExec.successAction(answer, ConstMessagesJson.ORGANIZATION_MEMBER_REMOVED);
         });
     }
 

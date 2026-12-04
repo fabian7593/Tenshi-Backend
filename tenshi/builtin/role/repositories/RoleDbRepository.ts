@@ -1,3 +1,4 @@
+import { IsNull } from "typeorm";
 import { GenericRepository } from "@TenshiJS/modules/index";
 import { Role } from "@TenshiJS/entity/Role";
 import { Permission } from "@TenshiJS/entity/Permission";
@@ -18,7 +19,8 @@ export default class RoleDbRepository extends GenericRepository {
     /** The role [code] (also a deleted one when [includeDeleted]: its code stays taken). */
     async findByCodeOrNull(code: string, includeDeleted: boolean = false): Promise<Role | null> {
         await this.ready();
-        const where: Record<string, unknown> = { code };
+        // The roles of the platform: a company's role (organization_id) has its own routes (OrganizationRoleService)
+        const where: Record<string, unknown> = { code, organization_id: IsNull() };
         if (!includeDeleted) where.is_deleted = 0;
         return (await this.getRepository().findOne({ where })) ?? null;
     }
@@ -58,7 +60,7 @@ export default class RoleDbRepository extends GenericRepository {
     /** No role is the default one any more (before another one becomes it). */
     async clearDefault(): Promise<void> {
         const manager = await this.getEntityManager();
-        await manager.query("UPDATE roles SET is_default = 0 WHERE is_default = 1");
+        await manager.query("UPDATE roles SET is_default = 0 WHERE is_default = 1 AND organization_id IS NULL");
     }
 
     /** How many accounts (not deleted) have the role [code]. */

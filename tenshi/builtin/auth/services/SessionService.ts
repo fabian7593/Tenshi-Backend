@@ -106,7 +106,7 @@ export class SessionService {
         const organization = isMultiTenant() ? await loginOrganizationOf(String(user.id)) : null;
         // The "ui.*" permissions of the role (its effective role), with the names of the screens of 1.x
         const screens = await getPermissionService().screensOf(
-            getPermissionService().rolesOf(claimsOf(user, user.id, undefined, organization))[0]);
+            getPermissionService().rolesOf(claimsOf(user, user.id, undefined, organization))[0], organization?.id ?? null);
 
         await this.users.update(user.id, {
             fail_login_number: 0,

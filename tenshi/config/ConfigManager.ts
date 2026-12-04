@@ -527,6 +527,11 @@ export interface PlansConfig {
     /** B9: days before a free trial ends when the owner is told (default 3; 0 = no notice) */
     TRIAL_NOTICE_DAYS: number;
     /**
+     * One free trial per owner ACCOUNT (not only per company): a person who already had a trial in one of their companies
+     * does not get another in a new company (default true; it stops trial farming by creating companies).
+     */
+    TRIAL_PER_OWNER_ACCOUNT: boolean;
+    /**
      * How often the job tenshi:subscriptions runs (renewals, retries, past_due, expiry, cancels at period end, scheduled
      * downgrades, notices). Default 60 (hourly, like the billing of Stripe). It changes while the server runs (no restart);
      * allowed: 1, 2, 3, 5, 10, 15, 20, 30 minutes or 60, 120, 180, 240, 360, 480, 720, 1440; another number is rounded down.
@@ -990,6 +995,20 @@ export interface TenancyConfig {
     INVITATION_TTL_HOURS: number;
     /** How many times one invitation may be sent again (0 to 50; 0 = never). Every resend makes a new link and a new period */
     INVITATION_MAX_RESENDS: number;
+    /** One account, many companies: anyone may create a company of their own at any time (default true; false = invite-only product) */
+    USERS_CAN_CREATE_ORGANIZATIONS: boolean;
+    /** The most companies one account may own (default 5; 0 = no limit) */
+    MAX_OWNED_ORGANIZATIONS: number;
+    /** The shape "team": a new account gets a company of its own at sign-up unless it came with an invitation (default false) */
+    SIGNUP_CREATES_ORGANIZATION: boolean;
+    /** Seats: the plan limit "members" counts active members plus pending invitations (default true; a plan without the limit has no cap) */
+    SEATS: boolean;
+    /** Each company may edit the role templates marked org_editable and create its own roles at levels 11 to 59 (default false) */
+    ORG_CUSTOM_ROLES: boolean;
+    /** Reserved (2.1l): the branding of a company: "off", "basic" or "white_label". Nothing reads it yet */
+    ORG_BRANDING: "off" | "basic" | "white_label";
+    /** Reserved (agency shape, later): client workspaces under a company. Nothing reads it yet */
+    SUB_ACCOUNTS: boolean;
 }
 
 /** Consents, data export and account deletion (see tenshi/privacy). */
@@ -2029,6 +2048,13 @@ export function normalizeTenancyConfig(raw: unknown, roles: RolesConfig): Tenanc
         MEMBER_ROLE: code(tenancy.MEMBER_ROLE, roles.CLIENT_ROLE),
         INVITATION_TTL_HOURS: Math.min(720, positiveNumber(tenancy.INVITATION_TTL_HOURS, 72)),
         INVITATION_MAX_RESENDS: Math.min(50, Math.floor(nonNegativeNumber(tenancy.INVITATION_MAX_RESENDS, 5))),
+        USERS_CAN_CREATE_ORGANIZATIONS: flag(tenancy.USERS_CAN_CREATE_ORGANIZATIONS, true),
+        MAX_OWNED_ORGANIZATIONS: Math.min(10_000, Math.floor(nonNegativeNumber(tenancy.MAX_OWNED_ORGANIZATIONS, 5))),
+        SIGNUP_CREATES_ORGANIZATION: flag(tenancy.SIGNUP_CREATES_ORGANIZATION, false),
+        SEATS: flag(tenancy.SEATS, true),
+        ORG_CUSTOM_ROLES: flag(tenancy.ORG_CUSTOM_ROLES, false),
+        ORG_BRANDING: ["off", "basic", "white_label"].includes(String(tenancy.ORG_BRANDING)) ? tenancy.ORG_BRANDING as TenancyConfig["ORG_BRANDING"] : "off",
+        SUB_ACCOUNTS: flag(tenancy.SUB_ACCOUNTS, false),
     };
 }
 
@@ -2190,6 +2216,7 @@ export function normalizePlansConfig(raw: unknown): PlansConfig {
         TIMEZONE: isTimeZone(timeZone) ? timeZone : "UTC",
         RETRY_DAYS: positiveNumberList(plans.RETRY_DAYS, [1, 2]),
         TRIAL_NOTICE_DAYS: nonNegativeNumber(plans.TRIAL_NOTICE_DAYS, 3),
+        TRIAL_PER_OWNER_ACCOUNT: flag(plans.TRIAL_PER_OWNER_ACCOUNT, true),
         MAINTENANCE_INTERVAL_MINUTES: allowedIntervalMinutes(plans.MAINTENANCE_INTERVAL_MINUTES, 60),
     };
 }

@@ -13,4 +13,9 @@ export const ORGANIZATION_PERMISSIONS = Object.freeze({
     MEMBER_MANAGE: "organization.member_manage",
     /** See, create and revoke the invitations of the active organization */
     INVITE: "organization.invite",
+    /**
+     * Edit the roles of the active organization (copies of the templates and roles of its own). The owner always has it and can
+     * give it to the admin, who then edits only roles below its own level (TENANCY.ORG_CUSTOM_ROLES must be on).
+     */
+    ROLE_MANAGE: "organization.role_manage",
 });

@@ -1,6 +1,7 @@
 import { Request } from "@TenshiJS/modules/index";
 import { ROLE_CODE } from "@TenshiJS/builtin/role/validations/RoleValidations";
 import { RuleError } from "@TenshiJS/errors/RuleError";
+import { invalidFactory } from "@TenshiJS/errors/FieldErrors";
 import { ConstRegex } from "@TenshiJS/consts/Const";
 import { getMessage, getRegex } from "@TenshiJS/utils/jsonUtils";
 import { toRegExp } from "@TenshiJS/objects/RegexObject";
@@ -24,14 +25,21 @@ export type OrganizationRuleCode =
     | "invitation_email"      // 403: the invitation is for another email
     | "resend_limit"          // 409: the invitation was already sent again as many times as allowed
     | "closing_scheduled"     // 409: the organization is already set to close at the end of its paid period
-    | "closing_not_scheduled"; // 409: there is no scheduled closing to undo
+    | "closing_not_scheduled" // 409: there is no scheduled closing to undo
+    | "creation_not_allowed"  // 403: this account may not create companies (the platform role lacks organization.create, or TENANCY.USERS_CAN_CREATE_ORGANIZATIONS is off)
+    | "organization_limit"    // 409: the account owns TENANCY.MAX_OWNED_ORGANIZATIONS companies already
+    | "custom_roles_disabled" // 409: TENANCY.ORG_CUSTOM_ROLES is off
+    | "not_customized"        // 409: the role has no copy of the company to reset
+    | "roles_limit"           // 409: the company has the most roles of its own already
+    | "seats_limit";          // 402: the plan limit "members" (active members + pending invitations) is reached
 
 /** A rule of the organizations that refuses the request. The message is safe to show. */
 export class OrganizationRuleError extends RuleError<OrganizationRuleCode> {}
 
-const invalid = (message: string) => new OrganizationRuleError("invalid", message);
+/** A validation error: [message] is English, for developers; the stable code of the field goes in data.errors. */
+const invalid = invalidFactory(message => new OrganizationRuleError("invalid", message));
 
-/** A rule error whose text is a key of messages.json: the answer says it in the language of the request (Accept-Language). */
+/** A rule error whose text is a key of messages.json (English, for developers); the stable code is [code] (data.reason). */
 export function organizationRule(code: OrganizationRuleCode, key: string): OrganizationRuleError {
     return new OrganizationRuleError(code, getMessage(key), key);
 }
@@ -42,9 +50,8 @@ export const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4
 
 /** The name of an organization: 1 to 150 characters. */
 export function parseOrganizationName(value: unknown): string {
-    if (typeof value !== "string" || value.trim() === "" || value.trim().length > 150) {
-        throw invalid("name is required (1 to 150 characters)");
-    }
+    if (typeof value !== "string" || value.trim() === "") throw invalid("name", "required", "name is required (1 to 150 characters)");
+    if (value.trim().length > 150) throw invalid("name", "too_long", "name is required (1 to 150 characters)", { max: 150 });
     return value.trim();
 }
 
@@ -52,7 +59,7 @@ export function parseOrganizationName(value: unknown): string {
 function optionalRoleCode(value: unknown): string | null {
     if (value === undefined || value === null) return null;
     if (typeof value !== "string" || !ROLE_CODE.test(value.trim())) {
-        throw invalid("role_code must be the code of a role of GET /roles");
+        throw invalid("role_code", "format", "role_code must be the code of a role of GET /roles");
     }
     return value.trim();
 }
@@ -63,8 +70,9 @@ function optionalRoleCode(value: unknown): string | null {
  */
 function emailOf(value: unknown): string {
     const email = typeof value === "string" ? normalizeEmail(value) : "";
+    if (email === "") throw invalid("email", "required", "email must be a valid email address");
     if (!toRegExp(getRegex(ConstRegex.EMAIL_REGEX)).test(email)) {
-        throw invalid("email must be a valid email address");
+        throw invalid("email", "format", "email must be a valid email address");
     }
     return email.toLowerCase();
 }
@@ -74,7 +82,7 @@ export function parseNewMember(body: { user_id?: unknown; email?: unknown; role_
     const userId = typeof body.user_id === "string" && UUID.test(body.user_id) ? body.user_id.toLowerCase() : null;
     const email = userId === null && body.email !== undefined ? emailOf(body.email) : null;
     if (userId === null && email === null) {
-        throw invalid("Send the user to add: user_id (a UUID) or email");
+        throw invalid("email", "required", "Send the user to add: user_id (a UUID) or email");
     }
     return { userId, email, roleCode: optionalRoleCode(body.role_code) };
 }
@@ -83,11 +91,11 @@ export function parseNewMember(body: { user_id?: unknown; email?: unknown; role_
 export function parseMemberChange(body: { role_code?: unknown; status?: unknown }): { roleCode: string | null; status: "active" | "suspended" | null } {
     const roleCode = optionalRoleCode(body.role_code);
     if (body.status !== undefined && body.status !== "active" && body.status !== "suspended") {
-        throw invalid("status must be active or suspended (DELETE removes a member)");
+        throw invalid("status", "invalid", "status must be active or suspended (DELETE removes a member)");
     }
     const status = (body.status ?? null) as "active" | "suspended" | null;
     if (roleCode === null && status === null) {
-        throw invalid("Send role_code, status or both");
+        throw invalid("role_code", "required", "Send role_code, status or both");
     }
     return { roleCode, status };
 }
@@ -95,7 +103,7 @@ export function parseMemberChange(body: { role_code?: unknown; status?: unknown 
 /** send_email of a body: true (default) = the server sends the email; false = only the link is made, to be shared. */
 function sendEmailOf(value: unknown): boolean {
     if (value === undefined || value === null) return true;
-    if (typeof value !== "boolean") throw invalid("send_email must be true (send the email) or false (only make the link)");
+    if (typeof value !== "boolean") throw invalid("send_email", "invalid", "send_email must be true (send the email) or false (only make the link)");
     return value;
 }
 
@@ -112,7 +120,7 @@ export function parseInvitationResend(body: { send_email?: unknown } | undefined
 /** POST /organization_invitation/accept: { token }. */
 export function parseInvitationToken(body: { token?: unknown }): string {
     if (typeof body.token !== "string" || body.token.trim().length < 20 || body.token.trim().length > 200) {
-        throw invalid("token is required (the one of the invitation)");
+        throw invalid("token", typeof body.token === "string" && body.token.trim() !== "" ? "invalid" : "required", "token is required (the one of the invitation)");
     }
     return body.token.trim();
 }
@@ -122,7 +130,17 @@ export function parseSwitchTarget(body: unknown): string | null {
     const value = (body as any)?.organization_id;
     if (value === null) return null;
     if (typeof value !== "string" || !UUID.test(value)) {
-        throw invalid("organization_id is required: the id of one of GET /me/organizations, or null for none");
+        throw invalid("organization_id", value === undefined ? "required" : "invalid", "organization_id is required: the id of one of GET /me/organizations, or null for none");
+    }
+    return value.toLowerCase();
+}
+
+/** The organization to leave: organization_id of the body, or null when it is not sent (then the active one). */
+export function parseLeaveTarget(body: unknown): string | null {
+    const value = (body as any)?.organization_id;
+    if (value === undefined || value === null) return null;
+    if (typeof value !== "string" || !UUID.test(value)) {
+        throw invalid("organization_id", "invalid", "organization_id is the id of one of GET /me/organizations");
     }
     return value.toLowerCase();
 }
@@ -131,7 +149,7 @@ export function parseSwitchTarget(body: unknown): string | null {
 export function rowIdOf(req: Request): number {
     const raw = String(req.query?.id ?? "");
     if (!/^[1-9]\d{0,9}$/.test(raw)) {
-        throw invalid("Send the id in the URL: ?id=");
+        throw invalid("id", raw === "" ? "required" : "invalid", "Send the id in the URL: ?id=");
     }
     return Number(raw);
 }
@@ -140,7 +158,7 @@ export function rowIdOf(req: Request): number {
 export function memberIdParam(req: Request): number {
     const raw = String(req.params?.id ?? "");
     if (!/^[1-9]\d{0,9}$/.test(raw)) {
-        throw invalid("The id of the member is a positive whole number: /organization_member/<id>/transfer_ownership");
+        throw invalid("id", "invalid", "The id of the member is a positive whole number: /organization_member/<id>/transfer_ownership");
     }
     return Number(raw);
 }
@@ -149,7 +167,7 @@ export function memberIdParam(req: Request): number {
 export function invitationIdParam(req: Request): number {
     const raw = String(req.params?.id ?? "");
     if (!/^[1-9]\d{0,9}$/.test(raw)) {
-        throw invalid("The id of the invitation is a positive whole number: /organization_invitation/<id>/resend");
+        throw invalid("id", "invalid", "The id of the invitation is a positive whole number: /organization_invitation/<id>/resend");
     }
     return Number(raw);
 }
@@ -158,7 +176,7 @@ export function invitationIdParam(req: Request): number {
 export function organizationIdOf(req: Request): string {
     const raw = String(req.query?.id ?? "");
     if (!UUID.test(raw)) {
-        throw invalid("Send the id of the organization in the URL: ?id=");
+        throw invalid("id", raw === "" ? "required" : "invalid", "Send the id of the organization in the URL: ?id=");
     }
     return raw.toLowerCase();
 }

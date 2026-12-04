@@ -180,7 +180,7 @@ describe('GenericController + GenericService', () => {
         expect(res.statusCode).toBe(200);
         expect(res.body.data.errors).toEqual([
             { index: 0, error: 'The entry could not be processed' },
-            { index: 1, error: 'Missing identifier (id)' },
+            { index: 1, error: 'Missing identifier (id)', field_errors: [{ field: 'id', code: 'required' }] },
         ]);
     });
 

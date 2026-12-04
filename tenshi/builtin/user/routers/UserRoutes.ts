@@ -1,3 +1,4 @@
+import { requiredNamesOf } from "@TenshiJS/helpers/RequiredFields";
 /*
     The routes of the user module: get, list, add, edit and delete users.
 */
@@ -58,7 +59,7 @@ class UserRoutes extends GenericRoutes {
                 .setAdapter(new UserDTO(req))
                 .setMethod("insertUser")
                 .setRegexValidation(regexValidationList(req))
-                .setRequiredFiles(requiredBodyList(req))
+                .setRequiredFiles(requiredBodyList(req), requiredNamesOf(requiredBodyList))
                 .isValidateRole("USER")
                 .build();
 

@@ -21,16 +21,60 @@ describe('HttpAction', () => {
         const duplicate: any = new Error("Duplicate entry 'person@example.com' for key 'IDX_users_email'");
         duplicate.code = 'ER_DUP_ENTRY';
         duplicate.errno = 1062;
-        const res = fakeResponse();
+        // Our own stable code, never the engine's: a duplicate on a field the client sent
+        const res: any = fakeResponse();
+        res.req = { body: { email: 'person@example.com' } };
         await new HttpAction(res).databaseError(duplicate, null, 'm', 'C');
-        expect(res.statusCode).toBe(500);
-        expect(res.body.data).toEqual({ errno: '1062', code: 'ER_DUP_ENTRY', message: 'Duplicate Entry' });
-        expect(JSON.stringify(res.body)).not.toContain('person@example.com');
+        expect(res.statusCode).toBe(409);
+        expect(res.body.data).toEqual({ errors: [{ field: 'email', code: 'duplicate' }] });
+        // When the field cannot be told: reason "conflict"
+        const unknownField = fakeResponse();
+        await new HttpAction(unknownField).databaseError(duplicate, null, 'm', 'C');
+        expect(unknownField.body.data).toEqual({ reason: 'conflict' });
+        for (const body of [res.body, unknownField.body]) {
+            const text = JSON.stringify(body);
+            for (const leak of ['person@example.com', '1062', 'ER_DUP_ENTRY', 'IDX_users_email', 'sqlstate']) expect(text).not.toContain(leak);
+        }
+        const tooLong: any = new Error("Data too long for column 'last_name' at row 1");
+        tooLong.code = 'ER_DATA_TOO_LONG';
+        const long: any = fakeResponse();
+        long.req = { body: { last_name: 'x' } };
+        await new HttpAction(long).databaseError(tooLong, null);
+        expect([long.statusCode, long.body.data]).toEqual([400, { errors: [{ field: 'last_name', code: 'too_long' }] }]);
 
         const other = fakeResponse();
         await new HttpAction(other).databaseError(new Error('connect ECONNREFUSED 10.0.0.5:3306'), null);
         expect(other.body.data).toMatch(/^Error reference: /);
         expect(JSON.stringify(other.body)).not.toContain('10.0.0.5');
+    });
+
+    it('no answer ever carries a stack trace, SQL text or an ORM message (also in production mode)', async () => {
+        const previous = process.env.NODE_ENV;
+        const orm: any = new Error('QueryFailedError: select `u`.`password_hash` from `users` `u` where `u`.`id` = 5 /srv/app/dist/UserRepo.js:12:3');
+        orm.stack = `QueryFailedError: ${orm.message}\n    at Object.<anonymous> (/srv/app/dist/UserRepo.js:12:3)`;
+        orm.sqlMessage = "Unknown column 'password_hash' in 'field list'";
+        orm.sql = 'select password_hash from users';
+        orm.code = 'ER_BAD_FIELD_ERROR';
+        orm.errno = 1054;
+        orm.sqlState = '42S22';
+        const leaks = ['QueryFailedError', 'select', 'password_hash', '/srv/app', 'at Object', 'ER_BAD_FIELD_ERROR', '1054', '42S22', 'sqlState', 'stack'];
+        try {
+            for (const mode of ['production', 'development']) {
+                process.env.NODE_ENV = mode;
+                const general = fakeResponse();
+                await new HttpAction(general).generalError(orm, 'm', 'C');
+                const database = fakeResponse();
+                await new HttpAction(database).databaseError(orm, null, 'm', 'C');
+                for (const res of [general, database]) {
+                    expect(res.statusCode).toBe(500);
+                    expect(res.body.data).toMatch(/^Error reference: [A-Z2-9]{8}$/);
+                    const text = JSON.stringify(res.body);
+                    for (const leak of leaks) expect(text).not.toContain(leak);
+                }
+            }
+        } finally {
+            process.env.NODE_ENV = previous;
+        }
     });
 
     it('never answers twice for the same request', () => {
@@ -49,6 +93,32 @@ describe('HttpAction', () => {
         const unknown = fakeResponse();
         new HttpAction(unknown).dynamicError('NOT_A_STATUS', 'DONT_EXISTS');
         expect(unknown.statusCode).toBe(500);
+        const direct = fakeResponse();
+        new HttpAction(direct).dynamicErrorMessageDirectly('NOT_A_STATUS');
+        expect([direct.statusCode, direct.body.info, direct.body.data]).toEqual([500, '', null]);
+    });
+
+    it('a list of URL errors that is empty sends no data; an HTML page is sent once', () => {
+        const empty = fakeResponse();
+        new HttpAction(empty).paramsError([]);
+        expect([empty.statusCode, empty.body.data]).toEqual([400, null]);
+        const html: any = fakeResponse();
+        html.header = jest.fn();
+        html.send = jest.fn(function (this: any, content: string) { this.headersSent = true; this.sent = content; return this; });
+        const action = new HttpAction(html);
+        action.getHtml('<p>one</p>');
+        action.getHtml('<p>two</p>');
+        expect(html.send).toHaveBeenCalledTimes(1);
+        expect(html.sent).toBe('<p>one</p>');
+    });
+
+    it('an error that is not an Error object (a string, a plain value) is still logged and answered without its text', async () => {
+        const general = fakeResponse();
+        await new HttpAction(general).generalError('raw failure text');
+        expect([general.statusCode, JSON.stringify(general.body).includes('raw failure text')]).toEqual([500, false]);
+        const database = fakeResponse();
+        await new HttpAction(database).databaseError('ECONNRESET by the server');
+        expect([database.statusCode, JSON.stringify(database.body).includes('ECONNRESET')]).toEqual([500, false]);
     });
 });
 
@@ -73,6 +143,33 @@ describe('ErrorHandlerMiddleware', () => {
         const res = await request(buildApp()).post('/echo').set('Content-Type', 'application/json').send('{"broken": ');
         expect(res.status).toBe(400);
         expect(res.body.info).toBe('Invalid Body Request');
+        expect(res.body.data).toEqual({ errors: [{ field: 'body', code: 'format' }] });
+    });
+
+    it('answers 400 with the code too_long for a body over the limit', async () => {
+        const app = express();
+        app.use(express.json({ limit: '20b' }));
+        app.post('/echo', (req, res) => { res.json(req.body); });
+        app.use(ErrorHandlerMiddleware);
+        const res = await request(app).post('/echo').set('Content-Type', 'application/json').send({ text: 'x'.repeat(100) });
+        expect(res.status).toBe(400);
+        expect(res.body.data).toEqual({ errors: [{ field: 'body', code: 'too_long' }] });
+    });
+
+    it('if even the answer fails, a plain 500 (never a request that hangs), and nothing when an answer already left', async () => {
+        const brokenOnce = () => {
+            const res: any = { headersSent: false, calls: 0 };
+            res.status = (code: number) => { if (res.calls++ === 0) throw new Error('stream closed'); res.statusCode = code; return res; };
+            res.json = (body: unknown) => { res.body = body; return res; };
+            return res;
+        };
+        const res = brokenOnce();
+        await ErrorHandlerMiddleware(new Error('x'), {} as any, res, () => undefined);
+        expect([res.statusCode, res.body]).toEqual([500, { error: 'Internal Server Error' }]);
+        const sent = brokenOnce();
+        sent.status = () => { sent.headersSent = true; throw new Error('stream closed'); };
+        await ErrorHandlerMiddleware(new Error('x'), {} as any, sent, () => undefined);
+        expect(sent.body).toBeUndefined();
     });
 });
 

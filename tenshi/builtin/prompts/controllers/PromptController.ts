@@ -6,6 +6,7 @@ import { eventContextOf } from "@TenshiJS/events/EventContext";
 import HttpAction from "@TenshiJS/helpers/HttpAction";
 import { pageOf, paginationOf } from "@TenshiJS/helpers/RequestParams";
 import { PromptError, PromptErrorCode } from "@TenshiJS/ai/prompts/PromptTemplate";
+import { fieldErrorsData } from "@TenshiJS/errors/FieldErrors";
 import { PromptAdminService } from "@TenshiJS/builtin/prompts/services/PromptAdminService";
 import { promptDetailToResponse, promptToResponse, renderToResponse, versionToResponse } from "@TenshiJS/builtin/prompts/dtos/PromptDTO";
 import {
@@ -163,7 +164,7 @@ export default class PromptController extends ActionController {
         if (error instanceof PromptError) {
             return error.code === "not_found"
                 ? httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.PROMPT_NOT_FOUND)
-                : httpExec.dynamicErrorMessageDirectly(STATUS_OF_PROMPT_ERROR[error.code], error.message);
+                : httpExec.dynamicErrorMessageDirectly(STATUS_OF_PROMPT_ERROR[error.code], error.message, error.fieldErrors.length > 0 ? fieldErrorsData(error.fieldErrors) : null);
         }
         const userId = reqHandler.getResponse().locals.jwtData?.id;
         return httpExec.generalError(error, reqHandler.getMethod(), this.getControllerName(), userId === undefined ? null : String(userId));

@@ -99,7 +99,8 @@ interface RoleRow { id: number; code: string; system_key: SystemRoleKey | null }
 interface PermissionRow { id: number; code: string; module: string; description: string | null; is_scoped: boolean; scope: string }
 
 async function roleRows(dataSource: DataSource): Promise<Map<string, RoleRow>> {
-    const rows = await dataSource.query("SELECT id, code, system_key FROM roles");
+    // Only the global roles: a company's copy has the code of its template (roles.organization_id)
+    const rows = await dataSource.query("SELECT id, code, system_key FROM roles WHERE organization_id IS NULL");
     return new Map(rows.map((row: any) => [String(row.code), { id: Number(row.id), code: String(row.code), system_key: row.system_key ?? null }]));
 }
 
@@ -115,7 +116,7 @@ async function permissionRows(dataSource: DataSource): Promise<Map<string, Permi
 async function seedRoles(dataSource: DataSource, desired: DesiredRole[], mode: "single" | "multi"): Promise<{ created: Set<string>; changed: boolean }> {
     const existing = await roleRows(dataSource);
     const systemTaken = new Set([...existing.values()].map(row => row.system_key).filter(key => key !== null));
-    const defaultRows = await dataSource.query("SELECT COUNT(*) AS n FROM roles WHERE is_default = 1 AND is_deleted = 0");
+    const defaultRows = await dataSource.query("SELECT COUNT(*) AS n FROM roles WHERE is_default = 1 AND is_deleted = 0 AND organization_id IS NULL");
     let hasDefault = Number(defaultRows?.[0]?.n) > 0;
     const created = new Set<string>();
     let changed = false;
@@ -140,9 +141,9 @@ async function seedRoles(dataSource: DataSource, desired: DesiredRole[], mode: "
         }
         const isDefault = role.systemKey === "client" && !hasDefault;
         const result = await dataSource.query(
-            "INSERT IGNORE INTO roles (code, name, description, level, system_key, is_public, is_default, is_org_assignable) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT IGNORE INTO roles (code, name, description, level, system_key, is_public, is_default, is_org_assignable, org_editable) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [role.code, role.name, role.description, role.level, role.systemKey, role.isPublic ? 1 : 0, isDefault ? 1 : 0,
-             orgAssignable(role.systemKey, mode) ? 1 : 0]);
+             orgAssignable(role.systemKey, mode) ? 1 : 0, role.systemKey === "client" || role.systemKey === "admin" ? 1 : 0]);
         if (Number(result?.affectedRows ?? 0) === 1) {
             created.add(role.code);
             if (role.systemKey) systemTaken.add(role.systemKey);

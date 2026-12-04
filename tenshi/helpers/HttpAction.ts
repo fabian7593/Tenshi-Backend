@@ -1,8 +1,10 @@
 import { Response } from 'express';
 import { insertLogBackend  } from 'tenshi/utils/logsUtils';
 import { responseStruct, structPagination } from 'tenshi/objects/BodyResObject'
-import { getErrorDBbyCode, getErrorDBbyNo, getErrorDBbySqlState, getStatus, getMessage, messageLanguageOf } from 'tenshi/utils/jsonUtils';
+import { databaseAnswerOf, sentFieldsOf } from 'tenshi/errors/DatabaseErrorCodes';
+import { getStatus, getMessage } from 'tenshi/utils/jsonUtils';
 import { errorReferenceText, maskSecretsForLog, newErrorReference } from 'tenshi/utils/httpUtils';
+import { FieldError, fieldError, fieldErrorsData } from 'tenshi/errors/FieldErrors';
 import {  ConstStatusJson, ConstGeneral, ConstMessagesJson } from "tenshi/consts/Const";
 
 /*
@@ -22,12 +24,9 @@ export default class HttpAction{
         this.res = res;
     }
 
-    /**
-     * The text of the message [key] in the language of the request (Accept-Language: "es" gives the Spanish text
-     * when the key has one, see messages.es.json; any other language answers in English).
-     */
+    /** The text of the message [key]. The API speaks English only: `info` is for developers, the client reads the stable codes. */
     messageOf(key: string): string {
-        return getMessage(key, messageLanguageOf((this.res as any).req?.headers?.["accept-language"]));
+        return getMessage(key);
     }
 
     /** Sends the JSON envelope, unless an answer was already sent for this request. */
@@ -53,12 +52,13 @@ export default class HttpAction{
         );
     }
 
-    paramsError() {
+    /** A missing or wrong URL parameter. [errors]: the stable codes (data.errors), e.g. [{ field: "id", code: "required" }]. */
+    paramsError(errors: FieldError[] = [fieldError("id", "required")]) {
         // Get the message
         const status = getStatus(ConstStatusJson.VALIDATIONS);
         const message = this.messageOf(ConstMessagesJson.REQUIRED_URL_PARAMS);
         return this.send(status.httpStatus,
-            responseStruct(status, null, message)
+            responseStruct(status, errors.length > 0 ? fieldErrorsData(errors) : null, message)
         );
     }
 
@@ -122,15 +122,17 @@ export default class HttpAction{
                         status.httpStatus, ConstMessagesJson.DATA_BASE_ERROR, id,
                         getMessage(ConstMessagesJson.DATA_BASE_ERROR));
 
-        // A known SQL error keeps its curated answer from errorDBList.json ({ errno, code, message },
-        // without table names or values). Anything else answers only the reference.
-        const knownDatabaseError =
-            (typeof error?.code === "string" ? getErrorDBbyCode(error.code) : null) ??
-            (error?.errno !== undefined ? getErrorDBbyNo(String(error.errno)) : null) ??
-            getErrorDBbySqlState(technicalText);
+        // A known SQL error becomes OUR stable code (duplicate on a field of the request, or reason "conflict"...):
+        // the engine's errno, sqlstate, index, table and column names go only to the log. Anything else answers
+        // the generic error with the reference.
+        const known = databaseAnswerOf(error, sentFieldsOf((this.res as any).req));
+        if (known !== null) {
+            const knownStatus = getStatus(known.status);
+            return this.send(knownStatus.httpStatus, responseStruct(knownStatus, known.data, this.messageOf(ConstMessagesJson.DATA_BASE_ERROR)));
+        }
 
         return this.send(status.httpStatus,
-            responseStruct(status, knownDatabaseError || errorReferenceText(reference), this.messageOf(ConstMessagesJson.DATA_BASE_ERROR))
+            responseStruct(status, errorReferenceText(reference), this.messageOf(ConstMessagesJson.DATA_BASE_ERROR))
         );
     }
 
@@ -154,11 +156,12 @@ export default class HttpAction{
       );
     }
 
-    validationError(errorName:string){
+    /** A 400. [errors]: the stable codes of what is wrong (data.errors); a validation without a field says none. */
+    validationError(errorName:string, errors: FieldError[] = []){
         const status = getStatus(ConstStatusJson.VALIDATIONS);
         const message = this.messageOf(errorName);
         return this.send(status.httpStatus,
-            responseStruct(status, null, message)
+            responseStruct(status, errors.length > 0 ? fieldErrorsData(errors) : null, message)
         );
       }
 }

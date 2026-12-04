@@ -7,6 +7,7 @@ import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { organizationNameOf } from "@TenshiJS/tenancy/Memberships";
 import { PreferenceService } from "@TenshiJS/preferences/PreferenceService";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
+import { creationDeniedFor } from "@TenshiJS/builtin/organization/services/OrganizationCreation";
 
 /*
     The context of a session (GET /me/context): everything a web needs on every request in one answer, so it
@@ -21,6 +22,8 @@ export interface SessionContext {
     role: { code: string; name: string | null; level: number; system_key: string | null };
     /** Multi-tenant: the active organization and the role the user has there; null in single mode or with none chosen */
     organization: { id: string; name: string | null; role: string } | null;
+    /** Whether the account may create a company now (platform role + switch + limit); false in single mode */
+    can_create_organization: boolean;
     permissions: Array<{ key: string; scope: string }>;
     ui: string[];
     /** The names of the modules that are on */
@@ -41,12 +44,13 @@ export class ContextService {
         const config = ConfigManager.getInstance().getConfig();
         const permissions = getPermissionService();
         const roleCode = String(jwt.role ?? "");
-        const role = await permissions.roleOf(roleCode);
-        const granted = await permissions.permissionsOf(roleCode);
+        const organizationId = typeof jwt.org === "string" && jwt.org !== "" ? jwt.org : null;
+        // Roles per company: the role and its permissions are the company's version of it
+        const role = await permissions.roleOf(roleCode, organizationId);
+        const granted = await permissions.permissionsOf(roleCode, organizationId);
         const userId = String(jwt.id);
         const account: any = await this.users.findById(userId, true);
 
-        const organizationId = typeof jwt.org === "string" && jwt.org !== "" ? jwt.org : null;
         const organization = organizationId === null ? null : {
             id: organizationId,
             name: await organizationNameOf(organizationId),
@@ -59,8 +63,9 @@ export class ContextService {
                 email: String(account?.email ?? jwt.email ?? ""),
                 name: [account?.first_name, account?.last_name].filter(part => typeof part === "string" && part.trim() !== "").join(" ").trim(),
             },
-            role: { code: roleCode, name: role?.name ?? null, level: await permissions.levelOf(roleCode), system_key: role?.systemKey ?? null },
+            role: { code: roleCode, name: role?.name ?? null, level: await permissions.levelOf(roleCode, organizationId), system_key: role?.systemKey ?? null },
             organization,
+            can_create_organization: isMultiTenant() && (await creationDeniedFor(userId, String(jwt.platform_role ?? jwt.role ?? ""))) === null,
             permissions: granted.filter(permission => !isUiKey(permission.key)),
             ui: granted.filter(permission => isUiKey(permission.key)).map(permission => permission.key),
             modules: moduleRegistry.list().filter(definition => moduleRegistry.isActive(definition.name)).map(definition => definition.name).sort(),

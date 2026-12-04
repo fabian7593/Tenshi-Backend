@@ -56,6 +56,8 @@ describeWithDb('e2e B6: the answers of the organizations keep the typed contract
         const ds = await Database.getInstance();
         await ds.query('DELETE FROM user_notifications WHERE user_receive IN (?)', [Object.values(ids)]);
         await ds.query("DELETE FROM notifications WHERE code IN ('ORGANIZATION_CLOSING_SCHEDULED', 'ORGANIZATION_CLOSING_CANCELED', 'ORGANIZATION_CLOSED') AND created_date >= ?", [startedAt]);
+        await ds.query('DELETE FROM role_permissions WHERE role_id IN (SELECT id FROM roles WHERE organization_id = ?)', [orgId]);
+        await ds.query('DELETE FROM roles WHERE organization_id = ?', [orgId]);
         await ds.query('DELETE FROM organization_invitations WHERE organization_id = ?', [orgId]);
         await ds.query('DELETE FROM organization_members WHERE organization_id = ?', [orgId]);
         await ds.query('DELETE FROM organizations WHERE id = ?', [orgId]);
@@ -121,6 +123,35 @@ describeWithDb('e2e B6: the answers of the organizations keep the typed contract
         expect(canceled.status).toBe(200);
         expect(canceled.body.data.status).toBe('canceled');
         fits(canceled.body, '/organization_invitation/delete', 'delete');
+    });
+
+    it('the roles of the organization (roles per company) fit the contract', async () => {
+        const saved = config.TENANCY.ORG_CUSTOM_ROLES;
+        config.TENANCY.ORG_CUSTOM_ROLES = true;
+        try {
+            const code = `${run}-ct`;
+            const made = await api().post('/organization_role/add').set(as('owner')).send({ code, name: 'Contract', level: 20, permissions: ['organization.member_read'] });
+            expect(made.status).toBe(200);
+            fits(made.body, '/organization_role/add', 'post');
+            const list = await api().get('/organization_role/get_all').set(as('owner'));
+            expect(list.status).toBe(200);
+            expect(list.body.data.some((role: any) => role.code === code && role.kind === 'own')).toBe(true);
+            fits(list.body, '/organization_role/get_all', 'get');
+            const one = await api().get('/organization_role/get').query({ code }).set(as('owner'));
+            expect(one.status).toBe(200);
+            expect(one.body.data.permissions).toEqual([{ key: 'organization.member_read', scope: 'all' }]);
+            fits(one.body, '/organization_role/get', 'get');
+            const edited = await api().put('/organization_role/edit').query({ code }).set(as('owner')).send({ name: 'Contract b' });
+            expect(edited.status).toBe(200);
+            fits(edited.body, '/organization_role/edit', 'put');
+            const refused = await api().post('/organization_role/reset').query({ code }).set(as('owner'));
+            expect(refused.status).toBe(409);
+            const removed = await api().delete('/organization_role/delete').query({ code }).set(as('owner'));
+            expect(removed.status).toBe(200);
+            fits(removed.body, '/organization_role/delete', 'delete');
+        } finally {
+            config.TENANCY.ORG_CUSTOM_ROLES = saved;
+        }
     });
 
     it('the closing answers fit the contract', async () => {

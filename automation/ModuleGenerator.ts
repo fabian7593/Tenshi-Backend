@@ -1186,7 +1186,7 @@ ${describe}
         this.router.${method}(\`\${this.getRouterName()}/${endpoint.path}\`, async (req: Request, res: Response) => {
             const requestHandler: RequestHandler =
                 new RequestHandlerBuilder(res, req)
-                    .setMethod("${endpoint.name}${spec.name}")${required.length > 0 ? `\n                    .setRequiredFiles([${required.join(', ')}])` : ''}
+                    .setMethod("${endpoint.name}${spec.name}")${required.length > 0 ? `\n                    .setRequiredFiles([${required.join(', ')}], ${JSON.stringify(endpoint.body.filter(field => !field.nullable).map(field => field.name))})` : ''}
                     .requirePermission("${permissionOf(spec, endpoint.action)}")${endpoint.method === 'GET' ? '' : '\n                    .transactional()'}
                     .build();
 

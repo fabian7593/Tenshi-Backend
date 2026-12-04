@@ -1,6 +1,6 @@
 import HttpAction from "@TenshiJS/helpers/HttpAction";
 import { ConstStatusJson } from "@TenshiJS/consts/Const";
-import { RuleContext, RuleTable } from "@TenshiJS/errors/answerRuleError";
+import { RuleContext, RuleTable, dataOf } from "@TenshiJS/errors/answerRuleError";
 import { AIError, AIErrorCode } from "@TenshiJS/ai/AIErrors";
 import { VectorValidationError } from "@TenshiJS/persistance/Vector/VectorSupport";
 import { insertLogBackend } from "@TenshiJS/utils/logsUtils";
@@ -68,11 +68,11 @@ async function answerAIProviderError(error: AIError, httpExec: HttpAction, conte
 }
 
 export const AI_RULES: RuleTable[] = [
-    { errorClass: AIRequestError, codes: {}, otherwise: (error: AIRequestError, httpExec) => httpExec.dynamicErrorMessageDirectly(error.status, error.message) },
+    { errorClass: AIRequestError, codes: {}, otherwise: (error: AIRequestError, httpExec) => httpExec.dynamicErrorMessageDirectly(error.status, error.message, dataOf(error, null)) },
     {
         errorClass: AgentRunError,
         codes: {},
-        otherwise: (error: AgentRunError, httpExec) => httpExec.dynamicErrorMessageDirectly(STATUS_BY_RUN_CODE[error.code], error.message, error.data),
+        otherwise: (error: AgentRunError, httpExec) => httpExec.dynamicErrorMessageDirectly(STATUS_BY_RUN_CODE[error.code], error.message, dataOf(error, error.data ?? null)),
     },
     { errorClass: VectorValidationError, codes: {}, otherwise: ConstStatusJson.VALIDATIONS },
     { errorClass: AIError, codes: {}, otherwise: answerAIProviderError },

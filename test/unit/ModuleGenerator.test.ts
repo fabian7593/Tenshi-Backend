@@ -94,7 +94,7 @@ describe('planModule', () => {
         expect(text('routes')).toContain('import OrderController from "@modules/order/controllers/OrderController";');
         expect(text('routes')).toContain('import { requiredBodyList } from "@modules/order/validations/OrderValidations";');
         expect(text('routes')).toContain('super(new OrderController(), "/order");');
-        expect(text('routes')).toContain('.setRequiredFiles(requiredBodyList(req))');
+        expect(text('routes')).toContain('.setRequiredFiles(requiredBodyList(req), [');
         expect(text('routes')).not.toContain('GenericController,');
         expect(text('controller')).toContain('super(Order, new OrderRepository(), new OrderService());');
         expect(text('repository')).toContain('extends GenericRepository');

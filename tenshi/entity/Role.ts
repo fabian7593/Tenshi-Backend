@@ -14,7 +14,7 @@ import { booleanTinyint } from "tenshi/entity/booleanTinyint";
  *    a role of the whole application.
  */
 @Entity("roles")
-@Index("UQ_roles_code", ["code"], { unique: true })
+@Index("UQ_roles_scope_code", ["scope_key", "code"], { unique: true })
 @Index("UQ_roles_system_key", ["system_key"], { unique: true })
 @Index("IDX_roles_organization", ["organization_id"])
 export class Role {
@@ -52,6 +52,21 @@ export class Role {
    */
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_org_assignable: boolean;
+
+  /**
+   * Roles per company: a global template a company may copy and edit (the copy keeps the template code, has organization_id
+   * and based_on). Only the super admin marks it.
+   */
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
+  org_editable: boolean;
+
+  /** The code of the template a company's copy comes from; null for a template or a role of the company's own */
+  @Column({ type: "varchar", length: 100, nullable: true, default: null })
+  based_on: string | null;
+
+  /** Generated: the organization id, or '' for a global role (what makes "one code per company" unique) */
+  @Column({ type: "varchar", length: 36, generatedType: "STORED", asExpression: "coalesce(`organization_id`,'')", insert: false, update: false, select: false })
+  scope_key: string;
 
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;

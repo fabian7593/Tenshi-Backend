@@ -160,7 +160,7 @@ export async function migrateToMulti(dataSource: DataSource, registry: Pick<Modu
         throw new TenancyMigrationError([`write "${TO_MULTI_CONFIRMATION}" to confirm`]);
     }
     const ownerRole = config.TENANCY.OWNER_ROLE;
-    const [role] = await dataSource.query("SELECT id FROM roles WHERE code = ? AND is_deleted = 0", [ownerRole]);
+    const [role] = await dataSource.query("SELECT id FROM roles WHERE code = ? AND is_deleted = 0 AND organization_id IS NULL", [ownerRole]);
     if (!role) {
         throw new TenancyMigrationError([`the owner role "${ownerRole}" does not exist: start once in multi-tenant mode or run the seed`]);
     }

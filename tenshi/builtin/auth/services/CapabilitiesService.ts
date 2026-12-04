@@ -26,6 +26,27 @@ export interface Capabilities {
     /** The social login providers that are on and configured ("google", "github"...) */
     oauth_providers: string[];
     tenancy: "single" | "multi";
+    /**
+     * What kind of SaaS this backend is and which of its switches are on (spec 110): a web builds its menus and its sign-up from it.
+     * shape: personal (single), team (multi), agency (multi with sub-accounts; reserved). The switches are the live ones of TENANCY.
+     */
+    saas: {
+        shape: "personal" | "team" | "agency";
+        /** After sign-up the web asks the company name and creates it (an invitation skips that step) */
+        signup_creates_organization: boolean;
+        /** Anyone may create a company of their own */
+        users_can_create_organizations: boolean;
+        /** The most companies one account may own (0 = no limit) */
+        max_owned_organizations: number;
+        /** The plan limit "members" counts active members and pending invitations */
+        seats: boolean;
+        /** Each company may edit the role templates and make its own roles */
+        org_custom_roles: boolean;
+        /** Reserved (2.1l): "off", "basic" or "white_label". Nothing reads it yet */
+        org_branding: "off" | "basic" | "white_label";
+        /** Reserved (2.1l): client workspaces under an agency company. Nothing reads it yet */
+        sub_accounts: boolean;
+    };
     /** The policy of the open sessions (AUTH.SESSIONS) */
     sessions: { max_per_user: number; on_limit: "close_oldest" | "refuse_new" };
     /** The module email is on: the emails of news, with their one-click unsubscribe and the switch of the profile */
@@ -63,6 +84,16 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
         two_factor: TwoFactorService.isConfigured(),
         oauth_providers: configuredOAuthProviders(config.OAUTH).sort(),
         tenancy: isMultiTenant() ? "multi" : "single",
+        saas: {
+            shape: !isMultiTenant() ? "personal" : config.TENANCY.SUB_ACCOUNTS ? "agency" : "team",
+            signup_creates_organization: isMultiTenant() && config.TENANCY.SIGNUP_CREATES_ORGANIZATION,
+            users_can_create_organizations: isMultiTenant() && config.TENANCY.USERS_CAN_CREATE_ORGANIZATIONS,
+            max_owned_organizations: config.TENANCY.MAX_OWNED_ORGANIZATIONS,
+            seats: isMultiTenant() && config.TENANCY.SEATS,
+            org_custom_roles: isMultiTenant() && config.TENANCY.ORG_CUSTOM_ROLES,
+            org_branding: config.TENANCY.ORG_BRANDING,
+            sub_accounts: isMultiTenant() && config.TENANCY.SUB_ACCOUNTS,
+        },
         sessions: { max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT },
         news_emails: isModuleActive("email"),
         languages: availableEmailLanguages(),

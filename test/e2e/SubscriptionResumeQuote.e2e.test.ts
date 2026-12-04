@@ -74,7 +74,7 @@ describeWithDb('e2e: resume a subscription (B2)', () => {
         expect(res.body.data).toEqual({ reason: "nothing_to_resume" });
         const spanish = await api().post('/me/subscription/resume').set(as('nobody')).set('Accept-Language', 'es');
         expect(spanish.status).toBe(409);
-        expect(JSON.stringify(spanish.body)).toMatch(/reanudar/);
+        expect(spanish.body.data).toEqual({ reason: 'nothing_to_resume' }); expect(spanish.body.info).toMatch(/no subscription to resume/i);
     });
 
     it('cancel then resume: the cancel is undone without a payment; resuming again is harmless; it is audited', async () => {

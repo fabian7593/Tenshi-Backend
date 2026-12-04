@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Feature flags (FEATURE_FLAGS and the features of the plans), the requireFeature middleware, the
  * registry of user preferences, and the defaults of the 2c-2 sections for older configuration files.
  */
@@ -153,7 +153,7 @@ describe('2c-2 configuration: safe defaults for older files, and the environment
         expect(old.FEATURE_FLAGS).toEqual({});
         expect(old.PREFERENCES).toEqual({ LANGUAGES: ['en', 'es'], THEMES: ['system', 'light', 'dark'] });
         // The plans live in the database; PLANS keeps only the policies of billing
-        expect(old.PLANS).toEqual({ GRACE_DAYS: 3, CACHE_CHECK_SECONDS: 1, DOWNGRADE_AT_PERIOD_END: true, EXPIRY_NOTICE_DAYS: 7, TIMEZONE: 'UTC', RETRY_DAYS: [1, 2], TRIAL_NOTICE_DAYS: 3, MAINTENANCE_INTERVAL_MINUTES: 60 });
+        expect(old.PLANS).toEqual({ GRACE_DAYS: 3, CACHE_CHECK_SECONDS: 1, DOWNGRADE_AT_PERIOD_END: true, EXPIRY_NOTICE_DAYS: 7, TIMEZONE: 'UTC', RETRY_DAYS: [1, 2], TRIAL_NOTICE_DAYS: 3, TRIAL_PER_OWNER_ACCOUNT: true, MAINTENANCE_INTERVAL_MINUTES: 60 });
         expect(old.PAYMENTS).toEqual(expect.objectContaining({ PROVIDERS: {}, DEFAULT_CURRENCY: 'USD', ALLOW_TEST_MODE: false }));
         expect(old.HTTP_REQUEST.REQUEST_WITHOUT_JWT).toEqual(expect.arrayContaining(['/plans', '/payments/webhooks/:provider']));
         expect(old.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY).toContain('/payments/webhooks/:provider');
@@ -180,7 +180,7 @@ describe('2c-2 configuration: safe defaults for older files, and the environment
         expect(config2.FEATURE_FLAGS.list.ENABLED).toBe(false);
         expect(config2.PREFERENCES).toEqual({ LANGUAGES: ['en'], THEMES: ['system'] });
         // An old CATALOG is not part of the configuration any more (the start imports it once); an unknown time zone is UTC
-        expect(config2.PLANS).toEqual({ GRACE_DAYS: 5, CACHE_CHECK_SECONDS: 1, DOWNGRADE_AT_PERIOD_END: false, EXPIRY_NOTICE_DAYS: 7, TIMEZONE: 'UTC', RETRY_DAYS: [1, 2], TRIAL_NOTICE_DAYS: 3, MAINTENANCE_INTERVAL_MINUTES: 60 });
+        expect(config2.PLANS).toEqual({ GRACE_DAYS: 5, CACHE_CHECK_SECONDS: 1, DOWNGRADE_AT_PERIOD_END: false, EXPIRY_NOTICE_DAYS: 7, TIMEZONE: 'UTC', RETRY_DAYS: [1, 2], TRIAL_NOTICE_DAYS: 3, TRIAL_PER_OWNER_ACCOUNT: true, MAINTENANCE_INTERVAL_MINUTES: 60 });
         expect(config2.PAYMENTS).toEqual(expect.objectContaining({ DEFAULT_PROVIDER: 'fake', DEFAULT_CURRENCY: 'CRC' }));
         expect(config2.MODULES.payments).toBe(true);
         expect(config2.PAYMENTS).not.toHaveProperty('ENABLED');

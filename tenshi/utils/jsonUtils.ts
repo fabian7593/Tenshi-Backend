@@ -32,28 +32,27 @@ import RegexObject from "tenshi/objects/RegexObject";
 /*
   Json Utils class use all information of the files in the json folder
 */
-// The messages in Spanish (messages.es.json): only the keys that have a translation; every other key answers in English
-let spanish_messages: Record<string, string> = {};
-try {
-   spanish_messages = require(ConstGeneral.MESSAGES_ES_JSON);
-} catch (error) {}
 
-/** The language of an Accept-Language header that has messages ("es"), or "en". Only the first (preferred) language counts. */
-export function messageLanguageOf(header: unknown): "en" | "es" {
+/**
+ * The language of an Accept-Language header that has content written by the backend for people ("es"), or "en".
+ * It is only for what the backend itself delivers to a person (emails, notices, the names of the permissions):
+ * the messages of the API (`info`) are English only. Only the first (preferred) language counts.
+ */
+export function contentLanguageOf(header: unknown): "en" | "es" {
   const first = String(Array.isArray(header) ? header[0] ?? "" : header ?? "").split(",")[0].trim().toLowerCase();
   return /^es(-|_|;|$)/.test(first) ? "es" : "en";
 }
 
-// Get the message of json file message. [language] "es" gives the Spanish text when the key has one (the
-// application may still rewrite a key in its own messages.json: that text wins).
-export function getMessage(key : string, language: "en" | "es" = "en"): string {
+// Get the message of json file message. The API speaks English only (`info` is for developers): the client reads the
+// stable codes (data.reason, data.errors). The application may rewrite a key in its own messages.json.
+export function getMessage(key : string): string {
 
   if(key === "") {
     return key;
   }
 
-  // The application adds its own messages and may rewrite (or translate) the ones of the framework
-  const message = dynamic_messages[key] || (language === "es" ? spanish_messages[key] : undefined) || messages[key];
+  // The application adds its own messages and may rewrite the ones of the framework
+  const message = dynamic_messages[key] || messages[key];
   return message ? message : `Message Missed : ${key}`;
 }
 

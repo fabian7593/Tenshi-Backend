@@ -148,8 +148,42 @@ export const CLOSE_PREVIEW = namedSchema("OrganizationClosePreview", {
     },
 });
 
+/** What leaving an organization answers. */
+export const LEAVE_RESULT = namedSchema("OrganizationLeaveResult", {
+    type: "object", required: ["organization_id", "left"],
+    properties: { organization_id: text(), left: { type: "boolean", enum: [true] } },
+});
+
 /** What undoing a scheduled closing answers. */
 export const CLOSE_UNDO = namedSchema("OrganizationCloseUndo", {
     type: "object", required: ["id", "status", "subscription_resumed"],
     properties: { id: text(), status: { type: "string", enum: ["active"] }, subscription_resumed: { type: "boolean" } },
+});
+
+/** A role of the active organization (GET /organization_role/get_all, get and every change answer it). */
+export const COMPANY_ROLE = namedSchema("OrganizationRole", {
+    type: "object",
+    required: ["code", "name", "description", "level", "kind", "based_on", "assignable", "editable", "in_effect", "permission_count", "members_count"],
+    properties: {
+        code: text(),
+        name: text(),
+        description: maybeText(),
+        level: { type: "integer" },
+        kind: { type: "string", enum: ["template", "customized", "own"], description: "template: the platform's; customized: the company's copy of a template; own: made by the company" },
+        based_on: maybeText("The template a copy comes from"),
+        assignable: { type: "boolean", description: "The company can give it to members and in invitations" },
+        editable: { type: "boolean", description: "The caller may edit it (switch on, and the role is below the caller's level)" },
+        in_effect: { type: "boolean", description: "false: the switch TENANCY.ORG_CUSTOM_ROLES is off and the members work with the template" },
+        permission_count: { type: "integer" },
+        members_count: { type: "integer" },
+        permissions: {
+            type: "array", description: "Only in GET /organization_role/get",
+            items: { type: "object", required: ["key", "scope"], properties: { key: text(), scope: { type: "string", enum: ["own", "all"] } } },
+        },
+    },
+});
+
+/** What deleting a role of the company answers. */
+export const COMPANY_ROLE_DELETED = namedSchema("OrganizationRoleDeleted", {
+    type: "object", required: ["code"], properties: { code: text() },
 });

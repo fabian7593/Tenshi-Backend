@@ -1,3 +1,4 @@
+import type { FieldError } from "@TenshiJS/errors/FieldErrors";
 /*
     The templates of the registry of prompts. A template is a text with variables:
 
@@ -30,9 +31,18 @@ export type PromptValues = Record<string, unknown>;
 export type PromptErrorCode = "not_found" | "missing_variables" | "invalid" | "conflict" | "integrity";
 
 export class PromptError extends Error {
+    /** The stable codes of a validation error (data.errors); the message is English, for developers */
+    fieldErrors: FieldError[] = [];
+
     constructor(readonly code: PromptErrorCode, message: string, readonly details: string[] = []) {
         super(message);
         this.name = "PromptError";
+    }
+
+    /** Adds the stable code of a field; returns the same error so it can be thrown. */
+    withFields(...errors: FieldError[]): this {
+        this.fieldErrors = [...this.fieldErrors, ...errors];
+        return this;
     }
 }
 

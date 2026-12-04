@@ -106,6 +106,13 @@ protected answerError(reqHandler: RequestHandler, error: unknown) {
 
 Una entrada también puede nombrar un texto de `messages.json` (`{ status, key }`), pedir una línea de log en el servidor (`log: true`) o ser una función.
 
+**El texto es para desarrolladores, el código es el contrato (2.1j).** `info` y `message` van **solo en inglés** (la API ya no los traduce): un front end lee los códigos estables y escribe su propio texto en el idioma que quiera ([ADR 0022](adr/0022-english-api-with-stable-codes.md)).
+
+- `data.reason`: el código de la regla que dijo que no (`last_owner`, `seats_limit`, `organization_limit`...). Todo rechazo que una pantalla deba distinguir lo trae.
+- `data.errors`: un `{ field, code, params? }` por campo incorrecto. `field` es el nombre del contrato (el que mandó el cliente); `code` es uno de `required`, `invalid`, `too_long`, `too_short`, `not_found`, `out_of_range`, `format`, `duplicate`; `params` lleva los números (`{ max: 150 }`). Un solo helper los arma (`tenshi/errors/FieldErrors.ts`: `fieldError`, `requiredFields`, `invalidFactory`) y `RuleError.withFields(...)` los lleva hasta `answerRuleError`.
+- Un error de la base de datos nunca llega al cliente como código del motor: un duplicado es `409` con `errors: [{ field, code: "duplicate" }]` (o `reason: "conflict"`), un valor muy largo o nulo es `400`, una referencia rota es `reason: "invalid_reference"` y lo demás es un error general con una referencia. Nunca un stack, SQL ni errno (`tenshi/errors/DatabaseErrorCodes.ts`).
+- El único texto escrito **para personas** es el que el backend entrega por sí mismo: el correo de una invitación y los nombres de los permisos (`texts { en, es }`), elegidos con `Accept-Language`.
+
 ## 6. Respuestas
 
 Toda respuesta pasa por `HttpAction`, con la forma y los códigos de `statusResponse.json`. Una página de resultados usa `structPagination`.

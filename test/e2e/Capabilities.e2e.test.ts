@@ -23,7 +23,7 @@ const run = newRunId();
 const startedAt = new Date(Date.now() - 5000);
 const config = ConfigManager.getInstance().getConfig();
 const apiKey = config.SERVER.SECRET_API_KEY;
-const KEYS = ['languages', 'news_emails', 'notifications', 'oauth_providers', 'password_recovery', 'registration', 'require_email_confirmation', 'sessions', 'tenancy', 'two_factor'];
+const KEYS = ['languages', 'news_emails', 'notifications', 'oauth_providers', 'password_recovery', 'registration', 'require_email_confirmation', 'saas', 'sessions', 'tenancy', 'two_factor'];
 
 describeWithDb('e2e: GET /app/capabilities', () => {
     let app: Express;
@@ -69,6 +69,11 @@ describeWithDb('e2e: GET /app/capabilities', () => {
             tenancy: 'single', sessions: { max_per_user: 0, on_limit: 'close_oldest' }, news_emails: true,
         }));
         expect(Array.isArray(off.oauth_providers)).toBe(true);
+        // The shape of the SaaS and its switches: single is personal, with every company switch off
+        expect(off.saas).toEqual({
+            shape: 'personal', signup_creates_organization: false, users_can_create_organizations: false, max_owned_organizations: config.TENANCY.MAX_OWNED_ORGANIZATIONS,
+            seats: false, org_custom_roles: false, org_branding: 'off', sub_accounts: false,
+        });
         expect(off.languages).toEqual(expect.arrayContaining(['en', 'es']));
 
         resetCapabilitiesCacheForTests();

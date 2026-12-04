@@ -91,7 +91,7 @@ class EmailRoutes extends GenericRoutes {
             // Create a request handler object with the necessary data
             const requestHandler: RequestHandler = new RequestHandlerBuilder(res, req)
                 .setMethod("sendEmail") // Set the method to be executed
-                .setRequiredFiles(requiredBodyList) // Set the required fields in the request body
+                .setRequiredFiles(requiredBodyList, ["email", "subject", "body_message"]) // The values of the required fields, and their names
                 .isValidateRole("SEND_MAIL") // Validate the role of the user
                 .build(); // Build the request handler object
 
@@ -103,7 +103,7 @@ class EmailRoutes extends GenericRoutes {
         this.router.post(`${this.getRouterName()}/send_email_all_users`, async (req: Request, res: Response) => {
             const requestHandler: RequestHandler = new RequestHandlerBuilder(res, req)
                 .setMethod("send_email_all_users")
-                .setRequiredFiles([req.body?.subject, req.body?.body_message])
+                .setRequiredFiles([req.body?.subject, req.body?.body_message], ["subject", "body_message"])
                 .isValidateRole("SEND_MAIL")
                 .isLogicalDelete()
                 .setFilters(recipientFilters(req))

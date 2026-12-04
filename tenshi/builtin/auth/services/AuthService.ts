@@ -27,6 +27,7 @@ import { LoginOutcome, SessionService, claimsOf } from "@TenshiJS/builtin/auth/s
 import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionService";
 import ConsentRepository, { ConsentInput } from "@TenshiJS/builtin/privacy/repositories/ConsentRepository";
 import { parseConsentList } from "@TenshiJS/builtin/privacy/validations/ConsentValidations";
+import { fieldError } from "@TenshiJS/errors/FieldErrors";
 
 /*
     The rules of the account routes of the auth module (AuthController only reads the request and
@@ -209,11 +210,11 @@ export class AuthService {
      */
     async login(reqHandler: RequestHandler, credentials: LoginCredentials): Promise<LoginOutcome> {
         const password = credentials.password;
-        if (typeof password !== 'string' || (typeof credentials.email !== 'string' && typeof credentials.user_name !== 'string')) {
-            throw new AuthRuleError("required_fields", "An email or a user name, and a password, are required");
+        if (typeof credentials.email !== 'string' && typeof credentials.user_name !== 'string') {
+            throw new AuthRuleError("required_fields", "An email or a user name, and a password, are required").withFields(fieldError("email", "required"));
         }
-        if (password === '') {
-            throw new AuthRuleError("required_fields", "An email or a user name, and a password, are required");
+        if (typeof password !== 'string' || password === '') {
+            throw new AuthRuleError("required_fields", "An email or a user name, and a password, are required").withFields(fieldError("password", "required"));
         }
         // The login does not check the complexity (an account of before a change of the rule must log in, and
         // the error would tell the rule), only the maximum: a longer password is a wrong password
@@ -322,7 +323,7 @@ export class AuthService {
      */
     async refresh(rawToken: unknown, reqHandler: RequestHandler | null = null): Promise<RefreshResult> {
         if (typeof rawToken !== 'string' || rawToken.trim() === '') {
-            throw new AuthRuleError("required_fields", "The refresh token is required");
+            throw new AuthRuleError("required_fields", "The refresh token is required").withFields(fieldError("refresh_token", "required"));
         }
         const refreshToken = normalizeToken(rawToken);
         const verify = JWTService.verifyRefreshToken(refreshToken);
@@ -423,7 +424,7 @@ export class AuthService {
     /** Sends a new activation link to the account of [email], when there is one (the caller answers the same either way). */
     async recoverAccount(reqHandler: RequestHandler, email: unknown): Promise<void> {
         if (typeof email !== 'string') {
-            throw new AuthRuleError("required_fields", "The email is required");
+            throw new AuthRuleError("required_fields", "The email is required").withFields(fieldError("email", "required"));
         }
         const user = await this.users.getUserByEmailParam(normalizeEmail(email));
         if (user == undefined || user == null) return;
@@ -445,7 +446,7 @@ export class AuthService {
      */
     async resendConfirmation(reqHandler: RequestHandler, email: unknown, clientIp: string): Promise<void> {
         if (typeof email !== 'string' || email.trim() === '') {
-            throw new AuthRuleError("required_fields", "The email is required");
+            throw new AuthRuleError("required_fields", "The email is required").withFields(fieldError("email", "required"));
         }
         const limits = config.AUTH.RESEND_CONFIRMATION;
         const wait = await consumeNamedLimit("resend_confirmation_ip", clientIp, limits.MAX_PER_IP, limits.WINDOW_SECONDS);
@@ -474,7 +475,7 @@ export class AuthService {
     /** Sends the reset password link to the account of [email], when there is one (the caller answers the same either way). */
     async forgotPassword(reqHandler: RequestHandler, email: unknown): Promise<void> {
         if (typeof email !== 'string') {
-            throw new AuthRuleError("required_fields", "The email is required");
+            throw new AuthRuleError("required_fields", "The email is required").withFields(fieldError("email", "required"));
         }
         const user = await this.users.getUserByEmailParam(normalizeEmail(email));
         if (user == undefined || user == null) return;

@@ -1,4 +1,5 @@
 import { AIConfig } from "@TenshiJS/config/ConfigManager";
+import { FieldError, FieldErrorCode, FieldErrorParams, fieldError } from "@TenshiJS/errors/FieldErrors";
 import { RagDocument, RagDocumentStatus } from "@TenshiJS/entity/RagDocument";
 import { RagHit } from "@TenshiJS/ai/rag/RagTypes";
 import { RagAnswer } from "@TenshiJS/ai/rag/RagService";
@@ -11,9 +12,13 @@ import { usageToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 
 /** A body that cannot be used (the message says why). */
 export class RagRequestError extends Error {
-    constructor(message: string) {
+    /** The stable code of the field (data.errors); the message is English, for developers */
+    readonly fieldErrors: FieldError[];
+
+    constructor(message: string, field?: string, code: FieldErrorCode = "invalid", params?: FieldErrorParams) {
         super(message);
         this.name = "RagRequestError";
+        this.fieldErrors = field === undefined ? [] : [fieldError(field, code, params)];
     }
 }
 
@@ -40,8 +45,8 @@ export interface QueryInput {
 /** A required text of at most [maxChars] characters (trimmed). */
 function requiredText(body: any, field: string, maxChars: number): string {
     const value = body?.[field];
-    if (typeof value !== "string" || value.trim() === "") throw new RagRequestError(`"${field}" is required and must be a text`);
-    if (value.length > maxChars) throw new RagRequestError(`"${field}" is longer than ${maxChars} characters`);
+    if (typeof value !== "string" || value.trim() === "") throw new RagRequestError(`"${field}" is required and must be a text`, field, value === undefined || value === null || (typeof value === "string" && value.trim() === "") ? "required" : "invalid");
+    if (value.length > maxChars) throw new RagRequestError(`"${field}" is longer than ${maxChars} characters`, field, "too_long", { max: maxChars });
     return value.trim();
 }
 
@@ -49,8 +54,8 @@ function requiredText(body: any, field: string, maxChars: number): string {
 function optionalText(body: any, field: string, maxChars: number): string | null {
     const value = body?.[field];
     if (value === undefined || value === null || value === "") return null;
-    if (typeof value !== "string") throw new RagRequestError(`"${field}" must be a text`);
-    if (value.length > maxChars) throw new RagRequestError(`"${field}" is longer than ${maxChars} characters`);
+    if (typeof value !== "string") throw new RagRequestError(`"${field}" must be a text`, field, "invalid");
+    if (value.length > maxChars) throw new RagRequestError(`"${field}" is longer than ${maxChars} characters`, field, "too_long", { max: maxChars });
     return value.trim();
 }
 
@@ -60,7 +65,7 @@ function optionalInteger(body: any, field: string, min: number, max: number): nu
     if (value === undefined || value === null || value === "") return null;
     const number = Number(value);
     if (!Number.isInteger(number) || number < min || number > max) {
-        throw new RagRequestError(`"${field}" must be an integer between ${min} and ${max}`);
+        throw new RagRequestError(`"${field}" must be an integer between ${min} and ${max}`, field, "out_of_range", { min, max });
     }
     return number;
 }
@@ -69,7 +74,7 @@ function optionalInteger(body: any, field: string, min: number, max: number): nu
 export function collectionOf(value: unknown): string {
     const collection = optionalText({ collection: value }, "collection", 100) ?? "default";
     if (!/^[A-Za-z0-9._-]+$/.test(collection)) {
-        throw new RagRequestError(`"collection" may only have letters, digits, ".", "-" and "_"`);
+        throw new RagRequestError(`"collection" may only have letters, digits, ".", "-" and "_"`, "collection", "format");
     }
     return collection;
 }
@@ -78,7 +83,7 @@ export function readDocumentInput(body: any, ai: AIConfig): DocumentInput {
     const extractionId = optionalInteger(body, "extraction_id", 1, 2_147_483_647);
     const common = { collection: collectionOf(body?.collection), title: optionalText(body, "title", 250) };
     if (extractionId !== null) {
-        if (body?.text !== undefined) throw new RagRequestError(`send "text" or "extraction_id", not both`);
+        if (body?.text !== undefined) throw new RagRequestError(`send "text" or "extraction_id", not both`, "text", "invalid");
         return { ...common, extractionId, source: null, text: null };
     }
     return { ...common, extractionId: null, source: requiredText(body, "source", 350), text: requiredText(body, "text", ai.LIMITS.MAX_DOCUMENT_CHARS) };

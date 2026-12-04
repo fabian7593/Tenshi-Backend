@@ -3,7 +3,7 @@ import OrganizationDTO from "@TenshiJS/builtin/organization/dtos/OrganizationDTO
 import OrganizationController from "@TenshiJS/builtin/organization/controllers/OrganizationController";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
 import { ORGANIZATION_LIST } from "@TenshiJS/generics/CoreListSpecs";
-import { CLOSE_PREVIEW, CLOSE_RESULT, CLOSE_UNDO, MY_ORGANIZATION, ORGANIZATION, ORGANIZATION_LIST_ROW } from "@TenshiJS/builtin/organization/OrganizationSchemas";
+import { CLOSE_PREVIEW, CLOSE_RESULT, CLOSE_UNDO, LEAVE_RESULT, MY_ORGANIZATION, ORGANIZATION, ORGANIZATION_LIST_ROW } from "@TenshiJS/builtin/organization/OrganizationSchemas";
 
 /**
  * The organizations (multi-tenant,; made with the generator of automation/, then adapted).
@@ -47,7 +47,8 @@ class OrganizationRoutes extends GenericRoutes {
         });
 
         this.router.post(`${base}/add`, (req: Request, res: Response) =>
-            controller().create(this.handler(req, res, "insertOrganization", ORGANIZATION_PERMISSIONS.CREATE)));
+            // An account action: the service checks organization.create against the PLATFORM role, not the role in the active company
+            controller().create(this.handler(req, res, "insertOrganization")));
         this.router.put(`${base}/edit`, (req: Request, res: Response) =>
             controller().rename(this.handler(req, res, "updateOrganization", ORGANIZATION_PERMISSIONS.UPDATE)));
         this.router.delete(`${base}/delete`, (req: Request, res: Response) =>
@@ -103,6 +104,14 @@ class OrganizationRoutes extends GenericRoutes {
             controller().myOrganizations(this.handler(req, res, "myOrganizations")));
         this.router.post(`/me/organization`, (req: Request, res: Response) =>
             controller().switchOrganization(this.handler(req, res, "switchOrganization")));
+        this.router.post(`/me/organization/leave`, (req: Request, res: Response) =>
+            controller().leave(this.handler(req, res, "leaveOrganization")));
+        this.describe("post", `/me/organization/leave`, {
+            summary: "Leave a company on your own (the active one, or organization_id)",
+            description: "Any member may leave; 409 (reason last_owner) for the last active owner: hand the ownership over first. Nothing is deleted: the membership stays as removed and the sessions of the person in that company end.",
+            response: LEAVE_RESULT,
+            responseExample: { organization_id: orgExample.id, left: true },
+        });
     }
 }
 

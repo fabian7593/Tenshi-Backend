@@ -6,7 +6,7 @@ import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { actorOf } from "@TenshiJS/rbac/RoleGuard";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import OrganizationInvitationDTO from "@TenshiJS/builtin/organization/dtos/OrganizationInvitationDTO";
-import { messageLanguageOf } from "@TenshiJS/utils/jsonUtils";
+import { contentLanguageOf } from "@TenshiJS/utils/jsonUtils";
 import { InvitationDelivery, InvitationService } from "@TenshiJS/builtin/organization/services/InvitationService";
 import { activeOrganizationOf } from "@TenshiJS/builtin/organization/controllers/OrganizationController";
 import { ORGANIZATION_RULES } from "@TenshiJS/builtin/organization/utils/OrganizationErrorRules";
@@ -17,7 +17,7 @@ import {
 /** The language of the person who asks (Accept-Language), for the email of an invitation; null when the request names none. */
 function languageOf(reqHandler: RequestHandler): string | null {
     const header = reqHandler.getRequest().headers?.["accept-language"];
-    return header ? messageLanguageOf(header) : null;
+    return header ? contentLanguageOf(header) : null;
 }
 
 /*

@@ -1,5 +1,5 @@
 import { ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
-import { RuleTable } from "@TenshiJS/errors/answerRuleError";
+import { RuleTable, dataOf } from "@TenshiJS/errors/answerRuleError";
 import { answerPasswordPolicy } from "@TenshiJS/security/PasswordPolicy";
 import { AccountRuleError } from "@TenshiJS/builtin/user/services/AccountService";
 
@@ -28,7 +28,7 @@ export const ACCOUNT_RULES: RuleTable = {
         no_fields: { status: ConstStatusJson.VALIDATIONS, key: ConstMessagesJson.PROFILE_NO_FIELDS },
         required_fields: { status: ConstStatusJson.VALIDATIONS, key: ConstMessagesJson.REQUIRED_FIELDS },
         invalid_field: (error, httpExec) =>
-            httpExec.dynamicErrorMessageDirectly(ConstStatusJson.REGEX, error.message, { field: (error as AccountRuleError).field }),
+            httpExec.dynamicErrorMessageDirectly(ConstStatusJson.REGEX, error.message, dataOf(error, { field: (error as AccountRuleError).field })),
         wrong_password: { status: ConstStatusJson.VALIDATIONS, key: ConstMessagesJson.CURRENT_PASSWORD_WRONG, reason: "current_password_wrong" },
         same_password: { status: ConstStatusJson.VALIDATIONS, key: ConstMessagesJson.PASSWORD_SAME_AS_CURRENT, reason: "same_as_current" },
         password_policy: (error, httpExec) => answerPasswordPolicy(httpExec, (error as AccountRuleError).passwordRules ?? []),

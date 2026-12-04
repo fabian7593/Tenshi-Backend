@@ -10,7 +10,7 @@ export default interface IRequestHandlerBuilder {
     setCodeMessageResponse(codeMessage: string): IRequestHandlerBuilder;
     setAdapter(adapter: IAdapterFromBody): IRequestHandlerBuilder;
     setRegexValidation(regexValidatorList: [string, string][]): IRequestHandlerBuilder;
-    setRequiredFiles(requiredFieldsList: Array<string> ): IRequestHandlerBuilder;
+    setRequiredFiles(requiredFieldsList: Array<string>, requiredFieldNames?: Array<string> | null): IRequestHandlerBuilder;
     setFilters(filters: FindManyOptions): IRequestHandlerBuilder;
     isValidateRole(module: string): IRequestHandlerBuilder;
     setDynamicRoleValidationByEntityField(dynamicRoleList: Array<[string, string]>): IRequestHandlerBuilder;

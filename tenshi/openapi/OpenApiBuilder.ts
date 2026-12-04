@@ -8,6 +8,7 @@ import { listQueryParameters } from "tenshi/generics/ListQuery";
 import { envelopeExample, exampleOf } from "tenshi/openapi/Examples";
 import { collectRoutes, DocumentedRoute } from "tenshi/openapi/RouteCollector";
 import { usedNamedSchemas } from "tenshi/openapi/NamedSchemas";
+import { FIELD_ERROR_CODES } from "tenshi/errors/FieldErrors";
 import { JsonSchema, RouteRegistry, routeRegistry } from "tenshi/openapi/RouteRegistry";
 
 /*
@@ -64,9 +65,32 @@ const ENVELOPE_ERROR: JsonSchema = {
     required: ["status", "data", "info"],
     properties: {
         status: { $ref: "#/components/schemas/ApiStatus" },
-        data: { type: ["string", "object", "null"] },
+        // A text (the reference of a server error), null, or ApiErrorData: { reason } for a rule, { errors } for a validation
+        data: { anyOf: [{ $ref: "#/components/schemas/ApiErrorData" }, { type: "string" }, { type: "null" }] },
+        // English, for developers: a client never shows it, it reads data.reason and data.errors
         info: { type: ["string", "null"] },
     },
+};
+
+/** The stable codes of a field error (tenshi/errors/FieldErrors.ts). */
+const FIELD_ERROR_SCHEMA: JsonSchema = {
+    type: "object",
+    required: ["field", "code"],
+    properties: {
+        field: { type: "string", description: "The name of the field in the request. A technical name: the client shows its own label, never this name" },
+        code: { type: "string", enum: [...FIELD_ERROR_CODES], description: "A stable code: the client writes its own text in each language" },
+        params: { type: "object", additionalProperties: { type: ["string", "number", "boolean"] }, description: "The facts for the text: max, min..." },
+    },
+};
+
+/** What the data of an error may carry: the code of a rule (reason) and the codes of a validation (errors). */
+const ERROR_DATA_SCHEMA: JsonSchema = {
+    type: "object",
+    properties: {
+        reason: { type: "string", description: "The stable code of a business rule that refused the request (invitation_used, last_owner...)" },
+        errors: { type: "array", items: { $ref: "#/components/schemas/FieldError" }, description: "One entry per field that is wrong, for a validation" },
+    },
+    additionalProperties: true,
 };
 
 function baseComponents(): Record<string, any> {
@@ -91,6 +115,8 @@ function baseComponents(): Record<string, any> {
                 required: ["id", "message", "http_code"],
                 properties: { id: { type: "integer" }, message: { type: "string" }, http_code: { type: "integer" } },
             },
+            FieldError: FIELD_ERROR_SCHEMA,
+            ApiErrorData: ERROR_DATA_SCHEMA,
             Pagination: {
                 type: "object",
                 required: ["total", "page", "size", "total_pages"],

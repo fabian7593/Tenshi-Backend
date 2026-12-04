@@ -34,7 +34,7 @@ const notFound = () => new RoleRuleError("not_found", "The role does not exist")
 
 /** Only the super admin marks which roles the organizations can give (is_org_assignable). */
 function assertMayMarkOrgAssignable(actor: RoleActor, input: RoleInput): void {
-    if (input.is_org_assignable !== undefined && !actor.isSuperAdmin) {
+    if ((input.is_org_assignable !== undefined || input.org_editable !== undefined) && !actor.isSuperAdmin) {
         throw new RoleRuleError("forbidden_level", getMessage(ConstMessagesJson.ORG_ASSIGNABLE_SUPER_ADMIN_ONLY));
     }
 }
@@ -70,7 +70,7 @@ export class RoleService {
             await roles.add(Object.assign(new Role(), {
                 code: input.code, name: input.name, description: input.description ?? null, level: input.level,
                 system_key: null, is_public: input.is_public === true, is_default: input.is_default === true,
-                is_org_assignable: input.is_org_assignable === true,
+                is_org_assignable: input.is_org_assignable === true, org_editable: input.org_editable === true,
             }));
             await bumpStamp("permissions", manager);
             await eventBus.publish("role.created", { roleCode: input.code as string, level: input.level as number, context });
@@ -118,9 +118,13 @@ export class RoleService {
 
         const changes: Record<string, { from: unknown; to: unknown }> = {};
         const next: Record<string, unknown> = {};
-        for (const field of ["name", "description", "level", "is_public", "is_default", "is_org_assignable"] as const) {
+        // The owner role is never editable by a company: its owners always hold everything of the organization
+        if (input.org_editable === true && role.system_key === "owner") {
+            throw new RoleRuleError("system_role", "The owner role cannot be edited by a company");
+        }
+        for (const field of ["name", "description", "level", "is_public", "is_default", "is_org_assignable", "org_editable"] as const) {
             const value = input[field];
-            const current = field === "is_public" || field === "is_default" || field === "is_org_assignable" ? Boolean(Number(role[field])) : role[field];
+            const current = field === "is_public" || field === "is_default" || field === "is_org_assignable" || field === "org_editable" ? Boolean(Number(role[field])) : role[field];
             if (value !== undefined && value !== current) {
                 changes[field] = { from: current, to: value };
                 next[field] = value;

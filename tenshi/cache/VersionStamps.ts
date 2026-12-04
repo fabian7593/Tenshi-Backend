@@ -6,6 +6,7 @@ import { Database } from "tenshi/persistance/TypeORMConnection";
     PM2 cluster learn that something they keep in memory changed in another process.
 
         stamp "permissions"   the roles and their permissions (tenshi/rbac/PermissionService.ts)
+        stamp "roles:<id>"    the roles of one company (roles per company: its copies of the templates and its own roles)
         stamp "sessions"      the revoked tokens and sessions (tenshi/utils/nodeCacheUtils.ts)
         stamp "plans"         the plans and their prices, limits, features and credits (tenshi/billing/PlanCatalog.ts, B1)
 
@@ -18,7 +19,7 @@ import { Database } from "tenshi/persistance/TypeORMConnection";
     their stamps and are cached by namespaces that follow them.
 */
 
-export type StampName = "permissions" | "sessions" | "plans" | `cache:${string}`;
+export type StampName = "permissions" | "sessions" | "plans" | `cache:${string}` | `roles:${string}`;
 
 /** The last value read of each stamp. */
 const known = new Map<string, number>();

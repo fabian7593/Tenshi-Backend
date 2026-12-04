@@ -13,15 +13,25 @@
         export class RoleRuleError extends RuleError<RoleRuleCode> {}
 */
 
+import type { FieldError } from "@TenshiJS/errors/FieldErrors";
+
 export class RuleError<Code extends string = string> extends Error {
+    /** The stable codes of a validation error, per field (see FieldErrors.ts). The answer carries them in data.errors. */
+    public fieldErrors?: FieldError[];
+
     /**
-     * [messageKey] (optional): the key of messages.json that says it for the client. The answer then uses the text
-     * of the language of the request (Accept-Language: es has messages.es.json) and [message] is its English text,
-     * for the logs.
+     * [messageKey] (optional): the key of messages.json that says it for the client (English: the API speaks English
+     * only, `info` is for developers; the client reads the stable code `code` / data.reason / data.errors).
      */
     constructor(public readonly code: Code, message: string, public readonly messageKey?: string) {
         super(message);
         // The name of the subclass that was built (RoleRuleError...), so logs say which rule failed.
         this.name = new.target.name;
+    }
+
+    /** Adds the stable codes of a validation error (data.errors of the answer); returns the same error so it can be thrown. */
+    withFields(...errors: FieldError[]): this {
+        this.fieldErrors = [...(this.fieldErrors ?? []), ...errors];
+        return this;
     }
 }

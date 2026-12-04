@@ -15,6 +15,7 @@ import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionService";
 import { OrganizationMemberRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
 import { OrganizationService } from "@TenshiJS/builtin/organization/services/OrganizationService";
+import { assertSeatFree } from "@TenshiJS/builtin/organization/services/OrganizationSeats";
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
 /*
@@ -39,8 +40,9 @@ export class MemberService {
                 private readonly permissions: PermissionService = getPermissionService()) {}
 
     /** The role [code] a member would get, or RoleRuleError("unknown_role"). */
-    async roleToGive(code: string): Promise<RoleInfo> {
-        const role = await this.permissions.roleOf(code);
+    async roleToGive(code: string, organizationId: string | null): Promise<RoleInfo> {
+        // The role as it works in the company (its own version of a template, or a role of its own)
+        const role = await this.permissions.roleOf(code, organizationId);
         if (role === null) {
             throw new RoleRuleError("unknown_role", "Unknown role code: use one of the codes of GET /roles");
         }
@@ -53,7 +55,7 @@ export class MemberService {
      * below the level of the actor, with no permission the actor lacks.
      */
     async assertCanGive(actor: RoleActor, targetUserId: string, targetLevel: number, code: string): Promise<void> {
-        const role = await this.roleToGive(code);
+        const role = await this.roleToGive(code, actor.organizationId ?? null);
         assertCanGiveInOrganization(actor, role);
         assertCanAssignRole(actor, targetUserId, targetLevel, role, await permissionsHeldBy(actor, this.permissions));
     }
@@ -83,6 +85,7 @@ export class MemberService {
             if (existing !== null && existing.status !== "removed") {
                 throw new OrganizationRuleError("already_member", "The user is already a member of the organization");
             }
+            await assertSeatFree(await this.members.getEntityManager(), organizationId, 1);
             let id: number;
             if (existing !== null) {
                 // A member removed before gets its row back
@@ -101,7 +104,7 @@ export class MemberService {
     async change(actor: RoleActor, organizationId: string, memberId: number,
                  input: { roleCode: string | null; status: "active" | "suspended" | null }, context: EventContext): Promise<OrganizationMember> {
         const member = await this.memberOf(organizationId, memberId);
-        const currentLevel = await this.permissions.levelOf(member.role_code);
+        const currentLevel = await this.permissions.levelOf(member.role_code, organizationId);
         if (member.user_id === actor.userId) {
             throw new RoleRuleError("self_change", "Nobody can change their own role or state");
         }
@@ -117,6 +120,8 @@ export class MemberService {
 
         const ended = await withTransaction(() => runWithTenant(organizationId, async () => {
             const manager = await this.members.getEntityManager();
+            // A suspended member that comes back takes a seat again
+            if (member.status !== "active" && (input.status ?? member.status) === "active") await assertSeatFree(manager, organizationId, 1);
             await assertKeepsAnActiveOwner(manager, organizationId, member.user_id,
                 { roleCode: input.roleCode ?? undefined, active: (input.status ?? member.status) === "active" });
             await this.members.update(member.id, { role_code: input.roleCode ?? member.role_code, status: input.status ?? member.status }, false);
@@ -173,7 +178,7 @@ export class MemberService {
         const member = await this.memberOf(organizationId, memberId);
         // Removing yourself is leaving the organization; anybody else needs a higher level
         if (member.user_id !== actor.userId) {
-            assertCanManageLevel(actor, await this.permissions.levelOf(member.role_code), "user");
+            assertCanManageLevel(actor, await this.permissions.levelOf(member.role_code, organizationId), "user");
         }
         const ended = await withTransaction(() => runWithTenant(organizationId, async () => {
             const manager = await this.members.getEntityManager();

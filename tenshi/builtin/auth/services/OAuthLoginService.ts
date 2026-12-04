@@ -1,4 +1,5 @@
 import { config } from "@TenshiJS/index";
+import { fieldError } from "@TenshiJS/errors/FieldErrors";
 import { User } from "@TenshiJS/entity/User";
 import { OAuthIdentity } from "@TenshiJS/entity/OAuthIdentity";
 import { AccountStatusEnum } from "@TenshiJS/enums/AccountStatusEnum";
@@ -136,7 +137,7 @@ export class OAuthLoginService {
      */
     async login(code: unknown, reqHandler: RequestHandler): Promise<LoginOutcome> {
         if (typeof code !== "string" || code.trim() === "") {
-            throw new OAuthAccountError("required_fields", "The body has no exchange code");
+            throw new OAuthAccountError("required_fields", "The body has no exchange code").withFields(fieldError("code", "required"));
         }
         const found = await this.exchange(code);
         if (!found) {

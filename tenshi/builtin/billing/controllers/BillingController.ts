@@ -1,5 +1,6 @@
 import { RequestHandler } from "@TenshiJS/modules/index";
 import ActionController from "@TenshiJS/generics/Controller/ActionController";
+import { fieldError } from "@TenshiJS/errors/FieldErrors";
 import GenericRepository from "@TenshiJS/generics/Repository/GenericRepository";
 import { ConstFunctions, ConstHTTPRequest, ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { Subscription } from "@TenshiJS/entity/Subscription";
@@ -80,7 +81,7 @@ export default class BillingController extends ActionController {
      * organization.billing) buys, changes or cancels it; in single mode every user pays its own.
      */
     private async mayPay(jwt: JWTObject): Promise<boolean> {
-        return !isMultiTenant() || (await getPermissionService().check(jwt.role, BILLING_PERMISSION)).allowed;
+        return !isMultiTenant() || (await getPermissionService().check(jwt.role, BILLING_PERMISSION, typeof jwt.org === "string" ? jwt.org : null)).allowed;
     }
 
     /** The customer data of the payer (never card data). */
@@ -166,7 +167,8 @@ export default class BillingController extends ActionController {
             const req = reqHandler.getRequest();
             const body = req.body ?? {};
             if (!Number.isInteger(body.price_id) || body.price_id <= 0) {
-                throw new SubscriptionError("invalid_request", "price_id is required: the id of the new price (GET /plans)");
+                throw new SubscriptionError("invalid_request", "price_id is required: the id of the new price (GET /plans)")
+                    .withFields(fieldError("price_id", body.price_id === undefined ? "required" : "invalid"));
             }
             const key = requireIdempotencyKey(textQuery(req.header("idempotency-key"), 100));
             const context = eventContextOf(reqHandler.getResponse());
@@ -208,7 +210,8 @@ export default class BillingController extends ActionController {
             if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
             const priceId = Number(textQuery(reqHandler.getRequest().query.price_id, 20));
             if (!Number.isInteger(priceId) || priceId <= 0) {
-                throw new SubscriptionError("invalid_request", "price_id is required: the id of the new price (GET /plans)");
+                throw new SubscriptionError("invalid_request", "price_id is required: the id of the new price (GET /plans)")
+                    .withFields(fieldError("price_id", reqHandler.getRequest().query.price_id === undefined ? "required" : "invalid"));
             }
             return httpExec.successAction(quoteToResponse(await this.services.changes.quote(viewer.userId, priceId)), "SUBSCRIPTION_CHANGE_QUOTE");
         });
@@ -220,7 +223,7 @@ export default class BillingController extends ActionController {
             if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
             const req = reqHandler.getRequest();
             const code = typeof req.body?.code === "string" ? req.body.code.trim().toUpperCase() : "";
-            if (code === "") throw new SubscriptionError("invalid_request", "code is required: the code of the coupon");
+            if (code === "") throw new SubscriptionError("invalid_request", "code is required: the code of the coupon").withFields(fieldError("code", "required"));
             const key = requireIdempotencyKey(textQuery(req.header("idempotency-key"), 100));
             const { redemption, coupon } = await this.services.coupons.redeem(billingOwnerOf(viewer.userId), code, key, requestHash({ code }),
                 eventContextOf(reqHandler.getResponse()));

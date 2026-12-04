@@ -65,9 +65,13 @@ afterEach(() => setTenancyModeForTests(null));
 describe('the tenancy of the configuration', () => {
     it('TENANCY has safe defaults, keeps an unknown mode to refuse it, and its mode is a restart key', () => {
         const roles = config.ROLES;
-        expect(normalizeTenancyConfig(undefined, roles)).toEqual({ MODE: 'single', OWNER_ROLE: 'org_owner', MEMBER_ROLE: roles.CLIENT_ROLE, INVITATION_TTL_HOURS: 72, INVITATION_MAX_RESENDS: 5 });
+        const shapes = { USERS_CAN_CREATE_ORGANIZATIONS: true, MAX_OWNED_ORGANIZATIONS: 5, SIGNUP_CREATES_ORGANIZATION: false, SEATS: true, ORG_CUSTOM_ROLES: false, ORG_BRANDING: 'off', SUB_ACCOUNTS: false };
+        expect(normalizeTenancyConfig(undefined, roles)).toEqual({ MODE: 'single', OWNER_ROLE: 'org_owner', MEMBER_ROLE: roles.CLIENT_ROLE, INVITATION_TTL_HOURS: 72, INVITATION_MAX_RESENDS: 5, ...shapes });
         expect(normalizeTenancyConfig({ MODE: ' MULTI ', OWNER_ROLE: 'boss', MEMBER_ROLE: 'MEMBER', INVITATION_TTL_HOURS: 9999 }, roles))
-            .toEqual({ MODE: 'multi', OWNER_ROLE: 'boss', MEMBER_ROLE: 'MEMBER', INVITATION_TTL_HOURS: 720, INVITATION_MAX_RESENDS: 5 });
+            .toEqual({ MODE: 'multi', OWNER_ROLE: 'boss', MEMBER_ROLE: 'MEMBER', INVITATION_TTL_HOURS: 720, INVITATION_MAX_RESENDS: 5, ...shapes });
+        expect(normalizeTenancyConfig({ MAX_OWNED_ORGANIZATIONS: 3, ORG_BRANDING: 'white_label', SEATS: false }, roles))
+            .toEqual(expect.objectContaining({ MAX_OWNED_ORGANIZATIONS: 3, ORG_BRANDING: 'white_label', SEATS: false }));
+        expect(normalizeTenancyConfig({ ORG_BRANDING: 'rainbow' }, roles).ORG_BRANDING).toBe('off');
         expect(normalizeTenancyConfig({ INVITATION_MAX_RESENDS: 999 }, roles).INVITATION_MAX_RESENDS).toBe(50);
         expect(normalizeTenancyConfig({ INVITATION_MAX_RESENDS: 0 }, roles).INVITATION_MAX_RESENDS).toBe(0);
         expect(normalizeTenancyConfig({ INVITATION_MAX_RESENDS: -3 }, roles).INVITATION_MAX_RESENDS).toBe(5);
@@ -152,6 +156,8 @@ describe('the organization of the running code', () => {
 describe('the organization in the token and the effective role', () => {
     it('single mode: the token as it is; multi: the role of the membership, the platform super admin keeps its own', async () => {
         const service = getPermissionService();
+        // No database in this test: the company has no roles of its own
+        jest.spyOn(service as any, 'companyRoles').mockResolvedValue(new Map());
         const token = { id: 'u1', email: 'ana@example.com', role: 'CUSTOMER', org: ORG, org_role: 'org_owner' };
         expect(organizationOfToken(token)).toBeNull();
         expect(requestIdentityOf(token)).toBe(token);
@@ -363,6 +369,38 @@ describe('the roles admin and owner keep every permission of the client role', (
     });
 });
 
+describe('the templates a company may edit (org_editable, spec 110)', () => {
+    const context = { actorId: 'root', actorRole: SUPER, ipAddress: null, requestId: null };
+    const root = { userId: 'root', roleCode: SUPER, level: 100, isSuperAdmin: true };
+    const admin = { userId: 'a1', roleCode: 'ADMIN', level: 80, isSuperAdmin: false };
+    const rows: Record<string, any> = {
+        org_owner: { id: 5, code: 'org_owner', level: 70, system_key: 'owner', is_public: 0, is_default: 0, is_org_assignable: 1, org_editable: 0 },
+        staff: { id: 6, code: 'staff', level: 60, system_key: null, is_public: 0, is_default: 0, is_org_assignable: 1, org_editable: 0 },
+    };
+    const service = new RoleService({ findByCodeOrNull: async (code: string) => rows[code] ?? null } as any, {} as any,
+        { roleOf: async (code: string) => ({ code }) } as any);
+
+    it('the owner role is never a template a company edits: its owners always hold everything of the company', async () => {
+        await expect(service.updateRole(root, 'org_owner', { org_editable: true }, context))
+            .rejects.toEqual(expect.objectContaining({ code: 'system_role' }));
+        // Saying what it already is changes nothing (no transaction)
+        expect(await service.updateRole(root, 'org_owner', { org_editable: false }, context)).toEqual({ code: 'org_owner' });
+    });
+
+    it('only the super admin marks which templates a company may give or edit', async () => {
+        await expect(service.updateRole(admin, 'staff', { org_editable: true }, context))
+            .rejects.toEqual(expect.objectContaining({ code: 'forbidden_level' }));
+        await expect(service.updateRole(admin, 'staff', { is_org_assignable: false }, context))
+            .rejects.toEqual(expect.objectContaining({ code: 'forbidden_level' }));
+    });
+
+    it('a role that does not exist is not_found for every change', async () => {
+        await expect(service.updateRole(root, 'ghost', { name: 'x' }, context)).rejects.toEqual(expect.objectContaining({ code: 'not_found' }));
+        await expect(service.deleteRole(root, 'ghost', context)).rejects.toEqual(expect.objectContaining({ code: 'not_found' }));
+        await expect(service.setPermissions(root, 'ghost', [], context)).rejects.toEqual(expect.objectContaining({ code: 'not_found' }));
+    });
+});
+
 describe('the last owner of an organization (rule 5)', () => {
     /** A fake manager whose queries answer [answers] in order. */
     const managerAnswering = (...answers: any[][]) => {
@@ -486,7 +524,7 @@ describe('the answers and the bodies of the routes of the organizations', () => 
 
     it('an organization is never created without the owner role (the seed of the multi-tenant mode makes it)', async () => {
         const service = new OrganizationService({} as any, {} as any, {} as any, {} as any);
-        await expect(service.create('u1', 'Ejemplo', { actorId: 'u1', actorRole: null, ipAddress: null, requestId: null }))
+        await expect(service.create('u1', 'Ejemplo', { actorId: 'u1', actorRole: null, ipAddress: null, requestId: null }, 'client'))
             .rejects.toThrow(/owner role/);
     });
 
@@ -523,3 +561,68 @@ describe('the answers and the bodies of the routes of the organizations', () => 
         recorded.mockRestore();
     });
 });
+
+describe('the effective role of a company (roles per company)', () => {
+    const role = (code: string, level: number, extra: object = {}) => ({ code, level, name: code, permissions: new Map(), ...extra }) as any;
+
+    it('the switch on gives the company version; off, the template (a copy goes back to its template, an own role to the member role)', async () => {
+        const service = getPermissionService();
+        const tenancy = config.TENANCY;
+        const saved = { custom: tenancy.ORG_CUSTOM_ROLES, member: tenancy.MEMBER_ROLE };
+        const templates = new Map([['staff', role('staff', 60)], ['team', role('team', 10)]]);
+        const own = new Map([
+            ['staff', role('staff', 60, { organizationId: ORG, basedOn: 'staff' })],
+            ['mine', role('mine', 30, { organizationId: ORG, basedOn: null })],
+            ['lost', role('lost', 30, { organizationId: ORG, basedOn: 'gone' })],
+        ]);
+        const current = jest.spyOn(service as any, 'current').mockResolvedValue({ roles: templates });
+        const companyRoles = jest.spyOn(service as any, 'companyRoles').mockResolvedValue(own);
+        try {
+            tenancy.MEMBER_ROLE = 'team';
+            setTenancyModeForTests('multi');
+            // Without code, without a company or in single mode: nothing / the template
+            expect(await service.effectiveRole('', ORG)).toBeNull();
+            expect(await service.effectiveRole(undefined, ORG)).toBeNull();
+            expect((await service.effectiveRole('staff', ''))?.code).toBe('staff');
+            expect(await service.effectiveRole('nothing', ORG)).toBeNull();
+
+            tenancy.ORG_CUSTOM_ROLES = true;
+            expect(await service.effectiveRole('staff', ORG)).toBe(own.get('staff'));
+            expect(await service.effectiveRole('mine', ORG)).toBe(own.get('mine'));
+            expect(await service.effectiveRole('team', ORG)).toBe(templates.get('team'));
+
+            tenancy.ORG_CUSTOM_ROLES = false;
+            expect(await service.effectiveRole('staff', ORG)).toBe(templates.get('staff'));
+            expect(await service.effectiveRole('mine', ORG)).toBe(templates.get('team'));
+            expect(await service.effectiveRole('lost', ORG)).toBe(templates.get('team'));
+            tenancy.MEMBER_ROLE = 'not-a-role';
+            expect(await service.effectiveRole('mine', ORG)).toBeNull();
+
+            setTenancyModeForTests('single');
+            expect(await service.effectiveRole('staff', ORG)).toBe(templates.get('staff'));
+        } finally {
+            tenancy.ORG_CUSTOM_ROLES = saved.custom;
+            tenancy.MEMBER_ROLE = saved.member;
+            current.mockRestore();
+            companyRoles.mockRestore();
+        }
+    });
+it("the roles of a company are sorted by level then code, and one company or all of them can be forgotten", async () => {
+        const service = getPermissionService();
+        const roles = new Map([["b", role("b", 30)], ["a", role("a", 30)], ["top", role("top", 50)], ["low", role("low", 20)]]);
+        const companyRoles = jest.spyOn(service as any, "companyRoles").mockResolvedValue(roles);
+        try {
+            expect((await service.organizationRoles(ORG)).map(item => item.code)).toEqual(["top", "a", "b", "low"]);
+        } finally {
+            companyRoles.mockRestore();
+        }
+        const cache = (service as any).organizations as Map<string, unknown>;
+        cache.set(ORG, {});
+        cache.set("other", {});
+        service.invalidateOrganization(ORG);
+        expect([...cache.keys()]).toEqual(["other"]);
+        service.invalidateOrganization();
+        expect(cache.size).toBe(0);
+    });
+});
+

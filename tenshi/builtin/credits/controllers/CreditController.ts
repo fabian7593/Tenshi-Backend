@@ -81,7 +81,7 @@ export default class CreditController extends ActionController {
      */
     async purchase(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
-            if (isMultiTenant() && !(await getPermissionService().check(jwt.role, BILLING_PERMISSION)).allowed) {
+            if (isMultiTenant() && !(await getPermissionService().check(jwt.role, BILLING_PERMISSION, typeof jwt.org === "string" ? jwt.org : null)).allowed) {
                 return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
             }
             const req = reqHandler.getRequest();

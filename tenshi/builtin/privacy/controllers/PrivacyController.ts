@@ -1,4 +1,5 @@
 import { config } from "@TenshiJS/index";
+import { requiredFields } from "@TenshiJS/errors/FieldErrors";
 import { UserRepository, verifyPassword } from "@TenshiJS/builtin/user";
 import { ConstGeneral, ConstHTTPRequest, ConstMessagesJson, ConstTemplate } from "@TenshiJS/consts/Const";
 import { sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails";
@@ -77,7 +78,7 @@ export default class PrivacyController extends GenericController {
         try {
             const body = reqHandler.getRequest().body ?? {};
             if (body.type === undefined || body.version === undefined) {
-                return httpExec.validationError(ConstMessagesJson.REQUIRED_FIELDS);
+                return httpExec.validationError(ConstMessagesJson.REQUIRED_FIELDS, requiredFields([...(body.type === undefined ? ["type"] : []), ...(body.version === undefined ? ["version"] : [])]));
             }
             const consent = parseConsent(body);
             if (consent === null) {

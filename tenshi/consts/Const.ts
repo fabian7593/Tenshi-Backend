@@ -236,6 +236,10 @@ export class ConstMessagesJson {
     public static readonly ORGANIZATION_MEMBER_ADDED: string = "ORGANIZATION_MEMBER_ADDED";
     public static readonly ORGANIZATION_MEMBER_UPDATED: string = "ORGANIZATION_MEMBER_UPDATED";
     public static readonly ORGANIZATION_MEMBER_REMOVED: string = "ORGANIZATION_MEMBER_REMOVED";
+    public static readonly ORGANIZATION_ROLE_CREATED: string = "ORGANIZATION_ROLE_CREATED";
+    public static readonly ORGANIZATION_ROLE_UPDATED: string = "ORGANIZATION_ROLE_UPDATED";
+    public static readonly ORGANIZATION_ROLE_RESET: string = "ORGANIZATION_ROLE_RESET";
+    public static readonly ORGANIZATION_ROLE_DELETED: string = "ORGANIZATION_ROLE_DELETED";
     public static readonly ORGANIZATION_INVITATION_CREATED: string = "ORGANIZATION_INVITATION_CREATED";
     public static readonly ORGANIZATION_INVITATION_REVOKED: string = "ORGANIZATION_INVITATION_REVOKED";
     public static readonly ORGANIZATION_INVITATION_ACCEPTED: string = "ORGANIZATION_INVITATION_ACCEPTED";
@@ -309,7 +313,6 @@ export class ConstGeneral {
 
     //JSON
     public static readonly MESSAGES_JSON: string = "tenshi/data/json/messages.json";
-    public static readonly MESSAGES_ES_JSON: string = "tenshi/data/json/messages.es.json";
     public static readonly DYNAMIC_MESSAGES_JSON: string = "../../src/data/json/messages.json";
 
     //ACTION

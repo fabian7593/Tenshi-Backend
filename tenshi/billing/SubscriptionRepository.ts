@@ -149,9 +149,20 @@ export class SubscriptionRepository extends GenericRepository {
     //*************************************** */
 
     /** Whether [ownerId] ever had a free trial (one per owner, whatever the plan). */
-    async hasHadTrial(ownerId: string, manager?: EntityManager): Promise<boolean> {
+    async hasHadTrial(ownerId: string, manager?: EntityManager, accountId: string | null = null): Promise<boolean> {
         const target = await this.target(manager);
+        if (accountId !== null) {
+            return (await target.query("SELECT id FROM billing_trials WHERE owner_id = ? OR owner_account_id = ? LIMIT 1", [ownerId, accountId])).length > 0;
+        }
         return (await target.query("SELECT id FROM billing_trials WHERE owner_id = ? LIMIT 1", [ownerId])).length > 0;
+    }
+
+    /** The account behind an owner: the creator of the organization (multi mode) or the user itself (single). */
+    async accountOf(owner: { ownerId: string; tenantId: string | null; userId: string }, manager?: EntityManager): Promise<string> {
+        if (owner.tenantId === null) return owner.userId;
+        const target = await this.target(manager);
+        const rows = await target.query("SELECT created_by FROM organizations WHERE id = ? LIMIT 1", [owner.tenantId]);
+        return String(rows?.[0]?.created_by ?? owner.userId);
     }
 
     /**
@@ -161,8 +172,8 @@ export class SubscriptionRepository extends GenericRepository {
     async insertTrial(trial: Partial<BillingTrial>, manager: EntityManager): Promise<boolean> {
         try {
             // A duplicate key only undoes this statement (InnoDB): the transaction goes on
-            await manager.query("INSERT INTO billing_trials (owner_id, tenant_id, user_id, plan_code, price_id, subscription_id, ends_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                [trial.owner_id, trial.tenant_id ?? null, trial.user_id, trial.plan_code, trial.price_id ?? null, trial.subscription_id ?? null, trial.ends_at]);
+            await manager.query("INSERT INTO billing_trials (owner_id, owner_account_id, tenant_id, user_id, plan_code, price_id, subscription_id, ends_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [trial.owner_id, trial.owner_account_id ?? null, trial.tenant_id ?? null, trial.user_id, trial.plan_code, trial.price_id ?? null, trial.subscription_id ?? null, trial.ends_at]);
             return true;
         } catch (error) {
             if (!isDuplicateKeyError(error)) throw error;

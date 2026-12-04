@@ -1,7 +1,7 @@
 import { defineModule } from '@TenshiJS/modules/defineModule';
 import { permissionTextsByKey } from '@TenshiJS/rbac/PermissionCatalog';
 import { permissionToResponse } from '@TenshiJS/builtin/role/dtos/RoleDTO';
-import { messageLanguageOf } from '@TenshiJS/utils/jsonUtils';
+import { contentLanguageOf } from '@TenshiJS/utils/jsonUtils';
 
 /* B10: the name and description for people (en, es) of a permission */
 
@@ -32,6 +32,6 @@ describe('permission texts', () => {
         expect(permissionToResponse(info as any, { en: texts.en }, 'es').name).toBe('Manage things');
         const none = permissionToResponse(info as any);
         expect(none).toEqual(expect.objectContaining({ name: null, description: 'Manage things', texts: null, scope: 'organization' }));
-        expect(messageLanguageOf('es-CR,es;q=0.9')).toBe('es');
+        expect(contentLanguageOf('es-CR,es;q=0.9')).toBe('es');
     });
 });

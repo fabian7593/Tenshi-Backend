@@ -5,6 +5,8 @@
     "db": { "type": "mariadb", "host": "localhost", "port": 3306, "name": "my_project", "user": "root" },
     "modules": ["billing", "payments", "notification"],
     "tenancy": "single",
+    "shape": "personal",
+    "customRoles": false,
     "payments": ["fake", "manual"],
     "ai": { "provider": "ollama", "model": "qwen2.5:7b-instruct", "credits": false, "pausePercent": 90, "embeddings": "local" },
     "cache": "memory",
