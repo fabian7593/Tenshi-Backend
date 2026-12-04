@@ -48,8 +48,8 @@ export const COLUMN_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 export interface ModuleJob {
     /** Unique in the application, e.g. "tenshi:purge-jobs" */
     name: string;
-    /** A cron expression (node-cron) */
-    cron: string;
+    /** A cron expression (node-cron); a function is read again when the configuration is reloaded (a pace that is a setting) */
+    cron: string | (() => string);
     handler: () => Promise<unknown> | unknown;
 }
 
@@ -88,7 +88,21 @@ export interface ModulePermission {
      * docs roles-and-permissions.
      */
     scope?: PermissionArea;
+    /**
+     * The name and description of the permission for people, by language (the screen of roles shows them next to the key).
+     * English is the default; a language without text answers the English one. GET /permissions answers them (see texts).
+     */
+    texts?: PermissionTexts;
 }
+
+/** The name and the description of a permission in one language. */
+export interface PermissionText {
+    name: string;
+    description?: string;
+}
+
+/** The texts of a permission by language (en, es). */
+export type PermissionTexts = Partial<Record<"en" | "es", PermissionText>>;
 
 /** Where a permission reaches (see ModulePermission.scope). */
 export type PermissionArea = "platform" | "organization";
@@ -300,7 +314,7 @@ export function defineModule(definition: TenshiModuleDefinition): Readonly<Tensh
         }
     }
     for (const job of definition.jobs ?? []) {
-        if (!job || typeof job.name !== "string" || typeof job.cron !== "string" || typeof job.handler !== "function") {
+        if (!job || typeof job.name !== "string" || (typeof job.cron !== "string" && typeof job.cron !== "function") || typeof job.handler !== "function") {
             throw new Error(`The module "${name}": every job needs a name, a cron and a handler`);
         }
     }
@@ -313,6 +327,11 @@ export function defineModule(definition: TenshiModuleDefinition): Readonly<Tensh
         }
         if (permission.scope !== undefined && permission.scope !== "platform" && permission.scope !== "organization") {
             throw new Error(`The module "${name}": the scope of a permission is "platform" or "organization"`);
+        }
+        for (const [language, text] of Object.entries(permission.texts ?? {})) {
+            if ((language !== "en" && language !== "es") || !isShortText(text?.name, 80) || (text.description !== undefined && !isShortText(text.description, 500))) {
+                throw new Error(`The module "${name}": the texts of a permission are { en?, es? }, each with a name (at most 80 characters) and an optional description (at most 500)`);
+            }
         }
         if (permission.grantTo !== undefined &&
             (!Array.isArray(permission.grantTo) || permission.grantTo.some(role => role !== "admin" && role !== "client" && role !== "owner"))) {

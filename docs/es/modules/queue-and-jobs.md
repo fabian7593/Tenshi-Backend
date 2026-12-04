@@ -205,6 +205,11 @@ Regla práctica: **cron** dice *cuándo*; la **cola** dice *haz esto y no lo pie
 | `QUEUE.RETENTION_DAYS` / `DEAD_RETENTION_DAYS` | `7` / `30` | Cuánto tiempo se quedan los jobs terminados y los muertos (0 los conserva). |
 | `JOBS.ENABLED`, `JOBS.TIMEZONE` | `true`, `"UTC"` | Cron jobs activados o apagados y su zona horaria. |
 
+
+### 3.1 Un ritmo que es un ajuste (2.1i)
+
+El `cron` de un job (`registerJob`, `ModuleJob`) puede ser una **función** que responde la expresión. El planificador la llama al programar el job y otra vez cada vez que se recarga la configuración (`config.changed`): si la expresión cambió, reemplaza la tarea, sin reiniciar y sin cortar una corrida en curso; una expresión inválida deja la que estaba. `cronEveryMinutes(n)` (`tenshi/jobs/JobInterval.ts`) convierte "cada n minutos" en una expresión; solo existen los ritmos que dividen una hora o un día en partes iguales (1, 2, 3, 5, 10, 15, 20, 30 minutos; 1, 2, 3, 4, 6, 8, 12, 24 horas) y otro número se redondea hacia abajo. `tenshi:subscriptions` lo usa con `PLANS.MAINTENANCE_INTERVAL_MINUTES` (60 por defecto). `JOBS.ENABLED` y `JOBS.TIMEZONE` siguen necesitando reinicio. Un job cuyo ritmo puede cambiar debe trabajar **por fecha de vencimiento** (comparar fechas guardadas con `ahora`, reclamar el trabajo con un `UPDATE`), nunca por "cuándo corrí la última vez".
+
 ## 4. Por qué se hizo así
 
 **Decisión: la cola es una tabla en la misma base de datos.** Sin infraestructura nueva, los jobs sobreviven a los reinicios, todos los procesos de un clúster los comparten, y un job se puede escribir en la **misma transacción** que los datos a los que pertenece (así nunca encolas un correo para un pedido que se revirtió).

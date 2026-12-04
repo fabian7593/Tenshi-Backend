@@ -281,6 +281,13 @@ static readonly apiDocs: EntityApiDocs = {
 
 A field without docs gets the example the schema makes up. The examples of the bodies of the operations come from these same values. Run `npm run contract` after changing them.
 
+
+### 3.1 System notices (2.1i)
+
+A module that has to tell people something calls `noticeUsers(userIds, notice)` (`tenshi/builtin/notification/utils/SystemNotice.ts`). A `SystemNotice` has a `code`, a `type` and the texts in English and Spanish. The first time a code is used the notification definition is created (`is_system = 1`, so nobody deletes it); each person gets the notice in the language of their preferences, only on the channels they did not turn off (`in_app`, `email`), and the email uses `notificationEmail`. It never throws: a notice that fails is logged and the work that caused it goes on. Used by the closing of an organization (`ORGANIZATION_CLOSING_SCHEDULED`, `..._CANCELED`, `ORGANIZATION_CLOSED`) and by billing (`SUBSCRIPTION_TRIAL_ENDING`, `SUBSCRIPTION_PAYMENT_FAILED`). The subscribers live in `tenshi/builtin/notification/subscribers/`.
+
+The invitation routes **do send the email** now (`organizationInvitationEmail`): `POST /organization_invitation/add` and `.../:id/resend` take `send_email` (default `true`; `false` only returns the link).
+
 ## 4. Why it was built this way
 
 - **Decision:** the email provider is an interface plus a factory, and a provider with missing settings degrades to `log`. See [ADR 0008](../adr/0008-modules-as-single-source-of-truth.md): each module declares its routes and permissions in one place (`defineModule`), and the email provider follows the same Adapter + Factory shape as the database adapters.

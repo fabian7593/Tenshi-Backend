@@ -520,6 +520,7 @@ Una organización o varias (single o multi-tenant). Mira [Multi-tenant](modules/
 | `TENANCY.OWNER_ROLE` | texto | `"org_owner"` | live | — | Código del rol de sistema de los dueños de una organización. Se crea en modo multi. |
 | `TENANCY.MEMBER_ROLE` | texto | `ROLES.CLIENT_ROLE` | live | — | Rol de un miembro nuevo cuando la invitación no nombra uno. |
 | `TENANCY.INVITATION_TTL_HOURS` | número (1 a 720) | `72` | live | — | Horas durante las que se puede aceptar una invitación. |
+| `TENANCY.INVITATION_MAX_RESENDS` | número (0 a 50) | `5` | live | — | Cuántas veces se puede volver a enviar una invitación (`POST /organization_invitation/:id/resend`); después `409` con `reason` `resend_limit`. |
 
 ### FILE_STORAGE
 
@@ -895,6 +896,9 @@ en la base de datos (tablas `plans`, `plan_prices`...) y los administras con las
 | `PLANS.DOWNGRADE_AT_PERIOD_END` | booleano | `true` | live | — | `true` = un cambio a un plan más barato espera al final del período. `false` = al instante, con un crédito. |
 | `PLANS.EXPIRY_NOTICE_DAYS` | número | `7` (`0` permitido) | live | — | Días antes de que termine una suscripción prepagada en que se publica `billing.subscription_expiring`. `0` = sin aviso. |
 | `PLANS.TIMEZONE` | texto (IANA) | `"UTC"` | live | — | Zona horaria del calendario de facturación: fines de mes y 29 de febrero. Un nombre desconocido se convierte en `UTC`. |
+| `PLANS.RETRY_DAYS` | lista de números | `[1, 2]` | live | — | Días después de que falló el cobro de una renovación (`past_due_since`) en que se vuelve a cobrar el método guardado. Solo cuentan los días menores que `PLANS.GRACE_DAYS`. `[]` = sin reintentos. |
+| `PLANS.TRIAL_NOTICE_DAYS` | número | `3` (`0` permitido) | live | — | Días antes de que termine una prueba gratis en que se le avisa al dueño (una vez). `0` = sin aviso. |
+| `PLANS.MAINTENANCE_INTERVAL_MINUTES` | número | `60` | live | — | Cada cuánto corre el job `tenshi:subscriptions`: renovaciones, reintentos, `past_due`, vencimiento, cancelar al fin del período, bajadas programadas y avisos. Permitido: 1, 2, 3, 5, 10, 15, 20, 30 minutos o 60, 120, 180, 240, 360, 480, 720, 1440; otro número se redondea hacia abajo. **Live:** una recarga en caliente reemplaza la tarea del planificador, sin reiniciar (`JOBS.ENABLED` y `JOBS.TIMEZONE` sí lo piden). Toda acción es por fecha de vencimiento, así que un intervalo más largo solo la retrasa. |
 
 `PLANS.CATALOG` y `PLANS.DEFAULT_PLAN` **ya no se leen**. Si un archivo viejo todavía los tiene y la
 tabla `plans` está vacía, el arranque los importa una sola vez e imprime una advertencia para que los quites; después se

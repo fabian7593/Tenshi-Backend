@@ -24,7 +24,7 @@ import { FakeProvider, FAKE_TOKENS } from '@TenshiJS/payments/providers/FakeProv
 import { eventBus } from '@TenshiJS/events/EventBus';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
-import { deleteBillingRecordsOf } from '../support/billing';
+import { deleteBillingRecordsOf, deleteNoticesOf } from '../support/billing';
 
 /*
     Payments end to end with the fake provider: the four flows (direct with and without 3-D Secure,
@@ -97,6 +97,7 @@ describeWithDb('e2e: payments with the fake provider (4 flows, webhooks once, su
         await ds.getRepository(Log).delete({ created_date: MoreThanOrEqual(startedAt) });
         // The sessions of the logins of the run
         await ds.query('DELETE FROM user_sessions WHERE created_date >= ?', [startedAt]);
+        await deleteNoticesOf(ds, run, startedAt, config.SUPER_ADMIN.USER_EMAIL);
         await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
         await ds.getRepository(User).delete({ email: config.SUPER_ADMIN.USER_EMAIL, created_date: MoreThanOrEqual(startedAt) });
         for (const name of ['payment.succeeded', 'payment.failed', 'payment.refunded', 'subscription.activated', 'subscription.canceled'] as const) {

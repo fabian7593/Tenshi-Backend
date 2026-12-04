@@ -1,7 +1,7 @@
 import { Response } from 'express';
 import { insertLogBackend  } from 'tenshi/utils/logsUtils';
 import { responseStruct, structPagination } from 'tenshi/objects/BodyResObject'
-import { getErrorDBbyCode, getErrorDBbyNo, getErrorDBbySqlState, getStatus, getMessage } from 'tenshi/utils/jsonUtils';
+import { getErrorDBbyCode, getErrorDBbyNo, getErrorDBbySqlState, getStatus, getMessage, messageLanguageOf } from 'tenshi/utils/jsonUtils';
 import { errorReferenceText, maskSecretsForLog, newErrorReference } from 'tenshi/utils/httpUtils';
 import {  ConstStatusJson, ConstGeneral, ConstMessagesJson } from "tenshi/consts/Const";
 
@@ -20,6 +20,14 @@ export default class HttpAction{
 
     constructor(res: Response) {
         this.res = res;
+    }
+
+    /**
+     * The text of the message [key] in the language of the request (Accept-Language: "es" gives the Spanish text
+     * when the key has one, see messages.es.json; any other language answers in English).
+     */
+    messageOf(key: string): string {
+        return getMessage(key, messageLanguageOf((this.res as any).req?.headers?.["accept-language"]));
     }
 
     /** Sends the JSON envelope, unless an answer was already sent for this request. */
@@ -41,14 +49,14 @@ export default class HttpAction{
     successAction(responseJson : any | null, message : string,  pagination: structPagination | null = null) {
         const status = getStatus(ConstStatusJson.SUCCESS);
         return this.send(status.httpStatus,
-            responseStruct(status, responseJson, getMessage(message), pagination)
+            responseStruct(status, responseJson, this.messageOf(message), pagination)
         );
     }
 
     paramsError() {
         // Get the message
         const status = getStatus(ConstStatusJson.VALIDATIONS);
-        const message = getMessage(ConstMessagesJson.REQUIRED_URL_PARAMS);
+        const message = this.messageOf(ConstMessagesJson.REQUIRED_URL_PARAMS);
         return this.send(status.httpStatus,
             responseStruct(status, null, message)
         );
@@ -67,7 +75,7 @@ export default class HttpAction{
         // Get the message
         const status = getStatus(statusCode) ?? getStatus(ConstStatusJson.ERROR);
         return this.send(status.httpStatus,
-            responseStruct(status, null, getMessage(errorMessage))
+            responseStruct(status, null, this.messageOf(errorMessage))
         );
     }
 
@@ -96,7 +104,7 @@ export default class HttpAction{
                             getMessage(ConstMessagesJson.ERROR_GENERAL));
 
         return this.send(status.httpStatus,
-            responseStruct(status, errorReferenceText(reference), getMessage(ConstMessagesJson.ERROR_GENERAL))
+            responseStruct(status, errorReferenceText(reference), this.messageOf(ConstMessagesJson.ERROR_GENERAL))
         );
     }
 
@@ -122,13 +130,13 @@ export default class HttpAction{
             getErrorDBbySqlState(technicalText);
 
         return this.send(status.httpStatus,
-            responseStruct(status, knownDatabaseError || errorReferenceText(reference), getMessage(ConstMessagesJson.DATA_BASE_ERROR))
+            responseStruct(status, knownDatabaseError || errorReferenceText(reference), this.messageOf(ConstMessagesJson.DATA_BASE_ERROR))
         );
     }
 
     unauthorizedError(errorName:string){
       const status = getStatus(ConstStatusJson.UNAUTHORIZED);
-      const message = getMessage(errorName);
+      const message = this.messageOf(errorName);
       return this.send(status.httpStatus,
           responseStruct(status, null, message)
       );
@@ -140,7 +148,7 @@ export default class HttpAction{
      */
     forbiddenError(errorName:string){
       const status = getStatus(ConstStatusJson.FORBIDDEN);
-      const message = getMessage(errorName);
+      const message = this.messageOf(errorName);
       return this.send(status.httpStatus,
           responseStruct(status, null, message)
       );
@@ -148,7 +156,7 @@ export default class HttpAction{
 
     validationError(errorName:string){
         const status = getStatus(ConstStatusJson.VALIDATIONS);
-        const message = getMessage(errorName);
+        const message = this.messageOf(errorName);
         return this.send(status.httpStatus,
             responseStruct(status, null, message)
         );

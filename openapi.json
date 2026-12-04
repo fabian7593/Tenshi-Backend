@@ -10229,149 +10229,7 @@
                       "$ref": "#/components/schemas/ApiStatus"
                     },
                     "data": {
-                      "type": "object",
-                      "required": [
-                        "user",
-                        "role",
-                        "organization",
-                        "permissions",
-                        "ui",
-                        "modules",
-                        "tenancy",
-                        "preferences",
-                        "sessions"
-                      ],
-                      "properties": {
-                        "user": {
-                          "type": "object",
-                          "properties": {
-                            "id": {
-                              "type": "string"
-                            },
-                            "email": {
-                              "type": "string",
-                              "format": "email"
-                            },
-                            "name": {
-                              "type": "string"
-                            }
-                          }
-                        },
-                        "role": {
-                          "type": "object",
-                          "properties": {
-                            "code": {
-                              "type": "string"
-                            },
-                            "name": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "level": {
-                              "type": "integer"
-                            },
-                            "system_key": {
-                              "type": [
-                                "string",
-                                "null"
-                              ],
-                              "enum": [
-                                "super_admin",
-                                "admin",
-                                "client",
-                                "owner",
-                                null
-                              ]
-                            }
-                          }
-                        },
-                        "organization": {
-                          "type": [
-                            "object",
-                            "null"
-                          ],
-                          "properties": {
-                            "id": {
-                              "type": "string"
-                            },
-                            "name": {
-                              "type": [
-                                "string",
-                                "null"
-                              ]
-                            },
-                            "role": {
-                              "type": "string"
-                            }
-                          }
-                        },
-                        "permissions": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "key": {
-                                "type": "string"
-                              },
-                              "scope": {
-                                "type": "string",
-                                "enum": [
-                                  "all",
-                                  "own"
-                                ]
-                              }
-                            }
-                          }
-                        },
-                        "ui": {
-                          "type": "array",
-                          "items": {
-                            "type": "string"
-                          }
-                        },
-                        "modules": {
-                          "type": "array",
-                          "items": {
-                            "type": "string"
-                          }
-                        },
-                        "tenancy": {
-                          "type": "string",
-                          "enum": [
-                            "single",
-                            "multi"
-                          ]
-                        },
-                        "preferences": {
-                          "type": "object",
-                          "properties": {
-                            "locale": {
-                              "type": "string"
-                            },
-                            "theme": {
-                              "type": "string"
-                            }
-                          }
-                        },
-                        "sessions": {
-                          "type": "object",
-                          "properties": {
-                            "max_per_user": {
-                              "type": "integer",
-                              "description": "0 = no limit"
-                            },
-                            "on_limit": {
-                              "type": "string",
-                              "enum": [
-                                "close_oldest",
-                                "refuse_new"
-                              ]
-                            }
-                          }
-                        }
-                      }
+                      "$ref": "#/components/schemas/SessionContext"
                     },
                     "info": {
                       "type": [
@@ -11294,6 +11152,7 @@
                     "status": "<status>",
                     "created_by": "<created_by>",
                     "closed_date": "2026-01-01T00:00:00.000Z",
+                    "closing_at": "2026-01-01T00:00:00.000Z",
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z"
                   },
@@ -11320,7 +11179,7 @@
     "/me/organizations": {
       "get": {
         "operationId": "getMeOrganizations",
-        "summary": "GET /me/organizations",
+        "summary": "The organizations where the user is an active member",
         "tags": [
           "organizations"
         ],
@@ -11346,7 +11205,10 @@
                       "$ref": "#/components/schemas/ApiStatus"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/Organization"
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MyOrganization"
+                      }
                     },
                     "info": {
                       "type": [
@@ -11362,16 +11224,16 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": {
-                    "id": "<id>",
-                    "name": "<name>",
-                    "status": "<status>",
-                    "created_by": "<created_by>",
-                    "closed_date": "2026-01-01T00:00:00.000Z",
-                    "created_date": "2026-01-01T00:00:00.000Z",
-                    "updated_date": "2026-01-01T00:00:00.000Z"
-                  },
-                  "info": "GET /me/organizations"
+                  "data": [
+                    {
+                      "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                      "name": "Example Inc.",
+                      "role_code": "owner",
+                      "last_used_at": "2026-12-01T09:00:00.000Z",
+                      "current": true
+                    }
+                  ],
+                  "info": "The organizations where the user is an active member"
                 }
               }
             }
@@ -12753,10 +12615,11 @@
     "/me/subscription": {
       "get": {
         "operationId": "getMeSubscription",
-        "summary": "GET /me/subscription",
+        "summary": "The plan and the subscription of the user (of the active organization in multi-tenant mode), with the dates that matter",
         "tags": [
           "billing"
         ],
+        "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS).",
         "security": [
           {
             "bearerAuth": [],
@@ -12778,7 +12641,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/MySubscription"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -12793,8 +12658,70 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "GET /me/subscription"
+                  "data": {
+                    "plan": {
+                      "id": 3,
+                      "code": "pro",
+                      "name": "Pro",
+                      "description": "For small teams",
+                      "price": 700,
+                      "price_display": "7.00",
+                      "currency": "USD",
+                      "interval": "month",
+                      "trial_days": 7,
+                      "prices": [
+                        {
+                          "id": 12,
+                          "type": "recurring",
+                          "amount": 700,
+                          "amount_display": "7.00",
+                          "currency": "USD",
+                          "interval": "month",
+                          "interval_count": 1,
+                          "period_count": null,
+                          "trial_days": 7,
+                          "status": "active"
+                        }
+                      ],
+                      "features": [
+                        "export"
+                      ],
+                      "limits": [
+                        {
+                          "metric": "matches_per_week",
+                          "limit": 50,
+                          "period": "week"
+                        }
+                      ],
+                      "credits": [
+                        {
+                          "type": "ai",
+                          "credits": 100
+                        }
+                      ],
+                      "is_default": false
+                    },
+                    "subscription": {
+                      "id": 41,
+                      "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                      "plan_code": "pro",
+                      "status": "active",
+                      "current_period_start": "2026-12-01T09:00:00.000Z",
+                      "current_period_end": "2027-01-01T09:00:00.000Z",
+                      "cancel_at_period_end": false,
+                      "canceled_at": null,
+                      "trial_ends_at": null,
+                      "past_due_since": null,
+                      "next_retry_at": null,
+                      "grace_ends_at": null,
+                      "renewal_attempts": 0,
+                      "ended_at": null,
+                      "provider": "stripe",
+                      "has_saved_payment_method": true,
+                      "created_date": "2026-12-01T09:00:00.000Z"
+                    }
+                  },
+                  "info": "The plan and the subscription of the user (of the active organization in multi-tenant mode), with the dates that matter"
                 }
               }
             }
@@ -12885,7 +12812,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/SubscribeResult"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -12900,7 +12829,51 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": {
+                    "payment": {
+                      "id": 90,
+                      "reference": "pay_8f3a1c",
+                      "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                      "amount": 700,
+                      "amount_display": "7.00",
+                      "currency": "USD",
+                      "status": "succeeded",
+                      "flow": "direct",
+                      "provider": "stripe",
+                      "purpose": "subscription",
+                      "plan_code": "pro",
+                      "subscription_id": 41,
+                      "amount_refunded": 0,
+                      "failure_reason": null,
+                      "created_date": "2026-12-01T09:00:00.000Z",
+                      "succeeded_at": "2026-12-01T09:00:00.000Z",
+                      "next_action": {
+                        "type": "none"
+                      }
+                    },
+                    "next_action": {
+                      "type": "none"
+                    },
+                    "subscription": {
+                      "id": 41,
+                      "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                      "plan_code": "pro",
+                      "status": "active",
+                      "current_period_start": "2026-12-01T09:00:00.000Z",
+                      "current_period_end": "2027-01-01T09:00:00.000Z",
+                      "cancel_at_period_end": false,
+                      "canceled_at": null,
+                      "trial_ends_at": null,
+                      "past_due_since": null,
+                      "next_retry_at": null,
+                      "grace_ends_at": null,
+                      "renewal_attempts": 0,
+                      "ended_at": null,
+                      "provider": "stripe",
+                      "has_saved_payment_method": true,
+                      "created_date": "2026-12-01T09:00:00.000Z"
+                    }
+                  },
                   "info": "Start the payment of a plan (or its free trial)"
                 }
               }
@@ -12924,7 +12897,7 @@
     "/me/subscription/cancel": {
       "post": {
         "operationId": "postMeSubscriptionCancel",
-        "summary": "POST /me/subscription/cancel",
+        "summary": "Cancel at the end of the current period (the plan works until then; nothing is refunded)",
         "tags": [
           "billing"
         ],
@@ -12961,7 +12934,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/Subscription"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -12976,8 +12951,26 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "POST /me/subscription/cancel"
+                  "data": {
+                    "id": 41,
+                    "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                    "plan_code": "pro",
+                    "status": "active",
+                    "current_period_start": "2026-12-01T09:00:00.000Z",
+                    "current_period_end": "2027-01-01T09:00:00.000Z",
+                    "cancel_at_period_end": true,
+                    "canceled_at": "2026-12-01T09:00:00.000Z",
+                    "trial_ends_at": null,
+                    "past_due_since": null,
+                    "next_retry_at": null,
+                    "grace_ends_at": null,
+                    "renewal_attempts": 0,
+                    "ended_at": null,
+                    "provider": "stripe",
+                    "has_saved_payment_method": true,
+                    "created_date": "2026-12-01T09:00:00.000Z"
+                  },
+                  "info": "Cancel at the end of the current period (the plan works until then; nothing is refunded)"
                 }
               }
             }
@@ -13070,7 +13063,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/ChangeResult"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -13085,8 +13080,259 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": {
+                    "change": {
+                      "id": 5,
+                      "subscription_id": 41,
+                      "from_price_id": 12,
+                      "to_price_id": 13,
+                      "kind": "upgrade",
+                      "status": "applied",
+                      "effective_at": "2026-12-01T09:00:00.000Z",
+                      "credit": 233,
+                      "charge": 1767,
+                      "payment_id": 91,
+                      "created_date": "2026-12-01T09:00:00.000Z"
+                    },
+                    "subscription": {
+                      "id": 41,
+                      "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                      "plan_code": "business",
+                      "status": "active",
+                      "current_period_start": "2026-12-01T09:00:00.000Z",
+                      "current_period_end": "2027-01-01T09:00:00.000Z",
+                      "cancel_at_period_end": false,
+                      "canceled_at": null,
+                      "trial_ends_at": null,
+                      "past_due_since": null,
+                      "next_retry_at": null,
+                      "grace_ends_at": null,
+                      "renewal_attempts": 0,
+                      "ended_at": null,
+                      "provider": "stripe",
+                      "has_saved_payment_method": true,
+                      "created_date": "2026-12-01T09:00:00.000Z"
+                    },
+                    "payment": {
+                      "id": 90,
+                      "reference": "pay_8f3a1c",
+                      "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                      "amount": 1767,
+                      "amount_display": "17.67",
+                      "currency": "USD",
+                      "status": "succeeded",
+                      "flow": "direct",
+                      "provider": "stripe",
+                      "purpose": "change",
+                      "plan_code": "pro",
+                      "subscription_id": 41,
+                      "amount_refunded": 0,
+                      "failure_reason": null,
+                      "created_date": "2026-12-01T09:00:00.000Z",
+                      "succeeded_at": "2026-12-01T09:00:00.000Z",
+                      "next_action": {
+                        "type": "none"
+                      }
+                    },
+                    "next_action": {
+                      "type": "none"
+                    }
+                  },
                   "info": "Change the plan: upgrade now (prorated charge) or downgrade at the end of the period"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/subscription/change/quote": {
+      "get": {
+        "operationId": "getMeSubscriptionChangeQuote",
+        "summary": "What a change of plan would do (up or down, what is charged now, the credit, the dates), changing nothing",
+        "tags": [
+          "billing"
+        ],
+        "description": "Query price_id is the new price. It uses the same code as POST /me/subscription/change, so charge_now is what the change charges. applies is now (an upgrade, or a downgrade when PLANS.DOWNGRADE_AT_PERIOD_END is false) or period_end (a downgrade waits for the end of the period).",
+        "parameters": [
+          {
+            "name": "price_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "The id of the new price (GET /plans)"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ChangeQuote"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "kind": "upgrade",
+                    "applies": "now",
+                    "in_trial": false,
+                    "from_price_id": 12,
+                    "to_price_id": 13,
+                    "to_plan_code": "business",
+                    "currency": "USD",
+                    "current_amount": 700,
+                    "new_amount": 2000,
+                    "credit": 233,
+                    "charge_now": 1767,
+                    "leftover_credit": 0,
+                    "charge_now_display": "17.67",
+                    "credit_display": "2.33",
+                    "effective_at": "2026-12-01T09:00:00.000Z",
+                    "new_period_start": "2026-12-01T09:00:00.000Z",
+                    "new_period_end": "2027-01-01T09:00:00.000Z"
+                  },
+                  "info": "What a change of plan would do (up or down, what is charged now, the credit, the dates), changing nothing"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/subscription/resume": {
+      "post": {
+        "operationId": "postMeSubscriptionResume",
+        "summary": "Undo the scheduled cancel of the subscription (while its period has not ended); no payment is made",
+        "tags": [
+          "billing"
+        ],
+        "description": "The subscription renews as before. 409 when there is nothing to resume (no current subscription, or its period already ended) or the organization has a closing scheduled. A subscription that is not set to end answers 200 with resumed false (safe to retry). Multi-tenant: needs organization.billing.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "example": {}
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ResumeResult"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": 41,
+                    "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                    "plan_code": "pro",
+                    "status": "active",
+                    "current_period_start": "2026-12-01T09:00:00.000Z",
+                    "current_period_end": "2027-01-01T09:00:00.000Z",
+                    "cancel_at_period_end": false,
+                    "canceled_at": null,
+                    "trial_ends_at": null,
+                    "past_due_since": null,
+                    "next_retry_at": null,
+                    "grace_ends_at": null,
+                    "renewal_attempts": 0,
+                    "ended_at": null,
+                    "provider": "stripe",
+                    "has_saved_payment_method": true,
+                    "created_date": "2026-12-01T09:00:00.000Z",
+                    "resumed": true
+                  },
+                  "info": "Undo the scheduled cancel of the subscription (while its period has not ended); no payment is made"
                 }
               }
             }
@@ -13109,7 +13355,7 @@
     "/me/usage": {
       "get": {
         "operationId": "getMeUsage",
-        "summary": "GET /me/usage",
+        "summary": "The quotas of the plan: the limit, what is used, what is left and when it resets",
         "tags": [
           "billing"
         ],
@@ -13134,7 +13380,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/Usage"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -13149,8 +13397,20 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "GET /me/usage"
+                  "data": {
+                    "plan": "pro",
+                    "metrics": [
+                      {
+                        "metric": "matches_per_week",
+                        "period": "week",
+                        "limit": 50,
+                        "used": 12,
+                        "remaining": 38,
+                        "resets_at": "2027-01-01T09:00:00.000Z"
+                      }
+                    ]
+                  },
+                  "info": "The quotas of the plan: the limit, what is used, what is left and when it resets"
                 }
               }
             }
@@ -14077,10 +14337,216 @@
         }
       }
     },
+    "/organization_invitation/{id}/resend": {
+      "post": {
+        "operationId": "postOrganizationInvitationByIdResend",
+        "summary": "Send a pending or expired invitation again (a new link; the old one stops working)",
+        "tags": [
+          "organizations"
+        ],
+        "description": "Extends the invitation by TENANCY.INVITATION_TTL_HOURS from now and answers like the creation (token, accept_url, email_sent). An accepted or canceled invitation answers 409 (reason invitation_used / invitation_revoked); more times than TENANCY.INVITATION_MAX_RESENDS answers 409 (reason resend_limit). Needs organization.invite.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "id",
+                "email",
+                "role_code",
+                "status",
+                "expires_at",
+                "created_date"
+              ],
+              "description": "The column to sort by"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "description": "The direction of the sort"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Text searched in: email"
+            }
+          },
+          {
+            "name": "role_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Only the rows whose role_code is this value"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Only the rows whose status is this value"
+            }
+          },
+          {
+            "name": "created_date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "created_date from this date (included)"
+            }
+          },
+          {
+            "name": "created_date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "created_date up to this date (included)"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "send_email": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "true (default): the server sends the invitation email; false: only the link is made, to be shared by the person who invites"
+                  }
+                }
+              },
+              "example": {
+                "send_email": true
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationInvitationDelivery"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": 12,
+                    "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                    "email": "new.member@example.com",
+                    "role_code": "member",
+                    "status": "pending",
+                    "expires_at": "2026-01-22T10:30:00.000Z",
+                    "can_resend": true,
+                    "resend_count": 1,
+                    "last_sent_at": "2026-01-15T10:30:00.000Z",
+                    "invited_by": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                    "accepted_by": null,
+                    "accepted_date": null,
+                    "revoked_date": null,
+                    "created_date": "2026-01-15T10:30:00.000Z",
+                    "token": "inv_7f3c9a1e5b",
+                    "accept_url": "https://app.example.com/accept-invitation?token=inv_7f3c9a1e5b",
+                    "email_sent": true
+                  },
+                  "info": "Send a pending or expired invitation again (a new link; the old one stops working)",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.invite"
+      }
+    },
     "/organization_invitation/accept": {
       "post": {
         "operationId": "postOrganizationInvitationAccept",
-        "summary": "POST /organization_invitation/accept",
+        "summary": "The invited user joins the organization (then enter it with POST /me/organization)",
         "tags": [
           "organizations"
         ],
@@ -14172,12 +14638,14 @@
                 "type": "object",
                 "properties": {
                   "email": {},
-                  "role_code": {}
+                  "role_code": {},
+                  "send_email": {}
                 }
               },
               "example": {
                 "email": null,
-                "role_code": null
+                "role_code": null,
+                "send_email": null
               }
             }
           }
@@ -14203,7 +14671,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationInvitationAccepted"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -14218,8 +14688,11 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "POST /organization_invitation/accept",
+                  "data": {
+                    "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                    "role_code": "member"
+                  },
+                  "info": "The invited user joins the organization (then enter it with POST /me/organization)",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -14248,10 +14721,11 @@
     "/organization_invitation/add": {
       "post": {
         "operationId": "postOrganizationInvitationAdd",
-        "summary": "Invite an email to the active organization (the answer has the token, only now)",
+        "summary": "Invite an email to the active organization (the answer has the token and the link, only now)",
         "tags": [
           "organizations"
         ],
+        "description": "The answer has token and accept_url (the link to accept, only for who holds organization.invite) and email_sent. With send_email false nothing is sent: share accept_url yourself.",
         "parameters": [
           {
             "name": "sort",
@@ -14351,11 +14825,17 @@
                   },
                   "role_code": {
                     "type": "string"
+                  },
+                  "send_email": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "true (default): the server sends the invitation email; false: only the link is made, to be shared by the person who invites"
                   }
                 }
               },
               "example": {
-                "email": "new.member@example.com"
+                "email": "new.member@example.com",
+                "send_email": true
               }
             }
           }
@@ -14381,7 +14861,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationInvitationDelivery"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -14396,8 +14878,26 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "Invite an email to the active organization (the answer has the token, only now)",
+                  "data": {
+                    "id": 12,
+                    "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                    "email": "new.member@example.com",
+                    "role_code": "member",
+                    "status": "pending",
+                    "expires_at": "2026-01-22T10:30:00.000Z",
+                    "can_resend": true,
+                    "resend_count": 0,
+                    "last_sent_at": "2026-01-15T10:30:00.000Z",
+                    "invited_by": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                    "accepted_by": null,
+                    "accepted_date": null,
+                    "revoked_date": null,
+                    "created_date": "2026-01-15T10:30:00.000Z",
+                    "token": "inv_7f3c9a1e5b",
+                    "accept_url": "https://app.example.com/accept-invitation?token=inv_7f3c9a1e5b",
+                    "email_sent": true
+                  },
+                  "info": "Invite an email to the active organization (the answer has the token and the link, only now)",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -14430,7 +14930,7 @@
     "/organization_invitation/delete": {
       "delete": {
         "operationId": "deleteOrganizationInvitationDelete",
-        "summary": "DELETE /organization_invitation/delete",
+        "summary": "Cancel a pending invitation",
         "tags": [
           "organizations"
         ],
@@ -14535,7 +15035,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationInvitation"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -14550,8 +15052,23 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "DELETE /organization_invitation/delete",
+                  "data": {
+                    "id": 12,
+                    "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                    "email": "new.member@example.com",
+                    "role_code": "member",
+                    "status": "canceled",
+                    "expires_at": "2026-01-22T10:30:00.000Z",
+                    "can_resend": false,
+                    "resend_count": 0,
+                    "last_sent_at": "2026-01-15T10:30:00.000Z",
+                    "invited_by": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                    "accepted_by": null,
+                    "accepted_date": null,
+                    "revoked_date": "2026-01-16T10:30:00.000Z",
+                    "created_date": "2026-01-15T10:30:00.000Z"
+                  },
+                  "info": "Cancel a pending invitation",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -14584,7 +15101,7 @@
     "/organization_invitation/get": {
       "get": {
         "operationId": "getOrganizationInvitationGet",
-        "summary": "GET /organization_invitation/get",
+        "summary": "One invitation of the active organization",
         "tags": [
           "organizations"
         ],
@@ -14700,7 +15217,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationInvitation"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -14715,8 +15234,23 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "GET /organization_invitation/get",
+                  "data": {
+                    "id": 12,
+                    "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                    "email": "new.member@example.com",
+                    "role_code": "member",
+                    "status": "pending",
+                    "expires_at": "2026-01-22T10:30:00.000Z",
+                    "can_resend": true,
+                    "resend_count": 0,
+                    "last_sent_at": "2026-01-15T10:30:00.000Z",
+                    "invited_by": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                    "accepted_by": null,
+                    "accepted_date": null,
+                    "revoked_date": null,
+                    "created_date": "2026-01-15T10:30:00.000Z"
+                  },
+                  "info": "One invitation of the active organization",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -14752,7 +15286,7 @@
     "/organization_invitation/get_all": {
       "get": {
         "operationId": "getOrganizationInvitationGetAll",
-        "summary": "GET /organization_invitation/get_all",
+        "summary": "The invitations of the active organization (status: pending, accepted, expired or canceled)",
         "tags": [
           "organizations"
         ],
@@ -14878,7 +15412,12 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OrganizationInvitation"
+                      }
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -14896,8 +15435,25 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "GET /organization_invitation/get_all",
+                  "data": [
+                    {
+                      "id": 12,
+                      "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                      "email": "new.member@example.com",
+                      "role_code": "member",
+                      "status": "pending",
+                      "expires_at": "2026-01-22T10:30:00.000Z",
+                      "can_resend": true,
+                      "resend_count": 0,
+                      "last_sent_at": "2026-01-15T10:30:00.000Z",
+                      "invited_by": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                      "accepted_by": null,
+                      "accepted_date": null,
+                      "revoked_date": null,
+                      "created_date": "2026-01-15T10:30:00.000Z"
+                    }
+                  ],
+                  "info": "The invitations of the active organization (status: pending, accepted, expired or canceled)",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -15063,7 +15619,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationMember"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -15078,7 +15636,17 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": {
+                    "id": 0,
+                    "organization_id": "<organization_id>",
+                    "user_id": "<user_id>",
+                    "role_code": "<role_code>",
+                    "status": "<status>",
+                    "added_by": "<added_by>",
+                    "last_used_at": "2026-01-01T00:00:00.000Z",
+                    "created_date": "2026-01-01T00:00:00.000Z",
+                    "updated_date": "2026-01-01T00:00:00.000Z"
+                  },
                   "info": "Hand the ownership of the active organization to another active member (the owner becomes an admin)",
                   "pagination": {
                     "total": 1,
@@ -15115,7 +15683,7 @@
     "/organization_member/add": {
       "post": {
         "operationId": "postOrganizationMemberAdd",
-        "summary": "POST /organization_member/add",
+        "summary": "Add a member (by user_id or email) with a role",
         "tags": [
           "organizations"
         ],
@@ -15239,7 +15807,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationMember"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -15254,8 +15824,18 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "POST /organization_member/add",
+                  "data": {
+                    "id": 7,
+                    "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                    "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                    "role_code": "member",
+                    "status": "active",
+                    "added_by": null,
+                    "last_used_at": null,
+                    "created_date": "2026-01-15T10:30:00.000Z",
+                    "updated_date": "2026-01-15T10:30:00.000Z"
+                  },
+                  "info": "Add a member (by user_id or email) with a role",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -15288,7 +15868,7 @@
     "/organization_member/delete": {
       "delete": {
         "operationId": "deleteOrganizationMemberDelete",
-        "summary": "DELETE /organization_member/delete",
+        "summary": "Remove a member (the row stays as removed)",
         "tags": [
           "organizations"
         ],
@@ -15392,7 +15972,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationMember"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -15407,8 +15989,18 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "DELETE /organization_member/delete",
+                  "data": {
+                    "id": 7,
+                    "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                    "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                    "role_code": "member",
+                    "status": "removed",
+                    "added_by": null,
+                    "last_used_at": null,
+                    "created_date": "2026-01-15T10:30:00.000Z",
+                    "updated_date": "2026-01-15T10:30:00.000Z"
+                  },
+                  "info": "Remove a member (the row stays as removed)",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -15441,7 +16033,7 @@
     "/organization_member/edit": {
       "put": {
         "operationId": "putOrganizationMemberEdit",
-        "summary": "PUT /organization_member/edit",
+        "summary": "Change the role or the state of a member (its sessions in the organization end)",
         "tags": [
           "organizations"
         ],
@@ -15563,7 +16155,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationMember"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -15578,8 +16172,18 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "PUT /organization_member/edit",
+                  "data": {
+                    "id": 7,
+                    "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                    "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                    "role_code": "member",
+                    "status": "active",
+                    "added_by": null,
+                    "last_used_at": null,
+                    "created_date": "2026-01-15T10:30:00.000Z",
+                    "updated_date": "2026-01-15T10:30:00.000Z"
+                  },
+                  "info": "Change the role or the state of a member (its sessions in the organization end)",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -15612,7 +16216,7 @@
     "/organization_member/get": {
       "get": {
         "operationId": "getOrganizationMemberGet",
-        "summary": "GET /organization_member/get",
+        "summary": "One member of the active organization",
         "tags": [
           "organizations"
         ],
@@ -15727,7 +16331,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationMember"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -15742,8 +16348,18 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "GET /organization_member/get",
+                  "data": {
+                    "id": 7,
+                    "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                    "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                    "role_code": "member",
+                    "status": "active",
+                    "added_by": null,
+                    "last_used_at": null,
+                    "created_date": "2026-01-15T10:30:00.000Z",
+                    "updated_date": "2026-01-15T10:30:00.000Z"
+                  },
+                  "info": "One member of the active organization",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -15779,7 +16395,7 @@
     "/organization_member/get_all": {
       "get": {
         "operationId": "getOrganizationMemberGetAll",
-        "summary": "GET /organization_member/get_all",
+        "summary": "The members of the active organization",
         "tags": [
           "organizations"
         ],
@@ -15904,7 +16520,12 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OrganizationMember"
+                      }
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -15922,8 +16543,20 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "GET /organization_member/get_all",
+                  "data": [
+                    {
+                      "id": 7,
+                      "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                      "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                      "role_code": "member",
+                      "status": "active",
+                      "added_by": null,
+                      "last_used_at": null,
+                      "created_date": "2026-01-15T10:30:00.000Z",
+                      "updated_date": "2026-01-15T10:30:00.000Z"
+                    }
+                  ],
+                  "info": "The members of the active organization",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -15956,7 +16589,7 @@
     "/organization/add": {
       "post": {
         "operationId": "postOrganizationAdd",
-        "summary": "POST /organization/add",
+        "summary": "Create an organization (its creator becomes its owner)",
         "tags": [
           "organizations"
         ],
@@ -15995,7 +16628,7 @@
                       "$ref": "#/components/schemas/ApiStatus"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/Organization"
+                      "$ref": "#/components/schemas/OrganizationDetail"
                     },
                     "info": {
                       "type": [
@@ -16012,15 +16645,16 @@
                     "http_code": 200
                   },
                   "data": {
-                    "id": "<id>",
-                    "name": "<name>",
-                    "status": "<status>",
-                    "created_by": "<created_by>",
-                    "closed_date": "2026-01-01T00:00:00.000Z",
-                    "created_date": "2026-01-01T00:00:00.000Z",
-                    "updated_date": "2026-01-01T00:00:00.000Z"
+                    "id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                    "name": "Example Inc.",
+                    "status": "active",
+                    "created_by": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                    "closed_date": null,
+                    "closing_at": null,
+                    "created_date": "2026-01-15T10:30:00.000Z",
+                    "updated_date": "2026-01-15T10:30:00.000Z"
                   },
-                  "info": "POST /organization/add"
+                  "info": "Create an organization (its creator becomes its owner)"
                 }
               }
             }
@@ -16044,13 +16678,14 @@
         "x-permission": "organization.create"
       }
     },
-    "/organization/delete": {
-      "delete": {
-        "operationId": "deleteOrganizationDelete",
-        "summary": "DELETE /organization/delete",
+    "/organization/close_preview": {
+      "get": {
+        "operationId": "getOrganizationClosePreview",
+        "summary": "What closing the organization would do (changes nothing)",
         "tags": [
           "organizations"
         ],
+        "description": "Query id is the organization. closing is now or at_period_end; closes_at is the last paid day; credits_lost is null when the credits module is off.",
         "security": [
           {
             "bearerAuth": [],
@@ -16073,7 +16708,7 @@
                       "$ref": "#/components/schemas/ApiStatus"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/Organization"
+                      "$ref": "#/components/schemas/OrganizationClosePreview"
                     },
                     "info": {
                       "type": [
@@ -16090,15 +16725,181 @@
                     "http_code": 200
                   },
                   "data": {
-                    "id": "<id>",
-                    "name": "<name>",
-                    "status": "<status>",
-                    "created_by": "<created_by>",
-                    "closed_date": "2026-01-01T00:00:00.000Z",
-                    "created_date": "2026-01-01T00:00:00.000Z",
-                    "updated_date": "2026-01-01T00:00:00.000Z"
+                    "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                    "closing": "at_period_end",
+                    "reason": "paid_period",
+                    "closes_at": "2026-12-31T23:59:59.000Z",
+                    "paid_until": "2026-12-31T23:59:59.000Z",
+                    "recurring_charge_active": true,
+                    "credits_lost": 120,
+                    "members_losing_access": 4,
+                    "plan_code": "pro",
+                    "subscription_status": "active",
+                    "already_scheduled": false
                   },
-                  "info": "DELETE /organization/delete"
+                  "info": "What closing the organization would do (changes nothing)"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.close"
+      }
+    },
+    "/organization/close_undo": {
+      "post": {
+        "operationId": "postOrganizationCloseUndo",
+        "summary": "Undo a scheduled closing (the subscription it stopped goes on)",
+        "tags": [
+          "organizations"
+        ],
+        "description": "Query id is the organization. 409 (reason closing_not_scheduled) when nothing is scheduled.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationInput"
+              },
+              "example": {
+                "name": "<name>"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationCloseUndo"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                    "status": "active",
+                    "subscription_resumed": true
+                  },
+                  "info": "Undo a scheduled closing (the subscription it stopped goes on)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.close"
+      }
+    },
+    "/organization/delete": {
+      "delete": {
+        "operationId": "deleteOrganizationDelete",
+        "summary": "Close the organization: on the last paid day when a period is paid ahead, at once otherwise",
+        "tags": [
+          "organizations"
+        ],
+        "description": "With a paid period left the answer has status closing_scheduled and closes_at: the recurring charges stop now, everyone keeps working until that day and the owner can undo it (POST /organization/close_undo). Without one (trial, free plan, past_due, lifetime) it closes at once (status closed, the sessions end, the credits left are lost). Nothing is ever deleted. Look first at GET /organization/close_preview.",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationCloseResult"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                    "status": "closing_scheduled",
+                    "closes_at": "2026-12-31T23:59:59.000Z",
+                    "sessions_ended": 0,
+                    "credits_lost": 0
+                  },
+                  "info": "Close the organization: on the last paid day when a period is paid ahead, at once otherwise"
                 }
               }
             }
@@ -16122,7 +16923,7 @@
     "/organization/edit": {
       "put": {
         "operationId": "putOrganizationEdit",
-        "summary": "PUT /organization/edit",
+        "summary": "Rename the active organization",
         "tags": [
           "organizations"
         ],
@@ -16161,7 +16962,7 @@
                       "$ref": "#/components/schemas/ApiStatus"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/Organization"
+                      "$ref": "#/components/schemas/OrganizationDetail"
                     },
                     "info": {
                       "type": [
@@ -16178,15 +16979,16 @@
                     "http_code": 200
                   },
                   "data": {
-                    "id": "<id>",
-                    "name": "<name>",
-                    "status": "<status>",
-                    "created_by": "<created_by>",
-                    "closed_date": "2026-01-01T00:00:00.000Z",
-                    "created_date": "2026-01-01T00:00:00.000Z",
-                    "updated_date": "2026-01-01T00:00:00.000Z"
+                    "id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                    "name": "Example Inc.",
+                    "status": "active",
+                    "created_by": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                    "closed_date": null,
+                    "closing_at": null,
+                    "created_date": "2026-01-15T10:30:00.000Z",
+                    "updated_date": "2026-01-15T10:30:00.000Z"
                   },
-                  "info": "PUT /organization/edit"
+                  "info": "Rename the active organization"
                 }
               }
             }
@@ -16213,10 +17015,11 @@
     "/organization/get_all": {
       "get": {
         "operationId": "getOrganizationGetAll",
-        "summary": "GET /organization/get_all",
+        "summary": "Every organization of the platform, with its members, plan, subscription state and credit balance",
         "tags": [
           "organizations"
         ],
+        "description": "The numbers are read with grouped queries for the page (never one per row). credit_balance is only present when the credits module is on.",
         "parameters": [
           {
             "name": "page",
@@ -16330,7 +17133,7 @@
                     "data": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/Organization"
+                        "$ref": "#/components/schemas/OrganizationListRow"
                       }
                     },
                     "info": {
@@ -16352,16 +17155,22 @@
                   },
                   "data": [
                     {
-                      "id": "<id>",
-                      "name": "<name>",
-                      "status": "<status>",
-                      "created_by": "<created_by>",
-                      "closed_date": "2026-01-01T00:00:00.000Z",
-                      "created_date": "2026-01-01T00:00:00.000Z",
-                      "updated_date": "2026-01-01T00:00:00.000Z"
+                      "id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                      "name": "Example Inc.",
+                      "status": "active",
+                      "created_by": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                      "closed_date": null,
+                      "closing_at": null,
+                      "created_date": "2026-01-15T10:30:00.000Z",
+                      "updated_date": "2026-01-15T10:30:00.000Z",
+                      "members_count": 4,
+                      "plan_code": "pro",
+                      "plan_name": "Pro",
+                      "subscription_status": "active",
+                      "credit_balance": 120
                     }
                   ],
-                  "info": "GET /organization/get_all",
+                  "info": "Every organization of the platform, with its members, plan, subscription state and credit balance",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -17225,10 +18034,11 @@
     "/permissions": {
       "get": {
         "operationId": "getPermissions",
-        "summary": "GET /permissions",
+        "summary": "The catalog of permissions, with a name and description for people in English and Spanish",
         "tags": [
           "roles"
         ],
+        "description": "name and description come in the language of Accept-Language (es or en); texts has both. A permission without texts has name null: show its key.",
         "security": [
           {
             "bearerAuth": [],
@@ -17250,7 +18060,113 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "key",
+                          "module",
+                          "name",
+                          "description",
+                          "texts",
+                          "scoped",
+                          "scope",
+                          "is_ui"
+                        ],
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "module": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "For people, in the language of Accept-Language; null when the permission declares no text"
+                          },
+                          "description": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "texts": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "required": [
+                              "en",
+                              "es"
+                            ],
+                            "properties": {
+                              "en": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "required": [
+                                  "name",
+                                  "description"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                }
+                              },
+                              "es": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "required": [
+                                  "name",
+                                  "description"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "scoped": {
+                            "type": "boolean",
+                            "description": "It can be given for the rows of the user only (scope own)"
+                          },
+                          "scope": {
+                            "type": "string",
+                            "enum": [
+                              "platform",
+                              "organization"
+                            ],
+                            "description": "Where it reaches"
+                          },
+                          "is_ui": {
+                            "type": "boolean",
+                            "description": "A screen or menu of the front end (ui.*)"
+                          }
+                        }
+                      }
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -17265,8 +18181,28 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "GET /permissions"
+                  "data": [
+                    {
+                      "key": "organization.billing",
+                      "module": "billing",
+                      "name": "Manage billing",
+                      "description": "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the organization.",
+                      "texts": {
+                        "en": {
+                          "name": "Manage billing",
+                          "description": "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the organization."
+                        },
+                        "es": {
+                          "name": "Gestionar los cobros",
+                          "description": "Contratar, cambiar o cancelar el plan, comprar paquetes de créditos y canjear cupones de la organización."
+                        }
+                      },
+                      "scoped": false,
+                      "scope": "organization",
+                      "is_ui": false
+                    }
+                  ],
+                  "info": "The catalog of permissions, with a name and description for people in English and Spanish"
                 }
               }
             }
@@ -17290,7 +18226,7 @@
     "/plan_price/add": {
       "post": {
         "operationId": "postPlanPriceAdd",
-        "summary": "POST /plan_price/add",
+        "summary": "Create a price of a plan (amounts in minor units)",
         "tags": [
           "billing"
         ],
@@ -17327,7 +18263,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/PlanPriceAdmin"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -17342,8 +18280,24 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "POST /plan_price/add"
+                  "data": {
+                    "id": 12,
+                    "plan_id": 3,
+                    "type": "recurring",
+                    "amount": 700,
+                    "amount_display": "7.00",
+                    "currency": "USD",
+                    "interval": "month",
+                    "interval_count": 1,
+                    "period_count": null,
+                    "trial_days": 7,
+                    "provider_price_ids": {
+                      "stripe": "price_1Abc"
+                    },
+                    "status": "active",
+                    "sort_order": 0
+                  },
+                  "info": "Create a price of a plan (amounts in minor units)"
                 }
               }
             }
@@ -17370,7 +18324,7 @@
     "/plan_price/archive": {
       "post": {
         "operationId": "postPlanPriceArchive",
-        "summary": "POST /plan_price/archive",
+        "summary": "Stop selling a price (its subscriptions keep it)",
         "tags": [
           "billing"
         ],
@@ -17407,7 +18361,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/PlanPriceAdmin"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -17422,8 +18378,24 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "POST /plan_price/archive"
+                  "data": {
+                    "id": 12,
+                    "plan_id": 3,
+                    "type": "recurring",
+                    "amount": 700,
+                    "amount_display": "7.00",
+                    "currency": "USD",
+                    "interval": "month",
+                    "interval_count": 1,
+                    "period_count": null,
+                    "trial_days": 7,
+                    "provider_price_ids": {
+                      "stripe": "price_1Abc"
+                    },
+                    "status": "archived",
+                    "sort_order": 0
+                  },
+                  "info": "Stop selling a price (its subscriptions keep it)"
                 }
               }
             }
@@ -17450,7 +18422,7 @@
     "/plan_price/delete": {
       "delete": {
         "operationId": "deletePlanPriceDelete",
-        "summary": "DELETE /plan_price/delete",
+        "summary": "Delete a price nobody used (409 otherwise: archive it)",
         "tags": [
           "billing"
         ],
@@ -17475,7 +18447,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/BillingDeleted"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -17490,8 +18464,11 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "DELETE /plan_price/delete"
+                  "data": {
+                    "id": 12,
+                    "deleted": true
+                  },
+                  "info": "Delete a price nobody used (409 otherwise: archive it)"
                 }
               }
             }
@@ -17515,7 +18492,7 @@
     "/plan_price/edit": {
       "put": {
         "operationId": "putPlanPriceEdit",
-        "summary": "PUT /plan_price/edit",
+        "summary": "Edit a price nobody used yet (409 otherwise: archive it and create another)",
         "tags": [
           "billing"
         ],
@@ -17552,7 +18529,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/PlanPriceAdmin"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -17567,8 +18546,24 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "PUT /plan_price/edit"
+                  "data": {
+                    "id": 12,
+                    "plan_id": 3,
+                    "type": "recurring",
+                    "amount": 700,
+                    "amount_display": "7.00",
+                    "currency": "USD",
+                    "interval": "month",
+                    "interval_count": 1,
+                    "period_count": null,
+                    "trial_days": 7,
+                    "provider_price_ids": {
+                      "stripe": "price_1Abc"
+                    },
+                    "status": "active",
+                    "sort_order": 0
+                  },
+                  "info": "Edit a price nobody used yet (409 otherwise: archive it and create another)"
                 }
               }
             }
@@ -17595,7 +18590,7 @@
     "/plan/add": {
       "post": {
         "operationId": "postPlanAdd",
-        "summary": "POST /plan/add",
+        "summary": "Create a plan",
         "tags": [
           "billing"
         ],
@@ -17632,7 +18627,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/PlanAdmin"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -17647,8 +18644,57 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "POST /plan/add"
+                  "data": {
+                    "id": 3,
+                    "code": "pro",
+                    "name": "Pro",
+                    "description": "For small teams",
+                    "price": 700,
+                    "price_display": "7.00",
+                    "currency": "USD",
+                    "interval": "month",
+                    "trial_days": 7,
+                    "prices": [
+                      {
+                        "id": 12,
+                        "plan_id": 3,
+                        "type": "recurring",
+                        "amount": 700,
+                        "amount_display": "7.00",
+                        "currency": "USD",
+                        "interval": "month",
+                        "interval_count": 1,
+                        "period_count": null,
+                        "trial_days": 7,
+                        "provider_price_ids": {
+                          "stripe": "price_1Abc"
+                        },
+                        "status": "active",
+                        "sort_order": 0
+                      }
+                    ],
+                    "features": [
+                      "export"
+                    ],
+                    "limits": [
+                      {
+                        "metric": "matches_per_week",
+                        "limit": 50,
+                        "period": "week"
+                      }
+                    ],
+                    "credits": [
+                      {
+                        "type": "ai",
+                        "credits": 100
+                      }
+                    ],
+                    "is_default": false,
+                    "is_public": true,
+                    "status": "active",
+                    "sort_order": 1
+                  },
+                  "info": "Create a plan"
                 }
               }
             }
@@ -17675,7 +18721,7 @@
     "/plan/archive": {
       "post": {
         "operationId": "postPlanArchive",
-        "summary": "POST /plan/archive",
+        "summary": "Stop selling a plan (its subscriptions keep it)",
         "tags": [
           "billing"
         ],
@@ -17712,7 +18758,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/PlanAdmin"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -17727,8 +18775,57 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "POST /plan/archive"
+                  "data": {
+                    "id": 3,
+                    "code": "pro",
+                    "name": "Pro",
+                    "description": "For small teams",
+                    "price": 700,
+                    "price_display": "7.00",
+                    "currency": "USD",
+                    "interval": "month",
+                    "trial_days": 7,
+                    "prices": [
+                      {
+                        "id": 12,
+                        "plan_id": 3,
+                        "type": "recurring",
+                        "amount": 700,
+                        "amount_display": "7.00",
+                        "currency": "USD",
+                        "interval": "month",
+                        "interval_count": 1,
+                        "period_count": null,
+                        "trial_days": 7,
+                        "provider_price_ids": {
+                          "stripe": "price_1Abc"
+                        },
+                        "status": "active",
+                        "sort_order": 0
+                      }
+                    ],
+                    "features": [
+                      "export"
+                    ],
+                    "limits": [
+                      {
+                        "metric": "matches_per_week",
+                        "limit": 50,
+                        "period": "week"
+                      }
+                    ],
+                    "credits": [
+                      {
+                        "type": "ai",
+                        "credits": 100
+                      }
+                    ],
+                    "is_default": false,
+                    "is_public": true,
+                    "status": "archived",
+                    "sort_order": 1
+                  },
+                  "info": "Stop selling a plan (its subscriptions keep it)"
                 }
               }
             }
@@ -17755,7 +18852,7 @@
     "/plan/delete": {
       "delete": {
         "operationId": "deletePlanDelete",
-        "summary": "DELETE /plan/delete",
+        "summary": "Delete a plan nobody used (409 otherwise: archive it)",
         "tags": [
           "billing"
         ],
@@ -17780,7 +18877,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/BillingDeleted"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -17795,8 +18894,11 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "DELETE /plan/delete"
+                  "data": {
+                    "id": 3,
+                    "deleted": true
+                  },
+                  "info": "Delete a plan nobody used (409 otherwise: archive it)"
                 }
               }
             }
@@ -17820,7 +18922,7 @@
     "/plan/edit": {
       "put": {
         "operationId": "putPlanEdit",
-        "summary": "PUT /plan/edit",
+        "summary": "Edit a plan (its code never changes)",
         "tags": [
           "billing"
         ],
@@ -17870,7 +18972,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/PlanAdmin"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -17885,8 +18989,57 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "PUT /plan/edit"
+                  "data": {
+                    "id": 3,
+                    "code": "pro",
+                    "name": "Pro",
+                    "description": "For small teams",
+                    "price": 700,
+                    "price_display": "7.00",
+                    "currency": "USD",
+                    "interval": "month",
+                    "trial_days": 7,
+                    "prices": [
+                      {
+                        "id": 12,
+                        "plan_id": 3,
+                        "type": "recurring",
+                        "amount": 700,
+                        "amount_display": "7.00",
+                        "currency": "USD",
+                        "interval": "month",
+                        "interval_count": 1,
+                        "period_count": null,
+                        "trial_days": 7,
+                        "provider_price_ids": {
+                          "stripe": "price_1Abc"
+                        },
+                        "status": "active",
+                        "sort_order": 0
+                      }
+                    ],
+                    "features": [
+                      "export"
+                    ],
+                    "limits": [
+                      {
+                        "metric": "matches_per_week",
+                        "limit": 50,
+                        "period": "week"
+                      }
+                    ],
+                    "credits": [
+                      {
+                        "type": "ai",
+                        "credits": 100
+                      }
+                    ],
+                    "is_default": false,
+                    "is_public": true,
+                    "status": "active",
+                    "sort_order": 1
+                  },
+                  "info": "Edit a plan (its code never changes)"
                 }
               }
             }
@@ -17917,7 +19070,7 @@
     "/plan/get": {
       "get": {
         "operationId": "getPlanGet",
-        "summary": "GET /plan/get",
+        "summary": "One plan with every price",
         "tags": [
           "billing"
         ],
@@ -17942,7 +19095,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/PlanAdmin"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -17957,8 +19112,59 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "GET /plan/get"
+                  "data": {
+                    "id": 3,
+                    "code": "pro",
+                    "name": "Pro",
+                    "description": "For small teams",
+                    "price": 700,
+                    "price_display": "7.00",
+                    "currency": "USD",
+                    "interval": "month",
+                    "trial_days": 7,
+                    "prices": [
+                      {
+                        "id": 12,
+                        "plan_id": 3,
+                        "type": "recurring",
+                        "amount": 700,
+                        "amount_display": "7.00",
+                        "currency": "USD",
+                        "interval": "month",
+                        "interval_count": 1,
+                        "period_count": null,
+                        "trial_days": 7,
+                        "provider_price_ids": {
+                          "stripe": "price_1Abc"
+                        },
+                        "status": "active",
+                        "sort_order": 0
+                      }
+                    ],
+                    "features": [
+                      "export"
+                    ],
+                    "limits": [
+                      {
+                        "metric": "matches_per_week",
+                        "limit": 50,
+                        "period": "week"
+                      }
+                    ],
+                    "credits": [
+                      {
+                        "type": "ai",
+                        "credits": 100
+                      }
+                    ],
+                    "is_default": false,
+                    "is_public": true,
+                    "status": "active",
+                    "sort_order": 1,
+                    "active_subscribers": 12,
+                    "trial_subscribers": 3
+                  },
+                  "info": "One plan with every price"
                 }
               }
             }
@@ -17982,7 +19188,7 @@
     "/plan/get_all": {
       "get": {
         "operationId": "getPlanGetAll",
-        "summary": "Every plan (also archived and private ones) with its prices",
+        "summary": "Every plan (also archived and private ones) with its prices and how many subscriptions use it",
         "tags": [
           "billing"
         ],
@@ -18066,7 +19272,12 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PlanAdmin"
+                      }
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -18081,8 +19292,61 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "Every plan (also archived and private ones) with its prices",
+                  "data": [
+                    {
+                      "id": 3,
+                      "code": "pro",
+                      "name": "Pro",
+                      "description": "For small teams",
+                      "price": 700,
+                      "price_display": "7.00",
+                      "currency": "USD",
+                      "interval": "month",
+                      "trial_days": 7,
+                      "prices": [
+                        {
+                          "id": 12,
+                          "plan_id": 3,
+                          "type": "recurring",
+                          "amount": 700,
+                          "amount_display": "7.00",
+                          "currency": "USD",
+                          "interval": "month",
+                          "interval_count": 1,
+                          "period_count": null,
+                          "trial_days": 7,
+                          "provider_price_ids": {
+                            "stripe": "price_1Abc"
+                          },
+                          "status": "active",
+                          "sort_order": 0
+                        }
+                      ],
+                      "features": [
+                        "export"
+                      ],
+                      "limits": [
+                        {
+                          "metric": "matches_per_week",
+                          "limit": 50,
+                          "period": "week"
+                        }
+                      ],
+                      "credits": [
+                        {
+                          "type": "ai",
+                          "credits": 100
+                        }
+                      ],
+                      "is_default": false,
+                      "is_public": true,
+                      "status": "active",
+                      "sort_order": 1,
+                      "active_subscribers": 12,
+                      "trial_subscribers": 3
+                    }
+                  ],
+                  "info": "Every plan (also archived and private ones) with its prices and how many subscriptions use it",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -18115,7 +19379,7 @@
     "/plans": {
       "get": {
         "operationId": "getPlans",
-        "summary": "GET /plans",
+        "summary": "The public plans with their prices, and the payment providers that are on (no login needed)",
         "tags": [
           "billing"
         ],
@@ -18139,7 +19403,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/PlansList"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -18154,8 +19420,63 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "GET /plans"
+                  "data": {
+                    "plans": [
+                      {
+                        "id": 3,
+                        "code": "pro",
+                        "name": "Pro",
+                        "description": "For small teams",
+                        "price": 700,
+                        "price_display": "7.00",
+                        "currency": "USD",
+                        "interval": "month",
+                        "trial_days": 7,
+                        "prices": [
+                          {
+                            "id": 12,
+                            "type": "recurring",
+                            "amount": 700,
+                            "amount_display": "7.00",
+                            "currency": "USD",
+                            "interval": "month",
+                            "interval_count": 1,
+                            "period_count": null,
+                            "trial_days": 7,
+                            "status": "active"
+                          }
+                        ],
+                        "features": [
+                          "export"
+                        ],
+                        "limits": [
+                          {
+                            "metric": "matches_per_week",
+                            "limit": 50,
+                            "period": "week"
+                          }
+                        ],
+                        "credits": [
+                          {
+                            "type": "ai",
+                            "credits": 100
+                          }
+                        ],
+                        "is_default": false
+                      }
+                    ],
+                    "default_plan": "free",
+                    "payment_providers": [
+                      {
+                        "name": "stripe",
+                        "flows": [
+                          "direct",
+                          "redirect"
+                        ]
+                      }
+                    ]
+                  },
+                  "info": "The public plans with their prices, and the payment providers that are on (no login needed)"
                 }
               }
             }
@@ -21780,7 +23101,7 @@
     "/subscriptions": {
       "get": {
         "operationId": "getSubscriptions",
-        "summary": "GET /subscriptions",
+        "summary": "Every subscription (admin), filtered by user_id, status or plan_code",
         "tags": [
           "billing"
         ],
@@ -21805,7 +23126,12 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Subscription"
+                      }
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -21820,8 +23146,28 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "GET /subscriptions"
+                  "data": [
+                    {
+                      "id": 41,
+                      "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                      "plan_code": "pro",
+                      "status": "active",
+                      "current_period_start": "2026-12-01T09:00:00.000Z",
+                      "current_period_end": "2027-01-01T09:00:00.000Z",
+                      "cancel_at_period_end": false,
+                      "canceled_at": null,
+                      "trial_ends_at": null,
+                      "past_due_since": null,
+                      "next_retry_at": null,
+                      "grace_ends_at": null,
+                      "renewal_attempts": 0,
+                      "ended_at": null,
+                      "provider": "stripe",
+                      "has_saved_payment_method": true,
+                      "created_date": "2026-12-01T09:00:00.000Z"
+                    }
+                  ],
+                  "info": "Every subscription (admin), filtered by user_id, status or plan_code"
                 }
               }
             }
@@ -21843,7 +23189,7 @@
       },
       "post": {
         "operationId": "postSubscriptions",
-        "summary": "POST /subscriptions",
+        "summary": "Assign a plan to a user without a payment (admin)",
         "tags": [
           "billing"
         ],
@@ -21880,7 +23226,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/Subscription"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -21895,8 +23243,26 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "POST /subscriptions"
+                  "data": {
+                    "id": 41,
+                    "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                    "plan_code": "pro",
+                    "status": "active",
+                    "current_period_start": "2026-12-01T09:00:00.000Z",
+                    "current_period_end": "2027-01-01T09:00:00.000Z",
+                    "cancel_at_period_end": false,
+                    "canceled_at": null,
+                    "trial_ends_at": null,
+                    "past_due_since": null,
+                    "next_retry_at": null,
+                    "grace_ends_at": null,
+                    "renewal_attempts": 0,
+                    "ended_at": null,
+                    "provider": "stripe",
+                    "has_saved_payment_method": true,
+                    "created_date": "2026-12-01T09:00:00.000Z"
+                  },
+                  "info": "Assign a plan to a user without a payment (admin)"
                 }
               }
             }
@@ -21923,7 +23289,7 @@
     "/subscriptions/{id}": {
       "put": {
         "operationId": "putSubscriptionsById",
-        "summary": "PUT /subscriptions/{id}",
+        "summary": "Change the plan, the end of the period, the cancel at period end or the status of a subscription (admin)",
         "tags": [
           "billing"
         ],
@@ -21981,7 +23347,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/Subscription"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -21996,8 +23364,26 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "PUT /subscriptions/{id}"
+                  "data": {
+                    "id": 41,
+                    "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                    "plan_code": "pro",
+                    "status": "active",
+                    "current_period_start": "2026-12-01T09:00:00.000Z",
+                    "current_period_end": "2027-01-01T09:00:00.000Z",
+                    "cancel_at_period_end": false,
+                    "canceled_at": null,
+                    "trial_ends_at": null,
+                    "past_due_since": null,
+                    "next_retry_at": null,
+                    "grace_ends_at": null,
+                    "renewal_attempts": 0,
+                    "ended_at": null,
+                    "provider": "stripe",
+                    "has_saved_payment_method": true,
+                    "created_date": "2026-12-01T09:00:00.000Z"
+                  },
+                  "info": "Change the plan, the end of the period, the cancel at period end or the status of a subscription (admin)"
                 }
               }
             }
@@ -27739,6 +29125,13 @@
             ],
             "format": "date-time"
           },
+          "closing_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
           "created_date": {
             "type": "string",
             "format": "date-time"
@@ -28176,6 +29569,1971 @@
           },
           "fail_login_number": {
             "type": "integer"
+          }
+        }
+      },
+      "SessionContext": {
+        "type": "object",
+        "required": [
+          "user",
+          "role",
+          "organization",
+          "permissions",
+          "ui",
+          "modules",
+          "tenancy",
+          "preferences",
+          "sessions"
+        ],
+        "properties": {
+          "user": {
+            "type": "object",
+            "required": [
+              "id",
+              "email",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string",
+                "format": "email"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          "role": {
+            "type": "object",
+            "required": [
+              "code",
+              "name",
+              "level",
+              "system_key"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "level": {
+                "type": "integer"
+              },
+              "system_key": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "super_admin",
+                  "admin",
+                  "client",
+                  "owner",
+                  null
+                ]
+              }
+            }
+          },
+          "organization": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "id",
+              "name",
+              "role"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "role": {
+                "type": "string",
+                "description": "The role in this organization"
+              }
+            }
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "key",
+                "scope"
+              ],
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "scope": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "own"
+                  ]
+                }
+              }
+            }
+          },
+          "ui": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ui.* keys: the screens and menus the role may show"
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The modules that are on"
+          },
+          "tenancy": {
+            "type": "string",
+            "enum": [
+              "single",
+              "multi"
+            ]
+          },
+          "preferences": {
+            "type": "object",
+            "required": [
+              "locale",
+              "theme"
+            ],
+            "properties": {
+              "locale": {
+                "type": "string"
+              },
+              "theme": {
+                "type": "string"
+              }
+            }
+          },
+          "sessions": {
+            "type": "object",
+            "required": [
+              "max_per_user",
+              "on_limit"
+            ],
+            "properties": {
+              "max_per_user": {
+                "type": "integer",
+                "description": "0 = no limit"
+              },
+              "on_limit": {
+                "type": "string",
+                "enum": [
+                  "close_oldest",
+                  "refuse_new"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "MyOrganization": {
+        "type": "object",
+        "required": [
+          "organization_id",
+          "name",
+          "role_code",
+          "last_used_at",
+          "current"
+        ],
+        "properties": {
+          "organization_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role_code": {
+            "type": "string",
+            "description": "Its role in that organization"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "true: the organization of the token"
+          }
+        }
+      },
+      "MySubscription": {
+        "type": "object",
+        "required": [
+          "plan",
+          "subscription"
+        ],
+        "properties": {
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Plan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subscription": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Subscription"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SubscribeResult": {
+        "type": "object",
+        "required": [
+          "next_action",
+          "subscription"
+        ],
+        "properties": {
+          "payment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BillingPayment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_action": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "none, redirect, confirm_client, manual_instructions..."
+              }
+            },
+            "additionalProperties": true,
+            "description": "What the client does next"
+          },
+          "subscription": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Subscription"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "Subscription": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "plan_code",
+          "status",
+          "current_period_start",
+          "current_period_end",
+          "cancel_at_period_end",
+          "canceled_at",
+          "trial_ends_at",
+          "past_due_since",
+          "next_retry_at",
+          "grace_ends_at",
+          "renewal_attempts",
+          "ended_at",
+          "provider",
+          "has_saved_payment_method",
+          "created_date"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "user_id": {
+            "type": "string",
+            "description": "The user that owns it (the payer)"
+          },
+          "plan_code": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "trialing",
+              "active",
+              "past_due",
+              "canceled",
+              "expired"
+            ]
+          },
+          "current_period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current_period_end": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the period ends; the renewal is charged then"
+          },
+          "cancel_at_period_end": {
+            "type": "boolean",
+            "description": "true: it ends at current_period_end instead of renewing (POST /me/subscription/resume undoes it)"
+          },
+          "canceled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "trial_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the free trial ends; null when it is not a trial"
+          },
+          "past_due_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Since when the renewal charge is failing; null when it is not late"
+          },
+          "next_retry_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the charge is tried again; null: none left, or it cannot be charged by itself"
+          },
+          "grace_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Until when a late subscription keeps working; then it expires"
+          },
+          "renewal_attempts": {
+            "type": "integer",
+            "description": "Retries of the renewal charge made since it became late"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The payment provider that charges it; null for a plan an admin assigned"
+          },
+          "has_saved_payment_method": {
+            "type": "boolean"
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ChangeResult": {
+        "type": "object",
+        "required": [
+          "change",
+          "subscription",
+          "payment",
+          "next_action"
+        ],
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/SubscriptionChange"
+          },
+          "subscription": {
+            "$ref": "#/components/schemas/Subscription"
+          },
+          "payment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BillingPayment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_action": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "none, redirect, confirm_client, manual_instructions..."
+              }
+            },
+            "additionalProperties": true,
+            "description": "What the client does next"
+          }
+        }
+      },
+      "ChangeQuote": {
+        "type": "object",
+        "required": [
+          "kind",
+          "applies",
+          "in_trial",
+          "from_price_id",
+          "to_price_id",
+          "to_plan_code",
+          "currency",
+          "current_amount",
+          "new_amount",
+          "credit",
+          "charge_now",
+          "leftover_credit",
+          "charge_now_display",
+          "credit_display",
+          "effective_at",
+          "new_period_start",
+          "new_period_end"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "upgrade",
+              "downgrade"
+            ]
+          },
+          "applies": {
+            "type": "string",
+            "enum": [
+              "now",
+              "period_end"
+            ],
+            "description": "now, or at the end of the current period (a downgrade)"
+          },
+          "in_trial": {
+            "type": "boolean",
+            "description": "true: no credit and no charge, the trial keeps its end"
+          },
+          "from_price_id": {
+            "type": "integer"
+          },
+          "to_price_id": {
+            "type": "integer"
+          },
+          "to_plan_code": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "current_amount": {
+            "type": "integer",
+            "description": "The price it is on"
+          },
+          "new_amount": {
+            "type": "integer",
+            "description": "The new price"
+          },
+          "credit": {
+            "type": "integer",
+            "description": "The unused part of the current period"
+          },
+          "charge_now": {
+            "type": "integer",
+            "description": "What the change charges at once (the same code as the change)"
+          },
+          "leftover_credit": {
+            "type": "integer",
+            "description": "Credit that stays with the owner when it is more than the new price"
+          },
+          "charge_now_display": {
+            "type": "string"
+          },
+          "credit_display": {
+            "type": "string"
+          },
+          "effective_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "new_period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "new_period_end": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ResumeResult": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "plan_code",
+          "status",
+          "current_period_start",
+          "current_period_end",
+          "cancel_at_period_end",
+          "canceled_at",
+          "trial_ends_at",
+          "past_due_since",
+          "next_retry_at",
+          "grace_ends_at",
+          "renewal_attempts",
+          "ended_at",
+          "provider",
+          "has_saved_payment_method",
+          "created_date",
+          "resumed"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "user_id": {
+            "type": "string",
+            "description": "The user that owns it (the payer)"
+          },
+          "plan_code": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "trialing",
+              "active",
+              "past_due",
+              "canceled",
+              "expired"
+            ]
+          },
+          "current_period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current_period_end": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the period ends; the renewal is charged then"
+          },
+          "cancel_at_period_end": {
+            "type": "boolean",
+            "description": "true: it ends at current_period_end instead of renewing (POST /me/subscription/resume undoes it)"
+          },
+          "canceled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "trial_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the free trial ends; null when it is not a trial"
+          },
+          "past_due_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Since when the renewal charge is failing; null when it is not late"
+          },
+          "next_retry_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the charge is tried again; null: none left, or it cannot be charged by itself"
+          },
+          "grace_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Until when a late subscription keeps working; then it expires"
+          },
+          "renewal_attempts": {
+            "type": "integer",
+            "description": "Retries of the renewal charge made since it became late"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The payment provider that charges it; null for a plan an admin assigned"
+          },
+          "has_saved_payment_method": {
+            "type": "boolean"
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resumed": {
+            "type": "boolean",
+            "description": "false: it was not set to end (nothing to undo)"
+          }
+        }
+      },
+      "Usage": {
+        "type": "object",
+        "required": [
+          "plan",
+          "metrics"
+        ],
+        "properties": {
+          "plan": {
+            "type": "string",
+            "description": "The code of the plan"
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "metric",
+                "period",
+                "limit",
+                "used",
+                "remaining",
+                "resets_at"
+              ],
+              "properties": {
+                "metric": {
+                  "type": "string"
+                },
+                "period": {
+                  "type": "string",
+                  "enum": [
+                    "day",
+                    "week",
+                    "month",
+                    "year",
+                    "total"
+                  ]
+                },
+                "limit": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "null: unlimited"
+                },
+                "used": {
+                  "type": "integer"
+                },
+                "remaining": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "resets_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      },
+      "OrganizationInvitationDelivery": {
+        "type": "object",
+        "required": [
+          "id",
+          "organization_id",
+          "email",
+          "role_code",
+          "status",
+          "expires_at",
+          "can_resend",
+          "resend_count",
+          "last_sent_at",
+          "invited_by",
+          "accepted_by",
+          "accepted_date",
+          "revoked_date",
+          "created_date",
+          "token",
+          "accept_url",
+          "email_sent"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role_code": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted",
+              "expired",
+              "canceled"
+            ],
+            "description": "expired is worked out from expires_at"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "can_resend": {
+            "type": "boolean",
+            "description": "true for a pending or expired invitation (an accepted or canceled one cannot be sent again)"
+          },
+          "resend_count": {
+            "type": "integer"
+          },
+          "last_sent_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "invited_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accepted_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accepted_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "revoked_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "token": {
+            "type": "string",
+            "description": "Shown only now: it is stored as a hash"
+          },
+          "accept_url": {
+            "type": "string",
+            "description": "The link to accept it, for the person that invites to share"
+          },
+          "email_sent": {
+            "type": "boolean",
+            "description": "false when send_email was false or the email could not be sent"
+          }
+        }
+      },
+      "OrganizationInvitationAccepted": {
+        "type": "object",
+        "required": [
+          "organization_id",
+          "role_code"
+        ],
+        "properties": {
+          "organization_id": {
+            "type": "string"
+          },
+          "role_code": {
+            "type": "string"
+          }
+        }
+      },
+      "OrganizationInvitation": {
+        "type": "object",
+        "required": [
+          "id",
+          "organization_id",
+          "email",
+          "role_code",
+          "status",
+          "expires_at",
+          "can_resend",
+          "resend_count",
+          "last_sent_at",
+          "invited_by",
+          "accepted_by",
+          "accepted_date",
+          "revoked_date",
+          "created_date"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role_code": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted",
+              "expired",
+              "canceled"
+            ],
+            "description": "expired is worked out from expires_at"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "can_resend": {
+            "type": "boolean",
+            "description": "true for a pending or expired invitation (an accepted or canceled one cannot be sent again)"
+          },
+          "resend_count": {
+            "type": "integer"
+          },
+          "last_sent_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "invited_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accepted_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accepted_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "revoked_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OrganizationMember": {
+        "type": "object",
+        "required": [
+          "id",
+          "organization_id",
+          "user_id",
+          "role_code",
+          "status",
+          "added_by",
+          "last_used_at",
+          "created_date",
+          "updated_date"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "role_code": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "suspended",
+              "removed"
+            ]
+          },
+          "added_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_date": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OrganizationDetail": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status",
+          "created_by",
+          "closed_date",
+          "closing_at",
+          "created_date",
+          "updated_date"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id of the organization (the org claim of the tokens)"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "closed"
+            ]
+          },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The user that created it (its first owner)"
+          },
+          "closed_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "closing_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The last paid day when a closing is scheduled; null: none"
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_date": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OrganizationClosePreview": {
+        "type": "object",
+        "required": [
+          "organization_id",
+          "closing",
+          "reason",
+          "closes_at",
+          "paid_until",
+          "recurring_charge_active",
+          "credits_lost",
+          "members_losing_access",
+          "plan_code",
+          "subscription_status",
+          "already_scheduled"
+        ],
+        "properties": {
+          "organization_id": {
+            "type": "string"
+          },
+          "closing": {
+            "type": "string",
+            "enum": [
+              "now",
+              "at_period_end"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "paid_period",
+              "prepaid",
+              "assigned",
+              "free_plan",
+              "trial",
+              "past_due",
+              "lifetime",
+              "period_over",
+              "already_scheduled"
+            ]
+          },
+          "closes_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "paid_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "recurring_charge_active": {
+            "type": "boolean"
+          },
+          "credits_lost": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "null when the credits module is off"
+          },
+          "members_losing_access": {
+            "type": "integer"
+          },
+          "plan_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subscription_status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "already_scheduled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OrganizationCloseUndo": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "subscription_resumed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active"
+            ]
+          },
+          "subscription_resumed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OrganizationCloseResult": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "closes_at",
+          "sessions_ended",
+          "credits_lost"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "closed",
+              "closing_scheduled"
+            ]
+          },
+          "closes_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The last paid day when the closing is scheduled"
+          },
+          "sessions_ended": {
+            "type": "integer"
+          },
+          "credits_lost": {
+            "type": "integer"
+          }
+        }
+      },
+      "OrganizationListRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status",
+          "created_by",
+          "closed_date",
+          "closing_at",
+          "created_date",
+          "updated_date",
+          "members_count",
+          "plan_code",
+          "plan_name",
+          "subscription_status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id of the organization (the org claim of the tokens)"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "closed"
+            ]
+          },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The user that created it (its first owner)"
+          },
+          "closed_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "closing_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The last paid day when a closing is scheduled; null: none"
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "members_count": {
+            "type": "integer",
+            "description": "Active members"
+          },
+          "plan_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plan it is on (the default plan when it has no subscription)"
+          },
+          "plan_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subscription_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "trialing",
+              "active",
+              "past_due",
+              null
+            ],
+            "description": "null: no current subscription"
+          },
+          "credit_balance": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Credits left; only present when the credits module is on (null: it never had a wallet)"
+          }
+        }
+      },
+      "PlanPriceAdmin": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "amount",
+          "amount_display",
+          "currency",
+          "interval",
+          "interval_count",
+          "trial_days",
+          "status",
+          "plan_id",
+          "provider_price_ids",
+          "sort_order"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "recurring",
+              "prepaid",
+              "lifetime"
+            ]
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Minor units of the currency (700 = 7.00)"
+          },
+          "amount_display": {
+            "type": "string",
+            "description": "The amount as a decimal text (\"7.00\")"
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217, upper case"
+          },
+          "interval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "year",
+              null
+            ],
+            "description": "null for a lifetime price"
+          },
+          "interval_count": {
+            "type": "integer",
+            "description": "Every how many intervals it renews"
+          },
+          "period_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "A prepaid price: how many periods it pays"
+          },
+          "trial_days": {
+            "type": "integer",
+            "description": "Days of free trial (0 = none)"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "archived"
+            ]
+          },
+          "plan_id": {
+            "type": "integer"
+          },
+          "provider_price_ids": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The id of this price at each payment provider"
+          },
+          "sort_order": {
+            "type": "integer"
+          }
+        }
+      },
+      "BillingDeleted": {
+        "type": "object",
+        "required": [
+          "id",
+          "deleted"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "deleted": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PlanAdmin": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "price",
+          "price_display",
+          "currency",
+          "trial_days",
+          "prices",
+          "features",
+          "limits",
+          "credits",
+          "is_default",
+          "is_public",
+          "status",
+          "sort_order"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "string",
+            "description": "Never changes"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price": {
+            "type": "integer",
+            "description": "The first price to sell (0 for a free plan)"
+          },
+          "price_display": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "interval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "year",
+              null
+            ]
+          },
+          "trial_days": {
+            "type": "integer"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The feature flags of the plan"
+          },
+          "limits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "metric",
+                "limit",
+                "period"
+              ],
+              "properties": {
+                "metric": {
+                  "type": "string"
+                },
+                "limit": {
+                  "type": "integer"
+                },
+                "period": {
+                  "type": "string",
+                  "enum": [
+                    "day",
+                    "week",
+                    "month",
+                    "year",
+                    "total"
+                  ]
+                }
+              }
+            }
+          },
+          "credits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "type",
+                "credits"
+              ],
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "credits": {
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Credits the plan gives at the start of each period"
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "The plan of whoever has no subscription"
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanPriceAdmin"
+            }
+          },
+          "is_public": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "archived"
+            ]
+          },
+          "sort_order": {
+            "type": "integer"
+          },
+          "active_subscribers": {
+            "type": "integer",
+            "description": "Only in the lists: current subscriptions that are active"
+          },
+          "trial_subscribers": {
+            "type": "integer",
+            "description": "Only in the lists: current subscriptions in a free trial"
+          }
+        }
+      },
+      "PlansList": {
+        "type": "object",
+        "required": [
+          "plans",
+          "default_plan",
+          "payment_providers"
+        ],
+        "properties": {
+          "plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Plan"
+            }
+          },
+          "default_plan": {
+            "type": "string",
+            "description": "The code of the plan of whoever has no subscription"
+          },
+          "payment_providers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "flows"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "flows": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "description": "The providers that are on (empty when the payments module is off)"
+          }
+        }
+      },
+      "Plan": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "price",
+          "price_display",
+          "currency",
+          "trial_days",
+          "prices",
+          "features",
+          "limits",
+          "credits",
+          "is_default"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "string",
+            "description": "Never changes"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price": {
+            "type": "integer",
+            "description": "The first price to sell (0 for a free plan)"
+          },
+          "price_display": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "interval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "year",
+              null
+            ]
+          },
+          "trial_days": {
+            "type": "integer"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The feature flags of the plan"
+          },
+          "limits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "metric",
+                "limit",
+                "period"
+              ],
+              "properties": {
+                "metric": {
+                  "type": "string"
+                },
+                "limit": {
+                  "type": "integer"
+                },
+                "period": {
+                  "type": "string",
+                  "enum": [
+                    "day",
+                    "week",
+                    "month",
+                    "year",
+                    "total"
+                  ]
+                }
+              }
+            }
+          },
+          "credits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "type",
+                "credits"
+              ],
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "credits": {
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Credits the plan gives at the start of each period"
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "The plan of whoever has no subscription"
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanPrice"
+            }
+          }
+        }
+      },
+      "PlanPrice": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "amount",
+          "amount_display",
+          "currency",
+          "interval",
+          "interval_count",
+          "trial_days",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "recurring",
+              "prepaid",
+              "lifetime"
+            ]
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Minor units of the currency (700 = 7.00)"
+          },
+          "amount_display": {
+            "type": "string",
+            "description": "The amount as a decimal text (\"7.00\")"
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217, upper case"
+          },
+          "interval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "year",
+              null
+            ],
+            "description": "null for a lifetime price"
+          },
+          "interval_count": {
+            "type": "integer",
+            "description": "Every how many intervals it renews"
+          },
+          "period_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "A prepaid price: how many periods it pays"
+          },
+          "trial_days": {
+            "type": "integer",
+            "description": "Days of free trial (0 = none)"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "archived"
+            ]
+          }
+        }
+      },
+      "SubscriptionChange": {
+        "type": "object",
+        "required": [
+          "id",
+          "subscription_id",
+          "from_price_id",
+          "to_price_id",
+          "kind",
+          "status",
+          "effective_at",
+          "credit",
+          "charge"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "subscription_id": {
+            "type": "integer"
+          },
+          "from_price_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "to_price_id": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "upgrade",
+              "downgrade"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending_payment",
+              "applied",
+              "scheduled",
+              "canceled",
+              "failed"
+            ]
+          },
+          "effective_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "credit": {
+            "type": "integer",
+            "description": "The unused part of the current period"
+          },
+          "charge": {
+            "type": "integer",
+            "description": "What is charged now"
+          },
+          "payment_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "BillingPayment": {
+        "type": "object",
+        "required": [
+          "id",
+          "reference",
+          "user_id",
+          "amount",
+          "amount_display",
+          "currency",
+          "status",
+          "provider",
+          "purpose"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Minor units of the currency (700 = 7.00)"
+          },
+          "amount_display": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "requires_action",
+              "processing",
+              "succeeded",
+              "failed",
+              "canceled",
+              "expired",
+              "unknown"
+            ]
+          },
+          "flow": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string",
+            "description": "subscription, renewal, change, credits..."
+          },
+          "plan_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subscription_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "amount_refunded": {
+            "type": "integer",
+            "description": "Minor units of the currency (700 = 7.00)"
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "succeeded_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "next_action": {
+            "type": "object",
+            "description": "What the client must do next (type: none, redirect, 3ds, manual...)",
+            "additionalProperties": true
           }
         }
       }

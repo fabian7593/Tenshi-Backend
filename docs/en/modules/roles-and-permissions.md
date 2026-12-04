@@ -215,6 +215,11 @@ The old `GET /role/get_all` of Tenshi 1.x still works and reads the same roles.
 
 `GET /me/context` answers the role, its permissions (key and scope `all` or `own`) and the `ui.*` keys of the session in one call (the same source as `GET /me/permissions`).
 
+
+### 3.1 Names for people (2.1i)
+
+A permission of `defineModule` can carry `texts: { en: { name, description }, es: { name, description } }` (name up to 80 characters, description up to 500; the start fails if it is longer). `GET /permissions` answers for each permission `name` and `description` (in the language of `Accept-Language`, English by default), the whole `texts`, its `scope` and `is_ui`, so the screen that edits roles shows words instead of keys. The texts live in the code of the module, not in the table `permissions`; a permission without `texts` answers `name: null` and the screen shows the key. The organization permissions and `organization.billing` have them.
+
 ## 4. Why it was built this way
 
 - **One role per user.** Several roles per user would make every check ambiguous: which `role` goes in the JWT, which level counts for anti-escalation, which role does the audit show. A combination of permissions is simply **another role**, created in one request. Cost: no "user is both support and billing". If you need it later, a `user_roles` table can be added; `PermissionService.rolesOf()` is the one place that would change. See [ADR 0002](../adr/0002-one-role-per-user.md).

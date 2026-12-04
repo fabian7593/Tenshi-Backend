@@ -591,6 +591,7 @@
         "services": [
           "tenshi/builtin/organization/services/InvitationService.ts",
           "tenshi/builtin/organization/services/MemberService.ts",
+          "tenshi/builtin/organization/services/OrganizationClosingService.ts",
           "tenshi/builtin/organization/services/OrganizationService.ts"
         ],
         "repositories": [
@@ -607,6 +608,11 @@
           "method": "GET",
           "path": "/me/organizations",
           "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/organization_invitation/{id}/resend",
+          "access": "organization.invite"
         },
         {
           "method": "POST",
@@ -669,6 +675,16 @@
           "access": "organization.create"
         },
         {
+          "method": "GET",
+          "path": "/organization/close_preview",
+          "access": "organization.close"
+        },
+        {
+          "method": "POST",
+          "path": "/organization/close_undo",
+          "access": "organization.close"
+        },
+        {
           "method": "DELETE",
           "path": "/organization/delete",
           "access": "organization.close"
@@ -686,9 +702,12 @@
       ],
       "events": [
         "organization.closed",
+        "organization.closing_canceled",
+        "organization.closing_scheduled",
         "organization.created",
         "organization.invitation_accepted",
         "organization.invitation_created",
+        "organization.invitation_resent",
         "organization.invitation_revoked",
         "organization.member_added",
         "organization.member_changed",
@@ -892,6 +911,11 @@
         }
       ],
       "events": [
+        "organization.closed",
+        "organization.closing_canceled",
+        "organization.closing_scheduled",
+        "subscription.renewal_failed",
+        "subscription.trial_ending",
         "user.registered"
       ],
       "tables": [
@@ -1497,6 +1521,16 @@
         },
         {
           "method": "GET",
+          "path": "/me/subscription/change/quote",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/me/subscription/resume",
+          "access": "login"
+        },
+        {
+          "method": "GET",
           "path": "/me/usage",
           "access": "login"
         },
@@ -1590,7 +1624,9 @@
         "subscription.changed",
         "subscription.expired",
         "subscription.past_due",
-        "subscription.renewed"
+        "subscription.renewal_failed",
+        "subscription.renewed",
+        "subscription.resumed"
       ],
       "tables": [
         "billing_trials",

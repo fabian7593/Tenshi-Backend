@@ -1,4 +1,4 @@
-import { ModulePermission, PERMISSION_KEY, PermissionArea } from "tenshi/modules/defineModule";
+import { ModulePermission, PERMISSION_KEY, PermissionArea, PermissionTexts } from "tenshi/modules/defineModule";
 import type { PermissionScope } from "tenshi/entity/RolePermission";
 
 /*
@@ -44,6 +44,8 @@ export interface CatalogEntry {
     grantTo: Array<"admin" | "client" | "owner">;
     /** Where it reaches: the admin of an organization (multi-tenant) only holds the ones of the "organization" scope */
     scope: PermissionArea;
+    /** The name and description for people, by language (null: the screen shows the key and the description) */
+    texts?: PermissionTexts | null;
 }
 
 /**
@@ -76,6 +78,11 @@ export function isPermissionKey(key: unknown): key is string {
     return typeof key === "string" && PERMISSION_KEY.test(key);
 }
 
+/** The texts for people of the permissions that declare them (key -> texts), from what the modules declare. */
+export function permissionTextsByKey(declared: ReadonlyArray<ModulePermission & { declaredBy: string; tenant?: boolean }>): Map<string, PermissionTexts> {
+    return new Map(permissionCatalog(declared).filter(entry => entry.texts).map(entry => [entry.key, entry.texts as PermissionTexts]));
+}
+
 /**
  * The catalog: what the modules declare (defineModule). A key declared twice keeps the first
  * declaration. Sorted by key.
@@ -91,7 +98,7 @@ export function permissionCatalog(declared: ReadonlyArray<ModulePermission & { d
         const scope = permissionAreaOf(permission);
         if (typeof permission.key === "string") {
             add({ key: permission.key, module: permission.declaredBy, description: permission.description ?? null,
-                  scoped: permission.scoped === true, grantTo, scope });
+                  scoped: permission.scoped === true, grantTo, scope, texts: permission.texts ?? null });
             continue;
         }
         for (const action of permission.actions ?? []) {
@@ -102,6 +109,7 @@ export function permissionCatalog(declared: ReadonlyArray<ModulePermission & { d
                 scoped: permission.scoped !== false,
                 grantTo,
                 scope,
+                texts: permission.texts ?? null,
             });
         }
     }

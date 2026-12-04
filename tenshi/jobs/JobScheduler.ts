@@ -3,6 +3,7 @@ import ConfigManager from "tenshi/config/ConfigManager";
 import { insertLogBackend } from "tenshi/utils/logsUtils";
 import { ConstLogs, ConstStatusJson } from "tenshi/consts/Const";
 import { maskSecretsForLog } from "tenshi/utils/httpUtils";
+import { eventBus } from "tenshi/events/EventBus";
 
 /*
     Scheduled jobs (node-cron), generic: the application registers its own jobs.
@@ -14,14 +15,16 @@ import { maskSecretsForLog } from "tenshi/utils/httpUtils";
      - in a PM2 cluster only the first process (NODE_APP_INSTANCE 0) runs the jobs, unless the job
        says everyInstance: true;
      - JOBS.ENABLED=false turns every job off; JOBS.TIMEZONE is the time zone of the expressions;
-     - stopJobs() is called by the graceful shutdown and waits for the runs in course.
+     - stopJobs() is called by the graceful shutdown and waits for the runs in course;
+     - a job whose cron is a FUNCTION (its pace is a setting, e.g. cronEveryMinutes(config...)) is rescheduled when the
+       configuration is reloaded (event config.changed): the new pace applies without a restart.
 */
 
 export interface JobDefinition {
     /** Unique name (for the logs) */
     name: string;
-    /** Cron expression: "*\/5 * * * *" (minutes) or with seconds "0 *\/5 * * * *" */
-    cron: string;
+    /** Cron expression: "*\/5 * * * *" (minutes) or with seconds "0 *\/5 * * * *" A function is read again at every configuration reload. */
+    cron: string | (() => string);
     handler: () => Promise<unknown> | unknown;
     /** Run once right after startJobs() too. Default false */
     runOnStart?: boolean;
@@ -34,6 +37,8 @@ export interface JobDefinition {
 interface RegisteredJob {
     definition: JobDefinition;
     task: { start(): unknown; stop(): unknown; destroy(): unknown } | null;
+    /** The expression the task was scheduled with */
+    scheduledCron: string | null;
     running: Promise<void> | null;
 }
 
@@ -46,18 +51,24 @@ export function isPrimaryInstance(env: NodeJS.ProcessEnv = process.env): boolean
     return instance === undefined || instance === "" || instance === "0";
 }
 
+/** The cron expression of a job now (a function is called). */
+function cronOf(definition: JobDefinition): string {
+    return typeof definition.cron === "function" ? definition.cron() : definition.cron;
+}
+
 /** Registers a job. When the scheduler is already running, the job starts at once. */
 export function registerJob(definition: JobDefinition): void {
     if (!definition?.name || typeof definition.handler !== "function") {
         throw new Error("A job needs a name and a handler");
     }
-    if (!cron.validate(definition.cron)) {
-        throw new Error(`Job ${definition.name}: invalid cron expression "${definition.cron}"`);
+    const expression = cronOf(definition);
+    if (!cron.validate(expression)) {
+        throw new Error(`Job ${definition.name}: invalid cron expression "${expression}"`);
     }
     if (jobs.has(definition.name)) {
         throw new Error(`Job ${definition.name} is already registered`);
     }
-    const job: RegisteredJob = { definition, task: null, running: null };
+    const job: RegisteredJob = { definition, task: null, scheduledCron: null, running: null };
     jobs.set(definition.name, job);
     if (started) {
         schedule(job);
@@ -109,12 +120,39 @@ function schedule(job: RegisteredJob): void {
     if (definition.enabled === false || (!definition.everyInstance && !isPrimaryInstance())) {
         return;
     }
-    job.task = cron.schedule(definition.cron, () => { void runJob(definition.name); },
+    const expression = cronOf(definition);
+    if (!cron.validate(expression)) return;
+    job.scheduledCron = expression;
+    job.task = cron.schedule(expression, () => { void runJob(definition.name); },
                              { name: definition.name, timezone: config.JOBS?.TIMEZONE || undefined });
     if (definition.runOnStart) {
         void runJob(definition.name);
     }
 }
+
+/**
+ * The jobs whose cron is a function take the new pace of the configuration (a reload): the task is replaced when the
+ * expression changed. A run in course is not interrupted. Answers the names of the jobs that changed.
+ */
+export function rescheduleJobs(): string[] {
+    const changed: string[] = [];
+    for (const job of jobs.values()) {
+        if (!started || typeof job.definition.cron !== "function" || job.task === null) continue;
+        const expression = cronOf(job.definition);
+        if (expression === job.scheduledCron || !cron.validate(expression)) continue;
+        job.task.stop();
+        job.task.destroy();
+        job.task = null;
+        const wasRunOnStart = job.definition.runOnStart;
+        job.definition.runOnStart = false;
+        schedule(job);
+        job.definition.runOnStart = wasRunOnStart;
+        changed.push(job.definition.name);
+    }
+    return changed;
+}
+
+let listening = false;
 
 /** Starts the registered jobs (JOBS.ENABLED). Called by TenshiMain after the app listens. */
 export function startJobs(): number {
@@ -124,6 +162,10 @@ export function startJobs(): number {
     }
     started = true;
     jobs.forEach(schedule);
+    if (!listening) {
+        listening = true;
+        eventBus.on("config.changed", () => { rescheduleJobs(); }, { name: "jobs:reschedule" });
+    }
     return [...jobs.values()].filter(job => job.task !== null).length;
 }
 
@@ -150,7 +192,7 @@ export async function stopJobs(waitMs: number = 10_000): Promise<void> {
 
 /** Names of the registered jobs and whether each one is scheduled in this process. */
 export function listJobs(): Array<{ name: string; cron: string; scheduled: boolean }> {
-    return [...jobs.values()].map(job => ({ name: job.definition.name, cron: job.definition.cron, scheduled: job.task !== null }));
+    return [...jobs.values()].map(job => ({ name: job.definition.name, cron: job.scheduledCron ?? cronOf(job.definition), scheduled: job.task !== null }));
 }
 
 /** Tests only: stop and forget every job. */

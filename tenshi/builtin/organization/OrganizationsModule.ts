@@ -9,6 +9,7 @@ import OrganizationRoutes from "@TenshiJS/builtin/organization/routers/Organizat
 import OrganizationMemberRoutes from "@TenshiJS/builtin/organization/routers/OrganizationMemberRoutes";
 import OrganizationInvitationRoutes from "@TenshiJS/builtin/organization/routers/OrganizationInvitationRoutes";
 import { organizationPrivacyHandler } from "@TenshiJS/builtin/organization/privacy/OrganizationPrivacy";
+import { organizationClosingService } from "@TenshiJS/builtin/organization/services/OrganizationClosingService";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
 
 /**
@@ -36,23 +37,81 @@ export const organizationsModule = defineModule({
         { entity: OrganizationInvitation, column: "organization_id" },
     ],
     privacy: [organizationPrivacyHandler],
+    jobs: [
+        // B7: closes the organizations whose scheduled closing day (the last paid day) has come; due-date based, so running late is harmless
+        { name: "tenshi:organization-closings", cron: "*/10 * * * *", handler: async () => { await organizationClosingService.runDueClosings(); } },
+    ],
     permissions: [
-        { key: ORGANIZATION_PERMISSIONS.LIST, description: "See every organization of the platform", scope: "platform" },
+        {
+            key: ORGANIZATION_PERMISSIONS.LIST, description: "See every organization of the platform", scope: "platform",
+            texts: {
+                en: { name: "See all organizations", description: "See every organization of the platform, with its members, plan and credits." },
+                es: { name: "Ver todas las organizaciones", description: "Ver todas las organizaciones de la plataforma, con sus miembros, plan y créditos." },
+            },
+        },
         // Any account can create an organization (it becomes its owner): take it from the client role to stop it
-        { key: ORGANIZATION_PERMISSIONS.CREATE, description: "Create an organization (its creator becomes its owner)", grantTo: ["admin", "client"] },
-        { key: ORGANIZATION_PERMISSIONS.UPDATE, description: "Rename the active organization", grantTo: ["admin", "owner"] },
-        { key: ORGANIZATION_PERMISSIONS.CLOSE, description: "Close the active organization (its data stays)", grantTo: ["owner"] },
+        {
+            key: ORGANIZATION_PERMISSIONS.CREATE, description: "Create an organization (its creator becomes its owner)", grantTo: ["admin", "client"],
+            texts: {
+                en: { name: "Create organizations", description: "Create an organization. Whoever creates it becomes its owner." },
+                es: { name: "Crear organizaciones", description: "Crear una organización. Quien la crea queda como su dueño." },
+            },
+        },
+        {
+            key: ORGANIZATION_PERMISSIONS.UPDATE, description: "Rename the active organization", grantTo: ["admin", "owner"],
+            texts: {
+                en: { name: "Edit the organization", description: "Change the name of the organization." },
+                es: { name: "Editar la organización", description: "Cambiar el nombre de la organización." },
+            },
+        },
+        {
+            key: ORGANIZATION_PERMISSIONS.CLOSE, description: "Close the active organization (its data stays)", grantTo: ["owner"],
+            texts: {
+                en: { name: "Close the organization", description: "Close the organization. Nothing is deleted; with a paid period left it closes on the last paid day." },
+                es: { name: "Cerrar la organización", description: "Cerrar la organización. No se borra nada; si queda un período pagado, se cierra el último día pagado." },
+            },
+        },
         // Multi-tenant: the owner hands the ownership to another member and becomes an admin; an admin never does
-        { key: ORGANIZATION_PERMISSIONS.TRANSFER, description: "Transfer the ownership of the active organization to another member", grantTo: ["owner"] },
-        { key: ORGANIZATION_PERMISSIONS.MEMBER_READ, description: "See the members of the active organization", grantTo: ["admin", "owner"] },
-        { key: ORGANIZATION_PERMISSIONS.MEMBER_MANAGE, description: "Add, change and remove members (below the own level)", grantTo: ["admin", "owner"] },
-        { key: ORGANIZATION_PERMISSIONS.INVITE, description: "Invite to the active organization and revoke its invitations", grantTo: ["admin", "owner"] },
-        { key: "ui.organizations", description: "The screens of the organizations and the switch of organization", grantTo: ["admin", "client"] },
+        {
+            key: ORGANIZATION_PERMISSIONS.TRANSFER, description: "Transfer the ownership of the active organization to another member", grantTo: ["owner"],
+            texts: {
+                en: { name: "Transfer ownership", description: "Hand the organization over to another member. You become an administrator." },
+                es: { name: "Transferir la propiedad", description: "Pasar la organización a otro miembro. Tú quedas como administrador." },
+            },
+        },
+        {
+            key: ORGANIZATION_PERMISSIONS.MEMBER_READ, description: "See the members of the active organization", grantTo: ["admin", "owner"],
+            texts: {
+                en: { name: "See members", description: "See who belongs to the organization and their roles." },
+                es: { name: "Ver miembros", description: "Ver quién pertenece a la organización y qué rol tiene." },
+            },
+        },
+        {
+            key: ORGANIZATION_PERMISSIONS.MEMBER_MANAGE, description: "Add, change and remove members (below the own level)", grantTo: ["admin", "owner"],
+            texts: {
+                en: { name: "Manage members", description: "Add members, change their role or suspend them, and remove them. Only people below your own level." },
+                es: { name: "Gestionar miembros", description: "Agregar miembros, cambiar su rol o suspenderlos, y quitarlos. Solo a personas de un nivel menor al tuyo." },
+            },
+        },
+        {
+            key: ORGANIZATION_PERMISSIONS.INVITE, description: "Invite to the active organization and revoke its invitations", grantTo: ["admin", "owner"],
+            texts: {
+                en: { name: "Invite people", description: "Invite people by email or by link, send an invitation again and cancel it." },
+                es: { name: "Invitar personas", description: "Invitar personas por correo o por enlace, enviar de nuevo una invitación y cancelarla." },
+            },
+        },
+        {
+            key: "ui.organizations", description: "The screens of the organizations and the switch of organization", grantTo: ["admin", "client"],
+            texts: {
+                en: { name: "Organization screens", description: "Show the organization screens and the switch between organizations." },
+                es: { name: "Pantallas de organizaciones", description: "Mostrar las pantallas de organizaciones y el cambio entre organizaciones." },
+            },
+        },
     ],
     auditedActions: [
-        "organization.created", "organization.updated", "organization.closed",
+        "organization.created", "organization.updated", "organization.closed", "organization.closing_scheduled", "organization.closing_canceled",
         "organization.member_added", "organization.member_changed", "organization.member_removed",
-        "organization.invitation_created", "organization.invitation_accepted", "organization.invitation_revoked",
+        "organization.invitation_created", "organization.invitation_accepted", "organization.invitation_revoked", "organization.invitation_resent",
         "organization.switched", "organization.ownership_transferred",
     ],
 });

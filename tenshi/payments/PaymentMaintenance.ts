@@ -136,7 +136,7 @@ export class PaymentMaintenance {
         // The price it is on, or the price to sell of its plan (subscriptions made before 2.0)
         const price = (await getPrice(subscription.price_id)) ?? (plan ? purchasePrice(plan) : null);
         if (!plan || !price || !subscription.provider || !subscription.payment_method_ref ||
-            (subscription.status !== "active" && subscription.status !== "trialing") || new Date(subscription.current_period_end) > now) {
+            (subscription.status !== "active" && subscription.status !== "trialing" && subscription.status !== "past_due") || new Date(subscription.current_period_end) > now) {
             return;
         }
         // A coupon of the owner and its prorated credit lower the charge (never below 0)
@@ -157,7 +157,8 @@ export class PaymentMaintenance {
             provider: subscription.provider, flow: "direct", purpose: "renewal", planCode: subscription.plan_code, priceId: price.id,
             organizationId: owner.tenantId, couponRedemptionId: coupon?.redemptionId ?? null, discountAmount: discount,
             subscriptionId: subscription.id, paymentMethodToken: subscription.payment_method_ref, offSession: true,
-            idempotencyKey: `renewal:${subscription.id}:${periodEnd}`,
+            // A retry of a past_due subscription (B9) has its own key: renewal_attempts is the number of the retry
+            idempotencyKey: `renewal:${subscription.id}:${periodEnd}${Number(subscription.renewal_attempts) > 0 ? `:r${subscription.renewal_attempts}` : ""}`,
         }).catch(async (error) => {
             // The failed payment already set the subscription past_due; the reason goes to the log
             await insertLogBackend("chargeRenewal", "PaymentMaintenance", `The renewal of subscription ${subscription.id} failed: ${errorText(error)}`,

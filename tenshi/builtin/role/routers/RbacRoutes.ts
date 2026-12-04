@@ -1,6 +1,7 @@
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
 import RbacController from "@TenshiJS/builtin/role/controllers/RbacController";
 import { ROLE_LIST } from "@TenshiJS/generics/CoreListSpecs";
+import { namedSchema } from "@TenshiJS/openapi/NamedSchemas";
 
 /** The permissions of the role routes (declared by the module roles, tenshi/builtin/role/RolesModule.ts). */
 export const ROLE_PERMISSIONS = Object.freeze({
@@ -12,22 +13,68 @@ export const ROLE_PERMISSIONS = Object.freeze({
     ASSIGN: "role.assign",
 });
 
+const PERMISSION_TEXT = {
+    type: ["object", "null"], required: ["name", "description"],
+    properties: { name: { type: "string" }, description: { type: ["string", "null"] } },
+};
+
+/** One permission of GET /permissions. */
+const PERMISSION_SCHEMA = {
+    type: "object",
+    required: ["key", "module", "name", "description", "texts", "scoped", "scope", "is_ui"],
+    properties: {
+        key: { type: "string" },
+        module: { type: "string" },
+        name: { type: ["string", "null"], description: "For people, in the language of Accept-Language; null when the permission declares no text" },
+        description: { type: ["string", "null"] },
+        texts: { type: ["object", "null"], required: ["en", "es"], properties: { en: PERMISSION_TEXT, es: PERMISSION_TEXT } },
+        scoped: { type: "boolean", description: "It can be given for the rows of the user only (scope own)" },
+        scope: { type: "string", enum: ["platform", "organization"], description: "Where it reaches" },
+        is_ui: { type: "boolean", description: "A screen or menu of the front end (ui.*)" },
+    },
+};
+
+const PERMISSION_EXAMPLE = {
+    key: "organization.billing", module: "billing", name: "Manage billing",
+    description: "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the organization.",
+    texts: {
+        en: { name: "Manage billing", description: "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the organization." },
+        es: { name: "Gestionar los cobros", description: "Contratar, cambiar o cancelar el plan, comprar paquetes de créditos y canjear cupones de la organización." },
+    },
+    scoped: false, scope: "organization", is_ui: false,
+};
+
+const text = (description?: string) => ({ type: "string", ...(description ? { description } : {}) });
+const maybeText = () => ({ type: ["string", "null"] });
+
 /** The "data" of GET /me/context. */
-const CONTEXT_SCHEMA = {
+const CONTEXT_SCHEMA = namedSchema("SessionContext", {
     type: "object",
     required: ["user", "role", "organization", "permissions", "ui", "modules", "tenancy", "preferences", "sessions"],
     properties: {
-        user: { type: "object", properties: { id: { type: "string" }, email: { type: "string", format: "email" }, name: { type: "string" } } },
-        role: { type: "object", properties: { code: { type: "string" }, name: { type: ["string", "null"] }, level: { type: "integer" }, system_key: { type: ["string", "null"], enum: ["super_admin", "admin", "client", "owner", null] } } },
-        organization: { type: ["object", "null"], properties: { id: { type: "string" }, name: { type: ["string", "null"] }, role: { type: "string" } } },
-        permissions: { type: "array", items: { type: "object", properties: { key: { type: "string" }, scope: { type: "string", enum: ["all", "own"] } } } },
-        ui: { type: "array", items: { type: "string" } },
-        modules: { type: "array", items: { type: "string" } },
+        user: { type: "object", required: ["id", "email", "name"], properties: { id: text(), email: { type: "string", format: "email" }, name: text() } },
+        role: {
+            type: "object", required: ["code", "name", "level", "system_key"],
+            properties: { code: text(), name: maybeText(), level: { type: "integer" }, system_key: { type: ["string", "null"], enum: ["super_admin", "admin", "client", "owner", null] } },
+        },
+        organization: {
+            type: ["object", "null"], required: ["id", "name", "role"],
+            properties: { id: text(), name: maybeText(), role: text("The role in this organization") },
+        },
+        permissions: {
+            type: "array",
+            items: { type: "object", required: ["key", "scope"], properties: { key: text(), scope: { type: "string", enum: ["all", "own"] } } },
+        },
+        ui: { type: "array", items: text(), description: "The ui.* keys: the screens and menus the role may show" },
+        modules: { type: "array", items: text(), description: "The modules that are on" },
         tenancy: { type: "string", enum: ["single", "multi"] },
-        preferences: { type: "object", properties: { locale: { type: "string" }, theme: { type: "string" } } },
-        sessions: { type: "object", properties: { max_per_user: { type: "integer", description: "0 = no limit" }, on_limit: { type: "string", enum: ["close_oldest", "refuse_new"] } } },
+        preferences: { type: "object", required: ["locale", "theme"], properties: { locale: text(), theme: text() } },
+        sessions: {
+            type: "object", required: ["max_per_user", "on_limit"],
+            properties: { max_per_user: { type: "integer", description: "0 = no limit" }, on_limit: { type: "string", enum: ["close_oldest", "refuse_new"] } },
+        },
     },
-};
+});
 
 const CONTEXT_EXAMPLE = {
     user: { id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", email: "ana@example.com", name: "Ana Ejemplo" },
@@ -74,6 +121,12 @@ class RbacRoutes extends GenericRoutes {
         this.router.get(`/me/permissions`, (req: Request, res: Response) => controller().myPermissions(this.handler(req, res, "myPermissions")));
         this.router.get(`/me/context`, (req: Request, res: Response) => controller().myContext(this.handler(req, res, "myContext")));
         this.describe("get", base, { summary: "Every role", list: ROLE_LIST });
+        this.describe("get", `/permissions`, {
+            summary: "The catalog of permissions, with a name and description for people in English and Spanish",
+            description: "name and description come in the language of Accept-Language (es or en); texts has both. A permission without texts has name null: show its key.",
+            response: { type: "array", items: PERMISSION_SCHEMA },
+            responseExample: [PERMISSION_EXAMPLE],
+        });
         this.describe("get", `/me/context`, {
             summary: "The context of the session: user, role, organization, permissions, modules, tenancy and preferences",
             description: "One answer for a web to build its menu and its guards. It comes from the cache of the permissions. Any signed-in user may read it.",

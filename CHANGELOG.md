@@ -35,6 +35,12 @@ Tenshi 2.1 adds what a web front end needs from the backend. It is a minor versi
 - **`DELETE /me/email`** cancels the pending change of email.
 - **`npm run tenshi email preview`** writes every email, in every language, light and dark, with an `index.html`; it needs no database and no network.
 
+- **What the front end needs from organizations and billing (2.1i).**
+  - **Organizations:** `POST /organization_invitation/:id/resend` (new token, `TENANCY.INVITATION_MAX_RESENDS`), `send_email` on create, the invitation email is now sent; close an organization on the last paid day (`GET /organization/close_preview`, `DELETE /organization/delete`, `POST /organization/close_undo`, job `tenshi:organization-closings`, nothing is deleted, notices to the members); `members_count`, `plan_code`, `plan_name`, `subscription_status` and `credit_balance` in `GET /organization/get_all`, `active_subscribers` and `trial_subscribers` in the plans.
+  - **Billing:** `POST /me/subscription/resume`; `GET /me/subscription/change/quote` (the same code as the change); `trial_ends_at`, `past_due_since`, `next_retry_at`, `grace_ends_at` and `renewal_attempts` in the subscription; **retries of a failed charge** (`PLANS.RETRY_DAYS`) and notices for the trial that ends (`PLANS.TRIAL_NOTICE_DAYS`) and the charge that failed; the job `tenshi:subscriptions` now runs every **60 minutes** by default and the pace is a live setting (`PLANS.MAINTENANCE_INTERVAL_MINUTES`).
+  - **Contract and texts:** typed answers for organizations, members, invitations, `/me/organizations`, `/me/context`, `/permissions` and the whole billing (`namedSchema`); a name and description in English and Spanish for each permission (`texts`); `data.reason` on the refusals of organizations; Spanish messages (`messages.es.json`, `Accept-Language`); `system notices` for the modules (`noticeUsers`).
+  - New events `organization.closing_scheduled`, `organization.closing_canceled`, `organization.invitation_resent`, `subscription.resumed`, `subscription.renewal_failed`, `subscription.trial_ending`. Migrations `InvitationResend`, `OrganizationClosing`, `SubscriptionRetries`.
+
 ### Changed
 
 - The `admin` role in multi-tenant mode (see above); `organization.close` belongs only to the owner. `tenancy:to-multi` and `tenancy:to-single` adjust the admin role (`to-single` now asks for `migrate to single` and writes a backup).

@@ -24,6 +24,30 @@ export class OrganizationRepository extends GenericRepository {
     async findOrganization(id: string): Promise<Organization | null> {
         return (await this.findById(id, true)) ?? null;
     }
+
+    /** B7: the organization [id] locked until the commit (inside a transaction), or null. A closing, an undo and the job serialize on it. */
+    async lockOrganization(id: string): Promise<Organization | null> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query("SELECT * FROM organizations WHERE id = ? AND is_deleted = 0 LIMIT 1 FOR UPDATE", [id]);
+        return rows.length > 0 ? Object.assign(new Organization(), rows[0]) : null;
+    }
+
+    /** B7: the ids of the active organizations whose scheduled closing day has come (at most [limit], oldest first). */
+    async dueClosings(now: Date, limit: number): Promise<string[]> {
+        const manager = await this.getEntityManager();
+        const rows: Array<{ id: string }> = await manager.query(
+            "SELECT id FROM organizations WHERE status = 'active' AND is_deleted = 0 AND closing_at IS NOT NULL AND closing_at <= ? ORDER BY closing_at LIMIT ?",
+            [now, limit]);
+        return rows.map(row => row.id);
+    }
+
+    /** B7: how many active members the organization has (they lose access when it closes). */
+    async countActiveMembers(id: string): Promise<number> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query(
+            "SELECT COUNT(*) AS total FROM organization_members WHERE organization_id = ? AND status = 'active' AND is_deleted = 0", [id]);
+        return Number(rows[0]?.total ?? 0);
+    }
 }
 
 /** The members of the organizations (a tenant entity). */
@@ -51,6 +75,14 @@ export class OrganizationInvitationRepository extends GenericRepository {
         const manager = await this.getEntityManager();
         const rows = await manager.query(
             "SELECT * FROM organization_invitations WHERE token_hash = ? AND is_deleted = 0 LIMIT 1 FOR UPDATE", [tokenHash]);
+        return rows.length > 0 ? Object.assign(new OrganizationInvitation(), rows[0]) : null;
+    }
+
+    /** The invitation [id] of the organization [organizationId] (never another one), locked until the commit; or null. */
+    async lockInOrganization(organizationId: string, id: number): Promise<OrganizationInvitation | null> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query(
+            "SELECT * FROM organization_invitations WHERE id = ? AND organization_id = ? AND is_deleted = 0 LIMIT 1 FOR UPDATE", [id, organizationId]);
         return rows.length > 0 ? Object.assign(new OrganizationInvitation(), rows[0]) : null;
     }
 }

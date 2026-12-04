@@ -32,15 +32,28 @@ import RegexObject from "tenshi/objects/RegexObject";
 /*
   Json Utils class use all information of the files in the json folder
 */
-// Get the message of json file message
-export function getMessage(key : string): string {
+// The messages in Spanish (messages.es.json): only the keys that have a translation; every other key answers in English
+let spanish_messages: Record<string, string> = {};
+try {
+   spanish_messages = require(ConstGeneral.MESSAGES_ES_JSON);
+} catch (error) {}
+
+/** The language of an Accept-Language header that has messages ("es"), or "en". Only the first (preferred) language counts. */
+export function messageLanguageOf(header: unknown): "en" | "es" {
+  const first = String(Array.isArray(header) ? header[0] ?? "" : header ?? "").split(",")[0].trim().toLowerCase();
+  return /^es(-|_|;|$)/.test(first) ? "es" : "en";
+}
+
+// Get the message of json file message. [language] "es" gives the Spanish text when the key has one (the
+// application may still rewrite a key in its own messages.json: that text wins).
+export function getMessage(key : string, language: "en" | "es" = "en"): string {
 
   if(key === "") {
     return key;
   }
 
   // The application adds its own messages and may rewrite (or translate) the ones of the framework
-  const message = dynamic_messages[key] || messages[key];
+  const message = dynamic_messages[key] || (language === "es" ? spanish_messages[key] : undefined) || messages[key];
   return message ? message : `Message Missed : ${key}`;
 }
 

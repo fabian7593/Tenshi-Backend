@@ -154,6 +154,10 @@ In PowerShell, `npm.ps1` swallows the first `--`; use `npm.cmd run tenshi -- ...
 
 **Configuration.** `MODULES` (a boolean per module) and `UDC.TYPES` are in [CONFIGURATION.md](../CONFIGURATION.md). Generated modules are `enabledByDefault: true`.
 
+### 3.1 A page of a list with its numbers: `enrichPage` (2.1i)
+
+An adapter (`IAdapterFromBody`) can implement `enrichPage(rows, entities)`. `GenericController.getAll` calls it once with the whole page, after the rows are read, and the adapter adds the extra fields with grouped queries (`GROUP BY` over the ids of the page), never one query per row. `OrganizationDTO` uses it to add `members_count`, `plan_code`, `plan_name`, `subscription_status` and `credit_balance`; `PlanController` does the same for `active_subscribers` and `trial_subscribers`.
+
 ## 4. Why it was built this way
 
 - **One declaration per module.** Before, a feature was spread over the app file, the entity list, the migration list and the permissions file. Now `defineModule` is the only place; the app, the CLI and the tests read the same list. See [ADR 0008](../adr/0008-modules-as-single-source-of-truth.md).

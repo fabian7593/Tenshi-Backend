@@ -7,6 +7,7 @@ import { regexFieldSchema } from "tenshi/openapi/RegexSchema";
 import { listQueryParameters } from "tenshi/generics/ListQuery";
 import { envelopeExample, exampleOf } from "tenshi/openapi/Examples";
 import { collectRoutes, DocumentedRoute } from "tenshi/openapi/RouteCollector";
+import { usedNamedSchemas } from "tenshi/openapi/NamedSchemas";
 import { JsonSchema, RouteRegistry, routeRegistry } from "tenshi/openapi/RouteRegistry";
 
 /*
@@ -370,7 +371,10 @@ export async function buildOpenApiDocument(options: BuildOptions = {}): Promise<
     for (const name of Object.keys(context.schemas).sort()) {
         components.schemas[name] = context.schemas[name];
     }
-    addExamples(paths, components.schemas, context.responseExamples);
+    // The schemas written by hand (namedSchema) that some route points to
+    for (const [name, schema] of Object.entries(usedNamedSchemas(paths, components.schemas))) {
+        components.schemas[name] = schema;
+    }    addExamples(paths, components.schemas, context.responseExamples);
 
     const settings = config.OPENAPI;
     return {

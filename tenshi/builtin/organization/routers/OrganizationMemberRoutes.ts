@@ -3,6 +3,7 @@ import OrganizationMemberDTO from "@TenshiJS/builtin/organization/dtos/Organizat
 import OrganizationMemberController from "@TenshiJS/builtin/organization/controllers/OrganizationMemberController";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
 import { MEMBER_LIST } from "@TenshiJS/generics/CoreListSpecs";
+import { ORGANIZATION_MEMBER } from "@TenshiJS/builtin/organization/OrganizationSchemas";
 
 /**
  * The members of the active organization (multi-tenant,; made with the generator of
@@ -50,7 +51,15 @@ class OrganizationMemberRoutes extends GenericRoutes {
         this.describe("post", `${base}/:id/transfer_ownership`, {
             summary: "Hand the ownership of the active organization to another active member (the owner becomes an admin)",
             description: "Only the owner (permission organization.transfer). The sessions of both in the organization end: they enter again with the new role.",
+            response: ORGANIZATION_MEMBER,
         });
+        const memberExample = { id: 7, organization_id: "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70", user_id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", role_code: "member",
+                                status: "active", added_by: null, last_used_at: null, created_date: "2026-01-15T10:30:00.000Z", updated_date: "2026-01-15T10:30:00.000Z" };
+        this.describe("get", `${base}/get_all`, { summary: "The members of the active organization", response: { type: "array", items: ORGANIZATION_MEMBER }, responseExample: [memberExample] });
+        this.describe("get", `${base}/get`, { summary: "One member of the active organization", response: ORGANIZATION_MEMBER, responseExample: memberExample });
+        this.describe("post", `${base}/add`, { summary: "Add a member (by user_id or email) with a role", response: ORGANIZATION_MEMBER, responseExample: memberExample });
+        this.describe("put", `${base}/edit`, { summary: "Change the role or the state of a member (its sessions in the organization end)", response: ORGANIZATION_MEMBER, responseExample: memberExample });
+        this.describe("delete", `${base}/delete`, { summary: "Remove a member (the row stays as removed)", response: ORGANIZATION_MEMBER, responseExample: { ...memberExample, status: "removed" } });
         this.router.delete(`${base}/delete`, (req: Request, res: Response) =>
             controller().removeMember(this.handler(req, res, "deleteOrganizationMember", MEMBER_MANAGE)));
     }

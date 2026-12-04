@@ -29,9 +29,10 @@ import { answerRuleError } from '@TenshiJS/errors/answerRuleError';
 import { ORGANIZATION_RULES } from '@TenshiJS/builtin/organization/utils/OrganizationErrorRules';
 import { activeOrganizationOf } from '@TenshiJS/builtin/organization/controllers/OrganizationController';
 import {
-    OrganizationRuleError, organizationIdOf, parseInvitation, parseInvitationToken, parseMemberChange, parseNewMember,
-    parseOrganizationName, parseSwitchTarget, rowIdOf,
+    OrganizationRuleError, invitationIdParam, organizationIdOf, parseInvitation, parseInvitationResend, parseInvitationToken, parseMemberChange,
+    parseNewMember, parseOrganizationName, parseSwitchTarget, rowIdOf,
 } from '@TenshiJS/builtin/organization/validations/OrganizationValidations';
+import { canResendInvitation, invitationState } from '@TenshiJS/builtin/organization/utils/InvitationState';
 import { OrganizationService } from '@TenshiJS/builtin/organization/services/OrganizationService';
 import { RoleService } from '@TenshiJS/builtin/role/services/RoleService';
 import OrganizationDTO from '@TenshiJS/builtin/organization/dtos/OrganizationDTO';
@@ -64,9 +65,12 @@ afterEach(() => setTenancyModeForTests(null));
 describe('the tenancy of the configuration', () => {
     it('TENANCY has safe defaults, keeps an unknown mode to refuse it, and its mode is a restart key', () => {
         const roles = config.ROLES;
-        expect(normalizeTenancyConfig(undefined, roles)).toEqual({ MODE: 'single', OWNER_ROLE: 'org_owner', MEMBER_ROLE: roles.CLIENT_ROLE, INVITATION_TTL_HOURS: 72 });
+        expect(normalizeTenancyConfig(undefined, roles)).toEqual({ MODE: 'single', OWNER_ROLE: 'org_owner', MEMBER_ROLE: roles.CLIENT_ROLE, INVITATION_TTL_HOURS: 72, INVITATION_MAX_RESENDS: 5 });
         expect(normalizeTenancyConfig({ MODE: ' MULTI ', OWNER_ROLE: 'boss', MEMBER_ROLE: 'MEMBER', INVITATION_TTL_HOURS: 9999 }, roles))
-            .toEqual({ MODE: 'multi', OWNER_ROLE: 'boss', MEMBER_ROLE: 'MEMBER', INVITATION_TTL_HOURS: 720 });
+            .toEqual({ MODE: 'multi', OWNER_ROLE: 'boss', MEMBER_ROLE: 'MEMBER', INVITATION_TTL_HOURS: 720, INVITATION_MAX_RESENDS: 5 });
+        expect(normalizeTenancyConfig({ INVITATION_MAX_RESENDS: 999 }, roles).INVITATION_MAX_RESENDS).toBe(50);
+        expect(normalizeTenancyConfig({ INVITATION_MAX_RESENDS: 0 }, roles).INVITATION_MAX_RESENDS).toBe(0);
+        expect(normalizeTenancyConfig({ INVITATION_MAX_RESENDS: -3 }, roles).INVITATION_MAX_RESENDS).toBe(5);
         expect(normalizeTenancyConfig({ MODE: 'mutli' }, roles).MODE).toBe('mutli');
         expect(tenancyProblems({ ...config, TENANCY: { ...config.TENANCY, MODE: 'mutli' as any } })[0]).toMatch(/single.*multi/);
         expect(tenancyProblems(config)).toEqual([]);
@@ -438,7 +442,16 @@ describe('the answers and the bodies of the routes of the organizations', () => 
         expect(() => parseMemberChange({ status: 'removed' })).toThrow(/status/);
         expect(() => parseMemberChange({})).toThrow(/role_code, status/);
 
-        expect(parseInvitation({ email: 'ANA@example.com', role_code: null })).toEqual({ email: 'ana@example.com', roleCode: null });
+        expect(parseInvitation({ email: 'ANA@example.com', role_code: null })).toEqual({ email: 'ana@example.com', roleCode: null, sendEmail: true });
+        expect(parseInvitation({ email: 'ana@example.com', send_email: false }).sendEmail).toBe(false);
+        expect(() => parseInvitation({ email: 'ana@example.com', send_email: 'no' })).toThrow(/send_email/);
+        expect(parseInvitationResend(undefined)).toEqual({ sendEmail: true });
+        expect(parseInvitationResend({ send_email: false })).toEqual({ sendEmail: false });
+        expect(invitationIdParam(fakeRequest({ params: { id: '7' } as any }))).toBe(7);
+        expect(() => invitationIdParam(fakeRequest({ params: { id: 'x' } as any }))).toThrow(/invitation/);
+        const state = (status: string, hours: number) => invitationState({ status, expires_at: new Date(Date.now() + hours * 3_600_000) });
+        expect([state('pending', 1), state('pending', -1), state('accepted', -1), state('revoked', 1)]).toEqual(['pending', 'expired', 'accepted', 'canceled']);
+        expect([canResendInvitation('pending'), canResendInvitation('expired'), canResendInvitation('accepted'), canResendInvitation('canceled')]).toEqual([true, true, false, false]);
         expect(parseInvitationToken({ token: ` ${'t'.repeat(43)} ` })).toBe('t'.repeat(43));
         expect(() => parseInvitationToken({ token: 5 })).toThrow(/token/);
 
@@ -463,11 +476,11 @@ describe('the answers and the bodies of the routes of the organizations', () => 
         expect(new OrganizationMemberDTO(fakeRequest({ body: undefined as any })).entitiesToResponse(null)).toEqual([]);
         expect(new OrganizationMemberDTO(fakeRequest({ body: undefined as any })).entityFromPutBody()).toEqual({ role_code: undefined, status: undefined });
         const invitations = new OrganizationInvitationDTO(req);
-        expect(invitations.entityFromPostBody()).toEqual({ email: 'e', role_code: 'r' });
+        expect(invitations.entityFromPostBody()).toEqual({ email: 'e', role_code: 'r', send_email: undefined });
         expect(invitations.entityFromPutBody()).toEqual({ token: 't' });
         expect(invitations.entitiesToResponse([{ id: 1, token_hash: 'h' } as any])[0].token_hash).toBeUndefined();
         expect(invitations.entitiesToResponse(null)).toEqual([]);
-        expect(new OrganizationInvitationDTO(fakeRequest({ body: undefined as any })).entityFromPostBody()).toEqual({ email: undefined, role_code: undefined });
+        expect(new OrganizationInvitationDTO(fakeRequest({ body: undefined as any })).entityFromPostBody()).toEqual({ email: undefined, role_code: undefined, send_email: undefined });
         expect(OrganizationService.toResponse({ id: ORG, roleCode: 'r', name: 'n', lastUsedAt: null }, null).current).toBe(false);
     });
 
@@ -489,11 +502,14 @@ describe('the answers and the bodies of the routes of the organizations', () => 
             'organization.created': { organizationId: ORG, name: 'n', ownerId: 'u1' },
             'organization.updated': { organizationId: ORG, changes: {} },
             'organization.closed': { organizationId: ORG, sessionsEnded: 1 },
+            'organization.closing_scheduled': { organizationId: ORG, closesAt: 'x', recurringStopped: true },
+            'organization.closing_canceled': { organizationId: ORG, subscriptionResumed: false },
             'organization.member_added': { organizationId: ORG, userId: 'u', roleCode: 'r', via: 'direct' },
             'organization.member_changed': { organizationId: ORG, userId: 'u', changes: {} },
             'organization.member_removed': { organizationId: ORG, userId: 'u' },
             'organization.ownership_transferred': { organizationId: ORG, fromUserId: 'u', toUserId: 'v' },
             'organization.invitation_created': { organizationId: ORG, invitationId: 1, roleCode: 'r', expiresAt: 'x' },
+            'organization.invitation_resent': { organizationId: ORG, invitationId: 1, expiresAt: 'x', resendCount: 1, sendEmail: true },
             'organization.invitation_accepted': { organizationId: ORG, invitationId: 1, userId: 'u' },
             'organization.invitation_revoked': { organizationId: ORG, invitationId: 1 },
             'organization.switched': { userId: 'u', from: null, to: ORG, platformAdmin: false },
@@ -503,7 +519,7 @@ describe('the answers and the bodies of the routes of the organizations', () => 
             await handlers.get(name)!({ ...event, context });
             expect(recorded).toHaveBeenLastCalledWith(expect.objectContaining({ action: name, context }));
         }
-        expect(recorded.mock.calls.filter(([entry]: any[]) => entry.entity === 'Organization')).toHaveLength(11);
+        expect(recorded.mock.calls.filter(([entry]: any[]) => entry.entity === 'Organization')).toHaveLength(14);
         recorded.mockRestore();
     });
 });

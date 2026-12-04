@@ -13,6 +13,7 @@ import { PendingEvents, subscriptionEvent } from "tenshi/billing/BillingEvents";
 import { EventContext } from "tenshi/events/TenshiEvents";
 import { systemContext } from "tenshi/events/EventContext";
 import { RuleError } from "@TenshiJS/errors/RuleError";
+import { graceEndsAt, nextRetryAt, retryDaysOf } from "tenshi/billing/RetrySchedule";
 
 /*
     The subscriptions to the plans of the database (tables plans and plan_prices).
@@ -41,7 +42,7 @@ import { RuleError } from "@TenshiJS/errors/RuleError";
 */
 
 /** Why a subscription operation was refused. */
-export class SubscriptionError extends RuleError<"not_found" | "invalid_plan" | "already_canceled" | "invalid_request" | "idempotency_key_reused"> {}
+export class SubscriptionError extends RuleError<"not_found" | "invalid_plan" | "already_canceled" | "invalid_request" | "idempotency_key_reused" | "nothing_to_resume" | "closing_scheduled"> {}
 
 /** The job that charges the renewal of a subscription with its saved payment method. */
 export const CHARGE_RENEWAL_JOB = "billing.charge_renewal";
@@ -56,6 +57,10 @@ export interface MaintenanceResult {
     periodsStarted: number;
     /** Notices of prepaid subscriptions that end soon */
     expiringNotices: number;
+    /** B9: retries of a failed renewal charge that were queued */
+    retriesQueued: number;
+    /** B9: notices of free trials that end soon */
+    trialNotices: number;
 }
 
 /** The time zone of the billing calendar (PLANS.TIMEZONE). */
@@ -257,6 +262,9 @@ export class SubscriptionService {
         const subscription = await this.repository.findSubscription(payment.subscription_id, manager);
         if (subscription && (subscription.status === "active" || subscription.status === "trialing")) {
             await this.markPastDue(subscription, manager, events, context);
+        } else if (subscription && subscription.status === "past_due") {
+            // B9: a retry failed too: the owner is told again, with the date of the next one
+            this.addRenewalFailed(subscription, events, context);
         }
         return events;
     }
@@ -274,6 +282,59 @@ export class SubscriptionService {
         });
         events.add("subscription.canceled", { ...subscriptionEvent(subscription, context), atPeriodEnd: true });
         return { subscription, events };
+    }
+
+    /**
+     * B7 (closing an organization): the current subscription of [ownerId] ends at the end of its period (the charges stop now).
+     * No current subscription, or one that already ends there: nothing changes ([changed] false).
+     */
+    async cancelOwnerAtPeriodEnd(ownerId: string, context: EventContext = systemContext()): Promise<{ subscription: Subscription | null; changed: boolean; events: PendingEvents }> {
+        const events = new PendingEvents();
+        const result = await withTransaction(async (manager) => {
+            const current = await this.repository.currentOf(ownerId, manager);
+            if (!current) return { subscription: null, changed: false };
+            if (current.cancel_at_period_end) return { subscription: current, changed: false };
+            Object.assign(current, { cancel_at_period_end: true, canceled_at: new Date() });
+            return { subscription: await this.repository.saveSubscription(current, manager), changed: true };
+        });
+        if (result.subscription && result.changed) {
+            events.add("subscription.canceled", { ...subscriptionEvent(result.subscription, context), atPeriodEnd: true });
+        }
+        return { ...result, events };
+    }
+
+    /**
+     * B2 and B7: undoes the cancel at the end of the period of the current subscription of [ownerId] while its period has not ended.
+     * [onlyId] limits it to one subscription (undoing a closing only resumes the subscription that closing stopped).
+     * Without a current subscription, or one whose period already ended, [resumable] is false (nothing to resume);
+     * one that does not end at the period is already running: [resumed] false (idempotent, no error). No payment is made.
+     */
+    async resumeOwner(ownerId: string, context: EventContext = systemContext(), onlyId: number | null = null, now: Date = new Date()):
+        Promise<{ subscription: Subscription | null; resumable: boolean; resumed: boolean; events: PendingEvents }> {
+        const events = new PendingEvents();
+        const result = await withTransaction(async (manager) => {
+            const current = await this.repository.currentOf(ownerId, manager);
+            if (!current || (onlyId !== null && current.id !== onlyId) || new Date(current.current_period_end) <= now) {
+                return { subscription: current, resumable: false, resumed: false };
+            }
+            if (!current.cancel_at_period_end) return { subscription: current, resumable: true, resumed: false };
+            Object.assign(current, { cancel_at_period_end: false, canceled_at: null });
+            return { subscription: await this.repository.saveSubscription(current, manager), resumable: true, resumed: true };
+        });
+        if (result.subscription && result.resumed) events.add("subscription.resumed", subscriptionEvent(result.subscription, context));
+        return { ...result, events };
+    }
+
+    /** B7: the current subscription of [ownerId] ends now (it is canceled; nothing is refunded). Null when there is none. */
+    async endOwnerNow(ownerId: string, context: EventContext = systemContext()): Promise<{ subscription: Subscription; events: PendingEvents } | null> {
+        const events = new PendingEvents();
+        const ended = await withTransaction(async (manager) => {
+            const current = await this.repository.currentOf(ownerId, manager);
+            if (!current) return null;
+            events.add("subscription.canceled", { ...subscriptionEvent(current, context), atPeriodEnd: false });
+            return this.end(current, "canceled", manager, events, context);
+        });
+        return ended ? { subscription: ended, events } : null;
     }
 
     /**
@@ -340,7 +401,7 @@ export class SubscriptionService {
      */
     async runMaintenance(now: Date = new Date()): Promise<{ result: MaintenanceResult; events: PendingEvents }> {
         const events = new PendingEvents();
-        const result: MaintenanceResult = { canceled: 0, pastDue: 0, expired: 0, renewalsQueued: 0, periodsStarted: 0, expiringNotices: 0 };
+        const result: MaintenanceResult = { canceled: 0, pastDue: 0, expired: 0, renewalsQueued: 0, periodsStarted: 0, expiringNotices: 0, retriesQueued: 0, trialNotices: 0 };
         const plans = ConfigManager.getInstance().getConfig().PLANS;
 
         for (const due of await this.repository.periodEndedBefore(["trialing", "active"], now)) {
@@ -349,6 +410,24 @@ export class SubscriptionService {
         for (const late of await this.repository.pastDueSince(addDays(now, -plans.GRACE_DAYS))) {
             await runWithTenant(late.tenant_id ?? null, () => withTransaction(manager => this.end(late, "expired", manager, events)));
             result.expired++;
+        }
+        // B9: retry number i is due when the subscription has been past_due for RETRY_DAYS[i] days (by date, claimed once)
+        const retryDays = retryDaysOf(plans);
+        for (let attempt = 0; attempt < retryDays.length; attempt++) {
+            for (const late of await this.repository.retriesDue(attempt, addDays(now, -retryDays[attempt]))) {
+                await runWithTenant(late.tenant_id ?? null, async () => {
+                    if (!(await this.repository.claimRetry(late.id, attempt))) return;
+                    await this.enqueueRenewal({ ...late, renewal_attempts: attempt + 1 } as Subscription);
+                    result.retriesQueued++;
+                });
+            }
+        }
+        if (plans.TRIAL_NOTICE_DAYS > 0) {
+            for (const trial of await this.repository.trialsEndingBefore(addDays(now, plans.TRIAL_NOTICE_DAYS), now)) {
+                if (!(await this.repository.claimTrialNotice(trial.id, now))) continue;
+                events.add("subscription.trial_ending", { ...subscriptionEvent(trial), trialEndsAt: new Date(trial.current_period_end).toISOString() });
+                result.trialNotices++;
+            }
         }
         if (plans.EXPIRY_NOTICE_DAYS > 0) {
             for (const ending of await this.repository.expiringBefore(addDays(now, plans.EXPIRY_NOTICE_DAYS))) {
@@ -463,9 +542,23 @@ export class SubscriptionService {
 
     private async markPastDue(subscription: Subscription, manager: EntityManager, events: PendingEvents, context: EventContext = systemContext()): Promise<Subscription> {
         if (subscription.status === "past_due") return subscription;
-        Object.assign(subscription, { status: "past_due", past_due_since: new Date() });
+        // Whole seconds: the column keeps no milliseconds, and the dates computed from it (next retry, end of grace) must match what is stored
+        Object.assign(subscription, { status: "past_due", past_due_since: new Date(Math.floor(Date.now() / 1000) * 1000), renewal_attempts: 0 });
         events.add("subscription.past_due", subscriptionEvent(subscription, context));
-        return this.repository.saveSubscription(subscription, manager);
+        const saved = await this.repository.saveSubscription(subscription, manager);
+        this.addRenewalFailed(saved, events, context);
+        return saved;
+    }
+
+    /** B9: tells that a renewal charge failed, with the date of the next retry (null when none is left) and when it expires. */
+    private addRenewalFailed(subscription: Subscription, events: PendingEvents, context: EventContext): void {
+        const plans = ConfigManager.getInstance().getConfig().PLANS;
+        const retry = nextRetryAt(subscription, plans);
+        events.add("subscription.renewal_failed", {
+            ...subscriptionEvent(subscription, context), attempt: Number(subscription.renewal_attempts ?? 0),
+            nextRetryAt: retry ? retry.toISOString() : null, graceEndsAt: (graceEndsAt(subscription, plans) as Date).toISOString(),
+            canRetry: retry !== null,
+        });
     }
 
     /** It stops being current: canceled (by the owner / an admin) or expired (not renewed). */

@@ -282,6 +282,13 @@ static readonly apiDocs: EntityApiDocs = {
 
 Un campo sin docs recibe el ejemplo que inventa el esquema. Los ejemplos de los cuerpos de las operaciones salen de estos mismos valores. Corre `npm run contract` después de cambiarlos.
 
+
+### 3.1 Avisos del sistema (2.1i)
+
+Un módulo que tiene que avisarle algo a la gente llama a `noticeUsers(userIds, notice)` (`tenshi/builtin/notification/utils/SystemNotice.ts`). Un `SystemNotice` tiene un `code`, un `type` y los textos en inglés y español. La primera vez que se usa un código se crea su definición de notificación (`is_system = 1`, para que nadie la borre); cada persona recibe el aviso en el idioma de sus preferencias, solo por los canales que no apagó (`in_app`, `email`), y el correo usa `notificationEmail`. Nunca lanza error: un aviso que falla queda en el log y el trabajo que lo causó sigue. Lo usan el cierre de una organización (`ORGANIZATION_CLOSING_SCHEDULED`, `..._CANCELED`, `ORGANIZATION_CLOSED`) y la facturación (`SUBSCRIPTION_TRIAL_ENDING`, `SUBSCRIPTION_PAYMENT_FAILED`). Los suscriptores viven en `tenshi/builtin/notification/subscribers/`.
+
+Las rutas de invitaciones **ahora sí envían el correo** (`organizationInvitationEmail`): `POST /organization_invitation/add` y `.../:id/resend` aceptan `send_email` (por defecto `true`; `false` solo devuelve el enlace).
+
 ## 4. Por qué se hizo así
 
 - **Decisión:** el proveedor de correo es una interfaz más una fábrica, y un proveedor al que le falta configuración baja a `log`. Mira el [ADR 0008](../adr/0008-modules-as-single-source-of-truth.md): cada módulo declara sus rutas y permisos en un solo lugar (`defineModule`), y el proveedor de correo sigue la misma forma Adapter + Factory que los adaptadores de base de datos.

@@ -13,7 +13,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | oauth | optional | - | 6 | 1 |
 | users | core | - | 11 | 1 |
 | roles | core | - | 11 | 3 |
-| organizations | optional, on by default | - | 17 | 3 |
+| organizations | optional, on by default | - | 20 | 3 |
 | udc | optional, on by default | - | 10 | 1 |
 | notification | optional, on by default | - | 16 | 2 |
 | logs | core | - | 2 | 1 |
@@ -25,7 +25,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | queue | optional, on by default | - | 4 | 1 |
 | webhooks | optional | queue | 10 | 2 |
 | preferences | optional, on by default | - | 3 | 1 |
-| billing | optional, on by default | - | 28 | 12 |
+| billing | optional, on by default | - | 30 | 12 |
 | payments | optional | billing, queue | 14 | 4 |
 | credits | optional | billing | 16 | 6 |
 | vector | optional | - | 0 | 1 |
@@ -187,14 +187,15 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
 - module: OrganizationsModule.ts
 - routers: OrganizationInvitationRoutes.ts, OrganizationMemberRoutes.ts, OrganizationRoutes.ts
 - controllers: OrganizationController.ts, OrganizationInvitationController.ts, OrganizationMemberController.ts
-- services: InvitationService.ts, MemberService.ts, OrganizationService.ts
+- services: InvitationService.ts, MemberService.ts, OrganizationClosingService.ts, OrganizationService.ts
 - repositories: OrganizationRepositories.ts
 - tests: test/unit/Tenancy.test.ts, test/e2e/Organizations.e2e.test.ts
-- events: organization.closed, organization.created, organization.invitation_accepted, organization.invitation_created, organization.invitation_revoked, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.switched, organization.updated
+- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.created, organization.invitation_accepted, organization.invitation_created, organization.invitation_resent, organization.invitation_revoked, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.switched, organization.updated
 - tables: organization_invitations, organization_members, organizations
 - routes (who may call them):
   - POST /me/organization [login]
   - GET /me/organizations [login]
+  - POST /organization_invitation/{id}/resend [organization.invite]
   - POST /organization_invitation/accept [login]
   - POST /organization_invitation/add [organization.invite]
   - DELETE /organization_invitation/delete [organization.invite]
@@ -207,6 +208,8 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
   - GET /organization_member/get [organization.member_read]
   - GET /organization_member/get_all [organization.member_read]
   - POST /organization/add [organization.create]
+  - GET /organization/close_preview [organization.close]
+  - POST /organization/close_undo [organization.close]
   - DELETE /organization/delete [organization.close]
   - PUT /organization/edit [organization.update]
   - GET /organization/get_all [organization.get_all]
@@ -244,7 +247,7 @@ Notifications and the notifications of each user
 - routers: NotificationRoutes.ts, UserNotificationRoutes.ts
 - controllers: NotificationController.ts, UserNotificationController.ts
 - tests: test/unit/NotificationUtils.test.ts, test/e2e/ModulesReview.e2e.test.ts
-- events: user.registered
+- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, subscription.renewal_failed, subscription.trial_ending, user.registered
 - tables: notifications, user_notifications
 - routes (who may call them):
   - POST /Notification/add [notification.create]
@@ -438,7 +441,7 @@ Plans, subscriptions and quotas
 - controllers: BillingController.ts, CouponController.ts, PlanController.ts
 - services: CouponAdminService.ts, PlanAdminService.ts
 - tests: test/unit/BillingBasics.test.ts, test/integration/Billing.test.ts
-- events: coupon.archived, coupon.created, coupon.deleted, coupon.redeemed, coupon.updated, plan.archived, plan.created, plan.deleted, plan.updated, plan_price.archived, plan_price.created, plan_price.deleted, plan_price.updated, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.past_due, subscription.renewed
+- events: coupon.archived, coupon.created, coupon.deleted, coupon.redeemed, coupon.updated, plan.archived, plan.created, plan.deleted, plan.updated, plan_price.archived, plan_price.created, plan_price.deleted, plan_price.updated, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.past_due, subscription.renewal_failed, subscription.renewed, subscription.resumed
 - tables: billing_trials, coupon_redemptions, coupons, plan_credits, plan_features, plan_limits, plan_prices, plans, subscription_changes, subscription_periods, subscriptions, usage_counters
 - routes (who may call them):
   - POST /coupon/add [role:COUPON]
@@ -454,6 +457,8 @@ Plans, subscriptions and quotas
   - POST /me/subscription [login]
   - POST /me/subscription/cancel [login]
   - POST /me/subscription/change [login]
+  - GET /me/subscription/change/quote [login]
+  - POST /me/subscription/resume [login]
   - GET /me/usage [login]
   - POST /plan_price/add [role:PLAN_PRICE]
   - POST /plan_price/archive [role:PLAN_PRICE]

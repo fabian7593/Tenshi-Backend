@@ -18,6 +18,7 @@ import { AuditLog } from '@TenshiJS/entity/AuditLog';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
 import { snapshotAdminRole } from '../support/rbac';
+import { deleteNoticesOf } from '../support/billing';
 
 /*
     end to end, multi-tenant mode with the admin as the administrator of an organization (Tenshi 2.1): the admin sees
@@ -103,6 +104,7 @@ describeWithDb('e2e: the admin of an organization in multi-tenant mode', () => {
             await ds.query('DELETE FROM role_permissions WHERE role_id = ?', [ownerRole.id]);
             await ds.query('DELETE FROM roles WHERE id = ?', [ownerRole.id]);
         }
+        await deleteNoticesOf(ds, run, startedAt, config.SUPER_ADMIN.USER_EMAIL);
         await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
         await ds.getRepository(User).delete({ email: config.SUPER_ADMIN.USER_EMAIL, created_date: MoreThanOrEqual(startedAt) });
         await ds.getRepository(AuditLog).delete({ created_date: MoreThanOrEqual(startedAt) });

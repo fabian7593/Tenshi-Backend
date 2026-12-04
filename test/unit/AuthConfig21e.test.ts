@@ -130,6 +130,7 @@ describe('the reason of a rule error', () => {
         otherwise: { status: 'FORBIDDEN', key: 'ACCOUNT_SUSPENDED' },
     };
     const http: any = {
+        messageOf: (key: string) => getMessage(key),
         dynamicError: (status: string, key: string) => ({ kind: 'key', status, key }),
         dynamicErrorMessageDirectly: (status: string, message: string, data?: unknown) => ({ kind: 'message', status, message, data }),
     };

@@ -157,6 +157,7 @@ export interface Organization {
     status: string;
     created_by: string | null;
     closed_date: string | null;
+    closing_at: string | null;
     created_date: string;
     updated_date: string;
 }
@@ -254,6 +255,332 @@ export interface UserInput {
     account_status?: string;
     is_deleted?: boolean;
     fail_login_number?: number;
+}
+
+export interface SessionContext {
+    user: { id: string; email: string; name: string };
+    role: { code: string; name: string | null; level: number; system_key: string | null };
+    organization: { id: string; name: string | null; role: string } | null;
+    permissions: Array<{ key: string; scope: string }>;
+    ui: Array<string>;
+    modules: Array<string>;
+    tenancy: string;
+    preferences: { locale: string; theme: string };
+    sessions: { max_per_user: number; on_limit: string };
+}
+
+export interface MyOrganization {
+    organization_id: string;
+    name: string;
+    role_code: string;
+    last_used_at: string | null;
+    current: boolean;
+}
+
+export interface MySubscription {
+    plan: Plan | null;
+    subscription: Subscription | null;
+}
+
+export interface SubscribeResult {
+    payment: BillingPayment | null;
+    next_action: { type: string };
+    subscription: Subscription | null;
+}
+
+export interface Subscription {
+    id: number;
+    user_id: string;
+    plan_code: string;
+    status: string;
+    current_period_start: string;
+    current_period_end: string;
+    cancel_at_period_end: boolean;
+    canceled_at: string | null;
+    trial_ends_at: string | null;
+    past_due_since: string | null;
+    next_retry_at: string | null;
+    grace_ends_at: string | null;
+    renewal_attempts: number;
+    ended_at: string | null;
+    provider: string | null;
+    has_saved_payment_method: boolean;
+    created_date: string;
+}
+
+export interface ChangeResult {
+    change: SubscriptionChange;
+    subscription: Subscription;
+    payment: BillingPayment | null;
+    next_action: { type: string };
+}
+
+export interface ChangeQuote {
+    kind: string;
+    applies: string;
+    in_trial: boolean;
+    from_price_id: number;
+    to_price_id: number;
+    to_plan_code: string;
+    currency: string;
+    current_amount: number;
+    new_amount: number;
+    credit: number;
+    charge_now: number;
+    leftover_credit: number;
+    charge_now_display: string;
+    credit_display: string;
+    effective_at: string;
+    new_period_start: string;
+    new_period_end: string;
+}
+
+export interface ResumeResult {
+    id: number;
+    user_id: string;
+    plan_code: string;
+    status: string;
+    current_period_start: string;
+    current_period_end: string;
+    cancel_at_period_end: boolean;
+    canceled_at: string | null;
+    trial_ends_at: string | null;
+    past_due_since: string | null;
+    next_retry_at: string | null;
+    grace_ends_at: string | null;
+    renewal_attempts: number;
+    ended_at: string | null;
+    provider: string | null;
+    has_saved_payment_method: boolean;
+    created_date: string;
+    resumed: boolean;
+}
+
+export interface Usage {
+    plan: string;
+    metrics: Array<{ metric: string; period: string; limit: number | null; used: number; remaining: number | null; resets_at: string | null }>;
+}
+
+export interface OrganizationInvitationDelivery {
+    id: number;
+    organization_id: string;
+    email: string;
+    role_code: string;
+    status: string;
+    expires_at: string;
+    can_resend: boolean;
+    resend_count: number;
+    last_sent_at: string | null;
+    invited_by: string | null;
+    accepted_by: string | null;
+    accepted_date: string | null;
+    revoked_date: string | null;
+    created_date: string;
+    token: string;
+    accept_url: string;
+    email_sent: boolean;
+}
+
+export interface OrganizationInvitationAccepted {
+    organization_id: string;
+    role_code: string;
+}
+
+export interface OrganizationInvitation {
+    id: number;
+    organization_id: string;
+    email: string;
+    role_code: string;
+    status: string;
+    expires_at: string;
+    can_resend: boolean;
+    resend_count: number;
+    last_sent_at: string | null;
+    invited_by: string | null;
+    accepted_by: string | null;
+    accepted_date: string | null;
+    revoked_date: string | null;
+    created_date: string;
+}
+
+export interface OrganizationMember {
+    id: number;
+    organization_id: string;
+    user_id: string;
+    role_code: string;
+    status: string;
+    added_by: string | null;
+    last_used_at: string | null;
+    created_date: string;
+    updated_date: string;
+}
+
+export interface OrganizationDetail {
+    id: string;
+    name: string;
+    status: string;
+    created_by: string | null;
+    closed_date: string | null;
+    closing_at: string | null;
+    created_date: string;
+    updated_date: string;
+}
+
+export interface OrganizationClosePreview {
+    organization_id: string;
+    closing: string;
+    reason: string;
+    closes_at: string | null;
+    paid_until: string | null;
+    recurring_charge_active: boolean;
+    credits_lost: number | null;
+    members_losing_access: number;
+    plan_code: string | null;
+    subscription_status: string | null;
+    already_scheduled: boolean;
+}
+
+export interface OrganizationCloseUndo {
+    id: string;
+    status: string;
+    subscription_resumed: boolean;
+}
+
+export interface OrganizationCloseResult {
+    id: string;
+    status: string;
+    closes_at: string | null;
+    sessions_ended: number;
+    credits_lost: number;
+}
+
+export interface OrganizationListRow {
+    id: string;
+    name: string;
+    status: string;
+    created_by: string | null;
+    closed_date: string | null;
+    closing_at: string | null;
+    created_date: string;
+    updated_date: string;
+    members_count: number;
+    plan_code: string | null;
+    plan_name: string | null;
+    subscription_status: string | null;
+    credit_balance: number | null;
+}
+
+export interface PlanPriceAdmin {
+    id: number;
+    type: string;
+    amount: number;
+    amount_display: string;
+    currency: string;
+    interval: string | null;
+    interval_count: number;
+    period_count: number | null;
+    trial_days: number;
+    status: string;
+    plan_id: number;
+    provider_price_ids: Record<string, unknown>;
+    sort_order: number;
+}
+
+export interface BillingDeleted {
+    id: number;
+    deleted: boolean;
+}
+
+export interface PlanAdmin {
+    id: number;
+    code: string;
+    name: string;
+    description: string | null;
+    price: number;
+    price_display: string;
+    currency: string;
+    interval: string | null;
+    trial_days: number;
+    features: Array<string>;
+    limits: Array<{ metric: string; limit: number; period: string }>;
+    credits: Array<{ type: string; credits: number }>;
+    is_default: boolean;
+    prices: Array<PlanPriceAdmin>;
+    is_public: boolean;
+    status: string;
+    sort_order: number;
+    active_subscribers: number;
+    trial_subscribers: number;
+}
+
+export interface PlansList {
+    plans: Array<Plan>;
+    default_plan: string;
+    payment_providers: Array<{ name: string; flows: Array<string> }>;
+}
+
+export interface Plan {
+    id: number;
+    code: string;
+    name: string;
+    description: string | null;
+    price: number;
+    price_display: string;
+    currency: string;
+    interval: string | null;
+    trial_days: number;
+    features: Array<string>;
+    limits: Array<{ metric: string; limit: number; period: string }>;
+    credits: Array<{ type: string; credits: number }>;
+    is_default: boolean;
+    prices: Array<PlanPrice>;
+}
+
+export interface PlanPrice {
+    id: number;
+    type: string;
+    amount: number;
+    amount_display: string;
+    currency: string;
+    interval: string | null;
+    interval_count: number;
+    period_count: number | null;
+    trial_days: number;
+    status: string;
+}
+
+export interface SubscriptionChange {
+    id: number;
+    subscription_id: number;
+    from_price_id: number | null;
+    to_price_id: number;
+    kind: string;
+    status: string;
+    effective_at: string;
+    credit: number;
+    charge: number;
+    payment_id: number | null;
+    created_date: string;
+}
+
+export interface BillingPayment {
+    id: number;
+    reference: string;
+    user_id: string;
+    amount: number;
+    amount_display: string;
+    currency: string;
+    status: string;
+    flow: string | null;
+    provider: string;
+    purpose: string;
+    plan_code: string | null;
+    subscription_id: number | null;
+    amount_refunded: number;
+    failure_reason: string | null;
+    created_date: string;
+    succeeded_at: string | null;
+    next_action: Record<string, unknown>;
 }
 
 /** The body of every answer of Tenshi: { status, data, info, pagination? }. */
@@ -865,8 +1192,8 @@ export class TenshiClient {
     }
 
     /** The context of the session: user, role, organization, permissions, modules, tenancy and preferences */
-    getMeContext(): Promise<ApiEnvelope<{ user: { id: string; email: string; name: string }; role: { code: string; name: string | null; level: number; system_key: string | null }; organization: { id: string; name: string | null; role: string } | null; permissions: Array<{ key: string; scope: string }>; ui: Array<string>; modules: Array<string>; tenancy: string; preferences: { locale: string; theme: string }; sessions: { max_per_user: number; on_limit: string } }>> {
-        return this.request<ApiEnvelope<{ user: { id: string; email: string; name: string }; role: { code: string; name: string | null; level: number; system_key: string | null }; organization: { id: string; name: string | null; role: string } | null; permissions: Array<{ key: string; scope: string }>; ui: Array<string>; modules: Array<string>; tenancy: string; preferences: { locale: string; theme: string }; sessions: { max_per_user: number; on_limit: string } }>>("GET", "/me/context");
+    getMeContext(): Promise<ApiEnvelope<SessionContext>> {
+        return this.request<ApiEnvelope<SessionContext>>("GET", "/me/context");
     }
 
     /** GET /me/coupons */
@@ -919,9 +1246,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<Organization>>("POST", "/me/organization", options);
     }
 
-    /** GET /me/organizations */
-    getMeOrganizations(): Promise<ApiEnvelope<Organization>> {
-        return this.request<ApiEnvelope<Organization>>("GET", "/me/organizations");
+    /** The organizations where the user is an active member */
+    getMeOrganizations(): Promise<ApiEnvelope<Array<MyOrganization>>> {
+        return this.request<ApiEnvelope<Array<MyOrganization>>>("GET", "/me/organizations");
     }
 
     /** Change my password */
@@ -994,29 +1321,39 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("DELETE", "/me/sessions/{id}", options);
     }
 
-    /** GET /me/subscription */
-    getMeSubscription(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/me/subscription");
+    /** The plan and the subscription of the user (of the active organization in multi-tenant mode), with the dates that matter */
+    getMeSubscription(): Promise<ApiEnvelope<MySubscription>> {
+        return this.request<ApiEnvelope<MySubscription>>("GET", "/me/subscription");
     }
 
     /** Start the payment of a plan (or its free trial) */
-    postMeSubscription(options: { headers: { "Idempotency-Key": string }; body: { plan_code: string; provider: string; flow: string; payment_method_token: string; manual_method: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/me/subscription", options);
+    postMeSubscription(options: { headers: { "Idempotency-Key": string }; body: { plan_code: string; provider: string; flow: string; payment_method_token: string; manual_method: string } }): Promise<ApiEnvelope<SubscribeResult>> {
+        return this.request<ApiEnvelope<SubscribeResult>>("POST", "/me/subscription", options);
     }
 
-    /** POST /me/subscription/cancel */
-    postMeSubscriptionCancel(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/me/subscription/cancel", options);
+    /** Cancel at the end of the current period (the plan works until then; nothing is refunded) */
+    postMeSubscriptionCancel(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<Subscription>> {
+        return this.request<ApiEnvelope<Subscription>>("POST", "/me/subscription/cancel", options);
     }
 
     /** Change the plan: upgrade now (prorated charge) or downgrade at the end of the period */
-    postMeSubscriptionChange(options: { headers: { "Idempotency-Key": string }; body: { price_id: string; provider: string; flow: string; payment_method_token: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/me/subscription/change", options);
+    postMeSubscriptionChange(options: { headers: { "Idempotency-Key": string }; body: { price_id: string; provider: string; flow: string; payment_method_token: string } }): Promise<ApiEnvelope<ChangeResult>> {
+        return this.request<ApiEnvelope<ChangeResult>>("POST", "/me/subscription/change", options);
     }
 
-    /** GET /me/usage */
-    getMeUsage(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/me/usage");
+    /** What a change of plan would do (up or down, what is charged now, the credit, the dates), changing nothing */
+    getMeSubscriptionChangeQuote(options?: { query?: { price_id?: number } }): Promise<ApiEnvelope<ChangeQuote>> {
+        return this.request<ApiEnvelope<ChangeQuote>>("GET", "/me/subscription/change/quote", options);
+    }
+
+    /** Undo the scheduled cancel of the subscription (while its period has not ended); no payment is made */
+    postMeSubscriptionResume(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<ResumeResult>> {
+        return this.request<ApiEnvelope<ResumeResult>>("POST", "/me/subscription/resume", options);
+    }
+
+    /** The quotas of the plan: the limit, what is used, what is left and when it resets */
+    getMeUsage(): Promise<ApiEnvelope<Usage>> {
+        return this.request<ApiEnvelope<Usage>>("GET", "/me/usage");
     }
 
     /** POST /Notification/add */
@@ -1059,79 +1396,94 @@ export class TenshiClient {
         return this.request<ApiEnvelope<Record<string, unknown>>>("GET", "/openapi.json");
     }
 
-    /** POST /organization_invitation/accept */
-    postOrganizationInvitationAccept(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string }; body: { email: unknown; role_code: unknown } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/organization_invitation/accept", options);
+    /** Send a pending or expired invitation again (a new link; the old one stops working) */
+    postOrganizationInvitationByIdResend(options: { params: { id: string }; query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string }; body: { send_email: boolean } }): Promise<ApiEnvelope<OrganizationInvitationDelivery>> {
+        return this.request<ApiEnvelope<OrganizationInvitationDelivery>>("POST", "/organization_invitation/{id}/resend", options);
     }
 
-    /** Invite an email to the active organization (the answer has the token, only now) */
-    postOrganizationInvitationAdd(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string }; body: { email: string; role_code: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/organization_invitation/add", options);
+    /** The invited user joins the organization (then enter it with POST /me/organization) */
+    postOrganizationInvitationAccept(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string }; body: { email: unknown; role_code: unknown; send_email: unknown } }): Promise<ApiEnvelope<OrganizationInvitationAccepted>> {
+        return this.request<ApiEnvelope<OrganizationInvitationAccepted>>("POST", "/organization_invitation/accept", options);
     }
 
-    /** DELETE /organization_invitation/delete */
-    deleteOrganizationInvitationDelete(options?: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("DELETE", "/organization_invitation/delete", options);
+    /** Invite an email to the active organization (the answer has the token and the link, only now) */
+    postOrganizationInvitationAdd(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string }; body: { email: string; role_code: string; send_email: boolean } }): Promise<ApiEnvelope<OrganizationInvitationDelivery>> {
+        return this.request<ApiEnvelope<OrganizationInvitationDelivery>>("POST", "/organization_invitation/add", options);
     }
 
-    /** GET /organization_invitation/get */
-    getOrganizationInvitationGet(options: { query: { id: string | number; sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/organization_invitation/get", options);
+    /** Cancel a pending invitation */
+    deleteOrganizationInvitationDelete(options?: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<OrganizationInvitation>> {
+        return this.request<ApiEnvelope<OrganizationInvitation>>("DELETE", "/organization_invitation/delete", options);
     }
 
-    /** GET /organization_invitation/get_all */
-    getOrganizationInvitationGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/organization_invitation/get_all", options);
+    /** One invitation of the active organization */
+    getOrganizationInvitationGet(options: { query: { id: string | number; sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<OrganizationInvitation>> {
+        return this.request<ApiEnvelope<OrganizationInvitation>>("GET", "/organization_invitation/get", options);
+    }
+
+    /** The invitations of the active organization (status: pending, accepted, expired or canceled) */
+    getOrganizationInvitationGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<OrganizationInvitation>>> {
+        return this.request<ApiEnvelope<Array<OrganizationInvitation>>>("GET", "/organization_invitation/get_all", options);
     }
 
     /** Hand the ownership of the active organization to another active member (the owner becomes an admin) */
-    postOrganizationMemberByIdTransferOwnership(options: { params: { id: string }; query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { user_id: unknown; email: unknown; role_code: unknown } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/organization_member/{id}/transfer_ownership", options);
+    postOrganizationMemberByIdTransferOwnership(options: { params: { id: string }; query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { user_id: unknown; email: unknown; role_code: unknown } }): Promise<ApiEnvelope<OrganizationMember>> {
+        return this.request<ApiEnvelope<OrganizationMember>>("POST", "/organization_member/{id}/transfer_ownership", options);
     }
 
-    /** POST /organization_member/add */
-    postOrganizationMemberAdd(options: { query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { user_id: unknown; email: unknown; role_code: unknown } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/organization_member/add", options);
+    /** Add a member (by user_id or email) with a role */
+    postOrganizationMemberAdd(options: { query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { user_id: unknown; email: unknown; role_code: unknown } }): Promise<ApiEnvelope<OrganizationMember>> {
+        return this.request<ApiEnvelope<OrganizationMember>>("POST", "/organization_member/add", options);
     }
 
-    /** DELETE /organization_member/delete */
-    deleteOrganizationMemberDelete(options?: { query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("DELETE", "/organization_member/delete", options);
+    /** Remove a member (the row stays as removed) */
+    deleteOrganizationMemberDelete(options?: { query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<OrganizationMember>> {
+        return this.request<ApiEnvelope<OrganizationMember>>("DELETE", "/organization_member/delete", options);
     }
 
-    /** PUT /organization_member/edit */
-    putOrganizationMemberEdit(options: { query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { role_code: unknown; status: unknown } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("PUT", "/organization_member/edit", options);
+    /** Change the role or the state of a member (its sessions in the organization end) */
+    putOrganizationMemberEdit(options: { query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { role_code: unknown; status: unknown } }): Promise<ApiEnvelope<OrganizationMember>> {
+        return this.request<ApiEnvelope<OrganizationMember>>("PUT", "/organization_member/edit", options);
     }
 
-    /** GET /organization_member/get */
-    getOrganizationMemberGet(options: { query: { id: string | number; sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/organization_member/get", options);
+    /** One member of the active organization */
+    getOrganizationMemberGet(options: { query: { id: string | number; sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<OrganizationMember>> {
+        return this.request<ApiEnvelope<OrganizationMember>>("GET", "/organization_member/get", options);
     }
 
-    /** GET /organization_member/get_all */
-    getOrganizationMemberGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/organization_member/get_all", options);
+    /** The members of the active organization */
+    getOrganizationMemberGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<OrganizationMember>>> {
+        return this.request<ApiEnvelope<Array<OrganizationMember>>>("GET", "/organization_member/get_all", options);
     }
 
-    /** POST /organization/add */
-    postOrganizationAdd(options: { body: OrganizationInput }): Promise<ApiEnvelope<Organization>> {
-        return this.request<ApiEnvelope<Organization>>("POST", "/organization/add", options);
+    /** Create an organization (its creator becomes its owner) */
+    postOrganizationAdd(options: { body: OrganizationInput }): Promise<ApiEnvelope<OrganizationDetail>> {
+        return this.request<ApiEnvelope<OrganizationDetail>>("POST", "/organization/add", options);
     }
 
-    /** DELETE /organization/delete */
-    deleteOrganizationDelete(): Promise<ApiEnvelope<Organization>> {
-        return this.request<ApiEnvelope<Organization>>("DELETE", "/organization/delete");
+    /** What closing the organization would do (changes nothing) */
+    getOrganizationClosePreview(): Promise<ApiEnvelope<OrganizationClosePreview>> {
+        return this.request<ApiEnvelope<OrganizationClosePreview>>("GET", "/organization/close_preview");
     }
 
-    /** PUT /organization/edit */
-    putOrganizationEdit(options: { body: OrganizationInput }): Promise<ApiEnvelope<Organization>> {
-        return this.request<ApiEnvelope<Organization>>("PUT", "/organization/edit", options);
+    /** Undo a scheduled closing (the subscription it stopped goes on) */
+    postOrganizationCloseUndo(options: { body: OrganizationInput }): Promise<ApiEnvelope<OrganizationCloseUndo>> {
+        return this.request<ApiEnvelope<OrganizationCloseUndo>>("POST", "/organization/close_undo", options);
     }
 
-    /** GET /organization/get_all */
-    getOrganizationGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<Organization>>> {
-        return this.request<ApiEnvelope<Array<Organization>>>("GET", "/organization/get_all", options);
+    /** Close the organization: on the last paid day when a period is paid ahead, at once otherwise */
+    deleteOrganizationDelete(): Promise<ApiEnvelope<OrganizationCloseResult>> {
+        return this.request<ApiEnvelope<OrganizationCloseResult>>("DELETE", "/organization/delete");
+    }
+
+    /** Rename the active organization */
+    putOrganizationEdit(options: { body: OrganizationInput }): Promise<ApiEnvelope<OrganizationDetail>> {
+        return this.request<ApiEnvelope<OrganizationDetail>>("PUT", "/organization/edit", options);
+    }
+
+    /** Every organization of the platform, with its members, plan, subscription state and credit balance */
+    getOrganizationGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<OrganizationListRow>>> {
+        return this.request<ApiEnvelope<Array<OrganizationListRow>>>("GET", "/organization/get_all", options);
     }
 
     /** Every payment (the admin) */
@@ -1174,64 +1526,64 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/payments/webhooks/{provider}", options);
     }
 
-    /** GET /permissions */
-    getPermissions(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/permissions");
+    /** The catalog of permissions, with a name and description for people in English and Spanish */
+    getPermissions(): Promise<ApiEnvelope<Array<{ key: string; module: string; name: string | null; description: string | null; texts: { en: { name: string; description: string | null } | null; es: { name: string; description: string | null } | null } | null; scoped: boolean; scope: string; is_ui: boolean }>>> {
+        return this.request<ApiEnvelope<Array<{ key: string; module: string; name: string | null; description: string | null; texts: { en: { name: string; description: string | null } | null; es: { name: string; description: string | null } | null } | null; scoped: boolean; scope: string; is_ui: boolean }>>>("GET", "/permissions");
     }
 
-    /** POST /plan_price/add */
-    postPlanPriceAdd(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/plan_price/add", options);
+    /** Create a price of a plan (amounts in minor units) */
+    postPlanPriceAdd(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<PlanPriceAdmin>> {
+        return this.request<ApiEnvelope<PlanPriceAdmin>>("POST", "/plan_price/add", options);
     }
 
-    /** POST /plan_price/archive */
-    postPlanPriceArchive(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/plan_price/archive", options);
+    /** Stop selling a price (its subscriptions keep it) */
+    postPlanPriceArchive(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<PlanPriceAdmin>> {
+        return this.request<ApiEnvelope<PlanPriceAdmin>>("POST", "/plan_price/archive", options);
     }
 
-    /** DELETE /plan_price/delete */
-    deletePlanPriceDelete(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("DELETE", "/plan_price/delete");
+    /** Delete a price nobody used (409 otherwise: archive it) */
+    deletePlanPriceDelete(): Promise<ApiEnvelope<BillingDeleted>> {
+        return this.request<ApiEnvelope<BillingDeleted>>("DELETE", "/plan_price/delete");
     }
 
-    /** PUT /plan_price/edit */
-    putPlanPriceEdit(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("PUT", "/plan_price/edit", options);
+    /** Edit a price nobody used yet (409 otherwise: archive it and create another) */
+    putPlanPriceEdit(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<PlanPriceAdmin>> {
+        return this.request<ApiEnvelope<PlanPriceAdmin>>("PUT", "/plan_price/edit", options);
     }
 
-    /** POST /plan/add */
-    postPlanAdd(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/plan/add", options);
+    /** Create a plan */
+    postPlanAdd(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<PlanAdmin>> {
+        return this.request<ApiEnvelope<PlanAdmin>>("POST", "/plan/add", options);
     }
 
-    /** POST /plan/archive */
-    postPlanArchive(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/plan/archive", options);
+    /** Stop selling a plan (its subscriptions keep it) */
+    postPlanArchive(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<PlanAdmin>> {
+        return this.request<ApiEnvelope<PlanAdmin>>("POST", "/plan/archive", options);
     }
 
-    /** DELETE /plan/delete */
-    deletePlanDelete(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("DELETE", "/plan/delete");
+    /** Delete a plan nobody used (409 otherwise: archive it) */
+    deletePlanDelete(): Promise<ApiEnvelope<BillingDeleted>> {
+        return this.request<ApiEnvelope<BillingDeleted>>("DELETE", "/plan/delete");
     }
 
-    /** PUT /plan/edit */
-    putPlanEdit(options: { query: { id: string | number }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("PUT", "/plan/edit", options);
+    /** Edit a plan (its code never changes) */
+    putPlanEdit(options: { query: { id: string | number }; body?: Record<string, unknown> }): Promise<ApiEnvelope<PlanAdmin>> {
+        return this.request<ApiEnvelope<PlanAdmin>>("PUT", "/plan/edit", options);
     }
 
-    /** GET /plan/get */
-    getPlanGet(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/plan/get");
+    /** One plan with every price */
+    getPlanGet(): Promise<ApiEnvelope<PlanAdmin>> {
+        return this.request<ApiEnvelope<PlanAdmin>>("GET", "/plan/get");
     }
 
-    /** Every plan (also archived and private ones) with its prices */
-    getPlanGetAll(options?: { query?: { sort?: string; order?: string; q?: string; status?: string; is_public?: boolean } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/plan/get_all", options);
+    /** Every plan (also archived and private ones) with its prices and how many subscriptions use it */
+    getPlanGetAll(options?: { query?: { sort?: string; order?: string; q?: string; status?: string; is_public?: boolean } }): Promise<ApiEnvelope<Array<PlanAdmin>>> {
+        return this.request<ApiEnvelope<Array<PlanAdmin>>>("GET", "/plan/get_all", options);
     }
 
-    /** GET /plans */
-    getPlans(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/plans");
+    /** The public plans with their prices, and the payment providers that are on (no login needed) */
+    getPlans(): Promise<ApiEnvelope<PlansList>> {
+        return this.request<ApiEnvelope<PlansList>>("GET", "/plans");
     }
 
     /** DELETE /privacy/account */
@@ -1424,19 +1776,19 @@ export class TenshiClient {
         return this.request<ApiEnvelope<SemanticNote>>("POST", "/semantic_note/search", options);
     }
 
-    /** GET /subscriptions */
-    getSubscriptions(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/subscriptions");
+    /** Every subscription (admin), filtered by user_id, status or plan_code */
+    getSubscriptions(): Promise<ApiEnvelope<Array<Subscription>>> {
+        return this.request<ApiEnvelope<Array<Subscription>>>("GET", "/subscriptions");
     }
 
-    /** POST /subscriptions */
-    postSubscriptions(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/subscriptions", options);
+    /** Assign a plan to a user without a payment (admin) */
+    postSubscriptions(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<Subscription>> {
+        return this.request<ApiEnvelope<Subscription>>("POST", "/subscriptions", options);
     }
 
-    /** PUT /subscriptions/{id} */
-    putSubscriptionsById(options: { params: { id: string }; query: { id: string | number }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("PUT", "/subscriptions/{id}", options);
+    /** Change the plan, the end of the period, the cancel at period end or the status of a subscription (admin) */
+    putSubscriptionsById(options: { params: { id: string }; query: { id: string | number }; body?: Record<string, unknown> }): Promise<ApiEnvelope<Subscription>> {
+        return this.request<ApiEnvelope<Subscription>>("PUT", "/subscriptions/{id}", options);
     }
 
     /** POST /udc/add */

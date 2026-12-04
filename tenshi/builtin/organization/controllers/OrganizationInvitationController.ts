@@ -6,10 +6,19 @@ import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { actorOf } from "@TenshiJS/rbac/RoleGuard";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import OrganizationInvitationDTO from "@TenshiJS/builtin/organization/dtos/OrganizationInvitationDTO";
-import { InvitationService } from "@TenshiJS/builtin/organization/services/InvitationService";
+import { messageLanguageOf } from "@TenshiJS/utils/jsonUtils";
+import { InvitationDelivery, InvitationService } from "@TenshiJS/builtin/organization/services/InvitationService";
 import { activeOrganizationOf } from "@TenshiJS/builtin/organization/controllers/OrganizationController";
 import { ORGANIZATION_RULES } from "@TenshiJS/builtin/organization/utils/OrganizationErrorRules";
-import { parseInvitation, parseInvitationToken, rowIdOf } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
+import {
+    invitationIdParam, parseInvitation, parseInvitationResend, parseInvitationToken, rowIdOf,
+} from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
+
+/** The language of the person who asks (Accept-Language), for the email of an invitation; null when the request names none. */
+function languageOf(reqHandler: RequestHandler): string | null {
+    const header = reqHandler.getRequest().headers?.["accept-language"];
+    return header ? messageLanguageOf(header) : null;
+}
 
 /*
     The invitations of the active organization (see OrganizationInvitationRoutes.ts). get and get_all
@@ -23,15 +32,34 @@ export default class OrganizationInvitationController extends ActionController {
         super(OrganizationInvitation);
     }
 
-    /** POST /organization_invitation/add { email, role_code? }: the answer has the token (only now) */
+    /** POST /organization_invitation/add { email, role_code?, send_email? }: the answer has the token and the link (only now) */
     async invite(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.CREATE, async ({ jwt, httpExec }) => {
             const input = parseInvitation((reqHandler.getAdapter() as OrganizationInvitationDTO).entityFromPostBody());
-            const { invitation, token } = await this.invitations.invite(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationInvitation"),
-                input, eventContextOf(reqHandler.getResponse()));
-            return httpExec.successAction({ ...reqHandler.getAdapter().entityToResponse(invitation), token },
-                ConstMessagesJson.ORGANIZATION_INVITATION_CREATED);
+            const delivery = await this.invitations.invite(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationInvitation"),
+                input, eventContextOf(reqHandler.getResponse()), languageOf(reqHandler));
+            return httpExec.successAction(this.deliveryToResponse(reqHandler, delivery), ConstMessagesJson.ORGANIZATION_INVITATION_CREATED);
         });
+    }
+
+    /** POST /organization_invitation/:id/resend { send_email? }: a new link for a pending or expired invitation */
+    async resend(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, ConstFunctions.UPDATE, async ({ jwt, httpExec }) => {
+            const request = reqHandler.getRequest();
+            const id = invitationIdParam(request);
+            const input = parseInvitationResend(request.body);
+            const delivery = await this.invitations.resend(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationInvitation"),
+                id, input, eventContextOf(reqHandler.getResponse()), languageOf(reqHandler));
+            return httpExec.successAction(this.deliveryToResponse(reqHandler, delivery), ConstMessagesJson.ORGANIZATION_INVITATION_RESENT);
+        });
+    }
+
+    /** The invitation with the token (only now), the link to accept it and whether its email went. */
+    private deliveryToResponse(reqHandler: RequestHandler, delivery: InvitationDelivery): any {
+        return {
+            ...reqHandler.getAdapter().entityToResponse(delivery.invitation),
+            token: delivery.token, accept_url: delivery.acceptUrl, email_sent: delivery.emailSent,
+        };
     }
 
     /** DELETE /organization_invitation/delete?id=: revokes a pending invitation */

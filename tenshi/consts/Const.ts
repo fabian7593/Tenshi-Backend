@@ -226,6 +226,11 @@ export class ConstMessagesJson {
     public static readonly ORGANIZATION_CREATED: string = "ORGANIZATION_CREATED";
     public static readonly ORGANIZATION_UPDATED: string = "ORGANIZATION_UPDATED";
     public static readonly ORGANIZATION_CLOSED: string = "ORGANIZATION_CLOSED";
+    public static readonly ORGANIZATION_CLOSING_SCHEDULED: string = "ORGANIZATION_CLOSING_SCHEDULED";
+    public static readonly ORGANIZATION_CLOSING_CANCELED: string = "ORGANIZATION_CLOSING_CANCELED";
+    public static readonly ORGANIZATION_CLOSE_PREVIEW: string = "ORGANIZATION_CLOSE_PREVIEW";
+    public static readonly ORGANIZATION_CLOSING_ALREADY: string = "ORGANIZATION_CLOSING_ALREADY";
+    public static readonly ORGANIZATION_CLOSING_NONE: string = "ORGANIZATION_CLOSING_NONE";
     public static readonly ORGANIZATION_SWITCHED: string = "ORGANIZATION_SWITCHED";
     public static readonly MY_ORGANIZATIONS: string = "MY_ORGANIZATIONS";
     public static readonly ORGANIZATION_MEMBER_ADDED: string = "ORGANIZATION_MEMBER_ADDED";
@@ -234,6 +239,17 @@ export class ConstMessagesJson {
     public static readonly ORGANIZATION_INVITATION_CREATED: string = "ORGANIZATION_INVITATION_CREATED";
     public static readonly ORGANIZATION_INVITATION_REVOKED: string = "ORGANIZATION_INVITATION_REVOKED";
     public static readonly ORGANIZATION_INVITATION_ACCEPTED: string = "ORGANIZATION_INVITATION_ACCEPTED";
+    public static readonly ORGANIZATION_INVITATION_RESENT: string = "ORGANIZATION_INVITATION_RESENT";
+    public static readonly INVITATION_NOT_FOUND: string = "INVITATION_NOT_FOUND";
+    public static readonly INVITATION_USED: string = "INVITATION_USED";
+    public static readonly INVITATION_REVOKED: string = "INVITATION_REVOKED";
+    public static readonly INVITATION_EXPIRED: string = "INVITATION_EXPIRED";
+    public static readonly INVITATION_OTHER_EMAIL: string = "INVITATION_OTHER_EMAIL";
+    public static readonly INVITATION_NOT_PENDING: string = "INVITATION_NOT_PENDING";
+    public static readonly INVITATION_RESEND_LIMIT: string = "INVITATION_RESEND_LIMIT";
+    public static readonly INVITED_ALREADY_MEMBER: string = "INVITED_ALREADY_MEMBER";
+    public static readonly YOU_ALREADY_MEMBER: string = "YOU_ALREADY_MEMBER";
+    public static readonly ORGANIZATION_IS_CLOSED: string = "ORGANIZATION_IS_CLOSED";
     public static readonly ACCOUNT_NOT_CONFIRMED: string = "ACCOUNT_NOT_CONFIRMED";
     public static readonly ACCOUNT_SUSPENDED: string = "ACCOUNT_SUSPENDED";
     public static readonly CAPABILITIES_SUCCESS: string = "CAPABILITIES_SUCCESS";
@@ -293,6 +309,7 @@ export class ConstGeneral {
 
     //JSON
     public static readonly MESSAGES_JSON: string = "tenshi/data/json/messages.json";
+    public static readonly MESSAGES_ES_JSON: string = "tenshi/data/json/messages.es.json";
     public static readonly DYNAMIC_MESSAGES_JSON: string = "../../src/data/json/messages.json";
 
     //ACTION

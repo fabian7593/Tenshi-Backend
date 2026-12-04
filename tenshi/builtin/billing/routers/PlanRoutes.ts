@@ -1,6 +1,18 @@
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
 import PlanController from "@TenshiJS/builtin/billing/controllers/PlanController";
 import { PLAN_LIST } from "@TenshiJS/generics/CoreListSpecs";
+import { DELETED, PLAN_ADMIN } from "@TenshiJS/builtin/billing/BillingSchemas";
+
+/* The examples of the answers of these routes (the mock servers and the contract tests of a client use them). Amounts are minor units. */
+const PRICE = {
+    id: 12, plan_id: 3, type: "recurring", amount: 700, amount_display: "7.00", currency: "USD", interval: "month", interval_count: 1, period_count: null,
+    trial_days: 7, provider_price_ids: { stripe: "price_1Abc" }, status: "active", sort_order: 0,
+};
+const PLAN = {
+    id: 3, code: "pro", name: "Pro", description: "For small teams", price: 700, price_display: "7.00", currency: "USD", interval: "month", trial_days: 7,
+    prices: [PRICE], features: ["export"], limits: [{ metric: "matches_per_week", limit: 50, period: "week" }], credits: [{ type: "ai", credits: 100 }],
+    is_default: false, is_public: true, status: "active", sort_order: 1,
+};
 
 /** Permission module of the admin routes of the plans: plan.get_all, plan.create, plan.update... */
 export const PLAN_MODULE = "PLAN";
@@ -36,8 +48,16 @@ class PlanRoutes extends GenericRoutes {
         const controller = () => this.getController() as PlanController;
 
         this.router.get(`${base}/get_all`, (req: Request, res: Response) => controller().list(this.handler(req, res, "getPlans")));
-        this.describe("get", `${base}/get_all`, { summary: "Every plan (also archived and private ones) with its prices", list: PLAN_LIST });
+        this.describe("get", `${base}/get_all`, {
+            summary: "Every plan (also archived and private ones) with its prices and how many subscriptions use it", list: PLAN_LIST,
+            response: { type: "array", items: PLAN_ADMIN }, responseExample: [{ ...PLAN, active_subscribers: 12, trial_subscribers: 3 }],
+        });
         this.router.get(`${base}/get`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getPlanById")));
+        this.describe("get", `${base}/get`, { summary: "One plan with every price", response: PLAN_ADMIN, responseExample: { ...PLAN, active_subscribers: 12, trial_subscribers: 3 } });
+        this.describe("post", `${base}/add`, { summary: "Create a plan", response: PLAN_ADMIN, responseExample: PLAN });
+        this.describe("put", `${base}/edit`, { summary: "Edit a plan (its code never changes)", response: PLAN_ADMIN, responseExample: PLAN });
+        this.describe("post", `${base}/archive`, { summary: "Stop selling a plan (its subscriptions keep it)", response: PLAN_ADMIN, responseExample: { ...PLAN, status: "archived" } });
+        this.describe("delete", `${base}/delete`, { summary: "Delete a plan nobody used (409 otherwise: archive it)", response: DELETED, responseExample: { id: 3, deleted: true } });
         this.router.post(`${base}/add`, (req: Request, res: Response) => controller().create(this.handler(req, res, "insertPlan")));
         this.router.put(`${base}/edit`, (req: Request, res: Response) => controller().update(this.handler(req, res, "updatePlan")));
         this.router.post(`${base}/archive`, (req: Request, res: Response) => controller().archive(this.handler(req, res, "archivePlan")));

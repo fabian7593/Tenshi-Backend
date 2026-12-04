@@ -2,6 +2,7 @@ import { RequestHandler } from "@TenshiJS/modules/index";
 import ActionController from "@TenshiJS/generics/Controller/ActionController";
 import { ConstFunctions, ConstHTTPRequest } from "@TenshiJS/consts/Const";
 import { Plan } from "@TenshiJS/entity/Plan";
+import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { memoryListOf } from "@TenshiJS/helpers/RequestParams";
 import { PLAN_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
@@ -37,18 +38,32 @@ export default class PlanController extends ActionController {
         super(Plan);
     }
 
+    /**
+     * B5: adds active_subscribers and trial_subscribers to the plans of one page. One grouped query for the whole page:
+     * the current subscriptions (active / trialing) of the plans, by plan. A plan nobody uses has 0.
+     */
+    private async withSubscribers(plans: Array<Record<string, unknown>>): Promise<Array<Record<string, unknown>>> {
+        if (plans.length === 0) return plans;
+        const dataSource = await Database.getInstance();
+        const rows: Array<{ plan_code: string; status: string; total: string | number }> = await dataSource.query(
+            "SELECT plan_code, status, COUNT(*) AS total FROM subscriptions WHERE current_owner IS NOT NULL AND status IN ('active', 'trialing') " +
+            "AND plan_code IN (?) GROUP BY plan_code, status", [plans.map(plan => String(plan.code))]);
+        const count = (code: unknown, status: string) => Number(rows.find(row => row.plan_code === code && row.status === status)?.total ?? 0);
+        return plans.map(plan => ({ ...plan, active_subscribers: count(plan.code, "active"), trial_subscribers: count(plan.code, "trialing") }));
+    }
+
     /** The plan [id] as the admin sees it, read again after a change. */
     private async view(id: number): Promise<Record<string, unknown>> {
         const plan = (await planCatalog()).byId.get(id);
         if (!plan) throw new BillingRuleError("not_found", "The plan does not exist");
-        return adminPlan(plan);
+        return (await this.withSubscribers([adminPlan(plan)]))[0];
     }
 
-    /** GET /plan/get_all: every plan (also the archived and private ones) with every price */
+    /** GET /plan/get_all: every plan (also the archived and private ones) with every price and its subscribers */
     async list(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ httpExec }) => {
             const { rows, pagination } = memoryListOf(reqHandler.getRequest(), (await planCatalog()).plans.map(adminPlan), PLAN_LIST);
-            return httpExec.successAction(rows, ConstHTTPRequest.GET_ALL_SUCCESS, pagination);
+            return httpExec.successAction(await this.withSubscribers(rows), ConstHTTPRequest.GET_ALL_SUCCESS, pagination);
         });
     }
 

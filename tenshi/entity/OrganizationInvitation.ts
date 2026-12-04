@@ -38,6 +38,14 @@ export class OrganizationInvitation {
   @Column({ type: "datetime" })
   expires_at: Date;
 
+  /** How many times the invitation was sent again (each one made a new token) */
+  @Column({ type: "int", unsigned: true, default: 0 })
+  resend_count: number;
+
+  /** When the token of the invitation was last made (the creation or the last resend) */
+  @Column({ type: "datetime", nullable: true, default: null })
+  last_sent_at: Date | null;
+
   @Column({ type: "varchar", length: 100, nullable: true, default: null })
   invited_by: string | null;
 

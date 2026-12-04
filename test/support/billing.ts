@@ -15,3 +15,19 @@ export async function deleteBillingRecordsOf(ds: DataSource, users: string[] | s
     await ds.query(`DELETE FROM billing_trials WHERE ${byUser.sql}`, byUser.params);
     await ds.query(`DELETE FROM coupon_redemptions WHERE ${byUser.sql}`, byUser.params);
 }
+
+/** The notice codes the framework creates on first use (SystemNotice): the definitions a test run creates are removed with it. */
+const SYSTEM_NOTICE_CODES = ['ORGANIZATION_CLOSING_SCHEDULED', 'ORGANIZATION_CLOSING_CANCELED', 'ORGANIZATION_CLOSED', 'SUBSCRIPTION_TRIAL_ENDING', 'SUBSCRIPTION_PAYMENT_FAILED'];
+
+/**
+ * Removes the notices (user_notifications, written in the background by noticeUsers) of the users of a test whose email starts with
+ * [run] + "-" (and the super admin created by the run), and the definitions of the system notices created since [startedAt].
+ * Call it before the users are deleted: a notice points to its user.
+ */
+export async function deleteNoticesOf(ds: DataSource, run: string, startedAt: Date, superAdminEmail: string): Promise<void> {
+    // The notices are written in the background: give the last ones a moment
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await ds.query('DELETE FROM user_notifications WHERE user_receive IN (SELECT id FROM users WHERE email LIKE ? OR (email = ? AND created_date >= ?))',
+        [`${run}-%`, superAdminEmail, startedAt]);
+    await ds.query('DELETE FROM notifications WHERE is_system = 1 AND code IN (?) AND created_date >= ?', [SYSTEM_NOTICE_CODES, startedAt]);
+}

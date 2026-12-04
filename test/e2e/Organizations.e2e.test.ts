@@ -19,6 +19,7 @@ import { describeWithDb, newRunId } from '../support/testEnv';
 import { grantForTest } from '../support/rbac';
 import { TestTenantNote } from '../support/entities/TestTenantNote';
 import { TestTenantNoteRoutes, testTenantModule } from './fixtures/TestTenantNoteRoutes';
+import { deleteNoticesOf } from '../support/billing';
 
 /*
     end to end, in multi-tenant mode (TENANCY.MODE = "multi") on the e2e database: the
@@ -43,7 +44,7 @@ const ADMIN = config.ROLES.ADMIN_ROLE;
 const PASSWORD = 'Valid#Pass1';
 const emailOf = (who: string) => `${run}-${who}@example.com`;
 const NOTE_KEYS = ['test_tenant_note.get_all', 'test_tenant_note.get_by_id', 'test_tenant_note.create', 'test_tenant_note.update', 'test_tenant_note.delete'];
-const PEOPLE = ['ownerA', 'ownerB', 'member', 'outsider', 'invitee', 'invitee2', 'ownerC'];
+const PEOPLE = ['ownerA', 'ownerB', 'member', 'outsider', 'invitee', 'invitee2', 'invitee3', 'ownerC'];
 
 describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, members and invitations', () => {
     let app: Express;
@@ -123,6 +124,7 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
             await ds.query('DELETE FROM role_permissions WHERE role_id = ?', [ownerRole.id]);
             await ds.query('DELETE FROM roles WHERE id = ?', [ownerRole.id]);
         }
+        await deleteNoticesOf(ds, run, startedAt, config.SUPER_ADMIN.USER_EMAIL);
         await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
         await ds.getRepository(User).delete({ email: config.SUPER_ADMIN.USER_EMAIL, created_date: MoreThanOrEqual(startedAt) });
         await ds.getRepository(AuditLog).delete({ created_date: MoreThanOrEqual(startedAt) });
@@ -402,7 +404,9 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
         const second = await api().post('/organization_invitation/add').set(as('ownerA')).send({ email: emailOf('invitee2') });
         expect((await api().delete('/organization_invitation/delete').query({ id: second.body.data.id }).set(as('ownerB'))).status).toBe(404);
         const revoked = await api().delete('/organization_invitation/delete').query({ id: second.body.data.id }).set(as('ownerA'));
-        expect(revoked.body.data.status).toBe('revoked');
+        // The screens call it canceled (the database keeps revoked)
+        expect(revoked.body.data.status).toBe('canceled');
+        expect(revoked.body.data.can_resend).toBe(false);
         expect((await api().delete('/organization_invitation/delete').query({ id: second.body.data.id }).set(as('ownerA'))).status).toBe(409);
         expect((await api().post('/organization_invitation/accept').set(as('invitee2')).send({ token: second.body.data.token })).status).toBe(409);
 
@@ -413,6 +417,91 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
         const expired = await api().post('/organization_invitation/accept').set(as('invitee2')).send({ token: third.body.data.token });
         expect(expired.status).toBe(409);
         expect(expired.body.info).toMatch(/expired/);
+        // A stable code for the screen, whatever the language of the text
+        expect(expired.body.data).toEqual({ reason: 'invitation_expired' });
+        const spanish = await api().post('/organization_invitation/accept').set({ ...as('invitee2'), 'accept-language': 'es-CR,es;q=0.9' }).send({ token: third.body.data.token });
+        expect(spanish.body.info).toMatch(/venci/);
+        expect(spanish.body.data).toEqual({ reason: 'invitation_expired' });
+    });
+
+    it('invitations: send the email or only share the link; resend with a new link; the state; the limit', async () => {
+        const sent = EmailService.prototype.sendEmail as unknown as jest.Mock;
+        const invite = (body: Record<string, unknown>) => api().post('/organization_invitation/add').set(as('ownerA')).send(body);
+        const mailsTo = (address: string) => sent.mock.calls.filter(([mail]: any[]) => mail.toMail === address).length;
+
+        // Only the link: nothing is sent, the link works
+        const linkOnly = await invite({ email: emailOf('invitee3'), send_email: false });
+        expect(linkOnly.status).toBe(200);
+        expect(linkOnly.body.data).toEqual(expect.objectContaining({ email_sent: false, status: 'pending', can_resend: true, resend_count: 0 }));
+        expect(linkOnly.body.data.accept_url).toContain(encodeURIComponent(linkOnly.body.data.token));
+        expect(mailsTo(emailOf('invitee3'))).toBe(0);
+        expect((await invite({ email: emailOf('invitee3'), send_email: 'yes' })).status).toBe(400);
+
+        // By default the email goes, with the same link
+        const mailed = await invite({ email: emailOf('ghost') });
+        expect(mailed.body.data.email_sent).toBe(true);
+        expect(mailsTo(emailOf('ghost'))).toBe(1);
+        expect(sent.mock.calls.find(([mail]: any[]) => mail.toMail === emailOf('ghost'))[0].message).toContain(encodeURIComponent(mailed.body.data.token));
+
+        // The list shows the state: an old one is expired (calculated), and can still be sent again
+        const ds = await Database.getInstance();
+        await ds.query('UPDATE organization_invitations SET expires_at = ? WHERE id = ?', [new Date(Date.now() - 60_000), linkOnly.body.data.id]);
+        const listed = await api().get('/organization_invitation/get_all').set(as('ownerA'));
+        const row = (id: number) => listed.body.data.find((item: any) => item.id === id);
+        expect(row(linkOnly.body.data.id)).toEqual(expect.objectContaining({ status: 'expired', can_resend: true }));
+        expect(row(mailed.body.data.id)).toEqual(expect.objectContaining({ status: 'pending' }));
+        expect(JSON.stringify(listed.body.data)).not.toContain(linkOnly.body.data.token);
+
+        // Another organization, and a member without organization.invite, cannot send it again
+        const resend = (who: string, id: number, body: Record<string, unknown> = {}) => api().post(`/organization_invitation/${id}/resend`).set(as(who)).send(body);
+        expect((await resend('ownerB', linkOnly.body.data.id)).status).toBe(404);
+        expect((await resend('invitee', linkOnly.body.data.id)).status).toBe(403);
+        expect((await api().post('/organization_invitation/abc/resend').set(as('ownerA')).send({})).status).toBe(400);
+        expect((await resend('ownerA', linkOnly.body.data.id, { send_email: 1 })).status).toBe(400);
+
+        // Resending an expired one: a new link, the old one stops working, a new period
+        const again = await resend('ownerA', linkOnly.body.data.id, { send_email: false });
+        expect(again.status).toBe(200);
+        expect(again.body.data).toEqual(expect.objectContaining({ status: 'pending', resend_count: 1, email_sent: false }));
+        expect(again.body.data.token).not.toBe(linkOnly.body.data.token);
+        expect(new Date(again.body.data.expires_at).getTime()).toBeGreaterThan(Date.now());
+        expect(again.body.info).toMatch(/sent again/);
+        expect((await api().post('/organization_invitation/accept').set(as('invitee3')).send({ token: linkOnly.body.data.token })).status).toBe(404);
+        // With the email: it goes to the invited address with the new link
+        const mailedAgain = await resend('ownerA', mailed.body.data.id);
+        expect(mailedAgain.body.data.email_sent).toBe(true);
+        expect(mailsTo(emailOf('ghost'))).toBe(2);
+        const accepted = await api().post('/organization_invitation/accept').set(as('invitee3')).send({ token: again.body.data.token });
+        expect(accepted.status).toBe(200);
+
+        // Accepted or canceled: 409, each with its own code
+        const used = await resend('ownerA', linkOnly.body.data.id);
+        expect([used.status, used.body.data]).toEqual([409, { reason: 'invitation_used' }]);
+        expect((await api().get('/organization_invitation/get').query({ id: linkOnly.body.data.id }).set(as('ownerA'))).body.data.status).toBe('accepted');
+        const canceled = await api().delete('/organization_invitation/delete').query({ id: mailed.body.data.id }).set(as('ownerA'));
+        expect(canceled.body.data.status).toBe('canceled');
+        const afterCancel = await resend('ownerA', mailed.body.data.id);
+        expect([afterCancel.status, afterCancel.body.data]).toEqual([409, { reason: 'invitation_revoked' }]);
+        expect((await resend('ownerA', 999999999)).status).toBe(404);
+
+        // The limit of resends (TENANCY.INVITATION_MAX_RESENDS, read at every call)
+        const limit = config.TENANCY.INVITATION_MAX_RESENDS;
+        config.TENANCY.INVITATION_MAX_RESENDS = 1;
+        try {
+            const limited = await invite({ email: emailOf('ghost2'), send_email: false });
+            expect((await resend('ownerA', limited.body.data.id, { send_email: false })).status).toBe(200);
+            const over = await resend('ownerA', limited.body.data.id, { send_email: false });
+            expect([over.status, over.body.data]).toEqual([409, { reason: 'resend_limit' }]);
+            const spanishOver = await api().post(`/organization_invitation/${limited.body.data.id}/resend`)
+                .set({ ...as('ownerA'), 'accept-language': 'es' }).send({});
+            expect(spanishOver.body.info).toMatch(/máximo de veces/);
+        } finally {
+            config.TENANCY.INVITATION_MAX_RESENDS = limit;
+        }
+
+        // Audited
+        const audited = await ds.query("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'organization.invitation_resent' AND created_date >= ?", [startedAt]);
+        expect(Number(audited[0].n)).toBeGreaterThanOrEqual(3);
     });
 
     //*************************************** */

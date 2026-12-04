@@ -14,6 +14,11 @@ interface IAdapterFromBody {
     entityToResponse(entity: any): any;
     entitiesToResponse(entities: any[] | null): any;
     entityFromObject?(obj: any, isCreating: boolean): any;
+    /**
+     * Optional, only for GET get_all: adds to the rows of ONE page the numbers that need other tables (counts, sums), read with
+     * grouped queries for the whole page (never one query per row). [rows] are the answers of entitiesToResponse, in the same order.
+     */
+    enrichPage?(rows: any[], entities: any[]): Promise<any[]>;
 }
 
 export default IAdapterFromBody;

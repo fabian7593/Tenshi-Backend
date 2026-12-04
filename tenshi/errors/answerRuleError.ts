@@ -46,17 +46,28 @@ export interface RuleTable {
     otherwise: RuleAnswer;
 }
 
+/** The text of [error] for the client: its messages.json key in the language of the request, or its own message. */
+export function textOf(error: Error, httpExec: HttpAction): string {
+    const key = (error as { messageKey?: string }).messageKey;
+    return key !== undefined ? messageIn(httpExec, key) : error.message;
+}
+
+/** The text of a messages.json key in the language of the request (the English text when the handler cannot tell the language). */
+function messageIn(httpExec: HttpAction, key: string): string {
+    return typeof httpExec.messageOf === "function" ? httpExec.messageOf(key) : getMessage(key);
+}
+
 /** Sends [answer] for [error] (see the forms of RuleAnswer above). */
 async function send(answer: RuleAnswer, error: Error, httpExec: HttpAction, context: RuleContext): Promise<any> {
     if (typeof answer === "function") return answer(error, httpExec, context);
-    if (typeof answer === "string") return httpExec.dynamicErrorMessageDirectly(answer, error.message);
+    if (typeof answer === "string") return httpExec.dynamicErrorMessageDirectly(answer, textOf(error, httpExec));
     if (answer.log) {
         const httpStatus = getStatus(answer.status)?.httpStatus ?? 500;
         await insertLogBackend(context.method ?? "", context.controller ?? "", error.message, httpStatus, ConstStatusJson.ERROR, null, null);
     }
     // A reason is a stable code for the client (data { reason }): the text can change or be translated, the code does not
     if (answer.reason !== undefined) {
-        return httpExec.dynamicErrorMessageDirectly(answer.status, getMessage(answer.key), { reason: answer.reason });
+        return httpExec.dynamicErrorMessageDirectly(answer.status, messageIn(httpExec, answer.key), { reason: answer.reason });
     }
     return httpExec.dynamicError(answer.status, answer.key);
 }

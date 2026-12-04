@@ -9,11 +9,12 @@ import { dateQuery, idParam, pageOf, paginationOf, textQuery } from "@TenshiJS/h
 import { defaultPlanCode, getPlan, getPrice, isPurchasable, listPublicPlans, planCatalog, planToResponse, purchasePrice } from "@TenshiJS/billing/Plans";
 import { CatalogPrice } from "@TenshiJS/billing/PlanCatalog";
 import { billingOwnerOf } from "@TenshiJS/billing/BillingOwner";
+import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { requestHash, requireIdempotencyKey } from "@TenshiJS/payments/PaymentService";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import JWTObject from "@TenshiJS/objects/JWTObject";
-import { changeToResponse, redemptionToResponse } from "@TenshiJS/builtin/billing/dtos/BillingDTO";
+import { changeToResponse, quoteToResponse, redemptionToResponse } from "@TenshiJS/builtin/billing/dtos/BillingDTO";
 
 /** B1, multi-tenant: who may buy, change or cancel the plan of the active organization (and redeem coupons for it). */
 export const BILLING_PERMISSION = "organization.billing";
@@ -198,6 +199,21 @@ export default class BillingController extends ActionController {
         });
     }
 
+    /**
+     * GET /me/subscription/change/quote?price_id= (B1): what the change would do (up or down, what is charged now, the credit for
+     * the days not used, from when it is valid, the dates of the new period) with no side effect. It is the same code as the change.
+     */
+    async quoteChange(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            const priceId = Number(textQuery(reqHandler.getRequest().query.price_id, 20));
+            if (!Number.isInteger(priceId) || priceId <= 0) {
+                throw new SubscriptionError("invalid_request", "price_id is required: the id of the new price (GET /plans)");
+            }
+            return httpExec.successAction(quoteToResponse(await this.services.changes.quote(viewer.userId, priceId)), "SUBSCRIPTION_CHANGE_QUOTE");
+        });
+    }
+
     /** POST /me/coupons/redeem { code } (B1, Idempotency-Key required): the next charges of the owner are discounted. */
     async redeemCoupon(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
@@ -230,7 +246,28 @@ export default class BillingController extends ActionController {
         });
     }
 
-    /** GET /me/usage -> { plan, metrics: [{ metric, period, limit, used, remaining, resets_at }] } */
+    /**
+     * POST /me/subscription/resume (B2): undoes the cancel at the end of the period while the period has not ended. No payment is made:
+     * the subscription renews as before. 409 when there is nothing to resume (no current subscription, or its period already ended) and
+     * while the organization has a closing scheduled (undo that first). A subscription that is not set to end answers 200 with
+     * resumed false, so a retry after a timeout is harmless.
+     */
+    async resume(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            const owner = billingOwnerOf(viewer.userId);
+            if (owner.tenantId !== null) {
+                const rows = await (await Database.getInstance()).query("SELECT closing_at FROM organizations WHERE id = ? LIMIT 1", [owner.tenantId]);
+                if (rows[0]?.closing_at) throw new SubscriptionError("closing_scheduled", "The organization is set to close");
+            }
+            const result = await this.services.subscriptions.resumeOwner(owner.ownerId, eventContextOf(reqHandler.getResponse()));
+            if (!result.resumable || !result.subscription) throw new SubscriptionError("nothing_to_resume", "There is no subscription to resume");
+            await result.events.publish();
+            return httpExec.successAction({ ...subscriptionToResponse(result.subscription), resumed: result.resumed }, "SUBSCRIPTION_RESUMED");
+        });
+    }
+
+    /** GET /me/usage ->{ plan, metrics: [{ metric, period, limit, used, remaining, resets_at }] } */
     async usage(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ viewer, httpExec }) => {
             const { plan, metrics } = await this.services.quotas.usageOf(viewer.userId);

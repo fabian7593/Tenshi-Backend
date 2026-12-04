@@ -30,9 +30,9 @@ export const SECURITY_AUDIT_ACTIONS: ReadonlyArray<string> = Object.freeze([
     // Personal data
     "privacy.data_exported", "privacy.account_deleted",
     // Organizations (multi-tenant, A2b): who enters, leaves, owns or invites, and every bypass of the filter
-    "organization.created", "organization.updated", "organization.closed",
+    "organization.created", "organization.updated", "organization.closed", "organization.closing_scheduled", "organization.closing_canceled",
     "organization.member_added", "organization.member_changed", "organization.member_removed",
-    "organization.invitation_created", "organization.invitation_accepted", "organization.invitation_revoked",
+    "organization.invitation_created", "organization.invitation_accepted", "organization.invitation_revoked", "organization.invitation_resent",
     "organization.switched", "organization.ownership_transferred", "tenant.bypassed",
 ]);
 

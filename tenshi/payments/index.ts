@@ -49,7 +49,8 @@ export function paymentServices(): PaymentServices {
     if (services === null) {
         const subscriptions = new SubscriptionService(new SubscriptionRepository(), canChargeRecurring, async (subscription) => {
             await jobQueue.enqueue(CHARGE_RENEWAL_JOB, { subscriptionId: subscription.id }, {
-                queue: "billing", idempotencyKey: `renewal:${subscription.id}:${new Date(subscription.current_period_end).toISOString()}`,
+                queue: "billing", // A retry (B9) is another job of the same period: renewal_attempts says which one
+                idempotencyKey: `renewal:${subscription.id}:${new Date(subscription.current_period_end).toISOString()}${Number(subscription.renewal_attempts) > 0 ? `:r${subscription.renewal_attempts}` : ""}`,
             });
         });
         const coupons = new CouponService();

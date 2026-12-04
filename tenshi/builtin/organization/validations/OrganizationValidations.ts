@@ -2,7 +2,7 @@ import { Request } from "@TenshiJS/modules/index";
 import { ROLE_CODE } from "@TenshiJS/builtin/role/validations/RoleValidations";
 import { RuleError } from "@TenshiJS/errors/RuleError";
 import { ConstRegex } from "@TenshiJS/consts/Const";
-import { getRegex } from "@TenshiJS/utils/jsonUtils";
+import { getMessage, getRegex } from "@TenshiJS/utils/jsonUtils";
 import { toRegExp } from "@TenshiJS/objects/RegexObject";
 import { normalizeEmail } from "@TenshiJS/helpers/CredentialRules";
 
@@ -21,12 +21,20 @@ export type OrganizationRuleCode =
     | "invitation_used"       // 409
     | "invitation_expired"    // 409
     | "invitation_revoked"    // 409
-    | "invitation_email";     // 403: the invitation is for another email
+    | "invitation_email"      // 403: the invitation is for another email
+    | "resend_limit"          // 409: the invitation was already sent again as many times as allowed
+    | "closing_scheduled"     // 409: the organization is already set to close at the end of its paid period
+    | "closing_not_scheduled"; // 409: there is no scheduled closing to undo
 
 /** A rule of the organizations that refuses the request. The message is safe to show. */
 export class OrganizationRuleError extends RuleError<OrganizationRuleCode> {}
 
 const invalid = (message: string) => new OrganizationRuleError("invalid", message);
+
+/** A rule error whose text is a key of messages.json: the answer says it in the language of the request (Accept-Language). */
+export function organizationRule(code: OrganizationRuleCode, key: string): OrganizationRuleError {
+    return new OrganizationRuleError(code, getMessage(key), key);
+}
 
 /** A UUID (the id of an organization or a user). */
 export const UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -84,9 +92,21 @@ export function parseMemberChange(body: { role_code?: unknown; status?: unknown 
     return { roleCode, status };
 }
 
-/** POST /organization_invitation/add: { email, role_code? }. */
-export function parseInvitation(body: { email?: unknown; role_code?: unknown }): { email: string; roleCode: string | null } {
-    return { email: emailOf(body.email), roleCode: optionalRoleCode(body.role_code) };
+/** send_email of a body: true (default) = the server sends the email; false = only the link is made, to be shared. */
+function sendEmailOf(value: unknown): boolean {
+    if (value === undefined || value === null) return true;
+    if (typeof value !== "boolean") throw invalid("send_email must be true (send the email) or false (only make the link)");
+    return value;
+}
+
+/** POST /organization_invitation/add: { email, role_code?, send_email? }. */
+export function parseInvitation(body: { email?: unknown; role_code?: unknown; send_email?: unknown }): { email: string; roleCode: string | null; sendEmail: boolean } {
+    return { email: emailOf(body.email), roleCode: optionalRoleCode(body.role_code), sendEmail: sendEmailOf(body.send_email) };
+}
+
+/** POST /organization_invitation/:id/resend: { send_email? }. */
+export function parseInvitationResend(body: { send_email?: unknown } | undefined): { sendEmail: boolean } {
+    return { sendEmail: sendEmailOf(body?.send_email) };
 }
 
 /** POST /organization_invitation/accept: { token }. */
@@ -121,6 +141,15 @@ export function memberIdParam(req: Request): number {
     const raw = String(req.params?.id ?? "");
     if (!/^[1-9]\d{0,9}$/.test(raw)) {
         throw invalid("The id of the member is a positive whole number: /organization_member/<id>/transfer_ownership");
+    }
+    return Number(raw);
+}
+
+/** The :id of a route of an invitation (a positive whole number). */
+export function invitationIdParam(req: Request): number {
+    const raw = String(req.params?.id ?? "");
+    if (!/^[1-9]\d{0,9}$/.test(raw)) {
+        throw invalid("The id of the invitation is a positive whole number: /organization_invitation/<id>/resend");
     }
     return Number(raw);
 }

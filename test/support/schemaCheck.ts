@@ -3,7 +3,7 @@ import path from 'path';
 
 /*
     A small validator of JSON schemas of openapi.json (no dependency): $ref, type (one or a list,
-    "null" included), nullable, properties, items, required, enum. It is enough to catch a field
+    "null" included), nullable, anyOf, properties, items, required, enum. It is enough to catch a field
     that the contract types as boolean and the API answers as 0 / 1.
 */
 
@@ -20,6 +20,10 @@ function resolve(schema: any): any {
 export function problemsOf(value: unknown, schema: any, where = '$'): string[] {
     const node = resolve(schema);
     if (!node || typeof node !== 'object') return [];
+    if (Array.isArray(node.anyOf)) {
+        const attempts: string[][] = node.anyOf.map((branch: any) => problemsOf(value, branch, where));
+        return attempts.some(found => found.length === 0) ? [] : attempts.flat();
+    }
     if (value === null) {
         const types = Array.isArray(node.type) ? node.type : [node.type];
         return node.nullable === true || types.includes('null') || node.type === undefined ? [] : [`${where}: null but the contract says ${types.join('|')}`];

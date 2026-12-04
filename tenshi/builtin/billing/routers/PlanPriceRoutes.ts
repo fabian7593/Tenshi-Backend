@@ -1,5 +1,12 @@
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
 import PlanController from "@TenshiJS/builtin/billing/controllers/PlanController";
+import { DELETED, PLAN_PRICE_ADMIN } from "@TenshiJS/builtin/billing/BillingSchemas";
+
+/* The examples of the answers of these routes (the mock servers and the contract tests of a client use them). Amounts are minor units. */
+const PRICE = {
+    id: 12, plan_id: 3, type: "recurring", amount: 700, amount_display: "7.00", currency: "USD", interval: "month", interval_count: 1, period_count: null,
+    trial_days: 7, provider_price_ids: { stripe: "price_1Abc" }, status: "active", sort_order: 0,
+};
 
 /** Permission module of the admin routes of the prices: plan_price.create, plan_price.update... */
 export const PLAN_PRICE_MODULE = "PLAN_PRICE";
@@ -38,6 +45,11 @@ class PlanPriceRoutes extends GenericRoutes {
         this.router.put(`${base}/edit`, (req: Request, res: Response) => controller().updatePrice(this.handler(req, res, "updatePlanPrice")));
         this.router.post(`${base}/archive`, (req: Request, res: Response) => controller().archivePrice(this.handler(req, res, "archivePlanPrice")));
         this.router.delete(`${base}/delete`, (req: Request, res: Response) => controller().removePrice(this.handler(req, res, "deletePlanPrice")));
+
+        this.describe("post", `${base}/add`, { summary: "Create a price of a plan (amounts in minor units)", response: PLAN_PRICE_ADMIN, responseExample: PRICE });
+        this.describe("put", `${base}/edit`, { summary: "Edit a price nobody used yet (409 otherwise: archive it and create another)", response: PLAN_PRICE_ADMIN, responseExample: PRICE });
+        this.describe("post", `${base}/archive`, { summary: "Stop selling a price (its subscriptions keep it)", response: PLAN_PRICE_ADMIN, responseExample: { ...PRICE, status: "archived" } });
+        this.describe("delete", `${base}/delete`, { summary: "Delete a price nobody used (409 otherwise: archive it)", response: DELETED, responseExample: { id: 12, deleted: true } });
     }
 }
 

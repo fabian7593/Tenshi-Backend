@@ -14,7 +14,12 @@
 */
 
 export class RuleError<Code extends string = string> extends Error {
-    constructor(public readonly code: Code, message: string) {
+    /**
+     * [messageKey] (optional): the key of messages.json that says it for the client. The answer then uses the text
+     * of the language of the request (Accept-Language: es has messages.es.json) and [message] is its English text,
+     * for the logs.
+     */
+    constructor(public readonly code: Code, message: string, public readonly messageKey?: string) {
         super(message);
         // The name of the subclass that was built (RoleRuleError...), so logs say which rule failed.
         this.name = new.target.name;

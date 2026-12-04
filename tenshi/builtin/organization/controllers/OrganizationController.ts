@@ -8,6 +8,8 @@ import { actorOf } from "@TenshiJS/rbac/RoleGuard";
 import { TenantRequiredError } from "@TenshiJS/tenancy/TenantContext";
 import OrganizationDTO from "@TenshiJS/builtin/organization/dtos/OrganizationDTO";
 import { OrganizationService } from "@TenshiJS/builtin/organization/services/OrganizationService";
+import { OrganizationClosingService } from "@TenshiJS/builtin/organization/services/OrganizationClosingService";
+import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 import { ORGANIZATION_RULES } from "@TenshiJS/builtin/organization/utils/OrganizationErrorRules";
 import { organizationIdOf, parseOrganizationName, parseSwitchTarget } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
@@ -26,7 +28,8 @@ export function activeOrganizationOf(jwt: JWTObject, entity: string): string {
 */
 export default class OrganizationController extends ActionController {
 
-    constructor(private readonly organizations: OrganizationService = new OrganizationService()) {
+    constructor(private readonly organizations: OrganizationService = new OrganizationService(),
+                private readonly closing: OrganizationClosingService = new OrganizationClosingService()) {
         super(Organization);
     }
 
@@ -48,12 +51,35 @@ export default class OrganizationController extends ActionController {
         });
     }
 
-    /** DELETE /organization/delete?id=: closes the active organization (the super admin, any one) */
+    /**
+     * DELETE /organization/delete?id=: closes the active organization (the super admin, any one): on the last paid day when a
+     * period is paid ahead (status closing_scheduled), at once otherwise (status closed)
+     */
     async close(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
             const id = organizationIdOf(reqHandler.getRequest());
-            const ended = await this.organizations.close(await actorOf(jwt), id, jwt.org ?? null, eventContextOf(reqHandler.getResponse()));
-            return httpExec.successAction({ id, status: "closed", sessions_ended: ended }, ConstMessagesJson.ORGANIZATION_CLOSED);
+            const result = await this.closing.close(await actorOf(jwt), id, jwt.org ?? null, eventContextOf(reqHandler.getResponse()));
+            return httpExec.successAction(result, result.status === "closed" ? ConstMessagesJson.ORGANIZATION_CLOSED : ConstMessagesJson.ORGANIZATION_CLOSING_SCHEDULED);
+        });
+    }
+
+    /** GET /organization/close_preview?id=: what closing would do, changing nothing */
+    async closePreview(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
+            const id = organizationIdOf(reqHandler.getRequest());
+            const actor = await actorOf(jwt);
+            if (!actor.isSuperAdmin && id !== (jwt.org ?? null)) throw new OrganizationRuleError("not_found", "The organization does not exist");
+            return httpExec.successAction(await this.closing.preview(id), ConstMessagesJson.ORGANIZATION_CLOSE_PREVIEW);
+        });
+    }
+
+    /** POST /organization/close_undo?id=: undoes a scheduled closing (the subscription it stopped goes on) */
+    async closeUndo(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
+            const id = organizationIdOf(reqHandler.getRequest());
+            const actor = await actorOf(jwt);
+            if (!actor.isSuperAdmin && id !== (jwt.org ?? null)) throw new OrganizationRuleError("not_found", "The organization does not exist");
+            return httpExec.successAction(await this.closing.undo(id, eventContextOf(reqHandler.getResponse())), ConstMessagesJson.ORGANIZATION_CLOSING_CANCELED);
         });
     }
 

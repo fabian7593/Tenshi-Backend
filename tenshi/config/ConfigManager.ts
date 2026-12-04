@@ -2,6 +2,7 @@
     The configuration of Tenshi: the types of tenshi-config.json, its defaults, the TENSHI_* overrides,
     the validation of unsafe values and the singleton every module reads it from.
 */
+import { allowedIntervalMinutes } from "tenshi/jobs/JobInterval";
 import fs from 'fs';
 import path from 'path';
 import { applyInPlace, changedKeys, parseCandidate, restartKeysOf } from 'tenshi/config/ConfigReload';
@@ -518,6 +519,20 @@ export interface PlansConfig {
     EXPIRY_NOTICE_DAYS: number;
     /** The time zone of the billing calendar: the ends of month and the 29th of February (default UTC) */
     TIMEZONE: string;
+    /**
+     * B9: when a renewal charge fails the subscription is past_due and the same saved method is charged again this many days
+     * after it became past_due (default [1, 2]). Only days before GRACE_DAYS count (at GRACE_DAYS it expires). [] = no retries.
+     */
+    RETRY_DAYS: number[];
+    /** B9: days before a free trial ends when the owner is told (default 3; 0 = no notice) */
+    TRIAL_NOTICE_DAYS: number;
+    /**
+     * How often the job tenshi:subscriptions runs (renewals, retries, past_due, expiry, cancels at period end, scheduled
+     * downgrades, notices). Default 60 (hourly, like the billing of Stripe). It changes while the server runs (no restart);
+     * allowed: 1, 2, 3, 5, 10, 15, 20, 30 minutes or 60, 120, 180, 240, 360, 480, 720, 1440; another number is rounded down.
+     * Everything the job does is by due date, so a longer interval only delays it (never skips or repeats it).
+     */
+    MAINTENANCE_INTERVAL_MINUTES: number;
 }
 
 /**
@@ -973,6 +988,8 @@ export interface TenancyConfig {
     MEMBER_ROLE: string;
     /** Hours an invitation can be accepted (1 to 720) */
     INVITATION_TTL_HOURS: number;
+    /** How many times one invitation may be sent again (0 to 50; 0 = never). Every resend makes a new link and a new period */
+    INVITATION_MAX_RESENDS: number;
 }
 
 /** Consents, data export and account deletion (see tenshi/privacy). */
@@ -2011,6 +2028,7 @@ export function normalizeTenancyConfig(raw: unknown, roles: RolesConfig): Tenanc
         OWNER_ROLE: code(tenancy.OWNER_ROLE, "org_owner"),
         MEMBER_ROLE: code(tenancy.MEMBER_ROLE, roles.CLIENT_ROLE),
         INVITATION_TTL_HOURS: Math.min(720, positiveNumber(tenancy.INVITATION_TTL_HOURS, 72)),
+        INVITATION_MAX_RESENDS: Math.min(50, Math.floor(nonNegativeNumber(tenancy.INVITATION_MAX_RESENDS, 5))),
     };
 }
 
@@ -2170,7 +2188,17 @@ export function normalizePlansConfig(raw: unknown): PlansConfig {
         DOWNGRADE_AT_PERIOD_END: flag(plans.DOWNGRADE_AT_PERIOD_END, true),
         EXPIRY_NOTICE_DAYS: nonNegativeNumber(plans.EXPIRY_NOTICE_DAYS, 7),
         TIMEZONE: isTimeZone(timeZone) ? timeZone : "UTC",
+        RETRY_DAYS: positiveNumberList(plans.RETRY_DAYS, [1, 2]),
+        TRIAL_NOTICE_DAYS: nonNegativeNumber(plans.TRIAL_NOTICE_DAYS, 3),
+        MAINTENANCE_INTERVAL_MINUTES: allowedIntervalMinutes(plans.MAINTENANCE_INTERVAL_MINUTES, 60),
     };
+}
+
+/** A list of positive numbers, without repeats and in order; [fallback] when it is not a list. */
+function positiveNumberList(value: unknown, fallback: number[]): number[] {
+    if (!Array.isArray(value)) return [...fallback];
+    const numbers = value.map(Number).filter(number => Number.isFinite(number) && number > 0);
+    return [...new Set(numbers)].sort((a, b) => a - b);
 }
 
 /** The methods of an HTTP cache rule that make sense: reads only. */

@@ -155,6 +155,10 @@ En PowerShell, `npm.ps1` se come el primer `--`; usa `npm.cmd run tenshi -- ...`
 
 **Configuración.** `MODULES` (un booleano por módulo) y `UDC.TYPES` están en [CONFIGURATION.md](../CONFIGURATION.md). Los módulos generados son `enabledByDefault: true`.
 
+### 3.1 Una página de una lista con sus números: `enrichPage` (2.1i)
+
+Un adaptador (`IAdapterFromBody`) puede implementar `enrichPage(rows, entities)`. `GenericController.getAll` lo llama una sola vez con la página completa, después de leer las filas, y el adaptador agrega los campos extra con consultas agrupadas (`GROUP BY` sobre los ids de la página), nunca una consulta por fila. `OrganizationDTO` lo usa para agregar `members_count`, `plan_code`, `plan_name`, `subscription_status` y `credit_balance`; `PlanController` hace lo mismo con `active_subscribers` y `trial_subscribers`.
+
 ## 4. Por qué se hizo así
 
 - **Una declaración por módulo.** Antes, una función estaba repartida entre el archivo de la aplicación, la lista de entidades, la lista de migraciones y el archivo de permisos. Ahora `defineModule` es el único lugar; la aplicación, la CLI y las pruebas leen la misma lista. Mira el [ADR 0008](../adr/0008-modules-as-single-source-of-truth.md).

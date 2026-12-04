@@ -9,7 +9,7 @@ import JWTObject from "@TenshiJS/objects/JWTObject";
 import RequestHandler from "@TenshiJS/generics/RequestHandler/RequestHandler";
 import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
-import { RoleActor, ownerRoleCode } from "@TenshiJS/rbac/RoleGuard";
+import { ownerRoleCode } from "@TenshiJS/rbac/RoleGuard";
 import { isSuperAdminRole } from "@TenshiJS/rbac/SuperAdmin";
 import { runWithTenant } from "@TenshiJS/tenancy/TenantContext";
 import { ActiveMembership, activeMembershipIn, activeMembershipsOf, touchMembership } from "@TenshiJS/tenancy/Memberships";
@@ -20,7 +20,8 @@ import UserDTO from "@TenshiJS/builtin/user/dtos/UserDTO";
 import { claimsOf } from "@TenshiJS/builtin/auth/services/SessionService";
 import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionService";
 import { OrganizationMemberRepository, OrganizationRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
-import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
+import { OrganizationRuleError, organizationRule } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
+import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 
 /*
     The organizations (multi-tenant): create one (its creator is its first owner), rename
@@ -45,7 +46,7 @@ export class OrganizationService {
         const organization = await this.organizations.findOrganization(id);
         if (organization === null) throw notFound();
         if (organization.status !== "active") {
-            throw new OrganizationRuleError("organization_closed", "The organization is closed");
+            throw organizationRule("organization_closed", ConstMessagesJson.ORGANIZATION_IS_CLOSED);
         }
         return organization;
     }
@@ -77,26 +78,6 @@ export class OrganizationService {
             });
         }
         return this.activeOrganization(id);
-    }
-
-    /**
-     * DELETE /organization/delete?id=: closes [id], which must be the active organization of the actor
-     * (the platform super admin closes any). Its data stays; every session in it ends.
-     */
-    async close(actor: RoleActor, id: string, activeOrganizationId: string | null, context: EventContext): Promise<number> {
-        if (!actor.isSuperAdmin && id !== activeOrganizationId) {
-            // Never says whether another organization exists
-            throw notFound();
-        }
-        await this.activeOrganization(id);
-        const ended = await withTransaction(async () => {
-            await this.organizations.update(id, { status: "closed", closed_date: new Date(), closed_by: actor.userId }, false);
-            const sessions = await this.sessions.endInOrganization(id, null, "organization_closed", actor.userId);
-            await eventBus.publish("organization.closed", { organizationId: id, sessionsEnded: sessions.length, context });
-            return sessions;
-        });
-        await markSessionsEnded(ended);
-        return ended.length;
     }
 
     /** GET /me/organizations: the active memberships of the user (the one used last first). */

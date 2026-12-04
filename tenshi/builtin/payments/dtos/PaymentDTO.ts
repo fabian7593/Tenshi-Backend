@@ -1,3 +1,5 @@
+import ConfigManager from "@TenshiJS/config/ConfigManager";
+import { graceEndsAt, nextRetryAt, trialEndsAt } from "@TenshiJS/billing/RetrySchedule";
 import { Payment } from "@TenshiJS/entity/Payment";
 import { Refund } from "@TenshiJS/entity/Refund";
 import { PaymentProof } from "@TenshiJS/entity/PaymentProof";
@@ -50,6 +52,7 @@ export function paymentEventToResponse(event: PaymentEvent): Record<string, unkn
 }
 
 export function subscriptionToResponse(subscription: Subscription): Record<string, unknown> {
+    const plans = ConfigManager.getInstance().getConfig().PLANS;
     return {
         id: subscription.id,
         user_id: subscription.user_id,
@@ -59,7 +62,12 @@ export function subscriptionToResponse(subscription: Subscription): Record<strin
         current_period_end: subscription.current_period_end,
         cancel_at_period_end: Boolean(subscription.cancel_at_period_end),
         canceled_at: subscription.canceled_at,
+        // B9: the dates a screen needs, all computed from stored dates (null when they do not apply)
+        trial_ends_at: trialEndsAt(subscription),
         past_due_since: subscription.past_due_since,
+        next_retry_at: nextRetryAt(subscription, plans),
+        grace_ends_at: graceEndsAt(subscription, plans),
+        renewal_attempts: Number(subscription.renewal_attempts ?? 0),
         ended_at: subscription.ended_at,
         provider: subscription.provider,
         has_saved_payment_method: Boolean(subscription.payment_method_ref),

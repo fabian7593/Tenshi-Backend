@@ -3,6 +3,7 @@ import OrganizationDTO from "@TenshiJS/builtin/organization/dtos/OrganizationDTO
 import OrganizationController from "@TenshiJS/builtin/organization/controllers/OrganizationController";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
 import { ORGANIZATION_LIST } from "@TenshiJS/generics/CoreListSpecs";
+import { CLOSE_PREVIEW, CLOSE_RESULT, CLOSE_UNDO, MY_ORGANIZATION, ORGANIZATION, ORGANIZATION_LIST_ROW } from "@TenshiJS/builtin/organization/OrganizationSchemas";
 
 /**
  * The organizations (multi-tenant,; made with the generator of automation/, then adapted).
@@ -11,7 +12,9 @@ import { ORGANIZATION_LIST } from "@TenshiJS/generics/CoreListSpecs";
  *   GET    /organization/get_all          every organization of the platform           (organization.get_all)
  *   POST   /organization/add              { name }: create one, the user is its owner   (organization.create)
  *   PUT    /organization/edit             { name }: rename the active organization      (organization.update)
- *   DELETE /organization/delete?id=       close the active organization (data stays)    (organization.close)
+ *   DELETE /organization/delete?id=       close the active organization (data stays; on the last paid day if a period is paid ahead) (organization.close)
+ *   GET    /organization/close_preview?id=  what closing would do, changing nothing    (organization.close)
+ *   POST   /organization/close_undo?id=     undo a scheduled closing                    (organization.close)
  *   GET    /me/organizations              where the user is an active member            (any JWT)
  *   POST   /me/organization               { organization_id | null }: new tokens there  (any JWT)
  */
@@ -49,6 +52,52 @@ class OrganizationRoutes extends GenericRoutes {
             controller().rename(this.handler(req, res, "updateOrganization", ORGANIZATION_PERMISSIONS.UPDATE)));
         this.router.delete(`${base}/delete`, (req: Request, res: Response) =>
             controller().close(this.handler(req, res, "closeOrganization", ORGANIZATION_PERMISSIONS.CLOSE)));
+
+        this.router.get(`${base}/close_preview`, (req: Request, res: Response) =>
+            controller().closePreview(this.handler(req, res, "previewClosingOrganization", ORGANIZATION_PERMISSIONS.CLOSE)));
+        this.router.post(`${base}/close_undo`, (req: Request, res: Response) =>
+            controller().closeUndo(this.handler(req, res, "undoClosingOrganization", ORGANIZATION_PERMISSIONS.CLOSE)));
+
+        const orgExample = { id: "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70", name: "Example Inc.", status: "active", created_by: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                             closed_date: null, closing_at: null, created_date: "2026-01-15T10:30:00.000Z", updated_date: "2026-01-15T10:30:00.000Z" };
+        this.describe("get", `${base}/get_all`, {
+            summary: "Every organization of the platform, with its members, plan, subscription state and credit balance",
+            description: "The numbers are read with grouped queries for the page (never one per row). credit_balance is only present when the credits module is on.",
+            response: { type: "array", items: ORGANIZATION_LIST_ROW },
+            responseExample: [{ ...orgExample, members_count: 4, plan_code: "pro", plan_name: "Pro", subscription_status: "active", credit_balance: 120 }],
+        });
+        this.describe("post", `${base}/add`, { summary: "Create an organization (its creator becomes its owner)", response: ORGANIZATION, responseExample: orgExample });
+        this.describe("put", `${base}/edit`, { summary: "Rename the active organization", response: ORGANIZATION, responseExample: orgExample });
+        this.describe("get", `/me/organizations`, {
+            summary: "The organizations where the user is an active member",
+            response: { type: "array", items: MY_ORGANIZATION },
+            responseExample: [{ organization_id: orgExample.id, name: "Example Inc.", role_code: "owner", last_used_at: "2026-12-01T09:00:00.000Z", current: true }],
+        });
+        this.describe("delete", `${base}/delete`, {
+            summary: "Close the organization: on the last paid day when a period is paid ahead, at once otherwise",
+            description: "With a paid period left the answer has status closing_scheduled and closes_at: the recurring charges stop now, " +
+                "everyone keeps working until that day and the owner can undo it (POST /organization/close_undo). Without one (trial, free plan, " +
+                "past_due, lifetime) it closes at once (status closed, the sessions end, the credits left are lost). Nothing is ever deleted. " +
+                "Look first at GET /organization/close_preview.",
+            response: CLOSE_RESULT,
+            responseExample: { id: orgExample.id, status: "closing_scheduled", closes_at: "2026-12-31T23:59:59.000Z", sessions_ended: 0, credits_lost: 0 },
+        });
+        this.describe("get", `${base}/close_preview`, {
+            summary: "What closing the organization would do (changes nothing)",
+            description: "Query id is the organization. closing is now or at_period_end; closes_at is the last paid day; credits_lost is null when the credits module is off.",
+            response: CLOSE_PREVIEW,
+            responseExample: {
+                organization_id: orgExample.id, closing: "at_period_end", reason: "paid_period", closes_at: "2026-12-31T23:59:59.000Z",
+                paid_until: "2026-12-31T23:59:59.000Z", recurring_charge_active: true, credits_lost: 120, members_losing_access: 4,
+                plan_code: "pro", subscription_status: "active", already_scheduled: false,
+            },
+        });
+        this.describe("post", `${base}/close_undo`, {
+            summary: "Undo a scheduled closing (the subscription it stopped goes on)",
+            description: "Query id is the organization. 409 (reason closing_not_scheduled) when nothing is scheduled.",
+            response: CLOSE_UNDO,
+            responseExample: { id: orgExample.id, status: "active", subscription_resumed: true },
+        });
 
         this.router.get(`/me/organizations`, (req: Request, res: Response) =>
             controller().myOrganizations(this.handler(req, res, "myOrganizations")));

@@ -5,6 +5,8 @@ import { UserNotification } from "@TenshiJS/entity/UserNotification";
 import NotificationRoutes from "@TenshiJS/builtin/notification/routers/NotificationRoutes";
 import UserNotificationRoutes from "@TenshiJS/builtin/notification/routers/UserNotificationRoutes";
 import { registerWelcomeNotification } from "@TenshiJS/builtin/notification/subscribers/WelcomeNotificationSubscriber";
+import { registerOrganizationClosingNotices } from "@TenshiJS/builtin/notification/subscribers/OrganizationClosingNotices";
+import { registerBillingNotices } from "@TenshiJS/builtin/notification/subscribers/BillingNotices";
 import { notificationPrivacyHandler } from "@TenshiJS/builtin/notification/privacy/NotificationPrivacy";
 
 /** Sample module notification: the notifications and what each user received (with the welcome one). */
@@ -17,7 +19,12 @@ export const notificationModule = defineModule({
     entities: [Notification, UserNotification],
     migrations: [coreModuleMigrationsDir("notification")],
     // The welcome notification of every new user (when a notification WELCOME exists)
-    subscribers: (bus) => registerWelcomeNotification(bus),
+    // Plus the notices of the framework (closing of an organization...) to the people they concern
+    subscribers: (bus) => {
+        registerWelcomeNotification(bus);
+        registerOrganizationClosingNotices(bus);
+        registerBillingNotices(bus);
+    },
     privacy: [notificationPrivacyHandler],
     permissions: [
         { module: "NOTIFICATION", actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the notifications" },

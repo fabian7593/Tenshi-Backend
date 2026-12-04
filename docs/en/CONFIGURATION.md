@@ -518,6 +518,7 @@ Single or multi-tenant. See [Multi-tenant](modules/multi-tenant.md). `npm run se
 | `TENANCY.OWNER_ROLE` | string | `"org_owner"` | live | — | Code of the system role of the owners of an organization. Created in multi mode. |
 | `TENANCY.MEMBER_ROLE` | string | `ROLES.CLIENT_ROLE` | live | — | Role of a new member when the invitation does not name one. |
 | `TENANCY.INVITATION_TTL_HOURS` | number (1 to 720) | `72` | live | — | Hours an invitation can be accepted. |
+| `TENANCY.INVITATION_MAX_RESENDS` | number (0 to 50) | `5` | live | — | How many times an invitation can be sent again (`POST /organization_invitation/:id/resend`); then `409` with `reason` `resend_limit`. |
 
 ### FILE_STORAGE
 
@@ -893,6 +894,9 @@ in the database (tables `plans`, `plan_prices`...) and you manage them with the 
 | `PLANS.DOWNGRADE_AT_PERIOD_END` | boolean | `true` | live | — | `true` = a change to a cheaper plan waits for the end of the period. `false` = at once, with a credit. |
 | `PLANS.EXPIRY_NOTICE_DAYS` | number | `7` (`0` allowed) | live | — | Days before a prepaid subscription ends when `billing.subscription_expiring` is published. `0` = no notice. |
 | `PLANS.TIMEZONE` | string (IANA) | `"UTC"` | live | — | Time zone of the billing calendar: ends of month and 29 February. An unknown name becomes `UTC`. |
+| `PLANS.RETRY_DAYS` | list of numbers | `[1, 2]` | live | — | Days after a renewal charge failed (`past_due_since`) when the saved method is charged again. Only days before `PLANS.GRACE_DAYS` count. `[]` = no retries. |
+| `PLANS.TRIAL_NOTICE_DAYS` | number | `3` (`0` allowed) | live | — | Days before a free trial ends when the owner is told (once). `0` = no notice. |
+| `PLANS.MAINTENANCE_INTERVAL_MINUTES` | number | `60` | live | — | How often the job `tenshi:subscriptions` runs: renewals, retries, `past_due`, expiry, cancel at the end of the period, scheduled downgrades and notices. Allowed: 1, 2, 3, 5, 10, 15, 20, 30 minutes or 60, 120, 180, 240, 360, 480, 720, 1440; another number is rounded down. **Live:** a hot reload replaces the task of the scheduler, no restart needed (`JOBS.ENABLED` and `JOBS.TIMEZONE` still need one). Every action is by due date, so a longer interval only delays it. |
 
 `PLANS.CATALOG` and `PLANS.DEFAULT_PLAN` are **no longer read**. If an old file still has them and the
 `plans` table is empty, the start imports them once and prints a warning to remove them; after that they are

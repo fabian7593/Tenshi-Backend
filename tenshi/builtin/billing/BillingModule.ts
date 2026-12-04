@@ -10,6 +10,8 @@ import { PlanCredit } from "@TenshiJS/entity/PlanCredit";
 import { BillingTrial, SubscriptionChange, SubscriptionPeriod } from "@TenshiJS/entity/BillingRecords";
 import { Coupon, CouponRedemption } from "@TenshiJS/entity/Coupon";
 import { registerBilling, runSubscriptionMaintenance } from "@TenshiJS/payments";
+import ConfigManager from "@TenshiJS/config/ConfigManager";
+import { cronEveryMinutes } from "@TenshiJS/jobs/JobInterval";
 import { seedPlans } from "@TenshiJS/billing/PlanSeeder";
 import BillingRoutes from "@TenshiJS/builtin/billing/routers/BillingRoutes";
 import PlanRoutes, { PLAN_MODULE } from "@TenshiJS/builtin/billing/routers/PlanRoutes";
@@ -36,8 +38,9 @@ export const billingModule = defineModule({
     tenantEntities: [Subscription, UsageCounter, BillingTrial, SubscriptionChange, SubscriptionPeriod, CouponRedemption],
     migrations: [coreModuleMigrationsDir("billing")],
     jobs: [
-        // Periods that ended: renew (saved method), cancel, past_due; past_due beyond PLANS.GRACE_DAYS expire
-        { name: "tenshi:subscriptions", cron: "*/10 * * * *", handler: async () => { await runSubscriptionMaintenance(); } },
+        // Periods that ended: renew (saved method), cancel, past_due; retries of a failed charge (PLANS.RETRY_DAYS); past_due beyond PLANS.GRACE_DAYS
+        // expire. Every action is by due date and claimed once, so the pace is a setting (PLANS.MAINTENANCE_INTERVAL_MINUTES, default 60, live)
+        { name: "tenshi:subscriptions", cron: () => cronEveryMinutes(ConfigManager.getInstance().getConfig().PLANS.MAINTENANCE_INTERVAL_MINUTES), handler: async () => { await runSubscriptionMaintenance(); } },
     ],
     // The feature flags of a plan (plan_features) need the plan of each user
     onLoad: () => registerBilling(),
@@ -51,15 +54,22 @@ export const billingModule = defineModule({
         { module: PLAN_PRICE_MODULE, actions: ["CREATE", "UPDATE", "DELETE"], description: "Manage the prices of the plans", scoped: false, scope: "platform" },
         { module: COUPON_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the coupons", scoped: false, scope: "platform" },
         // Multi-tenant: who buys, changes or cancels the plan of the active organization (the owner and the admin)
-        { key: BILLING_PERMISSION, description: "Buy, change and cancel the plan of the active organization, and redeem its coupons", grantTo: ["admin", "owner"] },
+        {
+            key: BILLING_PERMISSION, description: "Buy, change and cancel the plan of the active organization, and redeem its coupons", grantTo: ["admin", "owner"],
+            texts: {
+                en: { name: "Manage billing", description: "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the organization." },
+                es: { name: "Gestionar los cobros", description: "Contratar, cambiar o cancelar el plan, comprar paquetes de créditos y canjear cupones de la organización." },
+            },
+        },
     ],
     udcTypes: ["SUBSCRIPTION_CANCEL_REASON"],
     auditedActions: [
         "subscription.activated", "subscription.renewed", "subscription.past_due", "subscription.canceled", "subscription.expired",
+        "subscription.renewal_failed",
         // The important changes of the catalog
         "plan.created", "plan.updated", "plan.archived", "plan.deleted",
         "plan_price.created", "plan_price.updated", "plan_price.archived", "plan_price.deleted",
-        "subscription.changed", "coupon.redeemed",
+        "subscription.changed", "subscription.resumed", "coupon.redeemed",
         "coupon.created", "coupon.updated", "coupon.archived", "coupon.deleted",
     ],
 });

@@ -29,6 +29,8 @@ export const PAYMENT_RULES: RuleTable[] = [
         codes: {
             not_found: { status: ConstStatusJson.NOT_FOUND, key: "SUBSCRIPTION_NOT_FOUND" },
             already_canceled: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_ALREADY_CANCELED" },
+            nothing_to_resume: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_NOTHING_TO_RESUME", reason: "nothing_to_resume" },
+            closing_scheduled: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_RESUME_CLOSING", reason: "closing_scheduled" },
             idempotency_key_reused: KEY_REUSED,
         },
         otherwise: ConstStatusJson.VALIDATIONS,

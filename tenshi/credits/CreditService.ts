@@ -280,6 +280,25 @@ export class CreditService {
         });
     }
 
+    /**
+     * B7: the owner closes (its organization closes): every available credit is lost, once per [key] (the same key
+     * never takes twice; it answers 0). What a running call holds is not taken (it ends and the wallet stays closed).
+     * The movement is a row "expire" of the ledger (never edited). Answers the credits lost.
+     */
+    async forfeit(owner: CreditOwner, reason: string, key: string): Promise<number> {
+        if (await this.repository.findWallet(owner) === null) return 0;
+        return withTransaction(async (manager) => {
+            const wallet = await this.repository.lockWallet(manager, owner);
+            if (await this.repository.entryByKey(manager, key) !== null) return 0;
+            const amount = wallet.balance - wallet.reserved;
+            if (amount <= 0) return 0;
+            await this.takeFromLots(manager, wallet, amount);
+            await this.write(manager, wallet, "expire", -amount, { reason, reference: `owner:${owner.type}:${owner.id}`, key, createdBy: null });
+            await this.repository.saveNumbers(manager, wallet);
+            return amount;
+        });
+    }
+
     //*************************************** */
     //   The job (tenshi:credits)
     //*************************************** */

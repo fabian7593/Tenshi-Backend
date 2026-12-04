@@ -216,6 +216,11 @@ El viejo `GET /role/get_all` de Tenshi 1.x sigue funcionando y lee los mismos ro
 
 `GET /me/context` responde el rol, sus permisos (clave y alcance `all` u `own`) y las claves `ui.*` de la sesión en una sola llamada (la misma fuente que `GET /me/permissions`).
 
+
+### 3.1 Nombres para las personas (2.1i)
+
+Un permiso de `defineModule` puede llevar `texts: { en: { name, description }, es: { name, description } }` (nombre de hasta 80 caracteres, descripción de hasta 500; el arranque falla si es más largo). `GET /permissions` responde por cada permiso `name` y `description` (en el idioma de `Accept-Language`, inglés por defecto), el `texts` completo, su `scope` y `is_ui`, para que la pantalla que edita roles muestre palabras en vez de claves. Los textos viven en el código del módulo, no en la tabla `permissions`; un permiso sin `texts` responde `name: null` y la pantalla muestra la clave. Los permisos de organizaciones y `organization.billing` los tienen.
+
 ## 4. Por qué se hizo así
 
 - **Un rol por usuario.** Varios roles por usuario volverían ambigua cada comprobación: qué `role` va en el JWT, qué nivel cuenta para la anti-escalada, qué rol muestra la auditoría. Una combinación de permisos es simplemente **otro rol**, creado en una sola petición. Costo: no existe «el usuario es soporte y facturación a la vez». Si lo necesitas más adelante, se puede agregar una tabla `user_roles`; `PermissionService.rolesOf()` es el único lugar que cambiaría. Ver [ADR 0002](../adr/0002-one-role-per-user.md).

@@ -2730,7 +2730,7 @@
           "response": []
         },
         {
-          "name": "GET /me/subscription",
+          "name": "The plan and the subscription of the user (of the active organization in multi-tenant mode), with the dates that matter",
           "request": {
             "method": "GET",
             "header": [
@@ -2754,7 +2754,8 @@
                 "me",
                 "subscription"
               ]
-            }
+            },
+            "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS)."
           },
           "response": []
         },
@@ -2802,7 +2803,7 @@
           "response": []
         },
         {
-          "name": "POST /me/subscription/cancel",
+          "name": "Cancel at the end of the current period (the plan works until then; nothing is refunded)",
           "request": {
             "method": "POST",
             "header": [
@@ -2885,7 +2886,86 @@
           "response": []
         },
         {
-          "name": "GET /me/usage",
+          "name": "What a change of plan would do (up or down, what is charged now, the credit, the dates), changing nothing",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/subscription/change/quote",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "subscription",
+                "change",
+                "quote"
+              ],
+              "query": [
+                {
+                  "key": "price_id",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Query price_id is the new price. It uses the same code as POST /me/subscription/change, so charge_now is what the change charges. applies is now (an upgrade, or a downgrade when PLANS.DOWNGRADE_AT_PERIOD_END is false) or period_end (a downgrade waits for the end of the period)."
+          },
+          "response": []
+        },
+        {
+          "name": "Undo the scheduled cancel of the subscription (while its period has not ended); no payment is made",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/subscription/resume",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "subscription",
+                "resume"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "The subscription renews as before. 409 when there is nothing to resume (no current subscription, or its period already ended) or the organization has a closing scheduled. A subscription that is not set to end answers 200 with resumed false (safe to retry). Multi-tenant: needs organization.billing."
+          },
+          "response": []
+        },
+        {
+          "name": "The quotas of the plan: the limit, what is used, what is left and when it resets",
           "request": {
             "method": "GET",
             "header": [
@@ -2914,7 +2994,7 @@
           "response": []
         },
         {
-          "name": "POST /plan_price/add",
+          "name": "Create a price of a plan (amounts in minor units)",
           "request": {
             "method": "POST",
             "header": [
@@ -2952,7 +3032,7 @@
           "response": []
         },
         {
-          "name": "POST /plan_price/archive",
+          "name": "Stop selling a price (its subscriptions keep it)",
           "request": {
             "method": "POST",
             "header": [
@@ -2990,7 +3070,7 @@
           "response": []
         },
         {
-          "name": "DELETE /plan_price/delete",
+          "name": "Delete a price nobody used (409 otherwise: archive it)",
           "request": {
             "method": "DELETE",
             "header": [
@@ -3019,7 +3099,7 @@
           "response": []
         },
         {
-          "name": "PUT /plan_price/edit",
+          "name": "Edit a price nobody used yet (409 otherwise: archive it and create another)",
           "request": {
             "method": "PUT",
             "header": [
@@ -3057,7 +3137,7 @@
           "response": []
         },
         {
-          "name": "POST /plan/add",
+          "name": "Create a plan",
           "request": {
             "method": "POST",
             "header": [
@@ -3095,7 +3175,7 @@
           "response": []
         },
         {
-          "name": "POST /plan/archive",
+          "name": "Stop selling a plan (its subscriptions keep it)",
           "request": {
             "method": "POST",
             "header": [
@@ -3133,7 +3213,7 @@
           "response": []
         },
         {
-          "name": "DELETE /plan/delete",
+          "name": "Delete a plan nobody used (409 otherwise: archive it)",
           "request": {
             "method": "DELETE",
             "header": [
@@ -3162,7 +3242,7 @@
           "response": []
         },
         {
-          "name": "PUT /plan/edit",
+          "name": "Edit a plan (its code never changes)",
           "request": {
             "method": "PUT",
             "header": [
@@ -3206,7 +3286,7 @@
           "response": []
         },
         {
-          "name": "GET /plan/get",
+          "name": "One plan with every price",
           "request": {
             "method": "GET",
             "header": [
@@ -3235,7 +3315,7 @@
           "response": []
         },
         {
-          "name": "Every plan (also archived and private ones) with its prices",
+          "name": "Every plan (also archived and private ones) with its prices and how many subscriptions use it",
           "request": {
             "method": "GET",
             "header": [
@@ -3291,7 +3371,7 @@
           "response": []
         },
         {
-          "name": "GET /plans",
+          "name": "The public plans with their prices, and the payment providers that are on (no login needed)",
           "request": {
             "method": "GET",
             "header": [
@@ -3314,7 +3394,7 @@
           "response": []
         },
         {
-          "name": "GET /subscriptions",
+          "name": "Every subscription (admin), filtered by user_id, status or plan_code",
           "request": {
             "method": "GET",
             "header": [
@@ -3342,7 +3422,7 @@
           "response": []
         },
         {
-          "name": "POST /subscriptions",
+          "name": "Assign a plan to a user without a payment (admin)",
           "request": {
             "method": "POST",
             "header": [
@@ -3379,7 +3459,7 @@
           "response": []
         },
         {
-          "name": "PUT /subscriptions/{id}",
+          "name": "Change the plan, the end of the period, the cancel at period end or the status of a subscription (admin)",
           "request": {
             "method": "PUT",
             "header": [
@@ -5728,7 +5808,7 @@
           ]
         },
         {
-          "name": "GET /permissions",
+          "name": "The catalog of permissions, with a name and description for people in English and Spanish",
           "request": {
             "method": "GET",
             "header": [
@@ -5751,7 +5831,8 @@
               "path": [
                 "permissions"
               ]
-            }
+            },
+            "description": "name and description come in the language of Accept-Language (es or en); texts has both. A permission without texts has name null: show its key."
           },
           "response": []
         },
@@ -6605,7 +6686,7 @@
           ]
         },
         {
-          "name": "GET /me/organizations",
+          "name": "The organizations where the user is an active member",
           "request": {
             "method": "GET",
             "header": [
@@ -6634,7 +6715,84 @@
           "response": []
         },
         {
-          "name": "POST /organization_invitation/accept",
+          "name": "Send a pending or expired invitation again (a new link; the old one stops working)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_invitation/{{organization_invitation_id}}/resend",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_invitation",
+                "{{organization_invitation_id}}",
+                "resend"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"send_email\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Extends the invitation by TENANCY.INVITATION_TTL_HOURS from now and answers like the creation (token, accept_url, email_sent). An accepted or canceled invitation answers 409 (reason invitation_used / invitation_revoked); more times than TENANCY.INVITATION_MAX_RESENDS answers 409 (reason resend_limit). Needs organization.invite."
+          },
+          "response": []
+        },
+        {
+          "name": "The invited user joins the organization (then enter it with POST /me/organization)",
           "request": {
             "method": "POST",
             "header": [
@@ -6698,7 +6856,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"email\": null,\n    \"role_code\": null\n}",
+              "raw": "{\n    \"email\": null,\n    \"role_code\": null,\n    \"send_email\": null\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6800,7 +6958,7 @@
           ]
         },
         {
-          "name": "DELETE /organization_invitation/delete",
+          "name": "Cancel a pending invitation",
           "request": {
             "method": "DELETE",
             "header": [
@@ -6866,7 +7024,7 @@
           "response": []
         },
         {
-          "name": "GET /organization_invitation/get",
+          "name": "One invitation of the active organization",
           "request": {
             "method": "GET",
             "header": [
@@ -6936,7 +7094,7 @@
           "response": []
         },
         {
-          "name": "GET /organization_invitation/get_all",
+          "name": "The invitations of the active organization (status: pending, accepted, expired or canceled)",
           "request": {
             "method": "GET",
             "header": [
@@ -7089,7 +7247,7 @@
           "response": []
         },
         {
-          "name": "POST /organization_member/add",
+          "name": "Add a member (by user_id or email) with a role",
           "request": {
             "method": "POST",
             "header": [
@@ -7164,7 +7322,7 @@
           "response": []
         },
         {
-          "name": "DELETE /organization_member/delete",
+          "name": "Remove a member (the row stays as removed)",
           "request": {
             "method": "DELETE",
             "header": [
@@ -7230,7 +7388,7 @@
           "response": []
         },
         {
-          "name": "PUT /organization_member/edit",
+          "name": "Change the role or the state of a member (its sessions in the organization end)",
           "request": {
             "method": "PUT",
             "header": [
@@ -7305,7 +7463,7 @@
           "response": []
         },
         {
-          "name": "GET /organization_member/get",
+          "name": "One member of the active organization",
           "request": {
             "method": "GET",
             "header": [
@@ -7375,7 +7533,7 @@
           "response": []
         },
         {
-          "name": "GET /organization_member/get_all",
+          "name": "The members of the active organization",
           "request": {
             "method": "GET",
             "header": [
@@ -7502,7 +7660,76 @@
           ]
         },
         {
-          "name": "DELETE /organization/delete",
+          "name": "What closing the organization would do (changes nothing)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/close_preview",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "close_preview"
+              ]
+            },
+            "description": "Query id is the organization. closing is now or at_period_end; closes_at is the last paid day; credits_lost is null when the credits module is off."
+          },
+          "response": []
+        },
+        {
+          "name": "Undo a scheduled closing (the subscription it stopped goes on)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/close_undo",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "close_undo"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"<name>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Query id is the organization. 409 (reason closing_not_scheduled) when nothing is scheduled."
+          },
+          "response": []
+        },
+        {
+          "name": "Close the organization: on the last paid day when a period is paid ahead, at once otherwise",
           "request": {
             "method": "DELETE",
             "header": [
@@ -7526,12 +7753,13 @@
                 "organization",
                 "delete"
               ]
-            }
+            },
+            "description": "With a paid period left the answer has status closing_scheduled and closes_at: the recurring charges stop now, everyone keeps working until that day and the owner can undo it (POST /organization/close_undo). Without one (trial, free plan, past_due, lifetime) it closes at once (status closed, the sessions end, the credits left are lost). Nothing is ever deleted. Look first at GET /organization/close_preview."
           },
           "response": []
         },
         {
-          "name": "PUT /organization/edit",
+          "name": "Rename the active organization",
           "request": {
             "method": "PUT",
             "header": [
@@ -7569,7 +7797,7 @@
           "response": []
         },
         {
-          "name": "GET /organization/get_all",
+          "name": "Every organization of the platform, with its members, plan, subscription state and credit balance",
           "request": {
             "method": "GET",
             "header": [
@@ -7635,7 +7863,8 @@
                   "disabled": true
                 }
               ]
-            }
+            },
+            "description": "The numbers are read with grouped queries for the page (never one per row). credit_balance is only present when the credits module is on."
           },
           "response": []
         }

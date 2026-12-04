@@ -5,8 +5,8 @@ import { EventContext } from "tenshi/events/TenshiEvents";
 import { withTransaction } from "tenshi/persistance/Transaction";
 import { isDuplicateKeyError } from "tenshi/queue/JobRepository";
 import { getPrice, planCatalog } from "tenshi/billing/Plans";
-import { addInterval } from "tenshi/billing/Periods";
-import { isUpgrade, prorate } from "tenshi/billing/Proration";
+import { CatalogPrice } from "tenshi/billing/PlanCatalog";
+import { ChangeDecision, assertChangeAllowed, decideChange } from "tenshi/billing/ChangeDecision";
 import { billingOwnerOf } from "tenshi/billing/BillingOwner";
 import { PendingEvents, subscriptionEvent } from "tenshi/billing/BillingEvents";
 import { SubscriptionError, SubscriptionService, periodEndOf } from "tenshi/billing/SubscriptionService";
@@ -51,9 +51,13 @@ export interface ChangeResult {
     created: boolean;
 }
 
-/** The length of one period of a price that starts at [from], in milliseconds. */
-function periodMs(price: { interval: any; intervalCount: number }, from: Date): number {
-    return addInterval(from, price.interval ?? "month", price.intervalCount, ConfigManager.getInstance().getConfig().PLANS.TIMEZONE).getTime() - from.getTime();
+/** What a quote knows (see PlanChangeService.quote). */
+export interface ChangeQuote {
+    decision: ChangeDecision;
+    fromPrice: CatalogPrice;
+    toPrice: CatalogPrice;
+    toPlanCode: string;
+    subscription: Subscription;
 }
 
 export class PlanChangeService {
@@ -82,19 +86,17 @@ export class PlanChangeService {
                 const same = await repository.findChangeByKey(key, manager);
                 if (same) return { change: same, subscription: current, again: true };
                 const from = await getPrice(current.price_id);
-                if (!from || from.type !== "recurring") {
-                    throw new SubscriptionError("invalid_request", "Only a subscription on a recurring price changes plan (a prepaid or lifetime one is bought again when it ends)");
-                }
-                if (from.id === target.id) throw new SubscriptionError("invalid_request", "The subscription is already on that price");
-                if (from.currency !== target.currency) throw new SubscriptionError("invalid_request", "A change of plan keeps the currency: choose a price in " + from.currency);
+                assertChangeAllowed(current, from, target);
                 const pending = await manager.query("SELECT id FROM subscription_changes WHERE subscription_id = ? AND status = 'pending_payment' LIMIT 1", [current.id]);
                 if (pending.length > 0) throw new SubscriptionError("invalid_request", "Another change of plan is waiting for its payment: finish it or wait");
 
                 const now = new Date();
-                const upgrade = isUpgrade(from.amount, periodMs(from, now), target.amount, periodMs(target, now));
-                const atPeriodEnd = !upgrade && ConfigManager.getInstance().getConfig().PLANS.DOWNGRADE_AT_PERIOD_END && current.status !== "trialing";
+                const fromPrice = from as CatalogPrice;
+                const decision = decideChange(current, fromPrice, target, now, ConfigManager.getInstance().getConfig().PLANS.DOWNGRADE_AT_PERIOD_END);
+                const upgrade = decision.kind === "upgrade";
+                const atPeriodEnd = decision.when === "period_end";
                 const base = { subscription_id: current.id, tenant_id: owner.tenantId, owner_id: owner.ownerId, user_id: request.userId,
-                               from_price_id: from.id, to_price_id: target.id, kind: upgrade ? "upgrade" : "downgrade",
+                               from_price_id: fromPrice.id, to_price_id: target.id, kind: upgrade ? "upgrade" : "downgrade",
                                idempotency_key: key, request_hash: request.requestHash };
 
                 if (atPeriodEnd) {
@@ -106,9 +108,8 @@ export class PlanChangeService {
                 }
 
                 // Now: a trial changes without money; otherwise the prorated credit and charge
-                const trial = current.status === "trialing";
-                const money = trial ? { credit: 0, charge: 0, leftover: 0 }
-                    : prorate(from.amount, new Date(current.current_period_start), new Date(current.current_period_end), now, target.amount);
+                const { trial } = decision;
+                const money = decision;
                 if (money.charge > 0) {
                     const change = await repository.saveChange({ ...base, status: "pending_payment", effective_at: now, credit: money.credit, charge: money.charge }, manager);
                     return { change, subscription: current };
@@ -149,6 +150,25 @@ export class PlanChangeService {
         const fresh = (await repository.findChangeByKey(key)) as SubscriptionChange;
         return { change: fresh, subscription: (await repository.currentOf(owner.ownerId)) ?? subscription, payment: started.payment,
                  nextAction: started.nextAction, created: true };
+    }
+
+    /**
+     * B1: what changing the plan of the owner of [userId] to [toPriceId] would do, with NO side effect (nothing is written, nothing
+     * is charged). It uses decideChange, the same code as change(), so the charge it shows is the charge the change makes.
+     */
+    async quote(userId: string, toPriceId: number, now: Date = new Date()): Promise<ChangeQuote> {
+        const owner = billingOwnerOf(userId);
+        const target = await getPrice(toPriceId);
+        const targetPlan = target ? (await planCatalog()).byId.get(target.planId) : undefined;
+        if (!target || !targetPlan || target.status !== "active" || targetPlan.status !== "active" || target.type !== "recurring") {
+            throw new SubscriptionError("invalid_plan", "price_id must be an active recurring price of an active plan (GET /plans)");
+        }
+        const current = await this.subscriptions.records.currentOf(owner.ownerId);
+        const from = current ? await getPrice(current.price_id) : null;
+        assertChangeAllowed(current, from, target);
+        const fromPrice = from as CatalogPrice;
+        const decision = decideChange(current, fromPrice, target, now, ConfigManager.getInstance().getConfig().PLANS.DOWNGRADE_AT_PERIOD_END);
+        return { decision, fromPrice, toPrice: target, toPlanCode: targetPlan.code, subscription: current };
     }
 
     /** The same Idempotency-Key again: the same change (another body with it: 422). */

@@ -73,12 +73,18 @@ export interface TenshiEventMap {
     // Organizations (multi-tenant, A2b): every one is a security event (always audited)
     "organization.created": { organizationId: string; name: string; ownerId: string; context: EventContext };
     "organization.updated": { organizationId: string; changes: Record<string, { from: unknown; to: unknown }>; context: EventContext };
-    "organization.closed": { organizationId: string; sessionsEnded: number; context: EventContext };
+    // creditsLost: the credits left that were lost; byJob: the scheduled closing of the last paid day (not a request)
+    "organization.closed": { organizationId: string; sessionsEnded: number; creditsLost?: number; byJob?: boolean; context: EventContext };
+    // The closing waits for the last paid day (closesAt); the charges stop now (recurringStopped)
+    "organization.closing_scheduled": { organizationId: string; closesAt: string; recurringStopped: boolean; context: EventContext };
+    "organization.closing_canceled": { organizationId: string; subscriptionResumed: boolean; context: EventContext };
     "organization.member_added": { organizationId: string; userId: string; roleCode: string; via: "creator" | "direct" | "invitation" | "migration"; context: EventContext };
     "organization.ownership_transferred": { organizationId: string; fromUserId: string; toUserId: string; context: EventContext };
     "organization.member_changed": { organizationId: string; userId: string; changes: Record<string, { from: unknown; to: unknown }>; context: EventContext };
     "organization.member_removed": { organizationId: string; userId: string; context: EventContext };
-    "organization.invitation_created": { organizationId: string; invitationId: number; roleCode: string; expiresAt: string; context: EventContext };
+    "organization.invitation_created": { organizationId: string; invitationId: number; roleCode: string; expiresAt: string; sendEmail?: boolean; context: EventContext };
+    // A new token (the old link stops working) and a new period; resendCount counts the times it was sent again
+    "organization.invitation_resent": { organizationId: string; invitationId: number; expiresAt: string; resendCount: number; sendEmail: boolean; context: EventContext };
     "organization.invitation_accepted": { organizationId: string; invitationId: number; userId: string; context: EventContext };
     "organization.invitation_revoked": { organizationId: string; invitationId: number; context: EventContext };
     "organization.switched": { userId: string; from: string | null; to: string | null; platformAdmin: boolean; context: EventContext };
@@ -110,12 +116,18 @@ export interface TenshiEventMap {
     "subscription.past_due": SubscriptionEventPayload;
     "subscription.canceled": SubscriptionEventPayload & { atPeriodEnd: boolean };
     "subscription.expired": SubscriptionEventPayload;
+    // B2: the scheduled cancel was undone while the period was not over (cancel_at_period_end is false again)
+    "subscription.resumed": SubscriptionEventPayload;
 
     // A change of plan (upgrade now, downgrade scheduled or applied), the notice before a prepaid
     // subscription ends, and one event per period that starts (gives the credits on it)
     "subscription.changed": SubscriptionEventPayload & { changeId: number; fromPriceId: number | null; toPriceId: number; kind: string;
                                                           status: string; credit: number; charge: number; effectiveAt: string };
     "subscription.expiring": SubscriptionEventPayload & { expiresAt: string };
+    // B9: a renewal charge failed (the first one or a retry): when the next retry is (null = none left) and when it expires
+    "subscription.renewal_failed": SubscriptionEventPayload & { attempt: number; nextRetryAt: string | null; graceEndsAt: string; canRetry: boolean };
+    // B9: the free trial ends at trialEndsAt (published once, PLANS.TRIAL_NOTICE_DAYS before)
+    "subscription.trial_ending": SubscriptionEventPayload & { trialEndsAt: string };
     "billing.period_started": BillingPeriodEventPayload;
     "coupon.redeemed": { couponId: number; code: string; redemptionId: number; ownerId: string; userId: string;
                          organizationId: string | null; context: EventContext };

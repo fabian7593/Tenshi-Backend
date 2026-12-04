@@ -204,6 +204,11 @@ Rule of thumb: **cron** says *when*; the **queue** says *do this, and do not los
 | `QUEUE.RETENTION_DAYS` / `DEAD_RETENTION_DAYS` | `7` / `30` | How long finished and dead jobs stay (0 keeps them). |
 | `JOBS.ENABLED`, `JOBS.TIMEZONE` | `true`, `"UTC"` | Cron jobs on/off and their time zone. |
 
+
+### 3.1 A pace that is a setting (2.1i)
+
+The `cron` of a job (`registerJob`, `ModuleJob`) can be a **function** that answers the expression. The scheduler calls it when it schedules the job and again every time the configuration is reloaded (`config.changed`): if the expression changed it replaces the task, without a restart and without cutting a run in course; an invalid expression keeps the one in use. `cronEveryMinutes(n)` (`tenshi/jobs/JobInterval.ts`) turns "every n minutes" into an expression; only the paces that split an hour or a day evenly exist (1, 2, 3, 5, 10, 15, 20, 30 minutes; 1, 2, 3, 4, 6, 8, 12, 24 hours) and another number is rounded down. `tenshi:subscriptions` uses it with `PLANS.MAINTENANCE_INTERVAL_MINUTES` (default 60). `JOBS.ENABLED` and `JOBS.TIMEZONE` still need a restart. A job whose pace can change must work **by due date** (compare stored dates with `now`, claim the work with an `UPDATE`), never by "when did I run last".
+
 ## 4. Why it was built this way
 
 **Decision: the queue is a table in the same database.** No new infrastructure, jobs survive restarts, every process of a cluster shares them, and a job can be written in the **same transaction** as the data it belongs to (so you never enqueue an email for an order that rolled back).

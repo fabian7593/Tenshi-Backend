@@ -19,7 +19,7 @@ import { FAKE_TOKENS } from '@TenshiJS/payments/providers/FakeProvider';
 import { eventBus } from '@TenshiJS/events/EventBus';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
-import { deleteBillingRecordsOf } from '../support/billing';
+import { deleteBillingRecordsOf, deleteNoticesOf } from '../support/billing';
 
 /*
     end to end (single mode): the admin of plans, prices and coupons (403 for a customer,
@@ -89,6 +89,7 @@ describeWithDb('e2e: plans, prices and coupons in the database; trials, changes 
         await ds.getRepository(AuditLog).delete({ created_date: MoreThanOrEqual(startedAt) });
         await ds.getRepository(Log).delete({ created_date: MoreThanOrEqual(startedAt) });
         await ds.query('DELETE FROM user_sessions WHERE created_date >= ?', [startedAt]);
+        await deleteNoticesOf(ds, run, startedAt, config.SUPER_ADMIN.USER_EMAIL);
         await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
         await ds.getRepository(User).delete({ email: config.SUPER_ADMIN.USER_EMAIL, created_date: MoreThanOrEqual(startedAt) });
         await Database.closeConnection();
@@ -185,6 +186,13 @@ describeWithDb('e2e: plans, prices and coupons in the database; trials, changes 
         const now = Date.now();
         await ds.query('UPDATE subscriptions SET status = ?, current_period_start = ?, current_period_end = ? WHERE user_id = ? AND current_owner IS NOT NULL',
             ['active', new Date(now - 10 * 86_400_000), new Date(now + 20 * 86_400_000), ids.changer]);
+        // B1: the quote changes nothing and shows what the change then charges (same code)
+        const quote = await api().get(`/me/subscription/change/quote?price_id=${bigPrice}`).set(as("changer"));
+        expect(quote.status).toBe(200);
+        expect(quote.body.data).toEqual(expect.objectContaining({ kind: "upgrade", applies: "now", in_trial: false, to_price_id: bigPrice, charge_now: 3000 - 666, credit: 666 }));
+        expect(await ds.getRepository(SubscriptionChange).count({ where: { user_id: ids.changer } })).toBe(0);
+        expect(await ds.getRepository(Payment).count({ where: { user_id: ids.changer, purpose: "change" } })).toBe(0);
+        expect((await api().get("/me/subscription/change/quote?price_id=0").set(as("changer"))).status).toBe(400);
         const key = `${run}-change`;
         const answers = await Promise.all(Array.from({ length: 10 }, () =>
             post('/me/subscription/change', 'changer', { price_id: bigPrice, provider: 'fake', flow: 'direct', payment_method_token: FAKE_TOKENS.SUCCESS }, key)));
@@ -194,6 +202,7 @@ describeWithDb('e2e: plans, prices and coupons in the database; trials, changes 
         expect(changes).toHaveLength(1);
         expect(changes[0]).toEqual(expect.objectContaining({ kind: 'upgrade', status: 'applied', credit: 666 }));
         expect(Number(changes[0].charge)).toBe(3000 - 666);
+        expect([Number(changes[0].charge), Number(changes[0].credit)]).toEqual([quote.body.data.charge_now, quote.body.data.credit]);
         const charges = await ds.getRepository(Payment).find({ where: { user_id: ids.changer, purpose: 'change' } });
         expect(charges.map(payment => [payment.amount, payment.status])).toEqual([[2334, 'succeeded']]);
         const changed = (await api().get('/me/subscription').set(as('changer'))).body.data;
@@ -203,6 +212,8 @@ describeWithDb('e2e: plans, prices and coupons in the database; trials, changes 
         expect((await post('/me/subscription/change', 'changer', { price_id: bigPrice }, newKey())).status).toBe(400);
 
         // Back to the cheaper price: scheduled for the end of the period, nothing charged now
+        const downQuote = await api().get(`/me/subscription/change/quote?price_id=${smallPrice}`).set(as("changer"));
+        expect(downQuote.body.data).toEqual(expect.objectContaining({ kind: "downgrade", applies: "period_end", charge_now: 0 }));
         const down = await post('/me/subscription/change', 'changer', { price_id: smallPrice }, newKey());
         expect(down.body.data.change).toEqual(expect.objectContaining({ kind: 'downgrade', status: 'scheduled', charge: 0 }));
         expect((await ds.getRepository(Subscription).findOneByOrFail({ id: changed.subscription.id })).scheduled_price_id).toBe(smallPrice);

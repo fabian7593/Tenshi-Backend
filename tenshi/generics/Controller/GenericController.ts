@@ -309,8 +309,12 @@ export default  class GenericController extends GenericValidation implements IGe
 
                 if(entities != null && entities != undefined){
                     // Return the success response
+                    const adapter = reqHandler.getAdapter();
+                    let rows = adapter.entitiesToResponse(entities);
+                    // The numbers of other tables for this page (grouped queries, never one per row)
+                    if (adapter.enrichPage && Array.isArray(rows)) rows = await adapter.enrichPage(rows, entities);
                     return httpExec.successAction(
-                        reqHandler.getAdapter().entitiesToResponse(entities),
+                        rows,
                         this.codeResponse(reqHandler, ConstHTTPRequest.GET_ALL_SUCCESS), pagination);
 
                 }else{

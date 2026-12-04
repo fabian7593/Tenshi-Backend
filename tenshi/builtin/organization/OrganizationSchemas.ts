@@ -1,0 +1,155 @@
+import { namedSchema } from "@TenshiJS/openapi/NamedSchemas";
+
+/*
+    The contract of the answers of the organizations (B6): every field of what the routes answer, with its type, so a client
+    can generate its types from openapi.json instead of reading an example. The tests of ContractResponses check real answers
+    against these schemas. A date is an ISO 8601 text, or null.
+*/
+
+const text = (description?: string) => ({ type: "string", ...(description ? { description } : {}) });
+const maybeText = (description?: string) => ({ type: ["string", "null"], ...(description ? { description } : {}) });
+const date = (description?: string) => ({ type: "string", format: "date-time", ...(description ? { description } : {}) });
+const maybeDate = (description?: string) => ({ type: ["string", "null"], format: "date-time", ...(description ? { description } : {}) });
+
+const ORGANIZATION_FIELDS = {
+    id: text("The id of the organization (the org claim of the tokens)"),
+    name: text(),
+    status: { type: "string", enum: ["active", "closed"] },
+    created_by: maybeText("The user that created it (its first owner)"),
+    closed_date: maybeDate(),
+    closing_at: maybeDate("The last paid day when a closing is scheduled; null: none"),
+    created_date: date(),
+    updated_date: date(),
+};
+
+/** An organization (create, rename and close answer it; the platform list adds numbers, see OrganizationListRow). */
+export const ORGANIZATION = namedSchema("OrganizationDetail", {
+    type: "object",
+    required: ["id", "name", "status", "created_by", "closed_date", "closing_at", "created_date", "updated_date"],
+    properties: ORGANIZATION_FIELDS,
+});
+
+/** A row of GET /organization/get_all: the organization and its numbers (grouped queries per page). */
+export const ORGANIZATION_LIST_ROW = namedSchema("OrganizationListRow", {
+    type: "object",
+    required: ["id", "name", "status", "created_by", "closed_date", "closing_at", "created_date", "updated_date",
+               "members_count", "plan_code", "plan_name", "subscription_status"],
+    properties: {
+        ...ORGANIZATION_FIELDS,
+        members_count: { type: "integer", description: "Active members" },
+        plan_code: maybeText("The plan it is on (the default plan when it has no subscription)"),
+        plan_name: maybeText(),
+        subscription_status: { type: ["string", "null"], enum: ["trialing", "active", "past_due", null], description: "null: no current subscription" },
+        credit_balance: { type: ["integer", "null"], description: "Credits left; only present when the credits module is on (null: it never had a wallet)" },
+    },
+});
+
+/** A row of GET /me/organizations. */
+export const MY_ORGANIZATION = namedSchema("MyOrganization", {
+    type: "object",
+    required: ["organization_id", "name", "role_code", "last_used_at", "current"],
+    properties: {
+        organization_id: text(),
+        name: text(),
+        role_code: text("Its role in that organization"),
+        last_used_at: maybeDate(),
+        current: { type: "boolean", description: "true: the organization of the token" },
+    },
+});
+
+/** A member of the active organization. */
+export const ORGANIZATION_MEMBER = namedSchema("OrganizationMember", {
+    type: "object",
+    required: ["id", "organization_id", "user_id", "role_code", "status", "added_by", "last_used_at", "created_date", "updated_date"],
+    properties: {
+        id: { type: "integer" },
+        organization_id: text(),
+        user_id: text(),
+        role_code: text(),
+        status: { type: "string", enum: ["active", "suspended", "removed"] },
+        added_by: maybeText(),
+        last_used_at: maybeDate(),
+        created_date: date(),
+        updated_date: date(),
+    },
+});
+
+const INVITATION_FIELDS = {
+    id: { type: "integer" },
+    organization_id: text(),
+    email: text(),
+    role_code: text(),
+    status: { type: "string", enum: ["pending", "accepted", "expired", "canceled"], description: "expired is worked out from expires_at" },
+    expires_at: date(),
+    can_resend: { type: "boolean", description: "true for a pending or expired invitation (an accepted or canceled one cannot be sent again)" },
+    resend_count: { type: "integer" },
+    last_sent_at: maybeDate(),
+    invited_by: maybeText(),
+    accepted_by: maybeText(),
+    accepted_date: maybeDate(),
+    revoked_date: maybeDate(),
+    created_date: date(),
+};
+const INVITATION_REQUIRED = Object.keys(INVITATION_FIELDS);
+
+/** An invitation of the active organization. */
+export const ORGANIZATION_INVITATION = namedSchema("OrganizationInvitation", {
+    type: "object", required: INVITATION_REQUIRED, properties: INVITATION_FIELDS,
+});
+
+/** What creating or resending an invitation answers: the invitation, the token and the link (only now). */
+export const INVITATION_DELIVERY = namedSchema("OrganizationInvitationDelivery", {
+    type: "object",
+    required: [...INVITATION_REQUIRED, "token", "accept_url", "email_sent"],
+    properties: {
+        ...INVITATION_FIELDS,
+        token: text("Shown only now: it is stored as a hash"),
+        accept_url: text("The link to accept it, for the person that invites to share"),
+        email_sent: { type: "boolean", description: "false when send_email was false or the email could not be sent" },
+    },
+});
+
+/** What accepting an invitation answers: the membership. */
+export const INVITATION_ACCEPTED = namedSchema("OrganizationInvitationAccepted", {
+    type: "object",
+    required: ["organization_id", "role_code"],
+    properties: { organization_id: text(), role_code: text() },
+});
+
+/** What closing an organization answers. */
+export const CLOSE_RESULT = namedSchema("OrganizationCloseResult", {
+    type: "object", required: ["id", "status", "closes_at", "sessions_ended", "credits_lost"],
+    properties: {
+        id: text(),
+        status: { type: "string", enum: ["closed", "closing_scheduled"] },
+        closes_at: maybeDate("The last paid day when the closing is scheduled"),
+        sessions_ended: { type: "integer" },
+        credits_lost: { type: "integer" },
+    },
+});
+
+/** GET /organization/close_preview. */
+export const CLOSE_PREVIEW = namedSchema("OrganizationClosePreview", {
+    type: "object",
+    required: ["organization_id", "closing", "reason", "closes_at", "paid_until", "recurring_charge_active", "credits_lost", "members_losing_access",
+               "plan_code", "subscription_status", "already_scheduled"],
+    properties: {
+        organization_id: text(),
+        closing: { type: "string", enum: ["now", "at_period_end"] },
+        reason: { type: "string", enum: ["paid_period", "prepaid", "assigned", "free_plan", "trial", "past_due", "lifetime", "period_over", "already_scheduled"] },
+        closes_at: maybeDate(),
+        paid_until: maybeDate(),
+        recurring_charge_active: { type: "boolean" },
+        credits_lost: { type: ["integer", "null"], description: "null when the credits module is off" },
+        members_losing_access: { type: "integer" },
+        plan_code: maybeText(),
+        subscription_status: maybeText(),
+        already_scheduled: { type: "boolean" },
+    },
+});
+
+/** What undoing a scheduled closing answers. */
+export const CLOSE_UNDO = namedSchema("OrganizationCloseUndo", {
+    type: "object", required: ["id", "status", "subscription_resumed"],
+    properties: { id: text(), status: { type: "string", enum: ["active"] }, subscription_resumed: { type: "boolean" } },
+});

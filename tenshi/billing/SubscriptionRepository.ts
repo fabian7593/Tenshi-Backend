@@ -87,6 +87,41 @@ export class SubscriptionRepository extends GenericRepository {
         return rows.map(subscriptionOf);
     }
 
+    /**
+     * B9: the past_due ones whose retry number [attempt] (0 = the first retry) is due: past_due_since is on or before [before]
+     * (= now minus RETRY_DAYS[attempt]). They are charged by Tenshi with a saved method.
+     */
+    async retriesDue(attempt: number, before: Date, limit: number = 200): Promise<Subscription[]> {
+        const target = await this.target();
+        const rows = await target.query(
+            "SELECT * FROM subscriptions WHERE status = 'past_due' AND renewal_attempts = ? AND past_due_since <= ? AND provider IS NOT NULL " +
+            "AND payment_method_ref IS NOT NULL AND provider_subscription_id IS NULL ORDER BY id LIMIT ?", [attempt, before, limit]);
+        return rows.map(subscriptionOf);
+    }
+
+    /** Takes retry number [attempt] of [id] (true for exactly one caller: the UPDATE moves renewal_attempts from attempt to attempt + 1). */
+    async claimRetry(id: number, attempt: number): Promise<boolean> {
+        const target = await this.target();
+        const result: any = await target.query("UPDATE subscriptions SET renewal_attempts = ? WHERE id = ? AND status = 'past_due' AND renewal_attempts = ?", [attempt + 1, id, attempt]);
+        return Number(result?.affectedRows ?? result?.changedRows ?? 0) === 1;
+    }
+
+    /** B9: the free trials that end on or before [before] (and after [now]) and were not told yet. */
+    async trialsEndingBefore(before: Date, now: Date, limit: number = 500): Promise<Subscription[]> {
+        const target = await this.target();
+        const rows = await target.query(
+            "SELECT * FROM subscriptions WHERE status = 'trialing' AND current_owner IS NOT NULL AND trial_notified_at IS NULL AND current_period_end <= ? " +
+            "AND current_period_end > ? AND cancel_at_period_end = 0 ORDER BY id LIMIT ?", [before, now, limit]);
+        return rows.map(subscriptionOf);
+    }
+
+    /** Marks the notice of the trial of [id] as sent; true for exactly one caller. */
+    async claimTrialNotice(id: number, now: Date): Promise<boolean> {
+        const target = await this.target();
+        const result: any = await target.query("UPDATE subscriptions SET trial_notified_at = ? WHERE id = ? AND trial_notified_at IS NULL AND status = 'trialing'", [now, id]);
+        return Number(result?.affectedRows ?? result?.changedRows ?? 0) === 1;
+    }
+
     /** The prepaid subscriptions that end before [before] and were not told yet (the notice before the end). */
     async expiringBefore(before: Date, limit: number = 500): Promise<Subscription[]> {
         const target = await this.target();

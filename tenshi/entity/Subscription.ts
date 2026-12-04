@@ -54,6 +54,14 @@ export class Subscription {
   @Column({ type: "datetime", nullable: true, default: null })
   expiry_notified_at: Date | null;
 
+  /** B9: the retries of the renewal charge made since it became past_due (0 when it is not; the first charge is not counted) */
+  @Column({ type: "int", unsigned: true, default: 0 })
+  renewal_attempts: number;
+
+  /** B9: when the notice before the end of the free trial was published (once) */
+  @Column({ type: "datetime", nullable: true, default: null })
+  trial_notified_at: Date | null;
+
   /** A change to a cheaper price that waits for the end of the period */
   @Column({ type: "int", unsigned: true, nullable: true, default: null })
   scheduled_price_id: number | null;

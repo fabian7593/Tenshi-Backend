@@ -338,7 +338,8 @@
         "MODE": "single",
         "OWNER_ROLE": "org_owner",
         "MEMBER_ROLE": "",
-        "INVITATION_TTL_HOURS": 72
+        "INVITATION_TTL_HOURS": 72,
+        "INVITATION_MAX_RESENDS": 5
     },
     "PRIVACY": {
         "CONSENT_TYPES": ["terms", "privacy", "marketing"],
@@ -400,7 +401,10 @@
         "CACHE_CHECK_SECONDS": 1,
         "DOWNGRADE_AT_PERIOD_END": true,
         "EXPIRY_NOTICE_DAYS": 7,
-        "TIMEZONE": "UTC"
+        "TIMEZONE": "UTC",
+        "RETRY_DAYS": [1, 2],
+        "TRIAL_NOTICE_DAYS": 3,
+        "MAINTENANCE_INTERVAL_MINUTES": 60
     },
     "PAYMENTS": {
         "DEFAULT_CURRENCY": "USD",

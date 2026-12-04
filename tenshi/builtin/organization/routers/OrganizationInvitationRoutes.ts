@@ -4,6 +4,7 @@ import OrganizationInvitationController from "@TenshiJS/builtin/organization/con
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
 import { INVITATION_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { ConstRegex } from "@TenshiJS/consts/Const";
+import { INVITATION_ACCEPTED, INVITATION_DELIVERY, ORGANIZATION_INVITATION } from "@TenshiJS/builtin/organization/OrganizationSchemas";
 import { regexFieldSchema } from "@TenshiJS/openapi/RegexSchema";
 
 /**
@@ -12,8 +13,9 @@ import { regexFieldSchema } from "@TenshiJS/openapi/RegexSchema";
  *
  *   GET    /organization_invitation/get?id=                                                     (organization.invite)
  *   GET    /organization_invitation/get_all                                                     (organization.invite)
- *   POST   /organization_invitation/add          { email, role_code? }: the token, only now     (organization.invite)
- *   DELETE /organization_invitation/delete?id=   revokes a pending invitation                   (organization.invite)
+ *   POST   /organization_invitation/add          { email, role_code?, send_email? }: token and link, only now (organization.invite)
+ *   POST   /organization_invitation/:id/resend   { send_email? }: a new link for a pending or expired one   (organization.invite)
+ *   DELETE /organization_invitation/delete?id=   revokes (cancels) a pending invitation         (organization.invite)
  *   POST   /organization_invitation/accept       { token }: the invited user joins              (any JWT)
  */
 class OrganizationInvitationRoutes extends GenericRoutes {
@@ -35,19 +37,50 @@ class OrganizationInvitationRoutes extends GenericRoutes {
         this.router.get(`${base}/get`, (req: Request, res: Response) => controller().getById(this.handler(req, res, "getOrganizationInvitation")));
         this.router.get(`${base}/get_all`, (req: Request, res: Response) => controller().getAll(this.handler(req, res, "getOrganizationInvitations")));
         this.router.post(`${base}/add`, (req: Request, res: Response) => controller().invite(this.handler(req, res, "inviteToOrganization")));
+        this.router.post(`${base}/:id/resend`, (req: Request, res: Response) => controller().resend(this.handler(req, res, "resendOrganizationInvitation")));
         this.router.delete(`${base}/delete`, (req: Request, res: Response) => controller().revoke(this.handler(req, res, "revokeOrganizationInvitation")));
         this.router.post(`${base}/accept`, (req: Request, res: Response) =>
             controller().accept(this.handler(req, res, "acceptOrganizationInvitation", null)));
 
         // The email follows EMAIL_REGEX (the same rule as the register): the contract shows its pattern and lengths
+        const sendEmail = { type: "boolean", default: true, description: "true (default): the server sends the invitation email; false: only the link is made, to be shared by the person who invites" };
+        const invitationExample = {
+            id: 12, organization_id: "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70", email: "new.member@example.com", role_code: "member", status: "pending",
+            expires_at: "2026-01-22T10:30:00.000Z", can_resend: true, resend_count: 0, last_sent_at: "2026-01-15T10:30:00.000Z",
+            invited_by: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", accepted_by: null, accepted_date: null, revoked_date: null, created_date: "2026-01-15T10:30:00.000Z",
+        };
         this.describe("post", `${base}/add`, {
-            summary: "Invite an email to the active organization (the answer has the token, only now)",
+            summary: "Invite an email to the active organization (the answer has the token and the link, only now)",
+            description: "The answer has token and accept_url (the link to accept, only for who holds organization.invite) and email_sent. " +
+                "With send_email false nothing is sent: share accept_url yourself.",
             body: {
                 type: "object", required: ["email"],
-                properties: { email: regexFieldSchema(ConstRegex.EMAIL_REGEX, { type: "string", format: "email" }), role_code: { type: "string" } },
+                properties: {
+                    email: regexFieldSchema(ConstRegex.EMAIL_REGEX, { type: "string", format: "email" }), role_code: { type: "string" },
+                    send_email: sendEmail,
+                },
             },
-            example: { email: "new.member@example.com" },
+            example: { email: "new.member@example.com", send_email: true },
+            response: INVITATION_DELIVERY,
+            responseExample: { ...invitationExample, token: "inv_7f3c9a1e5b", accept_url: "https://app.example.com/accept-invitation?token=inv_7f3c9a1e5b", email_sent: true },
         });
+        this.describe("post", `${base}/:id/resend`, {
+            summary: "Send a pending or expired invitation again (a new link; the old one stops working)",
+            description: "Extends the invitation by TENANCY.INVITATION_TTL_HOURS from now and answers like the creation (token, accept_url, email_sent). " +
+                "An accepted or canceled invitation answers 409 (reason invitation_used / invitation_revoked); more times than " +
+                "TENANCY.INVITATION_MAX_RESENDS answers 409 (reason resend_limit). Needs organization.invite.",
+            body: { type: "object", properties: { send_email: sendEmail } },
+            example: { send_email: true },
+            response: INVITATION_DELIVERY,
+            responseExample: { ...invitationExample, resend_count: 1, token: "inv_7f3c9a1e5b", accept_url: "https://app.example.com/accept-invitation?token=inv_7f3c9a1e5b", email_sent: true },
+        });
+        this.describe("get", `${base}/get_all`, { summary: "The invitations of the active organization (status: pending, accepted, expired or canceled)",
+            response: { type: "array", items: ORGANIZATION_INVITATION }, responseExample: [invitationExample] });
+        this.describe("get", `${base}/get`, { summary: "One invitation of the active organization", response: ORGANIZATION_INVITATION, responseExample: invitationExample });
+        this.describe("delete", `${base}/delete`, { summary: "Cancel a pending invitation",
+            response: ORGANIZATION_INVITATION, responseExample: { ...invitationExample, status: "canceled", can_resend: false, revoked_date: "2026-01-16T10:30:00.000Z" } });
+        this.describe("post", `${base}/accept`, { summary: "The invited user joins the organization (then enter it with POST /me/organization)",
+            response: INVITATION_ACCEPTED, responseExample: { organization_id: invitationExample.organization_id, role_code: "member" } });
     }
 }
 

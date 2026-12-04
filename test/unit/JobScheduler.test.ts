@@ -1,6 +1,7 @@
 import ConfigManager from '@TenshiJS/config/ConfigManager';
+import { eventBus } from '@TenshiJS/events/EventBus';
 import {
-    isPrimaryInstance, jobsRunning, listJobs, registerJob, resetJobsForTests, runJob, startJobs, stopJobs
+    isPrimaryInstance, jobsRunning, listJobs, registerJob, rescheduleJobs, resetJobsForTests, runJob, startJobs, stopJobs
 } from '@TenshiJS/jobs/JobScheduler';
 
 const config = ConfigManager.getInstance().getConfig();
@@ -72,5 +73,28 @@ describe('JobScheduler', () => {
         expect(listJobs()[0].scheduled).toBe(true);
         await new Promise(resolve => setImmediate(resolve));
         expect(ran).toBe(1);
+    });
+
+    it('a job whose cron is a function takes a new pace when the configuration is reloaded (no restart)', async () => {
+        config.JOBS.ENABLED = true;
+        let expression = '0 * * * *';
+        registerJob({ name: 'paced', cron: () => expression, handler: () => 1 });
+        registerJob({ name: 'fixed', cron: '0 0 1 1 *', handler: () => 1 });
+        startJobs();
+        expect(rescheduleJobs()).toEqual([]);
+        expression = '0 */2 * * *';
+        expect(rescheduleJobs()).toEqual(['paced']);
+        expect(listJobs().find(job => job.name === 'paced')).toEqual({ name: 'paced', cron: '0 */2 * * *', scheduled: true });
+        expect(rescheduleJobs()).toEqual([]);
+        // The event of the hot reload does it by itself
+        expression = '*/30 * * * *';
+        await eventBus.publish('config.changed', { file: 'tenshi-config.json', changed: ['PLANS.MAINTENANCE_INTERVAL_MINUTES'], needRestart: [] });
+        expect(listJobs().find(job => job.name === 'paced')?.cron).toBe('*/30 * * * *');
+        expression = '0 */2 * * *';
+        rescheduleJobs();
+        // An expression that is not valid keeps the one in use
+        expression = 'nonsense';
+        expect(rescheduleJobs()).toEqual([]);
+        expect(listJobs().find(job => job.name === 'paced')?.cron).toBe('0 */2 * * *');
     });
 });
