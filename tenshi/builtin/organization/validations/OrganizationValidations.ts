@@ -55,11 +55,11 @@ export function parseOrganizationName(value: unknown): string {
     return value.trim();
 }
 
-/** A role code of a body (optional: null when it is not sent). */
-function optionalRoleCode(value: unknown): string | null {
+/** A role code of a body, in the field [field] (optional: null when it is not sent). */
+function optionalRoleCode(value: unknown, field: string = "role_code"): string | null {
     if (value === undefined || value === null) return null;
     if (typeof value !== "string" || !ROLE_CODE.test(value.trim())) {
-        throw invalid("role_code", "format", "role_code must be the code of a role of GET /roles");
+        throw invalid(field, "format", `${field} must be the code of a role of GET /roles`);
     }
     return value.trim();
 }
@@ -98,6 +98,14 @@ export function parseMemberChange(body: { role_code?: unknown; status?: unknown 
         throw invalid("role_code", "required", "Send role_code, status or both");
     }
     return { roleCode, status };
+}
+
+/**
+ * POST /organization_member/:id/transfer_ownership: { previous_owner_role? }, the role the owner keeps after handing the
+ * organization over (null when it is not sent: MemberService chooses it).
+ */
+export function parseOwnershipTransfer(body: unknown): { previousOwnerRole: string | null } {
+    return { previousOwnerRole: optionalRoleCode((body as any)?.previous_owner_role, "previous_owner_role") };
 }
 
 /** send_email of a body: true (default) = the server sends the email; false = only the link is made, to be shared. */

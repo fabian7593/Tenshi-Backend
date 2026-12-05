@@ -49,8 +49,13 @@ class OrganizationMemberRoutes extends GenericRoutes {
         this.router.post(`${base}/:id/transfer_ownership`, (req: Request, res: Response) =>
             controller().transferOwnership(this.handler(req, res, "transferOrganizationOwnership", ORGANIZATION_PERMISSIONS.TRANSFER)));
         this.describe("post", `${base}/:id/transfer_ownership`, {
-            summary: "Hand the ownership of the active organization to another active member (the owner becomes an admin)",
-            description: "Only the owner (permission organization.transfer). The sessions of both in the organization end: they enter again with the new role.",
+            summary: "Hand the ownership of the active organization to another active member (the owner keeps a role below)",
+            description: "Only the owner (permission organization.transfer). previous_owner_role is the role the owner keeps: one the organization " +
+                "can give, below the owner (else 403 not_assignable or forbidden_level; an unknown code answers 400 unknown_role). Without it the " +
+                "owner becomes an admin when the organization can give that role, else a member. The sessions of both in the organization " +
+                "end: they enter again with the new role.",
+            body: { type: "object", properties: { previous_owner_role: { type: "string" } } },
+            example: { previous_owner_role: "member" },
             response: ORGANIZATION_MEMBER,
         });
         const memberExample = { id: 7, organization_id: "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70", user_id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", role_code: "member",

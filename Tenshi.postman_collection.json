@@ -7210,7 +7210,7 @@
           "response": []
         },
         {
-          "name": "Hand the ownership of the active organization to another active member (the owner becomes an admin)",
+          "name": "Hand the ownership of the active organization to another active member (the owner keeps a role below)",
           "request": {
             "method": "POST",
             "header": [
@@ -7275,14 +7275,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"user_id\": null,\n    \"email\": null,\n    \"role_code\": null\n}",
+              "raw": "{\n    \"previous_owner_role\": \"member\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Only the owner (permission organization.transfer). The sessions of both in the organization end: they enter again with the new role."
+            "description": "Only the owner (permission organization.transfer). previous_owner_role is the role the owner keeps: one the organization can give, below the owner (else 403 not_assignable or forbidden_level; an unknown code answers 400 unknown_role). Without it the owner becomes an admin when the organization can give that role, else a member. The sessions of both in the organization end: they enter again with the new role."
           },
           "response": []
         },

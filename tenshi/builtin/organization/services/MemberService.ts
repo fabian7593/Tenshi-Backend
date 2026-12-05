@@ -6,8 +6,8 @@ import { eventBus } from "@TenshiJS/events/EventBus";
 import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { PermissionService, RoleInfo, getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import {
-    RoleActor, RoleRuleError, assertCanAssignRole, assertCanGiveInOrganization, assertCanManageLevel, assertKeepsAnActiveOwner,
-    ownerRoleCode, permissionsHeldBy,
+    RoleActor, RoleRuleError, assertCanAssignRole, assertCanGiveInOrganization, assertCanManageLevel, assertHoldsPermissionsOf,
+    assertKeepsAnActiveOwner, ownerRoleCode, permissionsHeldBy,
 } from "@TenshiJS/rbac/RoleGuard";
 import { runWithTenant } from "@TenshiJS/tenancy/TenantContext";
 import { markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
@@ -135,12 +135,42 @@ export class MemberService {
     }
 
     /**
-     * POST /organization_member/:id/transfer_ownership: the owner [actor] hands the ownership of [organizationId] to
-     * the active member [memberId] and becomes an admin of it (ROLES.ADMIN_ROLE), in one transaction: the
-     * organization always keeps an owner. The sessions of both in the organization end (they enter again with the
-     * new role). Only an owner transfers (the permission organization.transfer is only theirs).
+     * The role the owner [actor] keeps after handing [organizationId] over. [requested] when it is sent: a role the
+     * organization can give, below the owner, with no permission the owner lacks. Without it: the admin role when the
+     * organization can give it, else the member role (not every organization has admins).
      */
-    async transferOwnership(actor: RoleActor, organizationId: string, memberId: number, context: EventContext): Promise<OrganizationMember> {
+    async previousOwnerRole(actor: RoleActor, organizationId: string, requested: string | null): Promise<string> {
+        const ownerRole = ownerRoleCode();
+        const ownerLevel = await this.permissions.levelOf(ownerRole, organizationId);
+        const held = await permissionsHeldBy(actor, this.permissions);
+        const below = (role: RoleInfo) => role.code !== ownerRole && role.systemKey !== "super_admin" && role.level < ownerLevel;
+        if (requested !== null) {
+            const role = await this.roleToGive(requested, organizationId);
+            assertCanGiveInOrganization(actor, role);
+            if (!below(role)) throw new RoleRuleError("forbidden_level", "The previous owner gets a role below the owner");
+            assertHoldsPermissionsOf(actor, role, held);
+            return role.code;
+        }
+        const admin = await this.permissions.roleOf(ConfigManager.getInstance().getConfig().ROLES.ADMIN_ROLE, organizationId);
+        if (admin !== null && admin.isOrgAssignable === true && below(admin)) {
+            try {
+                assertHoldsPermissionsOf(actor, admin, held);
+                return admin.code;
+            } catch {
+                // An admin role with a permission the owner lacks is not given: the member role is
+            }
+        }
+        return OrganizationService.memberRoleCode();
+    }
+
+    /**
+     * POST /organization_member/:id/transfer_ownership: the owner [actor] hands the ownership of [organizationId] to
+     * the active member [memberId] and keeps [previousOwnerRole] (or the role previousOwnerRole() chooses), in one
+     * transaction: the organization always keeps an owner. The sessions of both in the organization end (they enter
+     * again with the new role). Only an owner transfers (the permission organization.transfer is only theirs).
+     */
+    async transferOwnership(actor: RoleActor, organizationId: string, memberId: number, context: EventContext,
+                            previousOwnerRole: string | null = null): Promise<OrganizationMember> {
         const target = await this.memberOf(organizationId, memberId);
         if (target.user_id === actor.userId) {
             throw new RoleRuleError("self_change", "You are the owner already: choose another member");
@@ -149,7 +179,7 @@ export class MemberService {
             throw new OrganizationRuleError("not_found", "The new owner must be an active member");
         }
         const ownerRole = ownerRoleCode();
-        const adminRole = ConfigManager.getInstance().getConfig().ROLES.ADMIN_ROLE;
+        const keptRole = await this.previousOwnerRole(actor, organizationId, previousOwnerRole);
         const ended = await withTransaction(() => runWithTenant(organizationId, async () => {
             const manager = await this.members.getEntityManager();
             // The owner that hands it over must still be an owner (rows locked: two transfers at once go one after the other)
@@ -161,12 +191,13 @@ export class MemberService {
             }
             await this.members.update(target.id, { role_code: ownerRole }, false);
             const mine = await this.members.findOfUser(actor.userId);
-            if (mine !== null) await this.members.update(mine.id, { role_code: adminRole }, false);
+            if (mine !== null) await this.members.update(mine.id, { role_code: keptRole }, false);
             const sessions = [
                 ...await this.sessions.endInOrganization(organizationId, target.user_id, "organization_role_changed", actor.userId),
                 ...await this.sessions.endInOrganization(organizationId, actor.userId, "organization_role_changed", actor.userId),
             ];
-            await eventBus.publish("organization.ownership_transferred", { organizationId, fromUserId: actor.userId, toUserId: target.user_id, context });
+            await eventBus.publish("organization.ownership_transferred",
+                { organizationId, fromUserId: actor.userId, toUserId: target.user_id, previousOwnerRole: keptRole, context });
             return sessions;
         }));
         await markSessionsEnded(ended);

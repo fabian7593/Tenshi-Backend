@@ -79,7 +79,7 @@ export interface TenshiEventMap {
     "organization.closing_scheduled": { organizationId: string; closesAt: string; recurringStopped: boolean; context: EventContext };
     "organization.closing_canceled": { organizationId: string; subscriptionResumed: boolean; context: EventContext };
     "organization.member_added": { organizationId: string; userId: string; roleCode: string; via: "creator" | "direct" | "invitation" | "migration"; context: EventContext };
-    "organization.ownership_transferred": { organizationId: string; fromUserId: string; toUserId: string; context: EventContext };
+    "organization.ownership_transferred": { organizationId: string; fromUserId: string; toUserId: string; previousOwnerRole: string; context: EventContext };
     "organization.member_changed": { organizationId: string; userId: string; changes: Record<string, { from: unknown; to: unknown }>; context: EventContext };
     "organization.member_removed": { organizationId: string; userId: string; via?: "leave"; context: EventContext };
     "organization.invitation_created": { organizationId: string; invitationId: number; roleCode: string; expiresAt: string; sendEmail?: boolean; context: EventContext };

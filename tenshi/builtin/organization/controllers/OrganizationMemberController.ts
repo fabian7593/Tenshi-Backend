@@ -8,7 +8,7 @@ import OrganizationMemberDTO from "@TenshiJS/builtin/organization/dtos/Organizat
 import { MemberService } from "@TenshiJS/builtin/organization/services/MemberService";
 import { activeOrganizationOf } from "@TenshiJS/builtin/organization/controllers/OrganizationController";
 import { ORGANIZATION_RULES } from "@TenshiJS/builtin/organization/utils/OrganizationErrorRules";
-import { memberIdParam, parseMemberChange, parseNewMember, rowIdOf } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
+import { memberIdParam, parseMemberChange, parseNewMember, parseOwnershipTransfer, rowIdOf } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
 /*
     The members of the active organization (see OrganizationMemberRoutes.ts). get and get_all are the
@@ -42,11 +42,13 @@ export default class OrganizationMemberController extends ActionController {
         });
     }
 
-    /** POST /organization_member/:id/transfer_ownership: the owner hands the organization to another member */
+    /** POST /organization_member/:id/transfer_ownership { previous_owner_role? }: the owner hands the organization to another member */
     async transferOwnership(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
+            const memberId = memberIdParam(reqHandler.getRequest());
+            const input = parseOwnershipTransfer(reqHandler.getRequest().body);
             const member = await this.members.transferOwnership(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationMember"),
-                memberIdParam(reqHandler.getRequest()), eventContextOf(reqHandler.getResponse()));
+                memberId, eventContextOf(reqHandler.getResponse()), input.previousOwnerRole);
             return httpExec.successAction(reqHandler.getAdapter().entityToResponse(member), ConstMessagesJson.ORGANIZATION_OWNERSHIP_TRANSFERRED);
         });
     }

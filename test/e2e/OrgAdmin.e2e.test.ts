@@ -292,6 +292,61 @@ describeWithDb('e2e: the admin of an organization in multi-tenant mode', () => {
         expect((await api().delete('/organization_member/delete').query({ id: memberIds.adminA }).set(as('adminA'))).status).toBe(409);
     });
 
+    it('the owner chooses the role it keeps after a transfer; without one it is an admin only where the organization gives that role', async () => {
+        const MEMBER = config.TENANCY.MEMBER_ROLE;
+        const ds = await Database.getInstance();
+        const transfer = (who: string, memberId: number, body: object = {}) =>
+            api().post(`/organization_member/${memberId}/transfer_ownership`).set(as(who)).send(body);
+        const roleIn = async (who: string) => (await ds.query(
+            'SELECT role_code FROM organization_members WHERE organization_id = ? AND user_id = ? AND status = ?', [orgs.B, ids[who], 'active']))[0]?.role_code;
+        memberIds.ownerB = await memberIdOf('ownerB', 'ownerB');
+
+        // Never the owner role, a role the organization does not give, one with a permission the owner lacks, nor an unknown code
+        const owner = await transfer('ownerB', memberIds.memberB, { previous_owner_role: OWNER });
+        expect(owner.status).toBe(403);
+        expect(owner.body.data.reason).toBe('forbidden_level');
+        const platform = await transfer('ownerB', memberIds.memberB, { previous_owner_role: config.SERVER.SUPER_ADMIN_ROLE as string });
+        expect(platform.status).toBe(403);
+        expect(platform.body.data.reason).toBe('not_assignable');
+        const lacking = await transfer('ownerB', memberIds.memberB, { previous_owner_role: `${run}-support` });
+        expect(lacking.status).toBe(403);
+        expect(lacking.body.data.reason).toBe('permission_not_held');
+        const unknown = await transfer('ownerB', memberIds.memberB, { previous_owner_role: `${run}-nobody` });
+        expect(unknown.status).toBe(400);
+        expect(unknown.body.data.reason).toBe('unknown_role');
+        const malformed = await transfer('ownerB', memberIds.memberB, { previous_owner_role: 42 });
+        expect(malformed.status).toBe(400);
+        expect(malformed.body.data.errors).toEqual([{ field: 'previous_owner_role', code: 'format' }]);
+        expect(await roleIn('ownerB')).toBe(OWNER);
+        expect(await roleIn('memberB')).toBe(CLIENT);
+
+        // The owner chooses the member role: it keeps it, the member is the owner
+        const chosen = await transfer('ownerB', memberIds.memberB, { previous_owner_role: MEMBER });
+        expect(chosen.status).toBe(200);
+        expect(await roleIn('ownerB')).toBe(MEMBER);
+        expect(await roleIn('memberB')).toBe(OWNER);
+        await loginAs('ownerB');
+        await loginAs('memberB');
+        await switchTo('memberB', orgs.B);
+
+        // An organization that cannot give the admin role: without previous_owner_role the owner becomes a member
+        await ds.query('UPDATE roles SET is_org_assignable = 0 WHERE code = ? AND organization_id IS NULL', [ADMIN]);
+        await getPermissionService().invalidate();
+        try {
+            expect((await transfer('memberB', memberIds.ownerB)).status).toBe(200);
+        } finally {
+            await ds.query('UPDATE roles SET is_org_assignable = 1 WHERE code = ? AND organization_id IS NULL', [ADMIN]);
+            await getPermissionService().invalidate();
+        }
+        expect(await roleIn('ownerB')).toBe(OWNER);
+        expect(await roleIn('memberB')).toBe(MEMBER);
+        const [audit] = await ds.query('SELECT changes FROM audit_logs WHERE action = ? AND entity_id = ? ORDER BY id DESC LIMIT 1',
+            ['organization.ownership_transferred', orgs.B]);
+        expect(JSON.parse(String(audit.changes))).toEqual(expect.objectContaining({ from_user_id: ids.memberB, to_user_id: ids.ownerB, previous_owner_role: MEMBER }));
+        await loginAs('ownerB');
+        await switchTo('ownerB', orgs.B);
+    });
+
     it('only the owner closes the organization; its sessions end', async () => {
         expect((await api().delete('/organization/delete').query({ id: orgs.B }).set(as('ownerB'))).status).toBe(200);
         expect((await api().get('/me/context').set(as('ownerB'))).status).toBe(401);

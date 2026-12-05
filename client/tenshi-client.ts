@@ -1467,8 +1467,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<Array<OrganizationInvitation>>>("GET", "/organization_invitation/get_all", options);
     }
 
-    /** Hand the ownership of the active organization to another active member (the owner becomes an admin) */
-    postOrganizationMemberByIdTransferOwnership(options: { params: { id: string }; query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { user_id: unknown; email: unknown; role_code: unknown } }): Promise<ApiEnvelope<OrganizationMember>> {
+    /** Hand the ownership of the active organization to another active member (the owner keeps a role below) */
+    postOrganizationMemberByIdTransferOwnership(options: { params: { id: string }; query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { previous_owner_role: string } }): Promise<ApiEnvelope<OrganizationMember>> {
         return this.request<ApiEnvelope<OrganizationMember>>("POST", "/organization_member/{id}/transfer_ownership", options);
     }
 
