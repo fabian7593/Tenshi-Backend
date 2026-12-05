@@ -50,11 +50,15 @@ const maybeText = () => ({ type: ["string", "null"] });
 /** The "data" of GET /me/context. */
 const CONTEXT_SCHEMA = namedSchema("SessionContext", {
     type: "object",
-    required: ["user", "role", "organization", "can_create_organization", "permissions", "ui", "modules", "tenancy", "preferences", "sessions"],
+    required: ["user", "role", "organization", "can_create_organization", "create_organization_denied", "permissions", "ui", "modules", "tenancy", "preferences", "sessions"],
     properties: {
         can_create_organization: {
             type: "boolean",
             description: "Whether this account may create a company now (platform role, TENANCY.USERS_CAN_CREATE_ORGANIZATIONS and the limit TENANCY.MAX_OWNED_ORGANIZATIONS); always false in single mode. Hide the button when false.",
+        },
+        create_organization_denied: {
+            type: ["string", "null"], enum: ["organization_limit", "creation_not_allowed", null],
+            description: "Why it may not: the reason POST /organization/add would answer. organization_limit: the account owns the most companies the app allows (say so beside a disabled button); creation_not_allowed: its role or the switch does not allow it. null when it may.",
         },
         user: { type: "object", required: ["id", "email", "name"], properties: { id: text(), email: { type: "string", format: "email" }, name: text() } },
         role: {
@@ -62,8 +66,14 @@ const CONTEXT_SCHEMA = namedSchema("SessionContext", {
             properties: { code: text(), name: maybeText(), level: { type: "integer" }, system_key: { type: ["string", "null"], enum: ["super_admin", "admin", "client", "owner", null] } },
         },
         organization: {
-            type: ["object", "null"], required: ["id", "name", "role"],
-            properties: { id: text(), name: maybeText(), role: text("The role in this organization") },
+            type: ["object", "null"], required: ["id", "name", "role", "closes_at"],
+            properties: {
+                id: text(), name: maybeText(), role: text("The role in this organization"),
+                closes_at: {
+                    type: ["string", "null"], format: "date-time",
+                    description: "When its closing is scheduled (DELETE /organization/delete with a paid period left): the moment it closes. Every member may be told; null when nothing is scheduled.",
+                },
+            },
         },
         permissions: {
             type: "array",
@@ -83,8 +93,9 @@ const CONTEXT_SCHEMA = namedSchema("SessionContext", {
 const CONTEXT_EXAMPLE = {
     user: { id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", email: "ana@example.com", name: "Ana Ejemplo" },
     role: { code: "admin", name: "Administrator", level: 60, system_key: "admin" },
-    organization: { id: "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70", name: "Example Inc.", role: "admin" },
+    organization: { id: "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70", name: "Example Inc.", role: "admin", closes_at: null },
     can_create_organization: true,
+    create_organization_denied: null,
     permissions: [{ key: "user.get_all", scope: "all" }, { key: "document.get_all", scope: "own" }],
     ui: ["ui.users", "ui.organizations"],
     modules: ["auth", "organizations", "preferences", "users"],

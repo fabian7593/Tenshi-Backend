@@ -233,6 +233,7 @@ export class ConstMessagesJson {
     public static readonly ORGANIZATION_CLOSING_NONE: string = "ORGANIZATION_CLOSING_NONE";
     public static readonly ORGANIZATION_SWITCHED: string = "ORGANIZATION_SWITCHED";
     public static readonly MY_ORGANIZATIONS: string = "MY_ORGANIZATIONS";
+    public static readonly MY_INVITATIONS: string = "MY_INVITATIONS";
     public static readonly ORGANIZATION_MEMBER_ADDED: string = "ORGANIZATION_MEMBER_ADDED";
     public static readonly ORGANIZATION_MEMBER_UPDATED: string = "ORGANIZATION_MEMBER_UPDATED";
     public static readonly ORGANIZATION_MEMBER_REMOVED: string = "ORGANIZATION_MEMBER_REMOVED";

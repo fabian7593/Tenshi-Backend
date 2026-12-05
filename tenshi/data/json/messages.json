@@ -130,6 +130,7 @@
     "ORGANIZATION_CLOSING_NONE": "This organization has no scheduled closing to undo.",
     "ORGANIZATION_SWITCHED":"You are working in this organization now: use the new tokens",
     "MY_ORGANIZATIONS": "Your organizations",
+    "MY_INVITATIONS": "The invitations waiting for you",
     "ORGANIZATION_MEMBER_ADDED": "Member added",
     "ORGANIZATION_MEMBER_UPDATED": "Member updated (its sessions in this organization were closed)",
     "ORGANIZATION_MEMBER_REMOVED": "Member removed (its sessions in this organization were closed)",

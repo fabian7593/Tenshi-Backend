@@ -4,7 +4,7 @@ import OrganizationInvitationController from "@TenshiJS/builtin/organization/con
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
 import { INVITATION_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { ConstRegex } from "@TenshiJS/consts/Const";
-import { INVITATION_ACCEPTED, INVITATION_DELIVERY, ORGANIZATION_INVITATION } from "@TenshiJS/builtin/organization/OrganizationSchemas";
+import { INVITATION_ACCEPTED, INVITATION_DELIVERY, MY_INVITATION, ORGANIZATION_INVITATION } from "@TenshiJS/builtin/organization/OrganizationSchemas";
 import { regexFieldSchema } from "@TenshiJS/openapi/RegexSchema";
 
 /**
@@ -17,6 +17,8 @@ import { regexFieldSchema } from "@TenshiJS/openapi/RegexSchema";
  *   POST   /organization_invitation/:id/resend   { send_email? }: a new link for a pending or expired one   (organization.invite)
  *   DELETE /organization_invitation/delete?id=   revokes (cancels) a pending invitation         (organization.invite)
  *   POST   /organization_invitation/accept       { token }: the invited user joins              (any JWT)
+ *   GET    /me/invitations                       the invitations waiting for your proven email  (any JWT)
+ *   POST   /me/invitations/:id/accept            join with one of them, without the token       (any JWT)
  */
 class OrganizationInvitationRoutes extends GenericRoutes {
 
@@ -41,6 +43,10 @@ class OrganizationInvitationRoutes extends GenericRoutes {
         this.router.delete(`${base}/delete`, (req: Request, res: Response) => controller().revoke(this.handler(req, res, "revokeOrganizationInvitation")));
         this.router.post(`${base}/accept`, (req: Request, res: Response) =>
             controller().accept(this.handler(req, res, "acceptOrganizationInvitation", null)));
+        this.router.get(`/me/invitations`, (req: Request, res: Response) =>
+            controller().mine(this.handler(req, res, "myInvitations", null)));
+        this.router.post(`/me/invitations/:id/accept`, (req: Request, res: Response) =>
+            controller().acceptMine(this.handler(req, res, "acceptMyInvitation", null)));
 
         // The email follows EMAIL_REGEX (the same rule as the register): the contract shows its pattern and lengths
         const sendEmail = { type: "boolean", default: true, description: "true (default): the server sends the invitation email; false: only the link is made, to be shared by the person who invites" };
@@ -62,7 +68,7 @@ class OrganizationInvitationRoutes extends GenericRoutes {
             },
             example: { email: "new.member@example.com", send_email: true },
             response: INVITATION_DELIVERY,
-            responseExample: { ...invitationExample, token: "inv_7f3c9a1e5b", accept_url: "https://app.example.com/accept-invitation?token=inv_7f3c9a1e5b", email_sent: true },
+            responseExample: { ...invitationExample, token: "inv_7f3c9a1e5b", accept_url: "https://app.example.com/accept-invitation/inv_7f3c9a1e5b", email_sent: true },
         });
         this.describe("post", `${base}/:id/resend`, {
             summary: "Send a pending or expired invitation again (a new link; the old one stops working)",
@@ -72,7 +78,7 @@ class OrganizationInvitationRoutes extends GenericRoutes {
             body: { type: "object", properties: { send_email: sendEmail } },
             example: { send_email: true },
             response: INVITATION_DELIVERY,
-            responseExample: { ...invitationExample, resend_count: 1, token: "inv_7f3c9a1e5b", accept_url: "https://app.example.com/accept-invitation?token=inv_7f3c9a1e5b", email_sent: true },
+            responseExample: { ...invitationExample, resend_count: 1, token: "inv_7f3c9a1e5b", accept_url: "https://app.example.com/accept-invitation/inv_7f3c9a1e5b", email_sent: true },
         });
         this.describe("get", `${base}/get_all`, { summary: "The invitations of the active organization (status: pending, accepted, expired or canceled)",
             response: { type: "array", items: ORGANIZATION_INVITATION }, responseExample: [invitationExample] });
@@ -81,6 +87,23 @@ class OrganizationInvitationRoutes extends GenericRoutes {
             response: ORGANIZATION_INVITATION, responseExample: { ...invitationExample, status: "canceled", can_resend: false, revoked_date: "2026-01-16T10:30:00.000Z" } });
         this.describe("post", `${base}/accept`, { summary: "The invited user joins the organization (then enter it with POST /me/organization)",
             response: INVITATION_ACCEPTED, responseExample: { organization_id: invitationExample.organization_id, role_code: "member" } });
+        this.describe("get", `/me/invitations`, {
+            summary: "The invitations waiting for you in any company (pending, not expired, of a company you are not in)",
+            description: "Only for an account whose email is proven (verified_at): an account that never confirmed its email gets an empty " +
+                "list and joins with the link of the email (POST /organization_invitation/accept with its token). Never carries a token.",
+            response: { type: "array", items: MY_INVITATION },
+            responseExample: [{
+                id: 12, organization_id: invitationExample.organization_id, organization_name: "Example Inc.", role_code: "member",
+                role_name: "Member", invited_by_name: "Ana Ejemplo", expires_at: "2026-01-22T10:30:00.000Z",
+            }],
+        });
+        this.describe("post", `/me/invitations/:id/accept`, {
+            summary: "Join a company with one invitation of GET /me/invitations (then enter it with POST /me/organization)",
+            description: "The invitation must be for your proven email: any other answers 404 (reason not_found). Expired, used or canceled " +
+                "answer 409 (invitation_expired, invitation_used, invitation_revoked); a company at its seat limit answers 402 (seats_limit).",
+            response: INVITATION_ACCEPTED,
+            responseExample: { organization_id: invitationExample.organization_id, role_code: "member" },
+        });
     }
 }
 

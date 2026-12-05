@@ -47,6 +47,18 @@ export async function organizationNameOf(organizationId: string, manager: Entity
     return rows.length > 0 ? String(rows[0].name) : null;
 }
 
+/**
+ * The name of the organization [organizationId] and the moment its scheduled closing ends it (null: nothing scheduled);
+ * null when it does not exist or was deleted.
+ */
+export async function organizationSummaryOf(organizationId: string, manager: EntityManager | null = null): Promise<{ name: string; closesAt: Date | null } | null> {
+    const rows = await (await managerOf(manager)).query(
+        "SELECT name, status, closing_at FROM organizations WHERE id = ? AND is_deleted = 0 LIMIT 1", [organizationId]);
+    if (rows.length === 0) return null;
+    const closing = rows[0].status === "active" && rows[0].closing_at ? new Date(rows[0].closing_at) : null;
+    return { name: String(rows[0].name), closesAt: closing };
+}
+
 /** The organization a login enters: the one the user used last (none when it has no active membership). */
 export async function loginOrganizationOf(userId: string): Promise<OrganizationClaim | null> {
     const [first] = await activeMembershipsOf(userId);

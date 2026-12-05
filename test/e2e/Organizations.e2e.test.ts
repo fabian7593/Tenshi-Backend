@@ -44,7 +44,7 @@ const ADMIN = config.ROLES.ADMIN_ROLE;
 const PASSWORD = 'Valid#Pass1';
 const emailOf = (who: string) => `${run}-${who}@example.com`;
 const NOTE_KEYS = ['test_tenant_note.get_all', 'test_tenant_note.get_by_id', 'test_tenant_note.create', 'test_tenant_note.update', 'test_tenant_note.delete'];
-const PEOPLE = ['ownerA', 'ownerB', 'member', 'outsider', 'invitee', 'invitee2', 'invitee3', 'ownerC'];
+const PEOPLE = ['ownerA', 'ownerB', 'member', 'outsider', 'invitee', 'invitee2', 'invitee3', 'ownerC', 'waiting', 'unproven'];
 
 describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, members and invitations', () => {
     let app: Express;
@@ -428,6 +428,62 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
         const spanish = await api().post('/organization_invitation/accept').set({ ...as('invitee2'), 'accept-language': 'es-CR,es;q=0.9' }).send({ token: third.body.data.token });
         expect(spanish.body.info).toMatch(/expired/); // English only, whatever Accept-Language says
         expect(spanish.body.data).toEqual({ reason: 'invitation_expired' });
+    });
+
+    it('the invitations waiting for an account: listed for its proven email only, joined without the token', async () => {
+        const ds = await Database.getInstance();
+        const invite = async (who: string) => {
+            const res = await api().post('/organization_invitation/add').set(as('ownerA')).send({ email: emailOf(who), send_email: false });
+            expect(res.status).toBe(200);
+            return res.body.data.id as number;
+        };
+        const waitingId = await invite('waiting');
+        const unprovenId = await invite('unproven');
+
+        // An account that never proved its email sees nothing and cannot accept by id (the link with the token still works)
+        const unproven = await api().get('/me/invitations').set(as('unproven'));
+        expect(unproven.status).toBe(200);
+        expect(unproven.body.data).toEqual([]);
+        const notProven = await api().post(`/me/invitations/${unprovenId}/accept`).set(as('unproven'));
+        expect(notProven.status).toBe(404);
+        expect(notProven.body.data).toEqual({ reason: 'not_found' });
+
+        // A proven email: its invitation with the names a person needs to decide, never a token
+        await ds.query('UPDATE users SET verified_at = ? WHERE id IN (?)', [new Date(), [ids.waiting, ids.outsider]]);
+        const listed = await api().get('/me/invitations').set(as('waiting'));
+        expect(listed.status).toBe(200);
+        expect(listed.body.data).toEqual([{
+            id: waitingId, organization_id: orgs.A, organization_name: expect.any(String), role_code: CLIENT,
+            role_name: expect.any(String), invited_by_name: 'Ana Ejemplo ownerA', expires_at: expect.any(String),
+        }]);
+        expect(JSON.stringify(listed.body)).not.toMatch(/token/);
+        // Somebody else, even with a proven email, does not see it and cannot take it (404: it does not say that it exists)
+        expect((await api().get('/me/invitations').set(as('outsider'))).body.data.map((item: any) => item.id)).not.toContain(waitingId);
+        expect((await api().post(`/me/invitations/${waitingId}/accept`).set(as('outsider'))).status).toBe(404);
+        expect((await api().post('/me/invitations/not-a-number/accept').set(as('waiting'))).status).toBe(400);
+        expect((await api().post('/me/invitations/999999999/accept').set(as('waiting'))).status).toBe(404);
+
+        // Joined without the token: a member of A, the invitation used, the list empty
+        const joined = await api().post(`/me/invitations/${waitingId}/accept`).set(as('waiting'));
+        expect(joined.status).toBe(200);
+        expect(joined.body.data).toEqual({ organization_id: orgs.A, role_code: CLIENT });
+        expect((await api().get('/me/invitations').set(as('waiting'))).body.data).toEqual([]);
+        const again = await api().post(`/me/invitations/${waitingId}/accept`).set(as('waiting'));
+        expect(again.status).toBe(409);
+        expect(again.body.data).toEqual({ reason: 'invitation_used' });
+        await switchTo('waiting', orgs.A);
+
+        // The list leaves out what cannot be used: an expired invitation and a canceled one
+        await ds.query('UPDATE users SET verified_at = ? WHERE id = ?', [new Date(), ids.unproven]);
+        expect((await api().get('/me/invitations').set(as('unproven'))).body.data.map((item: any) => item.id)).toEqual([unprovenId]);
+        await ds.query('UPDATE organization_invitations SET expires_at = ? WHERE id = ?', [new Date(Date.now() - 60_000), unprovenId]);
+        const fromB = await api().post('/organization_invitation/add').set(as('ownerB')).send({ email: emailOf('unproven'), send_email: false });
+        expect(fromB.status).toBe(200);
+        expect((await api().delete('/organization_invitation/delete').query({ id: fromB.body.data.id }).set(as('ownerB'))).status).toBe(200);
+        expect((await api().get('/me/invitations').set(as('unproven'))).body.data).toEqual([]);
+        const expired = await api().post(`/me/invitations/${unprovenId}/accept`).set(as('unproven'));
+        expect(expired.status).toBe(409);
+        expect(expired.body.data).toEqual({ reason: 'invitation_expired' });
     });
 
     it('invitations: send the email or only share the link; resend with a new link; the state; the limit', async () => {

@@ -175,7 +175,7 @@ export function memberIdParam(req: Request): number {
 export function invitationIdParam(req: Request): number {
     const raw = String(req.params?.id ?? "");
     if (!/^[1-9]\d{0,9}$/.test(raw)) {
-        throw invalid("id", "invalid", "The id of the invitation is a positive whole number: /organization_invitation/<id>/resend");
+        throw invalid("id", "invalid", "The id of the invitation is a positive whole number: /organization_invitation/<id>/resend, /me/invitations/<id>/accept");
     }
     return Number(raw);
 }

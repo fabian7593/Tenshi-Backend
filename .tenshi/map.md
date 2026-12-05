@@ -13,7 +13,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | oauth | optional | - | 6 | 1 |
 | users | core | - | 11 | 1 |
 | roles | core | - | 11 | 3 |
-| organizations | optional, on by default | - | 27 | 3 |
+| organizations | optional, on by default | - | 29 | 3 |
 | udc | optional, on by default | - | 10 | 1 |
 | notification | optional, on by default | - | 16 | 2 |
 | logs | core | - | 2 | 1 |
@@ -193,6 +193,8 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
 - events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.created, organization.invitation_accepted, organization.invitation_created, organization.invitation_resent, organization.invitation_revoked, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.role_created, organization.role_deleted, organization.role_reset, organization.role_updated, organization.switched, organization.updated
 - tables: organization_invitations, organization_members, organizations
 - routes (who may call them):
+  - GET /me/invitations [login]
+  - POST /me/invitations/{id}/accept [login]
   - POST /me/organization [login]
   - POST /me/organization/leave [login]
   - GET /me/organizations [login]

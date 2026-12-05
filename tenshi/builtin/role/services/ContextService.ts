@@ -4,7 +4,7 @@ import { isUiKey } from "@TenshiJS/rbac/PermissionCatalog";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
-import { organizationNameOf } from "@TenshiJS/tenancy/Memberships";
+import { organizationSummaryOf } from "@TenshiJS/tenancy/Memberships";
 import { PreferenceService } from "@TenshiJS/preferences/PreferenceService";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import { creationDeniedFor } from "@TenshiJS/builtin/organization/services/OrganizationCreation";
@@ -20,10 +20,15 @@ import { creationDeniedFor } from "@TenshiJS/builtin/organization/services/Organ
 export interface SessionContext {
     user: { id: string; email: string; name: string };
     role: { code: string; name: string | null; level: number; system_key: string | null };
-    /** Multi-tenant: the active organization and the role the user has there; null in single mode or with none chosen */
-    organization: { id: string; name: string | null; role: string } | null;
+    /**
+     * Multi-tenant: the active organization, the role the user has there and, when its closing is scheduled, the moment
+     * it closes (closes_at; null: nothing scheduled). null in single mode or with none chosen
+     */
+    organization: { id: string; name: string | null; role: string; closes_at: string | null } | null;
     /** Whether the account may create a company now (platform role + switch + limit); false in single mode */
     can_create_organization: boolean;
+    /** Why it may not: the reason POST /organization/add would answer (organization_limit, creation_not_allowed); null when it may */
+    create_organization_denied: "organization_limit" | "creation_not_allowed" | null;
     permissions: Array<{ key: string; scope: string }>;
     ui: string[];
     /** The names of the modules that are on */
@@ -51,11 +56,15 @@ export class ContextService {
         const userId = String(jwt.id);
         const account: any = await this.users.findById(userId, true);
 
+        const summary = organizationId === null ? null : await organizationSummaryOf(organizationId);
         const organization = organizationId === null ? null : {
             id: organizationId,
-            name: await organizationNameOf(organizationId),
+            name: summary?.name ?? null,
             role: String(jwt.org_role ?? roleCode),
+            closes_at: summary?.closesAt ? summary.closesAt.toISOString() : null,
         };
+        // Single mode has no companies: no rule is asked
+        const denied = isMultiTenant() ? await creationDeniedFor(userId, String(jwt.platform_role ?? jwt.role ?? "")) : "not_allowed";
 
         return {
             user: {
@@ -65,7 +74,8 @@ export class ContextService {
             },
             role: { code: roleCode, name: role?.name ?? null, level: await permissions.levelOf(roleCode, organizationId), system_key: role?.systemKey ?? null },
             organization,
-            can_create_organization: isMultiTenant() && (await creationDeniedFor(userId, String(jwt.platform_role ?? jwt.role ?? ""))) === null,
+            can_create_organization: denied === null,
+            create_organization_denied: denied === null ? null : denied === "limit" ? "organization_limit" : "creation_not_allowed",
             permissions: granted.filter(permission => !isUiKey(permission.key)),
             ui: granted.filter(permission => isUiKey(permission.key)).map(permission => permission.key),
             modules: moduleRegistry.list().filter(definition => moduleRegistry.isActive(definition.name)).map(definition => definition.name).sort(),

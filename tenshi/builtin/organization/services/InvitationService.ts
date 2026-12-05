@@ -5,6 +5,7 @@ import { OrganizationInvitation } from "@TenshiJS/entity/OrganizationInvitation"
 import { EventContext } from "@TenshiJS/events/TenshiEvents";
 import { eventBus } from "@TenshiJS/events/EventBus";
 import { withTransaction } from "@TenshiJS/persistance/Transaction";
+import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { RoleActor } from "@TenshiJS/rbac/RoleGuard";
 import { randomToken, sha256Hex } from "@TenshiJS/security/randomTokens";
 import { runWithTenant } from "@TenshiJS/tenancy/TenantContext";
@@ -38,6 +39,20 @@ import { organizationRule } from "@TenshiJS/builtin/organization/validations/Org
 */
 
 const notFound = () => organizationRule("not_found", ConstMessagesJson.INVITATION_NOT_FOUND);
+
+/** An email as the invitations keep it: trimmed and in lower case. */
+const normalizedEmail = (email: unknown): string => String(email ?? "").trim().toLowerCase();
+
+/** One invitation of GET /me/invitations: what a person needs to decide, never the token. */
+export interface MyInvitation {
+    id: number;
+    organization_id: string;
+    organization_name: string;
+    role_code: string;
+    role_name: string | null;
+    invited_by_name: string | null;
+    expires_at: string;
+}
 
 /** What invite and resend answer: the row, the token (shown only now), its link and whether the email went. */
 export interface InvitationDelivery {
@@ -166,43 +181,91 @@ export class InvitationService {
         }));
     }
 
+    /**
+     * GET /me/invitations: the invitations waiting for [user] in any organization (pending, not expired, of an active
+     * organization it is not in), with the names a person needs to decide. Only for an account whose email is proven
+     * (verified_at): with AUTH.REQUIRE_EMAIL_CONFIRMATION off anybody may register any address, so an account that never
+     * proved its email gets an empty list (the link of the email still works: it carries the token).
+     */
+    async pendingFor(user: { id: string; email: string; verified_at: Date | null }): Promise<MyInvitation[]> {
+        if (user.verified_at === null || user.verified_at === undefined) return [];
+        const rows = await this.invitations.pendingForEmail(normalizedEmail(user.email), user.id);
+        const roles = getPermissionService();
+        return Promise.all(rows.map(async row => {
+            const inviter = [row.inviter_first_name, row.inviter_last_name]
+                .filter(part => typeof part === "string" && part.trim() !== "").join(" ").trim();
+            return {
+                id: Number(row.id),
+                organization_id: String(row.organization_id),
+                organization_name: String(row.organization_name),
+                role_code: row.role_code,
+                role_name: (await roles.roleOf(row.role_code, String(row.organization_id)))?.name ?? null,
+                invited_by_name: inviter !== "" ? inviter : (row.inviter_email ?? null),
+                expires_at: new Date(row.expires_at).toISOString(),
+            };
+        }));
+    }
+
+    /**
+     * POST /me/invitations/:id/accept: [user] joins with the invitation [invitationId] of its list (GET /me/invitations),
+     * without the token. The same proof as the list: a proven email, the invited one. An invitation of another email,
+     * or any invitation for an account that never proved its email, answers 404 (it does not tell that it exists).
+     */
+    async acceptById(user: { id: string; email: string; verified_at: Date | null }, invitationId: number,
+                     context: EventContext): Promise<{ organization_id: string; role_code: string }> {
+        return withTransaction(async () => {
+            const invitation = await this.invitations.lockById(invitationId);
+            if (invitation === null || user.verified_at === null || user.verified_at === undefined
+                || invitation.email !== normalizedEmail(user.email)) {
+                throw notFound();
+            }
+            return this.join(invitation, user.id, user.email, context);
+        });
+    }
+
     /** POST /organization_invitation/accept: [userId] (whose email is [email]) joins with the token [token]. */
     async accept(userId: string, email: string, token: string, context: EventContext): Promise<{ organization_id: string; role_code: string }> {
         return withTransaction(async () => {
             const invitation = await this.invitations.lockByTokenHash(sha256Hex(token));
             if (invitation === null) throw notFound();
-            if (invitation.status === "revoked") {
-                throw organizationRule("invitation_revoked", ConstMessagesJson.INVITATION_REVOKED);
-            }
-            if (invitation.status === "accepted") {
-                throw organizationRule("invitation_used", ConstMessagesJson.INVITATION_USED);
-            }
-            if (new Date(invitation.expires_at).getTime() <= Date.now()) {
-                throw organizationRule("invitation_expired", ConstMessagesJson.INVITATION_EXPIRED);
-            }
-            if (invitation.email !== String(email ?? "").trim().toLowerCase()) {
-                throw organizationRule("invitation_email", ConstMessagesJson.INVITATION_OTHER_EMAIL);
-            }
-            const organizationId = invitation.organization_id;
-            await this.organizations.activeOrganization(organizationId);
-
-            await runWithTenant(organizationId, async () => {
-                // The invitation holds its seat already: it must still fit (a plan that went down since may not allow it)
-                await assertSeatFree(await this.members.getEntityManager(), organizationId, 0);
-                const existing = await this.members.findOfUser(userId);
-                if (existing !== null && existing.status !== "removed") {
-                    throw organizationRule("already_member", ConstMessagesJson.YOU_ALREADY_MEMBER);
-                }
-                if (existing !== null) {
-                    await this.members.update(existing.id, { role_code: invitation.role_code, status: "active", added_by: invitation.invited_by }, false);
-                } else {
-                    await this.members.add({ user_id: userId, role_code: invitation.role_code, status: "active", added_by: invitation.invited_by });
-                }
-                await this.invitations.update(invitation.id, { status: "accepted", accepted_by: userId, accepted_date: new Date() }, false);
-            });
-            await eventBus.publish("organization.member_added", { organizationId, userId, roleCode: invitation.role_code, via: "invitation", context });
-            await eventBus.publish("organization.invitation_accepted", { organizationId, invitationId: invitation.id, userId, context });
-            return { organization_id: organizationId, role_code: invitation.role_code };
+            return this.join(invitation, userId, email, context);
         });
+    }
+
+    /** [userId] (whose email is [email]) joins with [invitation], locked by the caller inside its transaction. */
+    private async join(invitation: OrganizationInvitation, userId: string, email: string,
+                       context: EventContext): Promise<{ organization_id: string; role_code: string }> {
+        if (invitation.status === "revoked") {
+            throw organizationRule("invitation_revoked", ConstMessagesJson.INVITATION_REVOKED);
+        }
+        if (invitation.status === "accepted") {
+            throw organizationRule("invitation_used", ConstMessagesJson.INVITATION_USED);
+        }
+        if (new Date(invitation.expires_at).getTime() <= Date.now()) {
+            throw organizationRule("invitation_expired", ConstMessagesJson.INVITATION_EXPIRED);
+        }
+        if (invitation.email !== normalizedEmail(email)) {
+            throw organizationRule("invitation_email", ConstMessagesJson.INVITATION_OTHER_EMAIL);
+        }
+        const organizationId = invitation.organization_id;
+        await this.organizations.activeOrganization(organizationId);
+
+        await runWithTenant(organizationId, async () => {
+            // The invitation holds its seat already: it must still fit (a plan that went down since may not allow it)
+            await assertSeatFree(await this.members.getEntityManager(), organizationId, 0);
+            const existing = await this.members.findOfUser(userId);
+            if (existing !== null && existing.status !== "removed") {
+                throw organizationRule("already_member", ConstMessagesJson.YOU_ALREADY_MEMBER);
+            }
+            if (existing !== null) {
+                await this.members.update(existing.id, { role_code: invitation.role_code, status: "active", added_by: invitation.invited_by }, false);
+            } else {
+                await this.members.add({ user_id: userId, role_code: invitation.role_code, status: "active", added_by: invitation.invited_by });
+            }
+            await this.invitations.update(invitation.id, { status: "accepted", accepted_by: userId, accepted_date: new Date() }, false);
+        });
+        await eventBus.publish("organization.member_added", { organizationId, userId, roleCode: invitation.role_code, via: "invitation", context });
+        await eventBus.publish("organization.invitation_accepted", { organizationId, invitationId: invitation.id, userId, context });
+        return { organization_id: organizationId, role_code: invitation.role_code };
     }
 }

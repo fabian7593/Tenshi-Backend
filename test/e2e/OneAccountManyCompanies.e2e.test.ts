@@ -147,7 +147,8 @@ describeWithDb('e2e: one account, many companies', () => {
             const refused = await create('ben', 'B-off');
             expect(refused.status).toBe(403);
             expect(refused.body.data).toEqual({ reason: 'creation_not_allowed' });
-            expect((await api().get('/me/context').set(as('ben'))).body.data.can_create_organization).toBe(false);
+            expect((await api().get('/me/context').set(as('ben'))).body.data)
+                .toEqual(expect.objectContaining({ can_create_organization: false, create_organization_denied: 'creation_not_allowed' }));
         } finally {
             config.TENANCY.USERS_CAN_CREATE_ORGANIZATIONS = true;
         }
@@ -190,7 +191,9 @@ describeWithDb('e2e: one account, many companies', () => {
             const owned = await (await Database.getInstance()).query(
                 'SELECT COUNT(*) AS n FROM organization_members WHERE user_id = ? AND role_code = ? AND status = ?', [ids.cris, OWNER, 'active']);
             expect(Number(owned[0].n)).toBe(2);
-            expect((await api().get('/me/context').set(as('cris'))).body.data.can_create_organization).toBe(false);
+            // The context says why with the same code POST /organization/add answers: the web shows it beside a disabled button
+            expect((await api().get('/me/context').set(as('cris'))).body.data)
+                .toEqual(expect.objectContaining({ can_create_organization: false, create_organization_denied: 'organization_limit' }));
         } finally {
             config.TENANCY.MAX_OWNED_ORGANIZATIONS = saved.max;
         }

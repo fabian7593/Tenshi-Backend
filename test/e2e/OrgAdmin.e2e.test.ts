@@ -145,7 +145,7 @@ describeWithDb('e2e: the admin of an organization in multi-tenant mode', () => {
         expect(context.tenancy).toBe('multi');
         expect(context.user).toEqual({ id: ids.adminA, email: emailOf('adminA'), name: 'Ana Ejemplo adminA' });
         expect(context.role).toEqual(expect.objectContaining({ code: ADMIN, level: 60, system_key: 'admin' }));
-        expect(context.organization).toEqual({ id: orgs.A, name: `${run} A`, role: ADMIN });
+        expect(context.organization).toEqual({ id: orgs.A, name: `${run} A`, role: ADMIN, closes_at: null });
         const keys = context.permissions.map((permission: any) => permission.key);
         expect(keys).toEqual(expect.arrayContaining(['organization.update', 'organization.invite', 'organization.member_manage', 'role.get_all']));
         for (const key of ['user.get_all', 'audit.get_all', 'organization.get_all', 'organization.close', 'organization.transfer', 'role.manage']) expect(keys).not.toContain(key);

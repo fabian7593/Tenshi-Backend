@@ -605,6 +605,16 @@
       },
       "routes": [
         {
+          "method": "GET",
+          "path": "/me/invitations",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/me/invitations/{id}/accept",
+          "access": "login"
+        },
+        {
           "method": "POST",
           "path": "/me/organization",
           "access": "login"

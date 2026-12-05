@@ -116,6 +116,21 @@ export const INVITATION_ACCEPTED = namedSchema("OrganizationInvitationAccepted",
     properties: { organization_id: text(), role_code: text() },
 });
 
+/** One invitation waiting for the account (GET /me/invitations): the names a person needs to decide, never the token. */
+export const MY_INVITATION = namedSchema("MyInvitation", {
+    type: "object",
+    required: ["id", "organization_id", "organization_name", "role_code", "role_name", "invited_by_name", "expires_at"],
+    properties: {
+        id: { type: "integer", description: "Accept it with POST /me/invitations/{id}/accept" },
+        organization_id: text(),
+        organization_name: text(),
+        role_code: text("The role it gives in that organization"),
+        role_name: maybeText(),
+        invited_by_name: maybeText("The name of who invited (its email when the account has no name)"),
+        expires_at: date(),
+    },
+});
+
 /** What closing an organization answers. */
 export const CLOSE_RESULT = namedSchema("OrganizationCloseResult", {
     type: "object", required: ["id", "status", "closes_at", "sessions_ended", "credits_lost"],

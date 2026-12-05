@@ -63,11 +63,50 @@ export class OrganizationMemberRepository extends GenericRepository {
     }
 }
 
+/** One row of OrganizationInvitationRepository.pendingForEmail. */
+export interface PendingInvitationRow {
+    id: number;
+    organization_id: string;
+    organization_name: string;
+    role_code: string;
+    expires_at: Date;
+    created_date: Date;
+    inviter_first_name: string | null;
+    inviter_last_name: string | null;
+    inviter_email: string | null;
+}
+
 /** The invitations (a tenant entity). */
 export class OrganizationInvitationRepository extends GenericRepository {
 
     constructor() {
         super(OrganizationInvitation);
+    }
+
+    /**
+     * The invitations waiting for [email] in ANY organization: pending, not expired, of an active organization where the
+     * account [userId] is not a member (removed counts as not a member). Newest first, at most [limit].
+     */
+    async pendingForEmail(email: string, userId: string, limit: number = 50): Promise<PendingInvitationRow[]> {
+        const manager = await this.getEntityManager();
+        return manager.query(
+            "SELECT i.id, i.organization_id, o.name AS organization_name, i.role_code, i.expires_at, i.created_date, " +
+            "u.first_name AS inviter_first_name, u.last_name AS inviter_last_name, u.email AS inviter_email " +
+            "FROM organization_invitations i " +
+            "INNER JOIN organizations o ON o.id = i.organization_id AND o.status = 'active' AND o.is_deleted = 0 " +
+            "LEFT JOIN users u ON u.id = i.invited_by " +
+            "WHERE i.email = ? AND i.status = 'pending' AND i.expires_at > ? AND i.is_deleted = 0 " +
+            "AND NOT EXISTS (SELECT 1 FROM organization_members m WHERE m.organization_id = i.organization_id AND m.user_id = ? " +
+            "AND m.status <> 'removed' AND m.is_deleted = 0) " +
+            "ORDER BY i.created_date DESC, i.id DESC LIMIT ?", [email, new Date(), userId, limit]);
+    }
+
+    /** The invitation [id] of ANY organization, locked until the commit; or null. */
+    async lockById(id: number): Promise<OrganizationInvitation | null> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query(
+            "SELECT * FROM organization_invitations WHERE id = ? AND is_deleted = 0 LIMIT 1 FOR UPDATE", [id]);
+        return rows.length > 0 ? Object.assign(new OrganizationInvitation(), rows[0]) : null;
     }
 
     /** The invitation of the token hash [tokenHash] in ANY organization, locked until the commit; or null. */

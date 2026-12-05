@@ -84,6 +84,32 @@ export default class OrganizationInvitationController extends ActionController {
         });
     }
 
+    /** GET /me/invitations: the invitations waiting for the logged-in account (its email must be proven) */
+    async mine(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ viewer, httpExec }) => {
+            const user = await this.users.findById(viewer.userId, true);
+            if (!user) {
+                return httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.DONT_EXISTS);
+            }
+            const list = await this.invitations.pendingFor({ id: String(user.id), email: user.email, verified_at: user.verified_at ?? null });
+            return httpExec.successAction(list, ConstMessagesJson.MY_INVITATIONS);
+        });
+    }
+
+    /** POST /me/invitations/:id/accept: the logged-in account joins with one invitation of its list (no token) */
+    async acceptMine(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ viewer, httpExec }) => {
+            const id = invitationIdParam(reqHandler.getRequest());
+            const user = await this.users.findById(viewer.userId, true);
+            if (!user) {
+                return httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.DONT_EXISTS);
+            }
+            const joined = await this.invitations.acceptById({ id: String(user.id), email: user.email, verified_at: user.verified_at ?? null },
+                id, eventContextOf(reqHandler.getResponse()));
+            return httpExec.successAction(joined, ConstMessagesJson.ORGANIZATION_INVITATION_ACCEPTED);
+        });
+    }
+
     protected async answerError(reqHandler: RequestHandler, error: unknown): Promise<any> {
         return this.answerRules(reqHandler, error, ORGANIZATION_RULES);
     }

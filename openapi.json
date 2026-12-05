@@ -10326,9 +10326,11 @@
                     "organization": {
                       "id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
                       "name": "Example Inc.",
-                      "role": "admin"
+                      "role": "admin",
+                      "closes_at": null
                     },
                     "can_create_organization": true,
+                    "create_organization_denied": null,
                     "permissions": [
                       {
                         "key": "user.get_all",
@@ -11142,6 +11144,359 @@
           },
           "400": {
             "$ref": "#/components/responses/Error400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/invitations": {
+      "get": {
+        "operationId": "getMeInvitations",
+        "summary": "The invitations waiting for you in any company (pending, not expired, of a company you are not in)",
+        "tags": [
+          "organizations"
+        ],
+        "description": "Only for an account whose email is proven (verified_at): an account that never confirmed its email gets an empty list and joins with the link of the email (POST /organization_invitation/accept with its token). Never carries a token.",
+        "parameters": [
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "id",
+                "email",
+                "role_code",
+                "status",
+                "expires_at",
+                "created_date"
+              ],
+              "description": "The column to sort by"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "description": "The direction of the sort"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Text searched in: email"
+            }
+          },
+          {
+            "name": "role_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Only the rows whose role_code is this value"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Only the rows whose status is this value"
+            }
+          },
+          {
+            "name": "created_date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "created_date from this date (included)"
+            }
+          },
+          {
+            "name": "created_date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "created_date up to this date (included)"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MyInvitation"
+                      }
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": [
+                    {
+                      "id": 12,
+                      "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                      "organization_name": "Example Inc.",
+                      "role_code": "member",
+                      "role_name": "Member",
+                      "invited_by_name": "Ana Ejemplo",
+                      "expires_at": "2026-01-22T10:30:00.000Z"
+                    }
+                  ],
+                  "info": "The invitations waiting for you in any company (pending, not expired, of a company you are not in)",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/invitations/{id}/accept": {
+      "post": {
+        "operationId": "postMeInvitationsByIdAccept",
+        "summary": "Join a company with one invitation of GET /me/invitations (then enter it with POST /me/organization)",
+        "tags": [
+          "organizations"
+        ],
+        "description": "The invitation must be for your proven email: any other answers 404 (reason not_found). Expired, used or canceled answer 409 (invitation_expired, invitation_used, invitation_revoked); a company at its seat limit answers 402 (seats_limit).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "id",
+                "email",
+                "role_code",
+                "status",
+                "expires_at",
+                "created_date"
+              ],
+              "description": "The column to sort by"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "description": "The direction of the sort"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Text searched in: email"
+            }
+          },
+          {
+            "name": "role_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Only the rows whose role_code is this value"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Only the rows whose status is this value"
+            }
+          },
+          {
+            "name": "created_date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "created_date from this date (included)"
+            }
+          },
+          {
+            "name": "created_date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "created_date up to this date (included)"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {},
+                  "role_code": {},
+                  "send_email": {}
+                }
+              },
+              "example": {
+                "email": null,
+                "role_code": null,
+                "send_email": null
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationInvitationAccepted"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                    "role_code": "member"
+                  },
+                  "info": "Join a company with one invitation of GET /me/invitations (then enter it with POST /me/organization)",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
           },
           "404": {
             "$ref": "#/components/responses/Error404"
@@ -14657,7 +15012,7 @@
                     "revoked_date": null,
                     "created_date": "2026-01-15T10:30:00.000Z",
                     "token": "inv_7f3c9a1e5b",
-                    "accept_url": "https://app.example.com/accept-invitation?token=inv_7f3c9a1e5b",
+                    "accept_url": "https://app.example.com/accept-invitation/inv_7f3c9a1e5b",
                     "email_sent": true
                   },
                   "info": "Send a pending or expired invitation again (a new link; the old one stops working)",
@@ -15044,7 +15399,7 @@
                     "revoked_date": null,
                     "created_date": "2026-01-15T10:30:00.000Z",
                     "token": "inv_7f3c9a1e5b",
-                    "accept_url": "https://app.example.com/accept-invitation?token=inv_7f3c9a1e5b",
+                    "accept_url": "https://app.example.com/accept-invitation/inv_7f3c9a1e5b",
                     "email_sent": true
                   },
                   "info": "Invite an email to the active organization (the answer has the token and the link, only now)",
@@ -30316,6 +30671,7 @@
           "role",
           "organization",
           "can_create_organization",
+          "create_organization_denied",
           "permissions",
           "ui",
           "modules",
@@ -30327,6 +30683,18 @@
           "can_create_organization": {
             "type": "boolean",
             "description": "Whether this account may create a company now (platform role, TENANCY.USERS_CAN_CREATE_ORGANIZATIONS and the limit TENANCY.MAX_OWNED_ORGANIZATIONS); always false in single mode. Hide the button when false."
+          },
+          "create_organization_denied": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "organization_limit",
+              "creation_not_allowed",
+              null
+            ],
+            "description": "Why it may not: the reason POST /organization/add would answer. organization_limit: the account owns the most companies the app allows (say so beside a disabled button); creation_not_allowed: its role or the switch does not allow it. null when it may."
           },
           "user": {
             "type": "object",
@@ -30392,7 +30760,8 @@
             "required": [
               "id",
               "name",
-              "role"
+              "role",
+              "closes_at"
             ],
             "properties": {
               "id": {
@@ -30407,6 +30776,14 @@
               "role": {
                 "type": "string",
                 "description": "The role in this organization"
+              },
+              "closes_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "When its closing is scheduled (DELETE /organization/delete with a paid period left): the moment it closes. Every member may be told; null when nothing is scheduled."
               }
             }
           },
@@ -30487,6 +30864,66 @@
                 ]
               }
             }
+          }
+        }
+      },
+      "MyInvitation": {
+        "type": "object",
+        "required": [
+          "id",
+          "organization_id",
+          "organization_name",
+          "role_code",
+          "role_name",
+          "invited_by_name",
+          "expires_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Accept it with POST /me/invitations/{id}/accept"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "organization_name": {
+            "type": "string"
+          },
+          "role_code": {
+            "type": "string",
+            "description": "The role it gives in that organization"
+          },
+          "role_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "invited_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of who invited (its email when the account has no name)"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OrganizationInvitationAccepted": {
+        "type": "object",
+        "required": [
+          "organization_id",
+          "role_code"
+        ],
+        "properties": {
+          "organization_id": {
+            "type": "string"
+          },
+          "role_code": {
+            "type": "string"
           }
         }
       },
@@ -31162,21 +31599,6 @@
           "email_sent": {
             "type": "boolean",
             "description": "false when send_email was false or the email could not be sent"
-          }
-        }
-      },
-      "OrganizationInvitationAccepted": {
-        "type": "object",
-        "required": [
-          "organization_id",
-          "role_code"
-        ],
-        "properties": {
-          "organization_id": {
-            "type": "string"
-          },
-          "role_code": {
-            "type": "string"
           }
         }
       },

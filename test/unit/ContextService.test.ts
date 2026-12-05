@@ -11,6 +11,7 @@ const state = {
     role: null as Record<string, unknown> | null,
     denied: null as string | null,
     deniedCalls: [] as Array<[string, string]>,
+    summary: { name: 'Bakery', closesAt: null } as { name: string; closesAt: Date | null } | null,
     roleCalls: [] as Array<[string, string | null]>,
 };
 
@@ -28,7 +29,7 @@ jest.mock('@TenshiJS/modules/ModuleRegistry', () => ({
     },
 }));
 jest.mock('@TenshiJS/tenancy/Tenancy', () => ({ isMultiTenant: () => state.multi }));
-jest.mock('@TenshiJS/tenancy/Memberships', () => ({ organizationNameOf: async () => 'Bakery' }));
+jest.mock('@TenshiJS/tenancy/Memberships', () => ({ organizationSummaryOf: async () => state.summary }));
 jest.mock('@TenshiJS/builtin/organization/services/OrganizationCreation', () => ({
     creationDeniedFor: async (userId: string, platformRole: string) => { state.deniedCalls.push([userId, platformRole]); return state.denied; },
 }));
@@ -47,6 +48,7 @@ describe('ContextService: the context of a session with partial data', () => {
     beforeEach(() => {
         Object.assign(state, {
             multi: true, preferencesOn: true, preferences: {}, account: null, role: null, denied: null, deniedCalls: [], roleCalls: [],
+            summary: { name: 'Bakery', closesAt: null },
         });
     });
 
@@ -73,7 +75,7 @@ describe('ContextService: the context of a session with partial data', () => {
         state.role = { name: 'Support', level: 30, systemKey: null };
         state.account = { email: 'ana@example.com', first_name: ' Ana ', last_name: '' };
         const context = await service.contextOf({ id: '9', role: 'support', org: 'org-1', platform_role: 'client' } as any);
-        expect(context.organization).toEqual({ id: 'org-1', name: 'Bakery', role: 'support' });
+        expect(context.organization).toEqual({ id: 'org-1', name: 'Bakery', role: 'support', closes_at: null });
         expect(state.roleCalls).toEqual([['support', 'org-1']]);
         expect(context.role).toEqual({ code: 'support', name: 'Support', level: 30, system_key: null });
         expect(context.user.name).toBe('Ana');
@@ -84,14 +86,33 @@ describe('ContextService: the context of a session with partial data', () => {
         expect(state.deniedCalls).toEqual([['9', 'client']]);
     });
 
-    it('a company may not be created when the rules say so, and never in single mode', async () => {
-        state.denied = 'limit';
-        expect((await service.contextOf({ id: '1', role: 'client' } as any)).can_create_organization).toBe(false);
-        state.denied = null;
+    it('a company may not be created when the rules say so, and never in single mode; the context says why with the code of the API', async () => {
+        const deniedWith = async (denied: string | null) => {
+            state.denied = denied;
+            const context = await service.contextOf({ id: '1', role: 'client' } as any);
+            return [context.can_create_organization, context.create_organization_denied];
+        };
+        expect(await deniedWith('limit')).toEqual([false, 'organization_limit']);
+        expect(await deniedWith('disabled')).toEqual([false, 'creation_not_allowed']);
+        expect(await deniedWith('not_allowed')).toEqual([false, 'creation_not_allowed']);
+        expect(await deniedWith(null)).toEqual([true, null]);
         state.multi = false;
+        state.deniedCalls = [];
         const single = await service.contextOf({ id: '1', role: 'client' } as any);
         expect(single.can_create_organization).toBe(false);
+        expect(single.create_organization_denied).toBe('creation_not_allowed');
         expect(single.tenancy).toBe('single');
+        // Single mode has no companies: the rule is not even asked
+        expect(state.deniedCalls).toEqual([]);
+    });
+
+    it('a company whose closing is scheduled says when it closes; a company that is gone has no name', async () => {
+        state.summary = { name: 'Bakery', closesAt: new Date('2026-12-31T23:59:59.000Z') };
+        expect((await service.contextOf({ id: '9', role: 'owner', org: 'org-1' } as any)).organization)
+            .toEqual({ id: 'org-1', name: 'Bakery', role: 'owner', closes_at: '2026-12-31T23:59:59.000Z' });
+        state.summary = null;
+        expect((await service.contextOf({ id: '9', role: 'owner', org: 'org-1' } as any)).organization)
+            .toEqual({ id: 'org-1', name: null, role: 'owner', closes_at: null });
     });
 
     it('preferences: the module off gives the defaults; a value of another type is ignored', async () => {

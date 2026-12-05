@@ -270,15 +270,31 @@ export interface UserInput {
 
 export interface SessionContext {
     can_create_organization: boolean;
+    create_organization_denied: string | null;
     user: { id: string; email: string; name: string };
     role: { code: string; name: string | null; level: number; system_key: string | null };
-    organization: { id: string; name: string | null; role: string } | null;
+    organization: { id: string; name: string | null; role: string; closes_at: string | null } | null;
     permissions: Array<{ key: string; scope: string }>;
     ui: Array<string>;
     modules: Array<string>;
     tenancy: string;
     preferences: { locale: string; theme: string };
     sessions: { max_per_user: number; on_limit: string };
+}
+
+export interface MyInvitation {
+    id: number;
+    organization_id: string;
+    organization_name: string;
+    role_code: string;
+    role_name: string | null;
+    invited_by_name: string | null;
+    expires_at: string;
+}
+
+export interface OrganizationInvitationAccepted {
+    organization_id: string;
+    role_code: string;
 }
 
 export interface OrganizationLeaveResult {
@@ -396,11 +412,6 @@ export interface OrganizationInvitationDelivery {
     token: string;
     accept_url: string;
     email_sent: boolean;
-}
-
-export interface OrganizationInvitationAccepted {
-    organization_id: string;
-    role_code: string;
 }
 
 export interface OrganizationInvitation {
@@ -1275,6 +1286,16 @@ export class TenshiClient {
     /** Change my email (step 2: the link of the email) */
     getMeEmailConfirmByToken(options: { params: { token: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/me/email/confirm/{token}", options);
+    }
+
+    /** The invitations waiting for you in any company (pending, not expired, of a company you are not in) */
+    getMeInvitations(options?: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<MyInvitation>>> {
+        return this.request<ApiEnvelope<Array<MyInvitation>>>("GET", "/me/invitations", options);
+    }
+
+    /** Join a company with one invitation of GET /me/invitations (then enter it with POST /me/organization) */
+    postMeInvitationsByIdAccept(options: { params: { id: string }; query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string }; body: { email: unknown; role_code: unknown; send_email: unknown } }): Promise<ApiEnvelope<OrganizationInvitationAccepted>> {
+        return this.request<ApiEnvelope<OrganizationInvitationAccepted>>("POST", "/me/invitations/{id}/accept", options);
     }
 
     /** POST /me/organization */

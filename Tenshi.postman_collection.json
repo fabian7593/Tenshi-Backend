@@ -6632,6 +6632,151 @@
       "description": "Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)",
       "item": [
         {
+          "name": "The invitations waiting for you in any company (pending, not expired, of a company you are not in)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/invitations",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "invitations"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Only for an account whose email is proven (verified_at): an account that never confirmed its email gets an empty list and joins with the link of the email (POST /organization_invitation/accept with its token). Never carries a token."
+          },
+          "response": []
+        },
+        {
+          "name": "Join a company with one invitation of GET /me/invitations (then enter it with POST /me/organization)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/invitations/{{invitation_id}}/accept",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "invitations",
+                "{{invitation_id}}",
+                "accept"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"email\": null,\n    \"role_code\": null,\n    \"send_email\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "The invitation must be for your proven email: any other answers 404 (reason not_found). Expired, used or canceled answer 409 (invitation_expired, invitation_used, invitation_revoked); a company at its seat limit answers 402 (seats_limit)."
+          },
+          "response": []
+        },
+        {
           "name": "Switch organization",
           "request": {
             "method": "POST",
@@ -11459,6 +11604,10 @@
     },
     {
       "key": "import_id",
+      "value": ""
+    },
+    {
+      "key": "invitation_id",
       "value": ""
     },
     {

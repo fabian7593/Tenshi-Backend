@@ -155,8 +155,10 @@ describeWithDb('e2e B7: closing an organization on the last paid day', () => {
         expect(closing.body.data.closes_at).toBe(new Date(subscription.current_period_end).toISOString());
         expect((await subscriptionOf('A')).cancel_at_period_end).toBe(true);
         expect((await organizationRow('A')).status).toBe('active');
-        // Everyone keeps working until that day
-        expect((await api().get('/me/context').set(as('memberA'))).status).toBe(200);
+        // Everyone keeps working until that day, and every member is told when it closes (the context, no extra call)
+        const memberContext = await api().get('/me/context').set(as('memberA'));
+        expect(memberContext.status).toBe(200);
+        expect(memberContext.body.data.organization.closes_at).toBe(closing.body.data.closes_at);
         // A second request: the API speaks English only, the stable code is data.reason
         const again = await api().delete('/organization/delete').query({ id: orgs.A }).set(as('ownerA')).set('Accept-Language', 'es');
         expect(again.status).toBe(409);
@@ -190,6 +192,7 @@ describeWithDb('e2e B7: closing an organization on the last paid day', () => {
         expect(undone.body.data).toEqual({ id: orgs.A, status: 'active', subscription_resumed: true });
         expect((await subscriptionOf('A')).cancel_at_period_end).toBe(false);
         expect((await organizationRow('A')).closing_at).toBeNull();
+        expect((await api().get('/me/context').set(as('memberA'))).body.data.organization.closes_at).toBeNull();
         const twice = await api().post('/organization/close_undo').query({ id: orgs.A }).set(as('ownerA'));
         expect(twice.status).toBe(409);
         expect(twice.body.data).toEqual({ reason: 'closing_not_scheduled' });
