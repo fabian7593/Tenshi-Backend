@@ -107,6 +107,36 @@ const SAFE = /^(?:[A-Z][A-Z0-9_]*|quoteIdentifier\([^)]*\)|vectorColumnDefinitio
 
 /** Reviewed: code, never data from a request or the database. */
 const REVIEWED: Record<string, Record<string, string>> = {
+    'tenshi/tenancy/BillingOwnerMove.ts': {
+        "t.sql": "a fragment written by this file (a join through the owner membership, fixed table names); the owners go as parameters",
+        "t.target": "a fragment written by this file (a join through the owner membership, fixed table names); the owners go as parameters",
+        "`SELECT DISTINCT a.current_owner AS id FROM subscriptions a${t.sql} `": "a fragment written by this file (a join through the owner membership, fixed table names); the owners go as parameters",
+        "`INNER JOIN subscriptions b ON b.current_owner = ${t.target} WHERE a.current_owner IN (?)`": "a fragment written by this file (a join through the owner membership, fixed table names); the owners go as parameters",
+        "`SELECT DISTINCT a.owner_id AS id FROM credit_wallets a${t.sql} `": "a fragment written by this file (a join through the owner membership, fixed table names); the owners go as parameters",
+        "`INNER JOIN credit_wallets b ON b.owner_type = ? AND b.owner_id = ${t.target} WHERE a.owner_type = ? AND a.owner_id IN (?)`": "a fragment written by this file (a join through the owner membership, fixed table names); the owners go as parameters",
+        "`SELECT DISTINCT a.owner_id AS id FROM billing_trials a${t.sql} `": "a fragment written by this file (a join through the owner membership, fixed table names); the owners go as parameters",
+        "`INNER JOIN billing_trials b ON b.owner_id = ${t.target} WHERE a.owner_id IN (?)`": "a fragment written by this file (a join through the owner membership, fixed table names); the owners go as parameters",
+        "`SELECT DISTINCT a.owner_id AS id FROM usage_counters a${t.sql} `": "a fragment written by this file (a join through the owner membership, fixed table names); the owners go as parameters",
+        "`INNER JOIN usage_counters b ON b.owner_id = ${t.target} AND b.metric = a.metric AND b.period_key = a.period_key `": "a fragment written by this file (a join through the owner membership, fixed table names); the owners go as parameters",
+        "tenantOf": "a fragment written by this file (a join through the owner membership, fixed table names); the owners go as parameters",
+        "name": "a fragment written by this file (a join through the owner membership, fixed table names); the owners go as parameters",
+        "`UPDATE ${quoteIdentifier(table)} c INNER JOIN credit_wallets w ON w.id = c.wallet_id SET c.tenant_id = w.tenant_id `": "a fragment written by this file (a join through the owner membership, fixed table names); the owners go as parameters",
+    },
+    'tenshi/tenancy/PerUserMove.ts': {
+        "accounts.sql": "a fragment written by this file: table and column names come from the entity metadata through quoteIdentifier, the conditions are fixed text with ? and the values go as parameters",
+        "quoted(info.table)": "a fragment written by this file: table and column names come from the entity metadata through quoteIdentifier, the conditions are fixed text with ? and the values go as parameters",
+        "quoted(info.column)": "a fragment written by this file: table and column names come from the entity metadata through quoteIdentifier, the conditions are fixed text with ? and the values go as parameters",
+        "when": "a fragment written by this file: table and column names come from the entity metadata through quoteIdentifier, the conditions are fixed text with ? and the values go as parameters",
+        "path.joins": "a fragment written by this file: table and column names come from the entity metadata through quoteIdentifier, the conditions are fixed text with ? and the values go as parameters",
+        "path.user": "a fragment written by this file: table and column names come from the entity metadata through quoteIdentifier, the conditions are fixed text with ? and the values go as parameters",
+        "owner.sql": "a fragment written by this file: table and column names come from the entity metadata through quoteIdentifier, the conditions are fixed text with ? and the values go as parameters",
+        "`SELECT COALESCE(SUM(CASE WHEN ${when} AND u.id IS NOT NULL THEN 1 ELSE 0 END), 0) AS fill FROM ${quoted(info.table)} t${path.joins} `": "a fragment written by this file: table and column names come from the entity metadata through quoteIdentifier, the conditions are fixed text with ? and the values go as parameters",
+        "`LEFT JOIN users u ON u.id = ${path.user} AND ${owner.sql} WHERE t.${quoted(info.column)} IS NULL`": "a fragment written by this file: table and column names come from the entity metadata through quoteIdentifier, the conditions are fixed text with ? and the values go as parameters",
+        "set.join(\", \")": "a fragment written by this file: table and column names come from the entity metadata through quoteIdentifier, the conditions are fixed text with ? and the values go as parameters",
+        "where": "a fragment written by this file: table and column names come from the entity metadata through quoteIdentifier, the conditions are fixed text with ? and the values go as parameters",
+        "`UPDATE ${quoted(info.table)} t${path.joins} INNER JOIN users u ON u.id = ${path.user} AND ${owner.sql} `": "a fragment written by this file: table and column names come from the entity metadata through quoteIdentifier, the conditions are fixed text with ? and the values go as parameters",
+        "`SET ${set.join(\", \")} WHERE ${where}`": "a fragment written by this file: table and column names come from the entity metadata through quoteIdentifier, the conditions are fixed text with ? and the values go as parameters",
+    },
     'tenshi/ai/rag/RagMaintenance.ts': {
         'table': 'the table name of the entity RagChunk (metadata of the code), never data of a request',
     },

@@ -210,7 +210,7 @@ Step by step:
 | `CREDITS.EXPIRING_SOON_DAYS` | `7` | The window of `expiring_soon`. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | `90` | Agent runs pause before passing this percent. |
 
-**Multi-tenant.** The wallet, ledger, reservations and lots are tenant entities: in multi mode `/me/credits` is the wallet of the **active organization**, and a call outside any organization fails closed (403). When a project moves between `single` and `multi`, `npm run tenancy:to-multi` and `tenancy:to-single` move the wallet with its ledger, reservations and lots between the user and the organization that user owns (never merging two wallets; the ambiguous cases are listed, see the [multi-tenant guide](multi-tenant.md)).
+**Multi-tenant.** The wallet, ledger, reservations and lots are tenant entities: in multi mode `/me/credits` is the wallet of the **active organization**, and a call outside any organization fails closed (403). When a project moves between `single` and `multi`, `npm run tenancy:to-multi` and `tenancy:to-single` move the wallet with its ledger, reservations and lots between the user and the organization that user owns (with `to-multi --strategy=per-user` every customer owns an organization of its own, so each customer's records follow it there) (never merging two wallets; the ambiguous cases are listed, see the [multi-tenant guide](multi-tenant.md)).
 
 ## 4. Why it was built this way
 

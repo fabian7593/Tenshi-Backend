@@ -152,7 +152,7 @@ describe('planFeature for the catalog (3 tables, a 1-N relation, a N-N relation)
         expect(text('src/entity/Note.ts', files)).toContain('tenant_id: string | null;');
         expect(text('src/entity/Plain.ts', files)).not.toContain('tenant_id');
         const module = text('src/modules/org/OrgModule.ts', files);
-        expect(module).toContain('tenantEntities: [Note],');
+        expect(module).toContain('tenantEntities: [{ entity: Note, ownedBy: { userColumn: "user_id" } }],');
         expect(module).toContain('{ module: "NOTE", actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage Note", grantTo: ["admin", "owner"] }');
         expect(module).toContain('{ module: "PLAIN", actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage Plain", grantTo: ["admin"] }');
         expect(module).toContain('the administrator (and the owner of every organization for the tables of an organization)');
@@ -237,9 +237,9 @@ describe('editing the lists of a module file', () => {
         expect(next).toContain('import LabelRoutes from "@modules/tasks/routers/LabelRoutes";');
         expect(next).toContain('import { Label } from "@entity/Label";');
         // A module with no tenant list gets one after its entities; one that has it gets the entity in it
-        expect(next).toMatch(/entities: \[TaskList, Task, Label\],\n {4}tenantEntities: \[Label\],/);
+        expect(next).toMatch(/entities: \[TaskList, Task, Label\],\n {4}tenantEntities: \[\{ entity: Label, ownedBy: \{ userColumn: "user_id" \} \}\],/);
         const again = addTableToModuleText(next, { ...label, name: 'Second' }, imports, 'M.ts');
-        expect(again).toContain('tenantEntities: [Label, Second],');
+        expect(again).toContain('tenantEntities: [{ entity: Label, ownedBy: { userColumn: "user_id" } }, { entity: Second, ownedBy: { userColumn: "user_id" } }],');
         expect(addTableToModuleText(moduleText, { ...label, tenant: false }, imports, 'M.ts')).not.toContain('tenantEntities');
         expect(() => addTableToModuleText('export const x = 1;', label, imports, 'M.ts')).toThrow('M.ts has no "routes: () => [" list');
     });

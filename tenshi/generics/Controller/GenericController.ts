@@ -300,7 +300,10 @@ export default  class GenericController extends GenericValidation implements IGe
                 const spec = reqHandler.getListSpec();
                 let options = reqHandler.getFilters();
                 if (spec !== null) {
-                    options = withListQuery(options, listQueryOf(reqHandler.getRequest(), spec));
+                    // A value that the answer works out (not a column) is turned into real conditions by the adapter
+                    const asked = listQueryOf(reqHandler.getRequest(), spec);
+                    const adapter = reqHandler.getAdapter();
+                    options = withListQuery(options, adapter.adjustListQuery ? adapter.adjustListQuery(asked, new Date()) : asked);
                 }
 
                 // Execute the get all action in the database (the count only reads the conditions, never the order)

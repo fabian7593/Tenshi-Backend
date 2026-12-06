@@ -52,7 +52,7 @@ Each line says: what it was, what replaces it, and what you do.
 - New keys, all with defaults: `TENANCY`, `CREDITS`, `CACHE.*`, `UDC.CACHE_SECONDS`, `UPLOADS.*`, `OPENAPI`, `EMBEDDINGS`, `MATCHER.PROFILES`, `AI.CREDITS.PAUSE_AT_PERCENT`, `AI.AGENTS.*`, `AI.LIMITS.*`, `AI.RAG.REQUIRE_CITATIONS`, `AI.PROMPTS`, `AI.EVALS`, `AI.GUARDRAILS`, `MCP`, `PLANS.*`, and the `MODULES` entries `credits`, `cache`, `uploads`, `openapi`, `embeddings`, `rag`, `prompts`, `mcp`, `organizations`. See [CONFIGURATION](CONFIGURATION.md).
 - New environment variables: `TENSHI_REDIS_URL`, `TENSHI_UPLOADS_SIGNING_SECRET`, `TENSHI_MCP_ENCRYPTION_KEY`, `TENSHI_INSTANCES`, `TENSHI_CLUSTER_MODE`, `TENSHI_CLUSTER_PID_FILE`. `ConfigManager` reads a `.env` next to the config file (it never overrides the real environment, and is not read when `NODE_ENV=test`).
 - `AUDIT.ENABLED=false` no longer turns off security events or the declared audited actions.
-- Multi-tenant mode: `TENANCY.MODE = "multi"` after `npm run tenancy:to-multi` (section 3).
+- Multi-tenant mode: `TENANCY.MODE = "multi"` after `npm run tenancy:to-multi -- --strategy=shared` (one organization for everybody) or `--strategy=per-user` (one per customer); see "Which one do I pick?" in [PRODUCT-SHAPES](PRODUCT-SHAPES.md) (section 3).
 
 ## 3. Modules, migrations and data
 - **Installed is not the same as enabled.** An installed but disabled module stays loaded (entities, migrations and routes behind a gate). "Installed" is decided by the registered migrations, not by the row in `tenshi_modules`.

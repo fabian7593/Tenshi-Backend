@@ -188,6 +188,8 @@ export const ordersModule = defineModule({
     entities: [Order],
     tenantEntities: [Order],          // usa la columna "tenant_id"
     // o: tenantEntities: [{ entity: Order, column: "organization_id" }],
+    // y di de quién es cada fila, para `tenancy:to-multi --strategy=per-user` (sección 3.4):
+    // tenantEntities: [{ entity: Order, ownedBy: { userColumn: "user_id" } }],
 });
 ```
 
@@ -218,11 +220,12 @@ Dos reglas limitan qué roles puede dar una organización: solo los roles con `i
 
 ```bash
 npm run tenancy:status
-npm run tenancy:to-multi -- --owner=admin@example.com --name="My company"
+npm run tenancy:to-multi -- --strategy=shared --owner=admin@example.com --name="My company"
+# o una organización por cliente: npm run tenancy:to-multi -- --strategy=per-user (sección 3.4)
 # luego pon TENANCY.MODE en "multi" en la configuración y reinicia
 ```
 
-`to-multi` ejecuta las migraciones pendientes y la semilla, muestra lo que va a hacer, te pide escribir `migrate to multi` (o `--confirm="migrate to multi"` en un script), escribe un **respaldo** `.sql` en `backups/`, y en una transacción crea (o reutiliza) la organización por defecto, llena la columna de tenant vacía de cada tabla de tenant y convierte cada cuenta en miembro con su rol actual (el dueño recibe `org_owner`). No se borra nada, y puedes ejecutarlo otra vez para completar lo que falte.
+`to-multi` ejecuta las migraciones pendientes y la semilla, pregunta la estrategia (`shared` o `per-user`, sección 3.4), muestra lo que va a hacer, te pide escribir `migrate to multi` (o `--confirm="migrate to multi"` en un script), escribe un **respaldo** `.sql` en `backups/`, y en una transacción crea (o reutiliza) la organización por defecto, llena la columna de tenant vacía de cada tabla de tenant y convierte cada cuenta en miembro con su rol actual (el dueño recibe `org_owner`). No se borra nada, y puedes ejecutarlo otra vez para completar lo que falte.
 
 **El cobro sigue al dueño.** En `multi` el dueño de una suscripción es la organización (`current_owner`, `owner_id`), así que en la misma transacción `to-multi` pasa lo que posee un **usuario** a la organización de la que ese usuario es **dueño**: la suscripción vigente con sus cambios y periodos, los contadores de uso, la prueba gratis, los cupones canjeados y la billetera de créditos con su libro (`owner_type` pasa a `organization` y `tenant_id` a la organización). `npm run tenancy:to-single` hace lo contrario (los registros de una organización pasan a su dueño; `tenant_id` queda vacío), tras la misma confirmación y un respaldo que también cubre las tablas de cobro. Es un `UPDATE`: no se borra nada y una segunda corrida no mueve más. El comando **no adivina**: un usuario que no es dueño de ninguna organización o de varias, una organización sin dueño activo o con varios, y dos lados que ya tienen el mismo tipo de registro (dos suscripciones vigentes, billeteras o pruebas, o un contador del mismo periodo; nunca se mezclan) conservan sus registros y salen impresos en «Left as they are» con el motivo, para que tú decidas. Ver [Formas de producto](../PRODUCT-SHAPES.md), sección 9.
 
@@ -266,7 +269,48 @@ El rol admin sigue al modo: `npm run tenancy:to-multi` y `tenancy:to-single` (qu
 - **Búsqueda, orden y páginas en el servidor.** `q` busca en `first_name`, `last_name` y `email` (cada uno por separado: `q=ana` encuentra el nombre o el correo, `q=ana rojas` no une los dos campos). `sort` acepta `id`, `user_id`, `role_code`, `status`, `last_used_at`, `created_date` y, nuevos, `name` (nombre y luego apellido, en la dirección de `order`) y `email`. `page`, `size` y `pagination.total` cuentan lo que deja la búsqueda. La web nunca tiene que bajar toda la empresa para buscar en ella.
 - **Los miembros quitados son historial.** Sin `status`, la lista trae solo los miembros `active` y `suspended`, y el total y las páginas cuentan solo esos. `?status=removed` lista los quitados (la fila se queda cuando se quita a alguien, y vuelve si la persona se agrega de nuevo); `?status=active` y `?status=suspended` filtran como antes. `GET /organization_member/get?id=` sigue leyendo a un miembro quitado.
 - **Quién invitó.** `GET /organization_invitation/get_all`, `get` y `delete` agregan `invited_by_name`: nombre y apellido de la cuenta de `invited_by` como un solo texto para mostrar, `null` si nadie invitó o la cuenta ya no existe. No hay búsqueda ni orden por él. (`GET /me/invitations` ya tenía `invited_by_name`, con el correo como respaldo.)
+- **El filtro de estado de las invitaciones es el estado que ves.** Una invitación está `expired` cuando su fecha pasó, aunque nadie la haya tocado. Por eso `?status=pending` lista solo las que todavía se pueden aceptar, y `?status=expired` las que ya vencieron. Ejemplo: una invitación enviada el lunes que dura 7 días sale con `?status=pending` hasta el lunes siguiente, y con `?status=expired` después. El adaptador de una lista puede hacer lo mismo con sus propios valores calculados (`adjustListQuery`, junto a `enrichPage`).
 - **Para tus propias listas.** `defineListSpec` acepta `joins` (una tabla que la lista puede leer, `{ person: { table: "users", from: "user_id", skipDeleted: true } }`), columnas escritas `alias.columna` en `search`, `filters` y `sort`, y `sortBy` (un nombre de orden para varias columnas: `{ name: ["person.first_name", "person.last_name"] }`). Funcionan en las listas que ejecutan su propia consulta con `applyListQuery` (un query builder de TypeORM) o `listSql`; el LEFT JOIN se agrega una sola vez y solo con identificadores del spec. Mira [OpenAPI y generador](openapi-and-generator.md) (la convención de las listas) y `MEMBER_LIST` en `tenshi/generics/CoreListSpecs.ts`, que ejecuta `OrganizationMemberRepository.listWithPeople`.
+
+### 3.4 Pasar una app existente a multi-tenant
+
+`npm run tenancy:to-multi` tiene dos estrategias y eliges una con `--strategy=` (si lo olvidas, una terminal pregunta; un script se detiene y nombra las dos). Para decidir, lee [Formas de producto: ¿Cuál elijo?](../PRODUCT-SHAPES.md#cuál-elijo).
+
+| | `--strategy=shared` | `--strategy=per-user` |
+|---|---|---|
+| En una línea | Una organización para todos | Una organización por cliente |
+| Para | Una app interna (un equipo) | Un SaaS donde cada cliente paga su propio plan |
+| Organizaciones | Una (si ya hay una, se reutiliza). Su dueño es el super admin (`--owner`, `--name`) | Una por cada cuenta que no es el super admin y aún no está en una organización; la cuenta es su dueña; el nombre es nombre y apellido, si no hay, la parte del correo antes de la `@` (150 caracteres como máximo) |
+| Filas sin organización | Todas van a la única organización | Cada una va a la organización de la cuenta a la que pertenece (mira `ownedBy` abajo) |
+| Cobro | A la organización de la que su usuario es dueño | Igual: cada suscripción, billetera, prueba, cupones y contadores pasan a la organización de su cuenta |
+| El super admin | Dueño de la organización | No recibe organización (opera la plataforma) |
+
+**Di de quién es cada fila (`ownedBy`).** `per-user` necesita saber qué cuenta es dueña de cada fila. Una entidad de empresa lo dice en `defineModule`, de dos maneras:
+
+```ts
+tenantEntities: [
+    // la fila tiene una columna con el id de la cuenta
+    { entity: Note, ownedBy: { userColumn: "user_id" } },
+    // la fila sigue a su padre: un trozo sigue a su documento, el documento sigue a su cuenta
+    { entity: RagDocument, ownedBy: { userColumn: "user_id" } },
+    { entity: RagChunk, ownedBy: { parent: RagDocument, column: "document_id" } },
+    // columna del dueño de la cuota (el usuario en single, la organización en multi): sigue a la organización
+    { entity: Upload, ownedBy: { userColumn: "user_id", billingColumn: "owner_id" } },
+    // solo las filas con este valor siguen la regla (los vectores del RAG; otras fuentes se listan)
+    { entity: EmbeddingVector, ownedBy: { parent: RagChunk, column: "source_id", onlyWhen: { column: "source", equals: "rag_chunk" } } },
+],
+```
+
+Los módulos que trae Tenshi (`ai`, `rag`, `embeddings`, `uploads`) y los módulos que escribe `npm run tenshi generate` ya lo dicen. Las tablas de cobro y créditos no lo necesitan: el movimiento del cobro las maneja. Las tablas de organización no tienen filas sin organización.
+
+**Nada se adivina.**
+
+- Una tabla con filas sin organización cuyo módulo no dice de quién son **detiene el movimiento antes de cambiar nada**. El mensaje nombra la tabla y dice que declares `ownedBy` o uses `--strategy=shared`.
+- Una fila cuya cuenta no existe, está borrada o es el super admin queda sin organización. El comando las lista (tabla, cuántas, algunas cuentas) para que decidas.
+- Si ya existe una organización, sus miembros se quedan en ella; solo las cuentas que no son miembros reciben la suya. Correr `per-user` otra vez no crea nada más (también da organización a las cuentas creadas desde entonces).
+- `--owner` y `--name` son solo para `shared`; con `per-user` renombra las organizaciones después.
+
+Todo corre en una transacción con el respaldo de siempre (más las tablas que llena), sobre conjuntos de filas (organizaciones y miembros en lotes de 1 000, un `UPDATE ... JOIN` por tabla, el cobro en trozos de 500 dueños), así que aguanta decenas de miles de cuentas. Una sola fila de auditoría guarda los conteos. `npm run tenancy:status` muestra qué haría cada estrategia antes de elegir.
 
 ## 4. Por qué se hizo así
 

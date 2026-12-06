@@ -36,10 +36,44 @@ export type RouterSource = { getRouter(): Router } | Router;
 export type ModuleEntity = Function | string | EntitySchema;
 
 /**
- * An entity whose rows belong to one organization (multi-tenant): the entity alone (its
- * column is "tenant_id"), or { entity, column } for another column name.
+ * Whose a row of a tenant entity is: the account it belongs to. Only `npm run tenancy:to-multi -- --strategy=per-user`
+ * reads it (every account gets its own organization and its rows go there); nothing else changes. Say it one way:
+ *
+ *   { userColumn: "user_id" }                       the column of the entity that holds the id of the account
+ *   { parent: RagDocument, column: "document_id" }  the row follows its parent (a chunk follows its document, the
+ *                                                   document follows its account); the parent must be a tenant
+ *                                                   entity with its own ownedBy. `parentColumn` is the key of the
+ *                                                   parent (default "id")
+ *
+ * Optional, in either form:
+ *   billingColumn  a column that holds the owner of the quota (the user in single mode, the organization in multi,
+ *                  like uploads.owner_id): it is rewritten to the organization together with the tenant column
+ *   onlyWhen       { column: "source", equals: "rag_chunk" }: the rule is only for the rows with that value (the other
+ *                  rows are listed as "no clear owner", never guessed)
+ *
+ * An entity with no ownedBy whose rows have no organization stops the per-user move (the message says what to declare
+ * or to use --strategy=shared). The tables of billing and credits do not need it: moveBillingOwners moves them.
  */
-export type TenantEntity = ModuleEntity | { entity: ModuleEntity; column?: string };
+export type TenantRowOwner = {
+    /** The column of the entity that holds the id of the account that owns the row */
+    userColumn?: string;
+    /** The parent the row follows (a tenant entity), and the column of this entity that points to it */
+    parent?: ModuleEntity;
+    column?: string;
+    /** The key of the parent that the column points to (default "id") */
+    parentColumn?: string;
+    /** A column that holds the owner of the quota (user in single mode, organization in multi); it follows the tenant column */
+    billingColumn?: string;
+    /** Only the rows with this value in this column follow the rule */
+    onlyWhen?: { column: string; equals: string };
+};
+
+/**
+ * An entity whose rows belong to one organization (multi-tenant): the entity alone (its
+ * column is "tenant_id"), or { entity, column, ownedBy } for another column name and/or to say whose its rows are
+ * (see TenantRowOwner: the move `tenancy:to-multi --strategy=per-user` needs it).
+ */
+export type TenantEntity = ModuleEntity | { entity: ModuleEntity; column?: string; ownedBy?: TenantRowOwner };
 
 /** A column name: letters, digits and "_" (it is written in the SQL of the filter). */
 export const COLUMN_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
@@ -204,7 +238,9 @@ export interface TenshiModuleDefinition {
     /**
      * Multi-tenant (TENANCY.MODE = "multi"): its entities whose rows belong to an organization.
      * GenericRepository fills and filters their tenant column ("tenant_id") with the organization of
-     * the request (see tenshi/tenancy). In single mode nothing changes.
+     * the request (see tenshi/tenancy). In single mode nothing changes. Each one may say whose its rows are
+     * (`{ entity, ownedBy: { userColumn: "user_id" } }`, see TenantRowOwner): `tenancy:to-multi --strategy=per-user`
+     * needs it to put the rows of every account in its own organization.
      */
     tenantEntities?: TenantEntity[];
     /**
@@ -219,12 +255,29 @@ export interface TenshiModuleDefinition {
     mcpPrompts?: ModuleMcpPrompt[];
 }
 
-/** A tenant entity with its column (the default "tenant_id" filled in). */
-export function tenantEntityOf(item: TenantEntity): { entity: ModuleEntity; column: string } {
+/** A tenant entity with its column (the default "tenant_id" filled in) and, when declared, whose its rows are. */
+export function tenantEntityOf(item: TenantEntity): { entity: ModuleEntity; column: string; ownedBy?: TenantRowOwner } {
     if (item !== null && typeof item === "object" && "entity" in item) {
-        return { entity: item.entity, column: item.column ?? "tenant_id" };
+        return { entity: item.entity, column: item.column ?? "tenant_id", ...(item.ownedBy ? { ownedBy: item.ownedBy } : {}) };
     }
     return { entity: item as ModuleEntity, column: "tenant_id" };
+}
+
+/** The columns an ownedBy names must be column names, and it must say one way (the error says which). */
+function checkRowOwner(owner: TenantRowOwner | undefined, moduleName: string): void {
+    if (owner === undefined) return;
+    const where = `The module "${moduleName}": ownedBy of a tenant entity`;
+    if (owner === null || typeof owner !== "object") throw new Error(`${where} must be an object`);
+    const byAccount = owner.userColumn !== undefined;
+    const byParent = owner.parent !== undefined;
+    if (byAccount === byParent) throw new Error(`${where} says it one way: userColumn, or parent with its column`);
+    const columns = [owner.userColumn, owner.column, owner.parentColumn, owner.billingColumn, owner.onlyWhen?.column]
+        .filter(column => column !== undefined);
+    if (byParent && owner.column === undefined) throw new Error(`${where} needs the column that points to its parent`);
+    if (columns.some(column => typeof column !== "string" || !COLUMN_NAME.test(column))) {
+        throw new Error(`${where} needs column names (letters, digits and "_")`);
+    }
+    if (owner.onlyWhen !== undefined && typeof owner.onlyWhen.equals !== "string") throw new Error(`${where}: onlyWhen needs a text in equals`);
 }
 
 /** A module name: lowercase letters, digits, "_" and "-", starting with a letter. */
@@ -346,6 +399,7 @@ export function defineModule(definition: TenshiModuleDefinition): Readonly<Tensh
         if (tenant === null || !tenant.entity || !COLUMN_NAME.test(tenant.column)) {
             throw new Error(`The module "${name}": every tenant entity needs an entity and a column name such as "tenant_id"`);
         }
+        checkRowOwner(tenant.ownedBy, name);
         return tenant;
     });
     const udcTypes = textList(definition.udcTypes, "udcTypes", name);

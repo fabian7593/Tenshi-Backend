@@ -4,10 +4,14 @@
 // status      the mode of the configuration, the organizations, the rows of the tenant entities
 //             without an organization and the accounts without a membership
 // to-multi    moves the data of a single-tenant app to multi-tenant (see tenshi/tenancy/TenancyMigration.ts):
-//             asks you to write "migrate to multi", writes a backup (.sql) first, creates the default
-//             organization, fills the tenant columns and makes every account a member with its role.
-//             --confirm="migrate to multi" answers the question (scripts); --owner=<email> chooses the
-//             owner (default: the oldest active super admin); --name="..." names the organization;
+//             --strategy=shared     one organization for everybody (an internal app): created, its tenant columns
+//                                   filled, every account a member with its role. --owner=<email> chooses the owner
+//                                   (default: the oldest active super admin); --name="..." names the organization.
+//             --strategy=per-user   one organization per customer (a SaaS): every account that is not the super admin
+//                                   owns an organization of its own, with its rows, plan and credits.
+//             Without --strategy a terminal asks; a script is stopped with both options.
+//             Asks you to write "migrate to multi" and writes a backup (.sql) first.
+//             --confirm="migrate to multi" answers the question (scripts);
 //             --backup-dir=<folder> chooses where the backup goes (default: backups/).
 //             Then set TENANCY.MODE = "multi" and restart. Nothing is deleted.
 //             The admin role becomes the administrator of an organization (level 60, organization permissions)
@@ -24,6 +28,8 @@ import readline from 'readline';
 import ConfigManager, { APP_ROOT } from '@TenshiJS/config/ConfigManager';
 import { maskSecretsForLog } from '@TenshiJS/utils/httpUtils';
 import type { BillingMoveSummary } from '@TenshiJS/tenancy/BillingOwnerMove';
+import type { ToMultiPlan } from '@TenshiJS/tenancy/TenancyMigration';
+import { chooseStrategy } from '@TenshiJS/tenancy/TenancyStrategy';
 
 /** The value of --name=value in the arguments, or null. */
 function option(args: string[], name: string): string | null {
@@ -46,6 +52,24 @@ function printBilling(summary: BillingMoveSummary): void {
     for (const item of summary.skipped) byReason.set(item.reason, [...(byReason.get(item.reason) ?? []), item.ownerId]);
     for (const [reason, owners] of byReason) {
         console.log(`  ${reason}: ${owners.length} owner(s): ${owners.slice(0, 10).join(', ')}${owners.length > 10 ? ', ...' : ''}`);
+    }
+}
+
+/** What a move to multi-tenant would do, in lines (the plan of one strategy). */
+function printPlan(plan: ToMultiPlan): void {
+    if (plan.strategy === 'per-user') {
+        console.log(`  ${plan.accountsWithoutMembership} account(s) get an organization of their own (the super admin does not).`);
+        for (const table of plan.perUser) {
+            if (table.handledBy === 'billing') {
+                if (table.rowsWithoutOrganization > 0) console.log(`  ${table.table}: ${table.rowsWithoutOrganization} row(s) move with the billing records`);
+            } else if (table.rowsWithoutOrganization > 0) {
+                console.log(`  ${table.table}: ${table.rowsToFill} row(s) go to the organization of their account, ${table.rowsLeftOut} stay without one (listed)`);
+            }
+        }
+    } else {
+        for (const table of plan.tenantTables) {
+            console.log(`  ${table.table}: ${table.rowsWithoutOrganization} row(s) get the organization`);
+        }
     }
 }
 
@@ -90,33 +114,56 @@ async function askText(question: string): Promise<string> {
             for (const table of plan.tenantTables) {
                 console.log(`  ${table.table}: ${table.rowsWithoutOrganization} row(s) without an organization`);
             }
-            console.log(`Accounts without a membership in the default organization: ${plan.accountsWithoutMembership}`);
+            // What each strategy would do
+            console.log('\nIf you run to-multi --strategy=shared (one organization for everybody):');
+            console.log(`  1 organization (${plan.reuse ? 'the existing one' : 'new'}); ${plan.accountsWithoutMembership} account(s) become members.`);
+            for (const problem of plan.problems) console.log(`  It would stop: ${problem}`);
+            const perUser = await planToMulti(dataSource, moduleRegistry, { strategy: 'per-user' });
+            console.log('\nIf you run to-multi --strategy=per-user (one organization per customer):');
+            printPlan(perUser);
+            for (const problem of perUser.problems) console.log(`  It would stop: ${problem}`);
         } else if (command === 'to-multi') {
+            // First of all: a wrong or missing choice must not touch the database (not even the migrations)
+            const strategy = await chooseStrategy(option(args, 'strategy'),
+                { interactive: Boolean(process.stdin.isTTY), ask: askText });
             const executed = await new MigrationRunner(dataSource).runPending();
             if (executed.length > 0) console.log(`Migrations executed: ${executed.join(', ')}`);
             // The owner role (TENANCY.OWNER_ROLE) and the permissions of the organizations
             await seedRolesAndPermissions(dataSource, config, moduleRegistry);
             const ownerEmail = option(args, 'owner');
-            const plan = await planToMulti(dataSource, moduleRegistry, { ownerEmail });
+            const plan = await planToMulti(dataSource, moduleRegistry, { ownerEmail, name: option(args, 'name'), strategy });
             if (plan.problems.length > 0) {
                 throw new Error(`Nothing was changed: ${plan.problems.join('; ')}.`);
             }
-            console.log(plan.reuse ? `The organization "${plan.reuse.name}" becomes the default one.` : 'A default organization will be created.');
-            console.log(`Owner: ${plan.owner!.email}. Accounts that become members: ${plan.accountsWithoutMembership}.`);
-            for (const table of plan.tenantTables) {
-                console.log(`  ${table.table}: ${table.rowsWithoutOrganization} row(s) get the organization`);
+            if (strategy === 'shared') {
+                console.log(plan.reuse ? `The organization "${plan.reuse.name}" becomes the default one.` : 'A default organization will be created.');
+                console.log(`Owner: ${plan.owner!.email}. Accounts that become members: ${plan.accountsWithoutMembership}.`);
+            } else {
+                console.log('Every customer gets an organization of its own and becomes its owner.');
             }
+            printPlan(plan);
             let confirmation = option(args, 'confirm');
             if (confirmation === null && process.stdin.isTTY) {
                 confirmation = await askText(`Write "${TO_MULTI_CONFIRMATION}" to go on (a backup is written first): `);
             }
             const backupDir = path.resolve(option(args, 'backup-dir') ?? path.join(APP_ROOT, 'backups'));
             const result = await migrateToMulti(dataSource, moduleRegistry, config,
-                { confirmation, backupDir, ownerEmail, name: option(args, 'name') });
+                { confirmation, backupDir, strategy, ownerEmail, name: option(args, 'name') });
             console.log(`Backup: ${result.backupFile}`);
             console.log(`Admin role: level 60, ${result.adminRole.grantsRemoved} platform grant(s) removed, ${result.adminRole.grantsAdded} grant(s) added.`);
-            console.log(`Organization ${result.organizationId} (${result.organizationCreated ? 'created' : 'reused'}); ` +
-                `${result.membershipsCreated} membership(s) created.`);
+            if (result.strategy === 'per-user') {
+                console.log(`${result.organizationsCreated} organization(s) created, one per customer; ${result.membershipsCreated} owner membership(s).`);
+                for (const table of result.rowsFilled) console.log(`  ${table.table}: ${table.rows} row(s) filled`);
+                if (result.leftOut.length > 0) {
+                    console.log('Rows left without organization (their account is missing, deleted or the super admin; YOU decide what to do with them):');
+                    for (const item of result.leftOut) {
+                        console.log(`  ${item.table}: ${item.rows} row(s)${item.accounts.length ? `; accounts: ${item.accounts.join(', ')}` : ''}`);
+                    }
+                }
+            } else {
+                console.log(`Organization ${result.organizationId} (${result.organizationCreated ? 'created' : 'reused'}); ` +
+                    `${result.membershipsCreated} membership(s) created.`);
+            }
             printBilling(result.billing);
             console.log(`Now set TENANCY.MODE to "multi" in ${configManager.getConfigPath()} and restart.`);
         } else if (command === 'to-single') {

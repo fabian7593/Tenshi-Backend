@@ -4,7 +4,7 @@ import type { TenshiEventMap } from "tenshi/events/TenshiEvents";
 import type { JobQueue } from "tenshi/queue/JobQueue";
 import type { PrivacyRegistry } from "tenshi/privacy/PrivacyRegistry";
 import {
-    ModuleEntity, ModuleEventBus, ModuleJobQueue, ModuleMcpPrompt, ModuleMcpTool, ModulePermission, TenshiModuleDefinition, tenantEntityOf,
+    ModuleEntity, ModuleEventBus, ModuleJobQueue, ModuleMcpPrompt, ModuleMcpTool, ModulePermission, TenantRowOwner, TenshiModuleDefinition, tenantEntityOf,
 } from "tenshi/modules/defineModule";
 import { tenancyProblems } from "tenshi/tenancy/Tenancy";
 import { uploadsProblems } from "tenshi/uploads/UploadSettings";
@@ -297,7 +297,7 @@ export class ModuleRegistry {
      * tenshi/tenancy/TenantEntities.ts). A declaration counts whether the module is on or not: it says
      * where the rows of that table belong.
      */
-    tenantEntities(): Array<{ entity: ModuleEntity; column: string; declaredBy: string }> {
+    tenantEntities(): Array<{ entity: ModuleEntity; column: string; ownedBy?: TenantRowOwner; declaredBy: string }> {
         return this.list().flatMap(definition => (definition.tenantEntities ?? [])
             .map(item => ({ ...tenantEntityOf(item), declaredBy: definition.name })));
     }

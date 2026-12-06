@@ -7,7 +7,8 @@ import { Database } from '@TenshiJS/persistance/TypeORMConnection';
 import { withTransaction } from '@TenshiJS/persistance/Transaction';
 import { schemaDiff } from '@TenshiJS/persistance/Setup';
 import GenericRepository from '@TenshiJS/generics/Repository/GenericRepository';
-import { defineModule } from '@TenshiJS/modules/defineModule';
+import { defineModule, tenantEntityOf } from '@TenshiJS/modules/defineModule';
+import { uploadsModule } from '@TenshiJS/builtin/uploads/UploadsModule';
 import { moduleRegistry } from '@TenshiJS/modules/ModuleRegistry';
 import { seedRolesAndPermissions } from '@TenshiJS/rbac/RbacSeeder';
 import { RoleRuleError, assertKeepsAnActiveOwner, assertKeepsAnActiveSuperAdmin, assertKeepsOrganizationOwners } from '@TenshiJS/rbac/RoleGuard';
@@ -43,6 +44,14 @@ const BACKUP_DIR = path.resolve(__dirname, `../../.tmp-test/tenancy-${run}`);
 const emailOf = (who: string) => `${run}-${who}@example.com`;
 
 moduleRegistry.register(defineModule({ name: 'test_tenant_notes', version: '1.0.0', description: 'test', tenantEntities: [TestTenantNote] }));
+
+// The move to multi also sees the uploads (their quota owner, owner_id, goes to the organization), without
+// registering the whole module in this file
+const withUploads = {
+    tenantEntities: () => [...moduleRegistry.tenantEntities(),
+        ...(uploadsModule.tenantEntities ?? []).map(item => ({ ...tenantEntityOf(item), declaredBy: 'uploads' }))],
+    permissions: () => moduleRegistry.permissions(),
+};
 
 describeWithDb('integration: the tenant filter, the last owner and the move between single and multi-tenant', () => {
     let ds: DataSource;
@@ -84,6 +93,7 @@ describeWithDb('integration: the tenant filter, the last owner and the move betw
         await ds.query('DELETE FROM organization_members WHERE organization_id IN (?)', [organizations]);
         await ds.query('DELETE FROM organizations WHERE id IN (?)', [organizations]);
         await ds.query('DELETE FROM tenshi_test_tenant_notes WHERE code LIKE ?', [`${run}%`]);
+        await ds.query('DELETE FROM uploads WHERE upload_id LIKE ?', [`${run}%`]);
         await ds.query('DELETE FROM user_sessions WHERE user_id IN (?)', [Object.values(users)]);
         await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
         await ds.query('DELETE FROM audit_logs WHERE created_date >= ?', [startedAt]);
@@ -225,6 +235,9 @@ describeWithDb('integration: the tenant filter, the last owner and the move betw
         await ds.query('DELETE FROM organizations WHERE id IN (?)', [[orgA, orgB]]);
         expect((await planToSingle(ds)).problems).toEqual([]);
         await withoutTenant('integration test: a row of before multi-tenant', () => notes.add({ code: `${run}-old`, title: 'Old', tenant_id: null }));
+        // An upload of single mode: its quota belongs to its user
+        await ds.query("INSERT INTO uploads (upload_id, storage_key, owner_id, user_id, file_name, size, expires_at) VALUES (?, 'k', ?, ?, 'f', 1, NOW())",
+            [`${run}-up`, users.second, users.second]);
 
         const plan = await planToMulti(ds, moduleRegistry, { ownerEmail: emailOf('first') });
         expect(plan.problems).toEqual([]);
@@ -235,9 +248,9 @@ describeWithDb('integration: the tenant filter, the last owner and the move betw
 
         await expect(migrateToMulti(ds, moduleRegistry, multiConfig, { confirmation: 'yes', backupDir: BACKUP_DIR, ownerEmail: emailOf('first') }))
             .rejects.toThrow(TO_MULTI_CONFIRMATION);
-        const result = await migrateToMulti(ds, moduleRegistry, multiConfig,
+        const result = await migrateToMulti(ds, withUploads, multiConfig,
             { confirmation: TO_MULTI_CONFIRMATION, backupDir: BACKUP_DIR, ownerEmail: emailOf('first') });
-        migrated.push(result.organizationId);
+        migrated.push(result.organizationId!);
         expect(result.organizationCreated).toBe(true);
         // Without --name: the default name
         expect((await ds.query('SELECT name FROM organizations WHERE id = ?', [result.organizationId]))[0].name).toBe('Default organization');
@@ -254,6 +267,9 @@ describeWithDb('integration: the tenant filter, the last owner and the move betw
         expect(roleOf('second')).toBe(CLIENT);
         const [old] = await ds.query('SELECT tenant_id FROM tenshi_test_tenant_notes WHERE code = ?', [`${run}-old`]);
         expect(old.tenant_id).toBe(result.organizationId);
+        // The upload is the organization's, and so is its quota; who uploaded it stays
+        expect((await ds.query('SELECT tenant_id, owner_id, user_id FROM uploads WHERE upload_id = ?', [`${run}-up`]))[0])
+            .toEqual({ tenant_id: result.organizationId, owner_id: result.organizationId, user_id: users.second });
 
         // Again: the only organization is reused, nothing is missing any more
         const again = await migrateToMulti(ds, moduleRegistry, multiConfig, { confirmation: TO_MULTI_CONFIRMATION, backupDir: BACKUP_DIR, ownerEmail: emailOf('first') });

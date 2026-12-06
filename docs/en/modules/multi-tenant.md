@@ -187,6 +187,8 @@ export const ordersModule = defineModule({
     entities: [Order],
     tenantEntities: [Order],          // uses the column "tenant_id"
     // or: tenantEntities: [{ entity: Order, column: "organization_id" }],
+    // and say whose a row is, for `tenancy:to-multi --strategy=per-user` (section 3.4):
+    // tenantEntities: [{ entity: Order, ownedBy: { userColumn: "user_id" } }],
 });
 ```
 
@@ -217,11 +219,12 @@ Two rules limit which roles an organization can give: only roles with `is_org_as
 
 ```bash
 npm run tenancy:status
-npm run tenancy:to-multi -- --owner=admin@example.com --name="My company"
+npm run tenancy:to-multi -- --strategy=shared --owner=admin@example.com --name="My company"
+# or one organization per customer: npm run tenancy:to-multi -- --strategy=per-user (section 3.4)
 # then set TENANCY.MODE to "multi" in the config and restart
 ```
 
-`to-multi` runs the pending migrations and the seed, shows what it will do, asks you to write `migrate to multi` (or `--confirm="migrate to multi"` in a script), writes a `.sql` **backup** into `backups/`, and in one transaction creates (or reuses) the default organization, fills the empty tenant column of every tenant table, and makes every account a member with its current role (the owner gets `org_owner`). Nothing is deleted, and you can run it again to complete what is missing.
+`to-multi` runs the pending migrations and the seed, asks which strategy (`shared` or `per-user`, section 3.4), shows what it will do, asks you to write `migrate to multi` (or `--confirm="migrate to multi"` in a script), writes a `.sql` **backup** into `backups/`, and in one transaction creates (or reuses) the default organization, fills the empty tenant column of every tenant table, and makes every account a member with its current role (the owner gets `org_owner`). Nothing is deleted, and you can run it again to complete what is missing.
 
 **The billing follows the owner.** In `multi` the owner of a subscription is the organization (`current_owner`, `owner_id`), so in the same transaction `to-multi` moves what a **user** owns to the organization that user **owns**: the current subscription with its changes and periods, the usage counters, the free trial, the redeemed coupons and the credit wallet with its ledger (`owner_type` becomes `organization`, `tenant_id` the organization). `npm run tenancy:to-single` does the opposite (the records of an organization go to its owner; `tenant_id` becomes empty), after the same confirmation and a backup that also covers the billing tables. It is an `UPDATE`: nothing is deleted, and a second run moves nothing more. The command **does not guess**: a user who owns no organization or several, an organization with no active owner or with several, and two sides that already hold the same kind of record (two current subscriptions, wallets or trials, or a usage counter of the same period; they are never merged) keep their records and are printed under "Left as they are" with the reason, for you to decide. See [Product shapes](../PRODUCT-SHAPES.md), section 9.
 
@@ -265,7 +268,48 @@ The admin role follows the mode: `npm run tenancy:to-multi` and `tenancy:to-sing
 - **Search, order and pages in the server.** `q` looks in `first_name`, `last_name` and `email` (each one on its own: `q=ana` finds the first name or the email, `q=ana rojas` does not join the two fields). `sort` takes `id`, `user_id`, `role_code`, `status`, `last_used_at`, `created_date` and, new, `name` (first name, then last name, in the direction of `order`) and `email`. `page`, `size` and `pagination.total` count what the search leaves. The web never has to download the whole company to search it.
 - **Removed members are history.** Without `status`, the list has only the `active` and `suspended` members, and the total and the pages count only them. `?status=removed` lists the removed ones (the row stays when someone is removed, and comes back if the person is added again); `?status=active` and `?status=suspended` filter as before. `GET /organization_member/get?id=` still reads a removed member.
 - **Who invited.** `GET /organization_invitation/get_all`, `get` and `delete` add `invited_by_name`: the first and last name of the account in `invited_by` as one text to show, `null` when nobody invited or the account no longer exists. There is no search or order by it. (`GET /me/invitations` already had `invited_by_name`, with the email as a fallback.)
+- **The status filter of the invitations is the status you see.** An invitation is `expired` when its date passed, even though nobody changed it. So `?status=pending` lists only the invitations that can still be accepted, and `?status=expired` the ones whose date passed. Example: an invitation sent on Monday that lasts 7 days shows up with `?status=pending` until the next Monday, and with `?status=expired` after that. The adapter of a list can do the same for its own worked-out values (`adjustListQuery`, next to `enrichPage`).
 - **For your own lists.** `defineListSpec` accepts `joins` (a table the list may read, `{ person: { table: "users", from: "user_id", skipDeleted: true } }`), columns written `alias.column` in `search`, `filters` and `sort`, and `sortBy` (a sort name for several columns: `{ name: ["person.first_name", "person.last_name"] }`). They work in the lists that run their own query with `applyListQuery` (a TypeORM query builder) or `listSql`; the LEFT JOIN is added once and only with identifiers of the spec. See [OpenAPI and the generator](openapi-and-generator.md) (the convention of the lists) and `MEMBER_LIST` in `tenshi/generics/CoreListSpecs.ts`, which `OrganizationMemberRepository.listWithPeople` runs.
+
+### 3.4 Moving an existing app to multi-tenant
+
+`npm run tenancy:to-multi` has two strategies, and you choose one with `--strategy=` (a terminal asks if you forget; a script stops and names both). To pick, read [Product shapes: Which one do I pick?](../PRODUCT-SHAPES.md#which-one-do-i-pick).
+
+| | `--strategy=shared` | `--strategy=per-user` |
+|---|---|---|
+| In one line | One organization for everybody | One organization per customer |
+| For | An internal app (one team) | A SaaS whose customers each pay for their own plan |
+| Organizations | One (the existing one is reused). Its owner is the super admin (`--owner`, `--name`) | One per account that is not the super admin and not yet in an organization; the account is its owner; the name is the first and last name, else the part of the email before the `@` (150 characters at most) |
+| Rows without organization | All go to the one organization | Each goes to the organization of the account it belongs to (see `ownedBy` below) |
+| Billing | To the organization its user owns | The same: each subscription, wallet, trial, coupons and counters go to the organization of its account |
+| The super admin | Owner of the organization | Gets no organization (it operates the platform) |
+
+**Say whose a row is (`ownedBy`).** `per-user` needs to know the account that owns each row. A tenant entity says it in `defineModule`, in one of two ways:
+
+```ts
+tenantEntities: [
+    // the row has a column with the id of the account
+    { entity: Note, ownedBy: { userColumn: "user_id" } },
+    // the row follows its parent: a chunk follows its document, the document follows its account
+    { entity: RagDocument, ownedBy: { userColumn: "user_id" } },
+    { entity: RagChunk, ownedBy: { parent: RagDocument, column: "document_id" } },
+    // quota owner column (the user in single, the organization in multi): it follows the organization
+    { entity: Upload, ownedBy: { userColumn: "user_id", billingColumn: "owner_id" } },
+    // only the rows with this value follow the rule (the vectors of the RAG; other sources are listed)
+    { entity: EmbeddingVector, ownedBy: { parent: RagChunk, column: "source_id", onlyWhen: { column: "source", equals: "rag_chunk" } } },
+],
+```
+
+The modules that come with Tenshi (`ai`, `rag`, `embeddings`, `uploads`) and the modules written by `npm run tenshi generate` already say it. The tables of billing and credits do not need it: the billing move handles them. The organization tables have no rows without an organization.
+
+**Nothing is guessed.**
+
+- A table with rows without organization whose module does not say whose they are **stops the move before anything changes**. The message names the table and says to declare `ownedBy` or to use `--strategy=shared`.
+- A row whose account does not exist, is deleted or is the super admin stays without organization. The command lists them (table, how many, some accounts) so you decide.
+- If an organization already exists, its members keep it; only the accounts that are not members get their own. Running `per-user` again creates nothing more (it also gives an organization to accounts created since).
+- `--owner` and `--name` are only for `shared`; with `per-user` rename the organizations afterwards.
+
+Everything runs in one transaction with the usual backup (plus the tables it fills), on sets of rows (organizations and members in batches of 1 000, one `UPDATE ... JOIN` per table, the billing in chunks of 500 owners), so it holds tens of thousands of accounts. One audit row records the counts. `npm run tenancy:status` prints what each strategy would do before you choose.
 
 ## 4. Why it was built this way
 

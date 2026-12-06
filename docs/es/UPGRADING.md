@@ -52,7 +52,7 @@ Cada línea dice: qué era, qué lo reemplaza y qué haces tú.
 - Claves nuevas, todas con valores por defecto: `TENANCY`, `CREDITS`, `CACHE.*`, `UDC.CACHE_SECONDS`, `UPLOADS.*`, `OPENAPI`, `EMBEDDINGS`, `MATCHER.PROFILES`, `AI.CREDITS.PAUSE_AT_PERCENT`, `AI.AGENTS.*`, `AI.LIMITS.*`, `AI.RAG.REQUIRE_CITATIONS`, `AI.PROMPTS`, `AI.EVALS`, `AI.GUARDRAILS`, `MCP`, `PLANS.*`, y las entradas de `MODULES` `credits`, `cache`, `uploads`, `openapi`, `embeddings`, `rag`, `prompts`, `mcp`, `organizations`. Mira [CONFIGURATION](CONFIGURATION.md).
 - Variables de entorno nuevas: `TENSHI_REDIS_URL`, `TENSHI_UPLOADS_SIGNING_SECRET`, `TENSHI_MCP_ENCRYPTION_KEY`, `TENSHI_INSTANCES`, `TENSHI_CLUSTER_MODE`, `TENSHI_CLUSTER_PID_FILE`. `ConfigManager` lee un `.env` junto al archivo de configuración (nunca reemplaza el entorno real, y no se lee cuando `NODE_ENV=test`).
 - `AUDIT.ENABLED=false` ya no apaga los eventos de seguridad ni las acciones auditadas declaradas.
-- Modo multi-tenant (varias organizaciones): `TENANCY.MODE = "multi"` después de `npm run tenancy:to-multi` (sección 3).
+- Modo multi-tenant (varias organizaciones): `TENANCY.MODE = "multi"` después de `npm run tenancy:to-multi -- --strategy=shared` (una organización para todos) o `--strategy=per-user` (una por cliente); mira «¿Cuál elijo?» en [PRODUCT-SHAPES](PRODUCT-SHAPES.md) (sección 3).
 
 ## 3. Módulos, migraciones y datos
 - **Instalado no es lo mismo que activado.** Un módulo instalado pero desactivado sigue cargado (entidades, migraciones y rutas detrás de una compuerta). "Instalado" lo deciden las migraciones registradas, no la fila de `tenshi_modules`.

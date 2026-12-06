@@ -122,7 +122,7 @@ describe('planModule', () => {
         expect(text('entity', tenant)).toContain('@Index("IDX_notes_tenant", ["tenant_id"])');
         expect(text('migration', tenant)).toContain('`tenant_id` varchar(36) NULL');
         expect(text('migration', tenant)).toContain('INDEX `IDX_notes_tenant` (`tenant_id`)');
-        expect(text('module', tenant)).toContain('tenantEntities: [Note],');
+        expect(text('module', tenant)).toContain('tenantEntities: [{ entity: Note, ownedBy: { userColumn: "user_id" } }],');
         expect(text('module', tenant)).toContain('grantTo: ["admin", "owner"]');
     });
 

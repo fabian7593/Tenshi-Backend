@@ -5,8 +5,42 @@
 
 Tenshi is a **template**: the same code is a plain SaaS where every account is one person, or a SaaS where people work together inside **companies** (in the code and the API, *organizations*). You choose the shape when you create the project, and you can change it later. This guide explains each shape, how to choose, how to change it and what the web (Tenshi Frontend) shows in each one. Every key and command below exists in the code.
 
+## Which one do I pick?
+
+Start here. One question decides it: **who uses your product, and who pays?**
+
+**The most common case, and the default: a personal SaaS.** No companies, no teams. Each account is one person who uses it and pays for it alone (a notes app, a habit tracker, an AI writing assistant). That is the shape `personal` with tenancy `single`. It is the simplest path: you choose nothing special, and you never need `tenancy:to-multi`, unless one day you want teams.
+
+| Your case | Pick |
+|---|---|
+| Each customer is one person who pays alone (notes app, habit tracker, AI writing assistant) | **`personal`** (`single`). The default. Nothing to migrate. |
+| An internal app for the team of one company | `single`. If it later needs companies: `tenancy:to-multi --strategy=shared`. |
+| Each customer is a company that invites its team | `team` (`multi`) from the start. |
+| I run a personal SaaS and now my customers want teams | `tenancy:to-multi --strategy=per-user`. |
+| My internal app now needs companies | `tenancy:to-multi --strategy=shared`. |
+
+Do not mix up the two words:
+
+- `personal` is one person, **no company at all**.
+- `per-user` is a way to move to `multi`: **each customer gets a company** they can invite people to.
+
+### Example: a personal SaaS that wants teams (`per-user`)
+
+- **Before.** A habit tracker with three customers: Ana, Luis and Marta. Each has their own plan, credits and habits. There are no companies.
+- **You run.** `npm run tenancy:to-multi -- --strategy=per-user`, then set `TENANCY.MODE` to `"multi"` and restart.
+- **After.** Three companies, named Ana, Luis and Marta. Each customer is the **owner** of their own company and can invite people. Each plan, each credit balance and each customer's data now belong to that customer's company. You, the super admin, get no company: you run the platform. Anything whose owner is unclear stays untouched and is listed on screen for you to decide.
+
+### Example: an internal app that needs companies (`shared`)
+
+- **Before.** A tool used by the 12 people of one company. The boss is the super admin.
+- **You run.** `npm run tenancy:to-multi -- --strategy=shared --owner=boss@acme.test --name="Acme"`, then set `TENANCY.MODE` to `"multi"` and restart.
+- **After.** One company, "Acme", with all 12 people as members (same roles as before) and the boss as its owner. All the data and the plan belong to Acme. More companies can be created from now on.
+
+Not sure? Choose `personal`: you can move to `multi` later without losing data ([section 9](#9-change-the-shape-later)). The technical detail starts in section 1.
+
 ## Contents
 
+- [Which one do I pick?](#which-one-do-i-pick)
 - [1. The two modes and the four shapes](#1-the-two-modes-and-the-four-shapes)
 - [2. Shape personal: a plain SaaS (`single`)](#2-shape-personal-a-plain-saas-single)
 - [3. Shape team: a SaaS with companies (`multi`)](#3-shape-team-a-saas-with-companies-multi)
@@ -167,17 +201,19 @@ The same database schema serves both modes: the module `organizations` creates i
 | Command | What it does |
 |---|---|
 | `npm run tenancy:status` | Read only. Prints the configured mode, the number of companies, for each tenant table how many rows have no company, and how many accounts are not a member of the default company. Run it before and after anything else. |
-| `npm run tenancy:to-multi` | `single` to `multi`. Writes a backup, then, in one transaction: creates the **default company** (or reuses the only one there is), fills the empty company column of every tenant table with it, makes **every account a member** with its current role, gives the **owner role** to the owner, turns the admin role into the administrator of a company (level 60, company permissions only) and **moves the billing records of each user to the company that user owns** (step 6 below). Confirmation: `migrate to multi`. Options: `--owner=<email>` (default: the oldest active super admin), `--name="My company"`, `--backup-dir=`. It can run again: it only fills what is still empty. |
+| `npm run tenancy:to-multi` | `single` to `multi`, **with the strategy you choose**: `--strategy=shared` (one company for everybody) or `--strategy=per-user` (one company per customer). Without `--strategy` a terminal asks and a script stops, naming both. Writes a backup, then, in one transaction: with `shared` it creates the **default company** (or reuses the only one there is), fills the empty company column of every tenant table with it, makes **every account a member** with its current role and gives the **owner role** to the owner; with `per-user` it gives **every account that is not the super admin and is not yet in a company a company of its own** (named after the account, the account is its owner) and puts the rows of each account in its company (see "Which strategy" below). Both turn the admin role into the administrator of a company (level 60, company permissions only) and **moves the billing records of each user to the company that user owns** (step 6 below). Confirmation: `migrate to multi`. Options: `--strategy=`, `--owner=<email>` and `--name="My company"` (only for `shared`; default owner: the oldest active super admin), `--backup-dir=`. It can run again: it only fills what is still empty and gives a company to the accounts that still have none. |
 | `npm run tenancy:to-single` | `multi` to `single`. **Refused while there is more than one company** (their rows would mix): close or merge them first. With one or none it writes a backup and gives the admin role back its `single` shape (level 80, its permissions) and **moves the billing records of the company to its owner**. Confirmation: `migrate to single`. The company and its members stay in the tables. |
 
 **Move to `multi`, step by step.**
 
 1. Make sure the module is on (`npm run tenshi module status`; `organizations` must be on: `npm run tenshi module enable organizations` if the project started as `single` without it) and that you have a copy of the database you trust.
 2. `npm run tenancy:status`: read how many rows and accounts will be affected.
-3. `npm run tenancy:to-multi -- --owner=owner@example.com --name="My company"` and write `migrate to multi` when it asks. Note the backup file it prints.
+3. `npm run tenancy:to-multi -- --strategy=shared --owner=owner@example.com --name="My company"` (or `--strategy=per-user`; see "Which strategy" below) and write `migrate to multi` when it asks. Note the backup file it prints.
 4. Edit `tenshi-config.json`: `TENANCY.MODE` to `"multi"` (and the shape switches you want: `SIGNUP_CREATES_ORGANIZATION`, `SEATS`, `ORG_CUSTOM_ROLES`). **Restart** the app: the mode is fixed at start.
 5. Check: `npm run tenancy:status` again (no rows without a company), then sign in as the owner and read `GET /me/context` (`organization` is the default company) and `GET /app/capabilities` (`tenancy: "multi"`, `saas.shape: "team"`).
 6. **Subscriptions and credits.** In `multi` the owner of a subscription is the company, so `to-multi` moves, in the same transaction, what a **user** owns to the company that user **owns**: the current subscription (with its changes and periods), the usage counters, the free trial, the redeemed coupons and the credit wallet (with its ledger). It is an `UPDATE` of the owner columns: nothing is deleted, and running it again moves nothing more. It prints a summary of the owners it moved. **It never guesses**: an owner with no clear answer keeps every record where it was, and is listed in the summary under "Left as they are" so that **you** decide. The cases: a user who owns **no** company (an ordinary member: in a plain SaaS that is almost everybody, because the default company has one owner), a user who owns **several**, a company with **several owners**, and two sides that already hold the same kind of record (two current subscriptions, two wallets, two trials or the same usage counter of one period: they are not merged). For those, give the company its plan by hand (`POST /me/subscription` as its owner) or fix the data (for example, leave one owner) and run `to-multi` again. Then review your plans (a plan with the limit `members` if you want seats). If the product has no paying customers yet, there is nothing to move.
+
+**Which strategy.** `npm run tenancy:status` shows what each one would do (how many companies, how many rows per table, what it would stop on) before you choose. `per-user` needs each module to say **whose a row is** (`ownedBy` in its `tenantEntities`: the column with the account, or the parent the row follows; the modules that come with Tenshi and the code the generator writes already do). A table with rows that have no company and no declared owner stops the move, and the message says what to declare or to use `shared`. Rows whose account does not exist, is deleted or is the super admin stay without a company and are listed. Details: [Multi-tenant, section 3.4](modules/multi-tenant.md#34-moving-an-existing-app-to-multi-tenant).
 
 **Move back to `single`, step by step.** `npm run tenancy:status` (one company or none), `npm run tenancy:to-single`, write `migrate to single`: besides the admin role, the billing records of the company go back to its owner (the user; their `tenant_id` is empty again), by the same rules and with the same summary (a company with no active owner or with several, or a user who already has a current subscription, wallet, trial or counter of the same period, stays as it is and is listed). Then set `TENANCY.MODE` to `"single"` and restart. Members stay in their table and the routes of companies answer `404` again.
 

@@ -5,8 +5,42 @@
 
 Tenshi es una **plantilla**: el mismo código es un SaaS normal donde cada cuenta es una persona, o un SaaS donde las personas trabajan juntas dentro de **empresas** (en el código y en la API se llaman *organizations*). La forma se elige al crear el proyecto y se puede cambiar después. Esta guía explica cada forma, cómo elegir, cómo cambiarla y qué muestra la web (Tenshi Frontend) en cada una. Todas las claves y comandos de abajo existen en el código.
 
+## ¿Cuál elijo?
+
+Empieza aquí. Una pregunta lo decide: **¿quién usa tu producto y quién paga?**
+
+**El caso más común, y el que viene por defecto: un SaaS personal.** Sin empresas ni equipos. Cada cuenta es una persona que lo usa y lo paga sola (una app de notas, un registro de hábitos, un asistente de escritura con IA). Es la forma `personal` con tenencia `single`. Es el camino más simple: no eliges nada especial y nunca necesitas `tenancy:to-multi`, a menos que algún día quieras equipos.
+
+| Tu caso | Elige |
+|---|---|
+| Cada cliente es una persona que paga sola (app de notas, registro de hábitos, asistente de escritura con IA) | **`personal`** (`single`). Es el defecto. No hay nada que migrar. |
+| Una app interna para el equipo de una empresa | `single`. Si después necesita empresas: `tenancy:to-multi --strategy=shared`. |
+| Cada cliente es una empresa que invita a su equipo | `team` (`multi`) desde el inicio. |
+| Tengo un SaaS personal y ahora mis clientes quieren equipos | `tenancy:to-multi --strategy=per-user`. |
+| Mi app interna ahora necesita empresas | `tenancy:to-multi --strategy=shared`. |
+
+No confundas las dos palabras:
+
+- `personal` es una persona, **sin ninguna empresa**.
+- `per-user` es una forma de pasar a `multi`: **cada cliente recibe una empresa** a la que puede invitar gente.
+
+### Ejemplo: un SaaS personal que quiere equipos (`per-user`)
+
+- **Antes.** Un registro de hábitos con tres clientes: Ana, Luis y Marta. Cada uno tiene su plan, sus créditos y sus hábitos. No hay empresas.
+- **Corres.** `npm run tenancy:to-multi -- --strategy=per-user`, luego pones `TENANCY.MODE` en `"multi"` y reinicias.
+- **Después.** Tres empresas, llamadas Ana, Luis y Marta. Cada cliente es el **dueño** de su empresa y puede invitar gente. El plan, los créditos y los datos de cada cliente pasan a la empresa de ese cliente. Tú, el super admin, no recibes empresa: operas la plataforma. Lo que no tiene un dueño claro no se toca y sale en pantalla para que decidas.
+
+### Ejemplo: una app interna que necesita empresas (`shared`)
+
+- **Antes.** Una herramienta que usan las 12 personas de una empresa. El jefe es el super admin.
+- **Corres.** `npm run tenancy:to-multi -- --strategy=shared --owner=jefe@acme.test --name="Acme"`, luego pones `TENANCY.MODE` en `"multi"` y reinicias.
+- **Después.** Una empresa, «Acme», con las 12 personas como miembros (con los mismos roles de antes) y el jefe como dueño. Todos los datos y el plan son de Acme. Desde ahora se pueden crear más empresas.
+
+¿No estás seguro? Elige `personal`: puedes pasar a `multi` después sin perder datos ([sección 9](#9-cambiar-la-forma-después)). El detalle técnico empieza en la sección 1.
+
 ## Contenido
 
+- [¿Cuál elijo?](#cuál-elijo)
 - [1. Los dos modos y las cuatro formas](#1-los-dos-modos-y-las-cuatro-formas)
 - [2. Forma personal: un SaaS normal (`single`)](#2-forma-personal-un-saas-normal-single)
 - [3. Forma equipo: un SaaS con empresas (`multi`)](#3-forma-equipo-un-saas-con-empresas-multi)
@@ -167,17 +201,19 @@ El mismo esquema de base de datos sirve a los dos modos: el módulo `organizatio
 | Comando | Qué hace |
 |---|---|
 | `npm run tenancy:status` | Solo lectura. Muestra el modo configurado, el número de empresas, por cada tabla de empresa cuántas filas no tienen empresa y cuántas cuentas no son miembro de la empresa por defecto. Ejecútalo antes y después de cualquier otro. |
-| `npm run tenancy:to-multi` | De `single` a `multi`. Escribe una copia y luego, en una transacción: crea la **empresa por defecto** (o reutiliza la única que haya), llena con ella la columna de empresa vacía de cada tabla de empresa, hace **miembro a cada cuenta** con su rol actual, da el **rol de dueño** al dueño convierte el rol admin en administrador de una empresa (nivel 60, solo permisos de empresa) y **pasa los registros de cobro de cada usuario a la empresa de la que ese usuario es dueño** (paso 6 más abajo). Confirmación: `migrate to multi`. Opciones: `--owner=<email>` (por defecto el super admin activo más antiguo), `--name="Mi empresa"`, `--backup-dir=`. Se puede repetir: solo llena lo que aún está vacío. |
+| `npm run tenancy:to-multi` | De `single` a `multi`, **con la estrategia que elijas**: `--strategy=shared` (una empresa para todos) o `--strategy=per-user` (una empresa por cliente). Sin `--strategy` una terminal pregunta y un script se detiene diciendo las dos. Escribe una copia y luego, en una transacción: con `shared` crea la **empresa por defecto** (o reutiliza la única que haya), llena con ella la columna de empresa vacía de cada tabla de empresa, hace **miembro a cada cuenta** con su rol actual y da el **rol de dueño** al dueño; con `per-user` da **a cada cuenta que no es el super admin y aún no está en una empresa una empresa propia** (con el nombre de la cuenta, y la cuenta como dueña) y pasa las filas de cada cuenta a su empresa (mira «Qué estrategia» abajo). Las dos convierten el rol admin en administrador de una empresa (nivel 60, solo permisos de empresa) y **pasa los registros de cobro de cada usuario a la empresa de la que ese usuario es dueño** (paso 6 más abajo). Confirmación: `migrate to multi`. Opciones: `--strategy=`, `--owner=<email>` y `--name="Mi empresa"` (solo para `shared`; dueño por defecto: el super admin activo más antiguo), `--backup-dir=`. Se puede repetir: solo llena lo que aún está vacío. |
 | `npm run tenancy:to-single` | De `multi` a `single`. **Se rechaza mientras haya más de una empresa** (sus filas se mezclarían): ciérralas o únelas antes. Con una o ninguna escribe una copia devuelve al rol admin su forma de `single` (nivel 80, sus permisos) y **pasa los registros de cobro de la empresa a su dueño**. Confirmación: `migrate to single`. La empresa y sus miembros quedan en las tablas. |
 
 **Pasar a `multi`, paso a paso.**
 
 1. Comprueba que el módulo está encendido (`npm run tenshi module status`; `organizations` debe estar encendido: `npm run tenshi module enable organizations` si el proyecto empezó como `single` sin él) y que tienes una copia de la base de datos en la que confías.
 2. `npm run tenancy:status`: lee cuántas filas y cuentas se verán afectadas.
-3. `npm run tenancy:to-multi -- --owner=owner@example.com --name="Mi empresa"` y escribe `migrate to multi` cuando lo pida. Anota el archivo de copia que muestra.
+3. `npm run tenancy:to-multi -- --strategy=shared --owner=owner@example.com --name="Mi empresa"` (o `--strategy=per-user`; mira «Qué estrategia» abajo) y escribe `migrate to multi` cuando lo pida. Anota el archivo de copia que muestra.
 4. Edita `tenshi-config.json`: `TENANCY.MODE` a `"multi"` (y los interruptores de la forma que quieras: `SIGNUP_CREATES_ORGANIZATION`, `SEATS`, `ORG_CUSTOM_ROLES`). **Reinicia** la app: el modo se fija al arrancar.
 5. Comprueba: `npm run tenancy:status` otra vez (sin filas sin empresa), luego inicia sesión como dueño y lee `GET /me/context` (`organization` es la empresa por defecto) y `GET /app/capabilities` (`tenancy: "multi"`, `saas.shape: "team"`).
 6. **Suscripciones y créditos.** En `multi` el dueño de una suscripción es la empresa, así que `to-multi` pasa, en la misma transacción, lo que posee un **usuario** a la empresa de la que ese usuario es **dueño**: la suscripción vigente (con sus cambios y periodos), los contadores de uso, la prueba gratis, los cupones canjeados y la billetera de créditos (con su libro). Es un `UPDATE` de las columnas de dueño: no se borra nada, y correrlo otra vez no mueve más. Imprime un resumen de los dueños que movió. **Nunca adivina**: un dueño sin respuesta clara conserva todos sus registros donde estaban y sale en el resumen, en «Left as they are», para que **tú** decidas. Los casos: un usuario que **no** es dueño de ninguna empresa (un miembro común: en un SaaS simple casi todos, porque la empresa por defecto tiene un solo dueño), un usuario dueño de **varias**, una empresa con **varios dueños**, y dos lados que ya tienen el mismo tipo de registro (dos suscripciones vigentes, dos billeteras, dos pruebas o el mismo contador de un periodo: no se mezclan). Para esos, dale a la empresa su plan a mano (`POST /me/subscription` como su dueño) o arregla los datos (por ejemplo, deja un solo dueño) y corre `to-multi` otra vez. Después revisa tus planes (un plan con el límite `members` si quieres asientos). Si el producto aún no tiene clientes que paguen, no hay nada que mover.
+
+**Qué estrategia.** `npm run tenancy:status` muestra qué haría cada una (cuántas empresas, cuántas filas por tabla, en qué se detendría) antes de que elijas. `per-user` necesita que cada módulo diga **de quién es una fila** (`ownedBy` en su `tenantEntities`: la columna con la cuenta, o el padre que la fila sigue; los módulos que trae Tenshi y el código que escribe el generador ya lo hacen). Una tabla con filas sin empresa y sin dueño declarado detiene el movimiento, y el mensaje dice qué declarar o que uses `shared`. Las filas cuya cuenta no existe, está borrada o es el super admin quedan sin empresa y se listan. Detalle: [Multi-tenant, sección 3.4](modules/multi-tenant.md#34-pasar-una-app-existente-a-multi-tenant).
 
 **Volver a `single`, paso a paso.** `npm run tenancy:status` (una empresa o ninguna), `npm run tenancy:to-single`, escribe `migrate to single`: además del rol admin, los registros de cobro de la empresa vuelven a su dueño (el usuario; su `tenant_id` queda vacío otra vez), con las mismas reglas y el mismo resumen (una empresa sin dueño activo o con varios, o un usuario que ya tiene una suscripción vigente, billetera, prueba o contador del mismo periodo, queda como está y se lista). Luego pon `TENANCY.MODE` en `"single"` y reinicia. Los miembros quedan en su tabla y las rutas de empresas vuelven a responder `404`.
 

@@ -156,7 +156,7 @@ describe('e2e: a module of an organization (--tenant) compiles too', () => {
             const tenantSupport = path.relative(tenantOut, path.join(ROOT, 'test', 'support')).split(path.sep).join('/');
             const tenantFiles = planModule(tenantSpec, { imports: 'relative', supportDir: tenantSupport, migrationId: MIGRATION_ID }, 'inline');
             writeModule(tenantOut, tenantFiles);
-            expect(fs.readFileSync(path.join(tenantOut, 'src/modules/shop/GenNoteModule.ts'), 'utf8')).toContain('tenantEntities: [GenNote],');
+            expect(fs.readFileSync(path.join(tenantOut, 'src/modules/shop/GenNoteModule.ts'), 'utf8')).toContain('tenantEntities: [{ entity: GenNote, ownedBy: { userColumn: "user_id" } }],');
             expect(compileErrors(tenantFiles.map(file => path.join(tenantOut, file.file)))).toEqual([]);
         } finally {
             fs.rmSync(tenantOut, { recursive: true, force: true });

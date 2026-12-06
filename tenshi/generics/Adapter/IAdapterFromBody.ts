@@ -1,3 +1,4 @@
+import type { ListQuery } from "tenshi/generics/ListQuery";
 
 /*
     Every Entity need to create your own Adapter
@@ -19,6 +20,12 @@ interface IAdapterFromBody {
      * grouped queries for the whole page (never one query per row). [rows] are the answers of entitiesToResponse, in the same order.
      */
     enrichPage?(rows: any[], entities: any[]): Promise<any[]>;
+    /**
+     * Optional, only for GET get_all: changes the filters the request asked before the query runs, for a value the
+     * answer works out instead of reading a column (an invitation is "expired" when its date passed, while its column
+     * still says "pending"). Returns the list to use; its columns must be columns of the entity.
+     */
+    adjustListQuery?(list: ListQuery, now: Date): ListQuery;
 }
 
 export default IAdapterFromBody;

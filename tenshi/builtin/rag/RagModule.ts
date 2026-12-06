@@ -26,7 +26,11 @@ export const ragModule = defineModule({
     routes: () => [new RagRoutes()],
     disabledMessage: ConstMessagesJson.RAG_DISABLED,
     entities: [RagDocument, RagChunk],
-    tenantEntities: [RagDocument, RagChunk],
+    // A document is its account's; a chunk follows its document
+    tenantEntities: [
+        { entity: RagDocument, ownedBy: { userColumn: "user_id" } },
+        { entity: RagChunk, ownedBy: { parent: RagDocument, column: "document_id" } },
+    ],
     migrations: [coreModuleMigrationsDir("rag")],
     // The chunks are a source of the module embeddings: a new model embeds them again
     onLoad: () => registerEmbeddingSource(ragChunkSource()),

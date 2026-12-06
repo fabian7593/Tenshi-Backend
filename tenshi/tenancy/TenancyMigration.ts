@@ -10,26 +10,38 @@ import { systemContext } from "tenshi/events/EventContext";
 import { permissionCatalog } from "tenshi/rbac/PermissionCatalog";
 import { AdminRoleResult, applyAdminRole } from "tenshi/rbac/AdminRole";
 import { BillingMoveSummary, existingBillingTables, moveBillingOwners } from "tenshi/tenancy/BillingOwnerMove";
+import { LeftOutRows, PerUserTablePlan, planPerUser, runPerUser, tenantTableInfos } from "tenshi/tenancy/PerUserMove";
+import type { TenancyStrategy } from "tenshi/tenancy/TenancyStrategy";
 
 /*
     Moving an application between single and multi-tenant. Nothing is ever deleted.
 
-        npm run tenancy:to-multi -- [--confirm="migrate to multi"] [--owner=<email>] [--name="<organization>"]
+        npm run tenancy:to-multi -- --strategy=shared|per-user [--confirm="migrate to multi"] [--owner=<email>] [--name="<organization>"]
 
       single -> multi   1. refuses when there is more than one organization (the data is already split);
                         2. asks for a written confirmation and writes a backup (.sql) of the tables it
                            changes;
-                        3. in one transaction: creates the default organization (or reuses the only
-                           one there is), fills the empty tenant column of every tenant entity with it,
-                           makes every account a member with its current role (the owner, by
-                           default the oldest active super admin, gets the owner role) and turns the
-                           admin role into the administrator of an organization (tenshi/rbac/AdminRole.ts:
+                        3. in one transaction, by the strategy you choose (--strategy; without it a terminal asks
+                           and a script is stopped with both options):
+                           shared    (an internal app: one team) creates the default organization (or reuses the
+                                     only one there is), fills the empty tenant column of every tenant entity with
+                                     it and makes every account a member with its current role (the owner, by
+                                     default the oldest active super admin, gets the owner role);
+                           per-user  (a SaaS: one company per customer) gives every account that is not the super
+                                     admin and not yet an active member of an organization an organization of its
+                                     own (it is the owner; named after the account) and puts the rows without
+                                     organization of every tenant entity in the organization of the account they
+                                     belong to (tenantEntities `ownedBy`, see tenshi/modules/defineModule.ts and
+                                     tenshi/tenancy/PerUserMove.ts). A table whose rows have no declared owner
+                                     stops the move; rows whose account is missing, deleted or the super admin stay
+                                     without organization and are listed. Nothing is guessed, nothing is deleted;
+                           then the admin role becomes the administrator of an organization (tenshi/rbac/AdminRole.ts:
                            level 60, a role an organization may give, only organization-scope permissions);
                            4. the billing records of a user (subscription, usage, trial, coupons, credit wallet)
                            go to the organization the user owns (tenshi/tenancy/BillingOwnerMove.ts); a case
                            with no clear answer is left as it is and listed.
-                        It can run again: it only fills what is still empty and adds the members
-                        that are missing. Then set TENANCY.MODE = "multi" and restart.
+                        It can run again: it only fills what is still empty and adds what is missing. Then set
+                        TENANCY.MODE = "multi" and restart.
       multi -> single   refused while there is more than one organization (the rows of several
                         organizations would mix). With one or none it asks for "migrate to single", writes a
                         backup, gives the admin role back its single-mode shape (level 80, its permissions) and
@@ -61,24 +73,35 @@ export interface TenantTablePlan {
 
 /** What the move to multi-tenant would do, and what stops it. */
 export interface ToMultiPlan {
+    strategy: TenancyStrategy;
     /** The organizations that exist (not deleted) */
     organizations: number;
-    /** The only organization there is, reused as the default one (null: a new one is created) */
+    /** The only organization there is, reused as the default one (shared) or kept with its members (per-user); null: none exists */
     reuse: { id: string; name: string } | null;
+    /** shared: the owner of the default organization. per-user: null (every account owns its own) */
     owner: { id: string; email: string } | null;
-    /** The accounts (not deleted) that are not members of the default organization yet */
+    /** shared: the accounts (not deleted) that are not members of the default organization yet. per-user: the accounts that get an organization of their own */
     accountsWithoutMembership: number;
     tenantTables: TenantTablePlan[];
+    /** per-user: what happens to the rows of each table (filled, left out, moved with the billing records) */
+    perUser: PerUserTablePlan[];
     /** Empty = it can be done */
     problems: string[];
 }
 
 /** What the move did. */
 export interface ToMultiResult {
-    organizationId: string;
+    strategy: TenancyStrategy;
+    /** shared: the default organization. per-user: null (one per account) */
+    organizationId: string | null;
+    /** shared: the default organization was created now. per-user: any organization was created */
     organizationCreated: boolean;
+    /** per-user: how many organizations were created (shared: 1 or 0) */
+    organizationsCreated: number;
     membershipsCreated: number;
     rowsFilled: Array<{ table: string; rows: number }>;
+    /** per-user: rows that stay without organization because their account is missing, deleted or the super admin (nothing is deleted) */
+    leftOut: LeftOutRows[];
     /** What the change of the admin role did */
     adminRole: AdminRoleResult;
     /** The billing records that went from their user to the organization, and the owners that were left as they are */
@@ -93,14 +116,7 @@ function quoted(name: string): string {
 
 /** The tables and tenant columns of the tenant entities this connection knows. */
 export function tenantTablesOf(dataSource: DataSource, registry: Pick<ModuleRegistry, "tenantEntities">): Array<{ table: string; column: string }> {
-    const tables = new Map<string, { table: string; column: string }>();
-    for (const { entity, column } of registry.tenantEntities()) {
-        if (!dataSource.hasMetadata(entity as any)) continue;
-        const metadata = dataSource.getMetadata(entity as any);
-        const found = metadata.findColumnWithPropertyName(column);
-        if (found) tables.set(metadata.tableName, { table: metadata.tableName, column: found.databaseName });
-    }
-    return [...tables.values()];
+    return tenantTableInfos(dataSource, registry).map(({ table, column }) => ({ table, column }));
 }
 
 /** The number of organizations (not deleted). */
@@ -118,33 +134,49 @@ async function ownerOf(dataSource: DataSource, ownerEmail: string | null): Promi
     return rows.length > 0 ? { id: String(rows[0].id), email: String(rows[0].email) } : null;
 }
 
-/** What `npm run tenancy:to-multi` would do (nothing is changed). */
+/**
+ * What `npm run tenancy:to-multi` would do (nothing is changed). [options.strategy] is "shared" by default (the one
+ * of before); --owner and --name are only for "shared".
+ */
 export async function planToMulti(dataSource: DataSource, registry: Pick<ModuleRegistry, "tenantEntities">,
-                                  options: { ownerEmail?: string | null } = {}): Promise<ToMultiPlan> {
+                                  options: { ownerEmail?: string | null; name?: string | null; strategy?: TenancyStrategy } = {}): Promise<ToMultiPlan> {
+    const strategy = options.strategy ?? "shared";
     const problems: string[] = [];
     const organizations = await countOrganizations(dataSource);
     let reuse: ToMultiPlan["reuse"] = null;
-    if (organizations > 1) {
+    // per-user may run again with many organizations (the ones it made): it only gives one to the accounts that have none
+    if (organizations > 1 && strategy === "shared") {
         problems.push(`there are ${organizations} organizations already: the data is multi-tenant (set TENANCY.MODE = "multi")`);
     } else if (organizations === 1) {
         const [row] = await dataSource.query("SELECT id, name FROM organizations WHERE is_deleted = 0 LIMIT 1");
         reuse = { id: String(row.id), name: String(row.name) };
     }
+    const infos = tenantTableInfos(dataSource, registry);
+    const tenantTables: TenantTablePlan[] = [];
+    for (const { table, column } of infos) {
+        const [{ total }] = await dataSource.query(`SELECT COUNT(*) AS total FROM ${quoted(table)} WHERE ${quoted(column)} IS NULL`);
+        tenantTables.push({ table, column, rowsWithoutOrganization: Number(total) });
+    }
+
+    if (strategy === "per-user") {
+        if (options.ownerEmail || options.name) {
+            problems.push("--owner and --name are only for --strategy=shared: with per-user every account owns an organization named after it (rename them later)");
+        }
+        const perUser = await planPerUser(dataSource, infos, getSuperAdminRole());
+        problems.push(...perUser.problems);
+        return { strategy, organizations, reuse, owner: null, accountsWithoutMembership: perUser.newOrganizations, tenantTables, perUser: perUser.tables, problems };
+    }
+
     const owner = await ownerOf(dataSource, options.ownerEmail ?? null);
     if (owner === null) {
         problems.push(options.ownerEmail
             ? `there is no account with the email of --owner`
             : "there is no active super admin to own the default organization: name one with --owner=<email>");
     }
-    const tenantTables: TenantTablePlan[] = [];
-    for (const { table, column } of tenantTablesOf(dataSource, registry)) {
-        const [{ total }] = await dataSource.query(`SELECT COUNT(*) AS total FROM ${quoted(table)} WHERE ${quoted(column)} IS NULL`);
-        tenantTables.push({ table, column, rowsWithoutOrganization: Number(total) });
-    }
     const [{ total }] = await dataSource.query(
         "SELECT COUNT(*) AS total FROM users u WHERE u.is_deleted = 0 AND NOT EXISTS " +
         "(SELECT 1 FROM organization_members m WHERE m.user_id = u.id AND m.organization_id = ?)", [reuse?.id ?? ""]);
-    return { organizations, reuse, owner, accountsWithoutMembership: Number(total), tenantTables, problems };
+    return { strategy, organizations, reuse, owner, accountsWithoutMembership: Number(total), tenantTables, perUser: [], problems };
 }
 
 /**
@@ -153,9 +185,10 @@ export async function planToMulti(dataSource: DataSource, registry: Pick<ModuleR
  * something stops it (nothing is changed then).
  */
 export async function migrateToMulti(dataSource: DataSource, registry: Pick<ModuleRegistry, "tenantEntities" | "permissions">, config: AppConfig,
-                                     options: { confirmation: string | null; backupDir: string; ownerEmail?: string | null;
+                                     options: { confirmation: string | null; backupDir: string; strategy?: TenancyStrategy; ownerEmail?: string | null;
                                                 name?: string | null; now?: Date }): Promise<ToMultiResult> {
-    const plan = await planToMulti(dataSource, registry, options);
+    const strategy = options.strategy ?? "shared";
+    const plan = await planToMulti(dataSource, registry, { ...options, strategy });
     if (plan.problems.length > 0) {
         throw new TenancyMigrationError(plan.problems);
     }
@@ -174,39 +207,66 @@ export async function migrateToMulti(dataSource: DataSource, registry: Pick<Modu
                     ...await existingBillingTables(dataSource.manager)];
     const backupFile = await backupTables(dataSource, [...new Set(tables)], path.join(options.backupDir, `tenancy-to-multi-${stamp}.sql`));
 
-    const owner = plan.owner!;
-    const result = await dataSource.transaction(async (manager) => {
-        let organizationId = plan.reuse?.id ?? "";
-        if (plan.reuse === null) {
-            organizationId = randomUUID();
-            const name = String(options.name ?? "").trim().slice(0, 150) || "Default organization";
-            await manager.query("INSERT INTO organizations (id, name, status, created_by) VALUES (?, ?, 'active', ?)",
-                [organizationId, name, owner.id]);
+    const result = await dataSource.transaction(async (manager): Promise<Omit<ToMultiResult, "backupFile">> => {
+        let organizationId: string | null = plan.reuse?.id ?? "";
+        let organizationsCreated = 0;
+        let membershipsCreated = 0;
+        let rowsFilled: Array<{ table: string; rows: number }> = [];
+        let leftOut: LeftOutRows[] = [];
+        let ownerId: string | null = null;
+        if (strategy === "per-user") {
+            // One organization per account, its rows in it (the billing records follow below, once the memberships exist)
+            const done = await runPerUser(manager, tenantTableInfos(dataSource, registry),
+                { newOrganizations: plan.accountsWithoutMembership, tables: plan.perUser, problems: [] }, { ownerRole, superRole: getSuperAdminRole() });
+            organizationId = null;
+            organizationsCreated = done.organizationsCreated;
+            membershipsCreated = done.membershipsCreated;
+            rowsFilled = done.rowsFilled;
+            leftOut = done.leftOut;
+        } else {
+            const owner = plan.owner!;
+            ownerId = owner.id;
+            if (plan.reuse === null) {
+                organizationId = randomUUID();
+                const name = String(options.name ?? "").trim().slice(0, 150) || "Default organization";
+                await manager.query("INSERT INTO organizations (id, name, status, created_by) VALUES (?, ?, 'active', ?)",
+                    [organizationId, name, owner.id]);
+                organizationsCreated = 1;
+            }
+            for (const { table, column } of plan.tenantTables) {
+                const updated = await manager.query(`UPDATE ${quoted(table)} SET ${quoted(column)} = ? WHERE ${quoted(column)} IS NULL`, [organizationId]);
+                rowsFilled.push({ table, rows: Number(updated?.affectedRows ?? 0) });
+            }
+            // The quota of a row of the organization (ownedBy.billingColumn: an account in single mode) is the
+            // organization's now, as with per-user; a value that is not an account id is left as it is
+            for (const info of tenantTableInfos(dataSource, registry)) {
+                const billingColumn = info.owner?.billingColumn ?? null;
+                if (billingColumn === null || info.problem !== null) continue;
+                await manager.query(
+                    `UPDATE ${quoted(info.table)} t INNER JOIN users u ON u.id = t.${quoted(billingColumn)} ` +
+                    `SET t.${quoted(billingColumn)} = ? WHERE t.${quoted(info.column)} = ?`, [organizationId, organizationId]);
+            }
+            // Every account with its current role; the owner with the owner role
+            const inserted = await manager.query(
+                "INSERT INTO organization_members (organization_id, user_id, role_code, status, added_by) " +
+                "SELECT ?, u.id, CASE WHEN u.id = ? THEN ? ELSE u.role_code END, 'active', ? FROM users u " +
+                "WHERE u.is_deleted = 0 AND NOT EXISTS (SELECT 1 FROM organization_members m WHERE m.organization_id = ? AND m.user_id = u.id)",
+                [organizationId, owner.id, ownerRole, owner.id, organizationId]);
+            await manager.query("UPDATE organization_members SET role_code = ?, status = 'active' WHERE organization_id = ? AND user_id = ?",
+                [ownerRole, organizationId, owner.id]);
+            membershipsCreated = Number(inserted?.affectedRows ?? 0);
         }
-        const rowsFilled: Array<{ table: string; rows: number }> = [];
-        for (const { table, column } of plan.tenantTables) {
-            const updated = await manager.query(`UPDATE ${quoted(table)} SET ${quoted(column)} = ? WHERE ${quoted(column)} IS NULL`, [organizationId]);
-            rowsFilled.push({ table, rows: Number(updated?.affectedRows ?? 0) });
-        }
-        // Every account with its current role; the owner with the owner role
-        const inserted = await manager.query(
-            "INSERT INTO organization_members (organization_id, user_id, role_code, status, added_by) " +
-            "SELECT ?, u.id, CASE WHEN u.id = ? THEN ? ELSE u.role_code END, 'active', ? FROM users u " +
-            "WHERE u.is_deleted = 0 AND NOT EXISTS (SELECT 1 FROM organization_members m WHERE m.organization_id = ? AND m.user_id = u.id)",
-            [organizationId, owner.id, ownerRole, owner.id, organizationId]);
-        await manager.query("UPDATE organization_members SET role_code = ?, status = 'active' WHERE organization_id = ? AND user_id = ?",
-            [ownerRole, organizationId, owner.id]);
-        const membershipsCreated = Number(inserted?.affectedRows ?? 0);
         // The admin becomes the administrator of an organization (level 60, organization permissions only)
         const adminRole = await applyAdminRole(manager, "multi", permissionCatalog(registry.permissions()));
         // The billing of a user goes to the organization the user owns (the memberships above exist by now)
         const billing = await moveBillingOwners(manager, "to-organization", ownerRole);
         await recordAudit({
-            action: "organization.created", entity: "Organization", entityId: organizationId, context: systemContext(), security: true,
-            changes: { via: "tenancy:to-multi", reused: plan.reuse !== null, owner_id: owner.id, memberships: membershipsCreated, rows: rowsFilled, admin_role: adminRole,
-                       billing_moved: billing.moved.length, billing_skipped: billing.skipped.length },
+            action: "organization.created", entity: "Organization", entityId: organizationId ?? "per-user", context: systemContext(), security: true,
+            changes: { via: "tenancy:to-multi", strategy, reused: plan.reuse !== null, owner_id: ownerId, organizations_created: organizationsCreated,
+                       memberships: membershipsCreated, rows: rowsFilled, left_out: leftOut.map(item => ({ table: item.table, rows: item.rows })),
+                       admin_role: adminRole, billing_moved: billing.moved.length, billing_skipped: billing.skipped.length },
         }, manager);
-        return { organizationId, organizationCreated: plan.reuse === null, membershipsCreated, rowsFilled, adminRole, billing };
+        return { strategy, organizationId, organizationCreated: organizationsCreated > 0, organizationsCreated, membershipsCreated, rowsFilled, leftOut, adminRole, billing };
     });
     return { ...result, backupFile };
 }

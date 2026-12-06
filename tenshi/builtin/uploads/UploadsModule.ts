@@ -31,7 +31,12 @@ export const uploadsModule = defineModule({
     routes: () => [new UploadRoutes()],
     entities: [Upload, DataImport, TextExtraction],
     // Multi-tenant: the rows belong to the organization (the documents they make are of the user)
-    tenantEntities: [Upload, DataImport, TextExtraction],
+    // owner_id is the owner of the quota (the user, the organization in multi mode): it follows the organization
+    tenantEntities: [
+        { entity: Upload, ownedBy: { userColumn: "user_id", billingColumn: "owner_id" } },
+        { entity: DataImport, ownedBy: { userColumn: "user_id", billingColumn: "owner_id" } },
+        { entity: TextExtraction, ownedBy: { userColumn: "user_id", billingColumn: "owner_id" } },
+    ],
     migrations: [coreModuleMigrationsDir("uploads")],
     jobs: [
         // The unfinished uploads whose time is over lose their pieces (never a finished one)

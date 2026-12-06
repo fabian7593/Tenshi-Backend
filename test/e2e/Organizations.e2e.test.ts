@@ -598,6 +598,13 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
         expect(row(linkOnly.body.data.id)).toEqual(expect.objectContaining({ status: 'expired', can_resend: true }));
         expect(row(mailed.body.data.id)).toEqual(expect.objectContaining({ status: 'pending' }));
         expect(JSON.stringify(listed.body.data)).not.toContain(linkOnly.body.data.token);
+        // The filter means the state the answer shows: an invitation whose date passed is "expired", not "pending"
+        const idsWith = async (status: string) => (await api().get('/organization_invitation/get_all').query({ status, size: 200 }).set(as('ownerA')))
+            .body.data.map((item: any) => item.id);
+        expect(await idsWith('pending')).toContain(mailed.body.data.id);
+        expect(await idsWith('pending')).not.toContain(linkOnly.body.data.id);
+        expect(await idsWith('expired')).toContain(linkOnly.body.data.id);
+        expect(await idsWith('expired')).not.toContain(mailed.body.data.id);
 
         // Another organization, and a member without organization.invite, cannot send it again
         const resend = (who: string, id: number, body: Record<string, unknown> = {}) => api().post(`/organization_invitation/${id}/resend`).set(as(who)).send(body);

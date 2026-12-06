@@ -28,7 +28,11 @@ export const aiModule = defineModule({
     routes: () => [new AIRoutes()],
     disabledMessage: ConstMessagesJson.AI_DISABLED,
     entities: [...AI_ENTITIES],
-    tenantEntities: [AiRun, AiConversation],
+    // Whose a row is: the account that made the run or opened the conversation (tenancy:to-multi --strategy=per-user)
+    tenantEntities: [
+        { entity: AiRun, ownedBy: { userColumn: "user_id" } },
+        { entity: AiConversation, ownedBy: { userColumn: "user_id" } },
+    ],
     migrations: [coreModuleMigrationsDir("ai")],
     // The answers of the calls that ask for it (AICacheOptions) are cached: the admin of the cache knows the namespace.
     // The sample agent run of POST /ai/runs (an application registers its own in its modules)

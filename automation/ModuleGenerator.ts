@@ -736,6 +736,9 @@ function routesContent(spec: ModuleSpec, imports: Imports): string {
 }
 
 /** The grantTo of the CRUD of a table. */
+/** A tenant entity of a generated module: its rows belong to an organization and to the account in user_id (see TenantRowOwner). */
+const ownedEntityText = (name: string): string => `{ entity: ${name}, ownedBy: { userColumn: "user_id" } }`;
+
 const crudGrantTo = (spec: ModuleSpec): string => spec.tenant ? '["admin", "owner"]' : '["admin"]';
 const quoted = (list: string[]) => `[${list.map(item => `"${item}"`).join(', ')}]`;
 
@@ -794,8 +797,9 @@ export const ${camelOf(feature.name)}Module = defineModule({
     routes: () => [${feature.tables.map(table => `new ${table.name}Routes()`).join(', ')}],
     entities: [${entities.join(', ')}],
     migrations: [appModuleMigrationsDir("${feature.folder}")],${tenantTables.length > 0 ? `
-    // Multi-tenant: the rows belong to an organization (the column tenant_id)
-    tenantEntities: [${tenantTables.map(table => table.name).join(', ')}],` : ''}
+    // Multi-tenant: the rows belong to an organization (the column tenant_id); ownedBy says whose a row is
+    // (its user_id), which npm run tenancy:to-multi -- --strategy=per-user needs to put it in the organization of its account
+    tenantEntities: [${tenantTables.map(table => ownedEntityText(table.name)).join(', ')}],` : ''}
     // The roles that get these permissions the first time they are seeded: ${who}. Give a role
     // more with PUT /roles/:code/permissions, or add "client" to grantTo to give it to every client
     permissions: [
@@ -896,7 +900,7 @@ ${spec.fields.map(field => `        expect(answer.${field.name}).toEqual(body.${
         expect(${module}.migrations).toHaveLength(1);
         expect(${module}.permissions).toContainEqual(expect.objectContaining({ module: "${roleModuleOf(spec)}", grantTo: ${crudGrantTo(spec)} }));
         expect(${module}.auditedActions).toEqual(expect.arrayContaining(["${lower}.created", "${lower}.updated", "${lower}.deleted"]));
-        expect(${module}.tenantEntities ?? []).${spec.tenant ? `toContain(${spec.name})` : `not.toContain(${spec.name})`};
+        expect(${module}.tenantEntities ?? []).${spec.tenant ? `toContainEqual(expect.objectContaining({ entity: ${spec.name}, ownedBy: { userColumn: "user_id" } }))` : `not.toContainEqual(expect.objectContaining({ entity: ${spec.name} }))`};
     });
 
     // tenshi:pending-tests
@@ -1354,9 +1358,9 @@ export function addTableToModuleText(text: string, spec: ModuleSpec, imports: Im
     edit('auditedActions: [', tableAuditedActions(spec).map(action => `"${action}"`).join(', '));
     if (spec.tenant) {
         if (result.includes('tenantEntities: [')) {
-            edit('tenantEntities: [', spec.name);
+            edit('tenantEntities: [', ownedEntityText(spec.name));
         } else {
-            result = result.replace(/(\n    entities: \[[^\n]*\],)/, `$1\n    tenantEntities: [${spec.name}],`);
+            result = result.replace(/(\n    entities: \[[^\n]*\],)/, `$1\n    tenantEntities: [${ownedEntityText(spec.name)}],`);
         }
     }
     result = addImport(result, `import ${spec.name}Routes from "${imports.table(spec.name, 'routes')}";`);

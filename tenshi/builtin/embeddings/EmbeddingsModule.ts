@@ -3,6 +3,7 @@ import { coreModuleMigrationsDir } from "@TenshiJS/persistance/MigrationRunner";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { EmbeddingVector } from "@TenshiJS/entity/EmbeddingVector";
 import { EmbeddingModel } from "@TenshiJS/entity/EmbeddingModel";
+import { RagChunk } from "@TenshiJS/entity/RagChunk";
 import { EMBEDDINGS_REINDEX_JOB, embeddingIndex, ReindexPayload } from "@TenshiJS/embeddings/EmbeddingIndex";
 import EmbeddingsRoutes, { EMBEDDINGS_READ_PERMISSION, EMBEDDINGS_REINDEX_PERMISSION } from "@TenshiJS/builtin/embeddings/routers/EmbeddingsRoutes";
 
@@ -26,7 +27,10 @@ export const embeddingsModule = defineModule({
     routes: () => [new EmbeddingsRoutes()],
     disabledMessage: ConstMessagesJson.EMBEDDINGS_DISABLED,
     entities: [EmbeddingVector, EmbeddingModel],
-    tenantEntities: [EmbeddingVector],
+    // The vector of a chunk of the RAG is its chunk's (the vectors of another source need the owner of that source)
+    tenantEntities: [
+        { entity: EmbeddingVector, ownedBy: { parent: RagChunk, column: "source_id", onlyWhen: { column: "source", equals: "rag_chunk" } } },
+    ],
     migrations: [coreModuleMigrationsDir("embeddings")],
     // Every process of a cluster takes the jobs of the re-indexing
     queueHandlers: (queue) => queue.register(EMBEDDINGS_REINDEX_JOB,
