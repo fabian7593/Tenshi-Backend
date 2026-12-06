@@ -4,6 +4,10 @@ import { ConstFunctions, ConstHTTPRequest, ConstMessagesJson } from "@TenshiJS/c
 import { Role } from "@TenshiJS/entity/Role";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { actorOf } from "@TenshiJS/rbac/RoleGuard";
+import { permissionTextsByKey } from "@TenshiJS/rbac/PermissionCatalog";
+import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
+import { contentLanguageOf } from "@TenshiJS/utils/jsonUtils";
+import { permissionToResponse } from "@TenshiJS/builtin/role/dtos/RoleDTO";
 import { OrganizationRoleService } from "@TenshiJS/builtin/organization/services/OrganizationRoleService";
 import { activeOrganizationOf } from "@TenshiJS/builtin/organization/controllers/OrganizationController";
 import { ORGANIZATION_RULES } from "@TenshiJS/builtin/organization/utils/OrganizationErrorRules";
@@ -23,6 +27,17 @@ export default class OrganizationRoleController extends ActionController {
     async list(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ jwt, httpExec }) => {
             const rows = await this.roles.list(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationRole"));
+            return httpExec.successAction(rows, ConstHTTPRequest.GET_ALL_SUCCESS);
+        });
+    }
+
+    /** GET /organization_role/permissions: the permissions a company role can hold, with what the actor may give of each */
+    async permissions(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
+            const texts = permissionTextsByKey(moduleRegistry.permissions());
+            const language = contentLanguageOf(reqHandler.getRequest().headers?.["accept-language"]);
+            const rows = (await this.roles.givablePermissions(await actorOf(jwt)))
+                .map(({ permission, canGive }) => ({ ...permissionToResponse(permission, texts.get(permission.key) ?? null, language), can_give: canGive }));
             return httpExec.successAction(rows, ConstHTTPRequest.GET_ALL_SUCCESS);
         });
     }

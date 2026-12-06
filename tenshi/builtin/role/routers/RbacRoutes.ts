@@ -19,7 +19,7 @@ const PERMISSION_TEXT = {
 };
 
 /** One permission of GET /permissions. */
-const PERMISSION_SCHEMA = {
+export const PERMISSION_SCHEMA = {
     type: "object",
     required: ["key", "module", "name", "description", "texts", "scoped", "scope", "is_ui"],
     properties: {
@@ -34,7 +34,7 @@ const PERMISSION_SCHEMA = {
     },
 };
 
-const PERMISSION_EXAMPLE = {
+export const PERMISSION_EXAMPLE = {
     key: "organization.billing", module: "billing", name: "Manage billing",
     description: "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the organization.",
     texts: {

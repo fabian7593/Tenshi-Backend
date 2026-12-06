@@ -5,10 +5,11 @@ import { eventBus } from "@TenshiJS/events/EventBus";
 import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { bumpStamp } from "@TenshiJS/cache/VersionStamps";
 import { PermissionScope } from "@TenshiJS/rbac/PermissionCatalog";
-import { PermissionService, RoleInfo, getPermissionService } from "@TenshiJS/rbac/PermissionService";
+import { PermissionInfo, PermissionService, RoleInfo, getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import {
     PermissionGrant, RoleActor, RoleRuleError, assertCanGrant, assertCanManageLevel, permissionsHeldBy,
 } from "@TenshiJS/rbac/RoleGuard";
+import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 import { COMPANY_ROLES_MAX, CompanyRoleBody } from "@TenshiJS/builtin/organization/validations/OrganizationRoleValidations";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
@@ -141,6 +142,19 @@ export class OrganizationRoleService {
     private async lock(manager: EntityManager, organizationId: string): Promise<void> {
         const rows: unknown[] = await manager.query("SELECT id FROM organizations WHERE id = ? FOR UPDATE", [organizationId]);
         if (rows.length === 0) throw new OrganizationRuleError("not_found", "The organization does not exist");
+    }
+
+    /**
+     * GET /organization_role/permissions: the permissions a company role can hold (scope "organization", module on), sorted by
+     * module and key, each with what the actor may give of it: "all", "own" (it holds it only for its own rows) or null (it
+     * does not hold it). It is the same rule as assertGrants / assertCanGrant, so the screen and the server agree.
+     */
+    async givablePermissions(actor: RoleActor): Promise<Array<{ permission: PermissionInfo; canGive: PermissionScope | null }>> {
+        const held = await permissionsHeldBy(actor, this.permissions);
+        return (await this.permissions.catalog())
+            .filter(permission => (permission.scope ?? "platform") === "organization" && moduleRegistry.isActive(permission.module))
+            .sort((a, b) => a.module.localeCompare(b.module) || a.key.localeCompare(b.key))
+            .map(permission => ({ permission, canGive: actor.isSuperAdmin ? "all" : (held.get(permission.key) ?? null) }));
     }
 
     /**

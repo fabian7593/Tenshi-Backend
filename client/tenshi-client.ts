@@ -1553,6 +1553,11 @@ export class TenshiClient {
         return this.request<ApiEnvelope<Array<OrganizationRole>>>("GET", "/organization_role/get_all");
     }
 
+    /** The permissions a role of the active organization can hold, with what you may give of each (can_give) */
+    getOrganizationRolePermissions(): Promise<ApiEnvelope<Array<{ key: string; module: string; name: string | null; description: string | null; texts: { en: { name: string; description: string | null } | null; es: { name: string; description: string | null } | null } | null; scoped: boolean; scope: string; is_ui: boolean; can_give: string | null }>>> {
+        return this.request<ApiEnvelope<Array<{ key: string; module: string; name: string | null; description: string | null; texts: { en: { name: string; description: string | null } | null; es: { name: string; description: string | null } | null } | null; scoped: boolean; scope: string; is_ui: boolean; can_give: string | null }>>>("GET", "/organization_role/permissions");
+    }
+
     /** Delete the organization's copy of a template: its members get the template again (?code=) */
     postOrganizationRoleReset(options: { body: { constructor: string } }): Promise<ApiEnvelope<OrganizationRole>> {
         return this.request<ApiEnvelope<OrganizationRole>>("POST", "/organization_role/reset", options);

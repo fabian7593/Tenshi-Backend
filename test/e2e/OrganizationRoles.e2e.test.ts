@@ -434,6 +434,69 @@ describeWithDb('e2e: the roles of a company', () => {
         expect(await canSeeMembers('member')).toBe(true);
     });
 
+    it('GET /organization_role/permissions: what a company role can hold, with can_give (all / own / null), only for role_manage', async () => {
+        const catalogOf = async (who: string) => {
+            const res = await api().get('/organization_role/permissions').set(as(who));
+            expect(res.status).toBe(200);
+            return res.body.data as Array<any>;
+        };
+        const owner = await catalogOf('owner');
+        // The same item as GET /permissions, plus can_give; the owner holds every permission of the organization
+        expect(owner.length).toBeGreaterThan(0);
+        for (const item of owner) {
+            expect(item).toEqual(expect.objectContaining({ key: expect.any(String), module: expect.any(String), scoped: expect.any(Boolean), scope: 'organization', is_ui: expect.any(Boolean) }));
+            expect(['all', 'own']).toContain(item.can_give);
+        }
+        // Platform permissions never appear
+        const ds = await Database.getInstance();
+        const platformKeys: string[] = (await ds.query("SELECT code FROM permissions WHERE scope = 'platform' AND is_deleted = 0")).map((row: any) => row.code);
+        expect(platformKeys.length).toBeGreaterThan(0);
+        expect(owner.some(item => platformKeys.includes(item.key))).toBe(false);
+        // Sorted by module, then by key
+        const sorted = [...owner].sort((a, b) => a.module.localeCompare(b.module) || a.key.localeCompare(b.key));
+        expect(owner.map(item => item.key)).toEqual(sorted.map(item => item.key));
+        // Names come in the language of Accept-Language
+        const spanish = await api().get('/organization_role/permissions').set(as('owner')).set('accept-language', 'es');
+        const english = await api().get('/organization_role/permissions').set(as('owner')).set('accept-language', 'en');
+        const billing = (res: any) => res.body.data.find((item: any) => item.key === 'organization.role_manage');
+        expect(billing(spanish).name).toBe(billing(spanish).texts.es.name);
+        expect(billing(english).name).toBe(billing(english).texts.en.name);
+
+        // The admin has role_manage (given above) but fewer permissions: null for the ones it lacks, the rule of add/edit
+        const admin = await catalogOf('admin');
+        expect(admin.map(item => item.key)).toEqual(owner.map(item => item.key));
+        const held = new Map<string, string>(((await get('admin', STAFF)).body.data.permissions as Array<any>).map(grant => [grant.key, grant.scope]));
+        expect(held.size).toBeGreaterThan(0);
+        for (const item of admin) expect(item.can_give).toBe(held.get(item.key) ?? null);
+        expect(admin.some(item => item.can_give === null)).toBe(true);
+        const lacking = admin.find(item => item.can_give === null)!;
+        const refused = await api().post('/organization_role/add').set(as('admin')).send({ code: `${run}-nope`, name: 'Nope', level: 20, permissions: [lacking.key] });
+        expect([refused.status, refused.body.data.reason]).toEqual([403, 'permission_not_held']);
+        const allowed = admin.find(item => item.can_give === 'all')!;
+        expect(allowed).toBeDefined();
+
+        // Without organization.role_manage: 403
+        expect((await api().get('/organization_role/permissions').set(as('member'))).status).toBe(403);
+
+        // A permission of a module that is off does not appear
+        expect(owner.some(item => item.module === 'billing')).toBe(true);
+        const billingBefore = config.MODULES.billing;
+        config.MODULES.billing = false;
+        try {
+            expect((await catalogOf('owner')).some(item => item.module === 'billing')).toBe(false);
+        } finally {
+            config.MODULES.billing = billingBefore;
+        }
+
+        // It only reads: it also answers with TENANCY.ORG_CUSTOM_ROLES off
+        config.TENANCY.ORG_CUSTOM_ROLES = false;
+        try {
+            expect((await api().get('/organization_role/permissions').set(as('owner'))).status).toBe(200);
+        } finally {
+            config.TENANCY.ORG_CUSTOM_ROLES = true;
+        }
+    });
+
     it('every change is audited with who, what and the company', async () => {
         const ds = await Database.getInstance();
         const rows: Array<{ action: string }> = await ds.query(

@@ -13,7 +13,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | oauth | optional | - | 7 | 1 |
 | users | core | - | 11 | 1 |
 | roles | core | - | 11 | 3 |
-| organizations | optional, on by default | - | 29 | 3 |
+| organizations | optional, on by default | - | 30 | 3 |
 | udc | optional, on by default | - | 10 | 1 |
 | notification | optional, on by default | - | 16 | 2 |
 | logs | core | - | 2 | 1 |
@@ -216,6 +216,7 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
   - PUT /organization_role/edit [organization.role_manage]
   - GET /organization_role/get [organization.member_read]
   - GET /organization_role/get_all [organization.member_read]
+  - GET /organization_role/permissions [organization.role_manage]
   - POST /organization_role/reset [organization.role_manage]
   - POST /organization/add [login]
   - GET /organization/close_preview [organization.close]

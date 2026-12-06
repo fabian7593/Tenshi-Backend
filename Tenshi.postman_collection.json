@@ -8042,6 +8042,36 @@
           "response": []
         },
         {
+          "name": "The permissions a role of the active organization can hold, with what you may give of each (can_give)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_role/permissions",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_role",
+                "permissions"
+              ]
+            },
+            "description": "Only permissions of the organization scope of the modules that are on, sorted by module and key; same item as GET /permissions plus can_give: \"all\" (you hold it for every row), \"own\" (you hold it only for your own rows: you can give it with scope own) or null (you do not hold it: it cannot be given; show the toggle disabled). It is the rule that add and edit apply, so the screen and the server agree. name and description come in the language of Accept-Language. It also answers when TENANCY.ORG_CUSTOM_ROLES is off, but then add, edit, reset and delete answer 409 custom_roles_disabled."
+          },
+          "response": []
+        },
+        {
           "name": "Delete the organization's copy of a template: its members get the template again (?code=)",
           "request": {
             "method": "POST",

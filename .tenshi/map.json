@@ -721,6 +721,11 @@
           "access": "organization.member_read"
         },
         {
+          "method": "GET",
+          "path": "/organization_role/permissions",
+          "access": "organization.role_manage"
+        },
+        {
           "method": "POST",
           "path": "/organization_role/reset",
           "access": "organization.role_manage"

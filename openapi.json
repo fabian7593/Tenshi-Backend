@@ -17752,6 +17752,232 @@
         "x-permission": "organization.member_read"
       }
     },
+    "/organization_role/permissions": {
+      "get": {
+        "operationId": "getOrganizationRolePermissions",
+        "summary": "The permissions a role of the active organization can hold, with what you may give of each (can_give)",
+        "tags": [
+          "organizations"
+        ],
+        "description": "Only permissions of the organization scope of the modules that are on, sorted by module and key; same item as GET /permissions plus can_give: \"all\" (you hold it for every row), \"own\" (you hold it only for your own rows: you can give it with scope own) or null (you do not hold it: it cannot be given; show the toggle disabled). It is the rule that add and edit apply, so the screen and the server agree. name and description come in the language of Accept-Language. It also answers when TENANCY.ORG_CUSTOM_ROLES is off, but then add, edit, reset and delete answer 409 custom_roles_disabled.",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "key",
+                          "module",
+                          "name",
+                          "description",
+                          "texts",
+                          "scoped",
+                          "scope",
+                          "is_ui",
+                          "can_give"
+                        ],
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "module": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "For people, in the language of Accept-Language; null when the permission declares no text"
+                          },
+                          "description": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "texts": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "required": [
+                              "en",
+                              "es"
+                            ],
+                            "properties": {
+                              "en": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "required": [
+                                  "name",
+                                  "description"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                }
+                              },
+                              "es": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "required": [
+                                  "name",
+                                  "description"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "scoped": {
+                            "type": "boolean",
+                            "description": "It can be given for the rows of the user only (scope own)"
+                          },
+                          "scope": {
+                            "type": "string",
+                            "enum": [
+                              "platform",
+                              "organization"
+                            ],
+                            "description": "Where it reaches"
+                          },
+                          "is_ui": {
+                            "type": "boolean",
+                            "description": "A screen or menu of the front end (ui.*)"
+                          },
+                          "can_give": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "enum": [
+                              "all",
+                              "own",
+                              null
+                            ],
+                            "description": "What the actor may give of it: all, own (only for its own rows) or null (it does not hold it)"
+                          }
+                        }
+                      }
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": [
+                    {
+                      "key": "organization.billing",
+                      "module": "billing",
+                      "name": "Manage billing",
+                      "description": "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the organization.",
+                      "texts": {
+                        "en": {
+                          "name": "Manage billing",
+                          "description": "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the organization."
+                        },
+                        "es": {
+                          "name": "Gestionar los cobros",
+                          "description": "Contratar, cambiar o cancelar el plan, comprar paquetes de créditos y canjear cupones de la organización."
+                        }
+                      },
+                      "scoped": false,
+                      "scope": "organization",
+                      "is_ui": false,
+                      "can_give": "all"
+                    },
+                    {
+                      "key": "organization.update",
+                      "module": "organizations",
+                      "name": "Edit the organization",
+                      "description": "Change the name and the data of the organization.",
+                      "texts": {
+                        "en": {
+                          "name": "Edit the organization",
+                          "description": "Change the name and the data of the organization."
+                        },
+                        "es": {
+                          "name": "Editar la organización",
+                          "description": "Cambiar el nombre y los datos de la organización."
+                        }
+                      },
+                      "scoped": false,
+                      "scope": "organization",
+                      "is_ui": false,
+                      "can_give": null
+                    }
+                  ],
+                  "info": "The permissions a role of the active organization can hold, with what you may give of each (can_give)"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.role_manage"
+      }
+    },
     "/organization_role/reset": {
       "post": {
         "operationId": "postOrganizationRoleReset",
