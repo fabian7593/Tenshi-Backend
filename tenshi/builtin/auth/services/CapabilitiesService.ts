@@ -42,6 +42,8 @@ export interface Capabilities {
         seats: boolean;
         /** Each company may edit the role templates and make its own roles */
         org_custom_roles: boolean;
+        /** A company may add an existing account without an invitation (POST /organization_member/add); off by default */
+        members_direct_add: boolean;
         /** Reserved (2.1l): "off", "basic" or "white_label". Nothing reads it yet */
         org_branding: "off" | "basic" | "white_label";
         /** Reserved (2.1l): client workspaces under an agency company. Nothing reads it yet */
@@ -91,6 +93,7 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
             max_owned_organizations: config.TENANCY.MAX_OWNED_ORGANIZATIONS,
             seats: isMultiTenant() && config.TENANCY.SEATS,
             org_custom_roles: isMultiTenant() && config.TENANCY.ORG_CUSTOM_ROLES,
+            members_direct_add: isMultiTenant() && config.TENANCY.MEMBERS_DIRECT_ADD,
             org_branding: config.TENANCY.ORG_BRANDING,
             sub_accounts: isMultiTenant() && config.TENANCY.SUB_ACCOUNTS,
         },

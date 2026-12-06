@@ -1005,6 +1005,12 @@ export interface TenancyConfig {
     SEATS: boolean;
     /** Each company may edit the role templates marked org_editable and create its own roles at levels 11 to 59 (default false) */
     ORG_CUSTOM_ROLES: boolean;
+    /**
+     * POST /organization_member/add: a company puts an existing account into itself without an invitation (default false = the route
+     * answers 404 like a missing one and the only way in is an invitation the person accepts). Turn it on only where the company owns
+     * the accounts (internal tools); its 404 not_found tells whether an email has an account.
+     */
+    MEMBERS_DIRECT_ADD: boolean;
     /** Reserved (2.1l): the branding of a company: "off", "basic" or "white_label". Nothing reads it yet */
     ORG_BRANDING: "off" | "basic" | "white_label";
     /** Reserved (agency shape, later): client workspaces under a company. Nothing reads it yet */
@@ -2053,6 +2059,7 @@ export function normalizeTenancyConfig(raw: unknown, roles: RolesConfig): Tenanc
         SIGNUP_CREATES_ORGANIZATION: flag(tenancy.SIGNUP_CREATES_ORGANIZATION, false),
         SEATS: flag(tenancy.SEATS, true),
         ORG_CUSTOM_ROLES: flag(tenancy.ORG_CUSTOM_ROLES, false),
+        MEMBERS_DIRECT_ADD: flag(tenancy.MEMBERS_DIRECT_ADD, false),
         ORG_BRANDING: ["off", "basic", "white_label"].includes(String(tenancy.ORG_BRANDING)) ? tenancy.ORG_BRANDING as TenancyConfig["ORG_BRANDING"] : "off",
         SUB_ACCOUNTS: flag(tenancy.SUB_ACCOUNTS, false),
     };

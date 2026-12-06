@@ -799,8 +799,8 @@ export class TenshiClient {
     }
 
     /** What the backend offers (before the sign-in) */
-    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; org_branding: string; sub_accounts: boolean }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
-        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; org_branding: string; sub_accounts: boolean }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
+    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; org_branding: string; sub_accounts: boolean }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
+        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; org_branding: string; sub_accounts: boolean }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
     }
 
     /** GET /audit */
@@ -1503,7 +1503,7 @@ export class TenshiClient {
         return this.request<ApiEnvelope<OrganizationMember>>("POST", "/organization_member/{id}/transfer_ownership", options);
     }
 
-    /** Add a member (by user_id or email) with a role */
+    /** Add an existing account (by user_id or email) as a member with a role, without an invitation (off by default) */
     postOrganizationMemberAdd(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { user_id: unknown; email: unknown; role_code: unknown } }): Promise<ApiEnvelope<OrganizationMember>> {
         return this.request<ApiEnvelope<OrganizationMember>>("POST", "/organization_member/add", options);
     }

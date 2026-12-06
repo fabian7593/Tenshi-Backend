@@ -33,7 +33,7 @@ class CapabilitiesRoutes extends GenericRoutes {
                     saas: {
                         type: "object",
                         description: "What kind of SaaS this is and the live switches of TENANCY (spec 110). Turning a switch off keeps the data.",
-                        required: ["shape", "signup_creates_organization", "users_can_create_organizations", "max_owned_organizations", "seats", "org_custom_roles", "org_branding", "sub_accounts"],
+                        required: ["shape", "signup_creates_organization", "users_can_create_organizations", "max_owned_organizations", "seats", "org_custom_roles", "members_direct_add", "org_branding", "sub_accounts"],
                         properties: {
                             shape: { type: "string", enum: ["personal", "team", "agency"] },
                             signup_creates_organization: { type: "boolean", description: "After sign-up the web asks the company name and creates it (an invitation skips the step)" },
@@ -41,6 +41,7 @@ class CapabilitiesRoutes extends GenericRoutes {
                             max_owned_organizations: { type: "integer", description: "0 = no limit" },
                             seats: { type: "boolean", description: "The plan limit members counts active members and pending invitations" },
                             org_custom_roles: { type: "boolean", description: "Each company may edit role templates and make its own roles" },
+                            members_direct_add: { type: "boolean", description: "POST /organization_member/add works (the company adds an existing account without an invitation); false = it answers 404 and people join by invitation" },
                             org_branding: { type: "string", enum: ["off", "basic", "white_label"], description: "Reserved (2.1l)" },
                             sub_accounts: { type: "boolean", description: "Reserved (2.1l)" },
                         },
@@ -61,7 +62,7 @@ class CapabilitiesRoutes extends GenericRoutes {
             responseExample: {
                 registration: true, require_email_confirmation: true, password_recovery: true, two_factor: true,
                 oauth_providers: ["github", "google"], tenancy: "single",
-                saas: { shape: "personal", signup_creates_organization: false, users_can_create_organizations: false, max_owned_organizations: 5, seats: false, org_custom_roles: false, org_branding: "off", sub_accounts: false },
+                saas: { shape: "personal", signup_creates_organization: false, users_can_create_organizations: false, max_owned_organizations: 5, seats: false, org_custom_roles: false, members_direct_add: false, org_branding: "off", sub_accounts: false },
                 sessions: { max_per_user: 0, on_limit: "close_oldest" },
                 news_emails: true, languages: ["en", "es"],
                 notifications: { types: ["GENERAL", "SYSTEM", "SECURITY", "BILLING"], email_templates: ["activeAccountPage", "confirmAccount"], languages: ["en", "es"] },

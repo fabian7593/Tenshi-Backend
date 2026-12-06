@@ -21,6 +21,7 @@ import { SubscriptionRepository } from '@TenshiJS/billing/SubscriptionRepository
 import { SubscriptionService } from '@TenshiJS/billing/SubscriptionService';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { useDirectAdd } from '../support/directAdd';
 import { deleteBillingRecordsOf, deleteNoticesOf } from '../support/billing';
 
 /*
@@ -32,6 +33,7 @@ import { deleteBillingRecordsOf, deleteNoticesOf } from '../support/billing';
 
 const config = ConfigManager.getInstance().getConfig();
 config.TENANCY.MODE = 'multi';
+useDirectAdd();
 
 const run = newRunId();
 const startedAt = new Date(Date.now() - 5000);

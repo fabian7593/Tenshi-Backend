@@ -21,6 +21,7 @@ import { clearCsvImporters, registerCsvImporter } from '@TenshiJS/imports/CsvImp
 import { UnitDynamicCentral } from '@TenshiJS/entity/UnitDynamicCentral';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { useDirectAdd } from '../support/directAdd';
 import { makeDocx } from '../support/fileFixtures';
 
 /*
@@ -33,6 +34,7 @@ import { makeDocx } from '../support/fileFixtures';
 const config = ConfigManager.getInstance().getConfig();
 // Before the app starts: this process runs as multi-tenant
 config.TENANCY.MODE = 'multi';
+useDirectAdd();
 const run = newRunId();
 const startedAt = new Date(Date.now() - 5000);
 const apiKey = config.SERVER.SECRET_API_KEY;

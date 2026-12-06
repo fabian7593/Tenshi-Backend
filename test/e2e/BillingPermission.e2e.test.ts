@@ -10,6 +10,7 @@ import { AuditLog } from '@TenshiJS/entity/AuditLog';
 import { Log } from '@TenshiJS/entity/Log';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { useDirectAdd } from '../support/directAdd';
 
 /*
     B10: the permission organization.billing. The super admin has it, the roles screen (GET /permissions) shows it with a
@@ -20,6 +21,7 @@ import { describeWithDb, newRunId } from '../support/testEnv';
 const config = ConfigManager.getInstance().getConfig();
 // Before the app starts: this process runs as multi-tenant
 config.TENANCY.MODE = 'multi';
+useDirectAdd();
 
 const run = newRunId();
 const startedAt = new Date(Date.now() - 5000);

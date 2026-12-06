@@ -345,6 +345,7 @@
         "SIGNUP_CREATES_ORGANIZATION": false,
         "SEATS": true,
         "ORG_CUSTOM_ROLES": false,
+        "MEMBERS_DIRECT_ADD": false,
         "ORG_BRANDING": "off",
         "SUB_ACCOUNTS": false
     },

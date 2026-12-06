@@ -16,6 +16,7 @@ import { Log } from '@TenshiJS/entity/Log';
 import { AuditLog } from '@TenshiJS/entity/AuditLog';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { useDirectAdd } from '../support/directAdd';
 import { grantForTest } from '../support/rbac';
 import { TestTenantNote } from '../support/entities/TestTenantNote';
 import { TestTenantNoteRoutes, testTenantModule } from './fixtures/TestTenantNoteRoutes';
@@ -33,6 +34,7 @@ import { deleteNoticesOf } from '../support/billing';
 const config = ConfigManager.getInstance().getConfig();
 // Before the app starts: this process runs as multi-tenant
 config.TENANCY.MODE = 'multi';
+useDirectAdd();
 
 const run = newRunId();
 const startedAt = new Date(Date.now() - 5000);
@@ -228,6 +230,38 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
     //*************************************** */
     //   Members
     //*************************************** */
+    it('members: with TENANCY.MEMBERS_DIRECT_ADD off (the default) POST /organization_member/add answers 404 like a missing route and reveals nothing', async () => {
+        const tenancy = config.TENANCY;
+        tenancy.MEMBERS_DIRECT_ADD = false;
+        try {
+            const missingRoute = await api().post('/organization_member/not_a_route').set(as('ownerA')).send({});
+            expect(missingRoute.status).toBe(404);
+            const existing = await api().post('/organization_member/add').set(as('ownerA')).send({ email: emailOf('member'), role_code: CLIENT });
+            const byId = await api().post('/organization_member/add').set(as('ownerA')).send({ user_id: ids.member });
+            const unknown = await api().post('/organization_member/add').set(as('ownerA')).send({ email: `${run}-nobody@example.com` });
+            const empty = await api().post('/organization_member/add').set(as('ownerA')).send({});
+            for (const answer of [existing, byId, unknown, empty]) {
+                expect([answer.status, answer.body.info]).toEqual([404, missingRoute.body.info]);
+                expect(answer.body).toEqual(missingRoute.body);
+            }
+            // Nothing was added
+            const members = await api().get('/organization_member/get_all').set(as('ownerA'));
+            expect(members.body.data.some((member: any) => member.user_id === ids.member)).toBe(false);
+            // The invitation is the way in, and it still works
+            expect((await api().get('/organization_invitation/get_all').set(as('ownerA'))).status).toBe(200);
+        } finally {
+            tenancy.MEMBERS_DIRECT_ADD = true;
+        }
+    });
+
+    it('members: with TENANCY.MEMBERS_DIRECT_ADD on the route works (the owner adds one by email; an unknown email answers 404 not_found)', async () => {
+        const tenancy = config.TENANCY;
+        expect(tenancy.MEMBERS_DIRECT_ADD).toBe(true);
+        const unknown = await api().post('/organization_member/add').set(as('ownerA')).send({ email: `${run}-nobody@example.com` });
+        expect(unknown.status).toBe(404);
+        expect(unknown.body.data).toEqual(expect.objectContaining({ reason: 'not_found' }));
+    });
+
     it('members: the owner adds one; a removed member loses its access at once; another organization never sees them', async () => {
         const added = await api().post('/organization_member/add').set(as('ownerA')).send({ email: emailOf('member'), role_code: CLIENT });
         expect(added.status).toBe(200);

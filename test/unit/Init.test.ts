@@ -145,7 +145,7 @@ describe('the answers file', () => {
         });
         expect(answers).toEqual({
             preset: 'custom', environments: [],
-            name: 'flag-name', description: 'D', db: { type: 'mysql', host: 'flaghost', port: 3308, name: 'n', user: 'u' }, modules: ['queue', 'mcp'], tenancy: 'multi', shape: 'team', customRoles: false,
+            name: 'flag-name', description: 'D', db: { type: 'mysql', host: 'flaghost', port: 3308, name: 'n', user: 'u' }, modules: ['queue', 'mcp'], tenancy: 'multi', shape: 'team', customRoles: false, directAdd: false,
             payments: ['fake', 'manual'], ai: { provider: 'anthropic', model: 'claude-haiku-4-5', credits: true, pausePercent: 80, embeddings: 'ai' },
             cache: 'redis', files: 's3', email: 'smtp', superAdminEmail: 'root@example.com',
         });
@@ -168,7 +168,7 @@ describe('validateAnswers and the modules', () => {
             'name must be a text of 1 to 100 characters', 'description must be a text of up to 300 characters', 'db.type must be one of mariadb, mysql',
             'db.host must be a host name or an address (letters, digits, . - : only)', 'db.port must be a whole number from 1 to 65535',
             'db.name must be 1 to 64 letters, digits, _ or $', 'db.user must be 1 to 80 letters, digits or _ . @ -', 'modules must be a list of module names', 'tenancy must be "single" or "multi"',
-            expect.stringContaining('shape must be one of'), 'customRoles must be true or false',
+            expect.stringContaining('shape must be one of'), 'customRoles must be true or false', 'directAdd must be true or false',
             expect.stringContaining('payments must be a list with'), expect.stringContaining('ai.provider must be one of'), 'ai.model must be a model name without spaces',
             'ai.credits must be true or false', 'ai.pausePercent must be a whole number from 1 to 100', 'ai.embeddings must be "local" or "ai"', 'cache must be "memory" or "redis"',
             'files must be "local" or "s3"', expect.stringContaining('email must be one of'), 'superAdminEmail must be an email address',
@@ -186,6 +186,8 @@ describe('validateAnswers and the modules', () => {
         expect(merged({ 'custom-roles': 'true', shape: 'team-solo' })).toMatchObject({ shape: 'team-solo', customRoles: true });
         expect(validateAnswers({ ...defaultAnswers(), shape: 'team' }, CATALOG)).toEqual(['the shape "team" needs tenancy "multi"']);
         expect(validateAnswers({ ...defaultAnswers(), customRoles: true }, CATALOG)).toEqual([expect.stringContaining('customRoles needs tenancy "multi"')]);
+        expect(validateAnswers({ ...defaultAnswers(), directAdd: true }, CATALOG)).toEqual([expect.stringContaining('directAdd needs tenancy "multi"')]);
+        expect(merged({ 'direct-add': 'true', shape: 'team' })).toMatchObject({ shape: 'team', directAdd: true });
         expect(shapeSwitches('personal')).toEqual({ SIGNUP_CREATES_ORGANIZATION: false, SEATS: true, SUB_ACCOUNTS: false });
         expect(shapeSwitches('agency')).toEqual({ SIGNUP_CREATES_ORGANIZATION: true, SEATS: true, SUB_ACCOUNTS: true });
     });
@@ -481,7 +483,7 @@ describe('runInit with questions (simulated input)', () => {
             'Shop', 'An online shop',                      // identity
             '2', 'db.example.com', '3307', 'shop_db', 'shop', SECRET,   // database + hidden password
             'webhooks, payments, ai',                      // modules (webhooks needs queue, payments needs billing)
-            '2', 'y',                                      // the shape: team (tenancy multi), custom roles
+            '2', 'y', 'n',                                 // the shape: team (tenancy multi), custom roles, no direct add
             'fake, 2',                                    // payment providers
             '', '', 'y', '85',                             // ai: provider (ollama), model, credits, pause
             '2', '2', '2',                                 // cache redis, files s3, email smtp

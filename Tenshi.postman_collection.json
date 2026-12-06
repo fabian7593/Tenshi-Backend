@@ -7491,7 +7491,7 @@
           "response": []
         },
         {
-          "name": "Add a member (by user_id or email) with a role",
+          "name": "Add an existing account (by user_id or email) as a member with a role, without an invitation (off by default)",
           "request": {
             "method": "POST",
             "header": [
@@ -7566,7 +7566,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "Off by default (TENANCY.MEMBERS_DIRECT_ADD = false): the route answers 404 like one that does not exist, for everyone including the owner and the super admin, before reading the body or looking up any account. The default is off because the person does not agree to join, their name and email become visible to the members of the company, and a 404 not_found against 200 tells whether an email has an account. People join with POST /organization_invitation/add and accept it. Turn it on only where the company owns the accounts (an internal tool): then it works as follows. Needs organization.member_manage; the role must be one the caller can give, below its own level; a removed member comes back; the seats of the plan apply (402 seats_limit); the audit event carries via \"direct\". An unknown user_id or email answers 404 not_found. GET /app/capabilities tells it in saas.members_direct_add."
           },
           "response": []
         },

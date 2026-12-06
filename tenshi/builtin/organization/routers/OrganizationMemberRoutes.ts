@@ -12,7 +12,8 @@ import { ORGANIZATION_MEMBER } from "@TenshiJS/builtin/organization/Organization
  *
  *   GET    /organization_member/get?id=                                                (organization.member_read)
  *   GET    /organization_member/get_all                                                (organization.member_read)
- *   POST   /organization_member/add          { user_id | email, role_code? }           (organization.member_manage)
+ *   POST   /organization_member/add          { user_id | email, role_code? }           (organization.member_manage; only while
+ *                                            TENANCY.MEMBERS_DIRECT_ADD is on, else 404: people join by invitation)
  *   PUT    /organization_member/edit?id=     { role_code?, status? }: ends its sessions (organization.member_manage)
  *   POST   /organization_member/:id/transfer_ownership   the owner hands the organization over (organization.transfer)
  *   DELETE /organization_member/delete?id=   removes it (the row stays as "removed")   (organization.member_manage)
@@ -69,7 +70,16 @@ class OrganizationMemberRoutes extends GenericRoutes {
                 "removed ones (the history). Needs organization.member_read.",
             response: { type: "array", items: ORGANIZATION_MEMBER }, responseExample: [memberExample] });
         this.describe("get", `${base}/get`, { summary: "One member of the active organization", response: ORGANIZATION_MEMBER, responseExample: memberExample });
-        this.describe("post", `${base}/add`, { summary: "Add a member (by user_id or email) with a role", response: ORGANIZATION_MEMBER, responseExample: memberExample });
+        this.describe("post", `${base}/add`, {
+            summary: "Add an existing account (by user_id or email) as a member with a role, without an invitation (off by default)",
+            description: "Off by default (TENANCY.MEMBERS_DIRECT_ADD = false): the route answers 404 like one that does not exist, for everyone including the owner and the " +
+                "super admin, before reading the body or looking up any account. The default is off because the person does not agree to join, " +
+                "their name and email become visible to the members of the company, and a 404 not_found against 200 tells whether an email has an account. " +
+                "People join with POST /organization_invitation/add and accept it. Turn it on only where the company owns the accounts (an internal tool): then it works " +
+                "as follows. Needs organization.member_manage; the role must be one the caller can give, below its own level; a removed member comes back; " +
+                "the seats of the plan apply (402 seats_limit); the audit event carries via \"direct\". An unknown user_id or email answers 404 not_found. " +
+                "GET /app/capabilities tells it in saas.members_direct_add.",
+            response: ORGANIZATION_MEMBER, responseExample: memberExample });
         this.describe("put", `${base}/edit`, { summary: "Change the role or the state of a member (its sessions in the organization end)", response: ORGANIZATION_MEMBER, responseExample: memberExample });
         this.describe("delete", `${base}/delete`, { summary: "Remove a member (the row stays as removed)", response: ORGANIZATION_MEMBER, responseExample: { ...memberExample, status: "removed" } });
         this.router.delete(`${base}/delete`, (req: Request, res: Response) =>

@@ -21,6 +21,7 @@ import { FAKE_TOKENS } from '@TenshiJS/payments/providers/FakeProvider';
 import { resetRateLimitForTests } from '@TenshiJS/middlewares/RateLimitMiddleware';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { useDirectAdd } from '../support/directAdd';
 
 /*
     in multi-tenant mode: the AI credits are of the ORGANIZATION. Every member of A uses
@@ -31,6 +32,7 @@ import { describeWithDb, newRunId } from '../support/testEnv';
 const config = ConfigManager.getInstance().getConfig();
 // Before the app starts: this process runs as multi-tenant, with the module credits
 config.TENANCY.MODE = 'multi';
+useDirectAdd();
 config.MODULES.credits = true;
 const run = newRunId();
 const startedAt = new Date(Date.now() - 5000);

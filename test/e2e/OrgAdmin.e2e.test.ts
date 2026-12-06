@@ -17,6 +17,7 @@ import { Log } from '@TenshiJS/entity/Log';
 import { AuditLog } from '@TenshiJS/entity/AuditLog';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { useDirectAdd } from '../support/directAdd';
 import { snapshotAdminRole } from '../support/rbac';
 import { deleteNoticesOf } from '../support/billing';
 
@@ -30,6 +31,7 @@ import { deleteNoticesOf } from '../support/billing';
 const config = ConfigManager.getInstance().getConfig();
 // Before the app starts: this process runs as multi-tenant
 config.TENANCY.MODE = 'multi';
+useDirectAdd();
 
 const run = newRunId();
 const startedAt = new Date(Date.now() - 5000);

@@ -19,6 +19,7 @@ import { resetRateLimitForTests } from '@TenshiJS/middlewares/RateLimitMiddlewar
 import { resetMcpCatalog } from '@TenshiJS/mcp/server/McpCatalog';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { useDirectAdd } from '../support/directAdd';
 
 /*
     in multi-tenant mode: an MCP token works in the organization it was created in. The same
@@ -30,6 +31,7 @@ import { describeWithDb, newRunId } from '../support/testEnv';
 const config = ConfigManager.getInstance().getConfig();
 // Before the app starts: this process runs as multi-tenant, with the module mcp
 config.TENANCY.MODE = 'multi';
+useDirectAdd();
 config.MODULES.mcp = true;
 config.MCP.SERVER.RATE_LIMIT.ENABLED = false;
 const run = newRunId();

@@ -14,6 +14,7 @@ import { Log } from '@TenshiJS/entity/Log';
 import { AuditLog } from '@TenshiJS/entity/AuditLog';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { useDirectAdd } from '../support/directAdd';
 import { deleteNoticesOf } from '../support/billing';
 
 /*
@@ -26,6 +27,7 @@ import { deleteNoticesOf } from '../support/billing';
 
 const config = ConfigManager.getInstance().getConfig();
 config.TENANCY.MODE = 'multi';
+useDirectAdd();
 
 const run = newRunId();
 const startedAt = new Date(Date.now() - 5000);

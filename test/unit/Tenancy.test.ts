@@ -65,7 +65,7 @@ afterEach(() => setTenancyModeForTests(null));
 describe('the tenancy of the configuration', () => {
     it('TENANCY has safe defaults, keeps an unknown mode to refuse it, and its mode is a restart key', () => {
         const roles = config.ROLES;
-        const shapes = { USERS_CAN_CREATE_ORGANIZATIONS: true, MAX_OWNED_ORGANIZATIONS: 5, SIGNUP_CREATES_ORGANIZATION: false, SEATS: true, ORG_CUSTOM_ROLES: false, ORG_BRANDING: 'off', SUB_ACCOUNTS: false };
+        const shapes = { USERS_CAN_CREATE_ORGANIZATIONS: true, MAX_OWNED_ORGANIZATIONS: 5, SIGNUP_CREATES_ORGANIZATION: false, SEATS: true, ORG_CUSTOM_ROLES: false, MEMBERS_DIRECT_ADD: false, ORG_BRANDING: 'off', SUB_ACCOUNTS: false };
         expect(normalizeTenancyConfig(undefined, roles)).toEqual({ MODE: 'single', OWNER_ROLE: 'org_owner', MEMBER_ROLE: roles.CLIENT_ROLE, INVITATION_TTL_HOURS: 72, INVITATION_MAX_RESENDS: 5, ...shapes });
         expect(normalizeTenancyConfig({ MODE: ' MULTI ', OWNER_ROLE: 'boss', MEMBER_ROLE: 'MEMBER', INVITATION_TTL_HOURS: 9999 }, roles))
             .toEqual({ MODE: 'multi', OWNER_ROLE: 'boss', MEMBER_ROLE: 'MEMBER', INVITATION_TTL_HOURS: 720, INVITATION_MAX_RESENDS: 5, ...shapes });

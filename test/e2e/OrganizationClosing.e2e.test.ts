@@ -20,6 +20,7 @@ import { organizationClosingService } from '@TenshiJS/builtin/organization/servi
 import { systemContext } from '@TenshiJS/events/EventContext';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { useDirectAdd } from '../support/directAdd';
 import { deleteBillingRecordsOf } from '../support/billing';
 
 /*
@@ -31,6 +32,7 @@ import { deleteBillingRecordsOf } from '../support/billing';
 const config = ConfigManager.getInstance().getConfig();
 // Before the app starts: this process runs as multi-tenant
 config.TENANCY.MODE = 'multi';
+useDirectAdd();
 config.MODULES.credits = true;
 
 const run = newRunId();

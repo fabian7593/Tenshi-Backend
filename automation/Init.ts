@@ -55,6 +55,8 @@ export interface InitAnswers {
     shape: SaasShape;
     /** Multi only: each company may edit the role templates and create its own roles (TENANCY.ORG_CUSTOM_ROLES) */
     customRoles: boolean;
+    /** Multi only: a company adds an existing account without an invitation (TENANCY.MEMBERS_DIRECT_ADD; only where the company owns the accounts) */
+    directAdd: boolean;
     /** The payment providers that are on (only when the module payments is) */
     payments: string[];
     ai: { provider: string; model: string; credits: boolean; pausePercent: number; embeddings: 'local' | 'ai' };
@@ -125,7 +127,7 @@ export function defaultAnswers(): InitAnswers {
         preset: 'custom', environments: [],
         name: 'my-project', description: 'A project made with Tenshi',
         db: { type: 'mariadb', host: 'localhost', port: 3306, name: 'tenshi', user: 'root' },
-        modules: [], tenancy: 'single', shape: 'personal', customRoles: false, payments: [],
+        modules: [], tenancy: 'single', shape: 'personal', customRoles: false, directAdd: false, payments: [],
         ai: { provider: 'ollama', model: AI_DEFAULT_MODELS.ollama, credits: false, pausePercent: 90, embeddings: 'local' },
         cache: 'memory', files: 'local', email: 'log', superAdminEmail: 'admin@example.com',
     };
@@ -279,6 +281,7 @@ export function mergeAnswers(base: InitAnswers, file: Partial<InitAnswers>, pres
     set('tenancy', value => { answers.tenancy = value as InitAnswers['tenancy']; });
     set('shape', value => { answers.shape = value as SaasShape; });
     set('custom-roles', value => { answers.customRoles = /^(1|true|yes|on)$/i.test(value); });
+    set('direct-add', value => { answers.directAdd = /^(1|true|yes|on)$/i.test(value); });
     // The shape and the tenancy go together: the one that is not said follows the one that is
     const said = (key: 'tenancy' | 'shape') => file[key] !== undefined || preset[key] !== undefined;
     if (said('shape') && !said('tenancy')) answers.tenancy = answers.shape === 'personal' ? 'single' : 'multi';
@@ -332,6 +335,8 @@ export function validateAnswers(answers: InitAnswers, catalog: ModuleInfo[]): st
     }
     if (typeof answers.customRoles !== 'boolean') problems.push('customRoles must be true or false');
     else if (answers.customRoles && answers.tenancy !== 'multi') problems.push('customRoles needs tenancy "multi" (the roles belong to each company)');
+    if (typeof answers.directAdd !== 'boolean') problems.push('directAdd must be true or false');
+    else if (answers.directAdd && answers.tenancy !== 'multi') problems.push('directAdd needs tenancy "multi" (the members belong to each company)');
     if (!Array.isArray(answers.payments) || answers.payments.some(name => !oneOf(name, PAYMENT_PROVIDERS))) problems.push(`payments must be a list with ${PAYMENT_PROVIDERS.join(', ')}`);
     if (!oneOf(answers.ai?.provider, AI_PROVIDERS)) problems.push(`ai.provider must be one of ${AI_PROVIDERS.join(', ')}`);
     if (typeof answers.ai?.model !== 'string' || answers.ai.model.trim() === '' || /\s/.test(answers.ai.model)) problems.push('ai.model must be a model name without spaces');
@@ -438,6 +443,7 @@ export function buildConfig(base: any, answers: InitAnswers, catalog: ModuleInfo
         // The shape is a preset of switches; each one can be changed alone later (they are live: no restart)
         for (const [key, value] of Object.entries(shapeSwitches(answers.shape))) setPath(config, `TENANCY.${key}`, value);
         setPath(config, 'TENANCY.ORG_CUSTOM_ROLES', answers.customRoles);
+        setPath(config, 'TENANCY.MEMBERS_DIRECT_ADD', answers.directAdd);
     }
     // Only what is on is written: a module the file does not name uses its default, so a module that is on by default and was not
     // chosen needs its line with false
@@ -643,6 +649,9 @@ export async function askAnswers(prompter: Prompter, base: InitAnswers, catalog:
     answers.customRoles = answers.tenancy === 'multi'
         ? await prompter.confirm('May each company edit the role templates and create its own roles (TENANCY.ORG_CUSTOM_ROLES)?', answers.customRoles)
         : false;
+    answers.directAdd = answers.tenancy === 'multi'
+        ? await prompter.confirm('Does each company own its accounts (an internal tool), so it may add an existing account without an invitation (TENANCY.MEMBERS_DIRECT_ADD)? A public SaaS says no.', answers.directAdd)
+        : false;
 
     if (resolved.modules.includes('payments')) {
         say('\nPayments. "fake" needs no account (development); "manual" is a bank transfer you confirm. The keys of the others go in .env, never here.');
@@ -735,6 +744,7 @@ export const INIT_HELP = [
     '  --shape=personal|team|team-solo|agency     what kind of SaaS: sets the tenancy and the switches (team: SIGNUP_CREATES_ORGANIZATION, SEATS);',
     '                                             without it, single is personal and multi is team',
     '  --custom-roles=true|false                  multi only: each company edits role templates and makes its own roles (TENANCY.ORG_CUSTOM_ROLES)',
+    '  --direct-add=true|false                    multi only: a company adds an existing account without an invitation (TENANCY.MEMBERS_DIRECT_ADD; default false)',
     '  --preset=basic|saas|saas-ai|custom         the shortcut: basic = core + email, notification, openapi; saas = basic + billing, payments,',
     '                                             organizations; saas-ai = saas + ai, credits, prompts, rag; custom = --modules decides',
     '  --environments=local,dev,staging,prod      write tenshi-config.<environment>.json for each (no secrets)',

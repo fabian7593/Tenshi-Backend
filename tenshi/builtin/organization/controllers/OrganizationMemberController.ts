@@ -2,6 +2,7 @@ import { RequestHandler } from "@TenshiJS/modules/index";
 import ActionController from "@TenshiJS/generics/Controller/ActionController";
 import { ConstFunctions, ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { OrganizationMember } from "@TenshiJS/entity/OrganizationMember";
+import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { actorOf } from "@TenshiJS/rbac/RoleGuard";
 import OrganizationMemberDTO from "@TenshiJS/builtin/organization/dtos/OrganizationMemberDTO";
@@ -65,8 +66,15 @@ export default class OrganizationMemberController extends ActionController {
         return (reqHandler.getAdapter() as OrganizationMemberDTO).entityToResponse(member, found?.person ?? null);
     }
 
-    /** POST /organization_member/add { user_id | email, role_code? } */
+    /**
+     * POST /organization_member/add { user_id | email, role_code? }. Off by default (TENANCY.MEMBERS_DIRECT_ADD): it then answers 404
+     * like a route that does not exist, for everyone, before the permission, the body or any account is looked up (so it cannot tell
+     * whether an email has an account). The switch is read on every call.
+     */
     async addMember(reqHandler: RequestHandler): Promise<any> {
+        if (!ConfigManager.getInstance().getConfig().TENANCY.MEMBERS_DIRECT_ADD) {
+            return this.httpExec(reqHandler).dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.ROUTE_DONT_EXISTS);
+        }
         return this.run(reqHandler, ConstFunctions.CREATE, async ({ jwt, httpExec }) => {
             const input = parseNewMember((reqHandler.getAdapter() as OrganizationMemberDTO).entityFromPostBody());
             const member = await this.members.add(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationMember"), input,

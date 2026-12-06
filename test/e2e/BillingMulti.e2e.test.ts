@@ -15,6 +15,7 @@ import { Coupon } from '@TenshiJS/entity/Coupon';
 import { FAKE_TOKENS } from '@TenshiJS/payments/providers/FakeProvider';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { useDirectAdd } from '../support/directAdd';
 import { deleteBillingRecordsOf } from '../support/billing';
 
 /*
@@ -26,6 +27,7 @@ import { deleteBillingRecordsOf } from '../support/billing';
 const config = ConfigManager.getInstance().getConfig();
 // Before the app starts: this process runs as multi-tenant
 config.TENANCY.MODE = 'multi';
+useDirectAdd();
 
 const run = newRunId();
 const startedAt = new Date(Date.now() - 5000);
