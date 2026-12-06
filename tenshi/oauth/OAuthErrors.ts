@@ -22,6 +22,6 @@ export type OAuthErrorCode =
     | "signup_disabled"     // OAUTH.ALLOW_SIGNUP is false and the email has no account
     | "role_not_allowed"    // OAUTH.DEFAULT_ROLE is not a public role
     | "provider_already_linked" // the account already has an account of that provider (one per provider)
-    | "invalid_client_state";   // the client_state given to start is not 16 to 128 URL-safe characters
+    | "invalid_client_state";   // the client_state given to start is missing or is not 16 to 128 URL-safe characters
 
 export class OAuthError extends RuleError<OAuthErrorCode> {}

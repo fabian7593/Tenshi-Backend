@@ -8,9 +8,9 @@ import OAuthController from "@TenshiJS/builtin/auth/controllers/OAuthController"
  * OAUTH.PROVIDERS.<NAME>.ENABLED are read on every request, so a provider is turned on or off by
  * editing the configuration (no restart). Off = 404 with a message that names the key to set.
  *
- *   GET    /auth/oauth/:provider/start       public, no API key (a link of the front end); ?client_state= ties the login to the browser
+ *   GET    /auth/oauth/:provider/start       public, no API key (a link of the front end); ?client_state= (required) ties the login to the client
  *   GET    /auth/oauth/:provider/callback    public, no API key (the provider sends the browser here)
- *   POST   /auth/oauth/exchange              public (API key)   { code, state? }
+ *   POST   /auth/oauth/exchange              public (API key)   { code, client_state }
  *   POST   /auth/oauth/:provider/link        JWT
  *   POST   /auth/oauth/link/confirm          JWT                { code }
  *   GET    /auth/oauth/identities            JWT
@@ -63,8 +63,9 @@ class OAuthRoutes extends GenericRoutes {
     private describeRoutes(base: string) {
         this.describe("get", `${base}/:provider/start`, {
             summary: "Start a social login (302 to the provider)",
-            description: "Public (no API key, no JWT): a link the browser opens. Answers 302 to the login page of the provider. Optional query ?client_state=: a random value of 16 to 128 characters (A-Z a-z 0-9 . _ ~ -) that the client keeps (sessionStorage) and sends again to POST /auth/oauth/exchange; it ties the login to the browser that began it (only its SHA-256 is stored, and it is never sent to the provider). Tenshi Frontend always sends it. Errors: 404 data { reason: \"unknown_provider\" | \"disabled\" }, 503 \"not_configured\", 400 \"invalid_client_state\".",
-            query: { client_state: { type: "string", pattern: "^[A-Za-z0-9._~-]{16,128}$", description: "Client state that ties the login to the browser (optional)" } },
+            description: "Public (no API key, no JWT): a link the browser opens. Answers 302 to the login page of the provider. Required query ?client_state=: a random value of 16 to 128 characters (A-Z a-z 0-9 . _ ~ -) that the client makes, keeps (a web page: sessionStorage; an app or a CLI: memory or its secure storage) and sends again to POST /auth/oauth/exchange; it ties the login to the client that began it (only its SHA-256 is stored, and it is never sent to the provider). Tenshi Frontend always sends it. Errors: 404 data { reason: \"unknown_provider\" | \"disabled\" }, 503 \"not_configured\", 400 \"invalid_client_state\" (missing or not valid).",
+            query: { client_state: { type: "string", pattern: "^[A-Za-z0-9._~-]{16,128}$", description: "Client state that ties the login to the client that began it" } },
+            queryRequired: ["client_state"],
         });
         this.describe("get", `${base}/:provider/callback`, {
             summary: "The provider sends the browser back here",
@@ -72,8 +73,8 @@ class OAuthRoutes extends GenericRoutes {
         });
         this.describe("post", `${base}/exchange`, {
             summary: "Exchange the code of a social login for the tokens",
-            description: "Public (API key, no JWT). The code works once and lives OAUTH.EXCHANGE_CODE_TTL_SECONDS. When the login began with ?client_state=, the same value must be sent as client_state: another value, or none, answers 401 like a wrong code (and burns the code). A login that began without client_state works as in 2.0. With 2FA on it answers the challenge of POST /auth/2fa/verify. Errors: 401 data { reason: \"invalid_code\" }, 400 for a body without code.",
-            body: { type: "object", required: ["code"], properties: { code: { type: "string" }, client_state: { type: "string", description: "The client_state given to start (required when the login was tied to the browser)" } } },
+            description: "Public (API key, no JWT). The code works once and lives OAUTH.EXCHANGE_CODE_TTL_SECONDS. The client_state is required and must be the same value the client gave to start: another value, or none, answers 401 like a wrong code (and burns the code). With 2FA on it answers the challenge of POST /auth/2fa/verify. Errors: 401 data { reason: \"invalid_code\" }, 400 for a body without code.",
+            body: { type: "object", required: ["code", "client_state"], properties: { code: { type: "string" }, client_state: { type: "string", description: "The client_state given to start" } } },
             example: { code: "<code>", client_state: "<client-state>" },
         });
         this.describe("post", `${base}/:provider/link`, {

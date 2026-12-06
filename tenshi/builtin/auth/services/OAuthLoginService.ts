@@ -47,9 +47,9 @@ import { sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails
     the browser a single-use code, and the account is linked only when the session of the user who started the
     link confirms that code. A link that somebody else opens (a link sent to a victim) ends in a refusal.
 
-    A login can also be tied to the browser that started it: start() takes a "client_state" the client made and
+    A login is always tied to the client that started it: start() needs a "client_state" the client made and
     keeps (only its SHA-256 is stored); the exchange code carries that hash and exchange() needs the same
-    "client_state" again.
+    "client_state" again. The link of a provider needs none: it is already tied to the session that asked for it.
 
     A provider that cannot be used is an OAuthError (tenshi/oauth); a refusal about the account of the
     request (a code that does not work, a provider that is not linked...) is an OAuthAccountError.
@@ -58,7 +58,7 @@ import { sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails
 
 export type OAuthAccountCode =
     | "required_fields"       // the body has no code
-    | "invalid_code"          // the exchange or link code is unknown, expired, used, of an account that cannot log in, or the state does not match
+    | "invalid_code"          // the exchange or link code is unknown, expired, used, of an account that cannot log in, or the client_state is missing or does not match
     | "account_not_found"     // the user of the JWT no longer exists
     | "not_linked"            // the provider is not linked to the account
     | "last_login_method"     // the provider is the only way to log in (no password, no other provider)
@@ -76,8 +76,8 @@ interface OAuthStatePayload {
     codeVerifier: string | null;
     /** true when a logged-in user is linking a provider (the ticket's user_id is that user) */
     link: boolean;
-    /** SHA-256 of the client "state" when the login is tied to the browser, else null */
-    stateHash?: string | null;
+    /** SHA-256 of the client "state" of a login; null in a link (a link is tied to the session instead) */
+    stateHash: string | null;
 }
 
 /** What a link code remembers: the person at the provider, until the session that asked confirms it. */
@@ -91,7 +91,7 @@ export interface OAuthCallbackResult {
     /** login: the user who logs in. link: the user whose session started the link */
     userId: string;
     provider: string;
-    /** login: the hash of the client state to put in the exchange code (null: not tied) */
+    /** login: the hash of the client state to put in the exchange code (null in a link) */
     stateHash: string | null;
     /** link: the single-use code the front end gives back to confirm the link */
     linkCode: string | null;
@@ -100,8 +100,8 @@ export interface OAuthCallbackResult {
 export interface OAuthStartOptions {
     /** The user who links a provider (the link flow) */
     linkUserId?: string | null;
-    /** The client "state": ties the login to the browser that made it */
-    clientState?: string | null;
+    /** The client "state" that ties a login to the client that made it (required, except in the link of a provider) */
+    clientState?: unknown;
 }
 
 function sameHash(a: string, b: string): boolean {
@@ -129,24 +129,29 @@ export class OAuthLoginService {
 
     /**
      * Starts a login with [providerName] (or the link of a provider to options.linkUserId): returns the
-     * address of the provider's login page. options.clientState ties the login to the browser (see above).
+     * address of the provider's login page. A login needs options.clientState (see above); a link needs none.
      */
     async start(providerName: string, options: OAuthStartOptions = {}): Promise<string> {
         const linkUserId = options.linkUserId ?? null;
-        const clientState = options.clientState ?? null;
-        if (clientState !== null && !CLIENT_STATE.test(clientState)) {
-            throw new OAuthError("invalid_client_state", "The client_state must have 16 to 128 characters of A-Z, a-z, 0-9, \".\", \"_\", \"~\" and \"-\"");
-        }
         const provider = OAuthProviderFactory.forName(providerName);
+        const stateHash = linkUserId === null ? this.hashOfClientState(options.clientState) : null;
         const pkce = providerSettings(config.OAUTH, provider.name)?.PKCE === false ? null : createPkcePair();
         const nonce = randomToken(32);
         const payload: OAuthStatePayload = {
             provider: provider.name, nonce, codeVerifier: pkce?.verifier ?? null, link: linkUserId !== null,
-            stateHash: clientState === null ? null : sha256Hex(clientState),
+            stateHash,
         };
         const state = await this.tickets.issue("oauth_state", Number(config.OAUTH.STATE_TTL_SECONDS) || 600,
                                                { userId: linkUserId, payload: payload as any });
         return provider.authorizationUrl({ state: state.value, nonce, codeChallenge: pkce?.challenge ?? null });
+    }
+
+    /** The SHA-256 of a login's client_state; throws invalid_client_state when it is missing or not 16 to 128 URL-safe characters. */
+    private hashOfClientState(clientState: unknown): string {
+        if (typeof clientState !== "string" || !CLIENT_STATE.test(clientState)) {
+            throw new OAuthError("invalid_client_state", "The client_state is required and must have 16 to 128 characters of A-Z, a-z, 0-9, \".\", \"_\", \"~\" and \"-\"");
+        }
+        return sha256Hex(clientState);
     }
 
     /** The callback of the provider. Throws OAuthError (its code goes to the front end). */
@@ -176,11 +181,11 @@ export class OAuthLoginService {
             return { mode: "link", userId: ticket.userId, provider: lower, stateHash: null, linkCode };
         }
         const user = await this.userForProfile(profile, context);
-        return { mode: "login", userId: String(user.id), provider: lower, stateHash: payload.stateHash ?? null, linkCode: null };
+        return { mode: "login", userId: String(user.id), provider: lower, stateHash: payload.stateHash, linkCode: null };
     }
 
     /** The single-use code the callback gives to the front end (it never carries the tokens). */
-    async issueExchangeCode(userId: string, provider: string, stateHash: string | null = null): Promise<string> {
+    async issueExchangeCode(userId: string, provider: string, stateHash: string | null): Promise<string> {
         const ticket = await this.tickets.issue("oauth_exchange", Number(config.OAUTH.EXCHANGE_CODE_TTL_SECONDS) || 60,
                                                 { userId, payload: { provider, stateHash } });
         return ticket.value;
@@ -195,14 +200,14 @@ export class OAuthLoginService {
     }
 
     /**
-     * The user of an exchange code (it works once), or null. When the login was tied to the browser, [state] must
-     * be the one the client gave to start(); with another one (or none) the code is burnt and answers null.
+     * The user of an exchange code (it works once), or null. [state] must be the client_state the client gave to
+     * start(); with another one (or none) the code is burnt and answers null.
      */
-    async exchange(code: unknown, state: unknown = undefined): Promise<{ user: User; provider: string } | null> {
+    async exchange(code: unknown, state: unknown): Promise<{ user: User; provider: string } | null> {
         const ticket = await this.tickets.consume("oauth_exchange", code);
         if (!ticket?.userId) return null;
-        const stateHash = typeof ticket.payload.stateHash === "string" && ticket.payload.stateHash !== "" ? ticket.payload.stateHash : null;
-        if (stateHash !== null && (typeof state !== "string" || !sameHash(sha256Hex(state), stateHash))) {
+        const stateHash = ticket.payload.stateHash;
+        if (typeof stateHash !== "string" || typeof state !== "string" || !sameHash(sha256Hex(state), stateHash)) {
             return null;
         }
         const user: User | null = await this.users.findById(ticket.userId, true);
@@ -214,7 +219,7 @@ export class OAuthLoginService {
      * POST /auth/oauth/exchange: the login of the user of [code] (it works once). With 2FA on it asks
      * for the code too, the same challenge as a password login (SessionService.continueLogin).
      */
-    async login(code: unknown, reqHandler: RequestHandler, state: unknown = undefined): Promise<LoginOutcome> {
+    async login(code: unknown, reqHandler: RequestHandler, state: unknown): Promise<LoginOutcome> {
         if (typeof code !== "string" || code.trim() === "") {
             throw new OAuthAccountError("required_fields", "The body has no exchange code").withFields(fieldError("code", "required"));
         }

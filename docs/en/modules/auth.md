@@ -169,7 +169,7 @@ sequenceDiagram
     participant B as Browser (front end)
     participant T as Tenshi
     participant P as Provider (Google...)
-    B->>T: GET /auth/oauth/google/start
+    B->>T: GET /auth/oauth/google/start?client_state=VALUE
     T-->>B: 302 to the provider (state, nonce, PKCE challenge)
     B->>P: the person logs in and accepts
     P-->>B: 302 to /auth/oauth/google/callback?code&state
@@ -177,13 +177,13 @@ sequenceDiagram
     T->>P: exchange code + PKCE verifier + client secret
     P-->>T: id_token (signed)
     T-->>B: 302 to OAUTH.FRONTEND_REDIRECT_URL?code=ONE-TIME
-    B->>T: POST /auth/oauth/exchange { code }
+    B->>T: POST /auth/oauth/exchange { code, client_state }
     T-->>B: access_token + refresh_token
 ```
 
 The three steps below are real, run against a fake provider that the tests start on `127.0.0.1` (nothing leaves the machine). The Google provider of Tenshi is the same code that talks to Google.
 
-**1. Start.** The answer is a `302` whose `Location` is the login page of the provider with these query parameters:
+**1. Start** (`GET /auth/oauth/google/start?client_state=<random-value>`, see *Tie the login to the client* below). The answer is a `302` whose `Location` is the login page of the provider with these query parameters:
 
 ```json
 {
@@ -243,16 +243,40 @@ The same code a second time gives `401`: `"The login code expired or was already
 }
 ```
 
-#### Tie the login to the browser (`client_state`)
+#### Tie the login to the client (`client_state`, required)
 
-Without more, whoever holds an exchange code can exchange it. To tie a login to the browser that began it, the front end makes a random value (16 to 128 characters of `A-Z a-z 0-9 . _ ~ -`), keeps it (for example in `sessionStorage`) and sends it twice:
+Every login with a provider carries a `client_state`: a random value that the **client makes and keeps**, and sends twice. It ties the login to the client that began it, so a one-time code that somebody else steals or is handed cannot be exchanged for tokens. The value has 16 to 128 characters of `A-Z a-z 0-9 . _ ~ -`.
 
 ```text
 GET  /auth/oauth/google/start?client_state=<random-value>
 POST /auth/oauth/exchange   { "code": "<exchange-code>", "client_state": "<random-value>" }
 ```
 
-Tenshi stores only the SHA-256 of the value and never sends it to the provider. At the exchange it must match: another value, or none, answers `401` (`data.reason` `invalid_code`) and burns the code. A login that began **without** `?client_state=` works exactly as in 2.0 (a minor version breaks nothing by default). **Tenshi Frontend always ties the login.** A value that is not 16 to 128 URL-safe characters answers `400` (`invalid_client_state`) at `start`.
+- **At `start`** it is required: without it, or with a value that is not 16 to 128 URL-safe characters, the answer is `400` with `data.reason` `invalid_client_state`.
+- **At `exchange`** it is required and must be the same value: another value, or none, answers `401` (`data.reason` `invalid_code`) and burns the code, like a wrong code.
+- Tenshi stores only the SHA-256 of the value (with the exchange code) and never sends it to the provider.
+- Linking a provider to an account (`/link` and `link/confirm`) does not use it: it is already tied to the session that asked for it.
+
+**Tenshi Frontend** makes the value, keeps it in `sessionStorage` and sends it for you. A client that is not a web page (a mobile app, a command-line tool) does the same three steps itself:
+
+1. Make a random value with the secure random generator of the platform, before opening the login page.
+2. Keep it where the app can read it again (memory while the login is open, or the secure storage of the system) and put it in the `start` address.
+3. When the code comes back, send it with the same value to `exchange`; then forget the value.
+
+```ts
+// A command-line tool or an app (Node.js): one value per login attempt
+import { randomBytes } from "node:crypto";
+
+const clientState = randomBytes(32).toString("base64url");     // 43 characters, URL-safe
+const startUrl = `https://api.example.com/auth/oauth/google/start?client_state=${clientState}`;
+// 1. Open startUrl in the system browser. 2. The person logs in and the redirect brings back ?code=...
+// 3. Send the code with the same value:
+const answer = await fetch("https://api.example.com/auth/oauth/exchange", {
+  method: "POST",
+  headers: { "Content-Type": "application/json", "x-api-key": API_KEY },
+  body: JSON.stringify({ code, client_state: clientState }),
+});
+```
 
 #### Link a provider (tied to the session)
 
@@ -279,8 +303,8 @@ The routes that answer JSON put a stable code in `data.reason` (the text can cha
 | `disabled` | start, link (404) | `MODULES.oauth` or `OAUTH.PROVIDERS.<NAME>.ENABLED` is off |
 | `unknown_provider` | start, link (404) | no provider is registered with that name |
 | `not_configured` | start, link (503) | it is on but has no `CLIENT_ID`, `CLIENT_SECRET` or `REDIRECT_URI` |
-| `invalid_client_state` | start (400) | the `client_state` is not 16 to 128 URL-safe characters |
-| `invalid_code` | exchange, confirm (401) | the code is unknown, used, expired, of another kind, or the `client_state` does not match |
+| `invalid_client_state` | start (400) | the `client_state` is missing or is not 16 to 128 URL-safe characters |
+| `invalid_code` | exchange, confirm (401) | the code is unknown, used, expired, of another kind, or the `client_state` is missing or does not match |
 | `link_session_mismatch` | confirm (403) | the link was started by another session |
 | `identity_in_use` | confirm (409), `?error=` | that provider account belongs to another user |
 | `provider_already_linked` | confirm (409), `?error=` | the account already has an account of that provider |
@@ -487,7 +511,7 @@ flowchart TD
 1. `start` creates a **state ticket** in `auth_tickets` (table of short-lived, single-use values) with a random `nonce` and a PKCE verifier. Only the SHA-256 of the value is stored.
 2. `callback` consumes the state (once), sends the `code` plus the PKCE verifier and the client secret to the provider, and verifies the `id_token`: signature against the provider's JWKS (cached), issuer, audience, expiry and nonce.
 3. It finds the user: an identity already linked; else a user with the same email **only if the provider says the email is verified**; else a new account with `OAUTH.DEFAULT_ROLE` (only if `OAUTH.ALLOW_SIGNUP`).
-4. It issues a one-time `oauth_exchange` ticket (`OAUTH.EXCHANGE_CODE_TTL_SECONDS`, 60 s; with the SHA-256 of the `client_state` when the login was tied to the browser) and redirects to the front end. `exchange` consumes it, checks the `client_state` and calls `continueLogin`, so a user with 2FA gets the same challenge as with a password.
+4. It issues a one-time `oauth_exchange` ticket (`OAUTH.EXCHANGE_CODE_TTL_SECONDS`, 60 s; with the SHA-256 of the `client_state` of the login) and redirects to the front end. `exchange` consumes it, checks the `client_state` and calls `continueLogin`, so a user with 2FA gets the same challenge as with a password.
 5. The callback of a **link** does not link: it issues a one-time `oauth_link` ticket that keeps the person at the provider and the user who asked, and `POST /auth/oauth/link/confirm` links it only for that user (see above). Which providers exist is the job of `OAuthProviderRegistry`; the service never names one.
 
 **Configuration.** Defaults and the full list are in [the configuration reference](../CONFIGURATION.md); the keys of this guide:

@@ -92,7 +92,7 @@ El instalador hace una pregunta a la vez y siempre te recomienda una respuesta. 
 1. te hace la **primera pregunta, un atajo** que elige los módulos por ti (la tabla de abajo);
 2. te pide la identidad del proyecto (nombre, descripción);
 3. te pide la base de datos (tipo, host, puerto, nombre, usuario) y después la **contraseña en un campo oculto**;
-4. con «Elegir uno por uno» te pregunta qué módulos opcionales quieres (sus dependencias se activan por ti); luego una sola organización o varias («single» o «multi» tenancy), proveedores de pago, proveedor de IA y créditos, «embeddings» (te avisa del costo), driver de caché, almacenamiento de archivos y proveedor de correo;
+4. con «Elegir uno por uno» te pregunta qué módulos opcionales quieres (sus dependencias se activan por ti); luego qué tipo de SaaS es (un SaaS normal con una cuenta por persona, o uno con empresas: ver [Elige la forma de tu producto](PRODUCT-SHAPES.md)), proveedores de pago, proveedor de IA y créditos, «embeddings» (te avisa del costo), driver de caché, almacenamiento de archivos y proveedor de correo;
 5. te pregunta **qué entornos** quieres tener como archivos (`local`, `dev`, `staging`, `prod`);
 6. te pide el correo del super administrador y una contraseña oculta;
 7. escribe un `tenshi-config.json` **pequeño** (el núcleo y lo que elegiste, sin ningún secreto), un `tenshi-config.<entorno>.json` por cada entorno y un archivo `.env` (lo que escribiste, más llaves aleatorias para los tokens y el cifrado; `CHANGE_ME` donde solo tú tienes el valor, como la API key de un proveedor);
@@ -100,6 +100,8 @@ El instalador hace una pregunta a la vez y siempre te recomienda una respuesta. 
 9. imprime los siguientes pasos.
 
 ### Los atajos (presets)
+
+Si tu producto tiene empresas es una pregunta aparte, que se hace después del atajo: lee [Elige la forma de tu producto](PRODUCT-SHAPES.md) antes de responderla.
 
 | Atajo | Qué prende (además del núcleo: login, usuarios, roles, auditoría, privacidad) | `--preset=` |
 |-------|-------------------------------------------------------------------------------|-------------|

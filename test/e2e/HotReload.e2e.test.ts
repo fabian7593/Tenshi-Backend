@@ -124,10 +124,13 @@ describeWithDb('e2e: tenshi-config.json applied without a restart (hot reload)',
         fs.rmSync(DIR, { recursive: true, force: true });
     });
 
+    /** A login always starts with a client_state */
+    const GOOGLE_START = '/auth/oauth/google/start?client_state=hot-reload-client-state-0001';
+
     const bearer = (who: string) => ({ authorization: `Bearer ${tokens[who]}`, 'x-api-key': apiKey });
 
     it('a login provider is turned on in the file and its route starts to answer', async () => {
-        const before = await api().get('/auth/oauth/google/start');
+        const before = await api().get(GOOGLE_START);
         expect(before.status).toBe(404);
         expect(before.body.info).toMatch(/ENABLED/);
 
@@ -137,8 +140,8 @@ describeWithDb('e2e: tenshi-config.json applied without a restart (hot reload)',
                 AUTHORIZATION_URL: 'http://127.0.0.1:9/authorize', TOKEN_URL: 'http://127.0.0.1:9/token', JWKS_URL: 'http://127.0.0.1:9/jwks',
             });
         });
-        await waitFor(async () => (await api().get('/auth/oauth/google/start')).status === 302);
-        const after = await api().get('/auth/oauth/google/start');
+        await waitFor(async () => (await api().get(GOOGLE_START)).status === 302);
+        const after = await api().get(GOOGLE_START);
         expect(after.headers.location).toMatch(/^http:\/\/127\.0\.0\.1:9\/authorize\?/);
         expect(lines.some(line => line.includes('applied without a restart') && line.includes('OAUTH.PROVIDERS.GOOGLE.ENABLED'))).toBe(true);
         // Never a value in the log, only key names
@@ -149,12 +152,12 @@ describeWithDb('e2e: tenshi-config.json applied without a restart (hot reload)',
         editJson(CONFIG_FILE, (c) => { c.OAUTH.RATE_LIMIT = { ENABLED: true, MAX_REQUESTS: 2, WINDOW_SECONDS: 60 }; });
         await waitFor(() => config.OAUTH.RATE_LIMIT.MAX_REQUESTS === 2);
         const statuses = [];
-        for (let i = 0; i < 3; i++) statuses.push((await api().get('/auth/oauth/google/start')).status);
+        for (let i = 0; i < 3; i++) statuses.push((await api().get(GOOGLE_START)).status);
         expect(statuses).toEqual([302, 302, 429]);
 
         editJson(CONFIG_FILE, (c) => { c.OAUTH.RATE_LIMIT.MAX_REQUESTS = 50; });
         await waitFor(() => config.OAUTH.RATE_LIMIT.MAX_REQUESTS === 50);
-        expect((await api().get('/auth/oauth/google/start')).status).toBe(302);
+        expect((await api().get(GOOGLE_START)).status).toBe(302);
     });
 
     it('MODULES.ai is turned off: the AI routes answer that they are disabled (and on again)', async () => {

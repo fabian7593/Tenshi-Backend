@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import request from 'supertest';
 import jsonwebtoken from 'jsonwebtoken';
 import { Express } from 'express';
@@ -98,10 +99,20 @@ describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake pr
         jest.restoreAllMocks();
     });
 
-    /** GET /auth/oauth/:provider/start: the 302 to the provider. */
+    /** A new client_state, as a client (a web page, an app, a CLI) makes it before it starts a login. */
+    const newClientState = () => 'client-state-' + randomBytes(16).toString('hex');
+    /** The address of the start of a login with [provider]; it carries the required client_state. */
+    const startUrl = (provider: string, clientState: string = newClientState()) => `/auth/oauth/${provider}/start?client_state=${clientState}`;
+    /** The client_state of each login that started (by the state the provider gets) and of each exchange code (by the code). */
+    const clientStateOfLogin = new Map<string, string>();
+    const clientStateOfCode = new Map<string, string>();
+
+    /** GET /auth/oauth/:provider/start with a new client_state: the 302 to the provider. */
     async function start(provider: string): Promise<string> {
-        const res = await api().get(`/auth/oauth/${provider}/start`);
+        const clientState = newClientState();
+        const res = await api().get(startUrl(provider, clientState));
         expect(res.status).toBe(302);
+        clientStateOfLogin.set(String(new URL(res.headers.location).searchParams.get('state')), clientState);
         return res.headers.location;
     }
 
@@ -111,7 +122,10 @@ describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake pr
         expect(res.status).toBe(302);
         const front = new URL(res.headers.location);
         expect(`${front.origin}${front.pathname}`).toBe(FRONTEND);
-        return Object.fromEntries(front.searchParams);
+        const params = Object.fromEntries(front.searchParams);
+        const clientState = clientStateOfLogin.get(String(query.state));
+        if (params.code && clientState) clientStateOfCode.set(params.code, clientState);
+        return params;
     }
 
     async function socialLogin(provider: string, who: FakePerson, tamper: Tamper = {}) {
@@ -119,7 +133,9 @@ describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake pr
         return callback(provider, approved);
     }
 
-    const exchange = (code: string, state?: string) => api().post('/auth/oauth/exchange').set('x-api-key', apiKey).send(state === undefined ? { code } : { code, client_state: state });
+    /** POST /auth/oauth/exchange: by default with the client_state of the login that made the code; null sends none. */
+    const exchange = (code: string, state: string | null = clientStateOfCode.get(code) ?? null) =>
+        api().post('/auth/oauth/exchange').set('x-api-key', apiKey).send(state === null ? { code } : { code, client_state: state });
     const confirmLink = (token: string, code: string) => api().post('/auth/oauth/link/confirm').set(bearer(token)).send({ code });
     const loginToken = async (who: string) => (await api().post('/auth/login').set('x-api-key', apiKey).send({ email: emailOf(who), password: PASSWORD })).body.data.access_token as string;
     /** The emails of the catalog [id] sent to [who] so far */
@@ -338,23 +354,23 @@ describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake pr
     });
 
     it('a provider that is off answers 404, one without its secret 503, an unknown one 404, and MODULES.oauth=false 404', async () => {
-        const linkedin = await api().get('/auth/oauth/linkedin/start');
+        const linkedin = await api().get(startUrl('linkedin'));
         expect(linkedin.status).toBe(503);
         expect(linkedin.body.info).toMatch(/CLIENT_SECRET/);
 
         config.OAUTH.PROVIDERS.GITHUB.ENABLED = false;
         try {
-            const off = await api().get('/auth/oauth/github/start');
+            const off = await api().get(startUrl('github'));
             expect(off.status).toBe(404);
             expect(off.body.info).toMatch(/OAUTH\.PROVIDERS\.<NAME>\.ENABLED/);
         } finally {
             config.OAUTH.PROVIDERS.GITHUB.ENABLED = true;
         }
-        expect((await api().get('/auth/oauth/myspace/start')).status).toBe(404);
+        expect((await api().get(startUrl('myspace'))).status).toBe(404);
 
         config.MODULES.oauth = false;
         try {
-            const disabled = await api().get('/auth/oauth/google/start');
+            const disabled = await api().get(startUrl('google'));
             expect(disabled.status).toBe(404);
             expect(disabled.body.info).toMatch(/MODULES\.oauth/);
             expect((await api().post('/auth/oauth/exchange').set('x-api-key', apiKey).send({ code: 'x' })).status).toBe(404);
@@ -383,7 +399,7 @@ describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake pr
         resetRateLimitForTests();
         try {
             const statuses = [];
-            for (let i = 0; i < 3; i++) statuses.push((await api().get('/auth/oauth/google/start')).status);
+            for (let i = 0; i < 3; i++) statuses.push((await api().get(startUrl('google'))).status);
             expect(statuses).toEqual([302, 302, 429]);
         } finally {
             config.OAUTH.RATE_LIMIT = { ENABLED: false, MAX_REQUESTS: 30, WINDOW_SECONDS: 60 };
@@ -500,11 +516,11 @@ describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake pr
     //*************************************** */
     //   The login is tied to the browser that started it
     //*************************************** */
-    it('a login started with ?client_state= needs the same value to exchange its code; without it, it works as in 2.0', async () => {
+    it('a login needs its client_state at start and the same value to exchange its code', async () => {
         const state = 'browser-state-' + 'x'.repeat(30);
         const tiedPerson = person('tied');
         const tied = async () => {
-            const res = await api().get('/auth/oauth/google/start').query({ client_state: state });
+            const res = await api().get(startUrl('google', state));
             expect(res.status).toBe(302);
             // The state of the client never goes to the provider
             expect(res.headers.location).not.toContain(state);
@@ -518,8 +534,8 @@ describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake pr
         expect(String(ticket?.payload)).toContain(sha256Hex(state));
         expect(String(ticket?.payload)).not.toContain(state);
 
-        expect((await exchange(front.code)).status).toBe(401);
-        // The code was burnt by the refusal: the right state does not bring it back
+        // Without the client_state the exchange is refused, and the refusal burns the code
+        expect((await exchange(front.code, null)).status).toBe(401);
         expect((await exchange(front.code, state)).status).toBe(401);
 
         const other = await tied();
@@ -532,11 +548,10 @@ describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake pr
         expect(ok.status).toBe(200);
         expect(ok.body.data.access_token).toEqual(expect.any(String));
 
-        // Not tied: the state is ignored and the code works alone, as before
-        const plain = await socialLogin('google', tiedPerson);
-        expect((await exchange(plain.code, 'whatever-state-value')).status).toBe(200);
-        const plainToo = await socialLogin('google', tiedPerson);
-        expect((await exchange(plainToo.code)).status).toBe(200);
+        // Without client_state the login does not even start
+        const missing = await api().get('/auth/oauth/google/start');
+        expect(missing.status).toBe(400);
+        expect(missing.body.data).toEqual({ reason: 'invalid_client_state' });
 
         // A state that is not 16 to 128 URL-safe characters is refused at start
         for (const bad of ['short', 'has space in it, and it is long', 'x'.repeat(129)]) {
@@ -583,13 +598,12 @@ describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake pr
     //   A provider of the project
     //*************************************** */
     it('a provider the project registered (acme-id) logs in, is listed in the capabilities and follows the same rules, with no change to the core', async () => {
-        const start = await api().get('/auth/oauth/acme-id/start');
-        expect(start.status).toBe(302);
-        expect(start.headers.location.startsWith(`${fake.baseUrl}/authorize`)).toBe(true);
+        const location = await start('acme-id');
+        expect(location.startsWith(`${fake.baseUrl}/authorize`)).toBe(true);
 
         // Its definition says it believes the email it gives, verified or not
         const who = person('acme', { emailVerified: false });
-        const front = await callback('acme-id', fake.approve(start.headers.location, who));
+        const front = await callback('acme-id', fake.approve(location, who));
         const exchanged = await exchange(front.code);
         expect(exchanged.status).toBe(200);
         expect(await userByEmail(emailOf('acme'))).toEqual(expect.objectContaining({ role_code: 'CUSTOMER' }));
@@ -603,7 +617,7 @@ describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake pr
         expect((await api().delete('/auth/oauth/acme-id').set(bearer(exchanged.body.data.access_token))).status).toBe(409);
         config.OAUTH.PROVIDERS.ACME_ID.ENABLED = false;
         try {
-            expect((await api().get('/auth/oauth/acme-id/start')).status).toBe(404);
+            expect((await api().get(startUrl('acme-id'))).status).toBe(404);
         } finally {
             config.OAUTH.PROVIDERS.ACME_ID.ENABLED = true;
         }

@@ -26,6 +26,8 @@ export interface RouteDescription {
     body?: JsonSchema;
     /** Query parameters by name (replaces the ones found by the probe) */
     query?: Record<string, JsonSchema>;
+    /** Names of the parameters of `query` that are required (the others are optional) */
+    queryRequired?: string[];
     /** The schema of "data" in the answer (replaces the DTO) */
     response?: JsonSchema;
     /** The list convention of a route that answers its own list (sort, order, q, filters): the document shows its parameters */

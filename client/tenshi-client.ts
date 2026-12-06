@@ -870,7 +870,7 @@ export class TenshiClient {
     }
 
     /** Start a social login (302 to the provider) */
-    getAuthOauthByProviderStart(options: { params: { provider: string }; query?: { client_state?: string } }): Promise<ApiEnvelope<unknown>> {
+    getAuthOauthByProviderStart(options: { params: { provider: string }; query: { client_state: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/auth/oauth/{provider}/start", options);
     }
 

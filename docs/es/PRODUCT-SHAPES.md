@@ -1,0 +1,221 @@
+# Elige la forma de tu producto
+
+> English: [original](../en/PRODUCT-SHAPES.md)
+> **Nivel:** principiante  ·  **Tiempo de lectura:** 15 min
+
+Tenshi es una **plantilla**: el mismo código es un SaaS normal donde cada cuenta es una persona, o un SaaS donde las personas trabajan juntas dentro de **empresas** (en el código y en la API se llaman *organizations*). La forma se elige al crear el proyecto y se puede cambiar después. Esta guía explica cada forma, cómo elegir, cómo cambiarla y qué muestra la web (Tenshi Frontend) en cada una. Todas las claves y comandos de abajo existen en el código.
+
+## Contenido
+
+- [1. Los dos modos y las cuatro formas](#1-los-dos-modos-y-las-cuatro-formas)
+- [2. Forma personal: un SaaS normal (`single`)](#2-forma-personal-un-saas-normal-single)
+- [3. Forma equipo: un SaaS con empresas (`multi`)](#3-forma-equipo-un-saas-con-empresas-multi)
+- [4. Forma equipo, con planes individuales](#4-forma-equipo-con-planes-individuales)
+- [5. Forma agencia (reservada)](#5-forma-agencia-reservada)
+- [6. Los interruptores de las empresas, uno por uno](#6-los-interruptores-de-las-empresas-uno-por-uno)
+- [7. Tabla de decisión](#7-tabla-de-decisión)
+- [8. Elegir la forma al empezar](#8-elegir-la-forma-al-empezar)
+- [9. Cambiar la forma después](#9-cambiar-la-forma-después)
+- [10. Qué muestra la web en cada forma](#10-qué-muestra-la-web-en-cada-forma)
+- [11. Dónde leer más](#11-dónde-leer-más)
+
+## 1. Los dos modos y las cuatro formas
+
+Hay **un** ajuste real, el modo, y unos interruptores que lo acompañan.
+
+| Ajuste | Valores | Qué decide |
+|---|---|---|
+| `TENANCY.MODE` | `"single"` (por defecto) o `"multi"` | Si existen las empresas. Es una **clave de reinicio**: el proceso la fija al arrancar. `multi` además necesita `MODULES.organizations` encendido. |
+| Interruptores `TENANCY.*` | ver la [sección 6](#6-los-interruptores-de-las-empresas-uno-por-uno) | Cómo se comportan las empresas en `multi` (quién las crea, cuántas, asientos, roles propios). Son **en vivo**: un cambio se aplica sin reiniciar. |
+
+El instalador agrupa el modo y los interruptores en cuatro **formas**. La forma no se guarda en ningún sitio: es un atajo que usa el instalador para escribir el modo y los interruptores. El backend le dice a la web con qué forma corre (`saas.shape` en `GET /app/capabilities`): `personal` para `single`, `team` para `multi`, y `agency` para `multi` con `TENANCY.SUB_ACCOUNTS` encendido.
+
+| Forma | Modo | Opción del instalador | En una línea |
+|---|---|---|---|
+| personal | `single` | `--shape=personal` | Una cuenta es una persona. Sin empresas. |
+| equipo | `multi` | `--shape=team` | Las personas crean y se unen a empresas; cada cliente es una empresa. |
+| equipo, planes individuales | `multi` | `--shape=team-solo` | Igual que equipo, vendido también a una sola persona (un plan con `members` = 1). La web ve `team`. |
+| agencia | `multi` | `--shape=agency` | **Reservada:** una agencia con espacios de trabajo para sus clientes. Aún no está construida. |
+
+## 2. Forma personal: un SaaS normal (`single`)
+
+**Qué es.** Una cuenta es una persona. No hay empresas: los datos, el plan y las cuotas pertenecen al **usuario**. Las rutas del módulo `organizations` responden `404`. Es el valor por defecto y el más barato de operar.
+
+**Qué módulos y roles usa.**
+- Módulos: el núcleo (login, usuarios, roles, auditoría, privacidad) más los que necesite tu producto: `billing` y `payments` para planes, `email`, `notification`, `ai`, `credits`, etcétera. `organizations` puede quedar encendido (solo funciona en `multi`).
+- Roles: el **super admin** (nivel 100, el dueño de la plataforma), el **admin** (nivel 80, el ayudante del super admin) y el **client** (nivel 10, el rol por defecto de toda cuenta nueva). Tus propios roles se crean con `POST /roles` (ver [Roles y permisos](modules/roles-and-permissions.md)).
+- Facturación: el dueño de una suscripción es el **usuario** (`current_owner` es el usuario).
+
+**Ejemplos de productos.** Una app de notas, un registro de hábitos, una herramienta de finanzas personales, un asistente de escritura con IA para una persona, un acortador de enlaces, un editor de fotos, una app para aprender idiomas.
+
+**Lo que no existe aquí.** Invitaciones, miembros, asientos, roles de empresa, el selector de empresas. Si un día tus clientes preguntan «¿mi equipo puede usarlo junto?», pasas a `multi` ([sección 9](#9-cambiar-la-forma-después)).
+
+## 3. Forma equipo: un SaaS con empresas (`multi`)
+
+**Qué es.** El cliente es una **empresa**. Una persona tiene una cuenta y puede pertenecer a varias empresas; cada empresa tiene sus propios datos, miembros, plan y cuotas. Tenshi aísla los datos de cada empresa por ti: una consulta nunca devuelve filas de otra empresa (una fila de otra empresa es «no encontrada», `404`, nunca `403`).
+
+**Qué cambia respecto a personal.**
+
+| Tema | En `team` |
+|---|---|
+| Quién crea una empresa | Cualquier cuenta (`POST /organization/add`), si `TENANCY.USERS_CAN_CREATE_ORGANIZATIONS` es `true`. Quien la crea es el **dueño**. Con `false` el producto es solo por invitación: nadie puede iniciar una empresa. |
+| Cuántas empresas puede tener una cuenta | `TENANCY.MAX_OWNED_ORGANIZATIONS` (por defecto `5`, `0` = sin límite). Pasarse responde `409` con `reason` `organization_limit`. El super admin de la plataforma no tiene límite. |
+| Roles fijos | **Dueño** (`org_owner`, nivel 70: lo hace todo, cierra y transfiere la empresa) y **miembro** (por defecto el rol `client`, nivel 10, `TENANCY.MEMBER_ROLE`). El **admin** pasa a ser el administrador de una empresa (nivel 60, solo permisos de empresa). |
+| Roles por empresa | Apagado por defecto (`TENANCY.ORG_CUSTOM_ROLES`). Encendido: cada empresa edita su propia copia de las plantillas de rol y crea roles propios de nivel 11 a 59. Ver [Roles y permisos](modules/roles-and-permissions.md), sección 3.2. |
+| Asientos | `TENANCY.SEATS` (por defecto `true`, necesita `billing`): el límite `members` del plan cuenta los miembros activos **más** las invitaciones pendientes. Pasarse responde `402` con `reason` `seats_limit`. |
+| Invitaciones | El dueño (o quien tenga el permiso) invita por email: `POST /organization_invitation/add`. El enlace vive `TENANCY.INVITATION_TTL_HOURS` (por defecto 72 horas, máximo 720), se puede reenviar hasta `TENANCY.INVITATION_MAX_RESENDS` veces (por defecto 5) y es para un email y un solo uso. Una cuenta con el email comprobado también ve sus invitaciones pendientes en `GET /me/invitations`. |
+| Cierre de una empresa | `DELETE /organization/delete`, por el dueño. Con un periodo pagado por delante, el cierre queda **programado para el último día pagado** (el dueño lo puede deshacer con `POST /organization/close_undo`); si no, cierra al instante. **No se borra nada.** `GET /organization/close_preview` muestra qué pasaría. |
+| Facturación | El dueño de una suscripción es la **empresa**: todos los miembros comparten su plan y sus cuotas; cambiar el plan exige el permiso `organization.billing`. Una prueba gratis por cuenta dueña (`PLANS.TRIAL_PER_OWNER_ACCOUNT`). |
+| El super admin de la plataforma | Sigue siendo **global** (nivel 100). Para mirar dentro de una empresa entra con `POST /me/organization`; la acción se audita como administrador de plataforma. La plataforma tiene sus propias pantallas para todas las empresas. |
+| El token | Un token vale para **una** empresa. Cambiar de empresa (`POST /me/organization`) cierra la sesión actual y abre otra. Al iniciar sesión la persona entra a la última empresa que usó. |
+| Salir | `POST /me/organization/leave`. El último dueño no puede salir (`409 last_owner`). |
+
+**`SIGNUP_CREATES_ORGANIZATION`.** En `team` el instalador enciende `TENANCY.SIGNUP_CREATES_ORGANIZATION`. Es una **pista para la web**: después del registro pide el nombre de la primera empresa y la crea (una invitación se salta ese paso). El backend no crea la empresa por sí solo.
+
+**Ejemplos de productos.** Un gestor de proyectos, un chat de equipo, un CRM, una herramienta de facturación para pequeños negocios, un helpdesk, un portal de recursos humanos, una plataforma escolar (una empresa por colegio), una base de conocimiento de empresa con respuestas de IA y créditos por empresa.
+
+## 4. Forma equipo, con planes individuales
+
+Igual que `team`, para un producto que compran equipos **y** una persona sola. La única diferencia está en tus planes: un plan individual tiene el límite `members` = 1, así que una sola persona recibe una empresa de uno. Nada más cambia: el instalador escribe los mismos interruptores que `team` y la web lee `team`.
+
+**Ejemplos de productos.** Una herramienta de diseño con un plan «Solo» y un plan «Equipo»; un control de horas para freelancers y agencias; un alojamiento de podcasts.
+
+## 5. Forma agencia (reservada)
+
+La forma agencia es una empresa que atiende a sus propios clientes y le da a cada uno un espacio de trabajo bajo ella. Está **reservada**: `TENANCY.SUB_ACCOUNTS` y `TENANCY.ORG_BRANDING` (`"off"`, `"basic"`, `"white_label"`) existen en la configuración y en `GET /app/capabilities`, pero **todavía nada los lee**. Si hoy eliges `agency` obtienes `team` con `shape` igual a `agency` en las capacidades. No vendas una función de agencia hasta que esté construida; el estado está en el [CHANGELOG](../../CHANGELOG.md).
+
+## 6. Los interruptores de las empresas, uno por uno
+
+Todos están bajo `TENANCY` en `tenshi-config.json`. Aplican solo en `multi` (`GET /app/capabilities` muestra `false` para ellos en `single`). Todos son en vivo excepto `MODE`.
+
+| Clave | Por defecto | Significado |
+|---|---|---|
+| `MODE` | `"single"` | `"single"` o `"multi"`. Clave de reinicio. Un valor desconocido (un error de tipeo como `"mutli"`) detiene el arranque. |
+| `OWNER_ROLE` | `"org_owner"` | Código del rol de sistema de los dueños de una empresa. |
+| `MEMBER_ROLE` | `ROLES.CLIENT_ROLE` | Rol de un miembro nuevo cuando la invitación no nombra uno. |
+| `INVITATION_TTL_HOURS` | `72` | Horas durante las que se puede aceptar una invitación (1 a 720). |
+| `INVITATION_MAX_RESENDS` | `5` | Cuántas veces se puede reenviar una invitación (0 a 50). |
+| `USERS_CAN_CREATE_ORGANIZATIONS` | `true` | Si una cuenta puede crear empresas. Apagado: `403` `creation_not_allowed`. Apagarlo no borra nada. |
+| `MAX_OWNED_ORGANIZATIONS` | `5` | Máximo de empresas que puede tener una cuenta. `0` = sin límite. |
+| `SIGNUP_CREATES_ORGANIZATION` | `false` (el instalador pone `true` en las formas de equipo) | Pista para la web: pedir la primera empresa después del registro. |
+| `SEATS` | `true` | El límite `members` del plan cuenta miembros más invitaciones pendientes. Necesita `billing`. |
+| `ORG_CUSTOM_ROLES` | `false` | Cada empresa edita sus plantillas de rol y crea roles propios. |
+| `ORG_BRANDING` | `"off"` | Reservada: todavía nada la lee. |
+| `SUB_ACCOUNTS` | `false` | Reservada: todavía nada la lee. |
+
+La tabla completa, con el tipo y si cada clave es en vivo, está en [Configuración](CONFIGURATION.md#tenancy). Apagar un interruptor nunca borra datos: al encenderlo otra vez todo vuelve.
+
+## 7. Tabla de decisión
+
+| Si tu producto... | Elige | Por qué |
+|---|---|---|
+| lo usa una persona, con sus propios datos y su propio plan | `personal` | Lo más simple y barato; sin aislamiento que pagar. |
+| se vende a negocios, colegios o equipos que comparten datos | `team` | Cada cliente es una empresa con miembros, roles, asientos y un plan. |
+| lo compran equipos y también personas solas | `team-solo` | Una empresa de uno para el plan individual; el mismo producto para ambos. |
+| deja que una persona trabaje para varios clientes (un consultor, una agencia) | `team` | Una cuenta puede pertenecer a varias empresas y cambiar entre ellas. |
+| debe ser solo por invitación (sin crear empresas por cuenta propia) | `team` con `USERS_CAN_CREATE_ORGANIZATIONS` = `false` | Tú creas las empresas; las personas solo se unen. |
+| cada cliente necesita sus propios roles | `team` con `ORG_CUSTOM_ROLES` = `true` | Cada empresa edita sus roles. |
+| cobra por usuario del equipo | `team` con `SEATS` = `true` y un plan con el límite `members` | Los asientos cuentan miembros e invitaciones pendientes. |
+| tendrá espacios de clientes bajo una agencia | `team` por ahora | `agency` está reservada. |
+| no estás seguro | `personal` | Puedes pasar a `multi` después sin perder datos ([sección 9](#9-cambiar-la-forma-después)). |
+
+## 8. Elegir la forma al empezar
+
+Con la entrevista, ejecuta `npm run tenshi init` (o la skill `tenshi-init` con un agente de IA). Primero pregunta el atajo (*Basic*, *SaaS*, *SaaS with AI*, *Choose one by one*), luego «What kind of SaaS is it?» con las cuatro formas y, para cualquier forma `multi`, «May each company edit the role templates and create its own roles?». Los atajos *SaaS* y *SaaS with AI* incluyen el módulo `organizations`; con *Basic* o *Choose one by one* agrégalo tú si eliges una forma `multi` (`--modules=organizations`), porque `multi` lo necesita.
+
+Sin preguntas (un script o un agente), usa las opciones o un archivo de respuestas (sin secretos en ninguno):
+
+```bash
+# un SaaS normal, una cuenta = una persona
+npm run tenshi init -- --yes --name=my-app --db-name=my_app --db-user=tenshi --preset=saas --shape=personal
+
+# un SaaS con empresas, cada empresa edita sus roles
+npm run tenshi init -- --yes --name=my-app --db-name=my_app --db-user=tenshi --preset=saas --shape=team --custom-roles=true
+```
+
+Lo mismo en un archivo de respuestas (`npm run tenshi init -- --yes --answers=./answers.json`):
+
+```json
+{ "preset": "saas", "shape": "team", "customRoles": true }
+```
+
+Reglas que el instalador comprueba:
+- `--tenancy=single|multi` y `--shape` van juntos: si dices solo uno, el otro lo sigue (`single` es `personal`; `multi` es `team`). `personal` necesita `single`; las otras tres necesitan `multi`.
+- `--custom-roles` necesita `multi`.
+- Escribe siempre `TENANCY.MODE` y, para `multi`, los interruptores de la forma: `SIGNUP_CREATES_ORGANIZATION` (`true` en toda forma menos `personal`), `SEATS` (`true`), `SUB_ACCOUNTS` (`true` solo en `agency`) y `ORG_CUSTOM_ROLES`. Las claves que no nombra conservan su valor por defecto.
+
+Lo que el instalador escribió para un proyecto `team`:
+
+```json
+{
+  "TENANCY": {
+    "MODE": "multi",
+    "SIGNUP_CREATES_ORGANIZATION": true,
+    "SEATS": true,
+    "SUB_ACCOUNTS": false,
+    "ORG_CUSTOM_ROLES": false
+  },
+  "MODULES": { "organizations": true, "billing": true }
+}
+```
+
+## 9. Cambiar la forma después
+
+El mismo esquema de base de datos sirve a los dos modos: el módulo `organizations` crea sus tablas en toda instalación y la columna `tenant_id` de las tablas de empresa siempre existe (vacía en `single`). Cambiar el modo es entonces un cambio de **datos**, que hacen cuatro comandos. Todos leen la configuración activa, escriben una **copia de seguridad** (`.sql`, en `backups/` o en la carpeta de `--backup-dir=`) de las tablas que cambian antes de tocar nada, te piden escribir una frase de confirmación (o la toman de `--confirm="..."` en un script) y nunca borran una fila.
+
+| Comando | Qué hace |
+|---|---|
+| `npm run tenancy:status` | Solo lectura. Muestra el modo configurado, el número de empresas, por cada tabla de empresa cuántas filas no tienen empresa y cuántas cuentas no son miembro de la empresa por defecto. Ejecútalo antes y después de cualquier otro. |
+| `npm run tenancy:to-multi` | De `single` a `multi`. Escribe una copia y luego, en una transacción: crea la **empresa por defecto** (o reutiliza la única que haya), llena con ella la columna de empresa vacía de cada tabla de empresa, hace **miembro a cada cuenta** con su rol actual, da el **rol de dueño** al dueño y convierte el rol admin en administrador de una empresa (nivel 60, solo permisos de empresa). Confirmación: `migrate to multi`. Opciones: `--owner=<email>` (por defecto el super admin activo más antiguo), `--name="Mi empresa"`, `--backup-dir=`. Se puede repetir: solo llena lo que aún está vacío. |
+| `npm run tenancy:to-single` | De `multi` a `single`. **Se rechaza mientras haya más de una empresa** (sus filas se mezclarían): ciérralas o únelas antes. Con una o ninguna escribe una copia y devuelve al rol admin su forma de `single` (nivel 80, sus permisos). Confirmación: `migrate to single`. La empresa y sus miembros quedan en las tablas. |
+| `npm run tenancy:admin-role` | Solo el cambio del rol admin para el modo de la configuración (administrador de empresa en `multi`, ayudante del super admin en `single`), con copia. `to-multi` y `to-single` ya lo hacen; usa este solo si cambiaste `TENANCY.MODE` a mano. Confirmación: `adjust admin role`. |
+
+**Pasar a `multi`, paso a paso.**
+
+1. Comprueba que el módulo está encendido (`npm run tenshi module status`; `organizations` debe estar encendido) y que tienes una copia de la base de datos en la que confías.
+2. `npm run tenancy:status`: lee cuántas filas y cuentas se verán afectadas.
+3. `npm run tenancy:to-multi -- --owner=owner@example.com --name="Mi empresa"` y escribe `migrate to multi` cuando lo pida. Anota el archivo de copia que muestra.
+4. Edita `tenshi-config.json`: `TENANCY.MODE` a `"multi"` (y los interruptores de la forma que quieras: `SIGNUP_CREATES_ORGANIZATION`, `SEATS`, `ORG_CUSTOM_ROLES`). **Reinicia** la app: el modo se fija al arrancar.
+5. Comprueba: `npm run tenancy:status` otra vez (sin filas sin empresa), luego inicia sesión como dueño y lee `GET /me/context` (`organization` es la empresa por defecto) y `GET /app/capabilities` (`tenancy: "multi"`, `saas.shape: "team"`).
+6. **Suscripciones.** En `multi` el dueño de una suscripción es la empresa, pero `to-multi` **no** mueve las suscripciones que ya existen: conservan al usuario como dueño (`current_owner`), así que la empresa por defecto empieza sin plan. Antes de abrir los registros, dale su plan a la empresa por defecto (`POST /me/subscription` como su dueño) y revisa tus planes (un plan con el límite `members` si quieres asientos). Si el producto aún no tiene clientes que paguen, no hay nada que mover.
+
+**Volver a `single`, paso a paso.** (Las suscripciones que poseen las empresas tampoco se devuelven a los usuarios.) `npm run tenancy:status` (una empresa o ninguna), `npm run tenancy:to-single`, escribe `migrate to single`, pon `TENANCY.MODE` en `"single"` y reinicia. Los miembros quedan en su tabla y las rutas de empresas vuelven a responder `404`.
+
+**Lo que no se puede deshacer.**
+- Existe una copia, pero Tenshi **no tiene un comando que la restaure**: es tu red de seguridad para una persona con acceso a la base de datos, no un botón de deshacer.
+- `to-single` se rechaza con más de una empresa: cuando las empresas son varias no puedes volver atrás sin cerrarlas o unirlas tú antes (cerrar no borra nada).
+- Tras `to-multi`, las cuentas nuevas ya no están solas: necesitan una empresa (la web la pide, o una invitación). Las cuentas anteriores son todas miembros de la empresa por defecto.
+- El modo necesita reinicio, y la web lee el modo nuevo en `GET /app/capabilities` en unos segundos (la respuesta se guarda 5 segundos).
+- Los interruptores (`SEATS`, `ORG_CUSTOM_ROLES`, `USERS_CAN_CREATE_ORGANIZATIONS`) se pueden encender y apagar en cualquier momento y nunca borran datos.
+
+## 10. Qué muestra la web en cada forma
+
+Tenshi Frontend (la web que acompaña a Tenshi) **se adapta sola**: lee dos respuestas públicas del backend y las sigue; no configuras la web por forma. Las respuestas son:
+
+- `GET /app/capabilities` (sin iniciar sesión): `tenancy` (`single` o `multi`) y `saas` con `shape`, `signup_creates_organization`, `users_can_create_organizations`, `max_owned_organizations`, `seats`, `org_custom_roles`, `org_branding`, `sub_accounts`.
+- `GET /me/context` (con sesión): el usuario, el rol, los permisos, la empresa activa (`organization`, `null` sin ninguna), `can_create_organization` (y `create_organization_denied` con el motivo cuando es `false`) y `pending_invitations`.
+
+El único ajuste de archivo de la web es `SAAS.SHAPE` de `tenshi-frontend-config.json` (`"auto"` por defecto, que sigue al backend). `"personal"` o `"team"` se usan solo cuando el backend no responde, y el backend siempre gana.
+
+| Pantalla o área | `personal` | `team` |
+|---|---|---|
+| Registro | Crea la cuenta y entra. | Crea la cuenta y luego el paso de **bienvenida** pide el nombre de la primera empresa (cuando `signup_creates_organization` está encendido y la persona llegó sin invitación). Con una invitación se une a esa empresa. |
+| Selector de empresas | No se muestra. | Lista las empresas de la cuenta (`GET /me/organizations`) y cambia de empresa (`POST /me/organization`); enlaza a las invitaciones pendientes. |
+| Bienvenida (`/welcome`) | No se muestra. | Para una cuenta que aún no está en ninguna empresa: un paso, el nombre de la empresa (cuando `can_create_organization` está encendido). Las invitaciones que esperan a la cuenta se listan sobre el formulario. Si la cuenta no puede crear empresas (solo por invitación), dice que espera una invitación. |
+| Mi cuenta, luego Empresas (`/account/companies`) | No se muestra (responde no encontrado). | Las empresas de la cuenta (la misma lista del selector) y, debajo, las invitaciones que la esperan: aceptar una entra a esa empresa. |
+| Configuración de la empresa (`/org/settings`) | No se muestra. | La pestaña General (el nombre de la empresa, solo lectura sin el permiso para editar) y la zona de peligro: salir de la empresa y, para el dueño, cerrarla (con el aviso y el deshacer de un cierre programado). |
+| Miembros, invitaciones, roles de la empresa, facturación de la empresa | No se muestran. | El menú muestra cada área solo a un rol que tiene su permiso (`organization.member_read`, `organization.role_manage`, `organization.billing`...); el área de roles además necesita `org_custom_roles` encendido. |
+| Área de plataforma (`/platform/...`) | Usuarios, roles, auditoría y notificaciones, para los roles de plataforma. | Lo mismo, más la lista de **todas las empresas** de la plataforma. |
+| Facturación | El plan del usuario. | El plan de la empresa; solo quien tiene `organization.billing` lo cambia. |
+| Menús y botones | Salen de los permisos de `GET /me/context`. | Igual, con los permisos del rol **dentro de la empresa activa**. |
+
+Si un proyecto apaga un interruptor (por ejemplo `USERS_CAN_CREATE_ORGANIZATIONS` en `false`), la web oculta «crear empresa» sola en la siguiente lectura de las capacidades y muestra el motivo de `create_organization_denied`; el backend juzga cada petición de todos modos.
+
+## 11. Dónde leer más
+
+- [Multi-tenant (organizaciones)](modules/multi-tenant.md): aislamiento, miembros, invitaciones, cierre, lo que se agregó en 2.1, pruebas para estudiar.
+- [Roles y permisos](modules/roles-and-permissions.md): niveles, alcances, roles por empresa.
+- [Configuración](CONFIGURATION.md#tenancy): cada clave de `TENANCY` y si es en vivo.
+- [Facturación](modules/billing.md): quién es dueño de una suscripción en cada modo, asientos y pruebas.
+- [Primeros pasos](GETTING-STARTED.md): el instalador y sus atajos.
+- [Autenticación](modules/auth.md): `GET /me/context` y el registro.

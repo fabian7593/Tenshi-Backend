@@ -8,6 +8,7 @@ Every guide has the same shape: what it is, a small real example, how it works, 
 | Document | What you find |
 |---|---|
 | [Getting started](GETTING-STARTED.md) | Install, `npm run tenshi init`, first requests, your first feature from a spec |
+| [Choose the shape of your product](PRODUCT-SHAPES.md) | A plain SaaS or a SaaS with companies: how to choose at the start, how to change later, what the web shows |
 | [Learning path](LEARNING-PATH.md) | The ten steps from basics to advanced, with tests to study |
 | [Glossary](GLOSSARY.md) | Every term in one line |
 | [Working with Claude](WORKING-WITH-CLAUDE.md) | Build with an AI agent: skills, rules, a sample conversation |

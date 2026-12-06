@@ -5,7 +5,7 @@
 Reglas cortas, con un ejemplo real de cada una. Un test de convenciones (`test/unit/Conventions.test.ts`) y ESLint (`npm run lint`) revisan las que una máquina puede revisar.
 
 ## Contenido
-1. [Capas](#1-capas) · 2. [Carpeta del módulo](#2-carpeta-del-módulo) · 3. [Rutas](#3-rutas) · 4. [Nombres](#4-nombres) · 5. [Errores](#5-errores-un-solo-patrón) · 6. [Respuestas](#6-respuestas) · 7. [Comentarios](#7-comentarios) · 8. [Pruebas](#8-pruebas) · 9. [Imports](#9-imports-y-capas-del-repositorio) · 10. [Qué revisa la máquina](#10-qué-revisa-la-máquina)
+1. [Capas](#1-capas) · 2. [Carpeta del módulo](#2-carpeta-del-módulo) · 3. [Rutas](#3-rutas) · 4. [Nombres](#4-nombres) · 5. [Errores](#5-errores-un-solo-patrón) · 6. [Respuestas](#6-respuestas) · 7. [Comentarios](#7-comentarios) · 8. [Pruebas](#8-pruebas) · 9. [Imports](#9-imports-y-capas-del-repositorio) · 10. [Qué revisa la máquina](#10-qué-revisa-la-máquina) · 11. [Qué significa «terminado»](#11-qué-significa-terminado)
 
 Por qué existen estas reglas: mira [PATTERNS](PATTERNS.md), [SOLID](SOLID.md) y las [decisiones](adr/README.md). Para contribuir, lee [CONTRIBUTING](../../CONTRIBUTING.md).
 
@@ -154,6 +154,13 @@ export function canManageLevel(actor: RoleActor, level: number): boolean { ... }
 - `npm run lint`: sin variables ni imports sin usar, `prefer-const`, `no-var`, sin imports relativos en `tenshi/` ni `src/`, nada de `src/` importado desde `tenshi/`. A propósito no hay formateador.
 - `Conventions.test.ts`: todo módulo tiene su `defineModule`, permisos y pruebas; los permisos y eventos se llaman `module.action`; toda clave de `messages.json` se usa y toda clave nombrada existe; todo archivo de `tenshi/` tiene su comentario de cabecera; ningún módulo escribe su propio `answer<X>Error`; un módulo solo tiene las carpetas estándar.
 - `OpenApi.e2e.test.ts`: toda ruta construye primero su handler o está marcada con `noProbe()`.
+
+## 11. Qué significa «terminado»
+
+- **Documentado mientras se construye.** Un cambio está terminado solo cuando `docs/en` y `docs/es` (qué hace, cómo se configura, un ejemplo), el `CHANGELOG.md` y el mapa (`npm run tenshi map`) dicen qué cambió, con el detalle de un tutorial. Los docs deben bastar por sí solos: de ellos salen el sitio público de Tenshi y sus videotutoriales, hechos por personas y por agentes de IA.
+- **Una plantilla, configurada por proyecto.** Los módulos, la tenencia (`single` o `multi`), los tipos de SaaS, los pagos y la IA se eligen al empezar un proyecto y pueden cambiar después; muchos proyectos son un SaaS normal sin empresas ([Formas del producto](PRODUCT-SHAPES.md)). Cada función dice cómo se enciende y se apaga y cómo se comporta en cada modo.
+- **Tenshi 2.1 es la primera versión pública de 2.x.** No hay usuarios de 2.0: no se deja código, opción ni valor por defecto solo por compatibilidad con 2.0, ni se escribe «un cliente 2.0 sigue funcionando». Lo que sirve a proyectos que vienen de 1.x se queda (en el código, «before 2.0» quiere decir 1.x). El historial de `CHANGELOG.md` y `UPGRADING.md` se queda como está; los docs de los módulos describen cómo funcionan las cosas hoy.
+- **Código claro antes que ingenioso.** Patrones de diseño conocidos, una arquitectura clara y las estructuras de datos correctas, escrito para que un desarrollador junior lo lea y lo depure: funciones pequeñas con nombres que dicen qué hacen y comentarios que dicen por qué.
 
 ---
 **Anterior:** [SOLID](SOLID.md) · **Siguiente:** [Configuración](CONFIGURATION.md) · **Índice:** [Índice de la documentación](README.md)

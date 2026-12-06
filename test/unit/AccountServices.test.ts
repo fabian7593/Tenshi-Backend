@@ -6,6 +6,7 @@ import { RuleError } from '@TenshiJS/errors/RuleError';
 import { answerRuleError, RuleTable } from '@TenshiJS/errors/answerRuleError';
 import EmailService from '@TenshiJS/services/EmailServices/EmailService';
 import { OAuthError } from '@TenshiJS/oauth/OAuthErrors';
+import { sha256Hex } from '@TenshiJS/security/randomTokens';
 import { createSignedDownload } from '@TenshiJS/uploads/SignedDownloads';
 import { AuthRuleError, AuthService } from '@TenshiJS/builtin/auth/services/AuthService';
 import { AUTH_RULES, SESSION_LIMIT_RULES } from '@TenshiJS/builtin/auth/utils/AuthErrorRules';
@@ -215,12 +216,23 @@ describe('OAuthLoginService: the exchange code and the unlink of a provider', ()
     afterAll(() => jest.restoreAllMocks());
 
     it('a login needs a code that works', async () => {
-        expect((await thrown(() => build(null, []).login(undefined, noRequest))).code).toBe('required_fields');
-        expect((await thrown(() => build(null, []).login('  ', noRequest))).code).toBe('required_fields');
-        expect((await thrown(() => build(null, [], null).login('used-code', noRequest))).code).toBe('invalid_code');
+        const clientState = 'client-state-0123456789';
+        expect((await thrown(() => build(null, []).login(undefined, noRequest, clientState))).code).toBe('required_fields');
+        expect((await thrown(() => build(null, []).login('  ', noRequest, clientState))).code).toBe('required_fields');
+        expect((await thrown(() => build(null, [], null).login('used-code', noRequest, clientState))).code).toBe('invalid_code');
         const user = { id: 3, is_deleted: false, account_status: 'active' };
-        expect(await build(user, [], { userId: '3', payload: { provider: 'google' } }).login('good-code', noRequest))
+        const ticket = { userId: '3', payload: { provider: 'google', stateHash: sha256Hex(clientState) } };
+        expect(await build(user, [], ticket).login('good-code', noRequest, clientState))
             .toEqual({ step: 'done', data: { id: 3, method: 'oauth', provider: 'google' } });
+    });
+
+    it('a login needs the client_state of its start: without it, or with another one, the code does not work', async () => {
+        const user = { id: 3, is_deleted: false, account_status: 'active' };
+        const ticket = { userId: '3', payload: { provider: 'google', stateHash: sha256Hex('client-state-0123456789') } };
+        expect((await thrown(() => build(user, [], ticket).login('good-code', noRequest, undefined))).code).toBe('invalid_code');
+        expect((await thrown(() => build(user, [], ticket).login('good-code', noRequest, 'client-state-other-value'))).code).toBe('invalid_code');
+        // A code without the hash of a client_state is never accepted
+        expect((await thrown(() => build(user, [], { userId: '3', payload: { provider: 'google' } }).login('good-code', noRequest, 'client-state-0123456789'))).code).toBe('invalid_code');
     });
 
     it('never removes the only way to log in', async () => {

@@ -69,7 +69,7 @@
     "OAUTH_PROVIDER_ALREADY_LINKED": "This account already has an account of that provider: unlink it first",
     "OAUTH_IDENTITY_IN_USE": "That provider account is already linked to another user",
     "OAUTH_ACCOUNT_DISABLED": "The account cannot be used: it is suspended, closed or deleted",
-    "OAUTH_INVALID_CLIENT_STATE": "The state must have 16 to 128 characters of A-Z, a-z, 0-9, dot, underscore, tilde and hyphen",
+    "OAUTH_INVALID_CLIENT_STATE": "The client_state is required and must have 16 to 128 characters of A-Z, a-z, 0-9, dot, underscore, tilde and hyphen",
     "OAUTH_UNLINKED": "The login provider was unlinked from the account",
     "OAUTH_NOT_LINKED": "This provider is not linked to your account",
     "OAUTH_LAST_LOGIN_METHOD": "This is your only way to log in: set a password (forgot password) or link another provider first",

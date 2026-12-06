@@ -92,7 +92,7 @@ The installer asks one question at a time and always recommends an answer. When 
 1. asks the **first question, a shortcut** that chooses the modules for you (the table below);
 2. asks for the identity of the project (name, description);
 3. asks for the database (type, host, port, name, user) and then the **password at a hidden prompt**;
-4. with "Choose one by one" it asks which optional modules you want (their dependencies are turned on for you); then single or multi tenancy, payment providers, AI provider and credits, embeddings (it warns about cost), cache driver, file storage and email provider;
+4. with "Choose one by one" it asks which optional modules you want (their dependencies are turned on for you); then what kind of SaaS it is (a plain SaaS with one account per person, or one with companies: see [Choose the shape of your product](PRODUCT-SHAPES.md)), payment providers, AI provider and credits, embeddings (it warns about cost), cache driver, file storage and email provider;
 5. asks **which environments** you want files for (`local`, `dev`, `staging`, `prod`);
 6. asks for the super administrator email and a hidden password;
 7. writes a **small** `tenshi-config.json` (the core and what you chose, without any secret), one `tenshi-config.<environment>.json` for each environment, and a `.env` file (what you typed, plus random keys for tokens and encryption; `CHANGE_ME` where only you have the value, such as a provider API key);
@@ -100,6 +100,8 @@ The installer asks one question at a time and always recommends an answer. When 
 9. prints the next steps.
 
 ### The shortcuts (presets)
+
+Whether your product has companies is a separate question, asked after the shortcut: read [Choose the shape of your product](PRODUCT-SHAPES.md) before you answer it.
 
 | Shortcut | What it turns on (besides the core: login, users, roles, audit, privacy) | `--preset=` |
 |----------|---------------------------------------------------------------------------|-------------|

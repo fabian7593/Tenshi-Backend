@@ -2195,7 +2195,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{host}}/auth/oauth/{{provider}}/start",
+              "raw": "{{host}}/auth/oauth/{{provider}}/start?client_state={{client_state}}",
               "host": [
                 "{{host}}"
               ],
@@ -2208,12 +2208,11 @@
               "query": [
                 {
                   "key": "client_state",
-                  "value": "",
-                  "disabled": true
+                  "value": "{{client_state}}"
                 }
               ]
             },
-            "description": "Public (no API key, no JWT): a link the browser opens. Answers 302 to the login page of the provider. Optional query ?client_state=: a random value of 16 to 128 characters (A-Z a-z 0-9 . _ ~ -) that the client keeps (sessionStorage) and sends again to POST /auth/oauth/exchange; it ties the login to the browser that began it (only its SHA-256 is stored, and it is never sent to the provider). Tenshi Frontend always sends it. Errors: 404 data { reason: \"unknown_provider\" | \"disabled\" }, 503 \"not_configured\", 400 \"invalid_client_state\"."
+            "description": "Public (no API key, no JWT): a link the browser opens. Answers 302 to the login page of the provider. Required query ?client_state=: a random value of 16 to 128 characters (A-Z a-z 0-9 . _ ~ -) that the client makes, keeps (a web page: sessionStorage; an app or a CLI: memory or its secure storage) and sends again to POST /auth/oauth/exchange; it ties the login to the client that began it (only its SHA-256 is stored, and it is never sent to the provider). Tenshi Frontend always sends it. Errors: 404 data { reason: \"unknown_provider\" | \"disabled\" }, 503 \"not_configured\", 400 \"invalid_client_state\" (missing or not valid)."
           },
           "response": []
         },
@@ -2248,7 +2247,7 @@
                 }
               }
             },
-            "description": "Public (API key, no JWT). The code works once and lives OAUTH.EXCHANGE_CODE_TTL_SECONDS. When the login began with ?client_state=, the same value must be sent as client_state: another value, or none, answers 401 like a wrong code (and burns the code). A login that began without client_state works as in 2.0. With 2FA on it answers the challenge of POST /auth/2fa/verify. Errors: 401 data { reason: \"invalid_code\" }, 400 for a body without code."
+            "description": "Public (API key, no JWT). The code works once and lives OAUTH.EXCHANGE_CODE_TTL_SECONDS. The client_state is required and must be the same value the client gave to start: another value, or none, answers 401 like a wrong code (and burns the code). With 2FA on it answers the challenge of POST /auth/2fa/verify. Errors: 401 data { reason: \"invalid_code\" }, 400 for a body without code."
           },
           "response": []
         },
@@ -11598,6 +11597,10 @@
     },
     {
       "key": "authorization",
+      "value": ""
+    },
+    {
+      "key": "client_state",
       "value": ""
     },
     {

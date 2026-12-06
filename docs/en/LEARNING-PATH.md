@@ -34,6 +34,7 @@ Read these when you need them; they follow the same template.
 
 | Guide | When |
 |---|---|
+| [Choose the shape of your product](PRODUCT-SHAPES.md) | before `npm run tenshi init`: a plain SaaS or a SaaS with companies, and how to change it later |
 | [Webhooks](modules/webhooks.md) | you send events to other systems |
 | [Uploads](modules/uploads.md) | big files, resumable uploads, CSV imports |
 | [OpenAPI, Postman and the client](modules/openapi-and-generator.md) | you change routes or publish an API contract |

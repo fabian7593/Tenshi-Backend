@@ -5,7 +5,7 @@ Everything repetitive is done by a script; you decide with the user what to buil
 
 ## Rules
 
-0. **Read the map first.** `.tenshi/map.md` (made by `npm run tenshi map`) lists every module with its main files, its routes and who may call them, its events, its tables and its tests. Read it before you search the code, and open only the files it points to: it saves a lot of tokens. After you add or change a module, a route or a table, run `npm run tenshi map` again.
+0. **Read the map first.** `.tenshi/map.md` (made by `npm run tenshi map`) lists every module with its files, routes (and who may call them), events, tables and tests. Read it before searching the code and open only the files it points to. After you change a module, a route or a table, run it again.
 1. **Script first, LLM second.** Do not write by hand what a command generates (modules, entities, migrations, DTOs,
    routes, tests, `openapi.json`, the Postman collection, the TypeScript client).
 2. **Never a secret in a command or in a file that is committed** (passwords, API keys, tokens). The user types them in
@@ -18,6 +18,7 @@ Everything repetitive is done by a script; you decide with the user what to buil
 6. **After changing a route:** `npm run contract`.
 7. **Lists and permissions:** `get_all` takes `sort`, `order`, `q`, filters declared with `defineListSpec` + `.setListQuery(spec)`; a permission has a `scope` (`platform` or `organization`). Every route needs an OpenAPI example.
 8. **Follow the conventions** of `docs/en/CONVENTIONS.md` (names, errors, headers, tests); `npm run lint` and the convention tests check them.
+9. **Done** = CONVENTIONS §11 (docs en/es, CHANGELOG, map; per project; no 2.0-only paths; clear code).
 
 ## Commands
 
@@ -33,13 +34,13 @@ Everything repetitive is done by a script; you decide with the user what to buil
 | Contract | `npm run contract` (`-- --check` only compares) |
 | Map of the project | `npm run tenshi map` (`.tenshi/map.md`, `-- --check` only compares) |
 | API keys | `npm run tenshi apikey create -- --name="Web"` (shown once), `apikey list`, `apikey revoke <id>` |
-| Tenancy | `npm run tenancy:status`, `tenancy:to-multi`, `tenancy:to-single`, `tenancy:admin-role` |
+| Tenancy | `npm run tenancy:status`, `tenancy:to-multi`, `tenancy:to-single` |
 | Check an environment (CI/CD) | `npm run tenshi config check -- --env=staging` (prints names, never values) |
 | Verify | `npm run typecheck`, `npm audit`, `npm run test:unit`, `npm run test:integration`, `npm run test:e2e` (or `npm run test:modules`: only the core and the modules that are on) |
 
 Spec examples and its JSON Schema: `automation/specs/`.
 
-Configuration: `TENSHI_ENV=staging` reads `tenshi-config.staging.json` (no secrets in it; the secrets are in `.env` or in `TENSHI_*` variables). `npm run tenshi init` asks a shortcut first (Basic, SaaS, SaaS with AI, one by one) and writes a small config: only the core and the chosen modules.
+Configuration: `TENSHI_ENV=staging` reads `tenshi-config.staging.json` (no secrets: they go in `.env` or `TENSHI_*` variables). `npm run tenshi init` asks a shortcut first (Basic, SaaS, SaaS with AI, one by one) and writes a small config: only the core and the chosen modules.
 Commits carry `Signed-off-by` (`git commit -s`, the DCO). The code of conduct is `CODE_OF_CONDUCT.md`.
 
 ## Workflows

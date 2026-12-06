@@ -63,6 +63,7 @@ Compruébalo: `curl http://localhost:3000/health`. Necesitas Node.js 22.13+ y Ma
 
 ## ¿A dónde voy ahora?
 - **Empezar a construir:** [Primeros pasos](docs/es/GETTING-STARTED.md)
+- **Elegir la forma de tu producto** (SaaS normal o SaaS con empresas): [Elige la forma de tu producto](docs/es/PRODUCT-SHAPES.md)
 - **Aprender paso a paso:** [Ruta de aprendizaje](docs/es/LEARNING-PATH.md)
 - **Entender el diseño:** [Arquitectura](docs/es/ARCHITECTURE.md)
 - **Escribir código a la manera de Tenshi:** [Convenciones](docs/es/CONVENTIONS.md)

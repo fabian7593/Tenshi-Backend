@@ -3,7 +3,7 @@
 Short rules, one real example each. A convention test (`test/unit/Conventions.test.ts`) and ESLint (`npm run lint`) check the ones a machine can check.
 
 ## Contents
-1. [Layers](#1-layers) · 2. [Module folder](#2-module-folder) · 3. [Routes](#3-routes) · 4. [Names](#4-names) · 5. [Errors](#5-errors-one-pattern) · 6. [Answers](#6-answers) · 7. [Comments](#7-comments) · 8. [Tests](#8-tests) · 9. [Imports](#9-imports-and-layers-of-the-repository) · 10. [What the machine checks](#10-what-the-machine-checks)
+1. [Layers](#1-layers) · 2. [Module folder](#2-module-folder) · 3. [Routes](#3-routes) · 4. [Names](#4-names) · 5. [Errors](#5-errors-one-pattern) · 6. [Answers](#6-answers) · 7. [Comments](#7-comments) · 8. [Tests](#8-tests) · 9. [Imports](#9-imports-and-layers-of-the-repository) · 10. [What the machine checks](#10-what-the-machine-checks) · 11. [Definition of done](#11-definition-of-done)
 
 Why these rules exist: see [PATTERNS](PATTERNS.md), [SOLID](SOLID.md) and the [decisions](adr/README.md). To contribute, read [CONTRIBUTING](../../CONTRIBUTING.md).
 
@@ -152,6 +152,13 @@ export function canManageLevel(actor: RoleActor, level: number): boolean { ... }
 - `npm run lint`: no unused variables or imports, `prefer-const`, `no-var`, no relative imports in `tenshi/` and `src/`, nothing of `src/` imported from `tenshi/`. There is no formatter on purpose.
 - `Conventions.test.ts`: every module has its `defineModule`, permissions and tests; permissions and events are named `module.action`; every key of `messages.json` is used and every named key exists; every file of `tenshi/` has its header block; no module writes its own `answer<X>Error`; a module has only the standard folders.
 - `OpenApi.e2e.test.ts`: every route builds its handler first or is marked `noProbe()`.
+
+## 11. Definition of done
+
+- **Documented as it is built.** A change is finished only when `docs/en` and `docs/es` (what it does, how to configure it, an example), `CHANGELOG.md` and the map (`npm run tenshi map`) say what changed, at the level of detail of a tutorial. The docs must stand on their own: the public site of Tenshi and its video tutorials are made from them, by people and by AI agents.
+- **A template, configured per project.** Modules, tenancy (`single` or `multi`), the shapes of SaaS, payments and AI are chosen when a project starts and can change later; many projects are a plain SaaS with no companies ([Product shapes](PRODUCT-SHAPES.md)). Every feature says how it is turned on and off and how it behaves in each mode.
+- **Tenshi 2.1 is the first public release of 2.x.** There are no 2.0 users: keep no code paths, options or defaults only for compatibility with 2.0, and do not write "a 2.0 client keeps working". What serves projects that come from 1.x stays (in the code, "before 2.0" means 1.x). The history in `CHANGELOG.md` and `UPGRADING.md` stays as it is; the module docs describe how things work today.
+- **Clear code over clever code.** Known design patterns, a clear architecture and the right data structures, written so that a junior developer can read and debug it: small functions with names that say what they do, comments that say why.
 
 ---
 **Previous:** [SOLID](SOLID.md) · **Next:** [Configuration](CONFIGURATION.md) · **Index:** [Documentation index](README.md)

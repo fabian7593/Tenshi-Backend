@@ -264,6 +264,8 @@ this.describe("post", "/me/credits/packs/:id/purchase", {
 
 ### 3.1 Respuestas con tipo: `namedSchema` (2.1i)
 
+`describe(method, path, { query, queryRequired })` documenta los parámetros de consulta de una ruta: `query` da el esquema de cada uno y `queryRequired` lista los nombres obligatorios (los demás son opcionales); `openapi.json` los marca `required: true`. Ejemplo: `GET /auth/oauth/:provider/start` exige `client_state`.
+
 `describe(method, path, { response, responseExample })` dice qué es `data`. Para una respuesta que comparten varias rutas, regístrala una vez: `const MEMBER = namedSchema("OrganizationMember", { type: "object", required: [...], properties: {...} })` (`tenshi/openapi/NamedSchemas.ts`) y usa el `$ref` que devuelve donde va el schema. El documento deja en `components.schemas` solo los schemas a los que apunta alguna ruta (así un módulo apagado no deja nada), y registrar un nombre dos veces con otra definición detiene el arranque. Un cliente generado recibe tipos reales en vez de `unknown`. Los schemas de las organizaciones están en `tenshi/builtin/organization/OrganizationSchemas.ts` y los de la facturación en `tenshi/builtin/billing/BillingSchemas.ts`; `test/e2e/ContractResponsesOrganizations.e2e.test.ts` y `test/e2e/ContractResponsesBilling.e2e.test.ts` comparan respuestas reales con ellos (`test/support/schemaCheck.ts`). El dinero es un entero en unidades menores con un texto `..._display`; una fecha es un texto ISO 8601 o `null`.
 
 ## 4. Por qué se hizo así

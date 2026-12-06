@@ -236,7 +236,8 @@ function parametersOf(route: DocumentedRoute, context: BuildContext): Array<Reco
     // describe() replaces what the probe found
     if (route.description?.query) {
         query.clear();
-        for (const [field, schema] of Object.entries(route.description.query)) query.set(field, { schema, required: false });
+        const requiredNames = route.description.queryRequired ?? [];
+        for (const [field, schema] of Object.entries(route.description.query)) query.set(field, { schema, required: requiredNames.includes(field) });
     }
     // The list convention the route allows: sort, order, q and its filters (tenshi/generics/ListQuery.ts)
     if (route.listSpec !== null) {

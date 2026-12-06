@@ -20,9 +20,9 @@ import { answerLogin } from "@TenshiJS/builtin/auth/services/answerLogin";
 /*
     The routes of the social login (see OAuthRoutes.ts):
 
-      GET    /auth/oauth/:provider/start      (browser)  ?client_state= (optional, ties the login to the browser) -> 302 to the provider
+      GET    /auth/oauth/:provider/start      (browser)  ?client_state= (required, ties the login to the client) -> 302 to the provider
       GET    /auth/oauth/:provider/callback   (browser)  -> 302 to OAUTH.FRONTEND_REDIRECT_URL?code=...  (a link: ?code=...&mode=link)
-      POST   /auth/oauth/exchange             { code, client_state? }  -> the tokens (or the 2FA challenge)
+      POST   /auth/oauth/exchange             { code, client_state }   -> the tokens (or the 2FA challenge)
       POST   /auth/oauth/:provider/link       (JWT)      -> { authorization_url } to link a provider
       POST   /auth/oauth/link/confirm         (JWT)      { code } -> links the provider, if this session started the link
       GET    /auth/oauth/identities           (JWT)      -> the linked providers
@@ -100,7 +100,7 @@ export default class OAuthController extends GenericController {
     async start(reqHandler: RequestHandler): Promise<any> {
         try {
             const clientState = reqHandler.getRequest().query?.client_state;
-            const authorizationUrl = await this.oauth.start(this.provider(reqHandler), { clientState: typeof clientState === "string" ? clientState : null });
+            const authorizationUrl = await this.oauth.start(this.provider(reqHandler), { clientState });
             reqHandler.getResponse().setHeader("Cache-Control", "no-store");
             return reqHandler.getResponse().redirect(302, authorizationUrl);
         } catch (error) {
@@ -131,7 +131,7 @@ export default class OAuthController extends GenericController {
         }
     }
 
-    /** POST /auth/oauth/exchange { code, client_state? }: the tokens of the user of the code (or the 2FA challenge). */
+    /** POST /auth/oauth/exchange { code, client_state }: the tokens of the user of the code (or the 2FA challenge). */
     async exchange(reqHandler: RequestHandler): Promise<any> {
         try {
             return answerLogin(this.httpExec(reqHandler), await this.oauth.login(reqHandler.getRequest().body?.code, reqHandler, reqHandler.getRequest().body?.client_state));

@@ -63,6 +63,7 @@ Check it: `curl http://localhost:3000/health`. You need Node.js 22.13+ and Maria
 
 ## Where do I go next?
 - **Start building:** [Getting started](docs/en/GETTING-STARTED.md)
+- **Choose the shape of your product** (plain SaaS or SaaS with companies): [Choose the shape of your product](docs/en/PRODUCT-SHAPES.md)
 - **Learn step by step:** [Learning path](docs/en/LEARNING-PATH.md)
 - **Understand the design:** [Architecture](docs/en/ARCHITECTURE.md)
 - **Write code the Tenshi way:** [Conventions](docs/en/CONVENTIONS.md)

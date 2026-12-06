@@ -170,7 +170,7 @@ sequenceDiagram
     participant B as Browser (front end)
     participant T as Tenshi
     participant P as Provider (Google...)
-    B->>T: GET /auth/oauth/google/start
+    B->>T: GET /auth/oauth/google/start?client_state=VALUE
     T-->>B: 302 to the provider (state, nonce, PKCE challenge)
     B->>P: the person logs in and accepts
     P-->>B: 302 to /auth/oauth/google/callback?code&state
@@ -178,13 +178,13 @@ sequenceDiagram
     T->>P: exchange code + PKCE verifier + client secret
     P-->>T: id_token (signed)
     T-->>B: 302 to OAUTH.FRONTEND_REDIRECT_URL?code=ONE-TIME
-    B->>T: POST /auth/oauth/exchange { code }
+    B->>T: POST /auth/oauth/exchange { code, client_state }
     T-->>B: access_token + refresh_token
 ```
 
 Los tres pasos de abajo son reales, ejecutados contra un proveedor falso que las pruebas levantan en `127.0.0.1` (nada sale de la máquina). El proveedor Google de Tenshi es el mismo código que habla con Google.
 
-**1. Inicio.** La respuesta es un `302` cuyo `Location` es la página de inicio de sesión del proveedor con estos parámetros de consulta:
+**1. Inicio** (`GET /auth/oauth/google/start?client_state=<valor-aleatorio>`, ver *Atar el inicio de sesión al cliente* abajo). La respuesta es un `302` cuyo `Location` es la página de inicio de sesión del proveedor con estos parámetros de consulta:
 
 ```json
 {
@@ -244,16 +244,40 @@ El mismo código por segunda vez da `401`: `"The login code expired or was alrea
 }
 ```
 
-#### Atar el inicio de sesión al navegador (`client_state`)
+#### Atar el inicio de sesión al cliente (`client_state`, obligatorio)
 
-Sin más, quien tenga un código de exchange puede canjearlo. Para atar un inicio de sesión al navegador que lo empezó, el front end genera un valor aleatorio (de 16 a 128 caracteres de `A-Z a-z 0-9 . _ ~ -`), lo guarda (por ejemplo en `sessionStorage`) y lo envía dos veces:
+Todo inicio de sesión con un proveedor lleva un `client_state`: un valor aleatorio que **el cliente genera y guarda**, y envía dos veces. Ata el inicio de sesión al cliente que lo empezó, de modo que un código de un solo uso que otra persona robe o reciba no se pueda canjear por tokens. El valor tiene de 16 a 128 caracteres de `A-Z a-z 0-9 . _ ~ -`.
 
 ```text
 GET  /auth/oauth/google/start?client_state=<valor-aleatorio>
 POST /auth/oauth/exchange   { "code": "<codigo-de-exchange>", "client_state": "<valor-aleatorio>" }
 ```
 
-Tenshi guarda solo el SHA-256 del valor y nunca se lo envía al proveedor. En el exchange debe coincidir: otro valor, o ninguno, responde `401` (`data.reason` `invalid_code`) y quema el código. Un inicio de sesión que empezó **sin** `?client_state=` funciona exactamente como en 2.0 (una versión menor no rompe nada con la configuración por defecto). **Tenshi Frontend siempre ata el inicio de sesión.** Un valor que no tiene de 16 a 128 caracteres seguros para URL responde `400` (`invalid_client_state`) en `start`.
+- **En `start`** es obligatorio: sin él, o con un valor que no tiene de 16 a 128 caracteres seguros para URL, la respuesta es `400` con `data.reason` `invalid_client_state`.
+- **En `exchange`** es obligatorio y debe ser el mismo valor: otro valor, o ninguno, responde `401` (`data.reason` `invalid_code`) y quema el código, como un código equivocado.
+- Tenshi guarda solo el SHA-256 del valor (junto con el código de exchange) y nunca se lo envía al proveedor.
+- Vincular un proveedor a una cuenta (`/link` y `link/confirm`) no lo usa: ya está atado a la sesión que lo pidió.
+
+**Tenshi Frontend** genera el valor, lo guarda en `sessionStorage` y lo envía por ti. Un cliente que no es una página web (una app móvil, una herramienta de línea de comandos) hace los mismos tres pasos por su cuenta:
+
+1. Generar un valor aleatorio con el generador seguro de la plataforma, antes de abrir la página de inicio de sesión.
+2. Guardarlo donde la app lo pueda leer de nuevo (en memoria mientras el inicio de sesión está abierto, o en el almacenamiento seguro del sistema) y ponerlo en la dirección de `start`.
+3. Cuando vuelva el código, enviarlo con el mismo valor a `exchange`; después olvidar el valor.
+
+```ts
+// Una herramienta de línea de comandos o una app (Node.js): un valor por intento de inicio de sesión
+import { randomBytes } from "node:crypto";
+
+const clientState = randomBytes(32).toString("base64url");     // 43 caracteres, seguros para URL
+const startUrl = `https://api.example.com/auth/oauth/google/start?client_state=${clientState}`;
+// 1. Abrir startUrl en el navegador del sistema. 2. La persona inicia sesión y la redirección trae ?code=...
+// 3. Enviar el código con el mismo valor:
+const answer = await fetch("https://api.example.com/auth/oauth/exchange", {
+  method: "POST",
+  headers: { "Content-Type": "application/json", "x-api-key": API_KEY },
+  body: JSON.stringify({ code, client_state: clientState }),
+});
+```
 
 #### Vincular un proveedor (atado a la sesión)
 
@@ -280,8 +304,8 @@ Las rutas que responden JSON ponen un código estable en `data.reason` (el texto
 | `disabled` | start, link (404) | `MODULES.oauth` o `OAUTH.PROVIDERS.<NAME>.ENABLED` está apagado |
 | `unknown_provider` | start, link (404) | no hay un proveedor registrado con ese nombre |
 | `not_configured` | start, link (503) | está encendido pero le falta `CLIENT_ID`, `CLIENT_SECRET` o `REDIRECT_URI` |
-| `invalid_client_state` | start (400) | el `client_state` no tiene de 16 a 128 caracteres seguros para URL |
-| `invalid_code` | exchange, confirm (401) | el código no existe, ya se usó, venció, es de otra clase, o el `client_state` no coincide |
+| `invalid_client_state` | start (400) | falta el `client_state` o no tiene de 16 a 128 caracteres seguros para URL |
+| `invalid_code` | exchange, confirm (401) | el código no existe, ya se usó, venció, es de otra clase, o falta el `client_state` o no coincide |
 | `link_session_mismatch` | confirm (403) | la vinculación la empezó otra sesión |
 | `identity_in_use` | confirm (409), `?error=` | esa cuenta del proveedor es de otro usuario |
 | `provider_already_linked` | confirm (409), `?error=` | la cuenta ya tiene una cuenta de ese proveedor |
@@ -488,7 +512,7 @@ flowchart TD
 1. `start` crea un **ticket de estado** en `auth_tickets` (una tabla de valores de vida corta y un solo uso) con un `nonce` aleatorio y un verificador PKCE. Solo se guarda el SHA-256 del valor.
 2. `callback` consume el estado (una vez), envía el `code` más el verificador PKCE y el client secret al proveedor, y verifica el `id_token`: firma contra el JWKS del proveedor (en caché), emisor, audiencia, expiración y nonce.
 3. Busca al usuario: una identidad ya vinculada; si no, un usuario con el mismo correo **solo si el proveedor dice que el correo está verificado**; si no, una cuenta nueva con `OAUTH.DEFAULT_ROLE` (solo si `OAUTH.ALLOW_SIGNUP`).
-4. Emite un ticket `oauth_exchange` de un solo uso (`OAUTH.EXCHANGE_CODE_TTL_SECONDS`, 60 s; con el SHA-256 del `client_state` cuando el inicio de sesión se ató al navegador) y redirige al front end. `exchange` lo consume, comprueba el `client_state` y llama a `continueLogin`, así que una persona con 2FA recibe el mismo desafío que con una contraseña.
+4. Emite un ticket `oauth_exchange` de un solo uso (`OAUTH.EXCHANGE_CODE_TTL_SECONDS`, 60 s; con el SHA-256 del `client_state` del inicio de sesión) y redirige al front end. `exchange` lo consume, comprueba el `client_state` y llama a `continueLogin`, así que una persona con 2FA recibe el mismo desafío que con una contraseña.
 5. El callback de una **vinculación** no vincula: emite un ticket `oauth_link` de un solo uso que guarda a la persona del proveedor y al usuario que lo pidió, y `POST /auth/oauth/link/confirm` la vincula solo para ese usuario (ver arriba). Qué proveedores existen es trabajo de `OAuthProviderRegistry`; el servicio nunca nombra uno.
 
 **Configuración.** Los valores por defecto y la lista completa están en [la referencia de configuración](../CONFIGURATION.md); las claves de esta guía:
