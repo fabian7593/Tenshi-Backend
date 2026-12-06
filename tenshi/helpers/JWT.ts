@@ -29,6 +29,11 @@ function claimsOf(source: JWTObject): JWTObject {
     if (typeof source.org === 'string' && source.org !== '' && typeof source.org_role === 'string' && source.org_role !== '') {
         claims.org = source.org;
         claims.org_role = source.org_role;
+        // A support visit keeps its claim in every token it makes (the refresh included)
+        const sup = source.sup;
+        if (sup && (sup.m === 'read' || sup.m === 'write') && typeof sup.v === 'string' && sup.v !== '' && typeof sup.u === 'number') {
+            claims.sup = { m: sup.m, v: sup.v, u: sup.u };
+        }
     }
     return claims;
 }

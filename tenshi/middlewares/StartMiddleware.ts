@@ -12,6 +12,7 @@ import { clientIpAddress } from 'tenshi/utils/trustedClientIp';
 import { isPublicPath, routesOf } from 'tenshi/middlewares/PublicRoutes';
 import { isMultiTenant } from 'tenshi/tenancy/Tenancy';
 import { runWithTenant } from 'tenshi/tenancy/TenantContext';
+import { platformGuard } from 'tenshi/tenancy/PlatformGuard';
 import { eventContextOf } from 'tenshi/events/EventContext';
 import { inProcessIdentityOf } from 'tenshi/helpers/InProcessRequest';
 
@@ -97,6 +98,11 @@ async function StartMiddleware(req : Request, res: Response, next: NextFunction)
     res.locals.validation = validation;
     res.locals.ipAddress = ipAddress;
     res.locals.deviceInfo = deviceInfo;
+
+    // Multi-tenant: a suspended company and the support visits of the super admin (see tenshi/tenancy/PlatformGuard.ts)
+    if (nextMethod && jwtData !== null && inProcessIdentity === null && !isPageOutJwt && await platformGuard(req, httpExec, jwtData)) {
+        return;
+    }
 
     // Execute the next middleware if the request can proceed
     if(nextMethod){

@@ -26,6 +26,11 @@ export function eventContextOf(res: Response | null | undefined, actorId: string
     if (typeof locals.jwtData?.org === "string" && locals.jwtData.org !== "") {
         context.organizationId = locals.jwtData.org;
     }
+    // A support visit: every audit row of the request says it (via support and the visit)
+    const support = locals.jwtData?.sup;
+    if (support && typeof support.v === "string" && (support.m === "read" || support.m === "write")) {
+        context.support = { visitId: support.v, mode: support.m };
+    }
     return context;
 }
 

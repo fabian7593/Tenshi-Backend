@@ -8,6 +8,7 @@ import { PasswordPolicy, answerPasswordPolicy, subjectOfBody } from "tenshi/secu
 import { isSuperAdminRole } from "tenshi/rbac/SuperAdmin";
 import { getPermissionService } from "tenshi/rbac/PermissionService";
 import { legacyPermissionKey } from "tenshi/rbac/PermissionCatalog";
+import { answerSupportNotAllowed, supportDenies } from "tenshi/tenancy/PlatformGuard";
 
 import { FindManyOptions } from 'typeorm';
 import { merge } from 'lodash';
@@ -102,6 +103,10 @@ export default  class GenericValidation{
         // which clients read as "log in again")
         if (!decision.allowed) {
             return httpAction.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+        }
+        // A support visit in write mode may not hand the company over nor close it (403 support_not_allowed)
+        if (supportDenies(reqHandler.getResponse().locals.jwtData, key)) {
+            return answerSupportNotAllowed(httpAction);
         }
         if (decision.scope === "own") {
             if (ownerFieldOf(reqHandler) === null) {

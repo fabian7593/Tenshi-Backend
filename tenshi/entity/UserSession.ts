@@ -2,7 +2,7 @@ import { Entity, PrimaryColumn, Column, Index } from "typeorm";
 import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /** How a session started ("switch": another session changed its organization, multi-tenant). */
-export type SessionMethod = "password" | "oauth" | "switch";
+export type SessionMethod = "password" | "oauth" | "switch" | "support";
 
 /** Why a session ended. */
 export type SessionEndReason =
@@ -16,7 +16,9 @@ export type SessionEndReason =
   | "email_changed"
   // A2b (multi-tenant): the user changed of organization, left it or was removed, got another role
   // in it, or the organization was closed
-  | "organization_switched" | "organization_removed" | "organization_role_changed" | "organization_closed";
+  | "organization_switched" | "organization_removed" | "organization_role_changed" | "organization_closed"
+  // The platform console: the organization was suspended, or a support visit ended (by itself, by the super admin or by a new visit)
+  | "organization_suspended" | "support_ended";
 
 /**
  * One session of a user (table user_sessions): from a login until its logout, its revocation or

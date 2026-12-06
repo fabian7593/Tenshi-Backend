@@ -15,6 +15,13 @@ export interface ActiveMembership extends OrganizationClaim {
     lastUsedAt: Date | null;
 }
 
+/** One active membership in a company that is active or suspended (the list "my companies" shows both). */
+export interface MyMembership extends ActiveMembership {
+    status: "active" | "suspended";
+    /** Why the company is suspended (null when it is not); only the owner of the company may be told */
+    suspendedReason: string | null;
+}
+
 const ACTIVE_MEMBERSHIPS =
     "SELECT m.organization_id, m.role_code, m.last_used_at, o.name FROM organization_members m " +
     "INNER JOIN organizations o ON o.id = m.organization_id AND o.status = 'active' AND o.is_deleted = 0 " +
@@ -26,6 +33,18 @@ function toMembership(row: any): ActiveMembership {
 
 async function managerOf(manager: EntityManager | null): Promise<EntityManager> {
     return manager ?? (await Database.getInstance()).manager;
+}
+
+/** The memberships of [userId] in companies that are active or suspended, the one used last first (then the oldest). */
+export async function myMembershipsOf(userId: string, manager: EntityManager | null = null): Promise<MyMembership[]> {
+    const rows = await (await managerOf(manager)).query(
+        "SELECT m.organization_id, m.role_code, m.last_used_at, o.name, o.status, o.suspended_reason FROM organization_members m " +
+        "INNER JOIN organizations o ON o.id = m.organization_id AND o.status IN ('active', 'suspended') AND o.is_deleted = 0 " +
+        "WHERE m.user_id = ? AND m.status = 'active' AND m.is_deleted = 0 " +
+        "ORDER BY m.last_used_at IS NULL, m.last_used_at DESC, m.created_date ASC, m.id ASC LIMIT 500", [userId]);
+    return rows.map((row: any): MyMembership => ({
+        ...toMembership(row), status: row.status === "suspended" ? "suspended" : "active", suspendedReason: row.suspended_reason ?? null,
+    }));
 }
 
 /** The active memberships of [userId], the one used last first (then the oldest). */

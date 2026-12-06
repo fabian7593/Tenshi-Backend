@@ -135,6 +135,8 @@ export class PaymentMaintenance {
         const plan = await getPlan(subscription.plan_code);
         // The price it is on, or the price to sell of its plan (subscriptions made before 2.0)
         const price = (await getPrice(subscription.price_id)) ?? (plan ? purchasePrice(plan) : null);
+        // A paused subscription (its company is suspended) is never charged
+        if (subscription.paused_at) return;
         if (!plan || !price || !subscription.provider || !subscription.payment_method_ref ||
             (subscription.status !== "active" && subscription.status !== "trialing" && subscription.status !== "past_due") || new Date(subscription.current_period_end) > now) {
             return;

@@ -5,6 +5,10 @@ export const ORGANIZATION_PERMISSIONS = Object.freeze({
     CREATE: "organization.create",
     UPDATE: "organization.update",
     CLOSE: "organization.close",
+    /** Platform console: suspend and reactivate any company (the super admin only: it is granted to no role) */
+    SUSPEND: "organization.suspend",
+    /** Platform console: enter any company as support, with a reason (the super admin only; TENANCY.SUPPORT_ACCESS sets what a visit may do) */
+    SUPPORT_ACCESS: "organization.support_access",
     /** Hand the ownership of the active organization to another member (only its owner) */
     TRANSFER: "organization.transfer",
     /** See the members of the active organization */

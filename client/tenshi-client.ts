@@ -169,6 +169,8 @@ export interface Organization {
     created_by: string | null;
     closed_date: string | null;
     closing_at: string | null;
+    suspended_at: string | null;
+    suspended_reason: string | null;
     created_date: string;
     updated_date: string;
 }
@@ -275,6 +277,7 @@ export interface SessionContext {
     user: { id: string; email: string; name: string };
     role: { code: string; name: string | null; level: number; system_key: string | null };
     organization: { id: string; name: string | null; role: string; closes_at: string | null } | null;
+    support: { mode: string; until: string; reason: string; organization_id: string } | null;
     permissions: Array<{ key: string; scope: string }>;
     ui: Array<string>;
     modules: Array<string>;
@@ -305,6 +308,8 @@ export interface OrganizationLeaveResult {
 
 export interface MyOrganization {
     organization_id: string;
+    status: string;
+    suspended_reason: string | null;
     name: string;
     role_code: string;
     last_used_at: string | null;
@@ -474,6 +479,8 @@ export interface OrganizationDetail {
     created_by: string | null;
     closed_date: string | null;
     closing_at: string | null;
+    suspended_at: string | null;
+    suspended_reason: string | null;
     created_date: string;
     updated_date: string;
 }
@@ -513,6 +520,8 @@ export interface OrganizationListRow {
     created_by: string | null;
     closed_date: string | null;
     closing_at: string | null;
+    suspended_at: string | null;
+    suspended_reason: string | null;
     created_date: string;
     updated_date: string;
     members_count: number;
@@ -520,6 +529,42 @@ export interface OrganizationListRow {
     plan_name: string | null;
     subscription_status: string | null;
     credit_balance: number | null;
+}
+
+export interface OrganizationReactivateResult {
+    id: string;
+    status: string;
+    billing_resumed: boolean;
+    days_given_back: number;
+}
+
+export interface OrganizationSupportSession {
+    access_token: string;
+    refresh_token: string;
+    screens_access: Array<string> | null;
+    organization_id: string;
+    organization_role: string;
+    support: { visit_id: string; mode: string; reason: string; until: string };
+}
+
+export interface OrganizationSupportVisit {
+    id: string;
+    organization_id: string;
+    user_name: string | null;
+    reason: string;
+    mode: string;
+    started_at: string;
+    ends_at: string;
+    ended_at: string | null;
+}
+
+export interface OrganizationSuspendResult {
+    id: string;
+    status: string;
+    suspended_at: string;
+    suspended_reason: string;
+    sessions_ended: number;
+    billing_paused: boolean;
 }
 
 export interface PlanPriceAdmin {
@@ -799,8 +844,8 @@ export class TenshiClient {
     }
 
     /** What the backend offers (before the sign-in) */
-    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; org_branding: string; sub_accounts: boolean }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
-        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; org_branding: string; sub_accounts: boolean }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
+    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
+        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
     }
 
     /** GET /audit */
@@ -1583,14 +1628,44 @@ export class TenshiClient {
         return this.request<ApiEnvelope<OrganizationCloseResult>>("DELETE", "/organization/delete");
     }
 
-    /** Rename the active organization */
-    putOrganizationEdit(options: { body: OrganizationInput }): Promise<ApiEnvelope<OrganizationDetail>> {
+    /** Rename the active organization (the super admin may rename any one with ?id=) */
+    putOrganizationEdit(options: { query?: { id?: string }; body: OrganizationInput }): Promise<ApiEnvelope<OrganizationDetail>> {
         return this.request<ApiEnvelope<OrganizationDetail>>("PUT", "/organization/edit", options);
+    }
+
+    /** One organization, with the same row as get_all (members, plan, subscription state, credits, closing and suspension) */
+    getOrganizationGet(options: { query: { id: string } }): Promise<ApiEnvelope<OrganizationListRow>> {
+        return this.request<ApiEnvelope<OrganizationListRow>>("GET", "/organization/get", options);
     }
 
     /** Every organization of the platform, with its members, plan, subscription state and credit balance */
     getOrganizationGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<OrganizationListRow>>> {
         return this.request<ApiEnvelope<Array<OrganizationListRow>>>("GET", "/organization/get_all", options);
+    }
+
+    /** Reactivate a suspended company (the platform super admin) */
+    postOrganizationReactivate(options: { query: { id: string }; body: OrganizationInput }): Promise<ApiEnvelope<OrganizationReactivateResult>> {
+        return this.request<ApiEnvelope<OrganizationReactivateResult>>("POST", "/organization/reactivate", options);
+    }
+
+    /** Enter a company as support (the platform super admin) */
+    postOrganizationSupportSession(options: { query: { id: string }; body: { reason: string } }): Promise<ApiEnvelope<OrganizationSupportSession>> {
+        return this.request<ApiEnvelope<OrganizationSupportSession>>("POST", "/organization/support_session", options);
+    }
+
+    /** End the support visit of this session */
+    postOrganizationSupportSessionEnd(options: { body: OrganizationInput }): Promise<ApiEnvelope<{ access_token: string; refresh_token: string; screens_access: Array<string> | null; organization_id: null; organization_role: null }>> {
+        return this.request<ApiEnvelope<{ access_token: string; refresh_token: string; screens_access: Array<string> | null; organization_id: null; organization_role: null }>>("POST", "/organization/support_session/end", options);
+    }
+
+    /** Who entered the active company as support, newest first */
+    getOrganizationSupportVisits(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<Array<OrganizationSupportVisit>>> {
+        return this.request<ApiEnvelope<Array<OrganizationSupportVisit>>>("GET", "/organization/support_visits", options);
+    }
+
+    /** Suspend a company (the platform super admin) */
+    postOrganizationSuspend(options: { query: { id: string }; body: { reason: string } }): Promise<ApiEnvelope<OrganizationSuspendResult>> {
+        return this.request<ApiEnvelope<OrganizationSuspendResult>>("POST", "/organization/suspend", options);
     }
 
     /** Every payment (the admin) */

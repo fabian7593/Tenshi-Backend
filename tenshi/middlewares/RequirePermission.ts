@@ -4,6 +4,7 @@ import JWTObject from "tenshi/objects/JWTObject";
 import { ConstMessagesJson } from "tenshi/consts/Const";
 import { getPermissionService } from "tenshi/rbac/PermissionService";
 import { PERMISSION_TAG } from "tenshi/openapi/RouteRegistry";
+import { answerSupportNotAllowed, supportDenies } from "tenshi/tenancy/PlatformGuard";
 
 /*
     requirePermission("x.y"): an Express middleware for a route that needs a permission (the roles
@@ -37,6 +38,9 @@ export function requirePermission(permission: string): ExpressHandler {
             const decision = await getPermissionService().check(jwt.role, permission, typeof jwt.org === "string" ? jwt.org : null);
             if (!decision.allowed) {
                 return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            }
+            if (supportDenies(jwt, permission)) {
+                return answerSupportNotAllowed(httpExec);
             }
             res.locals.permissionScopes = { ...(res.locals.permissionScopes ?? {}), [permission]: decision.scope };
             next();

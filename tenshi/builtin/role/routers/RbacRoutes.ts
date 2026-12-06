@@ -50,7 +50,7 @@ const maybeText = () => ({ type: ["string", "null"] });
 /** The "data" of GET /me/context. */
 const CONTEXT_SCHEMA = namedSchema("SessionContext", {
     type: "object",
-    required: ["user", "role", "organization", "can_create_organization", "create_organization_denied", "pending_invitations", "permissions", "ui", "modules", "tenancy", "preferences", "sessions"],
+    required: ["user", "role", "organization", "support", "can_create_organization", "create_organization_denied", "pending_invitations", "permissions", "ui", "modules", "tenancy", "preferences", "sessions"],
     properties: {
         can_create_organization: {
             type: "boolean",
@@ -79,6 +79,15 @@ const CONTEXT_SCHEMA = namedSchema("SessionContext", {
                 },
             },
         },
+        support: {
+            type: ["object", "null"], required: ["mode", "until", "reason", "organization_id"],
+            description: "Set when this session is a support visit (the platform super admin entered the company with POST /organization/support_session): show a banner with the reason and the end time. null in a normal session.",
+            properties: {
+                mode: { type: "string", enum: ["read", "write"], description: "read: only reading answers; write: everything except handing the company over and closing it" },
+                until: { type: "string", format: "date-time", description: "When the visit ends; after it the tokens answer 401 support_visit_ended" },
+                reason: text("The reason the visit was opened with"), organization_id: text(),
+            },
+        },
         permissions: {
             type: "array",
             items: { type: "object", required: ["key", "scope"], properties: { key: text(), scope: { type: "string", enum: ["all", "own"] } } },
@@ -98,6 +107,7 @@ const CONTEXT_EXAMPLE = {
     user: { id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", email: "ana@example.com", name: "Ana Ejemplo" },
     role: { code: "admin", name: "Administrator", level: 60, system_key: "admin" },
     organization: { id: "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70", name: "Example Inc.", role: "admin", closes_at: null },
+    support: null,
     can_create_organization: true,
     create_organization_denied: null,
     pending_invitations: 0,

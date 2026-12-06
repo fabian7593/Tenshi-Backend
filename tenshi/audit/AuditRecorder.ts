@@ -45,6 +45,18 @@ function cut(value: unknown, max: number): string | null {
     return text.length <= max ? text : text.slice(0, max);
 }
 
+/**
+ * What the row says changed. On a support visit of the super admin every row also says via "support" and the visit, so the company
+ * can tell what was done during it (a change that is not an object is kept under "value").
+ */
+function auditChangesOf(entry: AuditEntry): unknown {
+    const support = entry.context?.support;
+    const plain = entry.changes !== undefined && entry.changes !== null && typeof entry.changes === "object" && !Array.isArray(entry.changes);
+    if (!support) return entry.changes === undefined ? null : entry.changes;
+    const base = plain ? entry.changes as Record<string, unknown> : entry.changes === undefined || entry.changes === null ? {} : { value: entry.changes };
+    return { ...base, via: "support", support_visit_id: support.visitId };
+}
+
 /** The row of an entry (masked, cut to the columns). */
 export function auditRowOf(entry: AuditEntry): AuditLog {
     const row = new AuditLog();
@@ -53,7 +65,8 @@ export function auditRowOf(entry: AuditEntry): AuditLog {
     row.action = cut(entry.action, 60) ?? "unknown";
     row.entity = cut(entry.entity, 100);
     row.entity_id = cut(entry.entityId, 100);
-    let changes = entry.changes === undefined || entry.changes === null ? null : JSON.stringify(maskSensitiveFields(entry.changes));
+    const changesOfEntry = auditChangesOf(entry);
+    let changes = changesOfEntry === null ? null : JSON.stringify(maskSensitiveFields(changesOfEntry));
     if (changes !== null && changes.length > MAX_CHANGES_CHARS) {
         changes = JSON.stringify({ truncated: true, preview: changes.slice(0, MAX_CHANGES_CHARS - 100) });
     }

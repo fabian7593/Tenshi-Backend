@@ -6948,7 +6948,8 @@
                 "me",
                 "organizations"
               ]
-            }
+            },
+            "description": "A company the platform suspended is listed with status suspended (switching into it answers 403 organization_suspended); suspended_reason is told to its owner only."
           },
           "response": []
         },
@@ -8261,7 +8262,7 @@
           "response": []
         },
         {
-          "name": "Rename the active organization",
+          "name": "Rename the active organization (the super admin may rename any one with ?id=)",
           "request": {
             "method": "PUT",
             "header": [
@@ -8284,6 +8285,13 @@
               "path": [
                 "organization",
                 "edit"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             },
             "body": {
@@ -8294,7 +8302,44 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "Without ?id= it renames the active organization. With the id of another one only the platform super admin may: anyone else gets 404 not_found, like close_preview. The audit event says via platform when the super admin renames another company. A closed company cannot be renamed (409 organization_closed)."
+          },
+          "response": []
+        },
+        {
+          "name": "One organization, with the same row as get_all (members, plan, subscription state, credits, closing and suspension)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/get?id={{organization_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "get"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{organization_id}}"
+                }
+              ]
+            },
+            "description": "The platform (organization.get_all) reads any company. Anyone else may read only their active company: any other id, and an id that does not exist, answers 404 not_found (the rule of close_preview). suspended_reason is shown to the platform and to the owner of the company only."
           },
           "response": []
         },
@@ -8366,7 +8411,224 @@
                 }
               ]
             },
-            "description": "The numbers are read with grouped queries for the page (never one per row). credit_balance is only present when the credits module is on."
+            "description": "The numbers are read with grouped queries for the page (never one per row). credit_balance is only present when the credits module is on. ?status= takes active, suspended or closed; suspended_at and suspended_reason say when and why the platform suspended a company."
+          },
+          "response": []
+        },
+        {
+          "name": "Reactivate a suspended company (the platform super admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/reactivate?id={{organization_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "reactivate"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{organization_id}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"<name>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Billing runs again and gives the paid days back: the end of the paid period moves forward by the time the company was suspended (paid until 2026-12-31, suspended 12-10, reactivated 12-15: paid until 2027-01-05). A past_due subscription stays past_due and its dunning resumes. The owner gets an email. 409 with reason not_suspended or organization_closed; 404 when the company does not exist."
+          },
+          "response": []
+        },
+        {
+          "name": "Enter a company as support (the platform super admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/support_session?id={{organization_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "support_session"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{organization_id}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"reason\": \"Ticket 4821: the invoices do not load\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Answers new tokens like POST /me/organization, marked as a support visit: no membership is made (no seat, not in the list of members). Inside, support has the permissions of the owner role. Mode read (TENANCY.SUPPORT_ACCESS = read): only GET and HEAD answer; anything else is 403 support_read_only, except ending the visit and the /me switch routes. Mode write: everything except organization.transfer and organization.close (403 support_not_allowed); every change is audited with via support and the visit id. The visit ends at its time (TENANCY.SUPPORT_SESSION_MINUTES; a refresh after it answers 401 support_visit_ended), with POST /organization/support_session/end, or when switching company. The super admin holds one open visit at a time. 404 while TENANCY.SUPPORT_ACCESS is off; 409 organization_closed for a closed company; an active or suspended one may be visited. Both settings are deployment config, never a screen."
+          },
+          "response": []
+        },
+        {
+          "name": "End the support visit of this session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/support_session/end",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "support_session",
+                "end"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"<name>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Answers new tokens without a company (like POST /me/organization with organization_id null). 409 not_in_support when the session is not a visit; 404 while TENANCY.SUPPORT_ACCESS is off. Allowed in mode read too."
+          },
+          "response": []
+        },
+        {
+          "name": "Who entered the active company as support, newest first",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/support_visits",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "support_visits"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "For whoever holds organization.update in the active company. Shows the name (never the email) of who entered, the reason, the mode and the times. Paged. It stays readable while TENANCY.SUPPORT_ACCESS is off, as a history."
+          },
+          "response": []
+        },
+        {
+          "name": "Suspend a company (the platform super admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/suspend?id={{organization_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "suspend"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{organization_id}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"reason\": \"Chargeback under review\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Every session of the company ends; switching into it answers 403 organization_suspended and sign-in and refresh skip it; its tokens get 403 organization_suspended at the door (except /me/context, /me/organizations, /me/organization and support visits). Billing pauses (module billing): no renewal, no retry, no dunning email, no expiry; the credits are kept. A scheduled closing stays scheduled. The owner gets an email with the reason. 409 with reason already_suspended or organization_closed; 404 when the company does not exist. Nothing is deleted."
           },
           "response": []
         }
@@ -11764,6 +12026,10 @@
     },
     {
       "key": "notification_id",
+      "value": ""
+    },
+    {
+      "key": "organization_id",
       "value": ""
     },
     {

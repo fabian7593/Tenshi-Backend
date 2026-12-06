@@ -19,6 +19,11 @@ export type OrganizationRuleCode =
     | "not_member"            // 403: no active membership in that organization
     | "already_member"        // 409
     | "organization_closed"   // 409
+    | "organization_suspended" // 403: the company is suspended by the platform (switching into it)
+    | "invitation_organization_suspended" // 409 (data.reason organization_suspended): the invitation is for a company that is suspended
+    | "already_suspended"     // 409: the company is suspended already
+    | "not_suspended"         // 409: the company is not suspended
+    | "not_in_support"        // 409: the session is not a support visit, so there is none to end
     | "invitation_used"       // 409
     | "invitation_expired"    // 409
     | "invitation_revoked"    // 409
@@ -53,6 +58,15 @@ export function parseOrganizationName(value: unknown): string {
     if (typeof value !== "string" || value.trim() === "") throw invalid("name", "required", "name is required (1 to 150 characters)");
     if (value.trim().length > 150) throw invalid("name", "too_long", "name is required (1 to 150 characters)", { max: 150 });
     return value.trim();
+}
+
+/** The reason of a suspension or of a support visit: 3 to 500 characters, trimmed. */
+export function parseReason(value: unknown): string {
+    const reason = typeof value === "string" ? value.trim() : "";
+    if (reason === "") throw invalid("reason", "required", "reason is required (3 to 500 characters)");
+    if (reason.length < 3) throw invalid("reason", "too_short", "reason is required (3 to 500 characters)", { min: 3 });
+    if (reason.length > 500) throw invalid("reason", "too_long", "reason is required (3 to 500 characters)", { max: 500 });
+    return reason;
 }
 
 /** A role code of a body, in the field [field] (optional: null when it is not sent). */

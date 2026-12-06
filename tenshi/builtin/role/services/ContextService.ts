@@ -5,10 +5,12 @@ import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { organizationSummaryOf } from "@TenshiJS/tenancy/Memberships";
+import { supportOfToken } from "@TenshiJS/tenancy/PlatformGuard";
 import { PreferenceService } from "@TenshiJS/preferences/PreferenceService";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import { creationDeniedFor } from "@TenshiJS/builtin/organization/services/OrganizationCreation";
 import { pendingInvitationCount } from "@TenshiJS/builtin/organization/services/PendingInvitations";
+import { supportAccessService } from "@TenshiJS/builtin/organization/services/SupportAccessService";
 
 /*
     The context of a session (GET /me/context): everything a web needs on every request in one answer, so it
@@ -26,6 +28,11 @@ export interface SessionContext {
      * it closes (closes_at; null: nothing scheduled). null in single mode or with none chosen
      */
     organization: { id: string; name: string | null; role: string; closes_at: string | null } | null;
+    /**
+     * Multi-tenant: the support visit of this session (the super admin entered the company with a reason): its mode (read or write),
+     * when it ends, why and the company; null when the session is not a visit
+     */
+    support: { mode: "read" | "write"; until: string; reason: string; organization_id: string } | null;
     /** Whether the account may create a company now (platform role + switch + limit); false in single mode */
     can_create_organization: boolean;
     /** Why it may not: the reason POST /organization/add would answer (organization_limit, creation_not_allowed); null when it may */
@@ -70,6 +77,9 @@ export class ContextService {
         const denied = isMultiTenant() ? await creationDeniedFor(userId, String(jwt.platform_role ?? jwt.role ?? "")) : "not_allowed";
         const pending = isMultiTenant() && account ? await pendingInvitationCount({ ...account, id: userId }) : 0;
 
+        const claim = supportOfToken(jwt);
+        const support = claim !== null && organizationId !== null ? await supportAccessService.contextOf(claim, organizationId) : null;
+
         return {
             user: {
                 id: userId,
@@ -78,6 +88,7 @@ export class ContextService {
             },
             role: { code: roleCode, name: role?.name ?? null, level: await permissions.levelOf(roleCode, organizationId), system_key: role?.systemKey ?? null },
             organization,
+            support,
             can_create_organization: denied === null,
             create_organization_denied: denied === null ? null : denied === "limit" ? "organization_limit" : "creation_not_allowed",
             pending_invitations: pending,

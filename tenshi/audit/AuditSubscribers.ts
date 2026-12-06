@@ -63,7 +63,14 @@ const AUDITED: { [K in TenshiEventName]?: (event: TenshiEventMap[K]) => Omit<Aud
 
     // Organizations (multi-tenant, A2b)
     "organization.created": (event) => ({ entity: "Organization", entityId: event.organizationId, changes: { name: event.name, owner_id: event.ownerId } }),
-    "organization.updated": (event) => ({ entity: "Organization", entityId: event.organizationId, changes: event.changes }),
+    "organization.updated": (event) => ({ entity: "Organization", entityId: event.organizationId, changes: event.via ? { ...event.changes, via: event.via } : event.changes }),
+    "organization.suspended": (event) => ({ entity: "Organization", entityId: event.organizationId,
+                                           changes: { reason: event.reason, sessions_ended: event.sessionsEnded, billing_paused: event.billingPaused } }),
+    "organization.reactivated": (event) => ({ entity: "Organization", entityId: event.organizationId,
+                                              changes: { suspended_at: event.suspendedAt, billing_resumed: event.billingResumed, days_given_back: event.daysGivenBack } }),
+    "organization.support_started": (event) => ({ entity: "Organization", entityId: event.organizationId,
+                                                  changes: { visit_id: event.visitId, mode: event.mode, reason: event.reason, until: event.until } }),
+    "organization.support_ended": (event) => ({ entity: "Organization", entityId: event.organizationId, changes: { visit_id: event.visitId } }),
     "organization.closed": (event) => ({ entity: "Organization", entityId: event.organizationId,
                                          changes: { sessions_ended: event.sessionsEnded, credits_lost: event.creditsLost ?? 0, by_job: event.byJob === true } }),
     "organization.closing_scheduled": (event) => ({ entity: "Organization", entityId: event.organizationId,

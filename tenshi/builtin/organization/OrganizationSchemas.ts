@@ -14,10 +14,12 @@ const maybeDate = (description?: string) => ({ type: ["string", "null"], format:
 const ORGANIZATION_FIELDS = {
     id: text("The id of the organization (the org claim of the tokens)"),
     name: text(),
-    status: { type: "string", enum: ["active", "closed"] },
+    status: { type: "string", enum: ["active", "suspended", "closed"], description: "suspended: the platform stopped it (nobody can enter, billing is paused) until it is reactivated" },
     created_by: maybeText("The user that created it (its first owner)"),
     closed_date: maybeDate(),
     closing_at: maybeDate("The last paid day when a closing is scheduled; null: none"),
+    suspended_at: maybeDate("When the platform suspended it; null: it is not suspended"),
+    suspended_reason: maybeText("Why the platform suspended it; null: it is not suspended (hidden from people who are not the platform or the owner)"),
     created_date: date(),
     updated_date: date(),
 };
@@ -25,14 +27,14 @@ const ORGANIZATION_FIELDS = {
 /** An organization (create, rename and close answer it; the platform list adds numbers, see OrganizationListRow). */
 export const ORGANIZATION = namedSchema("OrganizationDetail", {
     type: "object",
-    required: ["id", "name", "status", "created_by", "closed_date", "closing_at", "created_date", "updated_date"],
+    required: ["id", "name", "status", "created_by", "closed_date", "closing_at", "suspended_at", "suspended_reason", "created_date", "updated_date"],
     properties: ORGANIZATION_FIELDS,
 });
 
 /** A row of GET /organization/get_all: the organization and its numbers (grouped queries per page). */
 export const ORGANIZATION_LIST_ROW = namedSchema("OrganizationListRow", {
     type: "object",
-    required: ["id", "name", "status", "created_by", "closed_date", "closing_at", "created_date", "updated_date",
+    required: ["id", "name", "status", "created_by", "closed_date", "closing_at", "suspended_at", "suspended_reason", "created_date", "updated_date",
                "members_count", "plan_code", "plan_name", "subscription_status"],
     properties: {
         ...ORGANIZATION_FIELDS,
@@ -47,9 +49,11 @@ export const ORGANIZATION_LIST_ROW = namedSchema("OrganizationListRow", {
 /** A row of GET /me/organizations. */
 export const MY_ORGANIZATION = namedSchema("MyOrganization", {
     type: "object",
-    required: ["organization_id", "name", "role_code", "last_used_at", "current"],
+    required: ["organization_id", "name", "role_code", "last_used_at", "current", "status", "suspended_reason"],
     properties: {
         organization_id: text(),
+        status: { type: "string", enum: ["active", "suspended"], description: "suspended: the platform stopped the company; it is listed so the person knows why they cannot enter, but switching into it answers 403 organization_suspended" },
+        suspended_reason: maybeText("Why it is suspended; only the owner of the company is told (null for everyone else and when it is not suspended)"),
         name: text(),
         role_code: text("Its role in that organization"),
         last_used_at: maybeDate(),
@@ -205,4 +209,52 @@ export const COMPANY_ROLE = namedSchema("OrganizationRole", {
 /** What deleting a role of the company answers. */
 export const COMPANY_ROLE_DELETED = namedSchema("OrganizationRoleDeleted", {
     type: "object", required: ["code"], properties: { code: text() },
+});
+
+/** What suspending a company answers. */
+export const SUSPEND_RESULT = namedSchema("OrganizationSuspendResult", {
+    type: "object", required: ["id", "status", "suspended_at", "suspended_reason", "sessions_ended", "billing_paused"],
+    properties: {
+        id: text(), status: { type: "string", enum: ["suspended"] }, suspended_at: date(), suspended_reason: text(),
+        sessions_ended: { type: "integer", description: "The sessions of the company that ended (every member's)" },
+        billing_paused: { type: "boolean", description: "true when a subscription was paused (false: billing is off or the company has none)" },
+    },
+});
+
+/** What reactivating a company answers. */
+export const REACTIVATE_RESULT = namedSchema("OrganizationReactivateResult", {
+    type: "object", required: ["id", "status", "billing_resumed", "days_given_back"],
+    properties: {
+        id: text(), status: { type: "string", enum: ["active"] },
+        billing_resumed: { type: "boolean", description: "true when a paused subscription runs again" },
+        days_given_back: { type: "number", description: "The days the paid period moved forward (the time it was suspended); 0 without billing" },
+    },
+});
+
+const SUPPORT_MODE = { type: "string", enum: ["read", "write"], description: "read: only reading answers; write: everything except handing the company over and closing it" };
+
+/** What starting a support visit answers: tokens like POST /me/organization, and what the visit is. */
+export const SUPPORT_SESSION = namedSchema("OrganizationSupportSession", {
+    type: "object", required: ["access_token", "refresh_token", "screens_access", "organization_id", "organization_role", "support"],
+    properties: {
+        access_token: text(), refresh_token: text(),
+        screens_access: { type: ["array", "null"], items: text(), description: "The screens of the owner role (the visit has the permissions of the owner)" },
+        organization_id: text(), organization_role: text("The role the visit works with: the owner's"),
+        support: {
+            type: "object", required: ["visit_id", "mode", "reason", "until"],
+            properties: { visit_id: text(), mode: SUPPORT_MODE, reason: text(), until: date("When the visit ends (TENANCY.SUPPORT_SESSION_MINUTES)") },
+        },
+    },
+});
+
+/** A support visit to the active company (GET /organization/support_visits). */
+export const SUPPORT_VISIT = namedSchema("OrganizationSupportVisit", {
+    type: "object", required: ["id", "organization_id", "user_name", "reason", "mode", "started_at", "ends_at", "ended_at"],
+    properties: {
+        id: text(), organization_id: text(),
+        user_name: maybeText("The name (never the email) of who entered; null when the account has no name"),
+        reason: text(), mode: SUPPORT_MODE, started_at: date(),
+        ends_at: date("When the visit was to end"),
+        ended_at: maybeDate("When it ended (by hand, by its time, or because the company was suspended or closed); null while it is open"),
+    },
 });

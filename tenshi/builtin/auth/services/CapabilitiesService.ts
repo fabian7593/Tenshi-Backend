@@ -44,6 +44,10 @@ export interface Capabilities {
         org_custom_roles: boolean;
         /** A company may add an existing account without an invitation (POST /organization_member/add); off by default */
         members_direct_add: boolean;
+        /** What the platform super admin may do on a support visit inside a company (TENANCY.SUPPORT_ACCESS); "off" in single mode */
+        support_access: "off" | "read" | "write";
+        /** How long a support visit lasts at most, in minutes (TENANCY.SUPPORT_SESSION_MINUTES) */
+        support_session_minutes: number;
         /** Reserved (2.1l): "off", "basic" or "white_label". Nothing reads it yet */
         org_branding: "off" | "basic" | "white_label";
         /** Reserved (2.1l): client workspaces under an agency company. Nothing reads it yet */
@@ -94,6 +98,8 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
             seats: isMultiTenant() && config.TENANCY.SEATS,
             org_custom_roles: isMultiTenant() && config.TENANCY.ORG_CUSTOM_ROLES,
             members_direct_add: isMultiTenant() && config.TENANCY.MEMBERS_DIRECT_ADD,
+            support_access: isMultiTenant() ? config.TENANCY.SUPPORT_ACCESS : "off",
+            support_session_minutes: config.TENANCY.SUPPORT_SESSION_MINUTES,
             org_branding: config.TENANCY.ORG_BRANDING,
             sub_accounts: isMultiTenant() && config.TENANCY.SUB_ACCOUNTS,
         },

@@ -5,7 +5,9 @@ import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { Organization } from "@TenshiJS/entity/Organization";
 import { OrganizationMember } from "@TenshiJS/entity/OrganizationMember";
 import { OrganizationInvitation } from "@TenshiJS/entity/OrganizationInvitation";
+import { OrganizationSupportVisit } from "@TenshiJS/entity/OrganizationSupportVisit";
 import OrganizationRoutes from "@TenshiJS/builtin/organization/routers/OrganizationRoutes";
+import OrganizationConsoleRoutes from "@TenshiJS/builtin/organization/routers/OrganizationConsoleRoutes";
 import OrganizationMemberRoutes from "@TenshiJS/builtin/organization/routers/OrganizationMemberRoutes";
 import OrganizationInvitationRoutes from "@TenshiJS/builtin/organization/routers/OrganizationInvitationRoutes";
 import OrganizationRoleRoutes from "@TenshiJS/builtin/organization/routers/OrganizationRoleRoutes";
@@ -30,8 +32,8 @@ export const organizationsModule = defineModule({
     enabledByDefault: true,
     activeWhen: () => isMultiTenant(),
     disabledMessage: ConstMessagesJson.ORGANIZATIONS_SINGLE_MODE,
-    routes: () => [new OrganizationRoutes(), new OrganizationMemberRoutes(), new OrganizationInvitationRoutes(), new OrganizationRoleRoutes()],
-    entities: [Organization, OrganizationMember, OrganizationInvitation],
+    routes: () => [new OrganizationRoutes(), new OrganizationConsoleRoutes(), new OrganizationMemberRoutes(), new OrganizationInvitationRoutes(), new OrganizationRoleRoutes()],
+    entities: [Organization, OrganizationMember, OrganizationInvitation, OrganizationSupportVisit],
     migrations: [coreModuleMigrationsDir("organization")],
     tenantEntities: [
         { entity: OrganizationMember, column: "organization_id" },
@@ -108,6 +110,21 @@ export const organizationsModule = defineModule({
                 es: { name: "Gestionar roles", description: "Editar los roles de la organización y crear roles propios. Solo roles por debajo de tu nivel." },
             },
         },
+        // The platform console: granted to no role, so only the super admin (who has everything) holds them
+        {
+            key: ORGANIZATION_PERMISSIONS.SUSPEND, description: "Suspend and reactivate any company of the platform", scope: "platform", grantTo: [],
+            texts: {
+                en: { name: "Suspend organizations", description: "Suspend a company (nobody can enter, billing pauses) and reactivate it." },
+                es: { name: "Suspender organizaciones", description: "Suspender una empresa (nadie puede entrar y los cobros se pausan) y reactivarla." },
+            },
+        },
+        {
+            key: ORGANIZATION_PERMISSIONS.SUPPORT_ACCESS, description: "Enter any company as support, with a reason", scope: "platform", grantTo: [],
+            texts: {
+                en: { name: "Enter as support", description: "Enter a company as support, with a reason and for a limited time. What a visit may do is TENANCY.SUPPORT_ACCESS." },
+                es: { name: "Entrar como soporte", description: "Entrar a una empresa como soporte, con un motivo y por un tiempo limitado. Lo que puede hacer una visita lo fija TENANCY.SUPPORT_ACCESS." },
+            },
+        },
         {
             key: "ui.organizations", description: "The screens of the organizations and the switch of organization", grantTo: ["admin", "client"],
             texts: {
@@ -122,5 +139,6 @@ export const organizationsModule = defineModule({
         "organization.invitation_created", "organization.invitation_accepted", "organization.invitation_revoked", "organization.invitation_resent",
         "organization.switched", "organization.ownership_transferred",
         "organization.role_created", "organization.role_updated", "organization.role_deleted", "organization.role_reset",
+        "organization.suspended", "organization.reactivated", "organization.support_started", "organization.support_ended",
     ],
 });

@@ -11,7 +11,7 @@ import { CLOSE_PREVIEW, CLOSE_RESULT, CLOSE_UNDO, LEAVE_RESULT, MY_ORGANIZATION,
  *
  *   GET    /organization/get_all          every organization of the platform           (organization.get_all)
  *   POST   /organization/add              { name }: create one, the user is its owner   (organization.create)
- *   PUT    /organization/edit             { name }: rename the active organization      (organization.update)
+ *   PUT    /organization/edit?id=         { name }: rename the active organization; ?id= of another one: the super admin only (organization.update)
  *   DELETE /organization/delete?id=       close the active organization (data stays; on the last paid day if a period is paid ahead) (organization.close)
  *   GET    /organization/close_preview?id=  what closing would do, changing nothing    (organization.close)
  *   POST   /organization/close_undo?id=     undo a scheduled closing                    (organization.close)
@@ -60,19 +60,25 @@ class OrganizationRoutes extends GenericRoutes {
             controller().closeUndo(this.handler(req, res, "undoClosingOrganization", ORGANIZATION_PERMISSIONS.CLOSE)));
 
         const orgExample = { id: "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70", name: "Example Inc.", status: "active", created_by: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
-                             closed_date: null, closing_at: null, created_date: "2026-01-15T10:30:00.000Z", updated_date: "2026-01-15T10:30:00.000Z" };
+                             closed_date: null, closing_at: null, suspended_at: null, suspended_reason: null, created_date: "2026-01-15T10:30:00.000Z", updated_date: "2026-01-15T10:30:00.000Z" };
         this.describe("get", `${base}/get_all`, {
             summary: "Every organization of the platform, with its members, plan, subscription state and credit balance",
-            description: "The numbers are read with grouped queries for the page (never one per row). credit_balance is only present when the credits module is on.",
+            description: "The numbers are read with grouped queries for the page (never one per row). credit_balance is only present when the credits module is on. ?status= takes active, suspended or closed; suspended_at and suspended_reason say when and why the platform suspended a company.",
             response: { type: "array", items: ORGANIZATION_LIST_ROW },
             responseExample: [{ ...orgExample, members_count: 4, plan_code: "pro", plan_name: "Pro", subscription_status: "active", credit_balance: 120 }],
         });
         this.describe("post", `${base}/add`, { summary: "Create an organization (its creator becomes its owner)", response: ORGANIZATION, responseExample: orgExample });
-        this.describe("put", `${base}/edit`, { summary: "Rename the active organization", response: ORGANIZATION, responseExample: orgExample });
+        this.describe("put", `${base}/edit`, {
+            summary: "Rename the active organization (the super admin may rename any one with ?id=)",
+            description: "Without ?id= it renames the active organization. With the id of another one only the platform super admin may: anyone else gets 404 not_found, like close_preview. The audit event says via platform when the super admin renames another company. A closed company cannot be renamed (409 organization_closed).",
+            query: { id: { type: "string", format: "uuid", description: "The organization to rename; omit it for the active one" } },
+            response: ORGANIZATION, responseExample: orgExample,
+        });
         this.describe("get", `/me/organizations`, {
             summary: "The organizations where the user is an active member",
+            description: "A company the platform suspended is listed with status suspended (switching into it answers 403 organization_suspended); suspended_reason is told to its owner only.",
             response: { type: "array", items: MY_ORGANIZATION },
-            responseExample: [{ organization_id: orgExample.id, name: "Example Inc.", role_code: "owner", last_used_at: "2026-12-01T09:00:00.000Z", current: true }],
+            responseExample: [{ organization_id: orgExample.id, name: "Example Inc.", role_code: "owner", last_used_at: "2026-12-01T09:00:00.000Z", current: true, status: "active", suspended_reason: null }],
         });
         this.describe("delete", `${base}/delete`, {
             summary: "Close the organization: on the last paid day when a period is paid ahead, at once otherwise",

@@ -29,6 +29,8 @@ export interface EventContext {
     organizationId?: string | null;
     /** The id of the API key the request used (never its value), when there is a request */
     apiKeyId?: string | null;
+    /** A support visit of the platform super admin (multi-tenant): the request is a change made on a visit; the audit says so */
+    support?: { visitId: string; mode: "read" | "write" } | null;
 }
 
 /** How a user got into the app. */
@@ -72,7 +74,16 @@ export interface TenshiEventMap {
 
     // Organizations (multi-tenant, A2b): every one is a security event (always audited)
     "organization.created": { organizationId: string; name: string; ownerId: string; context: EventContext };
-    "organization.updated": { organizationId: string; changes: Record<string, { from: unknown; to: unknown }>; context: EventContext };
+    /** [via] "platform": the super admin changed a company that was not its active one (the console) */
+    "organization.updated": { organizationId: string; changes: Record<string, { from: unknown; to: unknown }>; via?: "platform"; context: EventContext };
+    /** The console suspended the company: [billingPaused] says whether a running subscription was paused */
+    "organization.suspended": { organizationId: string; reason: string; sessionsEnded: number; billingPaused: boolean; context: EventContext };
+    /** The console reactivated the company: [billingResumed] and [daysGivenBack] say what billing got back */
+    "organization.reactivated": { organizationId: string; suspendedAt: string | null; billingResumed: boolean; daysGivenBack: number; context: EventContext };
+    /** The super admin entered a company as support (a visit with a reason, [mode] read or write, ending at [until]) */
+    "organization.support_started": { organizationId: string; visitId: string; mode: "read" | "write"; reason: string; until: string; context: EventContext };
+    /** A support visit ended: by hand, by a new visit, by switching company, or because the company was suspended or closed */
+    "organization.support_ended": { organizationId: string; visitId: string; context: EventContext };
     // creditsLost: the credits left that were lost; byJob: the scheduled closing of the last paid day (not a request)
     "organization.closed": { organizationId: string; sessionsEnded: number; creditsLost?: number; byJob?: boolean; context: EventContext };
     // The closing waits for the last paid day (closesAt); the charges stop now (recurringStopped)

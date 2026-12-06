@@ -52,11 +52,25 @@ export default class OrganizationController extends ActionController {
         });
     }
 
-    /** PUT /organization/edit { name }: renames the active organization */
+    /**
+     * PUT /organization/edit?id= { name }: renames the active organization; with ?id= of another company, only the platform super admin
+     * does (anyone else gets 404, like close_preview), and the audit says via platform
+     */
     async rename(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
             const name = parseOrganizationName((reqHandler.getAdapter() as OrganizationDTO).entityFromPutBody().name);
-            const organization = await this.organizations.rename(activeOrganizationOf(jwt, "Organization"), name, eventContextOf(reqHandler.getResponse()));
+            const asked = reqHandler.getRequest().query?.id === undefined ? null : organizationIdOf(reqHandler.getRequest());
+            const active = typeof jwt.org === "string" && jwt.org !== "" ? jwt.org : null;
+            let target: string;
+            let via: "platform" | null = null;
+            if (asked !== null && asked !== active) {
+                if (!(await actorOf(jwt)).isSuperAdmin) throw new OrganizationRuleError("not_found", "The organization does not exist");
+                target = asked;
+                via = "platform";
+            } else {
+                target = activeOrganizationOf(jwt, "Organization");
+            }
+            const organization = await this.organizations.rename(target, name, eventContextOf(reqHandler.getResponse()), via);
             return httpExec.successAction(reqHandler.getAdapter().entityToResponse(organization), ConstMessagesJson.ORGANIZATION_UPDATED);
         });
     }

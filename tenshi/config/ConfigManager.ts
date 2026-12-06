@@ -1011,6 +1011,15 @@ export interface TenancyConfig {
      * the accounts (internal tools); its 404 not_found tells whether an email has an account.
      */
     MEMBERS_DIRECT_ADD: boolean;
+    /**
+     * "Enter as support" (POST /organization/support_session): what the platform super admin may do inside a company on a visit
+     * with a reason. "off" = the support routes answer 404 like missing ones; "read" (default) = it sees what the owner sees and
+     * changes nothing; "write" = it may act like the owner except hand the company over and close it. Deployment config on purpose
+     * (a file, never a screen): a stolen super admin account cannot widen its own access.
+     */
+    SUPPORT_ACCESS: "off" | "read" | "write";
+    /** How long one support visit lasts (5 to 480 minutes, default 60). Deployment config, like SUPPORT_ACCESS */
+    SUPPORT_SESSION_MINUTES: number;
     /** Reserved (2.1l): the branding of a company: "off", "basic" or "white_label". Nothing reads it yet */
     ORG_BRANDING: "off" | "basic" | "white_label";
     /** Reserved (agency shape, later): client workspaces under a company. Nothing reads it yet */
@@ -2060,6 +2069,8 @@ export function normalizeTenancyConfig(raw: unknown, roles: RolesConfig): Tenanc
         SEATS: flag(tenancy.SEATS, true),
         ORG_CUSTOM_ROLES: flag(tenancy.ORG_CUSTOM_ROLES, false),
         MEMBERS_DIRECT_ADD: flag(tenancy.MEMBERS_DIRECT_ADD, false),
+        SUPPORT_ACCESS: ["off", "read", "write"].includes(String(tenancy.SUPPORT_ACCESS)) ? tenancy.SUPPORT_ACCESS as TenancyConfig["SUPPORT_ACCESS"] : "read",
+        SUPPORT_SESSION_MINUTES: Math.min(480, Math.max(5, Math.floor(positiveNumber(tenancy.SUPPORT_SESSION_MINUTES, 60)))),
         ORG_BRANDING: ["off", "basic", "white_label"].includes(String(tenancy.ORG_BRANDING)) ? tenancy.ORG_BRANDING as TenancyConfig["ORG_BRANDING"] : "off",
         SUB_ACCOUNTS: flag(tenancy.SUB_ACCOUNTS, false),
     };

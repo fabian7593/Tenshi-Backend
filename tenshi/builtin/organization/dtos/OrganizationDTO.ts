@@ -41,6 +41,9 @@ export default class OrganizationDTO implements IAdapterFromBody {
             closed_date: entity.closed_date,
             // B7: the last paid day when the closing is scheduled (null: none)
             closing_at: entity.closing_at ?? null,
+            // The platform console: when and why the platform suspended it (null: it is not suspended)
+            suspended_at: entity.suspended_at ?? null,
+            suspended_reason: entity.suspended_reason ?? null,
             created_date: entity.created_date,
             updated_date: entity.updated_date,
         };

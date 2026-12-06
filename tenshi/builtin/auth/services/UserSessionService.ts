@@ -186,12 +186,13 @@ export class UserSessionService {
     /**
      * Multi-tenant: the session [previous] of [user] goes on in [organizationId] (null = none):
      * it ends ("organization_switched") and a new one starts there (method "switch", with the
-     * provider and the second factor of the login). Runs inside the transaction in course; call
+     * provider and the second factor of the login; method "support": a visit of the super admin to a company). Runs inside the transaction in course; call
      * markSessionsEnded([previous.id]) after the commit. Returns the id of the new session.
      */
-    async continueIn(previous: UserSession, user: User, reqHandler: RequestHandler, organizationId: string | null): Promise<string> {
+    async continueIn(previous: UserSession, user: User, reqHandler: RequestHandler, organizationId: string | null,
+                     method: SessionMethod = "switch"): Promise<string> {
         await this.sessions.endOne(previous.id, "organization_switched", String(user.id));
-        return this.start(user, reqHandler, "switch", previous.provider ?? undefined, Boolean(Number(previous.two_factor)), organizationId);
+        return this.start(user, reqHandler, method, previous.provider ?? undefined, Boolean(Number(previous.two_factor)), organizationId);
     }
 
     /**

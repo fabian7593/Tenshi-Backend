@@ -16,6 +16,7 @@ import { answerPasswordPolicy } from "@TenshiJS/security/PasswordPolicy";
       account_not_confirmed                   403, data { reason: "account_not_confirmed" }; only with the right password
       account_suspended                       403, data { reason: "account_suspended" }; only with the right password
       registration_disabled                   403, data { reason: "registration_disabled" } (AUTH.REGISTRATION_ENABLED = false)
+      support_visit_ended                     401, data { reason: "support_visit_ended" } (the refresh token of a support visit that ended)
       rate_limited                            429, data { reason: "rate_limited" } (Retry-After)
       password_policy                         the status of the regex (REGEX)
       anything else (a token or a link)       401 INVALID_TOKEN
@@ -31,6 +32,7 @@ export const AUTH_RULES: RuleTable = {
         account_not_confirmed: { status: ConstStatusJson.FORBIDDEN, key: ConstMessagesJson.ACCOUNT_NOT_CONFIRMED, reason: "account_not_confirmed" },
         account_suspended: { status: ConstStatusJson.FORBIDDEN, key: ConstMessagesJson.ACCOUNT_SUSPENDED, reason: "account_suspended" },
         registration_disabled: { status: ConstStatusJson.FORBIDDEN, key: ConstMessagesJson.REGISTRATION_DISABLED, reason: "registration_disabled" },
+        support_visit_ended: { status: ConstStatusJson.UNAUTHORIZED, key: ConstMessagesJson.SUPPORT_VISIT_ENDED, reason: "support_visit_ended" },
         rate_limited: { status: ConstStatusJson.TOO_MANY_REQUESTS, key: ConstMessagesJson.TOO_MANY_REQUESTS, reason: "rate_limited" },
         password_policy: (error, httpExec) => answerPasswordPolicy(httpExec, (error as AuthRuleError).passwordRules ?? []),
     },

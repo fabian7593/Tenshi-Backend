@@ -72,7 +72,8 @@ describeWithDb('e2e: GET /app/capabilities', () => {
         // The shape of the SaaS and its switches: single is personal, with every company switch off
         expect(off.saas).toEqual({
             shape: 'personal', signup_creates_organization: false, users_can_create_organizations: false, max_owned_organizations: config.TENANCY.MAX_OWNED_ORGANIZATIONS,
-            seats: false, org_custom_roles: false, members_direct_add: false, org_branding: 'off', sub_accounts: false,
+            seats: false, org_custom_roles: false, members_direct_add: false, support_access: 'off',
+            support_session_minutes: config.TENANCY.SUPPORT_SESSION_MINUTES, org_branding: 'off', sub_accounts: false,
         });
         expect(off.languages).toEqual(expect.arrayContaining(['en', 'es']));
 

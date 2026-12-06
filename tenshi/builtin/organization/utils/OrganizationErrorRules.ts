@@ -8,7 +8,7 @@ import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validation
 /*
     The statuses of the errors of the routes of the organizations, the same for every one of them:
 
-      OrganizationRuleError   invalid 400, not_found 404, not_member / invitation_email 403,
+      OrganizationRuleError   invalid 400, not_found 404, not_member / invitation_email / organization_suspended 403,
                               the rest 409 (the state of the data does not allow it).
                               Every answer carries data { reason }: the code of the rule, stable, so a
                               screen can show its own text (the info is English, for developers)
@@ -32,6 +32,10 @@ export const ORGANIZATION_RULES: RuleTable[] = [
             not_member: withReason(ConstStatusJson.FORBIDDEN),
             invitation_email: withReason(ConstStatusJson.FORBIDDEN),
             creation_not_allowed: withReason(ConstStatusJson.FORBIDDEN),
+            // A suspended company: 403 when someone tries to enter it, 409 (same reason) when an invitation to it is accepted
+            organization_suspended: withReason(ConstStatusJson.FORBIDDEN),
+            invitation_organization_suspended: (error, httpExec) =>
+                httpExec.dynamicErrorMessageDirectly(ConstStatusJson.CONFLICT, textOf(error, httpExec), dataOf(error, { reason: "organization_suspended" })),
             // The plan limit of members: 402 like the other limits, with the numbers the screen shows
             seats_limit: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, textOf(error, httpExec),
                 { reason: 'seats_limit', metric: 'members', ...seatsData((error as SeatsLimitError).seats) }),

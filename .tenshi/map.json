@@ -584,12 +584,14 @@
           "tenshi/builtin/organization/OrganizationsModule.ts"
         ],
         "routers": [
+          "tenshi/builtin/organization/routers/OrganizationConsoleRoutes.ts",
           "tenshi/builtin/organization/routers/OrganizationInvitationRoutes.ts",
           "tenshi/builtin/organization/routers/OrganizationMemberRoutes.ts",
           "tenshi/builtin/organization/routers/OrganizationRoleRoutes.ts",
           "tenshi/builtin/organization/routers/OrganizationRoutes.ts"
         ],
         "controllers": [
+          "tenshi/builtin/organization/controllers/OrganizationConsoleController.ts",
           "tenshi/builtin/organization/controllers/OrganizationController.ts",
           "tenshi/builtin/organization/controllers/OrganizationInvitationController.ts",
           "tenshi/builtin/organization/controllers/OrganizationMemberController.ts",
@@ -603,7 +605,9 @@
           "tenshi/builtin/organization/services/OrganizationRoleService.ts",
           "tenshi/builtin/organization/services/OrganizationSeats.ts",
           "tenshi/builtin/organization/services/OrganizationService.ts",
-          "tenshi/builtin/organization/services/PendingInvitations.ts"
+          "tenshi/builtin/organization/services/OrganizationSuspensionService.ts",
+          "tenshi/builtin/organization/services/PendingInvitations.ts",
+          "tenshi/builtin/organization/services/SupportAccessService.ts"
         ],
         "repositories": [
           "tenshi/builtin/organization/repositories/OrganizationRepositories.ts"
@@ -757,8 +761,38 @@
         },
         {
           "method": "GET",
+          "path": "/organization/get",
+          "access": "login"
+        },
+        {
+          "method": "GET",
           "path": "/organization/get_all",
           "access": "organization.get_all"
+        },
+        {
+          "method": "POST",
+          "path": "/organization/reactivate",
+          "access": "organization.suspend"
+        },
+        {
+          "method": "POST",
+          "path": "/organization/support_session",
+          "access": "organization.support_access"
+        },
+        {
+          "method": "POST",
+          "path": "/organization/support_session/end",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/organization/support_visits",
+          "access": "organization.update"
+        },
+        {
+          "method": "POST",
+          "path": "/organization/suspend",
+          "access": "organization.suspend"
         }
       ],
       "events": [
@@ -774,16 +808,21 @@
         "organization.member_changed",
         "organization.member_removed",
         "organization.ownership_transferred",
+        "organization.reactivated",
         "organization.role_created",
         "organization.role_deleted",
         "organization.role_reset",
         "organization.role_updated",
+        "organization.support_ended",
+        "organization.support_started",
+        "organization.suspended",
         "organization.switched",
         "organization.updated"
       ],
       "tables": [
         "organization_invitations",
         "organization_members",
+        "organization_support_visits",
         "organizations"
       ],
       "tests": [
@@ -979,6 +1018,8 @@
         "organization.closed",
         "organization.closing_canceled",
         "organization.closing_scheduled",
+        "organization.reactivated",
+        "organization.suspended",
         "subscription.renewal_failed",
         "subscription.trial_ending",
         "user.registered"

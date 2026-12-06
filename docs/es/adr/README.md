@@ -33,6 +33,7 @@ Todos los ADR tienen el mismo formato: **Estado**, **Contexto**, **Decisión**, 
 | [0021](0021-roles-per-company.md) | Roles por empresa: las plantillas se copian en la primera edición, con una escalera de niveles | Multi-tenant |
 | [0022](0022-english-api-with-stable-codes.md) | La API habla inglés, con códigos estables que el cliente traduce | API |
 | [0023](0023-oauth-providers-as-a-registry.md) | Proveedores de inicio de sesión como registro (Strategy + Registry) | Autenticación |
+| [0024](0024-platform-console-and-support-access.md) | La consola de plataforma: suspender con un estado y visitas de soporte que no son membresías | Multi-tenant |
 
 ## Cómo escribir un ADR nuevo
 

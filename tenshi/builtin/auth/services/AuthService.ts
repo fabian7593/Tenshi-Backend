@@ -21,6 +21,8 @@ import { eventBus } from "@TenshiJS/events/EventBus";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { LoginFailureReason } from "@TenshiJS/events/TenshiEvents";
 import { organizationOfToken } from "@TenshiJS/tenancy/TenantClaims";
+import { supportOfToken } from "@TenshiJS/tenancy/PlatformGuard";
+import { supportAccessService } from "@TenshiJS/builtin/organization/services/SupportAccessService";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import { AccountLock } from "@TenshiJS/builtin/auth/services/AccountLock";
 import { LoginOutcome, SessionService, claimsOf } from "@TenshiJS/builtin/auth/services/SessionService";
@@ -48,6 +50,7 @@ import { fieldError } from "@TenshiJS/errors/FieldErrors";
 */
 
 export type AuthRuleCode =
+    | "support_visit_ended"   // the refresh token is of a support visit that ended (by its time, by hand, or the company was suspended or closed)
     | "required_fields"        // the body misses what the route needs
     | "consent_type_unknown"   // a consent of the register body is of an unknown type
     | "role_not_public"        // the role of the register body is not open for registration
@@ -350,7 +353,15 @@ export class AuthService {
         // the refresh writes its last activity. A token of before 2.0 has no session
         const sessionId = typeof verify.sid === 'string' && verify.sid !== '' ? verify.sid : undefined;
         // The new access token keeps the organization of its session (multi-tenant)
-        const claims = claimsOf(user, user.id, sessionId, organizationOfToken(verify));
+        const claims: JWTObject = claimsOf(user, user.id, sessionId, organizationOfToken(verify));
+        // A support visit keeps its claim, and ends at its time: the refresh after it is refused
+        const support = supportOfToken(verify);
+        if (support !== null) {
+            if (await supportAccessService.openVisit(support) === null) {
+                throw new AuthRuleError("support_visit_ended", "The support visit ended");
+            }
+            claims.sup = support;
+        }
 
         if (sessionId !== undefined && config.JWT.REFRESH_TOKEN.ROTATE === true) {
             // Rotation: the new refresh token takes the place of this one in one locked step

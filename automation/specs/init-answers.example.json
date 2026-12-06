@@ -8,6 +8,7 @@
     "shape": "personal",
     "customRoles": false,
     "directAdd": false,
+    "supportAccess": "read",
     "payments": ["fake", "manual"],
     "ai": { "provider": "ollama", "model": "qwen2.5:7b-instruct", "credits": false, "pausePercent": 90, "embeddings": "local" },
     "cache": "memory",

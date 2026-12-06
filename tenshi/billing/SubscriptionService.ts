@@ -328,6 +328,49 @@ export class SubscriptionService {
         return { ...result, events };
     }
 
+    /**
+     * The platform console: the company [ownerId] was suspended, so its billing stops. The current subscription is marked paused
+     * (paused_at): the jobs skip it, so there is no renewal, no retry of a failed charge, no dunning email and no expiry. Nothing
+     * else changes (the plan, the credits and the dates stay as they are). Answers whether a running subscription was paused.
+     */
+    async pauseOwner(ownerId: string, now: Date = new Date()): Promise<{ paused: boolean; subscriptionId: number | null }> {
+        return withTransaction(async (manager) => {
+            const current = await this.repository.currentOf(ownerId, manager);
+            if (!current || current.paused_at) return { paused: false, subscriptionId: current?.id ?? null };
+            current.paused_at = now;
+            await this.repository.saveSubscription(current, manager);
+            return { paused: true, subscriptionId: current.id };
+        });
+    }
+
+    /**
+     * The platform console: the company [ownerId] was reactivated. The paused subscription runs again and the time it was paused is
+     * given back: the end of the paid period (and of a prepaid subscription, and the start of the period) move forward by the time
+     * spent suspended, so the paid days left at the suspension are still there. A subscription that was past_due stays so, and its
+     * dunning goes on from where it stopped (past_due_since moves forward the time spent suspended). Answers the milliseconds given back.
+     */
+    async resumePausedOwner(ownerId: string, now: Date = new Date()): Promise<{ resumed: boolean; subscriptionId: number | null; shiftedMs: number }> {
+        return withTransaction(async (manager) => {
+            const current = await this.repository.currentOf(ownerId, manager);
+            if (!current || !current.paused_at) return { resumed: false, subscriptionId: current?.id ?? null, shiftedMs: 0 };
+            const pausedAt = new Date(current.paused_at);
+            const shiftedMs = Math.max(0, now.getTime() - pausedAt.getTime());
+            const later = (date: Date | null): Date | null => (date && new Date(date) > pausedAt ? new Date(new Date(date).getTime() + shiftedMs) : date);
+            if (current.status === "past_due") {
+                // The time suspended does not count as late: the dunning clock starts again from where it stopped
+                if (current.past_due_since) current.past_due_since = new Date(new Date(current.past_due_since).getTime() + shiftedMs);
+            } else if (new Date(current.current_period_end) > pausedAt) {
+                // A period that was still running: it is not lost. One that had already ended (its renewal was in the air) stays ended
+                current.current_period_start = new Date(new Date(current.current_period_start).getTime() + shiftedMs);
+                current.current_period_end = new Date(new Date(current.current_period_end).getTime() + shiftedMs);
+            }
+            current.expires_at = later(current.expires_at);
+            current.paused_at = null;
+            await this.repository.saveSubscription(current, manager);
+            return { resumed: true, subscriptionId: current.id, shiftedMs };
+        });
+    }
+
     /** B7: the current subscription of [ownerId] ends now (it is canceled; nothing is refunded). Null when there is none. */
     async endOwnerNow(ownerId: string, context: EventContext = systemContext()): Promise<{ subscription: Subscription; events: PendingEvents } | null> {
         const events = new PendingEvents();
@@ -506,6 +549,8 @@ export class SubscriptionService {
         const events = new PendingEvents();
         const found = await this.repository.findByProvider(provider, providerSubscriptionId, manager);
         if (!found || !isCurrent(found)) return { subscription: found, events };
+        // The company is suspended: a renewal or a failure the provider reports is not applied (the dates come back on reactivation)
+        if (found.paused_at && kind !== "canceled") return { subscription: found, events };
         if (kind === "renewed") {
             const price = await getPrice(found.price_id);
             const start = new Date(Math.max(Date.now(), new Date(found.current_period_end).getTime()));

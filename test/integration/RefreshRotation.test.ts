@@ -50,13 +50,14 @@ describeWithDb('Rotation of the refresh token of a session', () => {
 
     it('rotates: the hash of the new token replaces the old one and the session lasts as long as the new token', async () => {
         const id = `${run}-a`;
-        await open(id, tokenHash('token-1'), new Date(Date.now() + 1000));
+        // A minute left (one second made the test fail on a busy machine: the session had already expired)
+        await open(id, tokenHash('token-1'), new Date(Date.now() + 60_000));
         expect(await rotate(id, 'token-1', 'token-2')).toBe('rotated');
         const after = await row(id);
         expect(after.hash).toBe(tokenHash('token-2'));
         expect(after.previous).toBe(tokenHash('token-1'));
         expect(after.ended_at).toBeNull();
-        // JWT.REFRESH_TOKEN.EXPIRE (1 day) from now: far beyond the second the session had left
+        // JWT.REFRESH_TOKEN.EXPIRE (1 day) from now: far beyond the minute the session had left
         expect(new Date(after.expires_at).getTime()).toBeGreaterThan(Date.now() + DAY_MS / 2);
         // The successor is kept encrypted, never as text
         expect(after.successor).toMatch(/^v1\./);

@@ -2,6 +2,7 @@ import { GenericRepository } from "@TenshiJS/modules/index";
 import { Organization } from "@TenshiJS/entity/Organization";
 import { OrganizationMember } from "@TenshiJS/entity/OrganizationMember";
 import { OrganizationInvitation } from "@TenshiJS/entity/OrganizationInvitation";
+import { OrganizationSupportVisit, SupportMode } from "@TenshiJS/entity/OrganizationSupportVisit";
 import { SelectQueryBuilder } from "typeorm";
 import { ListQuery, applyListQuery, ensureListJoin } from "@TenshiJS/generics/ListQuery";
 import { MEMBER_LIST } from "@TenshiJS/generics/CoreListSpecs";
@@ -35,11 +36,14 @@ export class OrganizationRepository extends GenericRepository {
         return rows.length > 0 ? Object.assign(new Organization(), rows[0]) : null;
     }
 
-    /** B7: the ids of the active organizations whose scheduled closing day has come (at most [limit], oldest first). */
+    /**
+     * B7: the ids of the organizations whose scheduled closing day has come (at most [limit], oldest first). A suspended one closes on
+     * its day too: suspending it never moves the closing.
+     */
     async dueClosings(now: Date, limit: number): Promise<string[]> {
         const manager = await this.getEntityManager();
         const rows: Array<{ id: string }> = await manager.query(
-            "SELECT id FROM organizations WHERE status = 'active' AND is_deleted = 0 AND closing_at IS NOT NULL AND closing_at <= ? ORDER BY closing_at LIMIT ?",
+            "SELECT id FROM organizations WHERE status IN ('active', 'suspended') AND is_deleted = 0 AND closing_at IS NOT NULL AND closing_at <= ? ORDER BY closing_at LIMIT ?",
             [now, limit]);
         return rows.map(row => row.id);
     }
@@ -50,6 +54,87 @@ export class OrganizationRepository extends GenericRepository {
         const rows = await manager.query(
             "SELECT COUNT(*) AS total FROM organization_members WHERE organization_id = ? AND status = 'active' AND is_deleted = 0", [id]);
         return Number(rows[0]?.total ?? 0);
+    }
+}
+
+/** One support visit with the name (never the email) of who entered. */
+export interface SupportVisitRow {
+    visit: OrganizationSupportVisit;
+    first_name: string | null;
+    last_name: string | null;
+}
+
+/**
+ * The support visits of the platform super admin to the companies. Not a tenant entity: a visit starts from outside the company, so
+ * every query here names the organization (or the user, or the visit) itself.
+ */
+export class OrganizationSupportVisitRepository extends GenericRepository {
+
+    constructor() {
+        super(OrganizationSupportVisit);
+    }
+
+    /** Writes a new visit. */
+    async insertVisit(visit: { id: string; organization_id: string; user_id: string; reason: string; mode: SupportMode; started_at: Date; ends_at: Date; session_id: string }): Promise<void> {
+        const manager = await this.getEntityManager();
+        await manager.query(
+            "INSERT INTO organization_support_visits (id, organization_id, user_id, reason, mode, started_at, ends_at, ended_at, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)",
+            [visit.id, visit.organization_id, visit.user_id, visit.reason, visit.mode, visit.started_at, visit.ends_at, visit.session_id]);
+    }
+
+    /** The visits of [userId] that were not ended yet, locked until the commit (a visit that lapsed by its time counts: it was never closed). */
+    async lockOpenOf(userId: string): Promise<OrganizationSupportVisit[]> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query("SELECT * FROM organization_support_visits WHERE user_id = ? AND ended_at IS NULL FOR UPDATE", [userId]);
+        return rows.map((row: any) => Object.assign(new OrganizationSupportVisit(), row));
+    }
+
+    /** The visit [id], or null. */
+    async findVisit(id: string): Promise<OrganizationSupportVisit | null> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query("SELECT * FROM organization_support_visits WHERE id = ? LIMIT 1", [id]);
+        return rows.length > 0 ? Object.assign(new OrganizationSupportVisit(), rows[0]) : null;
+    }
+
+    /** Marks the visit of the session [sessionId] as ended (nothing when it has none or it already ended). Answers its id, or null. */
+    async endBySession(sessionId: string, now: Date): Promise<{ id: string; organization_id: string } | null> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query("SELECT id, organization_id FROM organization_support_visits WHERE session_id = ? AND ended_at IS NULL LIMIT 1 FOR UPDATE", [sessionId]);
+        if (rows.length === 0) return null;
+        await manager.query("UPDATE organization_support_visits SET ended_at = ? WHERE id = ? AND ended_at IS NULL", [now, rows[0].id]);
+        return { id: String(rows[0].id), organization_id: String(rows[0].organization_id) };
+    }
+
+    /** Marks the visits [ids] as ended. */
+    async endVisits(ids: string[], now: Date): Promise<void> {
+        if (ids.length === 0) return;
+        const manager = await this.getEntityManager();
+        await manager.query("UPDATE organization_support_visits SET ended_at = ? WHERE id IN (?) AND ended_at IS NULL", [now, ids]);
+    }
+
+    /** Marks every open visit to [organizationId] as ended and answers their ids (the company was suspended or closed). */
+    async endOfOrganization(organizationId: string, now: Date): Promise<string[]> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query("SELECT id FROM organization_support_visits WHERE organization_id = ? AND ended_at IS NULL FOR UPDATE", [organizationId]);
+        const ids: string[] = rows.map((row: any) => String(row.id));
+        await this.endVisits(ids, now);
+        return ids;
+    }
+
+    /** One page of the visits to [organizationId], the newest first, with the name of who entered (one join, never a query per row). */
+    async listOf(organizationId: string, page: number, size: number): Promise<{ rows: SupportVisitRow[]; total: number }> {
+        const manager = await this.getEntityManager();
+        const total = Number((await manager.query("SELECT COUNT(*) AS total FROM organization_support_visits WHERE organization_id = ?", [organizationId]))[0]?.total ?? 0);
+        const rows = await manager.query(
+            "SELECT v.*, u.first_name AS person_first_name, u.last_name AS person_last_name FROM organization_support_visits v " +
+            "LEFT JOIN users u ON u.id = v.user_id AND u.is_deleted = 0 WHERE v.organization_id = ? ORDER BY v.started_at DESC, v.id DESC LIMIT ? OFFSET ?",
+            [organizationId, size, (page - 1) * size]);
+        return {
+            total,
+            rows: rows.map((row: any): SupportVisitRow => ({
+                visit: Object.assign(new OrganizationSupportVisit(), row), first_name: row.person_first_name ?? null, last_name: row.person_last_name ?? null,
+            })),
+        };
     }
 }
 

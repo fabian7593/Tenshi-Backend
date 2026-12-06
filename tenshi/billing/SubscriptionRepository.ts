@@ -71,11 +71,14 @@ export class SubscriptionRepository extends GenericRepository {
         return target.save(Subscription, Object.assign(new Subscription(), subscription));
     }
 
-    /** The ones of [statuses] whose period ended before [now] (every organization: called by the jobs). */
+    /**
+     * The ones of [statuses] whose period ended before [now] (every organization: called by the jobs). The jobs never see a paused
+     * subscription (paused_at: the company is suspended): no renewal, no retry, no dunning, no expiry while it is.
+     */
     async periodEndedBefore(statuses: SubscriptionStatus[], now: Date, limit: number = 500): Promise<Subscription[]> {
         const target = await this.target();
         const rows = await target.query(
-            "SELECT * FROM subscriptions WHERE status IN (?) AND current_period_end <= ? ORDER BY id LIMIT ?", [statuses, now, limit]);
+            "SELECT * FROM subscriptions WHERE status IN (?) AND current_period_end <= ? AND paused_at IS NULL ORDER BY id LIMIT ?", [statuses, now, limit]);
         return rows.map(subscriptionOf);
     }
 
@@ -83,7 +86,7 @@ export class SubscriptionRepository extends GenericRepository {
     async pastDueSince(before: Date, limit: number = 500): Promise<Subscription[]> {
         const target = await this.target();
         const rows = await target.query(
-            "SELECT * FROM subscriptions WHERE status = 'past_due' AND past_due_since <= ? ORDER BY id LIMIT ?", [before, limit]);
+            "SELECT * FROM subscriptions WHERE status = 'past_due' AND past_due_since <= ? AND paused_at IS NULL ORDER BY id LIMIT ?", [before, limit]);
         return rows.map(subscriptionOf);
     }
 
@@ -95,7 +98,7 @@ export class SubscriptionRepository extends GenericRepository {
         const target = await this.target();
         const rows = await target.query(
             "SELECT * FROM subscriptions WHERE status = 'past_due' AND renewal_attempts = ? AND past_due_since <= ? AND provider IS NOT NULL " +
-            "AND payment_method_ref IS NOT NULL AND provider_subscription_id IS NULL ORDER BY id LIMIT ?", [attempt, before, limit]);
+            "AND payment_method_ref IS NOT NULL AND provider_subscription_id IS NULL AND paused_at IS NULL ORDER BY id LIMIT ?", [attempt, before, limit]);
         return rows.map(subscriptionOf);
     }
 
@@ -111,7 +114,7 @@ export class SubscriptionRepository extends GenericRepository {
         const target = await this.target();
         const rows = await target.query(
             "SELECT * FROM subscriptions WHERE status = 'trialing' AND current_owner IS NOT NULL AND trial_notified_at IS NULL AND current_period_end <= ? " +
-            "AND current_period_end > ? AND cancel_at_period_end = 0 ORDER BY id LIMIT ?", [before, now, limit]);
+            "AND current_period_end > ? AND cancel_at_period_end = 0 AND paused_at IS NULL ORDER BY id LIMIT ?", [before, now, limit]);
         return rows.map(subscriptionOf);
     }
 
@@ -126,7 +129,8 @@ export class SubscriptionRepository extends GenericRepository {
     async expiringBefore(before: Date, limit: number = 500): Promise<Subscription[]> {
         const target = await this.target();
         const rows = await target.query(
-            "SELECT * FROM subscriptions WHERE current_owner IS NOT NULL AND expires_at IS NOT NULL AND expires_at <= ? AND expiry_notified_at IS NULL ORDER BY id LIMIT ?",
+            "SELECT * FROM subscriptions WHERE current_owner IS NOT NULL AND expires_at IS NOT NULL AND expires_at <= ? AND expiry_notified_at IS NULL " +
+            "AND paused_at IS NULL ORDER BY id LIMIT ?",
             [before, limit]);
         return rows.map(subscriptionOf);
     }

@@ -13,7 +13,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | oauth | optional | - | 7 | 1 |
 | users | core | - | 11 | 1 |
 | roles | core | - | 11 | 3 |
-| organizations | optional, on by default | - | 30 | 3 |
+| organizations | optional, on by default | - | 36 | 4 |
 | udc | optional, on by default | - | 10 | 1 |
 | notification | optional, on by default | - | 16 | 2 |
 | logs | core | - | 2 | 1 |
@@ -186,13 +186,13 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
 
 - folder: `tenshi/builtin/organization`
 - module: OrganizationsModule.ts
-- routers: OrganizationInvitationRoutes.ts, OrganizationMemberRoutes.ts, OrganizationRoleRoutes.ts, OrganizationRoutes.ts
-- controllers: OrganizationController.ts, OrganizationInvitationController.ts, OrganizationMemberController.ts, OrganizationRoleController.ts
-- services: InvitationService.ts, MemberService.ts, OrganizationClosingService.ts, OrganizationCreation.ts, OrganizationRoleService.ts, OrganizationSeats.ts, OrganizationService.ts, PendingInvitations.ts
+- routers: OrganizationConsoleRoutes.ts, OrganizationInvitationRoutes.ts, OrganizationMemberRoutes.ts, OrganizationRoleRoutes.ts, OrganizationRoutes.ts
+- controllers: OrganizationConsoleController.ts, OrganizationController.ts, OrganizationInvitationController.ts, OrganizationMemberController.ts, OrganizationRoleController.ts
+- services: InvitationService.ts, MemberService.ts, OrganizationClosingService.ts, OrganizationCreation.ts, OrganizationRoleService.ts, OrganizationSeats.ts, OrganizationService.ts, OrganizationSuspensionService.ts, PendingInvitations.ts, SupportAccessService.ts
 - repositories: OrganizationRepositories.ts
 - tests: test/unit/Tenancy.test.ts, test/e2e/Organizations.e2e.test.ts
-- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.created, organization.invitation_accepted, organization.invitation_created, organization.invitation_resent, organization.invitation_revoked, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.role_created, organization.role_deleted, organization.role_reset, organization.role_updated, organization.switched, organization.updated
-- tables: organization_invitations, organization_members, organizations
+- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.created, organization.invitation_accepted, organization.invitation_created, organization.invitation_resent, organization.invitation_revoked, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.reactivated, organization.role_created, organization.role_deleted, organization.role_reset, organization.role_updated, organization.support_ended, organization.support_started, organization.suspended, organization.switched, organization.updated
+- tables: organization_invitations, organization_members, organization_support_visits, organizations
 - routes (who may call them):
   - GET /me/invitations [login]
   - POST /me/invitations/{id}/accept [login]
@@ -223,7 +223,13 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
   - POST /organization/close_undo [organization.close]
   - DELETE /organization/delete [organization.close]
   - PUT /organization/edit [organization.update]
+  - GET /organization/get [login]
   - GET /organization/get_all [organization.get_all]
+  - POST /organization/reactivate [organization.suspend]
+  - POST /organization/support_session [organization.support_access]
+  - POST /organization/support_session/end [login]
+  - GET /organization/support_visits [organization.update]
+  - POST /organization/suspend [organization.suspend]
 
 ## udc
 
@@ -258,7 +264,7 @@ Notifications and the notifications of each user
 - routers: NotificationRoutes.ts, UserNotificationRoutes.ts
 - controllers: NotificationController.ts, UserNotificationController.ts
 - tests: test/unit/NotificationUtils.test.ts, test/e2e/ModulesReview.e2e.test.ts
-- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, subscription.renewal_failed, subscription.trial_ending, user.registered
+- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.reactivated, organization.suspended, subscription.renewal_failed, subscription.trial_ending, user.registered
 - tables: notifications, user_notifications
 - routes (who may call them):
   - POST /Notification/add [notification.create]

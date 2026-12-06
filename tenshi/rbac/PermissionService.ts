@@ -269,13 +269,15 @@ export class PermissionService {
     /**
      * The role codes of the user of a request (its effective role). Single mode: the role of the
      * token. Multi-tenant: with an active organization, the role of its membership there (claim
-     * org_role); the platform super admin keeps its own role in every organization; without an
-     * organization, the role of the platform.
+     * org_role); the platform super admin keeps its own role in every organization (on a support visit it has the role of the owner
+     * there instead); without an organization, the role of the platform.
      */
-    rolesOf(jwt: { role?: string | null; platform_role?: string | null; org?: string | null; org_role?: string | null } | null | undefined): string[] {
+    rolesOf(jwt: { role?: string | null; platform_role?: string | null; org?: string | null; org_role?: string | null; sup?: unknown } | null | undefined): string[] {
         const platform = typeof jwt?.platform_role === "string" && jwt.platform_role !== "" ? jwt.platform_role : jwt?.role;
         if (typeof platform !== "string" || platform === "") return [];
-        if (!isMultiTenant() || isSuperAdminRole(platform)) return [platform];
+        // A support visit of the super admin has the role of the owner of the company, not the power of the super admin
+        const onSupportVisit = typeof jwt?.sup === "object" && jwt.sup !== null;
+        if (!isMultiTenant() || (isSuperAdminRole(platform) && !onSupportVisit)) return [platform];
         const inOrganization = typeof jwt?.org === "string" && jwt.org !== "" && typeof jwt.org_role === "string" && jwt.org_role !== "";
         return [inOrganization ? jwt!.org_role as string : platform];
     }

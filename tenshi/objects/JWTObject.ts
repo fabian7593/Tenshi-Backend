@@ -14,6 +14,11 @@ interface JWTObject {
     org?: string;
     org_role?: string;
     /**
+     * A support visit of the platform super admin to a company (see tenshi/tenancy/PlatformGuard.ts): m = mode (read or write), v = id of
+     * the visit, u = when it ends (seconds since 1970). org is the company and org_role the role of its owner; there is no membership.
+     */
+    sup?: { m: "read" | "write"; v: string; u: number };
+    /**
      * Only in res.locals.jwtData of a multi-tenant request (never signed): the role of the
      * platform, while role is the effective role of the request (see tenshi/tenancy/TenantClaims.ts)
      */

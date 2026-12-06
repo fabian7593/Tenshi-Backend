@@ -16,7 +16,8 @@ import { getPrice } from "@TenshiJS/billing/Plans";
 import { creditService } from "@TenshiJS/credits/CreditService";
 import { organizationOwner } from "@TenshiJS/credits/CreditOwner";
 import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionService";
-import { OrganizationRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
+import { OrganizationRepository, OrganizationSupportVisitRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
+import { forgetOrganizationStatus } from "@TenshiJS/tenancy/PlatformGuard";
 import { OrganizationRuleError, organizationRule } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
 /*
@@ -32,6 +33,9 @@ import { OrganizationRuleError, organizationRule } from "@TenshiJS/builtin/organ
     Closing never deletes anything (status = closed, closed_date, closed_by). The credits left when it closes are lost
     (a row "expire" in the ledger of the wallet). The same ClosingPlan (tenshi/billing/ClosingPlan.ts) answers the preview and
     the real closing, so the screen never promises what the closing does not do.
+
+    A suspended company (the platform console) can be closed, and a scheduled closing stays scheduled while it is suspended: it
+    closes on its day either way.
 
     Billing and credits are optional modules: without them there is no subscription to look at and no credits to lose.
 */
@@ -77,7 +81,8 @@ export class OrganizationClosingService {
 
     constructor(private readonly organizations: OrganizationRepository = new OrganizationRepository(),
                 private readonly sessions: UserSessionService = new UserSessionService(),
-                private readonly subscriptions: SubscriptionService = new SubscriptionService()) {}
+                private readonly subscriptions: SubscriptionService = new SubscriptionService(),
+                private readonly visits: OrganizationSupportVisitRepository = new OrganizationSupportVisitRepository()) {}
 
     private billingOn(): boolean {
         return moduleRegistry.isActive("billing");
@@ -87,11 +92,11 @@ export class OrganizationClosingService {
         return moduleRegistry.isActive("credits");
     }
 
-    /** The active organization [id] (a missing one is a 404 rule; a closed one is a 409 rule). */
+    /** The organization [id] while it is not closed: active or suspended (a missing one is a 404 rule; a closed one is a 409 rule). */
     private async activeOrganization(id: string): Promise<Organization> {
         const organization = await this.organizations.findOrganization(id);
         if (organization === null) throw new OrganizationRuleError("not_found", "The organization does not exist");
-        if (organization.status !== "active") throw organizationRule("organization_closed", ConstMessagesJson.ORGANIZATION_IS_CLOSED);
+        if (organization.status === "closed") throw organizationRule("organization_closed", ConstMessagesJson.ORGANIZATION_IS_CLOSED);
         return organization;
     }
 
@@ -154,7 +159,7 @@ export class OrganizationClosingService {
     /** Locks [id] inside the transaction and checks it again: a closing, an undo or the job at the same moment waits for the lock. */
     private async lockedActive(id: string): Promise<Organization> {
         const current = await this.organizations.lockOrganization(id);
-        if (current === null || current.status !== "active") throw organizationRule("organization_closed", ConstMessagesJson.ORGANIZATION_IS_CLOSED);
+        if (current === null || current.status === "closed") throw organizationRule("organization_closed", ConstMessagesJson.ORGANIZATION_IS_CLOSED);
         return current;
     }
 
@@ -213,7 +218,7 @@ export class OrganizationClosingService {
         const billing = new PendingEvents();
         const done = await runWithTenant(id, () => withTransaction(async () => {
             const current = await this.organizations.lockOrganization(id);
-            if (current === null || current.status !== "active") return null;
+            if (current === null || current.status === "closed") return null;
             if (byJob && (!isScheduled(current) || new Date(current.closing_at as Date) > now)) return null;
             if (this.billingOn()) {
                 const ended = await this.subscriptions.endOwnerNow(id, context);
@@ -221,13 +226,17 @@ export class OrganizationClosingService {
             }
             const creditsLost = this.creditsOn()
                 ? await creditService().forfeit(organizationOwner(id), "the organization was closed", `closure:${id}`) : 0;
+            // A suspended company that closes leaves the suspension behind: it is closed now (the audit keeps the history)
             await this.organizations.update(id, { status: "closed", closed_date: new Date(), closed_by: userId, closing_at: null,
-                                                 closing_requested_by: null, closing_subscription_id: null }, false);
+                                                 closing_requested_by: null, closing_subscription_id: null,
+                                                 suspended_at: null, suspended_reason: null, suspended_by: null }, false);
             const sessions = await this.sessions.endInOrganization(id, null, "organization_closed", userId);
+            await this.visits.endOfOrganization(id, new Date());
             await eventBus.publish("organization.closed", { organizationId: id, sessionsEnded: sessions.length, creditsLost, byJob, context });
             return { sessions, creditsLost };
         }));
         if (done === null) return null;
+        forgetOrganizationStatus(id);
         await billing.publish();
         await markSessionsEnded(done.sessions);
         return { id, status: "closed", closes_at: null, sessions_ended: done.sessions.length, credits_lost: done.creditsLost };

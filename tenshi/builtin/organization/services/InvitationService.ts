@@ -16,7 +16,7 @@ import { OrganizationInvitationRepository, OrganizationMemberRepository } from "
 import { OrganizationService } from "@TenshiJS/builtin/organization/services/OrganizationService";
 import { MemberService } from "@TenshiJS/builtin/organization/services/MemberService";
 import { assertSeatFree } from "@TenshiJS/builtin/organization/services/OrganizationSeats";
-import { organizationRule } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
+import { OrganizationRuleError, organizationRule } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
 /*
     The invitations to an organization (multi-tenant).
@@ -248,7 +248,15 @@ export class InvitationService {
             throw organizationRule("invitation_email", ConstMessagesJson.INVITATION_OTHER_EMAIL);
         }
         const organizationId = invitation.organization_id;
-        await this.organizations.activeOrganization(organizationId);
+        try {
+            await this.organizations.activeOrganization(organizationId);
+        } catch (error) {
+            // A suspended company takes nobody in: the invitation stays pending until it is reactivated
+            if (error instanceof OrganizationRuleError && error.code === "organization_suspended") {
+                throw organizationRule("invitation_organization_suspended", ConstMessagesJson.ORGANIZATION_IS_SUSPENDED);
+            }
+            throw error;
+        }
 
         await runWithTenant(organizationId, async () => {
             // The invitation holds its seat already: it must still fit (a plan that went down since may not allow it)

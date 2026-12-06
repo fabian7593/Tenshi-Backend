@@ -145,7 +145,7 @@ describe('the answers file', () => {
         });
         expect(answers).toEqual({
             preset: 'custom', environments: [],
-            name: 'flag-name', description: 'D', db: { type: 'mysql', host: 'flaghost', port: 3308, name: 'n', user: 'u' }, modules: ['queue', 'mcp'], tenancy: 'multi', shape: 'team', customRoles: false, directAdd: false,
+            name: 'flag-name', description: 'D', db: { type: 'mysql', host: 'flaghost', port: 3308, name: 'n', user: 'u' }, modules: ['queue', 'mcp'], tenancy: 'multi', shape: 'team', customRoles: false, directAdd: false, supportAccess: 'read',
             payments: ['fake', 'manual'], ai: { provider: 'anthropic', model: 'claude-haiku-4-5', credits: true, pausePercent: 80, embeddings: 'ai' },
             cache: 'redis', files: 's3', email: 'smtp', superAdminEmail: 'root@example.com',
         });
@@ -169,7 +169,7 @@ describe('validateAnswers and the modules', () => {
             'db.host must be a host name or an address (letters, digits, . - : only)', 'db.port must be a whole number from 1 to 65535',
             'db.name must be 1 to 64 letters, digits, _ or $', 'db.user must be 1 to 80 letters, digits or _ . @ -', 'modules must be a list of module names', 'tenancy must be "single" or "multi"',
             expect.stringContaining('shape must be one of'), 'customRoles must be true or false', 'directAdd must be true or false',
-            expect.stringContaining('payments must be a list with'), expect.stringContaining('ai.provider must be one of'), 'ai.model must be a model name without spaces',
+            'supportAccess must be "off", "read" or "write"', expect.stringContaining('payments must be a list with'), expect.stringContaining('ai.provider must be one of'), 'ai.model must be a model name without spaces',
             'ai.credits must be true or false', 'ai.pausePercent must be a whole number from 1 to 100', 'ai.embeddings must be "local" or "ai"', 'cache must be "memory" or "redis"',
             'files must be "local" or "s3"', expect.stringContaining('email must be one of'), 'superAdminEmail must be an email address',
         ]);
@@ -188,6 +188,13 @@ describe('validateAnswers and the modules', () => {
         expect(validateAnswers({ ...defaultAnswers(), customRoles: true }, CATALOG)).toEqual([expect.stringContaining('customRoles needs tenancy "multi"')]);
         expect(validateAnswers({ ...defaultAnswers(), directAdd: true }, CATALOG)).toEqual([expect.stringContaining('directAdd needs tenancy "multi"')]);
         expect(merged({ 'direct-add': 'true', shape: 'team' })).toMatchObject({ shape: 'team', directAdd: true });
+        // Every switch of the shape is a flag the command line takes
+        expect(parseInitArgs(['--custom-roles=true', '--direct-add=true', '--support-access=off'], {}).preset)
+            .toEqual({ 'custom-roles': 'true', 'direct-add': 'true', 'support-access': 'off' });
+        // The support access of the company console: read unless said, one of off, read, write
+        expect(defaultAnswers().supportAccess).toBe('read');
+        expect(merged({ 'support-access': 'write', shape: 'team' })).toMatchObject({ supportAccess: 'write' });
+        expect(validateAnswers({ ...defaultAnswers(), supportAccess: 'root' as any }, CATALOG)).toEqual([expect.stringContaining('supportAccess must be')]);
         expect(shapeSwitches('personal')).toEqual({ SIGNUP_CREATES_ORGANIZATION: false, SEATS: true, SUB_ACCOUNTS: false });
         expect(shapeSwitches('agency')).toEqual({ SIGNUP_CREATES_ORGANIZATION: true, SEATS: true, SUB_ACCOUNTS: true });
     });
@@ -483,7 +490,7 @@ describe('runInit with questions (simulated input)', () => {
             'Shop', 'An online shop',                      // identity
             '2', 'db.example.com', '3307', 'shop_db', 'shop', SECRET,   // database + hidden password
             'webhooks, payments, ai',                      // modules (webhooks needs queue, payments needs billing)
-            '2', 'y', 'n',                                 // the shape: team (tenancy multi), custom roles, no direct add
+            '2', 'y', 'n', '2',                            // the shape: team (tenancy multi), custom roles, no direct add, support access write
             'fake, 2',                                    // payment providers
             '', '', 'y', '85',                             // ai: provider (ollama), model, credits, pause
             '2', '2', '2',                                 // cache redis, files s3, email smtp
@@ -497,7 +504,7 @@ describe('runInit with questions (simulated input)', () => {
         expect(code).toBe(0);
         expect(config()).toMatchObject({
             COMPANY: { NAME: 'Shop' }, DB: { TYPE: 'mysql', HOST: 'db.example.com', PORT: 3307, NAME: 'shop_db', USER: 'shop' },
-            TENANCY: { MODE: 'multi', SIGNUP_CREATES_ORGANIZATION: true, SEATS: true, SUB_ACCOUNTS: false, ORG_CUSTOM_ROLES: true },
+            TENANCY: { MODE: 'multi', SIGNUP_CREATES_ORGANIZATION: true, SEATS: true, SUB_ACCOUNTS: false, ORG_CUSTOM_ROLES: true, SUPPORT_ACCESS: 'write' },
             AI: { PROVIDER: 'ollama', CREDITS: { PAUSE_AT_PERCENT: 85 } }, CACHE: { DRIVER: 'redis' }, FILE_STORAGE: { PROVIDER: 's3' }, EMAIL: { PROVIDER: 'smtp' },
             PAYMENTS: { PROVIDERS: { FAKE: { ENABLED: true }, MANUAL: { ENABLED: true }, STRIPE: { ENABLED: false } } },
         });

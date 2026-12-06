@@ -97,6 +97,13 @@ export class Subscription {
   @Column({ type: "datetime", nullable: true, default: null })
   canceled_at: Date | null;
 
+  /**
+   * Billing paused (the organization is suspended): the jobs skip it (no renewal, retry, dunning notice or expiry) and no charge is
+   * made. null = running. On reactivation the dates move forward by the time it was paused and this goes back to null
+   */
+  @Column({ type: "datetime", nullable: true, default: null })
+  paused_at: Date | null;
+
   /** Since when the renewal is missing (the grace days count from here) */
   @Column({ type: "datetime", nullable: true, default: null })
   past_due_since: Date | null;

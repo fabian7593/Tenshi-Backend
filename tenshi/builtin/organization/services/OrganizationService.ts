@@ -12,14 +12,14 @@ import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { assertKeepsAnActiveOwner, ownerRoleCode } from "@TenshiJS/rbac/RoleGuard";
 import { isSuperAdminRole } from "@TenshiJS/rbac/SuperAdmin";
 import { runWithTenant } from "@TenshiJS/tenancy/TenantContext";
-import { ActiveMembership, activeMembershipIn, activeMembershipsOf, touchMembership } from "@TenshiJS/tenancy/Memberships";
+import { MyMembership, activeMembershipIn, myMembershipsOf, touchMembership } from "@TenshiJS/tenancy/Memberships";
 import { OrganizationClaim } from "@TenshiJS/tenancy/TenantClaims";
 import { markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import UserDTO from "@TenshiJS/builtin/user/dtos/UserDTO";
 import { claimsOf } from "@TenshiJS/builtin/auth/services/SessionService";
 import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionService";
-import { OrganizationMemberRepository, OrganizationRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
+import { OrganizationMemberRepository, OrganizationRepository, OrganizationSupportVisitRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
 import { OrganizationRuleError, organizationRule } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
 import { ownedOrganizationsCount } from "@TenshiJS/builtin/organization/services/OrganizationCreation";
@@ -41,14 +41,24 @@ export class OrganizationService {
     constructor(private readonly organizations: OrganizationRepository = new OrganizationRepository(),
                 private readonly members: OrganizationMemberRepository = new OrganizationMemberRepository(),
                 private readonly sessions: UserSessionService = new UserSessionService(),
-                private readonly users: UserRepository = new UserRepository()) {}
+                private readonly users: UserRepository = new UserRepository(),
+                private readonly visits: OrganizationSupportVisitRepository = new OrganizationSupportVisitRepository()) {}
 
-    /** The organization [id] while it is active (closed or missing: a rule error). */
-    async activeOrganization(id: string): Promise<Organization> {
+    /** The organization [id] while it is not closed: active or suspended (a closed or missing one: a rule error). */
+    async liveOrganization(id: string): Promise<Organization> {
         const organization = await this.organizations.findOrganization(id);
         if (organization === null) throw notFound();
-        if (organization.status !== "active") {
+        if (organization.status === "closed") {
             throw organizationRule("organization_closed", ConstMessagesJson.ORGANIZATION_IS_CLOSED);
+        }
+        return organization;
+    }
+
+    /** The organization [id] while it is active (closed, suspended or missing: a rule error). */
+    async activeOrganization(id: string): Promise<Organization> {
+        const organization = await this.liveOrganization(id);
+        if (organization.status === "suspended") {
+            throw organizationRule("organization_suspended", ConstMessagesJson.ORGANIZATION_IS_SUSPENDED);
         }
         return organization;
     }
@@ -97,21 +107,26 @@ export class OrganizationService {
         return this.activeOrganization(id);
     }
 
-    /** PUT /organization/edit: renames the active organization [id]. */
-    async rename(id: string, name: string, context: EventContext): Promise<Organization> {
-        const organization = await this.activeOrganization(id);
+    /**
+     * PUT /organization/edit: renames the organization [id] (active or suspended; a closed one cannot be renamed). [via] "platform":
+     * the super admin renamed a company that is not its active one (the audit says so).
+     */
+    async rename(id: string, name: string, context: EventContext, via: "platform" | null = null): Promise<Organization> {
+        const organization = await this.liveOrganization(id);
         if (organization.name !== name) {
             await withTransaction(async () => {
                 await this.organizations.update(id, { name }, false);
-                await eventBus.publish("organization.updated", { organizationId: id, changes: { name: { from: organization.name, to: name } }, context });
+                await eventBus.publish("organization.updated", {
+                    organizationId: id, changes: { name: { from: organization.name, to: name } }, ...(via !== null ? { via } : {}), context,
+                });
             });
         }
-        return this.activeOrganization(id);
+        return this.liveOrganization(id);
     }
 
-    /** GET /me/organizations: the active memberships of the user (the one used last first). */
-    mine(userId: string): Promise<ActiveMembership[]> {
-        return activeMembershipsOf(userId);
+    /** GET /me/organizations: the active memberships of the user, in companies that are active or suspended (the one used last first). */
+    mine(userId: string): Promise<MyMembership[]> {
+        return myMembershipsOf(userId);
     }
 
     /**
@@ -138,8 +153,11 @@ export class OrganizationService {
             if (membership !== null) {
                 organization = { id: target, roleCode: membership.roleCode };
             } else if (platformAdmin) {
+                // A suspended company is entered as support (POST /organization/support_session), never by switching
                 await this.activeOrganization(target);
                 organization = { id: target, roleCode: platformRole };
+            } else if ((await myMembershipsOf(userId)).some(item => item.id === target && item.status === "suspended")) {
+                throw organizationRule("organization_suspended", ConstMessagesJson.ORGANIZATION_IS_SUSPENDED);
             } else {
                 throw new OrganizationRuleError("not_member", "You are not an active member of that organization");
             }
@@ -148,6 +166,9 @@ export class OrganizationService {
         const newSessionId = await withTransaction(async () => {
             const id = await this.sessions.continueIn(previous, user, reqHandler, organization?.id ?? null);
             if (organization !== null) await touchMembership(userId, organization.id);
+            // Leaving a support visit (to the platform view or to another company) ends the visit
+            const visit = await this.visits.endBySession(previous.id, new Date());
+            if (visit !== null) await eventBus.publish("organization.support_ended", { organizationId: visit.organization_id, visitId: visit.id, context });
             await eventBus.publish("organization.switched", {
                 userId, from: previous.organization_id ?? null, to: organization?.id ?? null,
                 platformAdmin: platformAdmin && organization !== null, context,
@@ -188,10 +209,13 @@ export class OrganizationService {
     }
 
     /** The answer of GET /me/organizations ([current] marks the organization of the token). */
-    static toResponse(membership: ActiveMembership, current: string | null): any {
+    static toResponse(membership: MyMembership, current: string | null): any {
         return {
             organization_id: membership.id, name: membership.name, role_code: membership.roleCode,
             last_used_at: membership.lastUsedAt, current: membership.id === current,
+            status: membership.status,
+            // Only the owner of a suspended company is told why
+            suspended_reason: membership.status === "suspended" && membership.roleCode === ownerRoleCode() ? membership.suspendedReason : null,
         };
     }
 

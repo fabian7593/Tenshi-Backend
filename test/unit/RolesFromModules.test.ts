@@ -64,8 +64,10 @@ describe('A new database gets its roles and permissions from the modules (no rol
 
     it('the admin role gets every permission of the modules except role.manage and the ones only an owner has (the grants of the client are added at the start by holdClientPermissions)', () => {
         const { catalog, of } = seedFromModules();
-        // Only the owner of an organization closes it or hands it over (and role.manage is the super admin's)
-        const everything = catalog.map(entry => entry.key).filter(key => !['role.manage', 'organization.close', 'organization.transfer', 'organization.role_manage'].includes(key)).sort();
+        // Only the owner of an organization closes it or hands it over; role.manage, suspending a company and entering it as support
+        // are the super admin's (the platform console)
+        const onlyOthers = ['role.manage', 'organization.close', 'organization.transfer', 'organization.role_manage', 'organization.suspend', 'organization.support_access'];
+        const everything = catalog.map(entry => entry.key).filter(key => !onlyOthers.includes(key)).sort();
         expect(of(config.ROLES.ADMIN_ROLE)).toEqual(everything);
         expect(everything).toEqual(expect.arrayContaining(['user.update', 'payment.update', 'audit.get_all', 'role.get_all', 'role.assign', 'session.revoke', 'ui.audit']));
         // The clients' functions are a subset of the admin's: nothing needs to be added for the admin to give the client role
