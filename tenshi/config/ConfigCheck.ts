@@ -210,7 +210,7 @@ export function passwordPolicyProblems(raw: unknown): string[] {
 export function authAdvice(config: AppConfig, production: boolean): string[] {
     const warnings: string[] = [];
     if (config.JWT?.REFRESH_TOKEN?.ROTATE !== true) {
-        warnings.push("JWT.REFRESH_TOKEN.ROTATE is false: a stolen refresh token keeps working until it expires (true rotates it and detects reuse)");
+        warnings.push("JWT.REFRESH_TOKEN.ROTATE is false: a stolen refresh token keeps working until it expires (true, the default, rotates it and detects reuse)");
     }
     if (production && config.AUTH?.LEGACY_GET_REFRESH === true) {
         warnings.push("AUTH.LEGACY_GET_REFRESH is true: GET /refresh_token/{refreshToken} puts the token in the URL and the access logs (false removes the route; it goes in 3.0)");

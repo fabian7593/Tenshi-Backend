@@ -122,7 +122,7 @@ export default class AuthController extends GenericController{
      * POST /auth/refresh_token with { "refresh_token": "..." }: a new access token (and a new refresh token
      * when JWT.REFRESH_TOKEN.ROTATE is on). The deprecated GET /refresh_token/:refreshToken (the token in the URL
      * ends up in proxy logs: migrate the clients to the body version) answers a Deprecation header and a Link
-     * to the new route while AUTH.LEGACY_GET_REFRESH is on (the default in 2.x); with it off it answers 404.
+     * to the new route while AUTH.LEGACY_GET_REFRESH is on (off by default: only for apps of 1.x); with it off it answers 404.
      */
     async refreshToken(reqHandler: RequestHandler){
         try {

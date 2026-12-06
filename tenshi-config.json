@@ -322,7 +322,7 @@
         "ACTIVITY_WRITE_SECONDS": 300
     },
     "AUTH": {
-        "LEGACY_GET_REFRESH": true,
+        "LEGACY_GET_REFRESH": false,
         "PASSWORD_POLICY": {
             "MIN_LENGTH": 8,
             "MAX_LENGTH": 128,

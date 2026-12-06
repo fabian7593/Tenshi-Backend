@@ -110,7 +110,7 @@ Whether your product has companies is a separate question, asked after the short
 | **SaaS with AI** | SaaS, plus `ai`, `credits` (usage per user), `prompts` and `rag` | `saas-ai` |
 | **Choose one by one** | nothing: every module is a question (what the installer always did) | `custom` |
 
-What a module needs is turned on too (payments needs billing and the queue, for example) and the installer says so. The OpenAPI document is open only in development; in production it is served only to who holds the permission `openapi.read` (`OPENAPI.PRODUCTION: "protected"`), never to the public.
+What a module needs is turned on too (payments needs billing and the queue, for example) and the installer says so. The same happens with `--tenancy=multi` (or choosing a shape with companies): it turns on `organizations`, with what it needs, even with the Basic or the one-by-one shortcut; if the project has no such module it stops with a clear message. The OpenAPI document is open only in development; in production it is served only to who holds the permission `openapi.read` (`OPENAPI.PRODUCTION: "protected"`), never to the public.
 
 ### A small configuration, one file per environment
 

@@ -211,7 +211,7 @@ Paso a paso:
 | `CREDITS.EXPIRING_SOON_DAYS` | `7` | La ventana de `expiring_soon`. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | `90` | Las ejecuciones de agente se pausan antes de pasar este porcentaje. |
 
-**Multi-tenant.** La billetera, el ledger, las reservas y los lotes son entidades del tenant: en modo multi, `/me/credits` es la billetera de la **organización activa**, y una llamada fuera de toda organización falla cerrado («fail closed», 403).
+**Multi-tenant.** La billetera, el ledger, las reservas y los lotes son entidades del tenant: en modo multi, `/me/credits` es la billetera de la **organización activa**, y una llamada fuera de toda organización falla cerrado («fail closed», 403). Cuando un proyecto pasa entre `single` y `multi`, `npm run tenancy:to-multi` y `tenancy:to-single` mueven la billetera con su libro, reservas y lotes entre el usuario y la organización de la que es dueño (nunca mezclan dos billeteras; los casos ambiguos se listan, ver la [guía multi-tenant](multi-tenant.md)).
 
 ## 4. Por qué se hizo así
 

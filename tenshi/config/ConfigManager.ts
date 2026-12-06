@@ -182,8 +182,9 @@ interface JwtTokenConfig {
 interface RefreshTokenConfig extends JwtTokenConfig {
     /**
      * true = every POST /auth/refresh_token answers a new refresh token and the old one stops working; using an
-     * old one again closes the whole session (reuse detection). false (default, so 2.0 clients keep working) =
-     * the refresh token stays the same until it expires. The file written by `tenshi init` sets it to true.
+     * old one again closes the whole session (reuse detection). On by default (OWASP): the client must save the
+     * new refresh token of every answer. false = the refresh token stays the same until it expires (for apps
+     * that come from 1.x and do not save the new token yet).
      */
     ROTATE: boolean;
     /**
@@ -920,11 +921,11 @@ export interface AuthSessionsConfig {
     ON_LIMIT: "close_oldest" | "refuse_new";
 }
 
-/** The sign-in routes that Tenshi 2.x keeps only for compatibility (see docs UPGRADING). */
+/** The sign-in route that Tenshi keeps only for apps that come from 1.x (see docs UPGRADING). */
 export interface AuthConfig {
     /**
-     * true (default in 2.x) = GET /refresh_token/{refreshToken} still works and answers a Deprecation header
-     * (the token travels in the URL and can land in access logs). false = it answers 404. Removed in 3.0.
+     * true = GET /refresh_token/{refreshToken} (the route of 1.x) works and answers a Deprecation header (the token
+     * travels in the URL and can land in access logs). false (default) = it answers 404. Removed in 3.0.
      */
     LEGACY_GET_REFRESH: boolean;
     /**
@@ -1454,8 +1455,8 @@ export function normalizeConfig(config: any): AppConfig {
     config.JWT = config.JWT ?? {};
     config.JWT.REVOCATION_STORE = config.JWT.REVOCATION_STORE === "memory" ? "memory" : "database";
     config.JWT.REVOCATION_CACHE_SECONDS = nonNegativeNumber(config.JWT.REVOCATION_CACHE_SECONDS, 5);
-    // Refresh token rotation: off unless asked (a 2.0 client keeps its refresh token), see JWT.REFRESH_TOKEN.ROTATE
-    config.JWT.REFRESH_TOKEN.ROTATE = flag(config.JWT.REFRESH_TOKEN.ROTATE, false);
+    // Refresh token rotation: on unless turned off (see JWT.REFRESH_TOKEN.ROTATE)
+    config.JWT.REFRESH_TOKEN.ROTATE = flag(config.JWT.REFRESH_TOKEN.ROTATE, true);
     config.JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS = Math.min(60, Math.floor(nonNegativeNumber(config.JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS, 10)));
 
     // Files: a local folder unless S3 is configured (older configs only had the AWS block)
@@ -1977,11 +1978,11 @@ export function normalizeAuthSessions(raw: unknown): AuthSessionsConfig {
     };
 }
 
-/** AUTH with every key filled: the deprecated GET refresh route stays on in 2.x. */
+/** AUTH with every key filled: the deprecated GET refresh route (1.x) is off unless turned on. */
 export function normalizeAuthConfig(raw: unknown): AuthConfig {
     const auth = objectOrEmpty(raw);
     return {
-        LEGACY_GET_REFRESH: flag(auth.LEGACY_GET_REFRESH, true),
+        LEGACY_GET_REFRESH: flag(auth.LEGACY_GET_REFRESH, false),
         REQUIRE_EMAIL_CONFIRMATION: flag(auth.REQUIRE_EMAIL_CONFIRMATION, true),
         SESSIONS: normalizeAuthSessions(auth.SESSIONS),
         REGISTRATION_ENABLED: flag(auth.REGISTRATION_ENABLED, true),

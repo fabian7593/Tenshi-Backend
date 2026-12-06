@@ -1,7 +1,7 @@
 import path from "path";
 import { randomUUID } from "crypto";
 import { DataSource } from "typeorm";
-import { AppConfig } from "tenshi/config/ConfigManager";
+import ConfigManager, { AppConfig } from "tenshi/config/ConfigManager";
 import type { ModuleRegistry } from "tenshi/modules/ModuleRegistry";
 import { backupTables } from "tenshi/modules/ModuleData";
 import { getSuperAdminRole } from "tenshi/rbac/SuperAdmin";
@@ -9,6 +9,7 @@ import { recordAudit } from "tenshi/audit/AuditRecorder";
 import { systemContext } from "tenshi/events/EventContext";
 import { permissionCatalog } from "tenshi/rbac/PermissionCatalog";
 import { AdminRoleResult, applyAdminRole } from "tenshi/rbac/AdminRole";
+import { BillingMoveSummary, existingBillingTables, moveBillingOwners } from "tenshi/tenancy/BillingOwnerMove";
 
 /*
     Moving an application between single and multi-tenant. Nothing is ever deleted.
@@ -23,15 +24,17 @@ import { AdminRoleResult, applyAdminRole } from "tenshi/rbac/AdminRole";
                            makes every account a member with its current role (the owner, by
                            default the oldest active super admin, gets the owner role) and turns the
                            admin role into the administrator of an organization (tenshi/rbac/AdminRole.ts:
-                           level 60, a role an organization may give, only organization-scope permissions).
+                           level 60, a role an organization may give, only organization-scope permissions);
+                           4. the billing records of a user (subscription, usage, trial, coupons, credit wallet)
+                           go to the organization the user owns (tenshi/tenancy/BillingOwnerMove.ts); a case
+                           with no clear answer is left as it is and listed.
                         It can run again: it only fills what is still empty and adds the members
                         that are missing. Then set TENANCY.MODE = "multi" and restart.
       multi -> single   refused while there is more than one organization (the rows of several
                         organizations would mix). With one or none it asks for "migrate to single", writes a
-                        backup and gives the admin role back its single-mode shape (level 80, its permissions);
+                        backup, gives the admin role back its single-mode shape (level 80, its permissions) and
+                        moves the billing records of the organization to its owner (BillingOwnerMove.ts);
                         then set TENANCY.MODE = "single" and restart (the organization and its members stay).
-      adjust-admin-role (npm run tenancy:admin-role) does only the change of the admin role for the mode of the
-                        configuration: for an application of 2.0 that already runs as multi-tenant.
 
     MySQL and MariaDB only, like the purge of a module.
 */
@@ -40,8 +43,6 @@ import { AdminRoleResult, applyAdminRole } from "tenshi/rbac/AdminRole";
 export const TO_MULTI_CONFIRMATION = "migrate to multi";
 /** The exact text the person writes to confirm the move back to single-tenant. */
 export const TO_SINGLE_CONFIRMATION = "migrate to single";
-/** The exact text the person writes to confirm the change of the admin role of an application that already is multi-tenant. */
-export const ADMIN_ROLE_CONFIRMATION = "adjust admin role";
 
 /** Why the move cannot be done (each text says what to do). */
 export class TenancyMigrationError extends Error {
@@ -80,6 +81,8 @@ export interface ToMultiResult {
     rowsFilled: Array<{ table: string; rows: number }>;
     /** What the change of the admin role did */
     adminRole: AdminRoleResult;
+    /** The billing records that went from their user to the organization, and the owners that were left as they are */
+    billing: BillingMoveSummary;
     backupFile: string;
 }
 
@@ -167,7 +170,8 @@ export async function migrateToMulti(dataSource: DataSource, registry: Pick<Modu
 
     const now = options.now ?? new Date();
     const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\..*$/, "");
-    const tables = ["organizations", "organization_members", "roles", "role_permissions", ...plan.tenantTables.map(table => table.table)];
+    const tables = ["organizations", "organization_members", "roles", "role_permissions", ...plan.tenantTables.map(table => table.table),
+                    ...await existingBillingTables(dataSource.manager)];
     const backupFile = await backupTables(dataSource, [...new Set(tables)], path.join(options.backupDir, `tenancy-to-multi-${stamp}.sql`));
 
     const owner = plan.owner!;
@@ -195,11 +199,14 @@ export async function migrateToMulti(dataSource: DataSource, registry: Pick<Modu
         const membershipsCreated = Number(inserted?.affectedRows ?? 0);
         // The admin becomes the administrator of an organization (level 60, organization permissions only)
         const adminRole = await applyAdminRole(manager, "multi", permissionCatalog(registry.permissions()));
+        // The billing of a user goes to the organization the user owns (the memberships above exist by now)
+        const billing = await moveBillingOwners(manager, "to-organization", ownerRole);
         await recordAudit({
             action: "organization.created", entity: "Organization", entityId: organizationId, context: systemContext(), security: true,
-            changes: { via: "tenancy:to-multi", reused: plan.reuse !== null, owner_id: owner.id, memberships: membershipsCreated, rows: rowsFilled, admin_role: adminRole },
+            changes: { via: "tenancy:to-multi", reused: plan.reuse !== null, owner_id: owner.id, memberships: membershipsCreated, rows: rowsFilled, admin_role: adminRole,
+                       billing_moved: billing.moved.length, billing_skipped: billing.skipped.length },
         }, manager);
-        return { organizationId, organizationCreated: plan.reuse === null, membershipsCreated, rowsFilled, adminRole };
+        return { organizationId, organizationCreated: plan.reuse === null, membershipsCreated, rowsFilled, adminRole, billing };
     });
     return { ...result, backupFile };
 }
@@ -215,51 +222,43 @@ export async function planToSingle(dataSource: DataSource): Promise<{ organizati
     };
 }
 
-/** What a change of the admin role did. */
-export interface AdminRoleChange {
+/** What the move back to single-tenant did. */
+export interface ToSingleResult {
     backupFile: string;
+    /** What the change of the admin role did */
     result: AdminRoleResult;
-}
-
-/**
- * Brings the admin role to the shape of [mode] ("multi": the administrator of an organization; "single": the
- * helper of the super admin), after a written confirmation ([confirmation] must be [expected]) and a backup of the
- * roles. Never deletes a role, a permission or a user. Can run again: the second run changes nothing.
- */
-async function changeAdminRole(dataSource: DataSource, registry: Pick<ModuleRegistry, "permissions">, mode: "single" | "multi",
-                               expected: string, options: { confirmation: string | null; backupDir: string; now?: Date }): Promise<AdminRoleChange> {
-    if ((options.confirmation ?? "").trim() !== expected) {
-        throw new TenancyMigrationError([`write "${expected}" to confirm`]);
-    }
-    const now = options.now ?? new Date();
-    const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\..*$/, "");
-    const backupFile = await backupTables(dataSource, ["roles", "role_permissions"], path.join(options.backupDir, `tenancy-admin-role-${mode}-${stamp}.sql`));
-    const result = await dataSource.transaction(async (manager) => {
-        const changed = await applyAdminRole(manager, mode, permissionCatalog(registry.permissions()));
-        await recordAudit({
-            action: "role.permissions_changed", entity: "Role", entityId: "admin", context: systemContext(), security: true,
-            changes: { via: `tenancy:${mode === "multi" ? "admin-role" : "to-single"}`, ...changed },
-        }, manager);
-        return changed;
-    });
-    return { backupFile, result };
-}
-
-/** `npm run tenancy:admin-role` (the mode of the configuration): the admin role of an application of 2.0 that already is multi-tenant. */
-export function adjustAdminRole(dataSource: DataSource, registry: Pick<ModuleRegistry, "permissions">, mode: "single" | "multi",
-                                options: { confirmation: string | null; backupDir: string; now?: Date }): Promise<AdminRoleChange> {
-    return changeAdminRole(dataSource, registry, mode, ADMIN_ROLE_CONFIRMATION, options);
+    /** The billing records that went from the organization to its owner, and the organizations that were left as they are */
+    billing: BillingMoveSummary;
 }
 
 /**
  * multi -> single: refused while there are several organizations; else, after "migrate to single" and a backup, the
- * admin role goes back to its single-mode shape. Then set TENANCY.MODE = "single" and restart.
+ * admin role goes back to its single-mode shape and the billing records of the organization go to its owner (a case
+ * with no clear answer is left as it is and listed). [ownerRole] is TENANCY.OWNER_ROLE (default: the one of the
+ * configuration). Then set TENANCY.MODE = "single" and restart.
  */
 export async function migrateToSingle(dataSource: DataSource, registry: Pick<ModuleRegistry, "permissions">,
-                                      options: { confirmation: string | null; backupDir: string; now?: Date }): Promise<AdminRoleChange> {
+                                      options: { confirmation: string | null; backupDir: string; ownerRole?: string; now?: Date }): Promise<ToSingleResult> {
     const plan = await planToSingle(dataSource);
     if (plan.problems.length > 0) {
         throw new TenancyMigrationError(plan.problems);
     }
-    return changeAdminRole(dataSource, registry, "single", TO_SINGLE_CONFIRMATION, options);
+    if ((options.confirmation ?? "").trim() !== TO_SINGLE_CONFIRMATION) {
+        throw new TenancyMigrationError([`write "${TO_SINGLE_CONFIRMATION}" to confirm`]);
+    }
+    const now = options.now ?? new Date();
+    const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\..*$/, "");
+    const ownerRole = options.ownerRole ?? ConfigManager.getInstance().getConfig().TENANCY.OWNER_ROLE;
+    const tables = ["roles", "role_permissions", "organization_members", ...await existingBillingTables(dataSource.manager)];
+    const backupFile = await backupTables(dataSource, tables, path.join(options.backupDir, `tenancy-to-single-${stamp}.sql`));
+    const { result, billing } = await dataSource.transaction(async (manager) => {
+        const changed = await applyAdminRole(manager, "single", permissionCatalog(registry.permissions()));
+        const moved = await moveBillingOwners(manager, "to-user", ownerRole);
+        await recordAudit({
+            action: "role.permissions_changed", entity: "Role", entityId: "admin", context: systemContext(), security: true,
+            changes: { via: "tenancy:to-single", ...changed, billing_moved: moved.moved.length, billing_skipped: moved.skipped.length },
+        }, manager);
+        return { result: changed, billing: moved };
+    });
+    return { backupFile, result, billing };
 }

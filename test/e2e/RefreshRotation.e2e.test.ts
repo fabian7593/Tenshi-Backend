@@ -14,8 +14,9 @@ import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
 
 /*
-    end to end: refresh token rotation with reuse detection (JWT.REFRESH_TOKEN.ROTATE), the 2.0 behaviour when it
-    is off, and the deprecated GET /refresh_token/{token} (AUTH.LEGACY_GET_REFRESH).
+    end to end: refresh token rotation with reuse detection (JWT.REFRESH_TOKEN.ROTATE, on by default), the behaviour
+    when it is off, a session without a hash, and the route of 1.x GET /refresh_token/{token} (AUTH.LEGACY_GET_REFRESH,
+    off by default).
 */
 
 const run = newRunId();
@@ -53,7 +54,7 @@ describeWithDb('e2e: rotation of the refresh token', () => {
 
     afterAll(async () => {
         config.JWT.REFRESH_TOKEN.ROTATE = true;
-        config.AUTH.LEGACY_GET_REFRESH = true;
+        config.AUTH.LEGACY_GET_REFRESH = false;
         const ds = await Database.getInstance();
         await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
         await ds.getRepository(AuditLog).delete({ created_date: MoreThanOrEqual(startedAt) });
@@ -68,7 +69,7 @@ describeWithDb('e2e: rotation of the refresh token', () => {
     beforeEach(() => {
         config.JWT.REFRESH_TOKEN.ROTATE = true;
         config.JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS = 10;
-        config.AUTH.LEGACY_GET_REFRESH = true;
+        config.AUTH.LEGACY_GET_REFRESH = false;
     });
 
     it('a refresh answers a new refresh token and the old one stops working', async () => {
@@ -144,7 +145,7 @@ describeWithDb('e2e: rotation of the refresh token', () => {
         expect((await refreshWith(pair.refresh)).status).toBe(401);
     });
 
-    it('with ROTATE off the refresh token stays the same and keeps working (2.0 clients)', async () => {
+    it('with ROTATE off the refresh token stays the same and keeps working (apps that do not save the new token)', async () => {
         config.JWT.REFRESH_TOKEN.ROTATE = false;
         const pair = await login('plain');
         const first = await refreshWith(pair.refresh);
@@ -153,18 +154,27 @@ describeWithDb('e2e: rotation of the refresh token', () => {
         expect((await refreshWith(pair.refresh)).status).toBe(200);
     });
 
-    it('a session started before 2.1 (no stored hash) refreshes once and then rotates', async () => {
+    it('a session with no stored hash is not valid: the refresh answers 401 and the session is closed', async () => {
         const pair = await login('plain');
         const ds = await Database.getInstance();
-        await ds.query('UPDATE user_sessions SET refresh_token_hash = NULL WHERE id = ?', [sidOf(pair.refresh)]);
-        const first = await refreshWith(pair.refresh);
-        expect(first.status).toBe(200);
+        const sid = sidOf(pair.refresh);
+        await ds.query('UPDATE user_sessions SET refresh_token_hash = NULL WHERE id = ?', [sid]);
+        expect((await refreshWith(pair.refresh)).status).toBe(401);
+        const [session] = await ds.query('SELECT ended_at, end_reason FROM user_sessions WHERE id = ?', [sid]);
+        expect(session.ended_at).not.toBeNull();
+        expect(session.end_reason).toBe('refresh_token_reused');
+        // The row stays (closing is an update), and the person has to log in again
         expect((await refreshWith(pair.refresh)).status).toBe(401);
     });
 
-    it('GET /refresh_token/{token}: deprecated while AUTH.LEGACY_GET_REFRESH is on, 404 when it is off', async () => {
+    it('GET /refresh_token/{token}: 404 by default, deprecated while AUTH.LEGACY_GET_REFRESH is on', async () => {
         const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
         const pair = await login('legacy');
+        // Off by default
+        expect(config.AUTH.LEGACY_GET_REFRESH).toBe(false);
+        expect((await api().get(`/refresh_token/${pair.refresh}`).set(key)).status).toBe(404);
+        // The route of 1.x, turned on
+        config.AUTH.LEGACY_GET_REFRESH = true;
         const on = await api().get(`/refresh_token/${pair.refresh}`).set(key);
         expect(on.status).toBe(200);
         expect(on.headers['deprecation']).toBe('true');

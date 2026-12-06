@@ -294,10 +294,10 @@ export async function seedRolesAndPermissions(dataSource: DataSource, config: Ap
             await bumpStamp("permissions", dataSource.manager).catch((error: any) =>
                 debuggingMessage(`The permissions stamp could not be moved: ${String(error?.message ?? error)}`));
         }
-        // Multi-tenant on a database made in single mode (or by 2.0): the admin role is not changed here, a command does it
+        // Multi-tenant on a database made in single mode: the admin role is not changed here, tenancy:to-multi does it
         const adminProblems = mode === "multi" && !roles.created.has(config.ROLES.ADMIN_ROLE) ? await adminRoleProblems(dataSource.manager, mode) : [];
         if (adminProblems.length > 0) {
-            console.warn(`Multi-tenant: ${adminProblems.join("; ")}. Run npm run tenancy:admin-role (it writes a backup first).`);
+            console.warn(`Multi-tenant: ${adminProblems.join("; ")}. Run npm run tenancy:to-multi (it also gives the admin role its multi-tenant shape, after a backup).`);
         }
         return { rolesCreated: [...roles.created], permissionsCreated: [...permissions.created], grantsAdded };
     });

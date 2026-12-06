@@ -130,7 +130,8 @@ export class UserSessionService {
      * its place and the session lasts as long as the new token ("rotated"). The token that was replaced a moment ago
      * (JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS, default 10) answers "grace" with the SAME successor, so two refreshes at the
      * same moment both end with the same token; its successor is kept encrypted, never as text. Any other token is an
-     * old one used again: the session is closed and its tokens stop everywhere ("reused"). A session that is not open
+     * old one used again, or a session that holds no hash at all (it cannot be trusted): the session is closed and its tokens
+     * stop everywhere ("reused"). A session that is not open
      * answers "closed". The row is locked, so two refreshes at the same time are done one after the other.
      */
     async rotateRefreshToken(sessionId: string, userId: string, presented: string, replacement: string): Promise<RotationOutcome> {
@@ -141,8 +142,8 @@ export class UserSessionService {
             const state = await this.sessions.lockRefreshState(sessionId, userId);
             if (state === null || !state.open) return { result: "closed" };
             const presentedHash = tokenHash(presented);
-            // null = a session of before 2.1: its first refresh sets the hash
-            if (state.hash === null || state.hash === presentedHash) {
+            // A session with no hash cannot tell which token is the right one: it is not valid, it is closed below
+            if (state.hash !== null && state.hash === presentedHash) {
                 const lifetimeMs = convertToSeconds(config.JWT.REFRESH_TOKEN.EXPIRE ?? "1d") * 1000;
                 await this.sessions.rotate(sessionId, tokenHash(replacement), new Date(Date.now() + lifetimeMs),
                     graceSeconds > 0 ? state.hash : null, graceSeconds > 0 ? box.encrypt(Buffer.from(replacement, "utf8"), context) : null);

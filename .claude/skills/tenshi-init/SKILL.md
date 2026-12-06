@@ -35,7 +35,7 @@ questions, write an answers file, run the commands and keep the secrets out of e
    - **Modules** (only for `custom`; the other shortcuts already chose): the optional modules (`src/appModules.ts` lists them; `npm run tenshi -- --help` shows how to turn them
      on and off later). Recommend only what the project needs now; each can be turned on later. Say that a module that
      needs another turns it on too (for example `webhooks` needs `queue`).
-   - **Tenancy:** `single` (one organization, recommended for most projects) or `multi` (each customer has isolated data).
+   - **Tenancy:** `single` (one organization, recommended for most projects) or `multi` (each customer has isolated data; it turns on the module `organizations` and what it needs, and the installer says so).
    - **Payments** (only if the module `payments` is on): which providers. `fake` needs no account (development),
      `manual` is a bank transfer you confirm, the others need keys the user writes in `.env`.
    - **AI** (only if the module `ai` is on): provider and model (`ollama` is free and local; the others need a key in

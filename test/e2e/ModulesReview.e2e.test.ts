@@ -115,7 +115,8 @@ describeWithDb('e2e: review of every module route (right role, role without perm
         expect((await api().post('/auth/logout_all').set(key)).status).toBe(400);
         expect((await api().post('/auth/recover_user').set(key).send({})).status).toBe(400);
         expect((await api().post('/auth/refresh_token').set(key).send({})).status).toBe(400);
-        expect((await api().get('/refresh_token/not-a-token').set(key)).status).toBe(401);
+        // The 1.x route is off by default (AUTH.LEGACY_GET_REFRESH): it does not exist
+        expect((await api().get('/refresh_token/not-a-token').set(key)).status).toBe(404);
         expect((await api().get('/confirmation_register/not-a-token')).status).toBe(401);
         expect((await api().get('/active_user/not-a-token')).status).toBe(401);
         expect((await api().post('/forgot_password').set(key).send({})).status).toBe(400);

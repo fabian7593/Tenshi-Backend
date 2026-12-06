@@ -138,7 +138,7 @@ protected initializeRoutes() {
 
    /*
        DEPRECATED: the refresh token in the URL ends up in proxy and access logs.
-       Kept for older clients; answers with a "Deprecation: true" header. Use POST /auth/refresh_token.
+       Kept for apps that come from 1.x (AUTH.LEGACY_GET_REFRESH, off by default); answers with a "Deprecation: true" header. Use POST /auth/refresh_token.
    */
    this.router.get(`/refresh_token/:refreshToken`, async (req: Request, res: Response) => {
        const requestHandler: RequestHandler = 
@@ -223,7 +223,7 @@ protected initializeRoutes() {
    });
    this.describe("get", `/refresh_token/:refreshToken`, {
        summary: "Deprecated: get a new access token with the refresh token in the URL",
-       description: "Use POST /auth/refresh_token: a token in the URL ends up in access logs. It answers the headers Deprecation and Link while AUTH.LEGACY_GET_REFRESH is on (the default in 2.x) and 404 when it is off. Removed in 3.0.",
+       description: "Use POST /auth/refresh_token: a token in the URL ends up in access logs. It answers the headers Deprecation and Link while AUTH.LEGACY_GET_REFRESH is on (off by default, for apps of 1.x) and 404 when it is off. Removed in 3.0.",
        response: tokens,
        deprecated: true,
    });

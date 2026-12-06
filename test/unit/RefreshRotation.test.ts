@@ -66,7 +66,7 @@ describe('AuthService.refresh with rotation', () => {
     });
 });
 
-describe('AuthService.refresh with rotation off (the 2.0 behaviour)', () => {
+describe('AuthService.refresh with rotation off (apps that do not save the new token)', () => {
     beforeEach(() => { config.JWT.REFRESH_TOKEN.ROTATE = false; });
     afterAll(() => { config.JWT.REFRESH_TOKEN.ROTATE = true; });
 
@@ -94,10 +94,12 @@ describe('refresh tokens, answers and settings', () => {
         expect(dto.refreshToResponse('a', 'r')).toEqual({ access_token: 'a', refresh_token: 'r' });
     });
 
-    it('the defaults keep 2.0 clients working: ROTATE off, the legacy route on', () => {
+    it('the defaults: ROTATE on, the route of 1.x off', () => {
         const fresh = normalizeConfig({});
-        expect(fresh.JWT.REFRESH_TOKEN.ROTATE).toBe(false);
-        expect(fresh.AUTH.LEGACY_GET_REFRESH).toBe(true);
+        expect(fresh.JWT.REFRESH_TOKEN.ROTATE).toBe(true);
+        expect(fresh.AUTH.LEGACY_GET_REFRESH).toBe(false);
+        expect(normalizeConfig({ JWT: { REFRESH_TOKEN: { ROTATE: false } } }).JWT.REFRESH_TOKEN.ROTATE).toBe(false);
+        expect(normalizeAuthConfig({ LEGACY_GET_REFRESH: true }).LEGACY_GET_REFRESH).toBe(true);
         // The grace window of a refresh at the same moment: 10 seconds, at most 60, 0 = strict
         expect(fresh.JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS).toBe(10);
         expect(normalizeConfig({ JWT: { REFRESH_TOKEN: { REUSE_GRACE_SECONDS: 0 } } }).JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS).toBe(0);
@@ -105,14 +107,16 @@ describe('refresh tokens, answers and settings', () => {
         expect(normalizeConfig({ JWT: { REFRESH_TOKEN: { REUSE_GRACE_SECONDS: -3 } } }).JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS).toBe(10);
         expect(normalizeAuthConfig({ LEGACY_GET_REFRESH: false }).LEGACY_GET_REFRESH).toBe(false);
         expect(normalizeAuthConfig({ LEGACY_GET_REFRESH: 'false' }).LEGACY_GET_REFRESH).toBe(false);
-        expect(normalizeAuthConfig(undefined).LEGACY_GET_REFRESH).toBe(true);
+        expect(normalizeAuthConfig(undefined).LEGACY_GET_REFRESH).toBe(false);
         expect(normalizeConfig({ JWT: { REFRESH_TOKEN: { ROTATE: true } } }).JWT.REFRESH_TOKEN.ROTATE).toBe(true);
     });
 
     it('config check warns when rotation is off, and the legacy route is on in production', () => {
-        const base = normalizeConfig({});
+        const base = normalizeConfig({ JWT: { REFRESH_TOKEN: { ROTATE: false } }, AUTH: { LEGACY_GET_REFRESH: true } });
         expect(authAdvice(base, false).map(text => text.split(' ')[0])).toEqual(['JWT.REFRESH_TOKEN.ROTATE']);
         expect(authAdvice(base, true).map(text => text.split(' ')[0])).toEqual(['JWT.REFRESH_TOKEN.ROTATE', 'AUTH.LEGACY_GET_REFRESH']);
+        // The defaults warn about nothing
+        expect(authAdvice(normalizeConfig({}), true)).toEqual([]);
         const safe = normalizeConfig({ JWT: { REFRESH_TOKEN: { ROTATE: true } }, AUTH: { LEGACY_GET_REFRESH: false } });
         expect(authAdvice(safe, true)).toEqual([]);
         // A configuration read without sections (never happens after normalizeConfig) does not break the advice

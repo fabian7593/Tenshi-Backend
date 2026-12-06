@@ -107,12 +107,17 @@ describeWithDb('Rotation of the refresh token of a session', () => {
         expect(await rotate(id, 'token-1', 'token-3')).toBe('reused');
     });
 
-    it('a session without a hash (before 2.1) takes the first refresh; another user or an unknown session is closed', async () => {
+    it('a session without a hash is not valid: it is closed (the row stays); another user or an unknown session is closed', async () => {
         const id = `${run}-c`;
         await open(id, null);
-        expect(await rotate(id, 'anything', 'token-2')).toBe('rotated');
-        expect((await row(id)).hash).toBe(tokenHash('token-2'));
-        expect((await service.rotateRefreshToken(id, `${run}-other`, 'token-2', 'token-3')).result).toBe('closed');
+        expect(await rotate(id, 'anything', 'token-2')).toBe('reused');
+        const after = await row(id);
+        expect(after.hash).toBeNull();
+        expect(after.ended_at).not.toBeNull();
+        expect(after.end_reason).toBe('refresh_token_reused');
+        const other = `${run}-c2`;
+        await open(other, tokenHash('token-1'));
+        expect((await service.rotateRefreshToken(other, `${run}-other`, 'token-1', 'token-3')).result).toBe('closed');
         expect(await rotate(`${run}-nope`, 'x', 'y')).toBe('closed');
     });
 

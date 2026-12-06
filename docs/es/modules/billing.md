@@ -225,7 +225,7 @@ Un cliente lo canjea (`POST /me/coupons/redeem`, encabezado `Idempotency-Key`, c
 
 Canjearlo otra vez responde `409`: `"You already redeemed this coupon as many times as it allows"`. El **siguiente cobro** de ese cliente tiene 10 % de descuento, redondeado hacia abajo: la suscripción a Pro cuesta `630` en vez de `700` (`amount_display: "6.30"`), y el cupón muestra entonces `uses_left: 0`.
 
-**¿Quién es el cliente?** En modo `single` el dueño de una suscripción es el **usuario**. En modo `multi` ([guía multi-tenant](multi-tenant.md)) es la **organización**: todos los miembros comparten su plan y sus cuotas, y solo un miembro con el permiso `organization.billing` (los roles admin y owner) puede pagar, cambiar o cancelar. Un miembro común que intenta pagar recibe `403`; un miembro de la organización ve `"plan": "pro"`; **otra** organización sigue viendo el plan por defecto con `"subscription": null`.
+**¿Quién es el cliente?** En modo `single` el dueño de una suscripción es el **usuario**. En modo `multi` ([guía multi-tenant](multi-tenant.md)) es la **organización**: todos los miembros comparten su plan y sus cuotas, y solo un miembro con el permiso `organization.billing` (los roles admin y owner) puede pagar, cambiar o cancelar. Un miembro común que intenta pagar recibe `403`; un miembro de la organización ve `"plan": "pro"`; **otra** organización sigue viendo el plan por defecto con `"subscription": null`. Cuando un proyecto cambia de modo, `npm run tenancy:to-multi` y `tenancy:to-single` pasan la suscripción, los contadores, la prueba y la billetera de créditos entre el usuario y la organización de la que es dueño, y listan lo ambiguo en vez de adivinar ([guía multi-tenant](multi-tenant.md)).
 
 ## 3. Cómo funciona por dentro
 

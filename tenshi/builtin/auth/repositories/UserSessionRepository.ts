@@ -4,7 +4,7 @@ import { SessionEndReason, UserSession } from "@TenshiJS/entity/UserSession";
 /** What a refresh needs to know about the refresh token of a session (read with the row locked). */
 export interface RefreshState {
     open: boolean;
-    /** SHA-256 of the refresh token the session holds now (null before 2.1) */
+    /** SHA-256 of the refresh token the session holds now (null = none: the session is not valid) */
     hash: string | null;
     /** The hash of the token it held just before the last rotation, and when that rotation happened */
     previousHash: string | null;

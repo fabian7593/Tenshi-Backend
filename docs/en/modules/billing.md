@@ -224,7 +224,7 @@ A customer redeems it (`POST /me/coupons/redeem`, header `Idempotency-Key`, body
 
 Redeeming it again answers `409`: `"You already redeemed this coupon as many times as it allows"`. The **next charge** of that customer is 10 % off, rounded down: the subscription to Pro costs `630` instead of `700` (`amount_display: "6.30"`), and the coupon then shows `uses_left: 0`.
 
-**Who is the customer?** In `single` mode the owner of a subscription is the **user**. In `multi` mode ([multi-tenant guide](multi-tenant.md)) it is the **organization**: all members share its plan and its quotas, and only a member with the permission `organization.billing` (admin and owner roles) can pay, change or cancel. A plain member who tries to pay gets `403`; a member of the organization sees `"plan": "pro"`; **another** organization still sees the default plan with `"subscription": null`.
+**Who is the customer?** In `single` mode the owner of a subscription is the **user**. In `multi` mode ([multi-tenant guide](multi-tenant.md)) it is the **organization**: all members share its plan and its quotas, and only a member with the permission `organization.billing` (admin and owner roles) can pay, change or cancel. A plain member who tries to pay gets `403`; a member of the organization sees `"plan": "pro"`; **another** organization still sees the default plan with `"subscription": null`. When a project changes mode, `npm run tenancy:to-multi` and `tenancy:to-single` move the subscription, the counters, the trial and the credit wallet between the user and the organization that user owns, and list what is ambiguous instead of guessing ([multi-tenant guide](multi-tenant.md)).
 
 ## 3. How it works inside
 

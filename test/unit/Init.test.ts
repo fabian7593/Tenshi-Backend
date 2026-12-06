@@ -20,7 +20,7 @@ const info = (name: string, extra: Partial<ModuleInfo> = {}): ModuleInfo => ({ n
 const CATALOG: ModuleInfo[] = [
     info('config', { core: true, enabledByDefault: true }), info('auth', { core: true, enabledByDefault: true }),
     info('queue', { enabledByDefault: true }), info('webhooks', { dependsOn: ['queue'] }), info('billing'), info('payments', { dependsOn: ['billing', 'queue'] }),
-    info('ai'), info('credits', { dependsOn: ['ai'] }), info('embeddings', { dependsOn: ['ai'] }), info('uploads'), info('mcp'),
+    info('ai'), info('credits', { dependsOn: ['ai'] }), info('embeddings', { dependsOn: ['ai'] }), info('uploads'), info('mcp'), info('organizations'),
 ];
 const SECRET = 'Zq9-made-up-secret-for-tests';
 const ADMIN_SECRET = 'Admin-made-up-secret-for-tests';
@@ -190,6 +190,28 @@ describe('validateAnswers and the modules', () => {
         expect(shapeSwitches('agency')).toEqual({ SIGNUP_CREATES_ORGANIZATION: true, SEATS: true, SUB_ACCOUNTS: true });
     });
 
+    it('tenancy "multi" turns on organizations (and what it needs); single, a shortcut that has it and a catalog without it are handled', () => {
+        const multi = { ...defaultAnswers(), tenancy: 'multi' as const, shape: 'team' as const };
+        expect(finalModules(multi, CATALOG)).toEqual({ modules: ['organizations'], added: [{ name: 'organizations', because: 'tenancy "multi"' }] });
+        // What organizations needs comes with it, and says who asked
+        const needy = CATALOG.map(item => item.name === 'organizations' ? { ...item, dependsOn: ['billing'] } : item);
+        expect(finalModules(multi, needy)).toEqual({
+            modules: ['billing', 'organizations'], added: [{ name: 'organizations', because: 'tenancy "multi"' }, { name: 'billing', because: 'organizations' }],
+        });
+        // The SaaS shortcut already has it: nothing is said
+        const saas = finalModules({ ...multi, preset: 'saas' }, CATALOG);
+        expect(saas.modules).toContain('organizations');
+        expect(saas.added.map(item => item.name)).not.toContain('organizations');
+        // A listed module counts as chosen
+        expect(finalModules({ ...multi, modules: ['organizations'] }, CATALOG).added).toEqual([]);
+        // Single does not turn it on
+        expect(finalModules({ ...defaultAnswers(), modules: [] }, CATALOG).modules).toEqual([]);
+        // Without the module in the project the answers are refused with a clear text
+        const withoutIt = CATALOG.filter(item => item.name !== 'organizations');
+        expect(validateAnswers(multi, withoutIt)).toEqual([expect.stringContaining('tenancy "multi" needs the module "organizations"')]);
+        expect(validateAnswers(multi, CATALOG)).toEqual([]);
+    });
+
     it('turns on what a module needs, and says which module asked for it', () => {
         expect(finalModules({ ...defaultAnswers(), modules: ['webhooks'] }, CATALOG)).toEqual({ modules: ['queue', 'webhooks'], added: [{ name: 'queue', because: 'webhooks' }] });
         expect(finalModules({ ...defaultAnswers(), modules: ['payments', 'queue'] }, CATALOG)).toEqual({
@@ -223,7 +245,7 @@ describe('the files', () => {
             PAYMENTS: { DEFAULT_PROVIDER: 'fake', PROVIDERS: { FAKE: { ENABLED: true, WEBHOOK_SECRET: '' }, STRIPE: { ENABLED: true }, MANUAL: { ENABLED: true }, PAYPAL: { ENABLED: true }, TILOPAY: { ENABLED: true } } },
         });
         // Only what is on is written, and a module that is on by default and was not chosen (false); webhooks, uploads and mcp are off by default
-        expect(built.MODULES).toEqual({ queue: true, billing: true, payments: true, ai: true, credits: true, embeddings: true });
+        expect(built.MODULES).toEqual({ queue: true, billing: true, payments: true, ai: true, credits: true, embeddings: true, organizations: true });
         for (const secret of SECRET_CONFIG_PATHS) {
             const value = secret.split('.').reduce((current: any, key) => current?.[key], built);
             expect(value === undefined || value === '').toBe(true);
@@ -305,7 +327,7 @@ describe('runInit without questions', () => {
         const code = await runInit(args, io({ env: { TENSHI_DB_PASSWORD: SECRET, TENSHI_SUPER_ADMIN_PASSWORD: ADMIN_SECRET } as any }, lines));
         expect(code).toBe(0);
         expect(config()).toMatchObject({ DB: { HOST: 'db.example.com', NAME: 'shop_db', PASSWORD: '' }, TENANCY: { MODE: 'multi' }, SUPER_ADMIN: { USER_EMAIL: 'boss@example.com', PASSWORD: '' } });
-        expect(config().MODULES).toEqual({ queue: true, webhooks: true, billing: true, payments: true });
+        expect(config().MODULES).toEqual({ queue: true, webhooks: true, billing: true, payments: true, organizations: true });
         expect(read('tenshi-config.json')).not.toContain(SECRET);
         expect(env()).toMatchObject({ TENSHI_DB_PASSWORD: SECRET, TENSHI_SUPER_ADMIN_PASSWORD: ADMIN_SECRET });
         expect(env().TENSHI_JWT_MAIN_SECRET).toBe('random-2');
@@ -314,6 +336,7 @@ describe('runInit without questions', () => {
         expect(out).not.toContain(SECRET);
         expect(out).not.toContain(ADMIN_SECRET);
         expect(out).toContain('billing was turned on because payments needs it');
+        expect(out).toContain('organizations was turned on because tenancy "multi" needs it');
         expect(out).toContain('queue');
         expect(out).toContain('Next steps');
         expect(out).not.toContain('Open .env');

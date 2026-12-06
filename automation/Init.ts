@@ -323,6 +323,9 @@ export function validateAnswers(answers: InitAnswers, catalog: ModuleInfo[]): st
         }
     }
     if (!oneOf(answers.tenancy, ['single', 'multi'])) problems.push('tenancy must be "single" or "multi"');
+    if (answers.tenancy === 'multi' && !catalog.some(info => info.name === 'organizations')) {
+        problems.push('tenancy "multi" needs the module "organizations" (the companies), and this project does not have it: add the module or use tenancy "single"');
+    }
     if (!oneOf(answers.shape, SAAS_SHAPES)) problems.push(`shape must be one of ${SAAS_SHAPES.join(', ')}`);
     else if (oneOf(answers.tenancy, ['single', 'multi']) && (answers.shape === 'personal') !== (answers.tenancy === 'single')) {
         problems.push(`the shape "${answers.shape}" needs tenancy "${answers.shape === 'personal' ? 'single' : 'multi'}"`);
@@ -352,13 +355,21 @@ export function presetModules(preset: PresetName): readonly string[] {
     return PRESETS[preset]?.modules ?? [];
 }
 
-/** The modules that end up on: the shortcut, the optional ones asked for, what they need, and `credits`/`payments` as the other answers say. */
+/**
+ * The modules that end up on: the shortcut, the optional ones asked for, what they need, `credits`/`payments` as the other
+ * answers say, and `organizations` (with its own dependencies) when the tenancy is `multi`: without it there are no companies.
+ */
 export function finalModules(answers: InitAnswers, catalog: ModuleInfo[]): { modules: string[]; added: Array<{ name: string; because: string }> } {
     const wanted = new Set([...presetModules(answers.preset), ...answers.modules]);
     if (effectivePayments(answers).length > 0 && catalog.some(info => info.name === 'payments')) wanted.add('payments');
     if (answers.ai.credits && catalog.some(info => info.name === 'credits')) wanted.add('credits');
     const available = (name: string) => catalog.some(info => info.name === name);
-    return withDependencies([...wanted].filter(available), catalog);
+    const needsOrganizations = answers.tenancy === 'multi' && available('organizations') && !wanted.has('organizations');
+    if (answers.tenancy === 'multi' && available('organizations')) wanted.add('organizations');
+    const selection = withDependencies([...wanted].filter(available), catalog);
+    return needsOrganizations
+        ? { ...selection, added: [{ name: 'organizations', because: 'tenancy "multi"' }, ...selection.added] }
+        : selection;
 }
 
 //*************************************** */
@@ -627,6 +638,8 @@ export async function askAnswers(prompter: Prompter, base: InitAnswers, catalog:
         { value: 'agency', label: 'agency', hint: 'an agency with client workspaces under it (reserved: not built yet)' },
     ], answers.shape) as SaasShape;
     answers.tenancy = answers.shape === 'personal' ? 'single' : 'multi';
+    // Companies need the module organizations: say it now, not only in the summary at the end
+    finalModules(answers, catalog).added.filter(item => item.name === 'organizations' && item.because.startsWith('tenancy')).forEach(item => say(`  ${item.name} is turned on too: ${item.because} needs it.`));
     answers.customRoles = answers.tenancy === 'multi'
         ? await prompter.confirm('May each company edit the role templates and create its own roles (TENANCY.ORG_CUSTOM_ROLES)?', answers.customRoles)
         : false;
@@ -718,7 +731,7 @@ export const INIT_HELP = [
     '  --name --description                       identity of the project',
     '  --db-type=mariadb|mysql --db-host --db-port --db-name --db-user',
     '  --modules=a,b,c                            optional modules that are on (their dependencies are turned on too)',
-    '  --tenancy=single|multi',
+    '  --tenancy=single|multi                     multi also turns on the module organizations (and what it needs); it stops if the project has no such module',
     '  --shape=personal|team|team-solo|agency     what kind of SaaS: sets the tenancy and the switches (team: SIGNUP_CREATES_ORGANIZATION, SEATS);',
     '                                             without it, single is personal and multi is team',
     '  --custom-roles=true|false                  multi only: each company edits role templates and makes its own roles (TENANCY.ORG_CUSTOM_ROLES)',

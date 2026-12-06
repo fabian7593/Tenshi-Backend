@@ -277,12 +277,18 @@ describeWithDb('e2e: register, activate, login, CRUD, refresh, logout and securi
         tokens.alice.access = refreshed;
     });
 
-    it('keeps the deprecated GET /refresh_token/:token working, marked as deprecated', async () => {
+    it('the GET /refresh_token/:token of 1.x answers 404 unless AUTH.LEGACY_GET_REFRESH is turned on (then it is marked as deprecated)', async () => {
+        expect((await api().get(`/refresh_token/${tokens.alice.refresh}`).set('x-api-key', apiKey)).status).toBe(404);
         const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-        const res = await api().get(`/refresh_token/${tokens.alice.refresh}`).set('x-api-key', apiKey);
-        warn.mockRestore();
-        expect(res.status).toBe(200);
-        expect(res.headers['deprecation']).toBe('true');
+        config.AUTH.LEGACY_GET_REFRESH = true;
+        try {
+            const res = await api().get(`/refresh_token/${tokens.alice.refresh}`).set('x-api-key', apiKey);
+            expect(res.status).toBe(200);
+            expect(res.headers['deprecation']).toBe('true');
+        } finally {
+            config.AUTH.LEGACY_GET_REFRESH = false;
+            warn.mockRestore();
+        }
     });
 
     it('refuses invalid refresh tokens and access tokens used as refresh tokens', async () => {

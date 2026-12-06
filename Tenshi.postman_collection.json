@@ -737,7 +737,7 @@
                 "{{refresh_token}}"
               ]
             },
-            "description": "Use POST /auth/refresh_token: a token in the URL ends up in access logs. It answers the headers Deprecation and Link while AUTH.LEGACY_GET_REFRESH is on (the default in 2.x) and 404 when it is off. Removed in 3.0."
+            "description": "Use POST /auth/refresh_token: a token in the URL ends up in access logs. It answers the headers Deprecation and Link while AUTH.LEGACY_GET_REFRESH is on (off by default, for apps of 1.x) and 404 when it is off. Removed in 3.0."
           },
           "response": []
         },

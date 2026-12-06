@@ -78,7 +78,7 @@ export class UserSession {
   /**
    * SHA-256 (hex) of the refresh token the session holds now, never the token. Rotation (JWT.REFRESH_TOKEN.ROTATE)
    * compares the hash of the token it receives with this one: another hash means an old token was used again.
-   * null = a session of before 2.1 (its first refresh sets it).
+   * Every login writes it. The column accepts null, but a session without a hash is not valid: a refresh closes it.
    */
   @Column({ type: "varchar", length: 64, nullable: true, default: null })
   refresh_token_hash: string | null;

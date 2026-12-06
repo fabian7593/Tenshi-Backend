@@ -15,7 +15,7 @@ import { setTenancyModeForTests } from '@TenshiJS/tenancy/Tenancy';
 import { TenantRequiredError, runWithTenant, withoutTenant } from '@TenshiJS/tenancy/TenantContext';
 import { activeMembershipIn, activeMembershipsOf, loginOrganizationOf, touchMembership } from '@TenshiJS/tenancy/Memberships';
 import {
-    ADMIN_ROLE_CONFIRMATION, TO_MULTI_CONFIRMATION, TO_SINGLE_CONFIRMATION, TenancyMigrationError, adjustAdminRole, migrateToMulti, migrateToSingle, planToMulti, planToSingle,
+    TO_MULTI_CONFIRMATION, TO_SINGLE_CONFIRMATION, TenancyMigrationError, migrateToMulti, migrateToSingle, planToMulti, planToSingle,
 } from '@TenshiJS/tenancy/TenancyMigration';
 import { adminRoleProblems } from '@TenshiJS/rbac/AdminRole';
 import { User } from '@TenshiJS/entity/User';
@@ -242,6 +242,9 @@ describeWithDb('integration: the tenant filter, the last owner and the move betw
         // Without --name: the default name
         expect((await ds.query('SELECT name FROM organizations WHERE id = ?', [result.organizationId]))[0].name).toBe('Default organization');
         expect(result.membershipsCreated).toBeGreaterThanOrEqual(3);
+        // The billing records follow their owner (the details are in TenancyBilling.test.ts)
+        expect(result.billing).toEqual(expect.objectContaining({ direction: 'to-organization', moved: expect.any(Array), skipped: expect.any(Array) }));
+        expect(fs.readFileSync(result.backupFile, 'utf8')).toContain('CREATE TABLE `subscriptions`');
         expect(fs.readFileSync(result.backupFile, 'utf8')).toContain('CREATE TABLE `tenshi_test_tenant_notes`');
 
         const roles = await ds.query('SELECT user_id, role_code FROM organization_members WHERE organization_id = ? AND user_id IN (?)',
@@ -290,32 +293,13 @@ describeWithDb('integration: the tenant filter, the last owner and the move betw
         expect(await adminRoleProblems(ds.manager, 'single')).toEqual([]);
     });
 
-    it('adjust-admin-role: it needs its written confirmation, writes a backup and can run again', async () => {
-        await expect(adjustAdminRole(ds, moduleRegistry, 'multi', { confirmation: 'yes', backupDir: BACKUP_DIR })).rejects.toThrow(ADMIN_ROLE_CONFIRMATION);
-        const first = await adjustAdminRole(ds, moduleRegistry, 'multi', { confirmation: ADMIN_ROLE_CONFIRMATION, backupDir: BACKUP_DIR });
-        expect(fs.readFileSync(first.backupFile, 'utf8')).toContain('role_permissions');
-        expect(first.result).toEqual({ mode: 'multi', roleChanged: false, grantsRemoved: 0, grantsAdded: 0 });
-    });
-
-    it('a 2.0 database already in multi (admin at level 80 with every permission) is brought to the new shape by the command, and the problems say so first', async () => {
-        await ds.query('UPDATE roles SET level = 80, is_org_assignable = 0 WHERE system_key = \'admin\'');
-        await ds.query("INSERT IGNORE INTO role_permissions (role_id, permission_id, scope) SELECT r.id, p.id, 'all' FROM roles r JOIN permissions p ON p.code IN ('user.get_all', 'organization.close') WHERE r.system_key = 'admin'");
-        const problems = await adminRoleProblems(ds.manager, 'multi');
-        expect(problems.join(' ')).toMatch(/level 80/);
-        expect(problems.join(' ')).toMatch(/whole platform/);
-        const changed = await adjustAdminRole(ds, moduleRegistry, 'multi', { confirmation: ADMIN_ROLE_CONFIRMATION, backupDir: BACKUP_DIR });
-        expect(changed.result.roleChanged).toBe(true);
-        expect(changed.result.grantsRemoved).toBeGreaterThanOrEqual(2);
-        expect(await admin()).toEqual(expect.objectContaining({ level: 60, is_org_assignable: 1 }));
-        expect(await adminRoleProblems(ds.manager, 'multi')).toEqual([]);
-        expect(await adminGrants('organization')).not.toContain('organization.close');
-    });
-
     it('multi -> single: it needs its confirmation, gives the admin its single-mode shape back and the owner keeps its permissions', async () => {
         // Organizations of other tests are gone: there is only the default one of the move above
         await expect(migrateToSingle(ds, moduleRegistry, { confirmation: 'yes', backupDir: BACKUP_DIR })).rejects.toThrow(TO_SINGLE_CONFIRMATION);
         const back = await migrateToSingle(ds, moduleRegistry, { confirmation: TO_SINGLE_CONFIRMATION, backupDir: BACKUP_DIR });
         expect(back.result.mode).toBe('single');
+        expect(back.billing.direction).toBe('to-user');
+        expect(fs.readFileSync(back.backupFile, 'utf8')).toContain('role_permissions');
         expect(await admin()).toEqual(expect.objectContaining({ level: 80, is_org_assignable: 0 }));
         expect(await adminGrants('platform')).toEqual(expect.arrayContaining(['user.get_all', 'audit.get_all']));
         expect(await adminRoleProblems(ds.manager, 'single')).toEqual([]);

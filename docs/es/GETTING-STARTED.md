@@ -110,7 +110,7 @@ Si tu producto tiene empresas es una pregunta aparte, que se hace después del a
 | **SaaS con IA** | SaaS, más `ai`, `credits` (uso por usuario), `prompts` y `rag` | `saas-ai` |
 | **Elegir uno por uno** | nada: cada módulo es una pregunta (lo que el instalador siempre hizo) | `custom` |
 
-Lo que un módulo necesita también se prende (pagos necesita facturación y la cola, por ejemplo) y el instalador lo dice. El documento OpenAPI solo está abierto en desarrollo; en producción solo se entrega a quien tenga el permiso `openapi.read` (`OPENAPI.PRODUCTION: "protected"`), nunca al público.
+Lo que un módulo necesita también se prende (pagos necesita facturación y la cola, por ejemplo) y el instalador lo dice. Lo mismo pasa con `--tenancy=multi` (o al elegir una forma con empresas): prende `organizations`, con lo que necesita, incluso con el atajo Básico o el de uno por uno; si el proyecto no tiene ese módulo se detiene con un mensaje claro. El documento OpenAPI solo está abierto en desarrollo; en producción solo se entrega a quien tenga el permiso `openapi.read` (`OPENAPI.PRODUCTION: "protected"`), nunca al público.
 
 ### Una configuración pequeña, un archivo por entorno
 
