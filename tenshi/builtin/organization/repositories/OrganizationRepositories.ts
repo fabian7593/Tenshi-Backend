@@ -101,6 +101,18 @@ export class OrganizationInvitationRepository extends GenericRepository {
             "ORDER BY i.created_date DESC, i.id DESC LIMIT ?", [email, new Date(), userId, limit]);
     }
 
+    /** How many invitations pendingForEmail() would list (no limit): the number /me/context shows. */
+    async pendingCountForEmail(email: string, userId: string): Promise<number> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query(
+            "SELECT COUNT(*) AS total FROM organization_invitations i " +
+            "INNER JOIN organizations o ON o.id = i.organization_id AND o.status = 'active' AND o.is_deleted = 0 " +
+            "WHERE i.email = ? AND i.status = 'pending' AND i.expires_at > ? AND i.is_deleted = 0 " +
+            "AND NOT EXISTS (SELECT 1 FROM organization_members m WHERE m.organization_id = i.organization_id AND m.user_id = ? " +
+            "AND m.status <> 'removed' AND m.is_deleted = 0)", [email, new Date(), userId]);
+        return Number(rows[0]?.total ?? 0);
+    }
+
     /** The invitation [id] of ANY organization, locked until the commit; or null. */
     async lockById(id: number): Promise<OrganizationInvitation | null> {
         const manager = await this.getEntityManager();

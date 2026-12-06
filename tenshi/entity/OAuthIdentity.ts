@@ -11,6 +11,7 @@ import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 @Entity("oauth_identities")
 @Index("IDX_oauth_identities_provider_subject", ["provider", "subject"], { unique: true })
 @Index("IDX_oauth_identities_user", ["user_id"])
+@Index("IDX_oauth_identities_user_provider", ["user_id", "provider"], { unique: true })
 export class OAuthIdentity {
   @PrimaryGeneratedColumn({ type: "int", unsigned: true })
   id: number;

@@ -16,7 +16,7 @@ import { randomToken, sha256Hex } from "tenshi/security/randomTokens";
 */
 
 /** What each ticket is for. A value of one kind never works as another kind. */
-export type AuthTicketKind = "oauth_state" | "oauth_exchange" | "two_factor_login" | "two_factor_enroll";
+export type AuthTicketKind = "oauth_state" | "oauth_exchange" | "oauth_link" | "two_factor_login" | "two_factor_enroll";
 
 /** A valid ticket as the flows use it. */
 export interface ValidTicket {

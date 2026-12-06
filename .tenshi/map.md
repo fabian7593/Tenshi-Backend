@@ -10,7 +10,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | config | core | - | 0 | 1 |
 | health | core | - | 2 | 0 |
 | auth | core | - | 28 | 3 |
-| oauth | optional | - | 6 | 1 |
+| oauth | optional | - | 7 | 1 |
 | users | core | - | 11 | 1 |
 | roles | core | - | 11 | 3 |
 | organizations | optional, on by default | - | 29 | 3 |
@@ -126,6 +126,7 @@ Social login with Google, GitHub and LinkedIn
   - GET /auth/oauth/{provider}/start [public]
   - POST /auth/oauth/exchange [public]
   - GET /auth/oauth/identities [login]
+  - POST /auth/oauth/link/confirm [login]
 
 ## users
 
@@ -187,7 +188,7 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
 - module: OrganizationsModule.ts
 - routers: OrganizationInvitationRoutes.ts, OrganizationMemberRoutes.ts, OrganizationRoleRoutes.ts, OrganizationRoutes.ts
 - controllers: OrganizationController.ts, OrganizationInvitationController.ts, OrganizationMemberController.ts, OrganizationRoleController.ts
-- services: InvitationService.ts, MemberService.ts, OrganizationClosingService.ts, OrganizationCreation.ts, OrganizationRoleService.ts, OrganizationSeats.ts, OrganizationService.ts
+- services: InvitationService.ts, MemberService.ts, OrganizationClosingService.ts, OrganizationCreation.ts, OrganizationRoleService.ts, OrganizationSeats.ts, OrganizationService.ts, PendingInvitations.ts
 - repositories: OrganizationRepositories.ts
 - tests: test/unit/Tenancy.test.ts, test/e2e/Organizations.e2e.test.ts
 - events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.created, organization.invitation_accepted, organization.invitation_created, organization.invitation_resent, organization.invitation_revoked, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.role_created, organization.role_deleted, organization.role_reset, organization.role_updated, organization.switched, organization.updated

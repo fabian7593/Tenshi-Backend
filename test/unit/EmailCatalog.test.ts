@@ -35,7 +35,7 @@ describe('every email of the catalog', () => {
     it('has the 20 emails of the groups account, password, email, security, privacy, organization and news', () => {
         expect(definitions.map(def => def.id).sort()).toEqual([
             'accountCreatedByAdminEmail', 'accountDeletedEmail', 'accountLockedEmail', 'dataExportReadyEmail', 'emailChangeConfirmEmail',
-            'emailChangeRequestedEmail', 'emailChangedEmail', 'forgotPasswordEmail', 'newDeviceLoginEmail', 'newsEmail', 'notificationEmail',
+            'emailChangeRequestedEmail', 'emailChangedEmail', 'forgotPasswordEmail', 'newDeviceLoginEmail', 'newsEmail', 'notificationEmail', 'oauthLinkedEmail',
             'organizationInvitationEmail', 'passwordChangedEmail', 'recoverUserByEmail', 'recoveryCodesRegeneratedEmail', 'registerEmail',
             'registerExistingEmail', 'twoFactorDisabledEmail', 'twoFactorEnabledEmail', 'welcomeEmail',
         ].sort());

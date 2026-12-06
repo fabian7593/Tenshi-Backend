@@ -1,4 +1,4 @@
-import { ResolvedOAuthProvider } from "tenshi/oauth/OAuthConfig";
+import type { ResolvedOAuthProvider } from "tenshi/oauth/OAuthConfig";
 import { OAuthError } from "tenshi/oauth/OAuthErrors";
 import { fetchJson, OAuthFetch, postForm } from "tenshi/oauth/OAuthHttp";
 import { IOAuthProvider, OAuthAuthorizationRequest, OAuthCodeExchange, OAuthProfile } from "tenshi/oauth/providers/IOAuthProvider";
@@ -23,8 +23,6 @@ interface GitHubEmail {
 }
 
 export class GitHubProvider implements IOAuthProvider {
-    readonly usesOpenIdConnect = false;
-
     constructor(private readonly settings: ResolvedOAuthProvider,
                 private readonly fetchImpl: OAuthFetch = (input, init) => fetch(input, init)) {}
 

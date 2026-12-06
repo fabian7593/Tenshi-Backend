@@ -30,6 +30,7 @@ Every ADR has the same format: **Status**, **Context**, **Decision**, **Alternat
 | [0020](0020-optional-dependencies.md) | Heavy or rarely used dependencies are optional | Dependencies |
 | [0021](0021-roles-per-company.md) | Roles per company: templates copied on the first edit, and a level ladder | Multi-tenant |
 | [0022](0022-english-api-with-stable-codes.md) | The API speaks English, with stable codes the client translates | API |
+| [0023](0023-oauth-providers-as-a-registry.md) | Login providers as a registry (Strategy + Registry) | Authentication |
 
 ## How to write a new ADR
 

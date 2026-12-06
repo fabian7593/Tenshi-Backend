@@ -444,6 +444,8 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
         const unproven = await api().get('/me/invitations').set(as('unproven'));
         expect(unproven.status).toBe(200);
         expect(unproven.body.data).toEqual([]);
+        const contextOf = async (who: string) => (await api().get('/me/context').set(as(who))).body.data;
+        expect((await contextOf('unproven')).pending_invitations).toBe(0);
         const notProven = await api().post(`/me/invitations/${unprovenId}/accept`).set(as('unproven'));
         expect(notProven.status).toBe(404);
         expect(notProven.body.data).toEqual({ reason: 'not_found' });
@@ -457,6 +459,8 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
             role_name: expect.any(String), invited_by_name: 'Ana Ejemplo ownerA', expires_at: expect.any(String),
         }]);
         expect(JSON.stringify(listed.body)).not.toMatch(/token/);
+        // The context counts them, so a web can point to them from any page
+        expect((await contextOf('waiting')).pending_invitations).toBe(1);
         // Somebody else, even with a proven email, does not see it and cannot take it (404: it does not say that it exists)
         expect((await api().get('/me/invitations').set(as('outsider'))).body.data.map((item: any) => item.id)).not.toContain(waitingId);
         expect((await api().post(`/me/invitations/${waitingId}/accept`).set(as('outsider'))).status).toBe(404);
@@ -468,6 +472,7 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
         expect(joined.status).toBe(200);
         expect(joined.body.data).toEqual({ organization_id: orgs.A, role_code: CLIENT });
         expect((await api().get('/me/invitations').set(as('waiting'))).body.data).toEqual([]);
+        expect((await contextOf('waiting')).pending_invitations).toBe(0);
         const again = await api().post(`/me/invitations/${waitingId}/accept`).set(as('waiting'));
         expect(again.status).toBe(409);
         expect(again.body.data).toEqual({ reason: 'invitation_used' });

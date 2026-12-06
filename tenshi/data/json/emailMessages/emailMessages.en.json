@@ -90,6 +90,13 @@
     "newDeviceLoginEmailBoxLabel": "Device",
     "newDeviceLoginEmailButton": "Secure my account",
 
+    "oauthLinkedEmailSubject": "A login provider was linked to your account",
+    "oauthLinkedEmailTitle": "A login provider was linked",
+    "oauthLinkedEmailMessage": "On {{ when }}, a {{ provider }} account was linked to your {{ companyName }} account. From now on, whoever controls that {{ provider }} account can log in as you.",
+    "oauthLinkedEmailBoxLabel": "Login provider",
+    "oauthLinkedEmailSecurity": "If it was not you, unlink {{ provider }} in your account settings and recover your password right away.",
+    "oauthLinkedEmailButton": "Secure my account",
+
     "accountDeletedEmailSubject": "Your account was deleted",
     "accountDeletedEmailTitle": "Your account was deleted",
     "accountDeletedEmailMessage": "Your {{ companyName }} account and its personal data were deleted, as you asked. We are sorry to see you go.",

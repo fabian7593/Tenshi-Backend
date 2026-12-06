@@ -746,7 +746,7 @@ Social login. See [Authentication and OAuth](modules/auth.md). The module `oauth
 | `OAUTH.RATE_LIMIT.ENABLED` | boolean | `true` | live | — | Limit of the social login routes per client. |
 | `OAUTH.RATE_LIMIT.MAX_REQUESTS` | number | `30` | live | — | Requests inside the window. |
 | `OAUTH.RATE_LIMIT.WINDOW_SECONDS` | number | `60` | live | — | Window in seconds. |
-| `OAUTH.PROVIDERS.<NAME>.ENABLED` | boolean | `false` | live | — | Turns one provider on (`GOOGLE`, `GITHUB`, `LINKEDIN`). Off = its routes answer 404. |
+| `OAUTH.PROVIDERS.<NAME>.ENABLED` | boolean | `false` | live | — | Turns one provider on (`GOOGLE`, `GITHUB`, `LINKEDIN`, or any provider the project registered with `registerOAuthProvider`: its name in capitals, `-` written `_`, so `acme-id` is `ACME_ID`). Off = its routes answer 404. The three `TENSHI_OAUTH_<NAME>_*` variables work for every registered provider. |
 | `OAUTH.PROVIDERS.<NAME>.CLIENT_ID` | string | `""` | live | `TENSHI_OAUTH_<NAME>_CLIENT_ID` | Client id of your app at the provider. |
 | `OAUTH.PROVIDERS.<NAME>.CLIENT_SECRET` | string (secret) | `""` | live | `TENSHI_OAUTH_<NAME>_CLIENT_SECRET` | Client secret. |
 | `OAUTH.PROVIDERS.<NAME>.REDIRECT_URI` | string (URL) | `""` | live | `TENSHI_OAUTH_<NAME>_REDIRECT_URI` | The callback of Tenshi registered at the provider: `<backend>/auth/oauth/<name>/callback`. |
@@ -756,8 +756,9 @@ Social login. See [Authentication and OAuth](modules/auth.md). The module `oauth
 | `OAUTH.PROVIDERS.<NAME>.AUTHORIZATION_URL` | string (URL) | known | live | — | Override of the authorization endpoint. |
 | `OAUTH.PROVIDERS.<NAME>.TOKEN_URL` | string (URL) | known | live | — | Override of the token endpoint. |
 | `OAUTH.PROVIDERS.<NAME>.JWKS_URL` | string (URL) | known | live | — | Override of the signing keys endpoint. |
-| `OAUTH.PROVIDERS.<NAME>.USERINFO_URL` | string (URL) | known | live | — | Override of the user info endpoint. |
-| `OAUTH.PROVIDERS.<NAME>.API_URL` | string (URL) | `https://api.github.com` | live | — | GitHub only: its REST API. |
+| `OAUTH.PROVIDERS.<NAME>.API_URL` | string (URL) | `https://api.github.com` | live | — | OAuth 2 providers without an `id_token` (GitHub): their REST API. |
+
+The defaults of the "known" addresses and scopes are the ones in the definition of the provider (`registerOAuthProvider`). `USERINFO_URL` (2.0) is gone: no adapter used it, and a leftover key in a file is ignored.
 
 ### TWO_FACTOR
 

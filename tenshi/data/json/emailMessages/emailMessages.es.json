@@ -90,6 +90,13 @@
     "newDeviceLoginEmailBoxLabel": "Dispositivo",
     "newDeviceLoginEmailButton": "Proteger mi cuenta",
 
+    "oauthLinkedEmailSubject": "Se vinculó un proveedor de inicio de sesión a tu cuenta",
+    "oauthLinkedEmailTitle": "Se vinculó un proveedor de inicio de sesión",
+    "oauthLinkedEmailMessage": "El {{ when }} se vinculó una cuenta de {{ provider }} a tu cuenta de {{ companyName }}. Desde ahora, quien controle esa cuenta de {{ provider }} puede iniciar sesión como tú.",
+    "oauthLinkedEmailBoxLabel": "Proveedor de inicio de sesión",
+    "oauthLinkedEmailSecurity": "Si no fuiste tú, desvincula {{ provider }} en los ajustes de tu cuenta y recupera tu contraseña de inmediato.",
+    "oauthLinkedEmailButton": "Proteger mi cuenta",
+
     "accountDeletedEmailSubject": "Tu cuenta fue eliminada",
     "accountDeletedEmailTitle": "Tu cuenta fue eliminada",
     "accountDeletedEmailMessage": "Tu cuenta de {{ companyName }} y sus datos personales fueron eliminados, como pediste. Lamentamos verte partir.",

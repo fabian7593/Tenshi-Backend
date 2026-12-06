@@ -47,9 +47,12 @@ Tenshi 2.1 adds what a web front end needs from the backend. It is a minor versi
   - **Roles per company** (`TENANCY.ORG_CUSTOM_ROLES`, off by default; migration `OrganizationRoles`): a copy of a template (`org_editable`) edited per company, roles of its own at levels 11 to 59, `/organization_role` routes, the permission `organization.role_manage` (the owner always has it and can give it to the admin, who then edits only roles below 60), a person sees only the roles below its level and its own (the ones above answer `404`, the hierarchy stays private), a per-company cache with its own stamp, audit events, and tests of escalation and concurrent edits.
   - **Seats** (`TENANCY.SEATS`): the plan limit `members` counts active members plus pending invitations; invite, add, accept and bring back answer `402` with `data.reason` `seats_limit` (two invitations at once with one free seat leave one).
   - **The invitations waiting for an account:** `GET /me/invitations` lists the pending invitations to the email of the account (company, role, who invited, expiry) and `POST /me/invitations/:id/accept` joins without the token. Only for an account whose email is proven (`verified_at`: the confirmation link, a social login or a change of email); otherwise the list is empty and the accept answers `404`. The link of the invitation email now goes to `/accept-invitation/{token}` (`EMAIL.LINKS.ACCEPT_INVITATION`).
-  - **More in `GET /me/context`:** `organization.closes_at` (when the closing of the company is scheduled, for every member) and `create_organization_denied` (`organization_limit` or `creation_not_allowed`, the same codes as `POST /organization/add`).
+  - **More in `GET /me/context`:** `organization.closes_at` (when the closing of the company is scheduled, for every member), `create_organization_denied` (`organization_limit` or `creation_not_allowed`, the same codes as `POST /organization/add`) and `pending_invitations` (how many invitations wait for the account, to reach them from any page).
   - **Stable error codes in every answer:** `data.reason` and `data.errors[{ field, code, params? }]` from one helper (`tenshi/errors/FieldErrors.ts`); database errors never show the engine's code.
   - **Two decisions recorded:** [ADR 0021](docs/en/adr/0021-roles-per-company.md) (roles per company) and [ADR 0022](docs/en/adr/0022-english-api-with-stable-codes.md) (the API speaks English, with stable codes).
+
+- **Login providers as a registry**: `registerOAuthProvider()` (`tenshi/oauth`) adds a provider at startup without touching the core; Google, GitHub and LinkedIn are registered the same way. Reserved names (the segments of `/auth/oauth`) and clear errors for an invalid or repeated name. `OAUTH.PROVIDERS.<NAME>` and `TENSHI_OAUTH_<NAME>_*` work for every registered provider. Removed the dead `USERINFO_URL` and `IOAuthProvider.usesOpenIdConnect`. See [ADR 0023](docs/en/adr/0023-oauth-providers-as-a-registry.md).
+- **`POST /auth/oauth/link/confirm`**: linking a provider is confirmed by the session that asked for it. `?client_state=` at `start` and `client_state` at `exchange` tie a login to its browser (optional; Tenshi Frontend always uses it). One account per provider (unique index `(user_id, provider)`, migration `OAuthIdentityUserProvider` that stops and lists duplicates, never deletes). The email `oauthLinkedEmail` (en/es) tells the owner when a provider is linked to an existing account. Stable `data.reason` codes for the errors of the flow.
 
 ### Changed
 
@@ -72,6 +75,7 @@ Tenshi 2.1 adds what a web front end needs from the backend. It is a minor versi
 
 ### Security
 
+- **Link CSRF closed.** The callback of a provider link used to link at once, so a link sent to another person attached the provider account of that person to the account of the sender. Now it gives a one-time code and only the session that started the link can confirm it. A login can also be tied to the browser that began it, and the owner of an account is told by email when a provider is linked to it.
 - A stolen refresh token stops working after one use, and its reuse closes the session. A key of a mobile app can be revoked without touching the web. The admin of an organization never reaches another organization or the routes of the platform, and cannot touch the owner.
 
 ## [2.0.0] - 2026-11-30

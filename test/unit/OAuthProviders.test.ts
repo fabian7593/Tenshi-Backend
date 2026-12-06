@@ -1,6 +1,10 @@
 import { JwksCache } from '@TenshiJS/oauth/jwks/JwksCache';
 import { verifyIdToken } from '@TenshiJS/oauth/jwks/verifyIdToken';
-import { configuredOAuthProviders, resolveOAuthProvider, providerSettings, KNOWN_OAUTH_PROVIDERS } from '@TenshiJS/oauth/OAuthConfig';
+import { configuredOAuthProviders, resolveOAuthProvider, providerSettings } from '@TenshiJS/oauth/OAuthConfig';
+import {
+    getOAuthProviderDefinition, registerOAuthProvider, registeredOAuthProviders, RESERVED_OAUTH_PROVIDER_NAMES, unregisterOAuthProvider,
+} from '@TenshiJS/oauth/OAuthProviderRegistry';
+import { OidcProvider } from '@TenshiJS/oauth/providers/OidcProvider';
 import { OAuthError } from '@TenshiJS/oauth/OAuthErrors';
 import { fetchJson, postForm } from '@TenshiJS/oauth/OAuthHttp';
 import { OAuthProviderFactory } from '@TenshiJS/oauth/OAuthProviderFactory';
@@ -8,9 +12,10 @@ import { GoogleProvider } from '@TenshiJS/oauth/providers/GoogleProvider';
 import { LinkedInProvider } from '@TenshiJS/oauth/providers/LinkedInProvider';
 import { GitHubProvider } from '@TenshiJS/oauth/providers/GitHubProvider';
 import { isTrue } from '@TenshiJS/oauth/providers/OidcProvider';
-import { normalizeOAuthConfig } from '@TenshiJS/config/ConfigManager';
+import { applyEnvOverrides, normalizeOAuthConfig } from '@TenshiJS/config/ConfigManager';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
 import { newEcKey, newRsaKey, signJwt, unsignedJwt } from '../support/oauthTestKeys';
+import { FakeOAuthServer } from '../support/FakeOAuthServer';
 
 const JWKS_URL = 'https://idp.test/jwks';
 const NOW = 1_800_000_000;
@@ -149,10 +154,10 @@ describe('resolveOAuthProvider and the factory', () => {
         const resolved = resolveOAuthProvider(oauth({ google: google }), 'GOOGLE');
         expect(resolved).toEqual(expect.objectContaining({
             name: 'google', kind: 'oidc', pkce: true, scopes: ['openid', 'email', 'profile'],
-            issuers: KNOWN_OAUTH_PROVIDERS.google.issuers, tokenUrl: KNOWN_OAUTH_PROVIDERS.google.tokenUrl,
+            issuers: getOAuthProviderDefinition('google')!.issuers, tokenUrl: getOAuthProviderDefinition('google')!.tokenUrl,
         }));
         const custom = resolveOAuthProvider(oauth({ GITHUB: { ...google, PKCE: false, SCOPES: ['read:user'], API_URL: 'http://127.0.0.1:9/api/', ISSUER: 'x' } }), 'github');
-        expect(custom).toEqual(expect.objectContaining({ kind: 'github', pkce: false, scopes: ['read:user'], apiUrl: 'http://127.0.0.1:9/api', issuers: ['x'] }));
+        expect(custom).toEqual(expect.objectContaining({ kind: 'oauth2', pkce: false, scopes: ['read:user'], apiUrl: 'http://127.0.0.1:9/api', issuers: ['x'] }));
         expect(configuredOAuthProviders(oauth({ GOOGLE: google, GITHUB: { ...google, ENABLED: false }, LINKEDIN: { ENABLED: true } }))).toEqual(['google']);
         modules.oauth = false;
         expect(configuredOAuthProviders(oauth({ GOOGLE: google }))).toEqual([]);
@@ -170,7 +175,7 @@ describe('resolveOAuthProvider and the factory', () => {
             expect(OAuthProviderFactory.forName('google')).toBe(OAuthProviderFactory.forName('Google'));
             expect(OAuthProviderFactory.forName('github')).toBeInstanceOf(GitHubProvider);
             expect(OAuthProviderFactory.forName('linkedin')).toBeInstanceOf(LinkedInProvider);
-            const double: any = { name: 'google', usesOpenIdConnect: true };
+            const double: any = { name: 'google' };
             OAuthProviderFactory.useProvider('google', double);
             expect(OAuthProviderFactory.forName('google')).toBe(double);
             OAuthProviderFactory.clearCache();
@@ -256,5 +261,87 @@ describe('the adapters (with a fetch double, never the real providers)', () => {
         await expect(new GitHubProvider(github, badCode.impl).exchangeCode({ code: 'c', codeVerifier: null, nonce: '' })).rejects.toThrow(/error=bad_verification_code/);
         const noId = fakeFetch({ 'https://idp.test/token': () => ({ body: { access_token: 't' } }), 'https://api.github.test/user': () => ({ body: { login: 'x' } }) });
         await expect(new GitHubProvider(github, noId.impl).exchangeCode({ code: 'c', codeVerifier: null, nonce: '' })).rejects.toThrow(/without an id/);
+    });
+});
+
+describe('the registry of login providers (registerOAuthProvider)', () => {
+    const modules = ConfigManager.getInstance().getConfig().MODULES;
+    const wasOn = modules.oauth;
+    const fake = new FakeOAuthServer();
+    const acme = () => ({
+        name: 'acme-id', kind: 'oidc', label: 'Acme ID', issuers: ['https://id.acme.example'],
+        authorizationUrl: 'https://id.acme.example/authorize', tokenUrl: 'https://id.acme.example/token', jwksUrl: 'https://id.acme.example/jwks',
+        scopes: ['openid', 'email'],
+        create: (settings: any, dependencies: any) => new OidcProvider(settings, dependencies.keys, dependencies.fetchImpl),
+    });
+    beforeAll(async () => { await fake.start(); modules.oauth = true; });
+    afterAll(async () => { await fake.stop(); modules.oauth = wasOn; });
+    afterEach(() => { unregisterOAuthProvider('acme-id'); OAuthProviderFactory.reset(); });
+
+    it('has Google, GitHub and LinkedIn from the start, with their kind and label', () => {
+        expect(registeredOAuthProviders()).toEqual(expect.arrayContaining(['google', 'github', 'linkedin']));
+        expect(getOAuthProviderDefinition('GitHub')).toEqual(expect.objectContaining({ kind: 'oauth2', label: 'GitHub', apiUrl: 'https://api.github.com' }));
+        expect(getOAuthProviderDefinition('google')?.kind).toBe('oidc');
+        expect(getOAuthProviderDefinition('myspace')).toBeUndefined();
+    });
+
+    it('refuses a bad name, a reserved name (every route of /auth/oauth) and a name that is registered twice', () => {
+        for (const bad of ['', 'A', 'Acme', '-acme', 'a', 'has space', 'x'.repeat(31), '../up']) {
+            expect(() => registerOAuthProvider({ ...acme(), name: bad })).toThrow(/is not valid/);
+        }
+        expect(RESERVED_OAUTH_PROVIDER_NAMES).toEqual(expect.arrayContaining(['identities', 'exchange', 'link', 'start', 'callback', 'confirm']));
+        for (const reserved of RESERVED_OAUTH_PROVIDER_NAMES) {
+            expect(() => registerOAuthProvider({ ...acme(), name: reserved })).toThrow(/is reserved/);
+        }
+        expect(() => registerOAuthProvider({ ...acme(), name: 'google' })).toThrow(/already registered/);
+        registerOAuthProvider(acme());
+        expect(() => registerOAuthProvider(acme())).toThrow(/already registered/);
+        expect(() => registerOAuthProvider({ ...acme(), name: 'acme_id' })).toThrow(/share OAUTH.PROVIDERS.ACME_ID/);
+        expect(() => registerOAuthProvider({ ...acme(), name: 'other', create: undefined as any })).toThrow(/needs a create/);
+        expect(() => registerOAuthProvider({ ...acme(), name: 'other', kind: '' })).toThrow(/needs a kind/);
+    });
+
+    it('a provider the project registers works with its OAUTH.PROVIDERS.<NAME> settings and TENSHI_OAUTH_<NAME>_* variables, with no change to the core', async () => {
+        const redirect = 'https://api.example.com/auth/oauth/acme-id/callback';
+        // Not registered yet: unknown
+        expect(() => resolveOAuthProvider(normalizeOAuthConfig({ PROVIDERS: { ACME_ID: { ENABLED: true } } }), 'acme-id')).toThrow(expect.objectContaining({ code: 'unknown_provider' }));
+        registerOAuthProvider(acme());
+
+        // The name has a hyphen: its key is ACME_ID, also as a variable of the environment
+        const raw: any = { OAUTH: { PROVIDERS: { ACME_ID: { ENABLED: true } } } };
+        const applied = applyEnvOverrides(raw, { TENSHI_OAUTH_ACME_ID_CLIENT_ID: 'acme-client', TENSHI_OAUTH_ACME_ID_CLIENT_SECRET: 'acme-secret', TENSHI_OAUTH_ACME_ID_REDIRECT_URI: redirect } as any);
+        expect(applied).toEqual(['TENSHI_OAUTH_ACME_ID_CLIENT_ID', 'TENSHI_OAUTH_ACME_ID_CLIENT_SECRET', 'TENSHI_OAUTH_ACME_ID_REDIRECT_URI']);
+        const oauth = normalizeOAuthConfig(raw.OAUTH);
+        expect(providerSettings(oauth, 'acme-id')?.CLIENT_ID).toBe('acme-client');
+        expect(resolveOAuthProvider(oauth, 'ACME-ID')).toEqual(expect.objectContaining({
+            name: 'acme-id', kind: 'oidc', scopes: ['openid', 'email'], issuers: ['https://id.acme.example'], tokenUrl: 'https://id.acme.example/token', jwksUrl: 'https://id.acme.example/jwks', apiUrl: '',
+        }));
+        expect(configuredOAuthProviders(oauth)).toEqual(['acme-id']);
+        expect(OAuthProviderFactory.create(resolveOAuthProvider(oauth, 'acme-id'))).toBeInstanceOf(OidcProvider);
+        unregisterOAuthProvider('acme-id');
+        expect(configuredOAuthProviders(oauth)).toEqual([]);
+    });
+
+    it('a registered OpenID Connect provider logs a person in from end to end against the fake provider', async () => {
+        registerOAuthProvider({ ...acme(), trustsEmail: profile => profile.email !== null });
+        const config = ConfigManager.getInstance().getConfig();
+        const original = config.OAUTH;
+        config.OAUTH = normalizeOAuthConfig({ PROVIDERS: { 'ACME_ID': {
+            ...fake.providerSettings('google', 'https://api.example.com/auth/oauth/acme-id/callback'), ENABLED: true,
+        } } });
+        try {
+            const provider = OAuthProviderFactory.forName('acme-id');
+            expect(provider).toBeInstanceOf(OidcProvider);
+            expect(provider.name).toBe('acme-id');
+            const url = provider.authorizationUrl({ state: 's-1', nonce: 'n-1', codeChallenge: null });
+            expect(url.startsWith(fake.baseUrl + '/authorize')).toBe(true);
+            const approved = fake.approve(url, { subject: 'acme-person-1', email: 'Ana@Example.com', emailVerified: false, firstName: 'Ana', lastName: 'Acme' });
+            const profile = await provider.exchangeCode({ code: approved.code, codeVerifier: null, nonce: 'n-1' });
+            expect(profile).toEqual({ provider: 'acme-id', subject: 'acme-person-1', email: 'ana@example.com', emailVerified: false, firstName: 'Ana', lastName: 'Acme' });
+            // The adapter says false; the definition of the provider decides what it trusts
+            expect(getOAuthProviderDefinition('acme-id')!.trustsEmail!(profile)).toBe(true);
+        } finally {
+            config.OAUTH = original;
+        }
     });
 });

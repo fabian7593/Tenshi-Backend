@@ -20,15 +20,17 @@ import { answerLogin } from "@TenshiJS/builtin/auth/services/answerLogin";
 /*
     The routes of the social login (see OAuthRoutes.ts):
 
-      GET    /auth/oauth/:provider/start      (browser)  -> 302 to the provider
-      GET    /auth/oauth/:provider/callback   (browser)  -> 302 to OAUTH.FRONTEND_REDIRECT_URL?code=...
-      POST   /auth/oauth/exchange             { code }   -> the tokens (or the 2FA challenge)
+      GET    /auth/oauth/:provider/start      (browser)  ?client_state= (optional, ties the login to the browser) -> 302 to the provider
+      GET    /auth/oauth/:provider/callback   (browser)  -> 302 to OAUTH.FRONTEND_REDIRECT_URL?code=...  (a link: ?code=...&mode=link)
+      POST   /auth/oauth/exchange             { code, client_state? }  -> the tokens (or the 2FA challenge)
       POST   /auth/oauth/:provider/link       (JWT)      -> { authorization_url } to link a provider
+      POST   /auth/oauth/link/confirm         (JWT)      { code } -> links the provider, if this session started the link
       GET    /auth/oauth/identities           (JWT)      -> the linked providers
       DELETE /auth/oauth/:provider            (JWT)      -> unlinks a provider
 
     The tokens never travel in a URL: the callback gives the front end a code that works once and
-    lives OAUTH.EXCHANGE_CODE_TTL_SECONDS, and the front end exchanges it with a POST. The rules are
+    lives OAUTH.EXCHANGE_CODE_TTL_SECONDS, and the front end exchanges it with a POST. A link is never
+    made by the callback: it gives a code and the session that asked confirms it. The rules are
     in OAuthLoginService; the errors are answered by the tables of OAuthErrorRules.ts.
 */
 
@@ -76,7 +78,7 @@ export default class OAuthController extends GenericController {
     }
 
     /**
-     * Sends the browser to the front end with [params] (?code=, ?error=, ?linked=). Without
+     * Sends the browser to the front end with [params] (?code=, ?mode=, ?error=). Without
      * OAUTH.FRONTEND_REDIRECT_URL the same values are answered as JSON.
      */
     private toFrontend(reqHandler: RequestHandler, params: Record<string, string>, ok: boolean) {
@@ -97,7 +99,8 @@ export default class OAuthController extends GenericController {
     /** GET /auth/oauth/:provider/start: 302 to the login page of the provider. */
     async start(reqHandler: RequestHandler): Promise<any> {
         try {
-            const authorizationUrl = await this.oauth.start(this.provider(reqHandler));
+            const clientState = reqHandler.getRequest().query?.client_state;
+            const authorizationUrl = await this.oauth.start(this.provider(reqHandler), { clientState: typeof clientState === "string" ? clientState : null });
             reqHandler.getResponse().setHeader("Cache-Control", "no-store");
             return reqHandler.getResponse().redirect(302, authorizationUrl);
         } catch (error) {
@@ -108,7 +111,7 @@ export default class OAuthController extends GenericController {
 
     /**
      * GET /auth/oauth/:provider/callback?code=&state=: the provider sends the browser here. Answers a
-     * redirect to the front end with a single-use ?code= (login), ?linked= (link) or ?error=.
+     * redirect to the front end with a single-use ?code= (login), ?code= and ?mode=link (a link, confirmed later) or ?error=.
      */
     async callback(reqHandler: RequestHandler): Promise<any> {
         const provider = this.provider(reqHandler);
@@ -116,9 +119,10 @@ export default class OAuthController extends GenericController {
             const result = await this.oauth.finish(provider, reqHandler.getRequest().query as Record<string, unknown>,
                                                    eventContextOf(reqHandler.getResponse()));
             if (result.mode === "link") {
-                return this.toFrontend(reqHandler, { linked: provider }, true);
+                // Not linked yet: the session that started the link confirms this code (POST /auth/oauth/link/confirm)
+                return this.toFrontend(reqHandler, { code: String(result.linkCode), mode: "link", provider }, true);
             }
-            const code = await this.oauth.issueExchangeCode(result.userId, provider);
+            const code = await this.oauth.issueExchangeCode(result.userId, provider, result.stateHash);
             return this.toFrontend(reqHandler, { code, provider }, true);
         } catch (error: any) {
             await this.logFailure(reqHandler, error);
@@ -127,10 +131,10 @@ export default class OAuthController extends GenericController {
         }
     }
 
-    /** POST /auth/oauth/exchange { code }: the tokens of the user of the code (or the 2FA challenge). */
+    /** POST /auth/oauth/exchange { code, client_state? }: the tokens of the user of the code (or the 2FA challenge). */
     async exchange(reqHandler: RequestHandler): Promise<any> {
         try {
-            return answerLogin(this.httpExec(reqHandler), await this.oauth.login(reqHandler.getRequest().body?.code, reqHandler));
+            return answerLogin(this.httpExec(reqHandler), await this.oauth.login(reqHandler.getRequest().body?.code, reqHandler, reqHandler.getRequest().body?.client_state));
         } catch (error) {
             return this.answerError(reqHandler, error, [OAUTH_ACCOUNT_RULES]);
         }
@@ -139,11 +143,21 @@ export default class OAuthController extends GenericController {
     /** POST /auth/oauth/:provider/link (JWT): the address the browser opens to link a provider. */
     async link(reqHandler: RequestHandler): Promise<any> {
         try {
-            const authorizationUrl = await this.oauth.start(this.provider(reqHandler), String(this.jwtOf(reqHandler).id));
+            const authorizationUrl = await this.oauth.start(this.provider(reqHandler), { linkUserId: String(this.jwtOf(reqHandler).id) });
             return this.httpExec(reqHandler).successAction({ authorization_url: authorizationUrl }, ConstMessagesJson.OAUTH_LINK_STARTED);
         } catch (error) {
             if (error instanceof OAuthError) await this.logFailure(reqHandler, error);
             return this.answerError(reqHandler, error, [OAUTH_PROVIDER_RULES]);
+        }
+    }
+
+    /** POST /auth/oauth/link/confirm { code } (JWT): links the provider of the code, when this session is the one that started the link. */
+    async confirmLink(reqHandler: RequestHandler): Promise<any> {
+        try {
+            const provider = await this.oauth.confirmLink(String(this.jwtOf(reqHandler).id), reqHandler.getRequest().body?.code, eventContextOf(reqHandler.getResponse()));
+            return this.httpExec(reqHandler).successAction({ provider }, ConstMessagesJson.OAUTH_LINK_CONFIRMED);
+        } catch (error) {
+            return this.answerError(reqHandler, error, [OAUTH_ACCOUNT_RULES, OAUTH_PROVIDER_RULES]);
         }
     }
 

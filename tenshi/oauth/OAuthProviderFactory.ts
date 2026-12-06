@@ -4,15 +4,15 @@ import { OAuthError } from "tenshi/oauth/OAuthErrors";
 import { OAuthFetch } from "tenshi/oauth/OAuthHttp";
 import { JwksCache } from "tenshi/oauth/jwks/JwksCache";
 import { IOAuthProvider } from "tenshi/oauth/providers/IOAuthProvider";
-import { GoogleProvider } from "tenshi/oauth/providers/GoogleProvider";
-import { LinkedInProvider } from "tenshi/oauth/providers/LinkedInProvider";
-import { GitHubProvider } from "tenshi/oauth/providers/GitHubProvider";
+import { getOAuthProviderDefinition } from "tenshi/oauth/OAuthProviderRegistry";
 
 /*
     Picks the adapter of a login provider, like AIProviderFactory picks the AI provider and
     DBPersistanceFactory the database adapter:
 
-        OAuthProviderFactory.forName("google")  ->  resolveOAuthProvider(OAUTH, "google")  ->  new GoogleProvider(...)
+        OAuthProviderFactory.forName("google")  ->  resolveOAuthProvider(OAUTH, "google")  ->  definition.create(...)
+
+    The definitions come from the registry (registerOAuthProvider): any provider that is registered works here.
 
     The adapters are created once per provider and reused. useProvider() replaces one (a test double,
     or an adapter of the application's own).
@@ -37,12 +37,11 @@ export class OAuthProviderFactory {
     /** The adapter of one resolved provider. */
     static create(settings: ResolvedOAuthProvider, dependencies: OAuthProviderDependencies = {}): IOAuthProvider {
         const keys = dependencies.keys ?? sharedJwksCache;
-        switch (settings.name) {
-            case "google": return new GoogleProvider(settings, keys, dependencies.fetchImpl);
-            case "linkedin": return new LinkedInProvider(settings, keys, dependencies.fetchImpl);
-            case "github": return new GitHubProvider(settings, dependencies.fetchImpl);
-            default: throw new OAuthError("unknown_provider", `Login provider "${settings.name}" has no adapter.`);
+        const definition = getOAuthProviderDefinition(settings.name);
+        if (!definition) {
+            throw new OAuthError("unknown_provider", `Login provider "${settings.name}" has no adapter.`);
         }
+        return definition.create(settings, { keys, fetchImpl: dependencies.fetchImpl });
     }
 
     /** The adapter of the provider [name] of the configuration. Throws OAuthError when it cannot be used. */

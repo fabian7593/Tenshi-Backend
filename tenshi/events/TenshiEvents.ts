@@ -56,7 +56,7 @@ export interface TenshiEventMap {
     "user.two_factor_enabled": { userId: string; context: EventContext };
     "user.two_factor_disabled": { userId: string; context: EventContext };
     "user.role_changed": { userId: string; from: string | null; to: string; context: EventContext };
-    "oauth.linked": { userId: string; provider: string; context: EventContext };
+    "oauth.linked": { userId: string; provider: string; /** how: "signup" (a new account), "email" (an existing account with the same verified email), "link" (the user confirmed it) */ method?: "signup" | "email" | "link"; context: EventContext };
     "oauth.unlinked": { userId: string; provider: string; context: EventContext };
 
     // Sessions: a logout ends the session of the token; a revocation ends one (sessionId) or

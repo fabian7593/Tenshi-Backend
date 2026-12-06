@@ -83,23 +83,34 @@ describe('the tables of the account routes answer the same statuses and texts', 
             .toEqual({ kind: 'message', status: ConstStatusJson.REGEX, message: '', data: { field: 'password', rules: [] } });
     });
 
-    it('OAUTH_PROVIDER_RULES and OAUTH_ACCOUNT_RULES', async () => {
-        expect(await answer(new OAuthError('not_configured', 'x'), OAUTH_PROVIDER_RULES))
-            .toEqual({ kind: 'key', status: ConstStatusJson.SERVICE_UNAVAILABLE, key: ConstMessagesJson.OAUTH_PROVIDER_NOT_CONFIGURED });
-        expect(await answer(new OAuthError('disabled', 'x'), OAUTH_PROVIDER_RULES))
-            .toEqual({ kind: 'key', status: ConstStatusJson.NOT_FOUND, key: ConstMessagesJson.OAUTH_PROVIDER_DISABLED });
-        expect(await answer(new OAuthError('unknown_provider', 'x'), OAUTH_PROVIDER_RULES))
-            .toEqual({ kind: 'key', status: ConstStatusJson.NOT_FOUND, key: ConstMessagesJson.OAUTH_PROVIDER_UNKNOWN });
-        const account: [string, string, string][] = [
-            ['required_fields', ConstStatusJson.VALIDATIONS, ConstMessagesJson.REQUIRED_FIELDS],
-            ['invalid_code', ConstStatusJson.UNAUTHORIZED, ConstMessagesJson.OAUTH_INVALID_CODE],
-            ['account_not_found', ConstStatusJson.UNAUTHORIZED, ConstMessagesJson.INVALID_TOKEN],
-            ['not_linked', ConstStatusJson.NOT_FOUND, ConstMessagesJson.OAUTH_NOT_LINKED],
-            ['last_login_method', ConstStatusJson.CONFLICT, ConstMessagesJson.OAUTH_LAST_LOGIN_METHOD],
+    it('OAUTH_PROVIDER_RULES and OAUTH_ACCOUNT_RULES: every refusal that a screen tells apart carries its stable data { reason }', async () => {
+        const provider: [string, string, string, string][] = [
+            ['not_configured', ConstStatusJson.SERVICE_UNAVAILABLE, ConstMessagesJson.OAUTH_PROVIDER_NOT_CONFIGURED, 'not_configured'],
+            ['disabled', ConstStatusJson.NOT_FOUND, ConstMessagesJson.OAUTH_PROVIDER_DISABLED, 'disabled'],
+            ['unknown_provider', ConstStatusJson.NOT_FOUND, ConstMessagesJson.OAUTH_PROVIDER_UNKNOWN, 'unknown_provider'],
+            ['invalid_client_state', ConstStatusJson.VALIDATIONS, ConstMessagesJson.OAUTH_INVALID_CLIENT_STATE, 'invalid_client_state'],
+            ['identity_in_use', ConstStatusJson.CONFLICT, ConstMessagesJson.OAUTH_IDENTITY_IN_USE, 'identity_in_use'],
+            ['provider_already_linked', ConstStatusJson.CONFLICT, ConstMessagesJson.OAUTH_PROVIDER_ALREADY_LINKED, 'provider_already_linked'],
+            ['account_disabled', ConstStatusJson.FORBIDDEN, ConstMessagesJson.OAUTH_ACCOUNT_DISABLED, 'account_disabled'],
         ];
-        for (const [code, status, key] of account) {
-            expect(await answer(new OAuthAccountError(code as any, 'x'), OAUTH_ACCOUNT_RULES)).toEqual({ kind: 'key', status, key });
+        for (const [code, status, key, reason] of provider) {
+            expect(await answer(new OAuthError(code as any, 'x'), OAUTH_PROVIDER_RULES))
+                .toEqual({ kind: 'message', status, message: getMessage(key), data: { reason } });
         }
+        const account: [string, string, string, string | null][] = [
+            ['invalid_code', ConstStatusJson.UNAUTHORIZED, ConstMessagesJson.OAUTH_INVALID_CODE, 'invalid_code'],
+            ['account_not_found', ConstStatusJson.UNAUTHORIZED, ConstMessagesJson.INVALID_TOKEN, 'account_not_found'],
+            ['link_session_mismatch', ConstStatusJson.FORBIDDEN, ConstMessagesJson.OAUTH_LINK_SESSION_MISMATCH, 'link_session_mismatch'],
+            ['not_linked', ConstStatusJson.NOT_FOUND, ConstMessagesJson.OAUTH_NOT_LINKED, 'not_linked'],
+            ['last_login_method', ConstStatusJson.CONFLICT, ConstMessagesJson.OAUTH_LAST_LOGIN_METHOD, 'last_login_method'],
+        ];
+        for (const [code, status, key, reason] of account) {
+            expect(await answer(new OAuthAccountError(code as any, 'x'), OAUTH_ACCOUNT_RULES))
+                .toEqual({ kind: 'message', status, message: getMessage(key), data: { reason } });
+        }
+        // A missing body field is a validation error (its field codes travel in data.errors)
+        expect(await answer(new OAuthAccountError('required_fields', 'x'), OAUTH_ACCOUNT_RULES))
+            .toEqual({ kind: 'key', status: ConstStatusJson.VALIDATIONS, key: ConstMessagesJson.REQUIRED_FIELDS });
         // Each table knows only its own class
         expect(await answer(new OAuthError('disabled', 'x'), OAUTH_ACCOUNT_RULES)).toBeNull();
     });

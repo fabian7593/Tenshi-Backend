@@ -342,6 +342,11 @@
           "method": "GET",
           "path": "/auth/oauth/identities",
           "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/auth/oauth/link/confirm",
+          "access": "login"
         }
       ],
       "events": [
@@ -597,7 +602,8 @@
           "tenshi/builtin/organization/services/OrganizationCreation.ts",
           "tenshi/builtin/organization/services/OrganizationRoleService.ts",
           "tenshi/builtin/organization/services/OrganizationSeats.ts",
-          "tenshi/builtin/organization/services/OrganizationService.ts"
+          "tenshi/builtin/organization/services/OrganizationService.ts",
+          "tenshi/builtin/organization/services/PendingInvitations.ts"
         ],
         "repositories": [
           "tenshi/builtin/organization/repositories/OrganizationRepositories.ts"

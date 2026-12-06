@@ -2999,10 +2999,11 @@
     "/auth/oauth/{provider}": {
       "delete": {
         "operationId": "deleteAuthOauthByProvider",
-        "summary": "DELETE /auth/oauth/{provider}",
+        "summary": "Unlink a provider from the account",
         "tags": [
           "oauth"
         ],
+        "description": "JWT. Errors with data { reason }: 404 \"not_linked\", 409 \"last_login_method\" (it is the only way to log in: set a password or link another provider first).",
         "parameters": [
           {
             "name": "provider",
@@ -3050,7 +3051,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "DELETE /auth/oauth/{provider}"
+                  "info": "Unlink a provider from the account"
                 }
               }
             }
@@ -3076,10 +3077,11 @@
     "/auth/oauth/{provider}/callback": {
       "get": {
         "operationId": "getAuthOauthByProviderCallback",
-        "summary": "GET /auth/oauth/{provider}/callback",
+        "summary": "The provider sends the browser back here",
         "tags": [
           "oauth"
         ],
+        "description": "Public (no API key, no JWT). Never answers JSON when OAUTH.FRONTEND_REDIRECT_URL is set: it answers 302 to that address with ?code= (a login: the code of POST /auth/oauth/exchange; a link: ?mode=link and the code of POST /auth/oauth/link/confirm, nothing is linked yet), ?provider=, or ?error=<code>. The codes of ?error=: access_denied, invalid_state, provider_error, invalid_id_token, email_missing, email_not_verified, account_disabled, identity_in_use, provider_already_linked, signup_disabled, role_not_allowed. Without OAUTH.FRONTEND_REDIRECT_URL the same values are answered as JSON.",
         "parameters": [
           {
             "name": "provider",
@@ -3122,7 +3124,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "GET /auth/oauth/{provider}/callback"
+                  "info": "The provider sends the browser back here"
                 }
               }
             }
@@ -3145,10 +3147,11 @@
     "/auth/oauth/{provider}/link": {
       "post": {
         "operationId": "postAuthOauthByProviderLink",
-        "summary": "POST /auth/oauth/{provider}/link",
+        "summary": "Start linking a provider to the account",
         "tags": [
           "oauth"
         ],
+        "description": "JWT. Answers { authorization_url }: the browser opens it. Linking is tied to this session: the callback gives a code (?mode=link) and POST /auth/oauth/link/confirm, called with this same session, links it.",
         "parameters": [
           {
             "name": "provider",
@@ -3192,7 +3195,14 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "authorization_url": {
+                          "type": "string"
+                        }
+                      }
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -3207,8 +3217,10 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "POST /auth/oauth/{provider}/link"
+                  "data": {
+                    "authorization_url": "https://accounts.example.com/authorize?..."
+                  },
+                  "info": "Start linking a provider to the account"
                 }
               }
             }
@@ -3234,10 +3246,11 @@
     "/auth/oauth/{provider}/start": {
       "get": {
         "operationId": "getAuthOauthByProviderStart",
-        "summary": "GET /auth/oauth/{provider}/start",
+        "summary": "Start a social login (302 to the provider)",
         "tags": [
           "oauth"
         ],
+        "description": "Public (no API key, no JWT): a link the browser opens. Answers 302 to the login page of the provider. Optional query ?client_state=: a random value of 16 to 128 characters (A-Z a-z 0-9 . _ ~ -) that the client keeps (sessionStorage) and sends again to POST /auth/oauth/exchange; it ties the login to the browser that began it (only its SHA-256 is stored, and it is never sent to the provider). Tenshi Frontend always sends it. Errors: 404 data { reason: \"unknown_provider\" | \"disabled\" }, 503 \"not_configured\", 400 \"invalid_client_state\".",
         "parameters": [
           {
             "name": "provider",
@@ -3245,6 +3258,16 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "client_state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._~-]{16,128}$",
+              "description": "Client state that ties the login to the browser (optional)"
             }
           }
         ],
@@ -3280,7 +3303,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "GET /auth/oauth/{provider}/start"
+                  "info": "Start a social login (302 to the provider)"
                 }
               }
             }
@@ -3303,19 +3326,34 @@
     "/auth/oauth/exchange": {
       "post": {
         "operationId": "postAuthOauthExchange",
-        "summary": "POST /auth/oauth/exchange",
+        "summary": "Exchange the code of a social login for the tokens",
         "tags": [
           "oauth"
         ],
+        "description": "Public (API key, no JWT). The code works once and lives OAUTH.EXCHANGE_CODE_TTL_SECONDS. When the login began with ?client_state=, the same value must be sent as client_state: another value, or none, answers 401 like a wrong code (and burns the code). A login that began without client_state works as in 2.0. With 2FA on it answers the challenge of POST /auth/2fa/verify. Errors: 401 data { reason: \"invalid_code\" }, 400 for a body without code.",
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "client_state": {
+                    "type": "string",
+                    "description": "The client_state given to start (required when the login was tied to the browser)"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "code": "<code>",
+                "client_state": "<client-state>"
+              }
             }
           }
         },
@@ -3355,7 +3393,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /auth/oauth/exchange"
+                  "info": "Exchange the code of a social login for the tokens"
                 }
               }
             }
@@ -3378,10 +3416,11 @@
     "/auth/oauth/identities": {
       "get": {
         "operationId": "getAuthOauthIdentities",
-        "summary": "GET /auth/oauth/identities",
+        "summary": "The providers linked to the account",
         "tags": [
           "oauth"
         ],
+        "description": "JWT. At most one account per provider.",
         "security": [
           {
             "bearerAuth": [],
@@ -3419,10 +3458,105 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "GET /auth/oauth/identities"
+                  "info": "The providers linked to the account"
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/auth/oauth/link/confirm": {
+      "post": {
+        "operationId": "postAuthOauthLinkConfirm",
+        "summary": "Confirm the link of a provider with the code of the callback",
+        "tags": [
+          "oauth"
+        ],
+        "description": "JWT. Links the provider account of the code only when the user of this session is the one who started the link. The code works once (a refusal burns it). Errors with data { reason }: 401 \"invalid_code\" (unknown, used or expired), 403 \"link_session_mismatch\" (another session started it: nothing is linked), 409 \"identity_in_use\" (that provider account belongs to another user), 409 \"provider_already_linked\" (the account already has an account of that provider: one per provider), 403 \"account_disabled\". The owner of the account gets an email that says which provider was linked.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "code": "<code>"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "provider": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "provider": "google"
+                  },
+                  "info": "Confirm the link of a provider with the code of the callback"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -10331,6 +10465,7 @@
                     },
                     "can_create_organization": true,
                     "create_organization_denied": null,
+                    "pending_invitations": 0,
                     "permissions": [
                       {
                         "key": "user.get_all",
@@ -30672,6 +30807,7 @@
           "organization",
           "can_create_organization",
           "create_organization_denied",
+          "pending_invitations",
           "permissions",
           "ui",
           "modules",
@@ -30695,6 +30831,11 @@
               null
             ],
             "description": "Why it may not: the reason POST /organization/add would answer. organization_limit: the account owns the most companies the app allows (say so beside a disabled button); creation_not_allowed: its role or the switch does not allow it. null when it may."
+          },
+          "pending_invitations": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many invitations wait for this account (what GET /me/invitations lists): show a way to them even when the account already works in a company. 0 when the email of the account is not proven (verified_at) and in single mode."
           },
           "user": {
             "type": "object",

@@ -820,7 +820,7 @@ export interface RouteLimitConfig {
 }
 
 /**
- * One login provider (OAUTH.PROVIDERS.<NAME>: GOOGLE, GITHUB, LINKEDIN). CLIENT_SECRET is a secret:
+ * One login provider (OAUTH.PROVIDERS.<NAME>: GOOGLE, GITHUB, LINKEDIN, or any provider registered with registerOAuthProvider). CLIENT_SECRET is a secret:
  * set it with TENSHI_OAUTH_<NAME>_CLIENT_SECRET (CLIENT_ID and REDIRECT_URI follow the same pattern).
  */
 export interface OAuthProviderConfig {
@@ -830,7 +830,7 @@ export interface OAuthProviderConfig {
     CLIENT_SECRET: string;
     /** The callback of Tenshi registered at the provider: <backend>/auth/oauth/<name>/callback */
     REDIRECT_URI: string;
-    /** Empty = the usual ones of the provider (see tenshi/oauth/OAuthConfig.ts) */
+    /** Empty = the usual ones of the provider (see tenshi/oauth/OAuthProviderRegistry.ts) */
     SCOPES: string[];
     /** PKCE (S256) in the authorization request. Default true */
     PKCE?: boolean;
@@ -839,8 +839,7 @@ export interface OAuthProviderConfig {
     AUTHORIZATION_URL?: string;
     TOKEN_URL?: string;
     JWKS_URL?: string;
-    USERINFO_URL?: string;
-    /** GitHub only: the REST API (https://api.github.com) */
+    /** OAuth 2 providers without an id_token (GitHub): the REST API (https://api.github.com) */
     API_URL?: string;
 }
 

@@ -5,6 +5,7 @@ import { PROVIDER_SECRET_KEYS, missingProviderKeys } from 'tenshi/payments/Payme
 import { isModuleEnabledIn } from "tenshi/modules/ModuleRegistry";
 import { superAdminProblems } from "tenshi/helpers/CredentialRules";
 import { blocklistFileProblem } from "tenshi/security/PasswordBlocklist";
+import { registeredOAuthProviders, oauthSettingsKey } from "tenshi/oauth/OAuthProviderRegistry";
 
 /**
  * Production startup guard.
@@ -220,6 +221,11 @@ function oauthProblems(config: AppConfig): string[] {
         if (provider?.ENABLED !== true) {
             continue; // turned off: the provider answers 404, nothing of it is used
         }
+        // A provider the code did not register (a typo in the name, or registerOAuthProvider() runs too late)
+        if (!registeredOAuthProviders().some(registered => oauthSettingsKey(registered) === oauthSettingsKey(name))) {
+            problems.push(`OAUTH.PROVIDERS.${name} is on but no login provider is registered with that name (registered: ${registeredOAuthProviders().join(", ")}); call registerOAuthProvider() before the server starts`);
+            continue;
+        }
         if (String(provider.CLIENT_ID ?? "").trim() === "") {
             problems.push(`OAUTH.PROVIDERS.${name}.CLIENT_ID is empty (set TENSHI_OAUTH_${name.toUpperCase()}_CLIENT_ID)`);
         }
@@ -229,7 +235,7 @@ function oauthProblems(config: AppConfig): string[] {
         if (!isHttps(String(provider.REDIRECT_URI ?? ""))) {
             problems.push(`OAUTH.PROVIDERS.${name}.REDIRECT_URI must be an https address`);
         }
-        for (const key of ["ISSUER", "AUTHORIZATION_URL", "TOKEN_URL", "JWKS_URL", "USERINFO_URL", "API_URL"] as const) {
+        for (const key of ["ISSUER", "AUTHORIZATION_URL", "TOKEN_URL", "JWKS_URL", "API_URL"] as const) {
             const value = String((provider as any)[key] ?? "").trim();
             if (value !== "" && !isHttps(value)) {
                 problems.push(`OAUTH.PROVIDERS.${name}.${key} must be an https address`);

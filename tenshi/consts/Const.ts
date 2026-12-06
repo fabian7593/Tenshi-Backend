@@ -98,6 +98,12 @@ export class ConstMessagesJson {
     public static readonly OAUTH_INVALID_CODE: string = "OAUTH_INVALID_CODE";
     public static readonly OAUTH_LINK_STARTED: string = "OAUTH_LINK_STARTED";
     public static readonly OAUTH_UNLINKED: string = "OAUTH_UNLINKED";
+    public static readonly OAUTH_LINK_CONFIRMED: string = "OAUTH_LINK_CONFIRMED";
+    public static readonly OAUTH_LINK_SESSION_MISMATCH: string = "OAUTH_LINK_SESSION_MISMATCH";
+    public static readonly OAUTH_PROVIDER_ALREADY_LINKED: string = "OAUTH_PROVIDER_ALREADY_LINKED";
+    public static readonly OAUTH_IDENTITY_IN_USE: string = "OAUTH_IDENTITY_IN_USE";
+    public static readonly OAUTH_ACCOUNT_DISABLED: string = "OAUTH_ACCOUNT_DISABLED";
+    public static readonly OAUTH_INVALID_CLIENT_STATE: string = "OAUTH_INVALID_CLIENT_STATE";
     public static readonly OAUTH_NOT_LINKED: string = "OAUTH_NOT_LINKED";
     public static readonly OAUTH_LAST_LOGIN_METHOD: string = "OAUTH_LAST_LOGIN_METHOD";
 
@@ -361,6 +367,7 @@ export class ConstTemplate{
     public static readonly RECOVERY_CODES_REGENERATED_EMAIL: string = "recoveryCodesRegeneratedEmail";
     public static readonly ACCOUNT_LOCKED_EMAIL: string = "accountLockedEmail";
     public static readonly NEW_DEVICE_LOGIN_EMAIL: string = "newDeviceLoginEmail";
+    public static readonly OAUTH_LINKED_EMAIL: string = "oauthLinkedEmail";
     public static readonly ACCOUNT_DELETED_EMAIL: string = "accountDeletedEmail";
     public static readonly DATA_EXPORT_READY_EMAIL: string = "dataExportReadyEmail";
     public static readonly ORGANIZATION_INVITATION_EMAIL: string = "organizationInvitationEmail";

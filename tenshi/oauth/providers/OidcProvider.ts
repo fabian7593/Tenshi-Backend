@@ -1,4 +1,4 @@
-import { ResolvedOAuthProvider } from "tenshi/oauth/OAuthConfig";
+import type { ResolvedOAuthProvider } from "tenshi/oauth/OAuthConfig";
 import { OAuthError } from "tenshi/oauth/OAuthErrors";
 import { OAuthFetch, postForm } from "tenshi/oauth/OAuthHttp";
 import { JwksCache } from "tenshi/oauth/jwks/JwksCache";
@@ -23,8 +23,6 @@ export function isTrue(value: unknown): boolean {
 }
 
 export class OidcProvider implements IOAuthProvider {
-    readonly usesOpenIdConnect = true;
-
     constructor(protected readonly settings: ResolvedOAuthProvider,
                 protected readonly keys: JwksCache,
                 protected readonly fetchImpl: OAuthFetch = (input, init) => fetch(input, init)) {}

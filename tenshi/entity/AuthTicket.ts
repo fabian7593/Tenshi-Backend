@@ -5,6 +5,7 @@ import { Entity, PrimaryColumn, Column, Index } from "typeorm";
  *
  *   kind "oauth_state"          the state of an OAuth login (with its PKCE verifier and nonce)
  *   kind "oauth_exchange"       the code the front end exchanges for the tokens after an OAuth login
+ *   kind "oauth_link"           the code the front end gives back to confirm the link of a provider (with the session that asked)
  *   kind "two_factor_login"     the challenge of a login that still needs the 2FA code
  *   kind "two_factor_enroll"    the challenge of a login whose role must set up 2FA first
  *

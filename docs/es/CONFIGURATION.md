@@ -748,7 +748,7 @@ Inicio de sesión con redes sociales. Mira [Autenticación y OAuth](modules/auth
 | `OAUTH.RATE_LIMIT.ENABLED` | booleano | `true` | live | — | Límite de las rutas del inicio de sesión social por cliente. |
 | `OAUTH.RATE_LIMIT.MAX_REQUESTS` | número | `30` | live | — | Peticiones dentro de la ventana. |
 | `OAUTH.RATE_LIMIT.WINDOW_SECONDS` | número | `60` | live | — | Ventana en segundos. |
-| `OAUTH.PROVIDERS.<NAME>.ENABLED` | booleano | `false` | live | — | Enciende un proveedor (`GOOGLE`, `GITHUB`, `LINKEDIN`). Apagado = sus rutas responden 404. |
+| `OAUTH.PROVIDERS.<NAME>.ENABLED` | booleano | `false` | live | — | Enciende un proveedor (`GOOGLE`, `GITHUB`, `LINKEDIN`, o cualquiera que el proyecto registró con `registerOAuthProvider`: su nombre en mayúsculas y el `-` escrito `_`, así `acme-id` es `ACME_ID`). Apagado = sus rutas responden 404. Las tres variables `TENSHI_OAUTH_<NAME>_*` sirven para todo proveedor registrado. |
 | `OAUTH.PROVIDERS.<NAME>.CLIENT_ID` | texto | `""` | live | `TENSHI_OAUTH_<NAME>_CLIENT_ID` | Client id de tu aplicación en el proveedor. |
 | `OAUTH.PROVIDERS.<NAME>.CLIENT_SECRET` | texto (secreto) | `""` | live | `TENSHI_OAUTH_<NAME>_CLIENT_SECRET` | Client secret. |
 | `OAUTH.PROVIDERS.<NAME>.REDIRECT_URI` | texto (URL) | `""` | live | `TENSHI_OAUTH_<NAME>_REDIRECT_URI` | El callback de Tenshi registrado en el proveedor: `<backend>/auth/oauth/<name>/callback`. |
@@ -758,8 +758,9 @@ Inicio de sesión con redes sociales. Mira [Autenticación y OAuth](modules/auth
 | `OAUTH.PROVIDERS.<NAME>.AUTHORIZATION_URL` | texto (URL) | conocida | live | — | Reemplazo del endpoint de autorización. |
 | `OAUTH.PROVIDERS.<NAME>.TOKEN_URL` | texto (URL) | conocida | live | — | Reemplazo del endpoint de tokens. |
 | `OAUTH.PROVIDERS.<NAME>.JWKS_URL` | texto (URL) | conocida | live | — | Reemplazo del endpoint de las llaves de firma. |
-| `OAUTH.PROVIDERS.<NAME>.USERINFO_URL` | texto (URL) | conocida | live | — | Reemplazo del endpoint de información del usuario. |
-| `OAUTH.PROVIDERS.<NAME>.API_URL` | texto (URL) | `https://api.github.com` | live | — | Solo GitHub: su API REST. |
+| `OAUTH.PROVIDERS.<NAME>.API_URL` | texto (URL) | `https://api.github.com` | live | — | Proveedores OAuth 2 sin `id_token` (GitHub): su API REST. |
+
+Las direcciones y scopes «conocidos» son los de la definición del proveedor (`registerOAuthProvider`). `USERINFO_URL` (2.0) ya no existe: ningún adaptador la usaba, y una clave sobrante en un archivo se ignora.
 
 ### TWO_FACTOR
 

@@ -7,7 +7,8 @@
                               <- LinkedInProvider
                         <-  GitHubProvider    (OAuth 2: code -> access token -> GitHub API)
 
-    OAuthProviderFactory picks the adapter from the configuration (OAUTH.PROVIDERS). The adapters only
+    OAuthProviderFactory picks the adapter from the registry (registerOAuthProvider) and the configuration
+    (OAUTH.PROVIDERS): a project adds its own provider without touching Tenshi. The adapters only
     talk to the provider; the state, the users and the identities are the job of the auth module.
 */
 
@@ -45,8 +46,6 @@ export interface OAuthProfile {
 
 export interface IOAuthProvider {
     readonly name: string;
-    /** true when the identity comes from a signed id_token (OpenID Connect) */
-    readonly usesOpenIdConnect: boolean;
 
     /** The address of the provider's login page the browser is sent to. */
     authorizationUrl(request: OAuthAuthorizationRequest): string;

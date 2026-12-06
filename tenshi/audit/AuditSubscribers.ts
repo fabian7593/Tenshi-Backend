@@ -49,7 +49,7 @@ const AUDITED: { [K in TenshiEventName]?: (event: TenshiEventMap[K]) => Omit<Aud
     "user.two_factor_enabled": (event) => ({ entity: "User", entityId: event.userId, actorId: event.userId }),
     "user.two_factor_disabled": (event) => ({ entity: "User", entityId: event.userId, actorId: event.userId }),
     "user.role_changed": (event) => ({ entity: "User", entityId: event.userId, changes: { role_code: { from: event.from, to: event.to } } }),
-    "oauth.linked": (event) => ({ entity: "User", entityId: event.userId, actorId: event.userId, changes: { provider: event.provider } }),
+    "oauth.linked": (event) => ({ entity: "User", entityId: event.userId, actorId: event.userId, changes: { provider: event.provider, ...(event.method ? { method: event.method } : {}) } }),
     "oauth.unlinked": (event) => ({ entity: "User", entityId: event.userId, actorId: event.userId, changes: { provider: event.provider } }),
 
     "role.created": (event) => ({ entity: "Role", entityId: event.roleCode, changes: { level: event.level } }),

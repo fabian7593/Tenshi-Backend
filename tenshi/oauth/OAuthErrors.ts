@@ -18,8 +18,10 @@ export type OAuthErrorCode =
     | "email_missing"       // the provider gave no email (GitHub with every email private and unverified)
     | "email_not_verified"  // the provider says the email is not verified: it cannot link nor create accounts
     | "account_disabled"    // the account exists but is suspended, closed or deleted
-    | "identity_in_use"     // that account of the provider is already linked to another user
+    | "identity_in_use"     // that account of the provider is already linked to another user (409)
     | "signup_disabled"     // OAUTH.ALLOW_SIGNUP is false and the email has no account
-    | "role_not_allowed";   // OAUTH.DEFAULT_ROLE is not a public role
+    | "role_not_allowed"    // OAUTH.DEFAULT_ROLE is not a public role
+    | "provider_already_linked" // the account already has an account of that provider (one per provider)
+    | "invalid_client_state";   // the client_state given to start is not 16 to 128 URL-safe characters
 
 export class OAuthError extends RuleError<OAuthErrorCode> {}

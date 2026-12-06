@@ -271,6 +271,7 @@ export interface UserInput {
 export interface SessionContext {
     can_create_organization: boolean;
     create_organization_denied: string | null;
+    pending_invitations: number;
     user: { id: string; email: string; name: string };
     role: { code: string; name: string | null; level: number; system_key: string | null };
     organization: { id: string; name: string | null; role: string; closes_at: string | null } | null;
@@ -853,34 +854,39 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/auth/logout_all", options);
     }
 
-    /** DELETE /auth/oauth/{provider} */
+    /** Unlink a provider from the account */
     deleteAuthOauthByProvider(options: { params: { provider: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("DELETE", "/auth/oauth/{provider}", options);
     }
 
-    /** GET /auth/oauth/{provider}/callback */
+    /** The provider sends the browser back here */
     getAuthOauthByProviderCallback(options: { params: { provider: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/auth/oauth/{provider}/callback", options);
     }
 
-    /** POST /auth/oauth/{provider}/link */
-    postAuthOauthByProviderLink(options: { params: { provider: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/auth/oauth/{provider}/link", options);
+    /** Start linking a provider to the account */
+    postAuthOauthByProviderLink(options: { params: { provider: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<{ authorization_url: string }>> {
+        return this.request<ApiEnvelope<{ authorization_url: string }>>("POST", "/auth/oauth/{provider}/link", options);
     }
 
-    /** GET /auth/oauth/{provider}/start */
-    getAuthOauthByProviderStart(options: { params: { provider: string } }): Promise<ApiEnvelope<unknown>> {
+    /** Start a social login (302 to the provider) */
+    getAuthOauthByProviderStart(options: { params: { provider: string }; query?: { client_state?: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/auth/oauth/{provider}/start", options);
     }
 
-    /** POST /auth/oauth/exchange */
-    postAuthOauthExchange(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Exchange the code of a social login for the tokens */
+    postAuthOauthExchange(options: { body: { code: string; client_state: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/auth/oauth/exchange", options);
     }
 
-    /** GET /auth/oauth/identities */
+    /** The providers linked to the account */
     getAuthOauthIdentities(): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/auth/oauth/identities");
+    }
+
+    /** Confirm the link of a provider with the code of the callback */
+    postAuthOauthLinkConfirm(options: { body: { code: string } }): Promise<ApiEnvelope<{ provider: string }>> {
+        return this.request<ApiEnvelope<{ provider: string }>>("POST", "/auth/oauth/link/confirm", options);
     }
 
     /** The rules a password must follow */

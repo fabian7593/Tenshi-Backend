@@ -57,6 +57,7 @@ export const EMAIL_DEFINITIONS: EmailDefinition[] = [
     { id: "recoveryCodesRegeneratedEmail", group: "security", category: "transactional", link: "forgot_password", securityNote: true, sample: NAME },
     { id: "accountLockedEmail", group: "security", category: "transactional", link: "forgot_password", securityNote: true, sample: { ...NAME, minutes: "15" } },
     { id: "newDeviceLoginEmail", group: "security", category: "transactional", link: "forgot_password", box: "device", securityNote: true, sample: { ...NAME, device: "Firefox on Windows", when: "2026-01-15 09:30 UTC" } },
+    { id: "oauthLinkedEmail", group: "security", category: "transactional", link: "forgot_password", box: "provider", securityNote: true, sample: { ...NAME, provider: "GitHub", when: "2026-01-15 09:30 UTC" } },
     // Privacy
     { id: "accountDeletedEmail", group: "privacy", category: "transactional", sample: NAME },
     { id: "dataExportReadyEmail", group: "privacy", category: "transactional", link: "login", sample: { ...NAME, minutes: "60" } },

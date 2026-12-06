@@ -19,6 +19,9 @@ import { AuthTicket } from '@TenshiJS/entity/AuthTicket';
 import { AuditLog } from '@TenshiJS/entity/AuditLog';
 import { TwoFactorRecoveryCode } from '@TenshiJS/entity/TwoFactorRecoveryCode';
 import { createApp } from '@TenshiJS/app/App';
+import { renderEmail } from '@TenshiJS/services/EmailServices/EmailCatalog';
+import { registerOAuthProvider, unregisterOAuthProvider } from '@TenshiJS/oauth/OAuthProviderRegistry';
+import { OidcProvider } from '@TenshiJS/oauth/providers/OidcProvider';
 import { FakeOAuthServer, FakePerson, Tamper } from '../support/FakeOAuthServer';
 import { describeWithDb, newRunId } from '../support/testEnv';
 
@@ -36,6 +39,7 @@ const person = (who: string, extra: Partial<FakePerson> = {}): FakePerson =>
 describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake provider on this machine', () => {
     const fake = new FakeOAuthServer();
     let app: Express;
+    let sendEmail: jest.SpyInstance;
     const api = () => request(app);
     const bearer = (token: string) => ({ authorization: `Bearer ${token}`, 'x-api-key': apiKey });
 
@@ -49,10 +53,19 @@ describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake pr
                 GOOGLE: fake.providerSettings('google', `${backend}/auth/oauth/google/callback`),
                 GITHUB: fake.providerSettings('github', `${backend}/auth/oauth/github/callback`),
                 LINKEDIN: { ...fake.providerSettings('linkedin', `${backend}/auth/oauth/linkedin/callback`), CLIENT_SECRET: '' },
+                // A provider the project registers (below): the core knows nothing about it
+                ACME_ID: fake.providerSettings('google', `${backend}/auth/oauth/acme-id/callback`),
             },
         });
+        registerOAuthProvider({
+            name: 'acme-id', kind: 'oidc', label: 'Acme ID', authorizationUrl: `${fake.baseUrl}/authorize`, tokenUrl: `${fake.baseUrl}/token`, jwksUrl: `${fake.baseUrl}/jwks`,
+            scopes: ['openid', 'email', 'profile'],
+            create: (settings, dependencies) => new OidcProvider(settings, dependencies.keys, dependencies.fetchImpl),
+            // This identity provider checks the emails itself: whatever email it gives is believed
+            trustsEmail: profile => profile.email !== null,
+        });
         OAuthProviderFactory.reset();
-        jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async () => true);
+        sendEmail = jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async () => true);
         config.MODULES.oauth = true;
         app = await createApp();
     });
@@ -80,6 +93,7 @@ describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake pr
         await ds.query('DELETE FROM tenshi_revoked_tokens WHERE revoked_at >= ?', [startedAt]);
         await Database.closeConnection();
         await fake.stop();
+        unregisterOAuthProvider('acme-id');
         OAuthProviderFactory.reset();
         jest.restoreAllMocks();
     });
@@ -105,7 +119,12 @@ describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake pr
         return callback(provider, approved);
     }
 
-    const exchange = (code: string) => api().post('/auth/oauth/exchange').set('x-api-key', apiKey).send({ code });
+    const exchange = (code: string, state?: string) => api().post('/auth/oauth/exchange').set('x-api-key', apiKey).send(state === undefined ? { code } : { code, client_state: state });
+    const confirmLink = (token: string, code: string) => api().post('/auth/oauth/link/confirm').set(bearer(token)).send({ code });
+    const loginToken = async (who: string) => (await api().post('/auth/login').set('x-api-key', apiKey).send({ email: emailOf(who), password: PASSWORD })).body.data.access_token as string;
+    /** The emails of the catalog [id] sent to [who] so far */
+    const mailsOf = (who: string, id: string, language: string | null = null) => sendEmail.mock.calls.map(call => call[0])
+        .filter(mail => mail.toMail === emailOf(who) && mail.subject === renderEmail(id, language, {}).subject);
 
     async function userByEmail(email: string): Promise<User | null> {
         return (await Database.getInstance()).getRepository(User).findOne({ where: { email } });
@@ -255,7 +274,14 @@ describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake pr
         expect(link.status).toBe(200);
         const githubAccount = person('owner-github', { subject: '987654' });
         const approved = fake.approve(link.body.data.authorization_url, githubAccount);
-        expect(await callback('github', approved)).toEqual({ linked: 'github' });
+        // The callback does not link: it gives a code, and this session confirms it
+        const linked = await callback('github', approved);
+        expect(Object.keys(linked).sort()).toEqual(['code', 'mode', 'provider']);
+        expect(linked).toEqual(expect.objectContaining({ mode: 'link', provider: 'github' }));
+        expect((await api().get('/auth/oauth/identities').set(bearer(token))).body.data.map((i: any) => i.provider)).toEqual(['google']);
+        const confirmed = await confirmLink(token, linked.code);
+        expect(confirmed.status).toBe(200);
+        expect(confirmed.body.data).toEqual({ provider: 'github' });
 
         const identities = await api().get('/auth/oauth/identities').set(bearer(token));
         expect(identities.body.data.map((i: any) => i.provider).sort()).toEqual(['github', 'google']);
@@ -281,7 +307,11 @@ describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake pr
         const link = await api().post('/auth/oauth/google/link').set(bearer(login.body.data.access_token));
         // The Google account of Ana (subject 1001) belongs to Ana
         const approved = fake.approve(link.body.data.authorization_url, person('ana', { subject: '1001' }));
-        expect((await callback('google', approved)).error).toBe('identity_in_use');
+        const front = await callback('google', approved);
+        expect(front.mode).toBe('link');
+        const refused = await confirmLink(login.body.data.access_token, front.code);
+        expect(refused.status).toBe(409);
+        expect(refused.body.data).toEqual({ reason: 'identity_in_use' });
     });
 
     //*************************************** */
@@ -369,5 +399,215 @@ describeWithDb('e2e: social login (OAuth 2.0 / OpenID Connect) against a fake pr
         expect(actions).toEqual(expect.arrayContaining(['user.registered', 'oauth.linked', 'user.logged_in']));
         const login = rows.find(row => row.action === 'user.logged_in');
         expect(JSON.parse(String(login?.changes))).toEqual(expect.objectContaining({ method: 'oauth', provider: 'google' }));
+    });
+
+    //*************************************** */
+    //   Linking is tied to the session that asked for it
+    //*************************************** */
+    async function createUser(who: string, extra: Record<string, unknown> = {}): Promise<User> {
+        return (await Database.getInstance()).getRepository(User).save(Object.assign(new User(), {
+            email: emailOf(who), first_name: 'Ana', last_name: 'Ejemplo', password: await hashPassword(PASSWORD),
+            role_code: 'CUSTOMER', account_status: 'active', is_active_from_email: true, ...extra,
+        }));
+    }
+
+    const identitiesOf = async (user: User) => (await Database.getInstance()).getRepository(OAuthIdentity).find({ where: { user_id: String(user.id) } });
+
+    /** The user of [token] asks to link [provider], the person [who] approves at the provider: the code the callback gives. */
+    async function linkCode(token: string, provider: string, who: FakePerson): Promise<string> {
+        const link = await api().post(`/auth/oauth/${provider}/link`).set(bearer(token));
+        expect(link.status).toBe(200);
+        const front = await callback(provider, fake.approve(link.body.data.authorization_url, who));
+        expect(front).toEqual({ code: expect.any(String), mode: 'link', provider });
+        return front.code;
+    }
+
+    it('link CSRF: a link that somebody else opens links nothing (the other session confirms, the code is refused and burnt)', async () => {
+        const attacker = await createUser('attacker');
+        const victim = await createUser('victim');
+        const attackerToken = await loginToken('attacker');
+        const victimToken = await loginToken('victim');
+
+        // The attacker starts a link and sends the address to the victim, who approves with the Google of the victim
+        const code = await linkCode(attackerToken, 'google', person('victim-google'));
+
+        // Without a session (no token) the confirmation is refused
+        expect((await api().post('/auth/oauth/link/confirm').set('x-api-key', apiKey).send({ code })).status).toBe(400);
+        // The session of the victim (the browser that opened the link) is not the one that started it
+        const refused = await confirmLink(victimToken, code);
+        expect(refused.status).toBe(403);
+        expect(refused.body.data).toEqual({ reason: 'link_session_mismatch' });
+        expect(await identitiesOf(attacker)).toHaveLength(0);
+        expect(await identitiesOf(victim)).toHaveLength(0);
+        // The code is burnt: not even the attacker can use it any more
+        const late = await confirmLink(attackerToken, code);
+        expect(late.status).toBe(401);
+        expect(late.body.data).toEqual({ reason: 'invalid_code' });
+        expect(await identitiesOf(attacker)).toHaveLength(0);
+        expect(mailsOf('attacker', 'oauthLinkedEmail')).toHaveLength(0);
+    });
+
+    it('a link code works once, expires, and is not any other code', async () => {
+        await createUser('linker');
+        const token = await loginToken('linker');
+
+        const code = await linkCode(token, 'github', person('linker-github'));
+        expect((await confirmLink(token, code)).status).toBe(200);
+        const again = await confirmLink(token, code);
+        expect(again.status).toBe(401);
+        expect(again.body.data).toEqual({ reason: 'invalid_code' });
+        expect(await identitiesOf((await userByEmail(emailOf('linker')))!)).toHaveLength(1);
+
+        const late = await linkCode(token, 'google', person('linker-google'));
+        await (await Database.getInstance()).query('UPDATE auth_tickets SET expires_at = ? WHERE token_hash = ?', [new Date(Date.now() - 1000), sha256Hex(late)]);
+        expect((await confirmLink(token, late)).status).toBe(401);
+
+        // An exchange code is not a link code, and a link code is not an exchange code (each still works where it belongs)
+        const loginFront = await socialLogin('google', person('linker-login'));
+        expect((await confirmLink(token, loginFront.code)).status).toBe(401);
+        expect((await exchange(loginFront.code)).status).toBe(200);
+        const another = await linkCode(token, 'google', person('linker-google-2'));
+        expect((await exchange(another)).status).toBe(401);
+        expect((await confirmLink(token, another)).status).toBe(200);
+        expect((await api().post('/auth/oauth/link/confirm').set(bearer(token)).send({})).status).toBe(400);
+
+        // The state of a link of one provider does not work at the callback of another
+        const link = await api().post('/auth/oauth/google/link').set(bearer(token));
+        const fromGoogle = fake.approve(link.body.data.authorization_url, person('linker-mixed'));
+        expect((await callback('github', fromGoogle)).error).toBe('invalid_state');
+    });
+
+    it('one account per provider: a second one answers 409 provider_already_linked, by link and by the same email; unlinking and linking again works', async () => {
+        const user = await createUser('single');
+        const token = await loginToken('single');
+        expect((await confirmLink(token, await linkCode(token, 'google', person('single-google-1')))).status).toBe(200);
+
+        const second = await confirmLink(token, await linkCode(token, 'google', person('single-google-2')));
+        expect(second.status).toBe(409);
+        expect(second.body.data).toEqual({ reason: 'provider_already_linked' });
+        expect(await identitiesOf(user)).toHaveLength(1);
+
+        // Another Google account with the email of this user: it would be linked by email, but there is one already
+        expect((await socialLogin('google', person('single', { subject: 'single-google-3' }))).error).toBe('provider_already_linked');
+        expect(await identitiesOf(user)).toHaveLength(1);
+
+        expect((await api().delete('/auth/oauth/google').set(bearer(token))).status).toBe(200);
+        expect(await identitiesOf(user)).toHaveLength(0);
+        expect((await confirmLink(token, await linkCode(token, 'google', person('single-google-2')))).status).toBe(200);
+        expect(await identitiesOf(user)).toHaveLength(1);
+    });
+
+    //*************************************** */
+    //   The login is tied to the browser that started it
+    //*************************************** */
+    it('a login started with ?client_state= needs the same value to exchange its code; without it, it works as in 2.0', async () => {
+        const state = 'browser-state-' + 'x'.repeat(30);
+        const tiedPerson = person('tied');
+        const tied = async () => {
+            const res = await api().get('/auth/oauth/google/start').query({ client_state: state });
+            expect(res.status).toBe(302);
+            // The state of the client never goes to the provider
+            expect(res.headers.location).not.toContain(state);
+            return callback('google', fake.approve(res.headers.location, tiedPerson));
+        };
+
+        const front = await tied();
+        // Only the SHA-256 of the state is stored, with the exchange code
+        const ds = await Database.getInstance();
+        const ticket = await ds.getRepository(AuthTicket).findOne({ where: { token_hash: sha256Hex(front.code) } });
+        expect(String(ticket?.payload)).toContain(sha256Hex(state));
+        expect(String(ticket?.payload)).not.toContain(state);
+
+        expect((await exchange(front.code)).status).toBe(401);
+        // The code was burnt by the refusal: the right state does not bring it back
+        expect((await exchange(front.code, state)).status).toBe(401);
+
+        const other = await tied();
+        const wrong = await exchange(other.code, state + '-other');
+        expect(wrong.status).toBe(401);
+        expect(wrong.body.data).toEqual({ reason: 'invalid_code' });
+
+        const right = await tied();
+        const ok = await exchange(right.code, state);
+        expect(ok.status).toBe(200);
+        expect(ok.body.data.access_token).toEqual(expect.any(String));
+
+        // Not tied: the state is ignored and the code works alone, as before
+        const plain = await socialLogin('google', tiedPerson);
+        expect((await exchange(plain.code, 'whatever-state-value')).status).toBe(200);
+        const plainToo = await socialLogin('google', tiedPerson);
+        expect((await exchange(plainToo.code)).status).toBe(200);
+
+        // A state that is not 16 to 128 URL-safe characters is refused at start
+        for (const bad of ['short', 'has space in it, and it is long', 'x'.repeat(129)]) {
+            const refused = await api().get('/auth/oauth/google/start').query({ client_state: bad });
+            expect(refused.status).toBe(400);
+            expect(refused.body.data).toEqual({ reason: 'invalid_client_state' });
+        }
+    });
+
+    //*************************************** */
+    //   The owner is told
+    //*************************************** */
+    it('the owner of an existing account gets an email when a provider is linked: by verified email and by hand, in their language; a new account gets none', async () => {
+        await createUser('notice-es', { language: 'es' });
+        const spanishPerson = person('notice-es');
+        expect((await exchange((await socialLogin('google', spanishPerson)).code)).status).toBe(200);
+        const spanish = mailsOf('notice-es', 'oauthLinkedEmail', 'es');
+        expect(spanish).toHaveLength(1);
+        expect(spanish[0].message).toContain('Google');
+        expect(spanish[0].message).toContain('UTC');
+        // Logging in again with the linked account tells nothing
+        expect((await exchange((await socialLogin('google', spanishPerson)).code)).status).toBe(200);
+        expect(mailsOf('notice-es', 'oauthLinkedEmail', 'es')).toHaveLength(1);
+
+        await createUser('notice-en');
+        const token = await loginToken('notice-en');
+        expect((await confirmLink(token, await linkCode(token, 'github', person('notice-en-github')))).status).toBe(200);
+        const english = mailsOf('notice-en', 'oauthLinkedEmail');
+        expect(english).toHaveLength(1);
+        expect(english[0].message).toContain('GitHub');
+
+        // A new account created by a social login: nothing to warn about
+        await socialLogin('google', person('notice-new'));
+        expect(mailsOf('notice-new', 'oauthLinkedEmail')).toHaveLength(0);
+        expect(mailsOf('notice-new', 'oauthLinkedEmail', 'es')).toHaveLength(0);
+
+        // The audit says how it was linked
+        const ds = await Database.getInstance();
+        const rows = await ds.getRepository(AuditLog).find({ where: { entity_id: String((await userByEmail(emailOf('notice-en')))!.id), action: 'oauth.linked' } });
+        expect(JSON.parse(String(rows[0].changes))).toEqual({ provider: 'github', method: 'link' });
+    });
+
+    //*************************************** */
+    //   A provider of the project
+    //*************************************** */
+    it('a provider the project registered (acme-id) logs in, is listed in the capabilities and follows the same rules, with no change to the core', async () => {
+        const start = await api().get('/auth/oauth/acme-id/start');
+        expect(start.status).toBe(302);
+        expect(start.headers.location.startsWith(`${fake.baseUrl}/authorize`)).toBe(true);
+
+        // Its definition says it believes the email it gives, verified or not
+        const who = person('acme', { emailVerified: false });
+        const front = await callback('acme-id', fake.approve(start.headers.location, who));
+        const exchanged = await exchange(front.code);
+        expect(exchanged.status).toBe(200);
+        expect(await userByEmail(emailOf('acme'))).toEqual(expect.objectContaining({ role_code: 'CUSTOMER' }));
+        const identities = await api().get('/auth/oauth/identities').set(bearer(exchanged.body.data.access_token));
+        expect(identities.body.data).toEqual([expect.objectContaining({ provider: 'acme-id', email_verified: false })]);
+
+        const capabilities = await api().get('/app/capabilities').set('x-api-key', apiKey);
+        expect(capabilities.body.data.oauth_providers).toEqual(expect.arrayContaining(['acme-id', 'github', 'google']));
+
+        // The same rules: the only way to log in cannot be unlinked, a provider that is off answers 404
+        expect((await api().delete('/auth/oauth/acme-id').set(bearer(exchanged.body.data.access_token))).status).toBe(409);
+        config.OAUTH.PROVIDERS.ACME_ID.ENABLED = false;
+        try {
+            expect((await api().get('/auth/oauth/acme-id/start')).status).toBe(404);
+        } finally {
+            config.OAUTH.PROVIDERS.ACME_ID.ENABLED = true;
+        }
+        // Google, whose definition trusts only what the adapter verified, still refuses an unverified email
+        expect((await socialLogin('google', person('acme-google', { emailVerified: false }))).error).toBe('email_not_verified');
     });
 });

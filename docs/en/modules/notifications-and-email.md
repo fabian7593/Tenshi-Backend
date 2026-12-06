@@ -221,6 +221,7 @@ The catalog (`tenshi/services/EmailServices/EmailCatalog.ts`) lists the emails. 
 | Security | `twoFactorEnabledEmail`, `twoFactorDisabledEmail` | 2FA on and off |
 | Security | `accountLockedEmail` | the failed attempt that reaches `SERVER.FAIL_LOGIN_MAX_NUMBER` |
 | Security | `newDeviceLoginEmail` | a login from a user agent not seen before (`EMAIL.NEW_DEVICE_ALERT`, off by default) |
+| Security | `oauthLinkedEmail` | a login provider (Google, GitHub...) was linked to an account that already existed; always on |
 | Security | `recoveryCodesRegeneratedEmail` | for your code: Tenshi has no route that regenerates the codes yet |
 | Privacy | `accountDeletedEmail` | `DELETE /privacy/account` (to the address the account had) |
 | Privacy | `dataExportReadyEmail` | for your code: the export of Tenshi is synchronous, a project with an asynchronous export sends it |

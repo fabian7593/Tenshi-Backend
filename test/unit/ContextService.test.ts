@@ -13,6 +13,8 @@ const state = {
     deniedCalls: [] as Array<[string, string]>,
     summary: { name: 'Bakery', closesAt: null } as { name: string; closesAt: Date | null } | null,
     roleCalls: [] as Array<[string, string | null]>,
+    pending: 0,
+    pendingCalls: [] as Array<Record<string, unknown>>,
 };
 
 jest.mock('@TenshiJS/rbac/PermissionService', () => ({
@@ -33,6 +35,9 @@ jest.mock('@TenshiJS/tenancy/Memberships', () => ({ organizationSummaryOf: async
 jest.mock('@TenshiJS/builtin/organization/services/OrganizationCreation', () => ({
     creationDeniedFor: async (userId: string, platformRole: string) => { state.deniedCalls.push([userId, platformRole]); return state.denied; },
 }));
+jest.mock('@TenshiJS/builtin/organization/services/PendingInvitations', () => ({
+    pendingInvitationCount: async (user: Record<string, unknown>) => { state.pendingCalls.push(user); return state.pending; },
+}));
 jest.mock('@TenshiJS/builtin/user/repositories/UserRepository', () => ({ __esModule: true, default: class {} }));
 jest.mock('@TenshiJS/preferences/PreferenceService', () => ({ PreferenceService: class {} }));
 
@@ -48,7 +53,7 @@ describe('ContextService: the context of a session with partial data', () => {
     beforeEach(() => {
         Object.assign(state, {
             multi: true, preferencesOn: true, preferences: {}, account: null, role: null, denied: null, deniedCalls: [], roleCalls: [],
-            summary: { name: 'Bakery', closesAt: null },
+            summary: { name: 'Bakery', closesAt: null }, pending: 0, pendingCalls: [],
         });
     });
 
@@ -113,6 +118,25 @@ describe('ContextService: the context of a session with partial data', () => {
         state.summary = null;
         expect((await service.contextOf({ id: '9', role: 'owner', org: 'org-1' } as any)).organization)
             .toEqual({ id: 'org-1', name: null, role: 'owner', closes_at: null });
+    });
+
+    it('the invitations waiting for the account are counted from the account; none without an account or in single mode', async () => {
+        state.account = { email: 'ana@example.com', first_name: 'Ana', verified_at: new Date('2026-12-01T00:00:00.000Z') };
+        state.pending = 2;
+        const inCompany = await service.contextOf({ id: '9', role: 'owner', org: 'org-1' } as any);
+        expect(inCompany.pending_invitations).toBe(2);
+        // The count gets the account itself (its email and verified_at decide), with the id of the token
+        expect(state.pendingCalls).toEqual([expect.objectContaining({ id: '9', email: 'ana@example.com', verified_at: expect.any(Date) })]);
+
+        state.account = null;
+        state.pendingCalls = [];
+        expect((await service.contextOf({ id: '9', role: 'owner' } as any)).pending_invitations).toBe(0);
+        expect(state.pendingCalls).toEqual([]);
+
+        state.account = { email: 'ana@example.com', verified_at: new Date() };
+        state.multi = false;
+        expect((await service.contextOf({ id: '9', role: 'client' } as any)).pending_invitations).toBe(0);
+        expect(state.pendingCalls).toEqual([]);
     });
 
     it('preferences: the module off gives the defaults; a value of another type is ignored', async () => {

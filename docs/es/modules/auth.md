@@ -216,7 +216,7 @@ Si algo falla (un `state` desconocido o ya usado, la persona presionó «cancela
 ```bash
 curl -X POST http://localhost:3000/auth/oauth/exchange \
   -H "x-api-key: {{api_key}}" -H "Content-Type: application/json" \
-  -d '{ "code": "{{exchange_code}}" }'
+  -d '{ "code": "{{exchange_code}}", "client_state": "{{client_state}}" }'
 ```
 
 ```json
@@ -231,7 +231,7 @@ curl -X POST http://localhost:3000/auth/oauth/exchange \
 }
 ```
 
-El mismo código por segunda vez da `401`: `"The login code expired or was already used: start the login with the provider again"`. Una persona con sesión iniciada puede vincular otro proveedor con `POST /auth/oauth/:provider/link`, listarlos con `GET /auth/oauth/identities` y desvincular con `DELETE /auth/oauth/:provider`:
+El mismo código por segunda vez da `401`: `"The login code expired or was already used: start the login with the provider again"`. Una persona con sesión iniciada puede vincular otro proveedor (ver *Vincular un proveedor* abajo), listarlos con `GET /auth/oauth/identities` y desvincular con `DELETE /auth/oauth/:provider`:
 
 ```json
 {
@@ -243,6 +243,77 @@ El mismo código por segunda vez da `401`: `"The login code expired or was alrea
   "info": "Get Entries Successful"
 }
 ```
+
+#### Atar el inicio de sesión al navegador (`client_state`)
+
+Sin más, quien tenga un código de exchange puede canjearlo. Para atar un inicio de sesión al navegador que lo empezó, el front end genera un valor aleatorio (de 16 a 128 caracteres de `A-Z a-z 0-9 . _ ~ -`), lo guarda (por ejemplo en `sessionStorage`) y lo envía dos veces:
+
+```text
+GET  /auth/oauth/google/start?client_state=<valor-aleatorio>
+POST /auth/oauth/exchange   { "code": "<codigo-de-exchange>", "client_state": "<valor-aleatorio>" }
+```
+
+Tenshi guarda solo el SHA-256 del valor y nunca se lo envía al proveedor. En el exchange debe coincidir: otro valor, o ninguno, responde `401` (`data.reason` `invalid_code`) y quema el código. Un inicio de sesión que empezó **sin** `?client_state=` funciona exactamente como en 2.0 (una versión menor no rompe nada con la configuración por defecto). **Tenshi Frontend siempre ata el inicio de sesión.** Un valor que no tiene de 16 a 128 caracteres seguros para URL responde `400` (`invalid_client_state`) en `start`.
+
+#### Vincular un proveedor (atado a la sesión)
+
+Una persona con sesión vincula otro proveedor en tres pasos. El callback **nunca vincula**: entrega un código, y la cuenta se vincula solo cuando la sesión que lo pidió lo confirma. Si alguien le manda su propio enlace de vinculación a otra persona, quien lo abre no puede dejar su cuenta del proveedor en la cuenta del que lo mandó.
+
+```text
+POST /auth/oauth/google/link          (JWT)  ->  { "authorization_url": "..." }   el navegador la abre
+GET  /auth/oauth/google/callback             ->  302 OAUTH.FRONTEND_REDIRECT_URL?code=<codigo-de-vinculacion>&mode=link&provider=google
+POST /auth/oauth/link/confirm         (JWT)  { "code": "<codigo-de-vinculacion>" }  ->  { "provider": "google" }
+```
+
+El código de vinculación sirve una vez y vive `OAUTH.EXCHANGE_CODE_TTL_SECONDS` (solo se guarda su SHA-256). `confirm` vincula solo cuando el usuario del JWT es quien empezó la vinculación: si no, `403` (`link_session_mismatch`), no se vincula nada y el código se quema. Sin `OAUTH.FRONTEND_REDIRECT_URL` el callback responde `{ code, mode, provider }` como JSON. En 2.0 el callback de una vinculación redirigía con `?linked=<proveedor>` y vinculaba de inmediato: esa redirección ya no existe (ver [UPGRADING](../UPGRADING.md)).
+
+#### Una cuenta por proveedor, y el aviso
+
+Un usuario tiene **una** cuenta por proveedor (índice único `(user_id, provider)`). Vincular una segunda cuenta de Google responde `409` (`provider_already_linked`); desvincula la primera antes. Cuando un proveedor se vincula a una cuenta que **ya existía** (por correo verificado en un inicio de sesión, o al confirmar una vinculación) su dueño recibe el correo `oauthLinkedEmail`, en su idioma (`en` o `es`): qué proveedor, cuándo y qué hacer si no fue él. Una cuenta nueva creada por inicio de sesión social no recibe ninguno. El evento `oauth.linked` lleva `method` (`signup`, `email` o `link`) y la auditoría lo guarda.
+
+#### Los códigos de los errores
+
+Las rutas que responden JSON ponen un código estable en `data.reason` (el texto puede cambiar o traducirse; muestra tu propio texto por cada código). El callback redirige con `?error=<código>`.
+
+| Código | Dónde | Significado |
+|--------|-------|-------------|
+| `disabled` | start, link (404) | `MODULES.oauth` o `OAUTH.PROVIDERS.<NAME>.ENABLED` está apagado |
+| `unknown_provider` | start, link (404) | no hay un proveedor registrado con ese nombre |
+| `not_configured` | start, link (503) | está encendido pero le falta `CLIENT_ID`, `CLIENT_SECRET` o `REDIRECT_URI` |
+| `invalid_client_state` | start (400) | el `client_state` no tiene de 16 a 128 caracteres seguros para URL |
+| `invalid_code` | exchange, confirm (401) | el código no existe, ya se usó, venció, es de otra clase, o el `client_state` no coincide |
+| `link_session_mismatch` | confirm (403) | la vinculación la empezó otra sesión |
+| `identity_in_use` | confirm (409), `?error=` | esa cuenta del proveedor es de otro usuario |
+| `provider_already_linked` | confirm (409), `?error=` | la cuenta ya tiene una cuenta de ese proveedor |
+| `not_linked`, `last_login_method` | unlink (404, 409) | el proveedor no está vinculado / es la única forma de entrar |
+| `account_disabled` | confirm (403), `?error=` | la cuenta está suspendida, cerrada o eliminada |
+| `access_denied`, `invalid_state`, `provider_error`, `invalid_id_token`, `email_missing`, `email_not_verified`, `signup_disabled`, `role_not_allowed` | `?error=` | la persona canceló, el `state` no es válido, falló el proveedor, su token no pasó una revisión, no hay correo verificado, el registro está apagado, `OAUTH.DEFAULT_ROLE` no es público |
+
+### Registrar tu propio proveedor de inicio de sesión
+
+Los proveedores son un **registro** (Strategy + Registry, la idea de Passport.js y Auth.js): las rutas, las cuentas, las sesiones y el 2FA le preguntan al registro y no conocen ningún proveedor por nombre. Google, GitHub y LinkedIn se registran solos cuando carga `tenshi/oauth`. Un proyecto agrega el suyo **al arrancar, antes de levantar el servidor**, sin editar el framework. Uno de OpenID Connect son pocas líneas, porque `OidcProvider` ya hace el intercambio del código y la revisión del `id_token` firmado:
+
+```ts
+import { registerOAuthProvider, OidcProvider } from "@TenshiJS/oauth";
+
+registerOAuthProvider({
+    name: "acme-id",                                  // 2-30 caracteres: a-z, 0-9, "_" y "-" (el :provider de las rutas)
+    kind: "oidc",                                     // texto libre: "oidc", "oauth2"...
+    label: "Acme ID",                                 // cómo lo escriben los correos (por defecto: el nombre con mayúscula)
+    issuers: ["https://id.acme.example"],
+    authorizationUrl: "https://id.acme.example/authorize",
+    tokenUrl: "https://id.acme.example/token",
+    jwksUrl: "https://id.acme.example/jwks",
+    scopes: ["openid", "email", "profile"],
+    create: (settings, dependencies) => new OidcProvider(settings, dependencies.keys, dependencies.fetchImpl),
+    // opcional: qué correos pueden vincular o crear cuentas (por defecto: el "emailVerified" del adaptador)
+    // trustsEmail: profile => profile.email !== null,
+});
+```
+
+Después se enciende como cualquier otro: `OAUTH.PROVIDERS.ACME_ID` (el nombre en mayúsculas, el `-` escrito `_`) con `ENABLED`, y las variables de entorno `TENSHI_OAUTH_ACME_ID_CLIENT_ID`, `TENSHI_OAUTH_ACME_ID_CLIENT_SECRET` y `TENSHI_OAUTH_ACME_ID_REDIRECT_URI`. Entonces responde `/auth/oauth/acme-id/start` y el resto, y aparece en `oauth_providers` de `GET /app/capabilities`. Un proveedor que no es OpenID Connect (como GitHub) implementa `IOAuthProvider` (`authorizationUrl` y `exchangeCode`, que responde un `OAuthProfile`).
+
+El registro rechaza un nombre que no es válido, uno **reservado** (los segmentos de las rutas: `identities`, `exchange`, `link`, `start`, `callback`, `confirm`, `unlink`) y un nombre registrado dos veces, con un error que dice qué cambiar. En producción, `StartupGuard` también rechaza un proveedor que está `ENABLED` en la configuración pero nunca se registró (un error de escritura, o `registerOAuthProvider` llamado demasiado tarde).
 
 ### La política de contraseñas
 
@@ -417,7 +488,8 @@ flowchart TD
 1. `start` crea un **ticket de estado** en `auth_tickets` (una tabla de valores de vida corta y un solo uso) con un `nonce` aleatorio y un verificador PKCE. Solo se guarda el SHA-256 del valor.
 2. `callback` consume el estado (una vez), envía el `code` más el verificador PKCE y el client secret al proveedor, y verifica el `id_token`: firma contra el JWKS del proveedor (en caché), emisor, audiencia, expiración y nonce.
 3. Busca al usuario: una identidad ya vinculada; si no, un usuario con el mismo correo **solo si el proveedor dice que el correo está verificado**; si no, una cuenta nueva con `OAUTH.DEFAULT_ROLE` (solo si `OAUTH.ALLOW_SIGNUP`).
-4. Emite un ticket `oauth_exchange` de un solo uso (`OAUTH.EXCHANGE_CODE_TTL_SECONDS`, 60 s) y redirige al front end. `exchange` lo consume y llama a `continueLogin`, así que una persona con 2FA recibe el mismo desafío que con una contraseña.
+4. Emite un ticket `oauth_exchange` de un solo uso (`OAUTH.EXCHANGE_CODE_TTL_SECONDS`, 60 s; con el SHA-256 del `client_state` cuando el inicio de sesión se ató al navegador) y redirige al front end. `exchange` lo consume, comprueba el `client_state` y llama a `continueLogin`, así que una persona con 2FA recibe el mismo desafío que con una contraseña.
+5. El callback de una **vinculación** no vincula: emite un ticket `oauth_link` de un solo uso que guarda a la persona del proveedor y al usuario que lo pidió, y `POST /auth/oauth/link/confirm` la vincula solo para ese usuario (ver arriba). Qué proveedores existen es trabajo de `OAuthProviderRegistry`; el servicio nunca nombra uno.
 
 **Configuración.** Los valores por defecto y la lista completa están en [la referencia de configuración](../CONFIGURATION.md); las claves de esta guía:
 

@@ -50,7 +50,7 @@ const maybeText = () => ({ type: ["string", "null"] });
 /** The "data" of GET /me/context. */
 const CONTEXT_SCHEMA = namedSchema("SessionContext", {
     type: "object",
-    required: ["user", "role", "organization", "can_create_organization", "create_organization_denied", "permissions", "ui", "modules", "tenancy", "preferences", "sessions"],
+    required: ["user", "role", "organization", "can_create_organization", "create_organization_denied", "pending_invitations", "permissions", "ui", "modules", "tenancy", "preferences", "sessions"],
     properties: {
         can_create_organization: {
             type: "boolean",
@@ -59,6 +59,10 @@ const CONTEXT_SCHEMA = namedSchema("SessionContext", {
         create_organization_denied: {
             type: ["string", "null"], enum: ["organization_limit", "creation_not_allowed", null],
             description: "Why it may not: the reason POST /organization/add would answer. organization_limit: the account owns the most companies the app allows (say so beside a disabled button); creation_not_allowed: its role or the switch does not allow it. null when it may.",
+        },
+        pending_invitations: {
+            type: "integer", minimum: 0,
+            description: "How many invitations wait for this account (what GET /me/invitations lists): show a way to them even when the account already works in a company. 0 when the email of the account is not proven (verified_at) and in single mode.",
         },
         user: { type: "object", required: ["id", "email", "name"], properties: { id: text(), email: { type: "string", format: "email" }, name: text() } },
         role: {
@@ -96,6 +100,7 @@ const CONTEXT_EXAMPLE = {
     organization: { id: "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70", name: "Example Inc.", role: "admin", closes_at: null },
     can_create_organization: true,
     create_organization_denied: null,
+    pending_invitations: 0,
     permissions: [{ key: "user.get_all", scope: "all" }, { key: "document.get_all", scope: "own" }],
     ui: ["ui.users", "ui.organizations"],
     modules: ["auth", "organizations", "preferences", "users"],

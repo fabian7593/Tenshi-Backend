@@ -215,7 +215,7 @@ If something fails (unknown or reused `state`, the person pressed "cancel"), the
 ```bash
 curl -X POST http://localhost:3000/auth/oauth/exchange \
   -H "x-api-key: {{api_key}}" -H "Content-Type: application/json" \
-  -d '{ "code": "{{exchange_code}}" }'
+  -d '{ "code": "{{exchange_code}}", "client_state": "{{client_state}}" }'
 ```
 
 ```json
@@ -230,7 +230,7 @@ curl -X POST http://localhost:3000/auth/oauth/exchange \
 }
 ```
 
-The same code a second time gives `401`: `"The login code expired or was already used: start the login with the provider again"`. A logged-in user can link another provider with `POST /auth/oauth/:provider/link`, list them with `GET /auth/oauth/identities` and unlink with `DELETE /auth/oauth/:provider`:
+The same code a second time gives `401`: `"The login code expired or was already used: start the login with the provider again"`. A logged-in user can link another provider (see *Link a provider* below), list them with `GET /auth/oauth/identities` and unlink with `DELETE /auth/oauth/:provider`:
 
 ```json
 {
@@ -242,6 +242,77 @@ The same code a second time gives `401`: `"The login code expired or was already
   "info": "Get Entries Successful"
 }
 ```
+
+#### Tie the login to the browser (`client_state`)
+
+Without more, whoever holds an exchange code can exchange it. To tie a login to the browser that began it, the front end makes a random value (16 to 128 characters of `A-Z a-z 0-9 . _ ~ -`), keeps it (for example in `sessionStorage`) and sends it twice:
+
+```text
+GET  /auth/oauth/google/start?client_state=<random-value>
+POST /auth/oauth/exchange   { "code": "<exchange-code>", "client_state": "<random-value>" }
+```
+
+Tenshi stores only the SHA-256 of the value and never sends it to the provider. At the exchange it must match: another value, or none, answers `401` (`data.reason` `invalid_code`) and burns the code. A login that began **without** `?client_state=` works exactly as in 2.0 (a minor version breaks nothing by default). **Tenshi Frontend always ties the login.** A value that is not 16 to 128 URL-safe characters answers `400` (`invalid_client_state`) at `start`.
+
+#### Link a provider (tied to the session)
+
+A logged-in user links another provider in three steps. The callback **never links**: it gives a code, and the account is linked only when the session that asked confirms it. If somebody sends their own link to another person, the person who opens it cannot attach their provider account to the sender's account.
+
+```text
+POST /auth/oauth/google/link          (JWT)  ->  { "authorization_url": "..." }   the browser opens it
+GET  /auth/oauth/google/callback             ->  302 OAUTH.FRONTEND_REDIRECT_URL?code=<link-code>&mode=link&provider=google
+POST /auth/oauth/link/confirm         (JWT)  { "code": "<link-code>" }  ->  { "provider": "google" }
+```
+
+The link code works once and lives `OAUTH.EXCHANGE_CODE_TTL_SECONDS` (only its SHA-256 is stored). `confirm` links only when the user of the JWT is the one who started the link: otherwise `403` (`link_session_mismatch`), nothing is linked and the code is burnt. Without `OAUTH.FRONTEND_REDIRECT_URL` the callback answers `{ code, mode, provider }` as JSON. In 2.0 the callback of a link redirected with `?linked=<provider>` and linked at once: that redirect is gone (see [UPGRADING](../UPGRADING.md)).
+
+#### One account per provider, and the notice
+
+A user has **one** account per provider (a unique index `(user_id, provider)`). Linking a second Google account answers `409` (`provider_already_linked`); unlink the first one before. When a provider is linked to an account that **already existed** (by verified email at a login, or by confirming a link) its owner gets the email `oauthLinkedEmail`, in their language (`en` or `es`): which provider, when, and what to do if it was not them. A new account created by a social login gets none. The event `oauth.linked` carries `method` (`signup`, `email` or `link`) and the audit keeps it.
+
+#### The codes of the errors
+
+The routes that answer JSON put a stable code in `data.reason` (the text can change or be translated; show your own text for each code). The callback redirects with `?error=<code>`.
+
+| Code | Where | Meaning |
+|------|-------|---------|
+| `disabled` | start, link (404) | `MODULES.oauth` or `OAUTH.PROVIDERS.<NAME>.ENABLED` is off |
+| `unknown_provider` | start, link (404) | no provider is registered with that name |
+| `not_configured` | start, link (503) | it is on but has no `CLIENT_ID`, `CLIENT_SECRET` or `REDIRECT_URI` |
+| `invalid_client_state` | start (400) | the `client_state` is not 16 to 128 URL-safe characters |
+| `invalid_code` | exchange, confirm (401) | the code is unknown, used, expired, of another kind, or the `client_state` does not match |
+| `link_session_mismatch` | confirm (403) | the link was started by another session |
+| `identity_in_use` | confirm (409), `?error=` | that provider account belongs to another user |
+| `provider_already_linked` | confirm (409), `?error=` | the account already has an account of that provider |
+| `not_linked`, `last_login_method` | unlink (404, 409) | the provider is not linked / it is the only way to log in |
+| `account_disabled` | confirm (403), `?error=` | the account is suspended, closed or deleted |
+| `access_denied`, `invalid_state`, `provider_error`, `invalid_id_token`, `email_missing`, `email_not_verified`, `signup_disabled`, `role_not_allowed` | `?error=` | the person cancelled, the `state` is not valid, the provider failed, its token failed a check, no verified email, sign-up is off, `OAUTH.DEFAULT_ROLE` is not public |
+
+### Register your own login provider
+
+Providers are a **registry** (Strategy + Registry, the idea of Passport.js and Auth.js): the routes, the accounts, the sessions and the 2FA ask the registry and know no provider by name. Google, GitHub and LinkedIn are registered when `tenshi/oauth` loads. A project adds its own **at startup, before the server starts**, without editing the framework. An OpenID Connect provider takes a few lines, because `OidcProvider` already does the code exchange and the check of the signed `id_token`:
+
+```ts
+import { registerOAuthProvider, OidcProvider } from "@TenshiJS/oauth";
+
+registerOAuthProvider({
+    name: "acme-id",                                  // 2-30 chars: a-z, 0-9, "_" and "-" (the :provider of the routes)
+    kind: "oidc",                                     // free text: "oidc", "oauth2"...
+    label: "Acme ID",                                 // how emails write it (default: the name with a capital)
+    issuers: ["https://id.acme.example"],
+    authorizationUrl: "https://id.acme.example/authorize",
+    tokenUrl: "https://id.acme.example/token",
+    jwksUrl: "https://id.acme.example/jwks",
+    scopes: ["openid", "email", "profile"],
+    create: (settings, dependencies) => new OidcProvider(settings, dependencies.keys, dependencies.fetchImpl),
+    // optional: which emails may link or create accounts (default: the "emailVerified" of the adapter)
+    // trustsEmail: profile => profile.email !== null,
+});
+```
+
+Then turn it on like any other: `OAUTH.PROVIDERS.ACME_ID` (the name in capitals, `-` written `_`) with `ENABLED`, and the environment variables `TENSHI_OAUTH_ACME_ID_CLIENT_ID`, `TENSHI_OAUTH_ACME_ID_CLIENT_SECRET` and `TENSHI_OAUTH_ACME_ID_REDIRECT_URI`. It then answers `/auth/oauth/acme-id/start` and the rest, and appears in `oauth_providers` of `GET /app/capabilities`. A provider that is not OpenID Connect (like GitHub) implements `IOAuthProvider` (`authorizationUrl` and `exchangeCode`, which answers an `OAuthProfile`).
+
+The registry refuses a name that is not valid, a **reserved** one (the segments of the routes: `identities`, `exchange`, `link`, `start`, `callback`, `confirm`, `unlink`) and a name registered twice, with an error that says what to change. In production, `StartupGuard` also refuses a provider that is `ENABLED` in the configuration but was never registered (a typo, or `registerOAuthProvider` called too late).
 
 ### The password policy
 
@@ -416,7 +487,8 @@ flowchart TD
 1. `start` creates a **state ticket** in `auth_tickets` (table of short-lived, single-use values) with a random `nonce` and a PKCE verifier. Only the SHA-256 of the value is stored.
 2. `callback` consumes the state (once), sends the `code` plus the PKCE verifier and the client secret to the provider, and verifies the `id_token`: signature against the provider's JWKS (cached), issuer, audience, expiry and nonce.
 3. It finds the user: an identity already linked; else a user with the same email **only if the provider says the email is verified**; else a new account with `OAUTH.DEFAULT_ROLE` (only if `OAUTH.ALLOW_SIGNUP`).
-4. It issues a one-time `oauth_exchange` ticket (`OAUTH.EXCHANGE_CODE_TTL_SECONDS`, 60 s) and redirects to the front end. `exchange` consumes it and calls `continueLogin`, so a user with 2FA gets the same challenge as with a password.
+4. It issues a one-time `oauth_exchange` ticket (`OAUTH.EXCHANGE_CODE_TTL_SECONDS`, 60 s; with the SHA-256 of the `client_state` when the login was tied to the browser) and redirects to the front end. `exchange` consumes it, checks the `client_state` and calls `continueLogin`, so a user with 2FA gets the same challenge as with a password.
+5. The callback of a **link** does not link: it issues a one-time `oauth_link` ticket that keeps the person at the provider and the user who asked, and `POST /auth/oauth/link/confirm` links it only for that user (see above). Which providers exist is the job of `OAuthProviderRegistry`; the service never names one.
 
 **Configuration.** Defaults and the full list are in [the configuration reference](../CONFIGURATION.md); the keys of this guide:
 

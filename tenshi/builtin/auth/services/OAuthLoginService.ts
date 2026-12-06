@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "crypto";
 import { config } from "@TenshiJS/index";
 import { fieldError } from "@TenshiJS/errors/FieldErrors";
 import { User } from "@TenshiJS/entity/User";
@@ -8,10 +9,12 @@ import { hashPassword } from "@TenshiJS/utils/encryptionUtils";
 import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { eventBus } from "@TenshiJS/events/EventBus";
 import { EventContext } from "@TenshiJS/events/TenshiEvents";
-import { randomToken } from "@TenshiJS/security/randomTokens";
+import { ConstTemplate } from "@TenshiJS/consts/Const";
+import { randomToken, sha256Hex } from "@TenshiJS/security/randomTokens";
 import { AuthTicketRepository } from "@TenshiJS/security/AuthTicketRepository";
 import { OAuthProviderFactory } from "@TenshiJS/oauth/OAuthProviderFactory";
 import { providerSettings } from "@TenshiJS/oauth/OAuthConfig";
+import { getOAuthProviderDefinition } from "@TenshiJS/oauth/OAuthProviderRegistry";
 import { OAuthError } from "@TenshiJS/oauth/OAuthErrors";
 import { createPkcePair } from "@TenshiJS/oauth/Pkce";
 import { OAuthProfile } from "@TenshiJS/oauth/providers/IOAuthProvider";
@@ -20,21 +23,33 @@ import RequestHandler from "@TenshiJS/generics/RequestHandler/RequestHandler";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import OAuthIdentityRepository from "@TenshiJS/builtin/auth/repositories/OAuthIdentityRepository";
 import { LoginOutcome, SessionService } from "@TenshiJS/builtin/auth/services/SessionService";
+import { sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails";
 
 /*
     The social login of the auth module (the providers themselves are in tenshi/oauth).
 
-      start()     GET /auth/oauth/:provider/start      a state ticket (with nonce and PKCE verifier)
-                                                       and the URL of the provider's login page
-      finish()    GET /auth/oauth/:provider/callback   checks the state, exchanges the code, and finds,
-                                                       links or creates the user
-      exchange()  POST /auth/oauth/exchange            the single-use code of the front end -> the user
+      start()        GET /auth/oauth/:provider/start      a state ticket (with nonce and PKCE verifier)
+                                                          and the URL of the provider's login page
+      finish()       GET /auth/oauth/:provider/callback   checks the state, exchanges the code, and finds,
+                                                          links or creates the user (login), or asks for the
+                                                          confirmation of the link (link)
+      exchange()     POST /auth/oauth/exchange            the single-use code of the front end -> the user
+      confirmLink()  POST /auth/oauth/link/confirm        the single-use link code + the session that asked -> linked
 
     Which user a provider account belongs to:
       1. an identity (provider, subject) that is already linked: its user;
       2. else, a user with the same email, ONLY when the provider says the email is verified: the
          identity is linked to that user (an unverified email could belong to anybody);
       3. else, a new user with OAUTH.DEFAULT_ROLE (OAUTH.ALLOW_SIGNUP), also only with a verified email.
+    A user has one identity per provider. Linking to an account that already existed tells its owner by email.
+
+    Linking a provider is tied to the session that asked for it: the callback of a link does NOT link. It gives
+    the browser a single-use code, and the account is linked only when the session of the user who started the
+    link confirms that code. A link that somebody else opens (a link sent to a victim) ends in a refusal.
+
+    A login can also be tied to the browser that started it: start() takes a "client_state" the client made and
+    keeps (only its SHA-256 is stored); the exchange code carries that hash and exchange() needs the same
+    "client_state" again.
 
     A provider that cannot be used is an OAuthError (tenshi/oauth); a refusal about the account of the
     request (a code that does not work, a provider that is not linked...) is an OAuthAccountError.
@@ -42,13 +57,17 @@ import { LoginOutcome, SessionService } from "@TenshiJS/builtin/auth/services/Se
 */
 
 export type OAuthAccountCode =
-    | "required_fields"     // the body has no code
-    | "invalid_code"        // the exchange code is unknown, expired, used or of an account that cannot log in
-    | "account_not_found"   // the user of the JWT no longer exists
-    | "not_linked"          // the provider is not linked to the account
-    | "last_login_method";  // the provider is the only way to log in (no password, no other provider)
+    | "required_fields"       // the body has no code
+    | "invalid_code"          // the exchange or link code is unknown, expired, used, of an account that cannot log in, or the state does not match
+    | "account_not_found"     // the user of the JWT no longer exists
+    | "not_linked"            // the provider is not linked to the account
+    | "last_login_method"     // the provider is the only way to log in (no password, no other provider)
+    | "link_session_mismatch"; // the link was started by another session
 
 export class OAuthAccountError extends RuleError<OAuthAccountCode> {}
+
+/** The client "state" that ties a login to its browser: made by the client, 16 to 128 URL-safe characters. */
+const CLIENT_STATE = /^[A-Za-z0-9._~-]{16,128}$/;
 
 /** What the state ticket remembers between start() and finish(). */
 interface OAuthStatePayload {
@@ -57,12 +76,48 @@ interface OAuthStatePayload {
     codeVerifier: string | null;
     /** true when a logged-in user is linking a provider (the ticket's user_id is that user) */
     link: boolean;
+    /** SHA-256 of the client "state" when the login is tied to the browser, else null */
+    stateHash?: string | null;
+}
+
+/** What a link code remembers: the person at the provider, until the session that asked confirms it. */
+interface OAuthLinkPayload {
+    provider: string;
+    profile: OAuthProfile;
 }
 
 export interface OAuthCallbackResult {
     mode: "login" | "link";
+    /** login: the user who logs in. link: the user whose session started the link */
     userId: string;
     provider: string;
+    /** login: the hash of the client state to put in the exchange code (null: not tied) */
+    stateHash: string | null;
+    /** link: the single-use code the front end gives back to confirm the link */
+    linkCode: string | null;
+}
+
+export interface OAuthStartOptions {
+    /** The user who links a provider (the link flow) */
+    linkUserId?: string | null;
+    /** The client "state": ties the login to the browser that made it */
+    clientState?: string | null;
+}
+
+function sameHash(a: string, b: string): boolean {
+    const left = Buffer.from(a, "utf8");
+    const right = Buffer.from(b, "utf8");
+    return left.length === right.length && timingSafeEqual(left, right);
+}
+
+function isDuplicate(error: any): boolean {
+    return error?.code === "ER_DUP_ENTRY" || Number(error?.errno) === 1062;
+}
+
+/** How a provider is written in an email: its label, or its name with a capital. */
+function providerLabel(provider: string): string {
+    const label = getOAuthProviderDefinition(provider)?.label;
+    return label && label.trim() !== "" ? label : provider.charAt(0).toUpperCase() + provider.slice(1);
 }
 
 export class OAuthLoginService {
@@ -73,14 +128,22 @@ export class OAuthLoginService {
                 private readonly sessions: SessionService = new SessionService(users)) {}
 
     /**
-     * Starts a login with [providerName] (or the link of a provider to [linkUserId]): returns the
-     * address of the provider's login page.
+     * Starts a login with [providerName] (or the link of a provider to options.linkUserId): returns the
+     * address of the provider's login page. options.clientState ties the login to the browser (see above).
      */
-    async start(providerName: string, linkUserId: string | null = null): Promise<string> {
+    async start(providerName: string, options: OAuthStartOptions = {}): Promise<string> {
+        const linkUserId = options.linkUserId ?? null;
+        const clientState = options.clientState ?? null;
+        if (clientState !== null && !CLIENT_STATE.test(clientState)) {
+            throw new OAuthError("invalid_client_state", "The client_state must have 16 to 128 characters of A-Z, a-z, 0-9, \".\", \"_\", \"~\" and \"-\"");
+        }
         const provider = OAuthProviderFactory.forName(providerName);
         const pkce = providerSettings(config.OAUTH, provider.name)?.PKCE === false ? null : createPkcePair();
         const nonce = randomToken(32);
-        const payload: OAuthStatePayload = { provider: provider.name, nonce, codeVerifier: pkce?.verifier ?? null, link: linkUserId !== null };
+        const payload: OAuthStatePayload = {
+            provider: provider.name, nonce, codeVerifier: pkce?.verifier ?? null, link: linkUserId !== null,
+            stateHash: clientState === null ? null : sha256Hex(clientState),
+        };
         const state = await this.tickets.issue("oauth_state", Number(config.OAUTH.STATE_TTL_SECONDS) || 600,
                                                { userId: linkUserId, payload: payload as any });
         return provider.authorizationUrl({ state: state.value, nonce, codeChallenge: pkce?.challenge ?? null });
@@ -108,24 +171,40 @@ export class OAuthLoginService {
         const profile = await provider.exchangeCode({ code: query.code, codeVerifier: payload.codeVerifier ?? null, nonce: payload.nonce });
 
         if (payload.link && ticket.userId) {
-            await this.linkToAccount(ticket.userId, profile, context);
-            return { mode: "link", userId: ticket.userId, provider: lower };
+            // The callback never links: whoever opened this address may not be the user who asked for the link
+            const linkCode = await this.issueLinkCode(ticket.userId, profile);
+            return { mode: "link", userId: ticket.userId, provider: lower, stateHash: null, linkCode };
         }
         const user = await this.userForProfile(profile, context);
-        return { mode: "login", userId: String(user.id), provider: lower };
+        return { mode: "login", userId: String(user.id), provider: lower, stateHash: payload.stateHash ?? null, linkCode: null };
     }
 
     /** The single-use code the callback gives to the front end (it never carries the tokens). */
-    async issueExchangeCode(userId: string, provider: string): Promise<string> {
+    async issueExchangeCode(userId: string, provider: string, stateHash: string | null = null): Promise<string> {
         const ticket = await this.tickets.issue("oauth_exchange", Number(config.OAUTH.EXCHANGE_CODE_TTL_SECONDS) || 60,
-                                                { userId, payload: { provider } });
+                                                { userId, payload: { provider, stateHash } });
         return ticket.value;
     }
 
-    /** The user of an exchange code (it works once), or null. */
-    async exchange(code: unknown): Promise<{ user: User; provider: string } | null> {
+    /** The code that confirms a link: it keeps who is being linked, and works once, for the user who asked. */
+    private async issueLinkCode(userId: string, profile: OAuthProfile): Promise<string> {
+        const payload: OAuthLinkPayload = { provider: profile.provider, profile };
+        const ticket = await this.tickets.issue("oauth_link", Number(config.OAUTH.EXCHANGE_CODE_TTL_SECONDS) || 60,
+                                                { userId, payload: payload as any });
+        return ticket.value;
+    }
+
+    /**
+     * The user of an exchange code (it works once), or null. When the login was tied to the browser, [state] must
+     * be the one the client gave to start(); with another one (or none) the code is burnt and answers null.
+     */
+    async exchange(code: unknown, state: unknown = undefined): Promise<{ user: User; provider: string } | null> {
         const ticket = await this.tickets.consume("oauth_exchange", code);
         if (!ticket?.userId) return null;
+        const stateHash = typeof ticket.payload.stateHash === "string" && ticket.payload.stateHash !== "" ? ticket.payload.stateHash : null;
+        if (stateHash !== null && (typeof state !== "string" || !sameHash(sha256Hex(state), stateHash))) {
+            return null;
+        }
         const user: User | null = await this.users.findById(ticket.userId, true);
         if (!user || !this.isUsable(user)) return null;
         return { user, provider: String(ticket.payload.provider ?? "") };
@@ -135,15 +214,35 @@ export class OAuthLoginService {
      * POST /auth/oauth/exchange: the login of the user of [code] (it works once). With 2FA on it asks
      * for the code too, the same challenge as a password login (SessionService.continueLogin).
      */
-    async login(code: unknown, reqHandler: RequestHandler): Promise<LoginOutcome> {
+    async login(code: unknown, reqHandler: RequestHandler, state: unknown = undefined): Promise<LoginOutcome> {
         if (typeof code !== "string" || code.trim() === "") {
             throw new OAuthAccountError("required_fields", "The body has no exchange code").withFields(fieldError("code", "required"));
         }
-        const found = await this.exchange(code);
+        const found = await this.exchange(code, state);
         if (!found) {
             throw new OAuthAccountError("invalid_code", "The exchange code is not valid");
         }
         return this.sessions.continueLogin(found.user, reqHandler, "oauth", found.provider);
+    }
+
+    /**
+     * POST /auth/oauth/link/confirm: links the provider account of [code] to [sessionUserId], only when that
+     * user is the one who started the link. The code works once: a refusal burns it. Returns the provider.
+     */
+    async confirmLink(sessionUserId: string, code: unknown, context: EventContext): Promise<string> {
+        if (typeof code !== "string" || code.trim() === "") {
+            throw new OAuthAccountError("required_fields", "The body has no link code").withFields(fieldError("code", "required"));
+        }
+        const ticket = await this.tickets.consume("oauth_link", code);
+        const payload = ticket?.payload as OAuthLinkPayload | undefined;
+        if (!ticket?.userId || !payload?.profile) {
+            throw new OAuthAccountError("invalid_code", "The link code is not valid");
+        }
+        if (ticket.userId !== String(sessionUserId)) {
+            throw new OAuthAccountError("link_session_mismatch", `The link was started by user ${ticket.userId}, not by the session that confirms it`);
+        }
+        await this.linkToAccount(ticket.userId, payload.profile, context);
+        return payload.provider;
     }
 
     /** The identities of a user, for GET /auth/oauth/identities. */
@@ -188,7 +287,29 @@ export class OAuthLoginService {
         }
     }
 
-    /** A logged-in user links a provider account (from the link flow). */
+    /** Whether the email of [profile] may link to an account or create one (the definition of the provider can decide). */
+    private trustsEmail(profile: OAuthProfile): boolean {
+        const definition = getOAuthProviderDefinition(profile.provider);
+        return definition?.trustsEmail ? definition.trustsEmail(profile) === true : profile.emailVerified === true;
+    }
+
+    /** The email that tells the owner of the account a login provider was linked (never thrown: it is a courtesy). */
+    private async notifyLinked(user: User, provider: string): Promise<void> {
+        await sendAccountEmail(user, ConstTemplate.OAUTH_LINKED_EMAIL, {
+            provider: providerLabel(provider),
+            when: new Date().toISOString().replace("T", " ").slice(0, 16) + " UTC",
+        });
+    }
+
+    /** A user has one account per provider: refuses a second one (409 provider_already_linked). */
+    private async assertNoIdentityOfProvider(userId: string, provider: string): Promise<void> {
+        const mine = (await this.identities.listForUser(userId)).find(identity => identity.provider === provider);
+        if (mine) {
+            throw new OAuthError("provider_already_linked", `The account already has a ${provider} account linked: unlink it first`);
+        }
+    }
+
+    /** A logged-in user links a provider account (the link flow, once the session that asked has confirmed it). */
     private async linkToAccount(userId: string, profile: OAuthProfile, context: EventContext): Promise<void> {
         const existing = await this.identities.findByProviderSubject(profile.provider, profile.subject);
         if (existing) {
@@ -201,8 +322,21 @@ export class OAuthLoginService {
         const user: User | null = await this.users.findById(userId, true);
         if (!user) throw new OAuthError("account_disabled", "The account that started the link does not exist any more");
         this.assertUsable(user);
-        await this.identities.link(userId, profile);
-        await eventBus.publish("oauth.linked", { userId, provider: profile.provider, context });
+        await this.assertNoIdentityOfProvider(userId, profile.provider);
+        try {
+            await this.identities.link(userId, profile);
+        } catch (error: any) {
+            if (isDuplicate(error)) {
+                // Two links at once: the unique indexes say which rule was broken
+                const taken = await this.identities.findByProviderSubject(profile.provider, profile.subject);
+                throw taken && taken.user_id !== userId
+                    ? new OAuthError("identity_in_use", `That ${profile.provider} account is already linked to another user`)
+                    : new OAuthError("provider_already_linked", `The account already has a ${profile.provider} account linked: unlink it first`);
+            }
+            throw error;
+        }
+        await eventBus.publish("oauth.linked", { userId, provider: profile.provider, method: "link", context });
+        await this.notifyLinked(user, profile.provider);
     }
 
     /** The user of [profile] for a login (rules 1, 2 and 3 at the top of this file). */
@@ -220,7 +354,7 @@ export class OAuthLoginService {
         if (!profile.email) {
             throw new OAuthError("email_missing", `${profile.provider} gave no verified email for this account`);
         }
-        if (!profile.emailVerified) {
+        if (!this.trustsEmail(profile)) {
             throw new OAuthError("email_not_verified", `${profile.provider} says the email is not verified`);
         }
 
@@ -229,20 +363,21 @@ export class OAuthLoginService {
             const existing = await this.users.getUserByEmailParam(profile.email);
             if (existing) {
                 this.assertUsable(existing);
+                await this.assertNoIdentityOfProvider(String(existing.id), profile.provider);
                 await this.linkExisting(existing, profile);
-                await eventBus.publish("oauth.linked", { userId: String(existing.id), provider: profile.provider, context });
+                await eventBus.publish("oauth.linked", { userId: String(existing.id), provider: profile.provider, method: "email", context });
+                await this.notifyLinked(existing, profile.provider);
                 return existing;
             }
 
             // 3. A new account
             const created = await this.createAccount(profile);
             await eventBus.publish("user.registered", { userId: String(created.id), email: created.email, method: "oauth", provider: profile.provider, context });
-            await eventBus.publish("oauth.linked", { userId: String(created.id), provider: profile.provider, context });
+            await eventBus.publish("oauth.linked", { userId: String(created.id), provider: profile.provider, method: "signup", context });
             return created;
         } catch (error: any) {
             // Two first logins of the same person at once: the second one finds what the first created
-            const duplicate = error?.code === "ER_DUP_ENTRY" || Number(error?.errno) === 1062;
-            if (duplicate && !retried) {
+            if (isDuplicate(error) && !retried) {
                 return this.userForProfile(profile, context, true);
             }
             throw error;

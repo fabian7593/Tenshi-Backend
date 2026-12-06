@@ -8,12 +8,13 @@ import { organizationSummaryOf } from "@TenshiJS/tenancy/Memberships";
 import { PreferenceService } from "@TenshiJS/preferences/PreferenceService";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import { creationDeniedFor } from "@TenshiJS/builtin/organization/services/OrganizationCreation";
+import { pendingInvitationCount } from "@TenshiJS/builtin/organization/services/PendingInvitations";
 
 /*
     The context of a session (GET /me/context): everything a web needs on every request in one answer, so it
     can build its menu and its guards with one call. The role and its permissions come from the cache of
     PermissionService (no query of their own); the rest is one read of the account, one of the preferences and,
-    in multi-tenant mode, one of the name of the organization.
+    in multi-tenant mode, one of the name of the organization and one count of the invitations waiting for the account.
 */
 
 /** The answer of GET /me/context. */
@@ -29,6 +30,8 @@ export interface SessionContext {
     can_create_organization: boolean;
     /** Why it may not: the reason POST /organization/add would answer (organization_limit, creation_not_allowed); null when it may */
     create_organization_denied: "organization_limit" | "creation_not_allowed" | null;
+    /** The invitations waiting for the account (what GET /me/invitations lists): 0 with an unproven email or in single mode */
+    pending_invitations: number;
     permissions: Array<{ key: string; scope: string }>;
     ui: string[];
     /** The names of the modules that are on */
@@ -65,6 +68,7 @@ export class ContextService {
         };
         // Single mode has no companies: no rule is asked
         const denied = isMultiTenant() ? await creationDeniedFor(userId, String(jwt.platform_role ?? jwt.role ?? "")) : "not_allowed";
+        const pending = isMultiTenant() && account ? await pendingInvitationCount({ ...account, id: userId }) : 0;
 
         return {
             user: {
@@ -76,6 +80,7 @@ export class ContextService {
             organization,
             can_create_organization: denied === null,
             create_organization_denied: denied === null ? null : denied === "limit" ? "organization_limit" : "creation_not_allowed",
+            pending_invitations: pending,
             permissions: granted.filter(permission => !isUiKey(permission.key)),
             ui: granted.filter(permission => isUiKey(permission.key)).map(permission => permission.key),
             modules: moduleRegistry.list().filter(definition => moduleRegistry.isActive(definition.name)).map(definition => definition.name).sort(),
