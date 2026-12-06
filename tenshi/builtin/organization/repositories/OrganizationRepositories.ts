@@ -2,6 +2,9 @@ import { GenericRepository } from "@TenshiJS/modules/index";
 import { Organization } from "@TenshiJS/entity/Organization";
 import { OrganizationMember } from "@TenshiJS/entity/OrganizationMember";
 import { OrganizationInvitation } from "@TenshiJS/entity/OrganizationInvitation";
+import { SelectQueryBuilder } from "typeorm";
+import { ListQuery, applyListQuery, ensureListJoin } from "@TenshiJS/generics/ListQuery";
+import { MEMBER_LIST } from "@TenshiJS/generics/CoreListSpecs";
 
 /*
     The repositories of the module organizations (multi-tenant). Every method runs inside
@@ -50,11 +53,73 @@ export class OrganizationRepository extends GenericRepository {
     }
 }
 
+/** The person behind a membership (columns of users); all null when the account no longer exists. */
+export interface MemberPerson {
+    first_name: string | null;
+    last_name: string | null;
+    email: string | null;
+}
+
+/** A membership and its person. */
+export interface MemberWithPerson {
+    member: OrganizationMember;
+    person: MemberPerson;
+}
+
 /** The members of the organizations (a tenant entity). */
 export class OrganizationMemberRepository extends GenericRepository {
 
     constructor() {
         super(OrganizationMember);
+    }
+
+    /**
+     * The query of the members of the organization of the context with the person of each one (ONE join, never a query per
+     * row). A deleted account counts as no account (its columns are null). Alias of the members: "m"; of the person: "person".
+     */
+    private async withPeople(list: ListQuery): Promise<SelectQueryBuilder<OrganizationMember>> {
+        await this.ready();
+        const query = this.getRepository().createQueryBuilder("m").where("m.is_deleted = 0");
+        const tenant = this.tenantWhere();
+        if (tenant !== null) query.andWhere(tenant);
+        ensureListJoin(query, "m", list, "person");
+        return query
+            .addSelect("person.first_name", "person_first_name")
+            .addSelect("person.last_name", "person_last_name")
+            .addSelect("person.email", "person_email");
+    }
+
+    private rowsOf(result: { entities: OrganizationMember[]; raw: any[] }): MemberWithPerson[] {
+        return result.entities.map((member, index) => ({
+            member,
+            person: {
+                first_name: result.raw[index]?.person_first_name ?? null,
+                last_name: result.raw[index]?.person_last_name ?? null,
+                email: result.raw[index]?.person_email ?? null,
+            },
+        }));
+    }
+
+    /**
+     * One page of the members with their person: the search, the filters and the order of [list] (MEMBER_LIST) in the database.
+     * Without a filter on status, the removed members are left out (they are the history: ?status=removed shows them).
+     */
+    async listWithPeople(list: ListQuery, page: number, size: number): Promise<{ rows: MemberWithPerson[]; total: number }> {
+        const query = await this.withPeople(list);
+        if (!list.conditions.some(condition => condition.column === "status")) query.andWhere("m.status <> 'removed'");
+        applyListQuery(query, "m", list);
+        // The same order for the same rows on every page
+        query.addOrderBy("m.id", "ASC");
+        const total = await query.getCount();
+        const result = await query.offset((page - 1) * size).limit(size).getRawAndEntities();
+        return { rows: this.rowsOf(result), total };
+    }
+
+    /** The member [id] of the organization of the context (any state) with its person, or null. */
+    async findWithPerson(id: number): Promise<MemberWithPerson | null> {
+        const list: ListQuery = { sort: null, q: null, search: [], joins: MEMBER_LIST.joins ?? {}, conditions: [], warnings: [] };
+        const query = (await this.withPeople(list)).andWhere("m.id = :id", { id });
+        return this.rowsOf(await query.limit(1).getRawAndEntities())[0] ?? null;
     }
 
     /** The membership of [userId] in the organization of the context (any state), or null. */
@@ -81,6 +146,21 @@ export class OrganizationInvitationRepository extends GenericRepository {
 
     constructor() {
         super(OrganizationInvitation);
+    }
+
+    /** The display names of the accounts [ids] (first and last name; null when the account is gone), in one query. */
+    async namesOf(ids: Array<string | null>): Promise<Map<string, string | null>> {
+        const wanted = [...new Set(ids.filter((id): id is string => typeof id === "string" && id !== ""))];
+        const names = new Map<string, string | null>();
+        if (wanted.length === 0) return names;
+        const manager = await this.getEntityManager();
+        const rows: Array<{ id: string; first_name: string | null; last_name: string | null }> = await manager.query(
+            "SELECT id, first_name, last_name FROM users WHERE is_deleted = 0 AND id IN (?)", [wanted]);
+        for (const row of rows) {
+            const name = [row.first_name, row.last_name].filter(part => typeof part === "string" && part.trim() !== "").join(" ").trim();
+            names.set(String(row.id), name !== "" ? name : null);
+        }
+        return names;
     }
 
     /**

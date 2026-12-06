@@ -6,6 +6,11 @@ import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { actorOf } from "@TenshiJS/rbac/RoleGuard";
 import OrganizationMemberDTO from "@TenshiJS/builtin/organization/dtos/OrganizationMemberDTO";
 import { MemberService } from "@TenshiJS/builtin/organization/services/MemberService";
+import { OrganizationMemberRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
+import { ConstHTTPRequest, ConstStatusJson } from "@TenshiJS/consts/Const";
+import { runRequestTransaction } from "@TenshiJS/generics/RequestHandler/RequestTransaction";
+import { listQueryOf } from "@TenshiJS/helpers/RequestParams";
+import { MEMBER_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { activeOrganizationOf } from "@TenshiJS/builtin/organization/controllers/OrganizationController";
 import { ORGANIZATION_RULES } from "@TenshiJS/builtin/organization/utils/OrganizationErrorRules";
 import { memberIdParam, parseMemberChange, parseNewMember, parseOwnershipTransfer, rowIdOf } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
@@ -17,8 +22,47 @@ import { memberIdParam, parseMemberChange, parseNewMember, parseOwnershipTransfe
 */
 export default class OrganizationMemberController extends ActionController {
 
-    constructor(private readonly members: MemberService = new MemberService()) {
-        super(OrganizationMember);
+    constructor(private readonly members: MemberService = new MemberService(),
+                private readonly people: OrganizationMemberRepository = new OrganizationMemberRepository()) {
+        super(OrganizationMember, people);
+    }
+
+    /**
+     * GET /organization_member/get_all: the members with their name and email (a join), searched (q), sorted and paged in the
+     * database. Without ?status= the removed members are left out (?status=removed lists them).
+     */
+    async getAll(reqHandler: RequestHandler): Promise<any> {
+        return runRequestTransaction(reqHandler, () => this.getService().getAllService(reqHandler, async (_jwtData, httpExec, page, size) => {
+            try {
+                const list = listQueryOf(reqHandler.getRequest(), reqHandler.getListSpec() ?? MEMBER_LIST);
+                const { rows, total } = await this.people.listWithPeople(list, page, size);
+                const adapter = reqHandler.getAdapter() as OrganizationMemberDTO;
+                return httpExec.successAction(rows.map(row => adapter.entityToResponse(row.member, row.person)),
+                    ConstHTTPRequest.GET_ALL_SUCCESS, { total, page, size, total_pages: size > 0 ? Math.ceil(total / size) : 1 });
+            } catch (error: any) {
+                return await httpExec.databaseError(error, null, reqHandler.getMethod(), this.getControllerName());
+            }
+        }));
+    }
+
+    /** GET /organization_member/get?id=: one member of this organization (any state) with its name and email */
+    async getById(reqHandler: RequestHandler): Promise<any> {
+        return runRequestTransaction(reqHandler, () => this.getService().getByIdService(reqHandler, async (_jwtData, httpExec, id) => {
+            try {
+                const found = Number.isInteger(Number(id)) ? await this.people.findWithPerson(Number(id)) : null;
+                if (found === null) return httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.DONT_EXISTS);
+                return httpExec.successAction((reqHandler.getAdapter() as OrganizationMemberDTO).entityToResponse(found.member, found.person),
+                    ConstHTTPRequest.GET_BY_ID_SUCCESS);
+            } catch (error: any) {
+                return await httpExec.databaseError(error, null, reqHandler.getMethod(), this.getControllerName());
+            }
+        }));
+    }
+
+    /** The answer of a member: the row and its person. */
+    private async responseOf(reqHandler: RequestHandler, member: OrganizationMember): Promise<any> {
+        const found = await this.people.findWithPerson(member.id);
+        return (reqHandler.getAdapter() as OrganizationMemberDTO).entityToResponse(member, found?.person ?? null);
     }
 
     /** POST /organization_member/add { user_id | email, role_code? } */
@@ -27,7 +71,7 @@ export default class OrganizationMemberController extends ActionController {
             const input = parseNewMember((reqHandler.getAdapter() as OrganizationMemberDTO).entityFromPostBody());
             const member = await this.members.add(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationMember"), input,
                 eventContextOf(reqHandler.getResponse()));
-            return httpExec.successAction(reqHandler.getAdapter().entityToResponse(member), ConstMessagesJson.ORGANIZATION_MEMBER_ADDED);
+            return httpExec.successAction(await this.responseOf(reqHandler, member), ConstMessagesJson.ORGANIZATION_MEMBER_ADDED);
         });
     }
 
@@ -38,7 +82,7 @@ export default class OrganizationMemberController extends ActionController {
             const input = parseMemberChange((reqHandler.getAdapter() as OrganizationMemberDTO).entityFromPutBody());
             const member = await this.members.change(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationMember"), id, input,
                 eventContextOf(reqHandler.getResponse()));
-            return httpExec.successAction(reqHandler.getAdapter().entityToResponse(member), ConstMessagesJson.ORGANIZATION_MEMBER_UPDATED);
+            return httpExec.successAction(await this.responseOf(reqHandler, member), ConstMessagesJson.ORGANIZATION_MEMBER_UPDATED);
         });
     }
 
@@ -49,7 +93,7 @@ export default class OrganizationMemberController extends ActionController {
             const input = parseOwnershipTransfer(reqHandler.getRequest().body);
             const member = await this.members.transferOwnership(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationMember"),
                 memberId, eventContextOf(reqHandler.getResponse()), input.previousOwnerRole);
-            return httpExec.successAction(reqHandler.getAdapter().entityToResponse(member), ConstMessagesJson.ORGANIZATION_OWNERSHIP_TRANSFERRED);
+            return httpExec.successAction(await this.responseOf(reqHandler, member), ConstMessagesJson.ORGANIZATION_OWNERSHIP_TRANSFERRED);
         });
     }
 
@@ -59,7 +103,7 @@ export default class OrganizationMemberController extends ActionController {
             const id = rowIdOf(reqHandler.getRequest());
             const member = await this.members.remove(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationMember"), id,
                 eventContextOf(reqHandler.getResponse()));
-            return httpExec.successAction(reqHandler.getAdapter().entityToResponse(member), ConstMessagesJson.ORGANIZATION_MEMBER_REMOVED);
+            return httpExec.successAction(await this.responseOf(reqHandler, member), ConstMessagesJson.ORGANIZATION_MEMBER_REMOVED);
         });
     }
 

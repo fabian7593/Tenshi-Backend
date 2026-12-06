@@ -34,7 +34,7 @@ describe('defineListSpec', () => {
 
 describe('parseListQuery', () => {
     it('without parameters: the default sort only', () => {
-        expect(parseListQuery({}, SPEC)).toEqual({ sort: { column: 'created_date', order: 'desc' }, q: null, search: ['name', 'email'], conditions: [], warnings: [] });
+        expect(parseListQuery({}, SPEC)).toEqual({ sort: { column: 'created_date', order: 'desc' }, q: null, search: ['name', 'email'], joins: {}, conditions: [], warnings: [] });
         expect(parseListQuery(undefined, defineListSpec({ sort: ['a'] })).sort).toBeNull();
         expect(parseListQuery({ order: 'asc' }, SPEC).sort).toEqual({ column: 'created_date', order: 'asc' });
     });
@@ -143,6 +143,51 @@ describe('the checked query reaches the data without being pasted into a text', 
         applyListQuery(quiet, 'p', parseListQuery({}, defineListSpec({ sort: ['a'] })));
         expect(empty).toEqual([]);
         expect(() => applyListQuery(builder, 'p; x', list)).toThrow();
+    });
+
+    it('columns of another table: a declared join, "alias.column" names, one sort name for several columns', () => {
+        const PEOPLE: ListSpec = defineListSpec({
+            sort: ['id', 'name'],
+            joins: { person: { table: 'users', from: 'user_id', skipDeleted: true } },
+            sortBy: { name: ['person.first_name', 'person.last_name'] },
+            search: ['person.first_name', 'person.email'],
+        });
+        const list = parseListQuery({ sort: 'name', order: 'desc', q: 'ana' }, PEOPLE);
+        expect(list.sort).toEqual({ column: 'name', order: 'desc', columns: ['person.first_name', 'person.last_name'] });
+        expect(list.joins.person.table).toBe('users');
+        // A plain sort has no columns
+        expect(parseListQuery({ sort: 'id' }, PEOPLE).sort).toEqual({ column: 'id', order: 'asc' });
+
+        const calls: any[] = [];
+        const builder: any = {
+            expressionMap: { joinAttributes: [] as any[] },
+            leftJoin: (...args: any[]) => { calls.push(['leftJoin', ...args]); builder.expressionMap.joinAttributes.push({ alias: { name: args[1] } }); return builder; },
+            andWhere: (...args: any[]) => { calls.push(['andWhere', ...args.map(arg => (typeof arg === 'string' ? arg : '<brackets>'))]); return builder; },
+            setParameter: () => builder,
+            orderBy: (...args: any[]) => { calls.push(['orderBy', ...args]); return builder; },
+            addOrderBy: (...args: any[]) => { calls.push(['addOrderBy', ...args]); return builder; },
+        };
+        applyListQuery(builder, 'm', list);
+        // The join is made once, only with plain identifiers, and the deleted accounts count as no row
+        expect(calls.filter(call => call[0] === 'leftJoin')).toEqual([['leftJoin', 'users', 'person', 'person.id = m.user_id AND person.is_deleted = 0']]);
+        expect(calls.find(call => call[0] === 'orderBy')).toEqual(['orderBy', 'person.first_name', 'DESC']);
+        expect(calls.find(call => call[0] === 'addOrderBy')).toEqual(['addOrderBy', 'person.last_name', 'DESC']);
+
+        const sql = listSql(list, 'm');
+        expect(sql.where).toBe(' AND (`person`.`first_name` LIKE ? OR `person`.`email` LIKE ?)');
+        expect(sql.orderBy).toBe(' ORDER BY `person`.`first_name` DESC, `person`.`last_name` DESC');
+    });
+
+    it('a spec with joins is checked when it is declared', () => {
+        const joins = { person: { table: 'users', from: 'user_id' } };
+        expect(() => defineListSpec({ sort: ['a'], search: ['nobody.email'] })).toThrow(/join/);
+        expect(() => defineListSpec({ sort: ['a'], joins, search: ['person.email; x'] })).toThrow(/identifier/i);
+        expect(() => defineListSpec({ sort: ['a'], joins: { 'bad alias': joins.person } })).toThrow(/identifier/i);
+        expect(() => defineListSpec({ sort: ['a'], joins: { person: { table: 'users; x', from: 'user_id' } } })).toThrow(/identifier/i);
+        expect(() => defineListSpec({ sort: ['a'], joins, sortBy: { b: ['person.email'] } })).toThrow(/sortBy/);
+        expect(() => defineListSpec({ sort: ['a'], joins, sortBy: { a: [] } })).toThrow(/at least one/);
+        expect(() => defineListSpec({ sort: ['a'], joins, sortBy: { a: ['other.x'] } })).toThrow(/join/);
+        expect(() => applyListQuery({ expressionMap: { joinAttributes: [] } } as any, 'm', { sort: null, q: 'a', search: ['x.y'], joins: {}, conditions: [], warnings: [] })).toThrow();
     });
 
     it('rows in memory: search, filters and sort, with dates and nulls', () => {

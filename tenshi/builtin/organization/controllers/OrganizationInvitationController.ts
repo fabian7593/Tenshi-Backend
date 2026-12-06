@@ -1,6 +1,8 @@
 import { RequestHandler } from "@TenshiJS/modules/index";
 import ActionController from "@TenshiJS/generics/Controller/ActionController";
-import { ConstFunctions, ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
+import { ConstFunctions, ConstHTTPRequest, ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
+import { runRequestTransaction } from "@TenshiJS/generics/RequestHandler/RequestTransaction";
+import { OrganizationInvitationRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
 import { OrganizationInvitation } from "@TenshiJS/entity/OrganizationInvitation";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { actorOf } from "@TenshiJS/rbac/RoleGuard";
@@ -28,8 +30,24 @@ function languageOf(reqHandler: RequestHandler): string | null {
 export default class OrganizationInvitationController extends ActionController {
 
     constructor(private readonly invitations: InvitationService = new InvitationService(),
-                private readonly users: UserRepository = new UserRepository()) {
-        super(OrganizationInvitation);
+                private readonly users: UserRepository = new UserRepository(),
+                private readonly rows: OrganizationInvitationRepository = new OrganizationInvitationRepository()) {
+        super(OrganizationInvitation, rows);
+    }
+
+    /** GET /organization_invitation/get?id=: one invitation of this organization, with the name of who invited (invited_by_name) */
+    async getById(reqHandler: RequestHandler): Promise<any> {
+        return runRequestTransaction(reqHandler, () => this.getService().getByIdService(reqHandler, async (_jwtData, httpExec, id) => {
+            try {
+                const invitation = await this.rows.findById(id, reqHandler.getLogicalDelete(), reqHandler.getFilters());
+                if (!invitation) return httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.DONT_EXISTS);
+                const adapter = reqHandler.getAdapter() as OrganizationInvitationDTO;
+                const names = await this.rows.namesOf([invitation.invited_by]);
+                return httpExec.successAction(adapter.entityToResponse(invitation, adapter.nameOf(names, invitation)), ConstHTTPRequest.GET_BY_ID_SUCCESS);
+            } catch (error: any) {
+                return await httpExec.databaseError(error, null, reqHandler.getMethod(), this.getControllerName());
+            }
+        }));
     }
 
     /** POST /organization_invitation/add { email, role_code?, send_email? }: the answer has the token and the link (only now) */
@@ -67,7 +85,9 @@ export default class OrganizationInvitationController extends ActionController {
         return this.run(reqHandler, ConstFunctions.DELETE, async ({ jwt, viewer, httpExec }) => {
             const invitation = await this.invitations.revoke(viewer.userId, activeOrganizationOf(jwt, "OrganizationInvitation"),
                 rowIdOf(reqHandler.getRequest()), eventContextOf(reqHandler.getResponse()));
-            return httpExec.successAction(reqHandler.getAdapter().entityToResponse(invitation), ConstMessagesJson.ORGANIZATION_INVITATION_REVOKED);
+            const adapter = reqHandler.getAdapter() as OrganizationInvitationDTO;
+            const names = await this.rows.namesOf([invitation.invited_by]);
+            return httpExec.successAction(adapter.entityToResponse(invitation, adapter.nameOf(names, invitation)), ConstMessagesJson.ORGANIZATION_INVITATION_REVOKED);
         });
     }
 

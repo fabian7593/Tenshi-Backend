@@ -80,11 +80,15 @@ class OrganizationInvitationRoutes extends GenericRoutes {
             response: INVITATION_DELIVERY,
             responseExample: { ...invitationExample, resend_count: 1, token: "inv_7f3c9a1e5b", accept_url: "https://app.example.com/accept-invitation/inv_7f3c9a1e5b", email_sent: true },
         });
+        // get, get_all and delete also say who invited (a text to show; the delivery of add and resend does not)
+        const namedExample = { ...invitationExample, invited_by_name: "Ana Rojas" };
         this.describe("get", `${base}/get_all`, { summary: "The invitations of the active organization (status: pending, accepted, expired or canceled)",
-            response: { type: "array", items: ORGANIZATION_INVITATION }, responseExample: [invitationExample] });
-        this.describe("get", `${base}/get`, { summary: "One invitation of the active organization", response: ORGANIZATION_INVITATION, responseExample: invitationExample });
+            description: "invited_by is the id of who invited and invited_by_name their first and last name (null when nobody did or the account no longer exists). " +
+                "There is no search or order by the name.",
+            response: { type: "array", items: ORGANIZATION_INVITATION }, responseExample: [namedExample] });
+        this.describe("get", `${base}/get`, { summary: "One invitation of the active organization", response: ORGANIZATION_INVITATION, responseExample: namedExample });
         this.describe("delete", `${base}/delete`, { summary: "Cancel a pending invitation",
-            response: ORGANIZATION_INVITATION, responseExample: { ...invitationExample, status: "canceled", can_resend: false, revoked_date: "2026-01-16T10:30:00.000Z" } });
+            response: ORGANIZATION_INVITATION, responseExample: { ...namedExample, status: "canceled", can_resend: false, revoked_date: "2026-01-16T10:30:00.000Z" } });
         this.describe("post", `${base}/accept`, { summary: "The invited user joins the organization (then enter it with POST /me/organization)",
             response: INVITATION_ACCEPTED, responseExample: { organization_id: invitationExample.organization_id, role_code: "member" } });
         this.describe("get", `/me/invitations`, {

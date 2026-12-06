@@ -24,8 +24,15 @@ export const ORGANIZATION_LIST = defineListSpec({
     filters: { status: "eq", created_date: "date" },
 });
 
+/**
+ * The members: the person (first_name, last_name, email of users) is read with a join, so q and the orders name / email
+ * work in the database (the repository of the members runs this list with a query builder, alias "m").
+ */
 export const MEMBER_LIST = defineListSpec({
-    sort: ["id", "user_id", "role_code", "status", "last_used_at", "created_date"],
+    sort: ["id", "user_id", "role_code", "status", "last_used_at", "created_date", "name", "email"],
+    joins: { person: { table: "users", from: "user_id", skipDeleted: true } },
+    sortBy: { name: ["person.first_name", "person.last_name"], email: ["person.email"] },
+    search: ["person.first_name", "person.last_name", "person.email"],
     filters: { role_code: "eq", status: "eq", user_id: "eq", created_date: "date" },
 });
 

@@ -13,6 +13,11 @@ import { debuggingMessage } from "tenshi/utils/logsUtils";
       filters   the simple ones the entity declares: a column compared for equality (?status=active) or a date range
                 (?created_date_from=...&created_date_to=...)
 
+    Columns of another table (2.1): a list that runs its own query (applyListQuery, listSql) may declare joins in its
+    spec ({ user: { table: "users", from: "user_id" } }) and then name their columns as "user.first_name" in search,
+    sort and filters. A sort name may stand for several columns (sortBy: { name: ["user.first_name", "user.last_name"] }),
+    so the client sends ?sort=name. The join is a LEFT JOIN made by applyListQuery only when the query needs it.
+
     An entity (or a module) declares what its list allows with defineListSpec(); a route with no spec ignores these
     parameters, as in 2.0. Every value reaches the database as a parameter (a TypeORM operator or a "?" of the SQL
     adapter), and every column name comes from the spec, which only accepts plain identifiers: nothing is built by
@@ -22,10 +27,26 @@ import { debuggingMessage } from "tenshi/utils/logsUtils";
 /** How a filter compares: text or number equality, true / false, or a date range (?col_from=, ?col_to=). */
 export type ListFilterKind = "eq" | "number" | "bool" | "date";
 
+/** A table a list may read columns of (a LEFT JOIN, many rows to one: the joined column must be unique). */
+export interface ListJoin {
+    /** The table to join (a plain identifier) */
+    table: string;
+    /** The column of the list's own table that points to it */
+    from: string;
+    /** The column of the joined table that [from] equals (default "id") */
+    to?: string;
+    /** true: a joined row with is_deleted = 1 counts as no row (its columns are null) */
+    skipDeleted?: boolean;
+}
+
 /** What the list of an entity allows. */
 export interface ListSpec {
-    /** The columns the client may sort by */
+    /** The columns the client may sort by (a name of sortBy may stand for several columns) */
     sort: string[];
+    /** The tables whose columns the list may use as "alias.column" (only the lists that run their own query) */
+    joins?: Record<string, ListJoin>;
+    /** A sort name that is not a column: the columns it sorts by, in order (the same direction for each) */
+    sortBy?: Record<string, string[]>;
     /** The column and direction used when the client sends no sort (it only changes the order, never the rows) */
     defaultSort?: { column: string; order: "asc" | "desc" };
     /** The columns q searches */
@@ -43,9 +64,12 @@ export interface ListCondition {
 
 /** What the query of a request asked, already checked against the spec. */
 export interface ListQuery {
-    sort: { column: string; order: "asc" | "desc" } | null;
+    /** [columns] is only there when the sort name stands for several columns (see ListSpec.sortBy) */
+    sort: { column: string; order: "asc" | "desc"; columns?: string[] } | null;
     q: string | null;
     search: string[];
+    /** The joins of the spec (what "alias.column" names refer to) */
+    joins: Record<string, ListJoin>;
     conditions: ListCondition[];
     /** What the request asked that the list does not allow: it was ignored (a minor version never answers 400 for it) */
     warnings: string[];
@@ -57,10 +81,30 @@ const RESERVED = new Set(["sort", "order", "q", "page", "size", "id"]);
 /** The longest text of q or of an equality filter. */
 const MAX_TEXT = 200;
 
+/** The pieces of a column name of a spec: "name" (the list's own table) or "alias.name" (a join of the spec). */
+function splitColumn(name: string, joins: Record<string, ListJoin> | undefined): { join: string | null; column: string } {
+    const dot = name.indexOf(".");
+    if (dot < 0) return { join: null, column: assertIdentifier(name) };
+    const join = assertIdentifier(name.slice(0, dot));
+    if (!joins || !Object.prototype.hasOwnProperty.call(joins, join)) throw new Error(`The column ${name} names a join that the spec does not declare`);
+    return { join, column: assertIdentifier(name.slice(dot + 1)) };
+}
+
 /** Checks a spec once, when it is declared: only plain identifiers, no repeated or reserved filter names. Returns it frozen. */
 export function defineListSpec(spec: ListSpec): ListSpec {
-    spec.sort.forEach(column => assertIdentifier(column));
-    (spec.search ?? []).forEach(column => assertIdentifier(column));
+    for (const [alias, join] of Object.entries(spec.joins ?? {})) {
+        assertIdentifier(alias);
+        assertIdentifier(join.table);
+        assertIdentifier(join.from);
+        assertIdentifier(join.to ?? "id");
+    }
+    for (const [name, columns] of Object.entries(spec.sortBy ?? {})) {
+        if (!spec.sort.includes(name)) throw new Error(`sortBy ${name} must be one of the columns of sort`);
+        if (columns.length === 0) throw new Error(`sortBy ${name} needs at least one column`);
+        columns.forEach(column => splitColumn(column, spec.joins));
+    }
+    spec.sort.forEach(column => { if (!spec.sortBy?.[column]) assertIdentifier(column); });
+    (spec.search ?? []).forEach(column => splitColumn(column, spec.joins));
     if (spec.defaultSort) {
         assertIdentifier(spec.defaultSort.column);
         if (!spec.sort.includes(spec.defaultSort.column)) {
@@ -68,7 +112,7 @@ export function defineListSpec(spec: ListSpec): ListSpec {
         }
     }
     for (const [column, kind] of Object.entries(spec.filters ?? {})) {
-        assertIdentifier(column);
+        splitColumn(column, spec.joins);
         if (RESERVED.has(column) || RESERVED.has(`${column}_from`) || RESERVED.has(`${column}_to`)) {
             throw new Error(`The filter ${column} uses a name of the convention of the lists (sort, order, q, page, size, id)`);
         }
@@ -97,7 +141,8 @@ function dateOf(raw: string, endOfDay: boolean): Date | null {
  */
 export function parseListQuery(query: Record<string, unknown> | undefined, spec: ListSpec): ListQuery {
     const source = query ?? {};
-    const result: ListQuery = { sort: null, q: null, search: [...(spec.search ?? [])], conditions: [], warnings: [] };
+    const result: ListQuery = { sort: null, q: null, search: [...(spec.search ?? [])], joins: { ...(spec.joins ?? {}) }, conditions: [], warnings: [] };
+    const sortOf = (column: string, order: "asc" | "desc") => spec.sortBy?.[column] ? { column, order, columns: [...spec.sortBy[column]] } : { column, order };
 
     const sort = textOf(source.sort);
     let order: "asc" | "desc" | null = null;
@@ -105,10 +150,10 @@ export function parseListQuery(query: Record<string, unknown> | undefined, spec:
     if (orderText === "asc" || orderText === "desc") order = orderText;
     else if (orderText !== null) result.warnings.push("invalid order ignored");
     if (sort !== null && spec.sort.includes(sort)) {
-        result.sort = { column: sort, order: order ?? "asc" };
+        result.sort = sortOf(sort, order ?? "asc");
     } else {
         if (sort !== null) result.warnings.push("unknown sort ignored");
-        if (spec.defaultSort) result.sort = { column: spec.defaultSort.column, order: order ?? spec.defaultSort.order };
+        if (spec.defaultSort) result.sort = sortOf(spec.defaultSort.column, order ?? spec.defaultSort.order);
     }
 
     const q = textOf(source.q);
@@ -216,8 +261,13 @@ export function withListQuery<T extends { where?: any; order?: any }>(options: T
  * named parameters; the column names come from the spec. Without a sort in [list] the order of the query stays.
  */
 export function applyListQuery<T extends object>(query: SelectQueryBuilder<T>, alias: string, list: ListQuery): SelectQueryBuilder<T> {
-    // Every name is checked (plain identifier) and quoted; the SQL texts are made here, before the calls, so each call gets a finished text
-    const column = (name: string) => `${assertIdentifier(alias)}.${assertIdentifier(name)}`;
+    // Every name is checked (plain identifier); a "join.column" name makes sure its join is in the query (once)
+    const column = (name: string) => {
+        const { join, column: own } = splitColumn(name, list.joins);
+        if (join === null) return `${assertIdentifier(alias)}.${own}`;
+        ensureListJoin(query, alias, list, join);
+        return `${join}.${own}`;
+    };
     const operators = { eq: "=", gte: ">=", lte: "<=" };
     list.conditions.forEach((condition, index) => {
         const text = `${column(condition.column)} ${operators[condition.op]} :listValue${index}`;
@@ -229,10 +279,24 @@ export function applyListQuery<T extends object>(query: SelectQueryBuilder<T>, a
         query.setParameter("listSearch", likePattern(list.q));
     }
     if (list.sort) {
-        const text = column(list.sort.column);
-        query.orderBy(text, list.sort.order === "desc" ? "DESC" : "ASC");
+        const direction = list.sort.order === "desc" ? "DESC" : "ASC";
+        (list.sort.columns ?? [list.sort.column]).map(column).forEach((text, index) => index === 0 ? query.orderBy(text, direction) : query.addOrderBy(text, direction));
     }
     return query;
+}
+
+/**
+ * LEFT JOINs the table of the join [joinAlias] of [list] to [query] (whose main table has the alias [alias]), unless it is
+ * already there. applyListQuery calls it for the joins it needs; a list that also shows the joined columns calls it first.
+ */
+export function ensureListJoin<T extends object>(query: SelectQueryBuilder<T>, alias: string, list: ListQuery, joinAlias: string): void {
+    const join = list.joins[joinAlias];
+    if (!join) throw new Error(`The list has no join ${joinAlias}`);
+    if (query.expressionMap.joinAttributes.some(attribute => attribute.alias.name === joinAlias)) return;
+    const own = `${assertIdentifier(alias)}.${assertIdentifier(join.from)}`;
+    const other = `${assertIdentifier(joinAlias)}.${assertIdentifier(join.to ?? "id")}`;
+    query.leftJoin(assertIdentifier(join.table), assertIdentifier(joinAlias),
+        `${other} = ${own}${join.skipDeleted ? ` AND ${assertIdentifier(joinAlias)}.is_deleted = 0` : ""}`);
 }
 //*************************************** */
 //   SQL (the lists that run their own query)
@@ -242,7 +306,10 @@ export function applyListQuery<T extends object>(query: SelectQueryBuilder<T>, a
 /** The pieces of a hand-written query: " AND ..." for its WHERE, its parameters and " ORDER BY ...". Values are "?" parameters. */
 export function listSql(list: ListQuery, alias: string = ""): { where: string; params: unknown[]; orderBy: string } {
     const prefix = alias === "" ? "" : `${assertIdentifier(alias)}.`;
-    const column = (name: string) => `${prefix}\`${assertIdentifier(name)}\``;
+    const column = (name: string) => {
+        const { join, column: own } = splitColumn(name, list.joins);
+        return join === null ? `${prefix}\`${own}\`` : `\`${join}\`.\`${own}\``;
+    };
     const parts: string[] = [];
     const params: unknown[] = [];
     for (const condition of list.conditions) {
@@ -256,7 +323,7 @@ export function listSql(list: ListQuery, alias: string = ""): { where: string; p
     return {
         where: parts.map(part => ` AND ${part}`).join(""),
         params,
-        orderBy: list.sort ? ` ORDER BY ${column(list.sort.column)} ${list.sort.order === "desc" ? "DESC" : "ASC"}` : "",
+        orderBy: list.sort ? ` ORDER BY ${(list.sort.columns ?? [list.sort.column]).map(name => `${column(name)} ${list.sort!.order === "desc" ? "DESC" : "ASC"}`).join(", ")}` : "",
     };
 }
 

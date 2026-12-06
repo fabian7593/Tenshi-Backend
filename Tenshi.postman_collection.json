@@ -7403,7 +7403,8 @@
                   "disabled": true
                 }
               ]
-            }
+            },
+            "description": "invited_by is the id of who invited and invited_by_name their first and last name (null when nobody did or the account no longer exists). There is no search or order by the name."
           },
           "response": []
         },
@@ -7441,6 +7442,11 @@
                 },
                 {
                   "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
                   "value": "",
                   "disabled": true
                 },
@@ -7521,6 +7527,11 @@
                   "disabled": true
                 },
                 {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
                   "key": "role_code",
                   "value": "",
                   "disabled": true
@@ -7596,6 +7607,11 @@
                   "disabled": true
                 },
                 {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
                   "key": "role_code",
                   "value": "",
                   "disabled": true
@@ -7658,6 +7674,11 @@
                 },
                 {
                   "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
                   "value": "",
                   "disabled": true
                 },
@@ -7741,6 +7762,11 @@
                   "disabled": true
                 },
                 {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
                   "key": "role_code",
                   "value": "",
                   "disabled": true
@@ -7771,7 +7797,7 @@
           "response": []
         },
         {
-          "name": "The members of the active organization",
+          "name": "The members of the active organization, with their name and email (searched, sorted and paged in the database)",
           "request": {
             "method": "GET",
             "header": [
@@ -7817,6 +7843,11 @@
                   "disabled": true
                 },
                 {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
                   "key": "role_code",
                   "value": "",
                   "disabled": true
@@ -7842,7 +7873,8 @@
                   "disabled": true
                 }
               ]
-            }
+            },
+            "description": "Each row has first_name, last_name and email of the account (null when it no longer exists). ?q searches first_name, last_name and email (each one on its own). ?sort= takes id, user_id, role_code, status, last_used_at, created_date, name (first name, then last name) or email. Without ?status= only the active and suspended members are listed (the total and the pages count only them); ?status=removed lists the removed ones (the history). Needs organization.member_read."
           },
           "response": []
         },

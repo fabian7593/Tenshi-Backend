@@ -1,5 +1,6 @@
 import { OrganizationMember } from "@TenshiJS/entity/OrganizationMember";
 import { Request, IAdapterFromBody } from "@TenshiJS/modules/index";
+import { MemberPerson } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
 
 /**
  * The body of the routes of OrganizationMember as an entity, and the entity as the answer (made with
@@ -25,12 +26,15 @@ export default class OrganizationMemberDTO implements IAdapterFromBody {
         return { role_code: source.role_code, status: source.status };
     }
 
-    // GET
-    entityToResponse(entity: OrganizationMember): any {
+    // GET. [person] is the account behind the membership (first_name, last_name, email of users): null in each when it is gone
+    entityToResponse(entity: OrganizationMember, person: MemberPerson | null = null): any {
         return {
             id: entity.id,
             organization_id: entity.organization_id,
             user_id: entity.user_id,
+            first_name: person?.first_name ?? null,
+            last_name: person?.last_name ?? null,
+            email: person?.email ?? null,
             role_code: entity.role_code,
             status: entity.status,
             added_by: entity.added_by,

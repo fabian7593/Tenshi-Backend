@@ -60,11 +60,14 @@ export const MY_ORGANIZATION = namedSchema("MyOrganization", {
 /** A member of the active organization. */
 export const ORGANIZATION_MEMBER = namedSchema("OrganizationMember", {
     type: "object",
-    required: ["id", "organization_id", "user_id", "role_code", "status", "added_by", "last_used_at", "created_date", "updated_date"],
+    required: ["id", "organization_id", "user_id", "first_name", "last_name", "email", "role_code", "status", "added_by", "last_used_at", "created_date", "updated_date"],
     properties: {
         id: { type: "integer" },
         organization_id: text(),
         user_id: text(),
+        first_name: maybeText("From the account (users); null when the account no longer exists"),
+        last_name: maybeText("From the account (users); null when the account no longer exists"),
+        email: maybeText("From the account (users); null when the account no longer exists"),
         role_code: text(),
         status: { type: "string", enum: ["active", "suspended", "removed"] },
         added_by: maybeText(),
@@ -94,7 +97,8 @@ const INVITATION_REQUIRED = Object.keys(INVITATION_FIELDS);
 
 /** An invitation of the active organization. */
 export const ORGANIZATION_INVITATION = namedSchema("OrganizationInvitation", {
-    type: "object", required: INVITATION_REQUIRED, properties: INVITATION_FIELDS,
+    type: "object", required: [...INVITATION_REQUIRED, "invited_by_name"],
+    properties: { ...INVITATION_FIELDS, invited_by_name: maybeText("First and last name of who invited; null when nobody did or the account no longer exists (only in get and get_all)") },
 });
 
 /** What creating or resending an invitation answers: the invitation, the token and the link (only now). */

@@ -291,6 +291,76 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
         expect((await api().get('/me/permissions').set(as('member'))).body.data.role.code).toBe(`${run}-helper`);
     });
 
+    it('members list: name and email of each person, search and order in the server, removed members hidden unless asked', async () => {
+        const ds = await Database.getInstance();
+        const list = (query: Record<string, string> = {}) => api().get('/organization_member/get_all').query(query).set(as('ownerA'));
+        // Two distinct first names, so the order by name is visible (restored at the end)
+        await ds.query('UPDATE users SET first_name = ? WHERE id = ?', ['Aaron', ids.member]);
+        try {
+            const all = await list();
+            expect(all.status).toBe(200);
+            const owner = all.body.data.find((row: any) => row.user_id === ids.ownerA);
+            expect(owner).toEqual(expect.objectContaining({ first_name: 'Ana', last_name: 'Ejemplo ownerA', email: emailOf('ownerA') }));
+            const one = await api().get('/organization_member/get').query({ id: memberIds.member }).set(as('ownerA'));
+            expect(one.body.data).toEqual(expect.objectContaining({ id: memberIds.member, first_name: 'Aaron', last_name: 'Ejemplo member', email: emailOf('member') }));
+
+            // q searches first name, last name and email, in the server (the total counts only what matches)
+            const byEmail = await list({ q: emailOf('member') });
+            expect(byEmail.body.data.map((row: any) => row.user_id)).toEqual([ids.member]);
+            expect(byEmail.body.pagination.total).toBe(1);
+            expect((await list({ q: 'Aaron' })).body.data.map((row: any) => row.user_id)).toEqual([ids.member]);
+            expect((await list({ q: 'Ejemplo ownerA' })).body.data.map((row: any) => row.user_id)).toEqual([ids.ownerA]);
+            expect((await list({ q: `${run}-nobody` })).body.data).toEqual([]);
+            // A wildcard of the client is just text
+            expect((await list({ q: '%' })).body.data).toEqual([]);
+
+            // Order by name (first, then last) and by email
+            const idsOf = (res: any) => res.body.data.map((row: any) => row.user_id);
+            expect(idsOf(await list({ sort: 'name', order: 'asc' }))).toEqual([ids.member, ids.ownerA]);
+            expect(idsOf(await list({ sort: 'name', order: 'desc' }))).toEqual([ids.ownerA, ids.member]);
+            expect(idsOf(await list({ sort: 'email', order: 'asc' }))).toEqual([ids.member, ids.ownerA]);
+            expect(idsOf(await list({ sort: 'email', order: 'desc' }))).toEqual([ids.ownerA, ids.member]);
+            // Pages are cut in the server too
+            const firstPage = await list({ sort: 'name', page: '1', size: '1' });
+            expect(idsOf(firstPage)).toEqual([ids.member]);
+            expect(firstPage.body.pagination).toEqual(expect.objectContaining({ total: 2, total_pages: 2 }));
+            expect(idsOf(await list({ sort: 'name', page: '2', size: '1' }))).toEqual([ids.ownerA]);
+
+            // A deleted account: null in the three fields (the membership stays)
+            await ds.query('UPDATE users SET is_deleted = 1 WHERE id = ?', [ids.member]);
+            const gone = (await list({ sort: 'name' })).body.data.find((row: any) => row.user_id === ids.member);
+            expect(gone).toEqual(expect.objectContaining({ first_name: null, last_name: null, email: null }));
+            await ds.query('UPDATE users SET is_deleted = 0 WHERE id = ?', [ids.member]);
+
+            // A removed member is history: out of the list, the total and the pages unless ?status=removed
+            const removed = await api().delete('/organization_member/delete').query({ id: memberIds.member }).set(as('ownerA'));
+            expect(removed.status).toBe(200);
+            expect(removed.body.data).toEqual(expect.objectContaining({ status: 'removed', first_name: 'Aaron', email: emailOf('member') }));
+            const active = await list();
+            expect(idsOf(active)).toEqual([ids.ownerA]);
+            expect(active.body.pagination.total).toBe(1);
+            expect((await list({ q: 'Aaron' })).body.data).toEqual([]);
+            const history = await list({ status: 'removed' });
+            expect(idsOf(history)).toEqual([ids.member]);
+            expect(history.body.pagination.total).toBe(1);
+            expect((await list({ status: 'suspended' })).body.data).toEqual([]);
+            // The row of a removed member can still be read by its id
+            expect((await api().get('/organization_member/get').query({ id: memberIds.member }).set(as('ownerA'))).body.data.status).toBe('removed');
+            // Another organization never sees the people of this one
+            expect((await api().get('/organization_member/get_all').query({ q: emailOf('member'), status: 'removed' }).set(as('ownerB'))).body.data).toEqual([]);
+        } finally {
+            await ds.query('UPDATE users SET first_name = ?, is_deleted = 0 WHERE id = ?', ['Ana', ids.member]);
+        }
+        // Back as before: the same row, with the role it had
+        const back = await api().post('/organization_member/add').set(as('ownerA')).send({ user_id: ids.member, role_code: `${run}-helper` });
+        expect(back.status).toBe(200);
+        expect(back.body.data.id).toBe(memberIds.member);
+        expect(back.body.data).toEqual(expect.objectContaining({ first_name: 'Ana', email: emailOf('member'), status: 'active' }));
+        await loginAs('member');
+        // Without organization.member_read nobody lists the people
+        expect((await api().get('/organization_member/get_all').set(as('member'))).status).toBe(403);
+    });
+
     it('inside an organization nobody gives a role of its level or higher, nor changes itself', async () => {
         const give = (role: string) => api().post('/organization_member/add').set(as('ownerA')).send({ email: emailOf('outsider'), role_code: role });
         expect((await give(OWNER)).status).toBe(403);
@@ -387,6 +457,16 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
         const listed = await api().get('/organization_invitation/get_all').set(as('ownerA'));
         expect(listed.body.data.map((item: any) => item.id)).toContain(invitationId);
         expect(JSON.stringify(listed.body.data)).not.toContain(token);
+        // Who invited, as one text to show (null when the account no longer exists)
+        expect(listed.body.data.find((item: any) => item.id === invitationId)).toEqual(expect.objectContaining({ invited_by: ids.ownerA, invited_by_name: 'Ana Ejemplo ownerA' }));
+        const oneInvitation = await api().get('/organization_invitation/get').query({ id: invitationId }).set(as('ownerA'));
+        expect(oneInvitation.body.data.invited_by_name).toBe('Ana Ejemplo ownerA');
+        await (await Database.getInstance()).query('UPDATE users SET is_deleted = 1 WHERE id = ?', [ids.ownerA]);
+        try {
+            expect((await api().get('/organization_invitation/get').query({ id: invitationId }).set(as('ownerA'))).body.data).toEqual(expect.objectContaining({ invited_by: ids.ownerA, invited_by_name: null }));
+        } finally {
+            await (await Database.getInstance()).query('UPDATE users SET is_deleted = 0 WHERE id = ?', [ids.ownerA]);
+        }
         expect((await api().post('/organization_invitation/add').set(as('ownerA')).send({ email: emailOf('invitee'), role_code: ADMIN })).status).toBe(403);
         expect((await api().post('/organization_invitation/add').set(as('ownerA')).send({ email: 'not-an-email' })).status).toBe(400);
 

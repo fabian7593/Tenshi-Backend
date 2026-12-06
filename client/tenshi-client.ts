@@ -430,12 +430,16 @@ export interface OrganizationInvitation {
     accepted_date: string | null;
     revoked_date: string | null;
     created_date: string;
+    invited_by_name: string | null;
 }
 
 export interface OrganizationMember {
     id: number;
     organization_id: string;
     user_id: string;
+    first_name: string | null;
+    last_name: string | null;
+    email: string | null;
     role_code: string;
     status: string;
     added_by: string | null;
@@ -1495,32 +1499,32 @@ export class TenshiClient {
     }
 
     /** Hand the ownership of the active organization to another active member (the owner keeps a role below) */
-    postOrganizationMemberByIdTransferOwnership(options: { params: { id: string }; query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { previous_owner_role: string } }): Promise<ApiEnvelope<OrganizationMember>> {
+    postOrganizationMemberByIdTransferOwnership(options: { params: { id: string }; query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { previous_owner_role: string } }): Promise<ApiEnvelope<OrganizationMember>> {
         return this.request<ApiEnvelope<OrganizationMember>>("POST", "/organization_member/{id}/transfer_ownership", options);
     }
 
     /** Add a member (by user_id or email) with a role */
-    postOrganizationMemberAdd(options: { query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { user_id: unknown; email: unknown; role_code: unknown } }): Promise<ApiEnvelope<OrganizationMember>> {
+    postOrganizationMemberAdd(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { user_id: unknown; email: unknown; role_code: unknown } }): Promise<ApiEnvelope<OrganizationMember>> {
         return this.request<ApiEnvelope<OrganizationMember>>("POST", "/organization_member/add", options);
     }
 
     /** Remove a member (the row stays as removed) */
-    deleteOrganizationMemberDelete(options?: { query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<OrganizationMember>> {
+    deleteOrganizationMemberDelete(options?: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<OrganizationMember>> {
         return this.request<ApiEnvelope<OrganizationMember>>("DELETE", "/organization_member/delete", options);
     }
 
     /** Change the role or the state of a member (its sessions in the organization end) */
-    putOrganizationMemberEdit(options: { query?: { sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { role_code: unknown; status: unknown } }): Promise<ApiEnvelope<OrganizationMember>> {
+    putOrganizationMemberEdit(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { role_code: unknown; status: unknown } }): Promise<ApiEnvelope<OrganizationMember>> {
         return this.request<ApiEnvelope<OrganizationMember>>("PUT", "/organization_member/edit", options);
     }
 
     /** One member of the active organization */
-    getOrganizationMemberGet(options: { query: { id: string | number; sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<OrganizationMember>> {
+    getOrganizationMemberGet(options: { query: { id: string | number; sort?: string; order?: string; q?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<OrganizationMember>> {
         return this.request<ApiEnvelope<OrganizationMember>>("GET", "/organization_member/get", options);
     }
 
-    /** The members of the active organization */
-    getOrganizationMemberGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<OrganizationMember>>> {
+    /** The members of the active organization, with their name and email (searched, sorted and paged in the database) */
+    getOrganizationMemberGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<OrganizationMember>>> {
         return this.request<ApiEnvelope<Array<OrganizationMember>>>("GET", "/organization_member/get_all", options);
     }
 

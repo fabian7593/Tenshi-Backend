@@ -58,9 +58,16 @@ class OrganizationMemberRoutes extends GenericRoutes {
             example: { previous_owner_role: "member" },
             response: ORGANIZATION_MEMBER,
         });
-        const memberExample = { id: 7, organization_id: "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70", user_id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", role_code: "member",
+        const memberExample = { id: 7, organization_id: "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70", user_id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", first_name: "Ana", last_name: "Rojas",
+                                email: "ana.rojas@example.com", role_code: "member",
                                 status: "active", added_by: null, last_used_at: null, created_date: "2026-01-15T10:30:00.000Z", updated_date: "2026-01-15T10:30:00.000Z" };
-        this.describe("get", `${base}/get_all`, { summary: "The members of the active organization", response: { type: "array", items: ORGANIZATION_MEMBER }, responseExample: [memberExample] });
+        this.describe("get", `${base}/get_all`, {
+            summary: "The members of the active organization, with their name and email (searched, sorted and paged in the database)",
+            description: "Each row has first_name, last_name and email of the account (null when it no longer exists). ?q searches first_name, last_name and email " +
+                "(each one on its own). ?sort= takes id, user_id, role_code, status, last_used_at, created_date, name (first name, then last name) or email. " +
+                "Without ?status= only the active and suspended members are listed (the total and the pages count only them); ?status=removed lists the " +
+                "removed ones (the history). Needs organization.member_read.",
+            response: { type: "array", items: ORGANIZATION_MEMBER }, responseExample: [memberExample] });
         this.describe("get", `${base}/get`, { summary: "One member of the active organization", response: ORGANIZATION_MEMBER, responseExample: memberExample });
         this.describe("post", `${base}/add`, { summary: "Add a member (by user_id or email) with a role", response: ORGANIZATION_MEMBER, responseExample: memberExample });
         this.describe("put", `${base}/edit`, { summary: "Change the role or the state of a member (its sessions in the organization end)", response: ORGANIZATION_MEMBER, responseExample: memberExample });
