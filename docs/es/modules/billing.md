@@ -418,6 +418,28 @@ Es `null` cuando nada espera, cuando `PLANS.DOWNGRADE_AT_PERIOD_END` es `false` 
 | `test/e2e/BillingMulti.e2e.test.ts` | el super admin entre empresas, un rol que no es super admin limitado a su empresa, el regalo a la empresa elegida, `400` sin `organization_id`, `409` para una cerrada, los filtros, `trial_available` con `TRIAL_PER_OWNER_ACCOUNT` |
 | `test/e2e/BillingPlans.e2e.test.ts` | `scheduled_change`, deshacerlo, la renovación tras deshacerlo, `payment_method`, `trial_available`, el motivo de una baja en la auditoría |
 
+### 3.5 Lo que la fase 2.1k4 agregó a la facturación
+
+**El plan elegido antes de pagar (`plan_intent`).** Un visitante elige un plan en la página de precios, se registra y solo después paga. Para no perder la elección, la persona (no la empresa: existe antes que cualquier empresa) tiene como máximo una elección recordada.
+
+| Ruta | Qué hace |
+|------|----------|
+| `POST /auth/register` con `plan_intent: { plan_code, price_id? }` | La guarda después de confirmar el registro. Una inválida se ignora y se registra en el log; el registro siempre sale bien. |
+| `PUT /me/plan_intent` `{ plan_code, price_id? }` | La guarda o la reemplaza (reinicia su tiempo). `400` con `data.errors` (`plan_code` o `price_id`: `required`, `not_found`, `invalid`) cuando no es válida. |
+| `DELETE /me/plan_intent` | La quita. Siempre `200` con `{ "removed": true | false }`. |
+| `GET /me/context` | `plan_intent: null | { plan_code, price_id, plan_name, created_date }`. |
+
+Válida significa: el plan existe, está `active` y es público, y el precio (si se envía) es un precio activo de **ese** plan. Vive `PLANS.INTENT_TTL_DAYS` días (por defecto 7); luego al leerla responde `null` y la borra (cada escritura también limpia las filas vencidas, así que no hace falta un job). Se quita cuando nace una suscripción de la persona (de pago o de prueba) y cuando la persona cambia de plan. Recordar el plan a lo largo del registro es **estándar de la industria**.
+
+**`trial: true` nunca es un cobro.** La página de precios tiene un botón «Empezar prueba gratis» y otro «Suscribirme»; el primero no debe terminar en un pago si la prueba no está disponible. `POST /me/subscription` acepta `trial?: boolean`:
+
+- `trial: true` y hay prueba disponible: empieza como siempre (modo `start`, estado `trialing`, sin pago).
+- `trial: true` y no hay ninguna (ya se usó, o el precio no tiene): `409` con `data.reason: "trial_not_available"`. **No se crea ningún pago y no se canjea ningún cupón.**
+- La misma petición otra vez con la misma `Idempotency-Key` mientras la prueba corre responde la prueba de nuevo (`200`), nunca una segunda.
+- Sin `trial` (o `false`) nada cambia. `trial` forma parte de la huella de idempotencia: la misma llave con otro `trial` es un conflicto.
+
+Decirle al servidor lo que quisiste, en vez de dejar que lo adivine por el estado, es la **práctica común** para botones que pueden costar dinero.
+
 ## 4. Por qué se hizo así
 
 - **El catálogo es dato, no configuración.** Un cambio de precio en un archivo JSON necesita un despliegue y no se puede auditar ni lo puede hacer un admin. En tablas queda auditado y en vivo. Costo: una caché con una marca de invalidación, y reglas como "un precio usado nunca se edita", porque los clientes antiguos deben conservar lo que compraron.

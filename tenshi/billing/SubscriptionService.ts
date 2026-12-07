@@ -47,7 +47,7 @@ import { insertLogBackend } from "tenshi/utils/logsUtils";
 
 /** Why a subscription operation was refused. */
 export class SubscriptionError extends RuleError<"not_found" | "invalid_plan" | "already_canceled" | "invalid_request" | "idempotency_key_reused" | "nothing_to_resume" | "closing_scheduled"
-    | "no_scheduled_change" | "organization_closed"> {}
+    | "no_scheduled_change" | "organization_closed" | "trial_not_available"> {}
 
 /** The job that charges the renewal of a subscription with its saved payment method. */
 export const CHARGE_RENEWAL_JOB = "billing.charge_renewal";

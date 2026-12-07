@@ -12,6 +12,7 @@ import { User } from '@TenshiJS/entity/User';
 import { Log } from '@TenshiJS/entity/Log';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { requiredConsents } from '../support/consents';
 
 /*
     The emails of the auth flows really go through the transporter chosen by EMAIL.PROVIDER (here the
@@ -64,7 +65,7 @@ describeWithDb('e2e: register and forgot password send through the configured em
 
     it('register: the confirmation email goes through the provider, in the language of the user (es)', async () => {
         const register = await request(app).post('/auth/register').set('x-api-key', apiKey).send({
-            first_name: 'Correo', last_name: 'Prueba', email: emailOf('ana'), password: 'Valid#Pass1', role_code: 'CUSTOMER', language: 'es',
+            first_name: 'Correo', last_name: 'Prueba', email: emailOf('ana'), password: 'Valid#Pass1', role_code: 'CUSTOMER', language: 'es', consents: requiredConsents(),
         });
         expect(register.status).toBe(200);
         const email = lastEmailTo(emailOf('ana'));
@@ -80,7 +81,7 @@ describeWithDb('e2e: register and forgot password send through the configured em
 
     it('forgot password: the reset email goes through the provider (en by default)', async () => {
         await request(app).post('/auth/register').set('x-api-key', apiKey).send({
-            first_name: 'Mail', last_name: 'Test', email: emailOf('ben'), password: 'Valid#Pass1', role_code: 'CUSTOMER',
+            first_name: 'Mail', last_name: 'Test', email: emailOf('ben'), password: 'Valid#Pass1', role_code: 'CUSTOMER', consents: requiredConsents(),
         }).expect(200);
         const confirmation = lastEmailTo(emailOf('ben')).message.match(/\/confirm\/([A-Za-z0-9._-]+)/)[1];
         await request(app).get(`/confirmation_register/${confirmation}`).expect(200);

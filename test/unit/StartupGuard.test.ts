@@ -3,7 +3,7 @@ import path from 'path';
 import { randomBytes } from 'crypto';
 import { assertSafeProductionConfig, findProductionConfigProblems, readDevelopmentConfig } from '@TenshiJS/config/StartupGuard';
 import { normalizeConfig } from '@TenshiJS/config/ConfigManager';
-import { seedSuperAdmin } from '@TenshiJS/persistance/Seeder';
+import { seedSuperAdmin, seedSuperAdminAtStart } from '@TenshiJS/persistance/Seeder';
 import { runSetup } from '@TenshiJS/persistance/Setup';
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -134,6 +134,29 @@ describe('StartupGuard', () => {
         // An empty value is still "skipped": the setup does not create an administrator
         config.SUPER_ADMIN.PASSWORD = '';
         await expect(seedSuperAdmin({} as any, config)).resolves.toBe('skipped');
+    });
+
+    it('the start of the server warns, naming the keys and never the values, when the administrator is not valid, and stays quiet otherwise', async () => {
+        const config = normalizeConfig(JSON.parse(JSON.stringify(devConfig)));
+        config.SUPER_ADMIN.USER_EMAIL = 'not-an-email';
+        config.SUPER_ADMIN.PASSWORD = 'weakpassword';
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            await expect(seedSuperAdminAtStart({} as any, config)).resolves.toBe('invalid');
+            expect(warn).toHaveBeenCalledTimes(1);
+            const text = String(warn.mock.calls[0][0]);
+            expect(text).toContain('SUPER_ADMIN.USER_EMAIL');
+            expect(text).toContain('SUPER_ADMIN.PASSWORD');
+            expect(text).not.toContain('weakpassword');
+            expect(text).not.toContain('not-an-email');
+            // No administrator in the configuration: skipped, no warning
+            warn.mockClear();
+            config.SUPER_ADMIN.PASSWORD = '';
+            await expect(seedSuperAdminAtStart({} as any, config)).resolves.toBe('skipped');
+            expect(warn).not.toHaveBeenCalled();
+        } finally {
+            warn.mockRestore();
+        }
     });
 
     it('finds the tracked development configuration in the project folder', () => {

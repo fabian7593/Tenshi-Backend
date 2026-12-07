@@ -11,6 +11,9 @@ import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import { creationDeniedFor } from "@TenshiJS/builtin/organization/services/OrganizationCreation";
 import { pendingInvitationCount } from "@TenshiJS/builtin/organization/services/PendingInvitations";
 import { supportAccessService } from "@TenshiJS/builtin/organization/services/SupportAccessService";
+import { PlanIntentData, PlanIntentService } from "@TenshiJS/billing/PlanIntent";
+import ConsentRepository from "@TenshiJS/builtin/privacy/repositories/ConsentRepository";
+import { RequiredConsent, missingForAccount } from "@TenshiJS/privacy/RequiredConsents";
 
 /*
     The context of a session (GET /me/context): everything a web needs on every request in one answer, so it
@@ -47,6 +50,16 @@ export interface SessionContext {
     preferences: { locale: string; theme: string };
     /** The policy of the open sessions (AUTH.SESSIONS): the screen of sessions explains it */
     sessions: { max_per_user: number; on_limit: "close_oldest" | "refuse_new" };
+    /**
+     * The plan the person chose before paying (PUT /me/plan_intent, or plan_intent of the registration): null when there is none, it
+     * expired (PLANS.INTENT_TTL_DAYS), or the module billing is off. It belongs to the person: it is the same in every company
+     */
+    plan_intent: PlanIntentData | null;
+    /**
+     * The consents of PRIVACY.REQUIRED_CONSENTS the account has not accepted at their current version (a social login, which brings no
+     * consents, or a new version of a text); [] when it has them all. The backend only informs: the front end asks and sends POST /privacy/consents
+     */
+    consents_missing: RequiredConsent[];
 }
 
 export class ContextService {
@@ -98,7 +111,15 @@ export class ContextService {
             tenancy: isMultiTenant() ? "multi" : "single",
             preferences: await this.preferencesOf(userId, config.SERVER.DEFAULT_LANGUAGE),
             sessions: { max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT },
+            plan_intent: moduleRegistry.isActive("billing") ? await new PlanIntentService().get(userId) : null,
+            consents_missing: await this.consentsMissingOf(userId, config.PRIVACY.REQUIRED_CONSENTS),
         };
+    }
+
+    /** The [required] consents the account has not accepted at their current version (no query when nothing is required). */
+    private async consentsMissingOf(userId: string, required: RequiredConsent[]): Promise<RequiredConsent[]> {
+        if (required.length === 0) return [];
+        return missingForAccount(required, await new ConsentRepository().activeForUser(userId));
     }
 
     /** The locale and the theme of the user: its preferences when the module preferences is on, else the defaults. */

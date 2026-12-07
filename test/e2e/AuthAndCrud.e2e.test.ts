@@ -18,6 +18,7 @@ import { UnitDynamicCentral } from '@TenshiJS/entity/UnitDynamicCentral';
 import { createApp } from '@TenshiJS/app/App';
 import { renderEmail } from '@TenshiJS/services/EmailServices/EmailCatalog';
 import { TestItem } from '../support/entities/TestItem';
+import { requiredConsents } from '../support/consents';
 import { TestItemRoutes, TEST_ITEM_MODULE } from './fixtures/TestItemRoutes';
 import { describeWithDb, newRunId } from '../support/testEnv';
 import { grantForTest } from '../support/rbac';
@@ -90,7 +91,7 @@ describeWithDb('e2e: register, activate, login, CRUD, refresh, logout and securi
 
     async function register(who: string, extra: Record<string, unknown> = {}) {
         return api().post('/auth/register').set('x-api-key', apiKey).send({
-            first_name: 'E2E', last_name: who, email: emailOf(who), password: PASSWORD, role_code: 'CUSTOMER', ...extra
+            first_name: 'E2E', last_name: who, email: emailOf(who), password: PASSWORD, role_code: 'CUSTOMER', consents: requiredConsents(), ...extra
         });
     }
 

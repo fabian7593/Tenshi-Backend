@@ -4,6 +4,7 @@ import { PaymentError } from "@TenshiJS/payments/PaymentErrors";
 import { SubscriptionError } from "@TenshiJS/billing/SubscriptionService";
 import { CouponError } from "@TenshiJS/billing/CouponService";
 import { BillingDetailsError } from "@TenshiJS/billing/BillingDetails";
+import { PlanIntentError } from "@TenshiJS/billing/PlanIntent";
 
 /*
     The statuses of the errors of payments or subscriptions, the same for every route:
@@ -15,6 +16,7 @@ import { BillingDetailsError } from "@TenshiJS/billing/BillingDetails";
       idempotency_key_required                    400  (the header Idempotency-Key is missing)
       idempotency_key_reused                      422  (the same key with another request)
       coupons: not_found 404, the others 409 (not_redeemable, limit_reached, not_applicable), all with data { reason }
+      trial_not_available 409 with data { reason } (POST /me/subscription with trial: true and no trial to give: nothing is charged)
       payment_being_verified 409 (a payment of the user is "unknown")
       not_configured                              503  (which key is missing goes only to the log)
       provider_error / provider_unavailable       502  (the details of the provider only to the log)
@@ -39,11 +41,13 @@ export const PAYMENT_RULES: RuleTable[] = [
             closing_scheduled: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_RESUME_CLOSING", reason: "closing_scheduled" },
             no_scheduled_change: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_NO_SCHEDULED_CHANGE", reason: "no_scheduled_change" },
             organization_closed: { status: ConstStatusJson.CONFLICT, key: ConstMessagesJson.ORGANIZATION_IS_CLOSED, reason: "organization_closed" },
+            trial_not_available: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_TRIAL_NOT_AVAILABLE", reason: "trial_not_available" },
             idempotency_key_reused: KEY_REUSED,
         },
         otherwise: ConstStatusJson.VALIDATIONS,
     },
     { errorClass: BillingDetailsError, codes: {}, otherwise: ConstStatusJson.VALIDATIONS },
+    { errorClass: PlanIntentError, codes: {}, otherwise: ConstStatusJson.VALIDATIONS },
     {
         errorClass: CouponError,
         codes: { not_found: couponRefusal(ConstStatusJson.NOT_FOUND), idempotency_key_reused: KEY_REUSED },

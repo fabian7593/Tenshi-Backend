@@ -243,6 +243,8 @@ See [the configuration reference](../CONFIGURATION.md).
 
 The admin role follows the mode: `npm run tenancy:to-multi` and `tenancy:to-single` (which now asks for `migrate to single`) change it after a backup and a typed confirmation. Both ask for their typed confirmation, write a backup of the roles first and can run again: the second run changes nothing.
 
+**A database that is already multi-tenant with the old admin role: `tenancy:repair-roles`.** `tenancy:to-multi` stops on a database that is already `multi`, so before 2.1k4 there was no way to take the platform permissions (`subscription.*`, for example) from an admin role that kept them. `npm run tenancy:repair-roles` (after the build: `npm run tenancy:repair-roles:prod`) does only that: when the admin role is not as `multi` says (level 60, no permission that reaches the platform), it writes a backup of `roles` and `role_permissions` (`--backup-dir=` to choose where), asks you to type `repair roles` (or `--confirm`), fixes it in one transaction, records it in the audit log and prints what it removed and added. When nothing is wrong it says so and asks nothing, writes nothing. It refuses to run when `TENANCY.MODE` is not `multi` (a database that is still single uses `tenancy:to-multi`). The warning at start names this command. Backup, typed confirmation and a second run that changes nothing are the usual way to run a repair on production data (**industry standard**).
+
 
 ### 3.1 What phase 2.1i added to organizations
 

@@ -18,6 +18,7 @@ import { prompts } from '@TenshiJS/ai/prompts/PromptRegistry';
 import { JobWorker } from '@TenshiJS/queue/JobWorker';
 import { createApp } from '@TenshiJS/app/App';
 import { signAccessToken } from '../support/http';
+import { requiredConsents } from '../support/consents';
 import { describeWithDb, newRunId } from '../support/testEnv';
 import { useAnalystRole } from '../support/rbac';
 
@@ -49,7 +50,7 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
 
     async function registerAndLogin(who: string) {
         await api().post('/auth/register').set('x-api-key', apiKey)
-            .send({ first_name: 'AI', last_name: who, email: emailOf(who), password: PASSWORD, role_code: 'CUSTOMER' }).expect(200);
+            .send({ first_name: 'AI', last_name: who, email: emailOf(who), password: PASSWORD, role_code: 'CUSTOMER', consents: requiredConsents() }).expect(200);
         const email = [...sentEmails].reverse().find(e => e.toMail === emailOf(who));
         const token = email!.message.match(/\/confirm\/([A-Za-z0-9._-]+)/)![1];
         await api().get(`/confirmation_register/${token}`).expect(200);

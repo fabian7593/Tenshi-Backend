@@ -206,6 +206,7 @@ export const SUBSCRIBE_BODY = {
         plan_code: text("The plan to buy (GET /plans)"),
         price_id: { type: "integer", description: "One of the active prices of the plan (for example the yearly one); without it, the first price to sell" },
         coupon_code: text("A coupon to redeem with this request (GET /me/coupons/quote shows what it does); the same Idempotency-Key never redeems twice"),
+        trial: { type: "boolean", description: "true = the request only asks for the free trial: when the owner cannot have it (it was used, or the price has none) the answer is 409 trial_not_available and no payment is made. Without it (or false) a plan whose trial is not available is paid" },
         provider: text("The payment provider (GET /plans payment_providers)"), flow: text("direct, redirect..."),
         payment_method_token: text("The token of the payment method from the provider's client library (never card data)"),
         manual_method: text("For a provider that is paid by hand (a bank transfer)"),
@@ -308,6 +309,24 @@ export const COUPON_QUOTE = namedSchema("CouponQuote", {
                 charges: { type: ["integer", "null"], description: "For how many charges the discount lasts; null = every charge" },
             },
         },
+    },
+});
+
+/** The body of PUT /me/plan_intent (and plan_intent of POST /auth/register). */
+export const PLAN_INTENT_BODY = {
+    type: "object", required: ["plan_code"],
+    properties: {
+        plan_code: text("The code of an active, public plan (GET /plans)"),
+        price_id: { type: ["integer", "null"], description: "One of the active prices of that plan; null or missing = the plan only" },
+    },
+};
+
+/** plan_intent of GET /me/context and the answer of PUT /me/plan_intent: the plan a person chose before paying. */
+export const PLAN_INTENT = namedSchema("PlanIntent", {
+    type: "object", required: ["plan_code", "price_id", "plan_name", "created_date"],
+    properties: {
+        plan_code: text(), price_id: { type: ["integer", "null"] }, plan_name: text("The name of the plan"),
+        created_date: { type: "string", format: "date-time", description: "When it was chosen; it expires PLANS.INTENT_TTL_DAYS days later" },
     },
 });
 

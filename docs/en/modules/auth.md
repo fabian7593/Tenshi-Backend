@@ -473,6 +473,21 @@ Public (the API key, no JWT) and kept for 5 seconds, so a front end can show bef
 ```
 
 `password_recovery` is `true` when the email provider sends (or saves, `outbox`) emails; `two_factor` when `TWO_FACTOR.ENCRYPTION_KEY` is set; `oauth_providers` lists only the providers that are on and configured; `news_emails` when the module `email` is on; `languages` are the languages of the emails. It never has a secret, an address of the server or data of a user.
+### Register with a plan and with the terms (2.1k4)
+
+`POST /auth/register` accepts two more optional fields:
+
+```json
+{ "first_name": "Ana", "last_name": "Lopez", "email": "ana@example.com", "password": "Valid#Pass1",
+  "consents": [{ "type": "terms", "version": "2026-01" }, { "type": "privacy", "version": "2026-01" }],
+  "plan_intent": { "plan_code": "pro", "price_id": 12 } }
+```
+
+- **`consents`**: when `PRIVACY.REQUIRED_CONSENTS` is not empty, every required `type` must come with exactly the current `version`. If not: `400` with `data: { "reason": "consents_required", "missing": [{ "type": "terms", "version": "2026-01" }] }` and **nothing is created**. `GET /app/capabilities` has `required_consents` so the form knows what to ask before the first try.
+- **`plan_intent`**: the plan the visitor picked on the pricing page. It is saved for the account **after** the registration is committed and it never fails it: an unknown, archived or private plan, or a price that is not of that plan or is archived, is ignored (and logged). The front end reads it back from `GET /me/context` after the login and sends the person to pay. See [Billing](billing.md).
+
+Both are the usual practice of SaaS products: recording which version of the terms a person accepted, at the moment they accepted it, and remembering the plan across the sign-up are **industry standard**. See [Privacy](privacy.md) for the consents and what to do when a text changes.
+
 ## 3. How it works inside
 
 **The layers.** A request goes `route -> RequestHandlerBuilder -> controller -> service -> repository` ([request lifecycle](../core/request-lifecycle.md)). The routes are in `tenshi/builtin/auth/routers/` (`AuthRoutes`, `OAuthRoutes`, `SessionRoutes`), the controllers in `controllers/` (they only read the request and answer), the rules of the account routes in `services/AuthService.ts` (a refusal is an `AuthRuleError`, answered by `AUTH_RULES` of `utils/AuthErrorRules.ts`) and the logic of a login in `services/SessionService.ts`.

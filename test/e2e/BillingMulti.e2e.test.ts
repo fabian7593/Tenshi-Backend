@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { randomUUID } from 'crypto';
 import { Express } from 'express';
 import { In, Like, MoreThanOrEqual } from 'typeorm';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
@@ -17,6 +18,7 @@ import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
 import { useDirectAdd } from '../support/directAdd';
 import { deleteBillingRecordsOf } from '../support/billing';
+import { grantForTest } from '../support/rbac';
 
 /*
     in multi-tenant mode: the subscription, its usage counters and its redeemed coupons are
@@ -188,6 +190,35 @@ describeWithDb('e2e B1 multi-tenant: the plan, the counters and the coupons belo
         expect(unchanged.plan_code).toBe('pro');
         expect(unchanged.current_period_end!.getFullYear()).toBeLessThan(2099);
         expect(await ds.getRepository(Subscription).count({ where: { tenant_id: orgs.A, current_owner: orgs.A } })).toBe(1);
+    });
+
+    it('a role that is NOT the super admin, with the permission of the module SUBSCRIPTION and acting outside every company, reaches the subscriptions of all of them', async () => {
+        const ds = await Database.getInstance();
+        const subscriptionA = (await api().get('/me/subscription').set(as('ownerA'))).body.data.subscription.id;
+        // A platform role of its own (level 50, not a system role) that only holds subscription.get_all and subscription.update
+        const roleCode = randomUUID();
+        await ds.query("INSERT INTO roles (code, name, description, level, system_key, is_public, is_default, is_org_assignable) VALUES (?, 'Platform billing', 'Test role', 50, NULL, 0, 0, 0)", [roleCode]);
+        const revoke = await grantForTest(roleCode, ['subscription.get_all', 'subscription.update']);
+        try {
+            const user = await ds.getRepository(User).save(Object.assign(new User(), {
+                email: emailOf('platformRole'), first_name: 'Pia', last_name: 'Platform', password: await hashPassword(PASSWORD),
+                role_code: roleCode, account_status: 'active', is_active_from_email: true,
+            }));
+            ids.platformRole = String(user.id);
+            tokens.platformRole = (await api().post('/auth/login').set('x-api-key', apiKey).send({ email: emailOf('platformRole'), password: PASSWORD })).body.data.access_token;
+            expect((await api().get('/me/context').set(as('platformRole'))).body.data.organization).toBeNull();
+
+            // Outside every company: it lists the subscriptions of all of them (the one of A with its company) and edits one
+            const listed = await api().get(`/subscriptions?q=${run}`).set(as('platformRole'));
+            expect(listed.status).toBe(200);
+            expect(listed.body.data.find((item: any) => item.id === subscriptionA)).toEqual(expect.objectContaining({ organization_id: orgs.A, plan_code: 'pro' }));
+            expect((await api().put(`/subscriptions/${subscriptionA}`).set(as('platformRole')).send({ cancel_at_period_end: false })).status).toBe(200);
+            // It has no permission to give a plan (subscription.create): the module still decides
+            expect((await api().post('/subscriptions').set(as('platformRole')).send({ organization_id: orgs.A, plan_code: 'business' })).status).toBe(403);
+        } finally {
+            await revoke();
+            await ds.query('DELETE FROM roles WHERE code = ?', [roleCode]);
+        }
     });
 
     it('a plan given by the platform goes to the company it chose, not to the active one; without a company it is a 400; a closed one a 409', async () => {

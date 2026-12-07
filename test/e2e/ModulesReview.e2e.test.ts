@@ -18,6 +18,7 @@ import { Notification } from '@TenshiJS/entity/Notification';
 import { UnitDynamicCentral } from '@TenshiJS/entity/UnitDynamicCentral';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { requiredConsents } from '../support/consents';
 import { useAnalystRole } from '../support/rbac';
 
 /*
@@ -109,7 +110,7 @@ describeWithDb('e2e: review of every module route (right role, role without perm
         const key = { 'x-api-key': apiKey };
         expect((await api().post('/auth/register').set(key).send({ email: emailOf('x') })).status).toBe(400);
         // A role that is not public cannot register: 403
-        expect((await api().post('/auth/register').set(key).send({ first_name: 'A', last_name: 'E', email: emailOf('adm'), password: PASSWORD, role_code: ANALYST })).status).toBe(403);
+        expect((await api().post('/auth/register').set(key).send({ first_name: 'A', last_name: 'E', email: emailOf('adm'), password: PASSWORD, role_code: ANALYST, consents: requiredConsents() })).status).toBe(403);
         expect((await api().post('/auth/login').set(key).send({ email: emailOf('customer') })).status).toBe(400);
         expect((await api().post('/auth/logout').set(key)).status).toBe(400);
         expect((await api().post('/auth/logout_all').set(key)).status).toBe(400);

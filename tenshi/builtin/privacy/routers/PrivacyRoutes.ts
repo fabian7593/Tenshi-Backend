@@ -6,6 +6,7 @@ import PrivacyController from "@TenshiJS/builtin/privacy/controllers/PrivacyCont
  *
  *   GET    /privacy/consents             the history of the consents
  *   POST   /privacy/consents             { type, version }   grants one (PRIVACY.CONSENT_TYPES)
+ *   POST   /privacy/consents/batch       { consents: [{ type, version }] }   grants up to 20 at once, all or none
  *   DELETE /privacy/consents/:type       revokes the active consents of that type
  *   GET    /privacy/export               every personal data, as a JSON download
  *   DELETE /privacy/account              { password } or { code }   anonymizes and erases the account
@@ -28,6 +29,9 @@ class PrivacyRoutes extends GenericRoutes {
 
         this.router.post(`${base}/consents`, (req: Request, res: Response) =>
             controller().grantConsent(this.handler(req, res, "grantConsent")));
+
+        this.router.post(`${base}/consents/batch`, (req: Request, res: Response) =>
+            controller().grantConsents(this.handler(req, res, "grantConsents")));
 
         this.router.delete(`${base}/consents/:type`, (req: Request, res: Response) =>
             controller().revokeConsent(this.handler(req, res, "revokeConsent")));

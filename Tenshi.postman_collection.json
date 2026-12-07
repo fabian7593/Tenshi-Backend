@@ -49,7 +49,7 @@
                 "capabilities"
               ]
             },
-            "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\", renewal_notice_days and paypal_renewal), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5)."
+            "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\", renewal_notice_days and paypal_renewal), required_consents (PRIVACY.REQUIRED_CONSENTS), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5)."
           },
           "response": []
         },
@@ -540,7 +540,7 @@
           ]
         },
         {
-          "name": "POST /auth/register",
+          "name": "Create an account (the answer is the same whether the email already has one)",
           "request": {
             "method": "POST",
             "header": [
@@ -562,13 +562,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"email\": \"<email>\",\n    \"card_id\": 0,\n    \"first_name\": \"<first_name>\",\n    \"last_name\": \"<last_name>\",\n    \"user_name\": \"<user_name>\",\n    \"phone_number\": \"<phone_number>\",\n    \"bio\": \"<bio>\",\n    \"password\": \"<password>\",\n    \"gender\": \"<gender>\",\n    \"birth_date\": \"2026-01-01T00:00:00.000Z\",\n    \"country_iso_code\": \"<country_iso_code>\",\n    \"city_name\": \"<city_name>\",\n    \"postal_code\": \"<postal_code>\",\n    \"latitude\": 0,\n    \"longitude\": 0,\n    \"role_code\": \"<role_code>\",\n    \"language\": \"<language>\",\n    \"profile_picture_url\": \"<profile_picture_url>\",\n    \"is_active_from_email\": false,\n    \"account_status\": \"<account_status>\",\n    \"is_deleted\": false,\n    \"fail_login_number\": 0\n}",
+              "raw": "{\n    \"first_name\": \"Ana\",\n    \"last_name\": \"Example\",\n    \"email\": \"ana@example.com\",\n    \"password\": \"{{password}}\",\n    \"consents\": [\n        {\n            \"type\": \"terms\",\n            \"version\": \"2026-01\"\n        },\n        {\n            \"type\": \"privacy\",\n            \"version\": \"2026-01\"\n        }\n    ],\n    \"plan_intent\": {\n        \"plan_code\": \"pro\",\n        \"price_id\": 12\n    }\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "The body is the user (first_name, last_name, email, password and the optional fields of the user) plus two optional lists. consents: [{ type, version }] saved with the account in the same transaction; with PRIVACY.REQUIRED_CONSENTS set (GET /app/capabilities required_consents) the body must carry every required type at its current version, otherwise 400 with data { reason: \"consents_required\", missing: [{ type, version }] } and nothing is created. plan_intent: { plan_code, price_id? } is the plan the visitor chose on the price page; it is kept for the account (GET /me/context plan_intent) when the module billing is on. An invalid plan_intent (an unknown, archived or private plan, a price of another plan or an archived price) never breaks the registration: it is ignored, written to the log, and the visitor is told nothing."
           },
           "response": []
         },
@@ -2934,6 +2935,75 @@
           "response": []
         },
         {
+          "name": "Keep the plan the person chose before paying (it replaces the one there was)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/plan_intent",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "plan_intent"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"plan_code\": \"pro\",\n    \"price_id\": 12\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "For the web: the visitor picked a plan on the price page and has to sign in, confirm the email or create a company before paying, maybe on another device. The choice belongs to the PERSON (not to a company), it is only a wish (nothing is charged) and it is shown by GET /me/context as plan_intent. It is removed when a subscription of the person is born (a trial, a payment) or the person picks another plan, and it expires PLANS.INTENT_TTL_DAYS days after it was chosen. The plan must exist, be active and public, and price_id (optional) must be an active price of it; otherwise 400 with data.errors (plan_code or price_id). POST /auth/register accepts the same object as plan_intent, but there an invalid one is ignored."
+          },
+          "response": []
+        },
+        {
+          "name": "Forget the plan the person chose before paying",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/plan_intent",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "plan_intent"
+              ]
+            },
+            "description": "It does not fail when there was none: data.removed says whether a choice was removed."
+          },
+          "response": []
+        },
+        {
           "name": "The plan and the subscription of the user (of the active organization in multi-tenant mode), with the dates that matter",
           "request": {
             "method": "GET",
@@ -3003,7 +3073,7 @@
                 }
               }
             },
-            "description": "A plan with a free trial starts it for the owner (once per user, or once per owner account when PLANS.TRIAL_PER_OWNER_ACCOUNT is on). With PLANS.TRIAL_PAYMENT_METHOD \"end\" (GET /app/capabilities billing.trial_payment_method) the trial starts with no payment method and the answer has payment null. With \"start\" the answer has a payment of purpose trial_setup (amount 0): the client follows payment.next_action to save a payment method, nothing is charged, and the subscription becomes trialing only when the method is saved (until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing."
+            "description": "A plan with a free trial starts it for the owner (once per user, or once per owner account when PLANS.TRIAL_PER_OWNER_ACCOUNT is on). With PLANS.TRIAL_PAYMENT_METHOD \"end\" (GET /app/capabilities billing.trial_payment_method) the trial starts with no payment method and the answer has payment null. With \"start\" the answer has a payment of purpose trial_setup (amount 0): the client follows payment.next_action to save a payment method, nothing is charged, and the subscription becomes trialing only when the method is saved (until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing. Send trial: true when the person only asked for the free trial: if the owner cannot have it (it was used, even a second ago in another tab, or the price has none) the answer is 409 with data { reason: \"trial_not_available\" } and NO payment is made and no coupon is redeemed; without trial (or false) a plan whose trial is not available is paid. The same Idempotency-Key repeated after the trial started answers the trial again (200)."
           },
           "response": []
         },
@@ -10453,6 +10523,45 @@
                 "consents",
                 "{{type}}"
               ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /privacy/consents/batch",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/privacy/consents/batch",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "privacy",
+                "consents",
+                "batch"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           },
           "response": []

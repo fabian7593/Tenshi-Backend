@@ -19,6 +19,7 @@ import {
     TO_MULTI_CONFIRMATION, TO_SINGLE_CONFIRMATION, TenancyMigrationError, migrateToMulti, migrateToSingle, planToMulti, planToSingle,
 } from '@TenshiJS/tenancy/TenancyMigration';
 import { adminRoleProblems } from '@TenshiJS/rbac/AdminRole';
+import { REPAIR_ROLES_CONFIRMATION, planRepairRoles, repairRoles } from '@TenshiJS/tenancy/RoleRepair';
 import { User } from '@TenshiJS/entity/User';
 import { hashPassword } from '@TenshiJS/utils/encryptionUtils';
 import UserSessionRepository from '@TenshiJS/builtin/auth/repositories/UserSessionRepository';
@@ -322,6 +323,29 @@ describeWithDb('integration: the tenant filter, the last owner and the move betw
         // Again: nothing to change
         expect((await migrateToSingle(ds, moduleRegistry, { confirmation: TO_SINGLE_CONFIRMATION, backupDir: BACKUP_DIR })).result)
             .toEqual({ mode: 'single', roleChanged: false, grantsRemoved: 0, grantsAdded: 0 });
+    });
+
+    it('repair-roles: a database that is already multi-tenant with the single-mode admin role gets the multi-tenant shape: confirmation, backup, audit, and it can run again', async () => {
+        // After the move back the database has organizations and the admin of single mode: to-multi would stop here (it moves data), repair-roles is the way
+        expect(await admin()).toEqual(expect.objectContaining({ level: 80, is_org_assignable: 0 }));
+        expect(await planRepairRoles(ds)).toEqual([expect.stringContaining('level 80'), expect.stringContaining('permission(s) that reach the whole platform')]);
+        // Without the written confirmation nothing changes and no backup is written
+        await expect(repairRoles(ds, moduleRegistry, { confirmation: 'yes', backupDir: BACKUP_DIR })).rejects.toThrow(REPAIR_ROLES_CONFIRMATION);
+        expect(await admin()).toEqual(expect.objectContaining({ level: 80 }));
+
+        const fixed = await repairRoles(ds, moduleRegistry, { confirmation: REPAIR_ROLES_CONFIRMATION, backupDir: BACKUP_DIR });
+        expect(fixed.result).toEqual(expect.objectContaining({ mode: 'multi', roleChanged: true }));
+        expect(fixed.result!.grantsRemoved).toBeGreaterThan(0);
+        const backup = fs.readFileSync(fixed.backupFile!, 'utf8');
+        expect(backup).toContain('roles');
+        expect(backup).toContain('role_permissions');
+        expect(await admin()).toEqual(expect.objectContaining({ level: 60, is_org_assignable: 1 }));
+        expect(await adminRoleProblems(ds.manager, 'multi')).toEqual([]);
+        const audited = await ds.query("SELECT changes FROM audit_logs WHERE action = 'role.permissions_changed' AND created_date >= ?", [startedAt]);
+        expect(audited.some((row: any) => String(row.changes).includes('tenancy:repair-roles'))).toBe(true);
+
+        // Again: it is right, so it asks nothing, writes no backup and changes nothing
+        expect(await repairRoles(ds, moduleRegistry, { confirmation: null, backupDir: BACKUP_DIR })).toEqual({ problems: [], backupFile: null, result: null });
     });
 
     it('multi -> single is refused while there are several organizations', async () => {

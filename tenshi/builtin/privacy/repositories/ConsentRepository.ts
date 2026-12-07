@@ -57,6 +57,12 @@ export default class ConsentRepository extends GenericRepository {
         return this.getRepository().find({ where: { user_id: userId }, order: { granted_at: "DESC", id: "DESC" } });
     }
 
+    /** The consents of [userId] that were not revoked (what the account has accepted today), in any order. */
+    async activeForUser(userId: string): Promise<Consent[]> {
+        await this.ready();
+        return this.getRepository().find({ where: { user_id: userId, revoked_at: IsNull() } });
+    }
+
     async deleteForUser(userId: string): Promise<void> {
         await this.ready();
         await this.getRepository().delete({ user_id: userId });

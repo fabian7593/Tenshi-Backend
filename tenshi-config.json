@@ -354,6 +354,7 @@
     },
     "PRIVACY": {
         "CONSENT_TYPES": ["terms", "privacy", "marketing"],
+        "REQUIRED_CONSENTS": [{ "type": "terms", "version": "2026-01" }, { "type": "privacy", "version": "2026-01" }],
         "REAUTH_MAX_AGE_SECONDS": 300
     },
     "QUEUE": {
@@ -418,6 +419,7 @@
         "RENEWAL_NOTICE_DAYS": 7,
         "TRIAL_PER_OWNER_ACCOUNT": true,
         "TRIAL_PAYMENT_METHOD": "end",
+        "INTENT_TTL_DAYS": 7,
         "MAINTENANCE_INTERVAL_MINUTES": 60
     },
     "PAYMENTS": {

@@ -60,6 +60,8 @@ export interface Capabilities {
      * "automatic") while PayPal is on, null when it is not.
      */
     billing: { trial_payment_method: "end" | "start"; renewal_notice_days: number; paypal_renewal: "manual" | "automatic" | null } | null;
+    /** PRIVACY.REQUIRED_CONSENTS: the consents the sign-up form asks, each at the version in force ([] = none) */
+    required_consents: Array<{ type: string; version: string }>;
     /** The policy of the open sessions (AUTH.SESSIONS) */
     sessions: { max_per_user: number; on_limit: "close_oldest" | "refuse_new" };
     /** The module email is on: the emails of news, with their one-click unsubscribe and the switch of the profile */
@@ -115,6 +117,7 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
             renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS,
             paypal_renewal: isModuleActive("payments") && config.PAYMENTS.PROVIDERS.PAYPAL?.ENABLED === true ? (config.PAYMENTS.PROVIDERS.PAYPAL.RENEWAL === "automatic" ? "automatic" : "manual") : null,
         } : null,
+        required_consents: config.PRIVACY.REQUIRED_CONSENTS.map(item => ({ type: item.type, version: item.version })),
         sessions: { max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT },
         news_emails: isModuleActive("email"),
         languages: availableEmailLanguages(),

@@ -20,6 +20,8 @@ import PlanPriceRoutes, { PLAN_PRICE_MODULE } from "@TenshiJS/builtin/billing/ro
 import CouponRoutes, { COUPON_MODULE } from "@TenshiJS/builtin/billing/routers/CouponRoutes";
 import { BILLING_PERMISSION } from "@TenshiJS/builtin/billing/controllers/BillingController";
 import { billingPrivacyHandler } from "@TenshiJS/builtin/billing/privacy/BillingPrivacy";
+import { registerPlanIntentSubscribers } from "@TenshiJS/builtin/billing/subscribers/PlanIntentSubscribers";
+import { PlanIntent } from "@TenshiJS/entity/PlanIntent";
 
 /**
  * Module billing: the plans, the subscriptions of the users and their quotas. A paid plan is bought
@@ -33,7 +35,7 @@ export const billingModule = defineModule({
     routes: () => [new BillingRoutes(), new PlanRoutes(), new PlanPriceRoutes(), new CouponRoutes()],
     // The plans and their prices, limits, features and credits live in these tables
     entities: [Subscription, UsageCounter, Plan, PlanPrice, PlanLimit, PlanFeature, PlanCredit,
-               BillingTrial, SubscriptionChange, SubscriptionPeriod, Coupon, CouponRedemption, BillingDetails],
+               BillingTrial, SubscriptionChange, SubscriptionPeriod, Coupon, CouponRedemption, BillingDetails, PlanIntent],
     // B1, multi-tenant: the subscription, its counters, trials, changes and periods, and the redeemed
     // coupons belong to the organization (plans, prices and coupons are of the platform, shared)
     tenantEntities: [Subscription, UsageCounter, BillingTrial, SubscriptionChange, SubscriptionPeriod, CouponRedemption],
@@ -45,6 +47,8 @@ export const billingModule = defineModule({
     ],
     // The feature flags of a plan (plan_features) need the plan of each user
     onLoad: () => registerBilling(),
+    // The plan a person chose before paying goes away when a subscription is born or the person picks another plan
+    subscribers: (bus) => registerPlanIntentSubscribers(bus),
     // The sample plans of an empty table, or the one-time import of an old PLANS.CATALOG
     seed: (dataSource) => seedPlans(dataSource),
     privacy: [billingPrivacyHandler],

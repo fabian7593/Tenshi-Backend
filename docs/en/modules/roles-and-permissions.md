@@ -236,6 +236,10 @@ In `multi` mode with `TENANCY.ORG_CUSTOM_ROLES` on, each company can change **it
 
 Why it was built this way, and what else was considered: [ADR 0021](../adr/0021-roles-per-company.md).
 
+### 3.3 Repairing the admin role of a multi-tenant database (2.1k4)
+
+If a database is already `multi` and the admin role still has level 80 or permissions of the platform scope (the start warns with `adminRoleProblems`), run `npm run tenancy:repair-roles` (`:prod` after the build). It makes the admin role what `multi` says (level 60, `is_org_assignable`, no permission that reaches the whole platform, the client and admin permissions it must hold to give those roles), after a backup of `roles` and `role_permissions` and the typed confirmation `repair roles`. It deletes no role and no user, is audited (`role.permissions_changed`, `via: "tenancy:repair-roles"`) and a second run changes nothing. A role that is **not** the super admin can still hold platform permissions such as `subscription.get_all` on purpose: used outside any company it reaches the subscriptions of all companies (inside a company it does not). See [multi-tenant](multi-tenant.md).
+
 ## 4. Why it was built this way
 
 - **One role per user.** Several roles per user would make every check ambiguous: which `role` goes in the JWT, which level counts for anti-escalation, which role does the audit show. A combination of permissions is simply **another role**, created in one request. Cost: no "user is both support and billing". If you need it later, a `user_roles` table can be added; `PermissionService.rolesOf()` is the one place that would change. See [ADR 0002](../adr/0002-one-role-per-user.md).

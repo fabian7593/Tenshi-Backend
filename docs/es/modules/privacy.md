@@ -234,6 +234,31 @@ sequenceDiagram
 5. **Nunca el último super admin.** El handler del perfil se niega (409) a borrar al último super admin activo: siempre debe haber uno.
 6. **El id anónimo es aleatorio** (`deleted-` más un token aleatorio). Un hash del id del usuario se podría rastrear de vuelta; un id aleatorio no.
 
+### Consentimientos requeridos con versión (2.1k4)
+
+`PRIVACY.REQUIRED_CONSENTS` es una lista de `{ type, version }` (por ejemplo `terms` y `privacy` en `2026-01`; por defecto `[]`, el `tenshi-config.json` del repositorio pone esos dos). Una lista mala detiene el arranque y `config check` nombra el problema; con `billing` activo y la lista vacía el arranque avisa.
+
+| Dónde | Qué hace |
+|-------|----------|
+| `GET /app/capabilities` (público) | `required_consents`: lo que el formulario de registro debe pedir. |
+| `POST /auth/register` | `400 consents_required` con `data.missing` cuando falta un consentimiento requerido o tiene otra versión. No se crea nada. |
+| `GET /me/context` | `consents_missing`: lo que esta cuenta no ha aceptado en la versión **actual** (cuenta el último permiso de cada tipo que no fue revocado). `[]` si todo está aceptado o nada se exige. |
+| `POST /privacy/consents` | Acepta uno (`{ type, version }`). |
+| `POST /privacy/consents/batch` | Acepta varios en una transacción: `{ "consents": [{ "type": "terms", "version": "2026-01" }, ...] }`, hasta 20, **todos o ninguno** (`400` si uno no es válido o la lista está vacía). Un evento `consent.granted` por consentimiento. |
+
+**Una versión nueva de un texto.** Sube la `version` en la configuración (es live): toda cuenta verá ese consentimiento en `consents_missing` hasta aceptar la versión nueva, y los registros nuevos deben enviarla. Los permisos viejos quedan en el historial como prueba de qué se aceptó y cuándo. Pedir de nuevo cuando el texto cambia, y guardar la versión junto a la fecha, es **estándar de la industria** (es lo que esperan las auditorías tipo GDPR).
+
+**¿Cuál elijo? Bloquear en el front o en el backend**
+
+| | Bloquea el front (lo normal) | Bloquea el backend |
+|---|------------------------------|--------------------|
+| Cómo | La app lee `consents_missing` después del login y muestra la pantalla de aceptar antes de todo. | Un middleware de tu proyecto responde `403` en todas las rutas (menos `/privacy/*`, `/me/context` y el login) mientras la cuenta tenga consentimientos pendientes. |
+| Bueno | Simple; un solo lugar decide la pantalla; nada que romper en la API. | Nadie puede saltárselo con un script o una app vieja. |
+| Malo | Un script con un token todavía puede llamar a la API. | Una regla más en cada petición y todos los clientes deben manejar el `403`. |
+| Elígelo cuando | Una app web o móvil normal. La mayoría de proyectos. | La ley o un contrato dice que nada puede pasar antes de aceptar (salud, finanzas). |
+
+El backend **solo informa**, a propósito: si una cuenta sin la versión nueva puede seguir usando el producto es una decisión del producto, no del framework (unos dejan usarlo un tiempo, otros bloquean de inmediato), y un framework que bloquea por su cuenta también dejaría fuera a la gente de las mismas rutas que necesita para aceptar. Bloquear en el front e informar desde la API es la **práctica común**; bloquear en la API es la opción más estricta que algunos sectores necesitan. Para bloquear en el backend, lee `consents_missing` con `ContextService` (o `ConsentRepository.activeForUser` y `missingForAccount` de `tenshi/privacy/RequiredConsents.ts`) en un middleware que registras en `index.ts`, y deja pasar las rutas de privacidad, `/me/context` y el login.
+
 ## 4. Por qué se hizo así
 
 - **Decisión:** un handler por módulo, registrado en `defineModule`, en lugar de una gran función «borrar usuario» en el módulo de privacidad. El módulo que es dueño de una tabla es el que sabe qué hacer con ella ([ADR 0008](../adr/0008-modules-as-single-source-of-truth.md)). Un módulo nuevo que olvida su handler es un punto fácil de detectar en la revisión.

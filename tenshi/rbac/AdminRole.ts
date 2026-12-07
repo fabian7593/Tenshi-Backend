@@ -17,7 +17,7 @@ import { holdAdminPermissions, holdClientPermissions } from "tenshi/rbac/RbacSee
 
     applyAdminRole() brings the database to one of the two shapes. It runs inside a transaction, can run again (a
     second run changes nothing) and never deletes a role, a permission or a user. npm run tenancy:to-multi,
-    tenancy:to-single and tenancy:admin-role call it (always after a backup and a written confirmation).
+    tenancy:to-single and tenancy:repair-roles call it (always after a backup and a written confirmation).
 */
 
 /** What a run changed. */

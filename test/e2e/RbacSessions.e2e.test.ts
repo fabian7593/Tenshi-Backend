@@ -14,6 +14,7 @@ import { AuditLog } from '@TenshiJS/entity/AuditLog';
 import { UnitDynamicCentral } from '@TenshiJS/entity/UnitDynamicCentral';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { requiredConsents } from '../support/consents';
 
 /*
     end to end: the roles and permissions in the database (escalation attempts answer
@@ -195,7 +196,7 @@ describeWithDb('e2e: roles and permissions in the database, sessions and the man
         try {
             expect((await api().put(`/roles/${JUNIOR}`).set(as('root')).send({ is_default: true, is_public: true })).status).toBe(200);
             const registered = await api().post('/auth/register').set('x-api-key', apiKey)
-                .send({ first_name: 'Ana', last_name: 'Ejemplo', email: emailOf('defaulted'), password: PASSWORD });
+                .send({ first_name: 'Ana', last_name: 'Ejemplo', email: emailOf('defaulted'), password: PASSWORD, consents: requiredConsents() });
             expect(registered.status).toBe(200);
             const user = await (await Database.getInstance()).getRepository(User).findOne({ where: { email: emailOf('defaulted') } });
             expect(user?.role_code).toBe(JUNIOR);

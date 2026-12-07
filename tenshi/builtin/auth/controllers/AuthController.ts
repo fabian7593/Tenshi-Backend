@@ -68,7 +68,8 @@ export default class AuthController extends GenericController{
 
             let checked: CheckedRegistration;
             try {
-                checked = await this.auth.checkRegistration(reqHandler, userBody, reqHandler.getRequest().body?.consents);
+                const body = reqHandler.getRequest().body;
+                checked = await this.auth.checkRegistration(reqHandler, userBody, body?.consents, body?.plan_intent);
             } catch (error) {
                 return this.answerError(reqHandler, error);
             }

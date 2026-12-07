@@ -171,12 +171,20 @@ describe('validateAnswers and the modules', () => {
             expect.stringContaining('shape must be one of'), 'customRoles must be true or false', 'directAdd must be true or false',
             'supportAccess must be "off", "read" or "write"', 'trialPaymentMethod must be "end" or "start"', 'paypalRenewal must be "manual" or "automatic"', expect.stringContaining('payments must be a list with'), expect.stringContaining('ai.provider must be one of'), 'ai.model must be a model name without spaces',
             'ai.credits must be true or false', 'ai.pausePercent must be a whole number from 1 to 100', 'ai.embeddings must be "local" or "ai"', 'cache must be "memory" or "redis"',
-            'files must be "local" or "s3"', expect.stringContaining('email must be one of'), 'superAdminEmail must be an email address',
+            'files must be "local" or "s3"', expect.stringContaining('email must be one of'), expect.stringContaining('superAdminEmail must be an email address'),
         ]);
         expect(validateAnswers({ ...defaultAnswers(), modules: ['nope', 'config'] }, CATALOG)).toEqual([
             expect.stringContaining('there is no module "nope" (optional modules: queue, webhooks'), 'the module "config" is core: it is always on, do not list it',
         ]);
         expect(validateAnswers({ ...defaultAnswers(), name: 'x'.repeat(101), description: 'x'.repeat(301), ai: { ...defaultAnswers().ai, model: '' }, db: undefined } as any, CATALOG).length).toBeGreaterThan(3);
+    });
+
+    it('the email of the administrator follows EMAIL_REGEX (the same rule as the setup), not a rule of its own', () => {
+        // The old check of the wizard accepted these; the login would refuse them
+        for (const email of ['a..b@example.com', '.ana@example.com', 'ana@example..com']) {
+            expect(validateAnswers({ ...defaultAnswers(), superAdminEmail: email }, CATALOG)).toEqual([expect.stringContaining('superAdminEmail must be an email address')]);
+        }
+        expect(validateAnswers({ ...defaultAnswers(), superAdminEmail: 'ana.b+x@example.com' }, CATALOG)).toEqual([]);
     });
 
     it('the shape sets the tenancy and its switches; they must agree; custom roles need multi', () => {

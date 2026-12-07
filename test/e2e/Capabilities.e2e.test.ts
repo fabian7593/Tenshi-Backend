@@ -14,6 +14,7 @@ import { Log } from '@TenshiJS/entity/Log';
 import { AuditLog } from '@TenshiJS/entity/AuditLog';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { requiredConsents } from '../support/consents';
 
 /*
     end to end: GET /app/capabilities (public: API key, no JWT) says what the backend offers, from the configuration and the
@@ -24,7 +25,7 @@ const run = newRunId();
 const startedAt = new Date(Date.now() - 5000);
 const config = ConfigManager.getInstance().getConfig();
 const apiKey = config.SERVER.SECRET_API_KEY;
-const KEYS = ['billing', 'languages', 'news_emails', 'notifications', 'oauth_providers', 'password_recovery', 'registration', 'require_email_confirmation', 'saas', 'sessions', 'tenancy', 'two_factor'];
+const KEYS = ['billing', 'languages', 'news_emails', 'notifications', 'oauth_providers', 'password_recovery', 'registration', 'require_email_confirmation', 'required_consents', 'saas', 'sessions', 'tenancy', 'two_factor'];
 
 describeWithDb('e2e: GET /app/capabilities', () => {
     let app: Express;
@@ -148,7 +149,7 @@ describeWithDb('e2e: GET /app/capabilities', () => {
     it('AUTH.REGISTRATION_ENABLED = false closes POST /auth/register with 403 registration_disabled (and creates nothing)', async () => {
         config.AUTH.REGISTRATION_ENABLED = false;
         const email = `${run}-closed@example.com`;
-        const res = await api().post('/auth/register').set('x-api-key', apiKey).send({ email, password: 'Valid#Pass1', first_name: 'No', last_name: 'Way', language: 'en' });
+        const res = await api().post('/auth/register').set('x-api-key', apiKey).send({ email, password: 'Valid#Pass1', first_name: 'No', last_name: 'Way', language: 'en', consents: requiredConsents() });
         expect(res.status).toBe(403);
         expect(res.body.data).toEqual({ reason: 'registration_disabled' });
         expect(await (await Database.getInstance()).getRepository(User).count({ where: { email } })).toBe(0);

@@ -9,6 +9,7 @@ import {
 import { tenancyProblems } from "tenshi/tenancy/Tenancy";
 import { uploadsProblems } from "tenshi/uploads/UploadSettings";
 import { embeddingsProblems } from "tenshi/embeddings/EmbeddingsSettings";
+import { requiredConsentProblems } from "tenshi/privacy/RequiredConsents";
 
 /*
     The modules of the application and their rules (see defineModule.ts for what a module declares).
@@ -192,6 +193,8 @@ export class ModuleRegistry {
         }
         // Single or multi-tenant (a typo never runs as single)
         problems.push(...tenancyProblems(config));
+        // The consents every account must accept (the core module privacy is always on)
+        problems.push(...requiredConsentProblems(config));
         // The parts of a resumable upload with S3 are 5 MB at least
         if (this.modules.has("uploads") && this.enabledIn(config, "uploads")) {
             problems.push(...uploadsProblems(config));
@@ -214,6 +217,10 @@ export class ModuleRegistry {
             } else if (definition.core && modules[name] === false) {
                 warnings.push(`MODULES.${name} is a core module: it is always on (false is ignored)`);
             }
+        }
+        // Payment providers ask for the terms and the privacy policy of the seller
+        if (this.modules.has("billing") && this.enabledIn(config, "billing") && (config.PRIVACY?.REQUIRED_CONSENTS ?? []).length === 0) {
+            warnings.push("MODULES.billing is on but PRIVACY.REQUIRED_CONSENTS is empty: payment providers ask for terms and a privacy policy, so list them (for example terms and privacy with the version of each text) and the registration will ask for them");
         }
         return warnings;
     }

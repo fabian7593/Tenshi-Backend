@@ -13,7 +13,8 @@ import { eventBus } from "@TenshiJS/events/EventBus";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { blockToken, normalizeToken } from "@TenshiJS/utils/nodeCacheUtils";
 import ConsentRepository from "@TenshiJS/builtin/privacy/repositories/ConsentRepository";
-import { isKnownConsentType, parseConsent } from "@TenshiJS/builtin/privacy/validations/ConsentValidations";
+import { isKnownConsentType, parseConsent, parseConsentList } from "@TenshiJS/builtin/privacy/validations/ConsentValidations";
+import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { PrivacyService } from "@TenshiJS/builtin/privacy/services/PrivacyService";
 import { TwoFactorService } from "@TenshiJS/builtin/auth/services/TwoFactorService";
 import { AccountLock } from "@TenshiJS/builtin/auth/services/AccountLock";
@@ -88,6 +89,37 @@ export default class PrivacyController extends GenericController {
             const saved = await this.consents.grant(userId, consent, reqHandler.getResponse().locals.ipAddress ?? null);
             await eventBus.publish("consent.granted", { userId, type: consent.type, version: consent.version, context: eventContextOf(reqHandler.getResponse()) });
             return httpExec.successAction(consentToResponse(saved), ConstMessagesJson.CONSENT_GRANTED);
+        } catch (error) {
+            return httpExec.generalError(error, reqHandler.getMethod(), this.getControllerName());
+        }
+    }
+
+    /**
+     * POST /privacy/consents/batch { consents: [{ type, version }] }: grants several consents at once (at most 20), all or none: one
+     * of an unknown type, or an empty list, is a 400 and nothing is saved. It is how a screen that asks the account to accept the
+     * new terms and privacy policy (GET /me/context consents_missing) answers with one call.
+     */
+    async grantConsents(reqHandler: RequestHandler): Promise<any> {
+        const httpExec = this.httpExec(reqHandler);
+        try {
+            const raw = reqHandler.getRequest().body?.consents;
+            const list = Array.isArray(raw) && raw.length > 0 ? parseConsentList(raw) : null;
+            if (list === null) {
+                return httpExec.validationError(ConstMessagesJson.CONSENT_TYPE_UNKNOWN);
+            }
+            const userId = this.userId(reqHandler);
+            const ipAddress = reqHandler.getResponse().locals.ipAddress ?? null;
+            const saved = await withTransaction(async (manager) => {
+                const repository = this.consents.withManager(manager);
+                const rows: Consent[] = [];
+                for (const consent of list) rows.push(await repository.grant(userId, consent, ipAddress));
+                return rows;
+            });
+            const context = eventContextOf(reqHandler.getResponse());
+            for (const consent of list) {
+                await eventBus.publish("consent.granted", { userId, type: consent.type, version: consent.version, context });
+            }
+            return httpExec.successAction(saved.map(consentToResponse), ConstMessagesJson.CONSENT_GRANTED);
         } catch (error) {
             return httpExec.generalError(error, reqHandler.getMethod(), this.getControllerName());
         }

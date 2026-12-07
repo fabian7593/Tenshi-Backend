@@ -15,6 +15,11 @@ const state = {
     roleCalls: [] as Array<[string, string | null]>,
     pending: 0,
     pendingCalls: [] as Array<Record<string, unknown>>,
+    billingOn: true,
+    planIntent: null as Record<string, unknown> | null,
+    planIntentCalls: [] as string[],
+    consents: [] as Array<Record<string, unknown>>,
+    consentCalls: [] as string[],
 };
 
 jest.mock('@TenshiJS/rbac/PermissionService', () => ({
@@ -27,8 +32,15 @@ jest.mock('@TenshiJS/rbac/PermissionService', () => ({
 jest.mock('@TenshiJS/modules/ModuleRegistry', () => ({
     moduleRegistry: {
         list: () => [{ name: 'preferences' }, { name: 'billing' }, { name: 'audit' }],
-        isActive: (name: string) => name === 'audit' || (name === 'preferences' && state.preferencesOn),
+        isActive: (name: string) => name === 'audit' || (name === 'preferences' && state.preferencesOn) || (name === 'billing' && state.billingOn),
     },
+}));
+jest.mock('@TenshiJS/billing/PlanIntent', () => ({
+    PlanIntentService: class { async get(userId: string) { state.planIntentCalls.push(userId); return state.planIntent; } },
+}));
+jest.mock('@TenshiJS/builtin/privacy/repositories/ConsentRepository', () => ({
+    __esModule: true,
+    default: class { async activeForUser(userId: string) { state.consentCalls.push(userId); return state.consents; } },
 }));
 jest.mock('@TenshiJS/tenancy/Tenancy', () => ({ isMultiTenant: () => state.multi }));
 jest.mock('@TenshiJS/tenancy/Memberships', () => ({ organizationSummaryOf: async () => state.summary }));
@@ -54,7 +66,43 @@ describe('ContextService: the context of a session with partial data', () => {
         Object.assign(state, {
             multi: true, preferencesOn: true, preferences: {}, account: null, role: null, denied: null, deniedCalls: [], roleCalls: [],
             summary: { name: 'Bakery', closesAt: null }, pending: 0, pendingCalls: [],
+            billingOn: true, planIntent: null, planIntentCalls: [], consents: [], consentCalls: [],
         });
+    });
+
+    it('the plan chosen before paying comes only with the module billing on; the consents missing are the required ones not accepted at their version', async () => {
+        const required = config.PRIVACY.REQUIRED_CONSENTS;
+        const original = [...required];
+        try {
+            required.splice(0, required.length, { type: 'terms', version: '2026-02' }, { type: 'privacy', version: '2026-01' });
+            state.planIntent = { plan_code: 'pro', price_id: 3, plan_name: 'Pro', created_at: '2026-12-07T10:00:00.000Z' };
+            state.consents = [
+                // terms accepted only at an older version: missing; privacy accepted at the current one: not missing
+                { id: 1, type: 'terms', version: '2026-01', granted_at: '2026-11-01T00:00:00.000Z', revoked_at: null },
+                { id: 2, type: 'privacy', version: '2026-01', granted_at: '2026-11-01T00:00:00.000Z', revoked_at: null },
+            ];
+            const context = await service.contextOf({ id: 'u-1', role: 'client' } as any);
+            expect(context.plan_intent).toEqual(state.planIntent);
+            expect(state.planIntentCalls).toEqual(['u-1']);
+            expect(context.consents_missing).toEqual([{ type: 'terms', version: '2026-02' }]);
+            expect(state.consentCalls).toEqual(['u-1']);
+
+            // Billing off: no plan intent and no query for it
+            state.billingOn = false;
+            state.planIntentCalls = [];
+            const off = await service.contextOf({ id: 'u-1', role: 'client' } as any);
+            expect(off.plan_intent).toBeNull();
+            expect(state.planIntentCalls).toEqual([]);
+
+            // Nothing required: no consents missing and no query of the consents
+            required.splice(0, required.length);
+            state.consentCalls = [];
+            const none = await service.contextOf({ id: 'u-1', role: 'client' } as any);
+            expect(none.consents_missing).toEqual([]);
+            expect(state.consentCalls).toEqual([]);
+        } finally {
+            required.splice(0, required.length, ...original);
+        }
     });
 
     it('a token without role, organization or e-mail, and an account that is gone: empty values, never a guess', async () => {
@@ -140,6 +188,8 @@ describe('ContextService: the context of a session with partial data', () => {
     });
 
     it('preferences: the module off gives the defaults; a value of another type is ignored', async () => {
+        // Only preferences and audit in play here: the list of modules on stays short and readable
+        state.billingOn = false;
         state.preferencesOn = false;
         state.preferences = { language: 'es', theme: 'dark' };
         const off = await service.contextOf({ id: '1', role: 'client' } as any);

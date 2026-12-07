@@ -5,7 +5,7 @@ import { IDEMPOTENCY_KEY_HEADERS } from "@TenshiJS/openapi/RouteRegistry";
 import { routeRateLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
 import {
     ASSIGN_SUBSCRIPTION_BODY, BILLING_DETAILS, CANCEL_SUBSCRIPTION_BODY, CHANGE_QUOTE, CHANGE_RESULT, COUPON_QUOTE, COUPON_REDEMPTION, CURRENT_SUBSCRIPTION, MY_COUPONS,
-    MY_SUBSCRIPTION, PLANS_LIST, RESUME_RESULT, SUBSCRIBE_BODY, SUBSCRIBE_RESULT, SUBSCRIPTION, SUBSCRIPTION_ROW, UPDATE_SUBSCRIPTION_BODY, USAGE,
+    MY_SUBSCRIPTION, PLAN_INTENT, PLAN_INTENT_BODY, PLANS_LIST, RESUME_RESULT, SUBSCRIBE_BODY, SUBSCRIBE_RESULT, SUBSCRIPTION, SUBSCRIPTION_ROW, UPDATE_SUBSCRIPTION_BODY, USAGE,
 } from "@TenshiJS/builtin/billing/BillingSchemas";
 /*
     The examples of the answers (the mock servers and the contract tests of a client use them).
@@ -42,6 +42,7 @@ const BILLING_DETAILS_EXAMPLE = {
     legal_name: "Acme S.A.", tax_id: "3-101-123456", address_line1: "Avenida Central 100", address_line2: null, city: "San Jose", state: "SJ",
     postal_code: "10101", country: "CR", email: "billing@acme.example", updated_date: DATE,
 };
+const PLAN_INTENT_EXAMPLE = { plan_code: "pro", price_id: 12, plan_name: "Pro", created_date: DATE };
 const CHANGE_EXAMPLE = {
     id: 5, subscription_id: 41, from_price_id: 12, to_price_id: 13, kind: "upgrade", status: "applied", effective_at: DATE, credit: 233, charge: 1767, payment_id: 91, created_date: DATE,
 };
@@ -54,7 +55,7 @@ export const SUBSCRIPTION_MODULE = "SUBSCRIPTION";
  *
  *   GET  /plans                         public (no JWT): the plans of PLANS.CATALOG and the payment providers that are on
  *   GET  /me/subscription               the plan and the subscription of the logged-in user (with scheduled_change, payment_method and trial_available)
- *   POST /me/subscription { plan_code, provider?, flow?, payment_method_token?, manual_method? }   (Idempotency-Key)
+ *   POST /me/subscription { plan_code, trial?, provider?, flow?, payment_method_token?, manual_method? }   (Idempotency-Key; trial: true never becomes a payment)
  *                                       starts the payment of the plan (or its free trial): { payment, next_action }
  *   POST /me/subscription/cancel { reason?, comment? }   ends at the end of the current period
  *   POST /me/subscription/change/cancel  undoes the downgrade that waits for the end of the period; no payment; 409 if none waits
@@ -68,6 +69,8 @@ export const SUBSCRIPTION_MODULE = "SUBSCRIPTION";
  *   GET  /me/coupons/quote?code=&price_id=|pack_id=   what a coupon would do to the first charge (no side effect)
  *   GET  /me/billing_details            the legal name, tax id, address and email of the owner (the receipts' buyer)
  *   PUT  /me/billing_details            a partial update of them (audited)
+ *   PUT  /me/plan_intent { plan_code, price_id? }   puts or replaces the plan the person chose before paying (of the person, not of a company)
+ *   DELETE /me/plan_intent              removes it; no error when there was none
  *   (B1, multi-tenant: they are of the organization; subscribe, change, cancel and redeem need organization.billing)
  *   GET  /me/usage                      the quotas of the plan: used, remaining, when they reset
  *   GET  /subscriptions?user_id=&status=&plan_code=&organization_id=&q=      admin, module SUBSCRIPTION (GET_ALL)
@@ -110,6 +113,8 @@ class BillingRoutes extends GenericRoutes {
         this.router.get("/me/coupons", (req: Request, res: Response) => controller().myCoupons(this.handler(req, res, "getMyCoupons")));
         this.router.get("/me/billing_details", (req: Request, res: Response) => controller().getBillingDetails(this.handler(req, res, "getBillingDetails")));
         this.router.put("/me/billing_details", (req: Request, res: Response) => controller().updateBillingDetails(this.handler(req, res, "updateBillingDetails")));
+        this.router.put("/me/plan_intent", (req: Request, res: Response) => controller().putPlanIntent(this.handler(req, res, "putPlanIntent")));
+        this.router.delete("/me/plan_intent", (req: Request, res: Response) => controller().deletePlanIntent(this.handler(req, res, "deletePlanIntent")));
         this.router.get("/me/usage", (req: Request, res: Response) => controller().usage(this.handler(req, res, "getMyUsage")));
 
         this.router.get(admin, (req: Request, res: Response) => controller().list(this.handler(req, res, "listSubscriptions", SUBSCRIPTION_MODULE)));
@@ -144,7 +149,10 @@ class BillingRoutes extends GenericRoutes {
             description: "A plan with a free trial starts it for the owner (once per user, or once per owner account when PLANS.TRIAL_PER_OWNER_ACCOUNT is on). With PLANS.TRIAL_PAYMENT_METHOD \"end\" " +
                 "(GET /app/capabilities billing.trial_payment_method) the trial starts with no payment method and the answer has payment null. With \"start\" the answer has a payment of purpose trial_setup " +
                 "(amount 0): the client follows payment.next_action to save a payment method, nothing is charged, and the subscription becomes trialing only when the method is saved " +
-                "(until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing.",
+                "(until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing. " +
+                "Send trial: true when the person only asked for the free trial: if the owner cannot have it (it was used, even a second ago in another tab, or the price has none) the answer is 409 with data " +
+                "{ reason: \"trial_not_available\" } and NO payment is made and no coupon is redeemed; without trial (or false) a plan whose trial is not available is paid. " +
+                "The same Idempotency-Key repeated after the trial started answers the trial again (200).",
             response: SUBSCRIBE_RESULT,
             responseExample: { payment: PAYMENT_EXAMPLE, next_action: { type: "none" }, subscription: SUBSCRIPTION_EXAMPLE },
             headers: IDEMPOTENCY_KEY_HEADERS,
@@ -275,6 +283,23 @@ class BillingRoutes extends GenericRoutes {
             },
             response: COUPON_QUOTE,
             responseExample: { code: "WELCOME10", currency: "USD", price: 700, discount_amount: 70, total: 630, discount: { type: "percent", percent_off: 10, amount_off: null, duration: "once", charges: 1 } },
+        });
+        this.describe("put", "/me/plan_intent", {
+            summary: "Keep the plan the person chose before paying (it replaces the one there was)",
+            description: "For the web: the visitor picked a plan on the price page and has to sign in, confirm the email or create a company before paying, maybe on another device. The choice belongs to the PERSON " +
+                "(not to a company), it is only a wish (nothing is charged) and it is shown by GET /me/context as plan_intent. It is removed when a subscription of the person is born (a trial, a payment) " +
+                "or the person picks another plan, and it expires PLANS.INTENT_TTL_DAYS days after it was chosen. The plan must exist, be active and public, and price_id (optional) must be an active price of it; " +
+                "otherwise 400 with data.errors (plan_code or price_id). POST /auth/register accepts the same object as plan_intent, but there an invalid one is ignored.",
+            response: PLAN_INTENT,
+            responseExample: PLAN_INTENT_EXAMPLE,
+            body: PLAN_INTENT_BODY,
+            example: { plan_code: "pro", price_id: 12 },
+        });
+        this.describe("delete", "/me/plan_intent", {
+            summary: "Forget the plan the person chose before paying",
+            description: "It does not fail when there was none: data.removed says whether a choice was removed.",
+            response: { type: "object", required: ["removed"], properties: { removed: { type: "boolean" } } },
+            responseExample: { removed: true },
         });
         this.describe("get", "/me/billing_details", {
             summary: "The billing details of the owner (the organization in multi-tenant mode): what the receipts show as the buyer",

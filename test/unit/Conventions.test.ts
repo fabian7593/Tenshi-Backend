@@ -41,6 +41,7 @@ const MODULE_FOLDERS = ['routers', 'controllers', 'services', 'repositories', 'd
 /** Folders of the modules that are not in the standard list, with the reason (each one has files). */
 const EXTRA_FOLDERS: Record<string, string[]> = {
     ai: ['agents'],              // the sample agents of the AI module
+    billing: ['subscribers'],    // the event subscriber that clears the plan a person chose once a subscription is born
     notification: ['subscribers'], // the event subscribers that send the notifications
     payments: ['subscribers'],   // the event subscriber that emails the receipt
     privacy: ['handlers'],       // the privacy handlers of the core modules

@@ -30,6 +30,9 @@ import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionS
 import ConsentRepository, { ConsentInput } from "@TenshiJS/builtin/privacy/repositories/ConsentRepository";
 import { parseConsentList } from "@TenshiJS/builtin/privacy/validations/ConsentValidations";
 import { fieldError } from "@TenshiJS/errors/FieldErrors";
+import { RequiredConsent, missingFromBody } from "@TenshiJS/privacy/RequiredConsents";
+import { PlanIntentService } from "@TenshiJS/billing/PlanIntent";
+import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
 
 /*
     The rules of the account routes of the auth module (AuthController only reads the request and
@@ -55,6 +58,7 @@ export type AuthRuleCode =
     | "organization_closed"    // the refresh token is of a session that ended because its company was closed
     | "required_fields"        // the body misses what the route needs
     | "consent_type_unknown"   // a consent of the register body is of an unknown type
+    | "consents_required"      // the register body lacks a consent of PRIVACY.REQUIRED_CONSENTS at its current version
     | "role_not_public"        // the role of the register body is not open for registration
     | "invalid_credentials"    // unknown account or wrong password (the same answer for both)
     | "account_locked"         // too many failed logins (SERVER.FAIL_LOGIN_MAX_NUMBER); said only with the right password
@@ -69,9 +73,11 @@ export class AuthRuleError extends RuleError<AuthRuleCode> {
     /**
      * [retryAfterSeconds]: the seconds until a locked account opens by itself (the Retry-After header), or null.
      * [passwordRules]: the rules a refused password failed (code password_policy).
+     * [missingConsents]: the required consents a registration lacks (code consents_required; the answer's data.missing).
      */
     constructor(code: AuthRuleCode, message: string, public readonly retryAfterSeconds: number | null = null,
-                public readonly passwordRules: PasswordRule[] | null = null) {
+                public readonly passwordRules: PasswordRule[] | null = null,
+                public readonly missingConsents: RequiredConsent[] | null = null) {
         super(code, message);
     }
 }
@@ -85,7 +91,7 @@ export interface RefreshResult {
 /** A registration that passed its checks: what to save, or that the email already has an account. */
 export type CheckedRegistration =
     | { existing: true; email: string }
-    | { existing: false; userBody: any; consents: ConsentInput[] };
+    | { existing: false; userBody: any; consents: ConsentInput[]; planIntent: unknown };
 
 /** The checks of POST /auth/login: an email or a user name, and a password. */
 export interface LoginCredentials {
@@ -109,8 +115,9 @@ export class AuthService {
      * The checks of a registration before anything is saved: the consents, the password hash, the role
      * (the default role when the body has none; it must be public) and whether the email has an account.
      * When it has one, its owner gets a notice and the answer is the same as for a new account.
+     * [rawPlanIntent] is the optional plan the visitor chose ({ plan_code, price_id? }); it is only carried here, saveRegistration keeps it.
      */
-    async checkRegistration(reqHandler: RequestHandler, userBody: any, rawConsents: unknown): Promise<CheckedRegistration> {
+    async checkRegistration(reqHandler: RequestHandler, userBody: any, rawConsents: unknown, rawPlanIntent: unknown = undefined): Promise<CheckedRegistration> {
         // Registration closed (AUTH.REGISTRATION_ENABLED = false): the first answer, before any work
         if (config.AUTH.REGISTRATION_ENABLED === false) {
             throw new AuthRuleError("registration_disabled", "Registration is closed");
@@ -119,6 +126,11 @@ export class AuthService {
         const consents: ConsentInput[] | null = parseConsentList(rawConsents);
         if (consents === null) {
             throw new AuthRuleError("consent_type_unknown", "A consent of the body has an unknown type");
+        }
+        // The consents the project requires (PRIVACY.REQUIRED_CONSENTS), each at the version in force
+        const missing = missingFromBody(config.PRIVACY.REQUIRED_CONSENTS, consents);
+        if (missing.length > 0) {
+            throw new AuthRuleError("consents_required", "The registration must accept the required consents at their current version", null, null, missing);
         }
 
         // Password encryption (also for an existing email: the same work, the same time)
@@ -139,14 +151,14 @@ export class AuthService {
         if (existing !== null) {
             return { existing: true, email: await this.noticeExistingEmail(reqHandler, existing, userBody.email) };
         }
-        return { existing: false, userBody, consents };
+        return { existing: false, userBody, consents, planIntent: rawPlanIntent };
     }
 
     /**
      * Saves a checked registration: the account (pending until the emailed link activates it) and its
      * consents in one transaction, then the email with the link and the events. Answers the email only.
      */
-    async saveRegistration(reqHandler: RequestHandler, registration: { userBody: any; consents: ConsentInput[] }): Promise<{ email: string }> {
+    async saveRegistration(reqHandler: RequestHandler, registration: { userBody: any; consents: ConsentInput[]; planIntent?: unknown }): Promise<{ email: string }> {
         const { userBody, consents } = registration;
 
         // A new account is never active from the body: it is activated with the emailed link
@@ -193,6 +205,7 @@ export class AuthService {
             for (const consent of consents) {
                 await eventBus.publish("consent.granted", { userId: String(user.id), type: consent.type, version: consent.version, context });
             }
+            await this.rememberPlanIntent(reqHandler, String(user.id), registration.planIntent);
             // Only the email: the same answer as for an email that already has an account
             return { email: user.email };
         } catch (error) {
@@ -202,6 +215,28 @@ export class AuthService {
                 return { email: await this.noticeExistingEmail(reqHandler, existing, userBody.email) };
             }
             throw error;
+        }
+    }
+
+    /**
+     * Keeps the plan the visitor chose ({ plan_code, price_id? } of the register body) for the account that was just made. It never
+     * fails the registration: without the module billing, or with a choice that is not valid, nothing is saved and the log says why
+     * (the visitor is told nothing).
+     */
+    private async rememberPlanIntent(reqHandler: RequestHandler, userId: string, rawPlanIntent: unknown): Promise<void> {
+        if (rawPlanIntent === undefined || rawPlanIntent === null) return;
+        try {
+            if (!isModuleActive("billing")) {
+                await insertLogTracking(reqHandler, "Register: plan_intent ignored (the module billing is off)", ConstStatusJson.SUCCESS, null, userId, ConstLogs.LOGIN_TRACKING);
+                return;
+            }
+            const outcome = await new PlanIntentService().saveAtRegistration(userId, rawPlanIntent);
+            if (outcome.kind === "ignored") {
+                const why = outcome.errors.map(error => `${error.field}: ${error.code}`).join(", ");
+                await insertLogTracking(reqHandler, `Register: plan_intent ignored (${why})`, ConstStatusJson.SUCCESS, null, userId, ConstLogs.LOGIN_TRACKING);
+            }
+        } catch (error) {
+            await insertLogTracking(reqHandler, "Register: plan_intent could not be saved", ConstStatusJson.ERROR, null, userId, ConstLogs.LOGIN_TRACKING);
         }
     }
 

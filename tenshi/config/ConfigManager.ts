@@ -550,6 +550,11 @@ export interface PlansConfig {
      */
     TRIAL_PAYMENT_METHOD: TrialPaymentMethod;
     /**
+     * Days the plan a person chose before paying (plan_intent: POST /auth/register, PUT /me/plan_intent) is kept (default 7, a whole
+     * number of at least 1). After that GET /me/context answers plan_intent null and the row is deleted. It changes while the server runs.
+     */
+    INTENT_TTL_DAYS: number;
+    /**
      * How often the job tenshi:subscriptions runs (renewals, retries, past_due, expiry, cancels at period end, scheduled
      * downgrades, notices). Default 60 (hourly, like the billing of Stripe). It changes while the server runs (no restart);
      * allowed: 1, 2, 3, 5, 10, 15, 20, 30 minutes or 60, 120, 180, 240, 360, 480, 720, 1440; another number is rounded down.
@@ -1070,6 +1075,13 @@ export interface TenancyConfig {
 export interface PrivacyConfig {
     /** The consent types the API accepts ("terms", "privacy", "marketing"...) */
     CONSENT_TYPES: string[];
+    /**
+     * The consents every account must have at the CURRENT version of their text ([{ "type": "terms", "version": "2026-01" }]; default [],
+     * Tenshi brings no legal texts). Each type must be one of CONSENT_TYPES (checked at start and by config check). POST /auth/register
+     * refuses (400 consents_required) a body that lacks one; GET /me/context lists the ones an account still has to accept
+     * (consents_missing: a social login, or a new version of a text); GET /app/capabilities shows them as required_consents.
+     */
+    REQUIRED_CONSENTS: Array<{ type: string; version: string }>;
     /**
      * Accounts with neither password nor 2FA (social login only) confirm a deletion with a recent
      * login: the access token must be younger than this many seconds.
@@ -2116,11 +2128,25 @@ export function normalizeTenancyConfig(raw: unknown, roles: RolesConfig): Tenanc
     };
 }
 
+/**
+ * The list of PRIVACY.REQUIRED_CONSENTS as texts: an item that is not an object with a type and a version keeps empty texts (it is not
+ * dropped: the check of the modules says what is wrong, see privacyProblems). An environment variable carries it as JSON.
+ */
+function requiredConsentList(value: unknown): Array<{ type: string; version: string }> {
+    if (!Array.isArray(value)) return [];
+    return value.map(item => {
+        const entry = objectOrEmpty(item);
+        const version = typeof entry.version === "string" || typeof entry.version === "number" ? String(entry.version).trim() : "";
+        return { type: typeof entry.type === "string" ? entry.type.trim() : "", version };
+    });
+}
+
 /** PRIVACY with every key filled. */
 export function normalizePrivacyConfig(raw: unknown): PrivacyConfig {
     const privacy = objectOrEmpty(raw);
     return {
         CONSENT_TYPES: textList(privacy.CONSENT_TYPES, ["terms", "privacy", "marketing"]),
+        REQUIRED_CONSENTS: requiredConsentList(privacy.REQUIRED_CONSENTS),
         REAUTH_MAX_AGE_SECONDS: positiveNumber(privacy.REAUTH_MAX_AGE_SECONDS, 300),
     };
 }
@@ -2277,6 +2303,7 @@ export function normalizePlansConfig(raw: unknown): PlansConfig {
         RENEWAL_NOTICE_DAYS: nonNegativeNumber(plans.RENEWAL_NOTICE_DAYS, 7),
         TRIAL_PER_OWNER_ACCOUNT: flag(plans.TRIAL_PER_OWNER_ACCOUNT, true),
         TRIAL_PAYMENT_METHOD: String(plans.TRIAL_PAYMENT_METHOD ?? "end").trim().toLowerCase() === "start" ? "start" : "end",
+        INTENT_TTL_DAYS: Math.max(1, Math.floor(positiveNumber(plans.INTENT_TTL_DAYS, 7))),
         MAINTENANCE_INTERVAL_MINUTES: allowedIntervalMinutes(plans.MAINTENANCE_INTERVAL_MINUTES, 60),
     };
 }

@@ -13,6 +13,7 @@ import { Log } from '@TenshiJS/entity/Log';
 import { AuditLog } from '@TenshiJS/entity/AuditLog';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { requiredConsents } from '../support/consents';
 
 /*
     end to end: a clear login that does not open the door to enumeration. A wrong password and an unknown
@@ -158,7 +159,7 @@ describeWithDb('e2e: clear login, resend confirmation and optional confirmation'
 
     describe('AUTH.REQUIRE_EMAIL_CONFIRMATION', () => {
         const register = (who: string) => api().post('/auth/register').set('x-api-key', apiKey).send({
-            email: emailOf(who), password: PASSWORD, first_name: 'Nuevo', last_name: who, language: 'en',
+            email: emailOf(who), password: PASSWORD, first_name: 'Nuevo', last_name: who, language: 'en', consents: requiredConsents(),
         });
 
         it('true (default): the new account is pending, gets the link and cannot log in until it is confirmed', async () => {

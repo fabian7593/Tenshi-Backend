@@ -233,6 +233,31 @@ sequenceDiagram
 5. **Never the last super admin.** The profile handler refuses (409) to erase the last active super admin: there must always be one.
 6. **The anonymous id is random** (`deleted-` plus a random token). A hash of the user id could be traced back; a random id cannot.
 
+### Required consents with a version (2.1k4)
+
+`PRIVACY.REQUIRED_CONSENTS` is a list of `{ type, version }` (for example `terms` and `privacy` at `2026-01`; default `[]`, the repository's `tenshi-config.json` sets those two). A wrong list stops the start and `config check` names the problem; with `billing` on and an empty list the start warns.
+
+| Where | What it does |
+|-------|--------------|
+| `GET /app/capabilities` (public) | `required_consents`: what the sign-up form must ask. |
+| `POST /auth/register` | `400 consents_required` with `data.missing` when a required consent is missing or has another version. Nothing is created. |
+| `GET /me/context` | `consents_missing`: what this account has not accepted at the **current** version (the newest grant of each type that was not revoked counts). `[]` when all is accepted or nothing is required. |
+| `POST /privacy/consents` | Accepts one (`{ type, version }`). |
+| `POST /privacy/consents/batch` | Accepts several in one transaction: `{ "consents": [{ "type": "terms", "version": "2026-01" }, ...] }`, up to 20, **all or none** (`400` if one is not valid or the list is empty). One `consent.granted` event per consent. |
+
+**A new version of a text.** Raise the `version` in the configuration (it is live): every account now shows that consent in `consents_missing` until it accepts the new version, and new registrations must send it. Old grants stay in the history as proof of what was accepted and when. Asking again when the text changes, and keeping the version next to the date, is **industry standard** (it is what GDPR-style audits expect).
+
+**Which one do I pick? Block in the front end or in the backend**
+
+| | The front end blocks (the default) | The backend blocks |
+|---|-----------------------------------|--------------------|
+| How | The app reads `consents_missing` after the login and shows the accept screen before anything else. | A middleware of your project answers `403` to every route (except `/privacy/*`, `/me/context`, the login) while the account has missing consents. |
+| Good | Simple; one place that decides the screen; nothing to break in the API. | Nobody can skip it with a script or an old app. |
+| Bad | A script with a token can still call the API. | One more rule in every request and every client must handle the `403`. |
+| Choose it when | A normal web or mobile app. Most projects. | The law or a contract says that nothing may happen before acceptance (a health or finance product). |
+
+The backend **only informs** on purpose: whether an account without the new version may keep using the product is a decision of the product, not of the framework (some products let people use it for a while, others block at once), and a framework that blocks by itself would also lock people out of the very routes they need to accept. Blocking at the front end and informing from the API is the **common practice**; blocking in the API is the stricter option some sectors need. To block in the backend, read `consents_missing` with `ContextService` (or `ConsentRepository.activeForUser` and `missingForAccount` from `tenshi/privacy/RequiredConsents.ts`) in a middleware you register in `index.ts`, and let the privacy routes, `/me/context` and the login through.
+
 ## 4. Why it was built this way
 
 - **Decision:** one handler per module, registered in `defineModule`, instead of one big "delete user" function in the privacy module. The module that owns a table is the one that knows what to do with it ([ADR 0008](../adr/0008-modules-as-single-source-of-truth.md)). A new module that forgets its handler is an easy review point.

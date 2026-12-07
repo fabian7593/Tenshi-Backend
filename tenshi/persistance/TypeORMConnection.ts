@@ -17,7 +17,7 @@ import {
 import type { ModuleRegistry } from "tenshi/modules/ModuleRegistry";
 import type { TenshiModuleDefinition } from "tenshi/modules/defineModule";
 import { DatabaseStartupError, explainDatabaseError } from "tenshi/persistance/DatabaseErrors";
-import { seedSuperAdmin } from "tenshi/persistance/Seeder";
+import { seedSuperAdminAtStart } from "tenshi/persistance/Seeder";
 import { assertVectorSupport } from "tenshi/persistance/Vector/VectorSupport";
 
 type EntityList = Array<Function | string | EntitySchema>;
@@ -266,10 +266,7 @@ export class Database {
                 // (only what is missing)
                 await require("tenshi/rbac/RbacSeeder").seedRolesAndPermissions(dataSource, config, registry);
                 //Create First User, as a User Admin
-                if ((await seedSuperAdmin(dataSource, config)) === "invalid") {
-                    // Names only, never the values (npm run tenshi config check says what is missing)
-                    console.warn("[tenshi] The super administrator was not created: SUPER_ADMIN.USER_EMAIL or SUPER_ADMIN.PASSWORD do not follow the rules of the email and the password.");
-                }
+                await seedSuperAdminAtStart(dataSource, config);
                 // The rows the loaded modules need (the sample plans of billing...)
                 await Database.seedModules(dataSource, config, modules);
             }

@@ -244,6 +244,8 @@ Mira [la referencia de configuración](../CONFIGURATION.md).
 
 El rol admin sigue al modo: `npm run tenancy:to-multi` y `tenancy:to-single` (que ahora pide `migrate to single`) lo cambian tras un respaldo y una confirmación escrita. Los dos piden su confirmación escrita, escriben antes un respaldo de los roles y se pueden repetir: la segunda corrida no cambia nada.
 
+**Una base que ya es multi-tenant con el rol admin viejo: `tenancy:repair-roles`.** `tenancy:to-multi` se detiene en una base que ya es `multi`, así que antes de 2.1k4 no había forma de quitar los permisos de plataforma (`subscription.*`, por ejemplo) a un rol admin que los conservaba. `npm run tenancy:repair-roles` (después del build: `npm run tenancy:repair-roles:prod`) hace solo eso: cuando el rol admin no es como dice `multi` (nivel 60, sin permisos que alcancen la plataforma), escribe una copia de `roles` y `role_permissions` (`--backup-dir=` para elegir dónde), te pide escribir `repair roles` (o `--confirm`), lo corrige en una transacción, lo deja en la auditoría e imprime lo que quitó y agregó. Si no hay nada mal, lo dice y no pregunta ni escribe nada. Se niega a correr cuando `TENANCY.MODE` no es `multi` (una base que sigue en single usa `tenancy:to-multi`). El aviso del arranque nombra este comando. Copia, confirmación escrita y una segunda corrida que no cambia nada es la forma habitual de reparar datos de producción (**estándar de la industria**).
+
 
 ### 3.1 Lo que la fase 2.1i agregó a las organizaciones
 

@@ -20,12 +20,12 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | email | optional, on by default | - | 6 | 0 |
 | document | optional, on by default | - | 9 | 1 |
 | audit | core | - | 1 | 1 |
-| privacy | core | - | 5 | 1 |
+| privacy | core | - | 6 | 1 |
 | cache | optional, on by default | - | 3 | 0 |
 | queue | optional, on by default | - | 4 | 1 |
 | webhooks | optional | queue | 10 | 2 |
 | preferences | optional, on by default | - | 3 | 1 |
-| billing | optional, on by default | - | 35 | 13 |
+| billing | optional, on by default | - | 37 | 14 |
 | payments | optional | billing, queue | 19 | 6 |
 | credits | optional | billing | 16 | 6 |
 | vector | optional | - | 0 | 1 |
@@ -374,6 +374,7 @@ Consents, export of the personal data and deletion of the account
   - GET /privacy/consents [login]
   - POST /privacy/consents [login]
   - DELETE /privacy/consents/{type} [login]
+  - POST /privacy/consents/batch [login]
   - GET /privacy/export [login]
 
 ## cache
@@ -459,7 +460,7 @@ Plans, subscriptions and quotas
 - services: CouponAdminService.ts, PlanAdminService.ts
 - tests: test/unit/BillingBasics.test.ts, test/integration/Billing.test.ts
 - events: billing_details.updated, coupon.archived, coupon.created, coupon.deleted, coupon.redeemed, coupon.updated, plan.archived, plan.created, plan.deleted, plan.updated, plan_price.archived, plan_price.created, plan_price.deleted, plan_price.updated, subscription.activated, subscription.canceled, subscription.change_canceled, subscription.changed, subscription.expired, subscription.past_due, subscription.renewal_failed, subscription.renewed, subscription.resumed, subscription.updated
-- tables: billing_details, billing_trials, coupon_redemptions, coupons, plan_credits, plan_features, plan_limits, plan_prices, plans, subscription_changes, subscription_periods, subscriptions, usage_counters
+- tables: billing_details, billing_trials, coupon_redemptions, coupons, plan_credits, plan_features, plan_intents, plan_limits, plan_prices, plans, subscription_changes, subscription_periods, subscriptions, usage_counters
 - routes (who may call them):
   - POST /coupon/add [role:COUPON]
   - POST /coupon/archive [role:COUPON]
@@ -473,6 +474,8 @@ Plans, subscriptions and quotas
   - GET /me/coupons [login]
   - GET /me/coupons/quote [login]
   - POST /me/coupons/redeem [login]
+  - DELETE /me/plan_intent [login]
+  - PUT /me/plan_intent [login]
   - GET /me/subscription [login]
   - POST /me/subscription [login]
   - POST /me/subscription/cancel [login]

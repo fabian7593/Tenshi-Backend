@@ -417,6 +417,28 @@ It is `null` when nothing waits, when `PLANS.DOWNGRADE_AT_PERIOD_END` is `false`
 | `test/e2e/BillingMulti.e2e.test.ts` | the super admin across companies, a role that is not the super admin kept to its company, the gift to the chosen company, `400` without `organization_id`, `409` for a closed one, the filters, `trial_available` with `TRIAL_PER_OWNER_ACCOUNT` |
 | `test/e2e/BillingPlans.e2e.test.ts` | `scheduled_change`, undoing it, the renewal after undoing it, `payment_method`, `trial_available`, the reason of a cancel in the audit |
 
+### 3.5 What phase 2.1k4 added to billing
+
+**The plan chosen before paying (`plan_intent`).** A visitor picks a plan on the pricing page, signs up and only then pays. So that the choice is not lost, the person (not the company: it exists before any company) has at most one remembered choice.
+
+| Route | What it does |
+|-------|--------------|
+| `POST /auth/register` with `plan_intent: { plan_code, price_id? }` | Saves it after the registration is committed. An invalid one is ignored and logged; the registration always succeeds. |
+| `PUT /me/plan_intent` `{ plan_code, price_id? }` | Saves or replaces it (restarts its time). `400` with `data.errors` (`plan_code` or `price_id`: `required`, `not_found`, `invalid`) when it is not valid. |
+| `DELETE /me/plan_intent` | Removes it. Always `200` with `{ "removed": true | false }`. |
+| `GET /me/context` | `plan_intent: null | { plan_code, price_id, plan_name, created_date }`. |
+
+Valid means: the plan exists, is `active` and public, and the price (if sent) is an active price of **that** plan. It lives `PLANS.INTENT_TTL_DAYS` days (default 7), then reading it answers `null` and deletes it (every write also cleans the expired rows, so no job is needed). It is removed when a subscription of the person is born (a paid one or a trial) and when the person changes plan. Remembering the plan through the sign-up is **industry standard**.
+
+**`trial: true` is never a charge.** The pricing page has a "Start free trial" button and a "Subscribe" button; the first must not end in a payment if the trial is not available. `POST /me/subscription` accepts `trial?: boolean`:
+
+- `trial: true` and a trial is available: it starts as always (`start` mode, status `trialing`, no payment).
+- `trial: true` and none is available (already used, or the price has none): `409` with `data.reason: "trial_not_available"`. **No payment is created and no coupon is redeemed.**
+- The same request again with the same `Idempotency-Key` while the trial runs answers the trial again (`200`), never a second one.
+- Without `trial` (or `false`) nothing changes. `trial` is part of the idempotency fingerprint, so the same key with another `trial` is a conflict.
+
+Telling the server what you meant, instead of letting it guess from the state, is the **common practice** for buttons that can cost money.
+
 ## 4. Why it was built this way
 
 - **The catalog is data, not configuration.** A price change in a JSON file needs a deploy and cannot be audited or run by an admin. In tables it is audited and live. Cost: a cache with an invalidation stamp, and rules such as "a used price is never edited", because old customers must keep what they bought.

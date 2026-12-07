@@ -5,6 +5,7 @@ import { spawnSync } from 'child_process';
 import { ENV_FILE_NAME, formatEnvLine, parseEnvText } from '../tenshi/config/EnvFile';
 import { Choice, Prompter } from './Prompter';
 import { ENVIRONMENT_NAME, environmentConfigFile } from '../tenshi/config/ConfigManager';
+import { emailProblem } from '../tenshi/helpers/CredentialRules';
 import { ModuleInfo, withDependencies } from './ModuleCatalog';
 
 /*
@@ -358,7 +359,11 @@ export function validateAnswers(answers: InitAnswers, catalog: ModuleInfo[]): st
     if (!oneOf(answers.cache, ['memory', 'redis'])) problems.push('cache must be "memory" or "redis"');
     if (!oneOf(answers.files, ['local', 's3'])) problems.push('files must be "local" or "s3"');
     if (!oneOf(answers.email, EMAIL_PROVIDERS)) problems.push(`email must be one of ${EMAIL_PROVIDERS.join(', ')}`);
-    if (typeof answers.superAdminEmail !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(answers.superAdminEmail)) problems.push('superAdminEmail must be an email address');
+    {
+        // The same rule as the login and the setup (EMAIL_REGEX), so an administrator that is accepted here can be created
+        const emailReason = emailProblem(answers.superAdminEmail, null);
+        if (emailReason !== null) problems.push(`superAdminEmail must be an email address: ${emailReason}`);
+    }
     return problems;
 }
 

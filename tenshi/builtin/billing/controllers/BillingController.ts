@@ -21,6 +21,7 @@ import JWTObject from "@TenshiJS/objects/JWTObject";
 import { changeToResponse, currentSubscriptionToResponse, quoteToResponse, redemptionToResponse, subscriptionRowsToResponse } from "@TenshiJS/builtin/billing/dtos/BillingDTO";
 import { SubscriptionError } from "@TenshiJS/billing/SubscriptionService";
 import { BillingDetailsService } from "@TenshiJS/billing/BillingDetails";
+import { PlanIntentService } from "@TenshiJS/billing/PlanIntent";
 import { CreditPack } from "@TenshiJS/entity/CreditPack";
 import { PaymentProviderFactory } from "@TenshiJS/payments/PaymentProviderFactory";
 import { PAYMENT_PROVIDER_NAMES } from "@TenshiJS/payments/PaymentConfig";
@@ -143,6 +144,17 @@ export default class BillingController extends ActionController {
             const key = textQuery(req.header("idempotency-key"), 100);
             const owner = billingOwnerOf(viewer.userId);
 
+            // trial: true only asks for the free trial. When there is none to give it is never turned into a payment (nothing is charged and
+            // no coupon is redeemed); the repeat of the request that already started that trial answers the trial again
+            const trialOnly = !renewCurrent && body.trial === true;
+            if (trialOnly && !(await this.services.subscriptions.trialPriceFor(viewer.userId, planCode, price.id))) {
+                const running = await this.services.subscriptions.current(viewer.userId);
+                if (running && running.status === "trialing" && running.plan_code === planCode) {
+                    return httpExec.successAction({ subscription: subscriptionToResponse(running), payment: null, next_action: { type: "none" } }, "SUBSCRIPTION_TRIAL_STARTED");
+                }
+                throw new SubscriptionError("trial_not_available", "The free trial is not available");
+            }
+
             // A coupon of the body is redeemed with the request (the same key never redeems twice)
             if (typeof body.coupon_code === "string" && body.coupon_code.trim() !== "") {
                 await this.services.coupons.redeem(owner, body.coupon_code, `${requireIdempotencyKey(key)}:coupon`, requestHash({ code: body.coupon_code.trim().toUpperCase() }), context);
@@ -163,6 +175,7 @@ export default class BillingController extends ActionController {
                         payment_method_token: body.payment_method_token ?? null, manual_method: body.manual_method ?? null,
                         ...(body.price_id !== undefined ? { price_id: body.price_id } : {}),
                         ...(body.coupon_code !== undefined ? { coupon_code: body.coupon_code } : {}),
+                        ...(body.trial !== undefined ? { trial: body.trial } : {}),
                     },
                 });
                 const started = await this.services.subscriptions.current(viewer.userId);
@@ -178,6 +191,8 @@ export default class BillingController extends ActionController {
                 return httpExec.successAction({ subscription: subscriptionToResponse(trial.subscription), payment: null, next_action: { type: "none" } },
                     "SUBSCRIPTION_TRIAL_STARTED");
             }
+            // The trial was taken in the meantime (another tab): still not a payment
+            if (trialOnly) throw new SubscriptionError("trial_not_available", "The free trial is not available");
 
             const current = await this.services.subscriptions.current(viewer.userId);
             const renewing = current !== null && current.plan_code === planCode;
@@ -208,6 +223,7 @@ export default class BillingController extends ActionController {
                     payment_method_token: body.payment_method_token ?? null, manual_method: body.manual_method ?? null,
                     ...(body.price_id !== undefined ? { price_id: body.price_id } : {}),
                     ...(body.coupon_code !== undefined ? { coupon_code: body.coupon_code } : {}),
+                    ...(body.trial !== undefined ? { trial: body.trial } : {}),
                 },
             });
             const subscription = await this.services.subscriptions.current(viewer.userId);
@@ -347,6 +363,21 @@ export default class BillingController extends ActionController {
             const saved = await new BillingDetailsService().update(billingOwnerOf(viewer.userId), reqHandler.getRequest().body, eventContextOf(reqHandler.getResponse()));
             return httpExec.successAction(saved, "BILLING_DETAILS_UPDATED");
         });
+    }
+
+    /**
+     * PUT /me/plan_intent { plan_code, price_id? }: puts or replaces the plan the person chose before paying (it lasts PLANS.INTENT_TTL_DAYS days).
+     * It belongs to the person, so it needs no billing permission and no company. 400 (data.errors) when the plan or the price is not valid.
+     */
+    async putPlanIntent(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ viewer, httpExec }) =>
+            httpExec.successAction(await new PlanIntentService().set(viewer.userId, reqHandler.getRequest().body), "PLAN_INTENT_SAVED"));
+    }
+
+    /** DELETE /me/plan_intent: removes the plan the person chose; it does not fail when there was none (data.removed says which). */
+    async deletePlanIntent(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ viewer, httpExec }) =>
+            httpExec.successAction({ removed: await new PlanIntentService().clear(viewer.userId) }, "PLAN_INTENT_CLEARED"));
     }
 
     /** GET /me/coupons: the coupons the owner redeemed (its organization's in multi-tenant mode). */

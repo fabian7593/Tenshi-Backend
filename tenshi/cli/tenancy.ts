@@ -1,5 +1,5 @@
 //*************************************** */
-//   npm run tenancy:status | tenancy:to-multi | tenancy:to-single   (node build/tenshi/cli/tenancy.js ...)
+//   npm run tenancy:status | tenancy:to-multi | tenancy:to-single | tenancy:repair-roles   (node build/tenshi/cli/tenancy.js ...)
 //*************************************** */
 // status      the mode of the configuration, the organizations, the rows of the tenant entities
 //             without an organization and the accounts without a membership
@@ -21,6 +21,12 @@
 //             backup, gives the admin role back its single-mode shape (level 80, its permissions) and moves the
 //             billing records of the organization to its owner (what has no clear answer stays and is listed).
 //             Then set TENANCY.MODE to "single" and restart. Nothing is deleted.
+// repair-roles  for a database that is ALREADY multi-tenant whose admin role still holds permissions that reach the whole platform
+//             (the start warns about it; to-multi stops there because it would move data that is already split). Reads the admin
+//             role: when it is right it says so and does nothing (no backup, no question); else asks you to write "repair roles",
+//             writes a backup (.sql) of roles and role_permissions, gives the admin role its multi-tenant shape (level 60, only
+//             organization permissions) and audits it. Only grants of the admin role are removed. It can run again.
+//             --confirm="repair roles" answers the question (scripts); --backup-dir=<folder> chooses where the backup goes.
 // Never prints passwords or secrets.
 import '../aliases';
 import path from 'path';
@@ -102,6 +108,7 @@ async function askText(question: string): Promise<string> {
     const { seedRolesAndPermissions } = await import('@TenshiJS/rbac/RbacSeeder');
     const { TO_MULTI_CONFIRMATION, TO_SINGLE_CONFIRMATION, migrateToMulti, migrateToSingle, planToMulti, planToSingle } =
         await import('@TenshiJS/tenancy/TenancyMigration');
+    const { REPAIR_ROLES_CONFIRMATION, planRepairRoles, repairRoles } = await import('@TenshiJS/tenancy/RoleRepair');
     const { applicationEntities } = await import('@TenshiJS/app/Entities');
     fixTenancyModeAtStart(config);
 
@@ -182,8 +189,27 @@ async function askText(question: string): Promise<string> {
             printBilling(changed.billing);
             console.log(`Set TENANCY.MODE to "single" in ${configManager.getConfigPath()} and restart ` +
                 `(the organization and its members stay).`);
+        } else if (command === 'repair-roles') {
+            if (configuredMode !== 'multi') {
+                throw new Error(`Refused: TENANCY.MODE is "${configuredMode}". The admin role is repaired in a multi-tenant application (to move a single-tenant one use tenancy:to-multi).`);
+            }
+            const problems = await planRepairRoles(dataSource);
+            if (problems.length === 0) {
+                console.log('The admin role is already the administrator of an organization: nothing to repair, nothing changed.');
+            } else {
+                problems.forEach(problem => console.log(`  ${problem}`));
+                let confirmation = option(args, 'confirm');
+                if (confirmation === null && process.stdin.isTTY) {
+                    confirmation = await askText(`Write "${REPAIR_ROLES_CONFIRMATION}" to go on (a backup is written first): `);
+                }
+                const backupDir = path.resolve(option(args, 'backup-dir') ?? path.join(APP_ROOT, 'backups'));
+                const repaired = await repairRoles(dataSource, moduleRegistry, { confirmation, backupDir });
+                console.log(`Backup: ${repaired.backupFile}`);
+                console.log(`Admin role: level 60, ${repaired.result!.grantsRemoved} platform grant(s) removed, ${repaired.result!.grantsAdded} grant(s) added.`);
+                console.log('Nothing was deleted except those grants. Restart the server (or wait a moment: the other processes load the roles again by themselves).');
+            }
         } else {
-            throw new Error(`Unknown command "${command}": use status, to-multi or to-single`);
+            throw new Error(`Unknown command "${command}": use status, to-multi, to-single or repair-roles`);
         }
     } finally {
         await Database.closeConnection();

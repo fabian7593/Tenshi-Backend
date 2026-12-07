@@ -29,9 +29,12 @@ function readRules(file: string): Record<string, RegexObject> {
     }
 }
 
-/** The rule [key] of the regex file of [config] (the one of the framework when the file does not have it). */
-export function credentialRule(key: string, config: AppConfig): RegexObject {
-    const appRules = readRules(resolveAppFile(config.URL_FILES.REGEX_JSON));
+/**
+ * The rule [key] of the regex file of [config] (the one of the framework when the file does not have it). With a null [config] (a project that
+ * is being created and has no configuration yet) the rule of the framework.
+ */
+export function credentialRule(key: string, config: AppConfig | null): RegexObject {
+    const appRules = config === null ? {} : readRules(resolveAppFile(config.URL_FILES.REGEX_JSON));
     return appRules[key] ?? readRules(FRAMEWORK_REGEX_FILE)[key];
 }
 
@@ -81,8 +84,8 @@ export function passwordProblem(password: unknown, config: AppConfig, subject: P
     return failed.map(rule => PasswordPolicy.messageOf(rule, config, custom, frameworkMessage)).join(", ");
 }
 
-/** Why [email] does not follow EMAIL_REGEX of [config], or null when it does. Never repeats the email. */
-export function emailProblem(email: unknown, config: AppConfig): string | null {
+/** Why [email] does not follow EMAIL_REGEX of [config] (null: the one of the framework), or null when it does. Never repeats the email. */
+export function emailProblem(email: unknown, config: AppConfig | null): string | null {
     if (typeof email !== "string") return "it is not a text";
     const rule = credentialRule(ConstRegex.EMAIL_REGEX, config);
     if (toRegExp(rule).test(normalizeEmail(email))) return null;

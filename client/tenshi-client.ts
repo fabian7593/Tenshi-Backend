@@ -311,6 +311,8 @@ export interface SessionContext {
     tenancy: string;
     preferences: { locale: string; theme: string };
     sessions: { max_per_user: number; on_limit: string };
+    plan_intent: { plan_code: string; price_id: number | null; plan_name: string; created_date: string } | null;
+    consents_missing: Array<{ type: string; version: string }>;
 }
 
 export interface MyCoupons {
@@ -449,6 +451,13 @@ export interface PaymentProof {
     reviewed_by: string | null;
     review_note: string | null;
     reviewed_at: string | null;
+    created_date: string;
+}
+
+export interface PlanIntent {
+    plan_code: string;
+    price_id: number | null;
+    plan_name: string;
     created_date: string;
 }
 
@@ -1101,8 +1110,8 @@ export class TenshiClient {
     }
 
     /** What the backend offers (before the sign-in) */
-    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
-        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
+    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string }; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
+        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string }; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
     }
 
     /** GET /audit */
@@ -1210,9 +1219,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<{ access_token: string; refresh_token: string }>>("POST", "/auth/refresh_token", options);
     }
 
-    /** POST /auth/register */
-    postAuthRegister(options: { body: { email: string; card_id?: number | null; first_name: string; last_name: string; user_name?: string | null; phone_number?: string | null; bio?: string | null; password: string; gender?: string | null; birth_date?: string | null; country_iso_code?: string | null; city_name?: string | null; postal_code?: string | null; latitude?: number | null; longitude?: number | null; role_code?: string; language?: string | null; profile_picture_url?: string | null; is_active_from_email?: boolean; account_status?: string; is_deleted?: boolean; fail_login_number?: number } }): Promise<ApiEnvelope<User>> {
-        return this.request<ApiEnvelope<User>>("POST", "/auth/register", options);
+    /** Create an account (the answer is the same whether the email already has one) */
+    postAuthRegister(options: { body: { email?: string; card_id?: number | null; first_name?: string; last_name?: string; user_name?: string | null; phone_number?: string | null; bio?: string | null; password?: string; gender?: string | null; birth_date?: string | null; country_iso_code?: string | null; city_name?: string | null; postal_code?: string | null; latitude?: number | null; longitude?: number | null; role_code?: string; language?: string | null; profile_picture_url?: string | null; is_active_from_email?: boolean; account_status?: string; is_deleted?: boolean; fail_login_number?: number; consents?: Array<{ type: string; version: string }>; plan_intent?: { plan_code: string; price_id: number | null } } }): Promise<ApiEnvelope<{ email: string }>> {
+        return this.request<ApiEnvelope<{ email: string }>>("POST", "/auth/register", options);
     }
 
     /** Send a new confirmation email */
@@ -1680,6 +1689,16 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/me/permissions");
     }
 
+    /** Keep the plan the person chose before paying (it replaces the one there was) */
+    putMePlanIntent(options: { body: { plan_code: string; price_id: number | null } }): Promise<ApiEnvelope<PlanIntent>> {
+        return this.request<ApiEnvelope<PlanIntent>>("PUT", "/me/plan_intent", options);
+    }
+
+    /** Forget the plan the person chose before paying */
+    deleteMePlanIntent(): Promise<ApiEnvelope<{ removed: boolean }>> {
+        return this.request<ApiEnvelope<{ removed: boolean }>>("DELETE", "/me/plan_intent");
+    }
+
     /** GET /me/preferences */
     getMePreferences(): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/me/preferences");
@@ -1731,7 +1750,7 @@ export class TenshiClient {
     }
 
     /** Start the payment of a plan (or its free trial) */
-    postMeSubscription(options: { headers: { "Idempotency-Key": string }; body: { plan_code: string; price_id: number; coupon_code: string; provider: string; flow: string; payment_method_token: string; manual_method: string } }): Promise<ApiEnvelope<SubscribeResult>> {
+    postMeSubscription(options: { headers: { "Idempotency-Key": string }; body: { plan_code: string; price_id: number; coupon_code: string; trial: boolean; provider: string; flow: string; payment_method_token: string; manual_method: string } }): Promise<ApiEnvelope<SubscribeResult>> {
         return this.request<ApiEnvelope<SubscribeResult>>("POST", "/me/subscription", options);
     }
 
@@ -2093,6 +2112,11 @@ export class TenshiClient {
     /** DELETE /privacy/consents/{type} */
     deletePrivacyConsentsByType(options: { params: { type: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("DELETE", "/privacy/consents/{type}", options);
+    }
+
+    /** POST /privacy/consents/batch */
+    postPrivacyConsentsBatch(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/privacy/consents/batch", options);
     }
 
     /** GET /privacy/export */

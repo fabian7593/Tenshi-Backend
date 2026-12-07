@@ -16,6 +16,7 @@ import { Document } from '@TenshiJS/entity/Document';
 import { UnitDynamicCentral } from '@TenshiJS/entity/UnitDynamicCentral';
 import { createApp, Shutdown } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { requiredConsents } from '../support/consents';
 
 const ROOT = path.resolve(__dirname, '../..');
 const run = newRunId();
@@ -88,7 +89,7 @@ describeWithDb('e2e: readiness, cluster-safe sessions, lockout, uniform register
 
     async function register(who: string, password: string = PASSWORD) {
         return api().post('/auth/register').set('x-api-key', apiKey).send({
-            first_name: 'E2E', last_name: who, email: emailOf(who), password, role_code: 'CUSTOMER'
+            first_name: 'E2E', last_name: who, email: emailOf(who), password, role_code: 'CUSTOMER', consents: requiredConsents()
         });
     }
 

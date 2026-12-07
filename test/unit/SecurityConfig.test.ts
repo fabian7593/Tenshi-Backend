@@ -37,7 +37,7 @@ describe('2c configuration: safe defaults for configs without the new sections',
         expect(config.TWO_FACTOR).toEqual(expect.objectContaining({ ENCRYPTION_KEY: '', CHALLENGE_TTL_SECONDS: 300, MAX_ATTEMPTS: 5, REQUIRED_ROLES: [], RECOVERY_CODES: 10 }));
         expect(config.AUDIT).toEqual(expect.objectContaining({ ENABLED: true, RETENTION_DAYS: 365 }));
         expect(config.AUDIT.MASK_FIELDS).toContain('password');
-        expect(config.PRIVACY).toEqual({ CONSENT_TYPES: ['terms', 'privacy', 'marketing'], REAUTH_MAX_AGE_SECONDS: 300 });
+        expect(config.PRIVACY).toEqual({ CONSENT_TYPES: ['terms', 'privacy', 'marketing'], REAUTH_MAX_AGE_SECONDS: 300, REQUIRED_CONSENTS: [] });
         expect(config.SERVER.CONFIG_HOT_RELOAD).toBe(true);
         expect(config.HTTP_REQUEST.REQUEST_WITHOUT_JWT).toEqual(['/auth/login', ...SECURITY_ROUTES_WITHOUT_JWT, ...BILLING_ROUTES_WITHOUT_JWT, ...FILE_ROUTES_WITHOUT_JWT, ...OPENAPI_ROUTES_WITHOUT_JWT, ...MCP_ROUTES_WITHOUT_JWT]);
         expect(config.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY).toEqual([...SECURITY_ROUTES_WITHOUT_API_KEY, ...BILLING_ROUTES_WITHOUT_API_KEY, ...FILE_ROUTES_WITHOUT_API_KEY, ...OPENAPI_ROUTES_WITHOUT_API_KEY, ...MCP_ROUTES_WITHOUT_API_KEY]);

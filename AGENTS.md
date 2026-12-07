@@ -34,7 +34,7 @@ Everything repetitive is done by a script; you decide with the user what to buil
 | Contract | `npm run contract` (`-- --check` only compares) |
 | Map of the project | `npm run tenshi map` (`.tenshi/map.md`, `-- --check` only compares) |
 | API keys | `npm run tenshi apikey create -- --name="Web"` (shown once), `apikey list`, `apikey revoke <id>` |
-| Tenancy | `npm run tenancy:status`, `tenancy:to-multi`, `tenancy:to-single` |
+| Tenancy | `npm run tenancy:status`, `tenancy:to-multi`, `:to-single`, `:repair-roles` |
 | Check an environment (CI/CD) | `npm run tenshi config check -- --env=staging` (prints names, never values) |
 | Verify | `npm run typecheck`, `npm audit`, `npm run test:unit`, `npm run test:integration`, `npm run test:e2e` (or `npm run test:modules`: only the core and the modules that are on) |
 

@@ -16,6 +16,18 @@ function isDuplicateError(error: any): boolean {
 }
 
 /**
+ * The seed of the start of the server: seedSuperAdmin() and, when SUPER_ADMIN is not valid, a warning that names the keys and never their
+ * values (npm run tenshi config check says what is missing). The server starts either way.
+ */
+export async function seedSuperAdminAtStart(dataSource: DataSource, config: AppConfig): Promise<SeedResult> {
+    const result = await seedSuperAdmin(dataSource, config);
+    if (result === "invalid") {
+        console.warn("[tenshi] The super administrator was not created: SUPER_ADMIN.USER_EMAIL or SUPER_ADMIN.PASSWORD do not follow the rules of the email and the password.");
+    }
+    return result;
+}
+
+/**
  * Creates the super administrator of SUPER_ADMIN (email, password, names, user name) with the
  * role SERVER.SUPER_ADMIN_ROLE when it does not exist. It never changes an existing account.
  * Safe to run from several processes at once.

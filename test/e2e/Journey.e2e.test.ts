@@ -21,6 +21,7 @@ import { JobWorker } from '@TenshiJS/queue/JobWorker';
 import { resetRateLimitForTests } from '@TenshiJS/middlewares/RateLimitMiddleware';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { requiredConsents } from '../support/consents';
 import { eraseJourney } from '../support/journey';
 
 /*
@@ -99,7 +100,7 @@ describeWithDb('e2e journey (single): register to export, with the fake payment 
 
     it('1. registers, stays pending until the emailed link, activates and logs in', async () => {
         const registered = await api().post('/auth/register').set('x-api-key', apiKey)
-            .send({ first_name: 'Ana', last_name: 'Journey', email, password: PASSWORD, role_code: 'CUSTOMER' });
+            .send({ first_name: 'Ana', last_name: 'Journey', email, password: PASSWORD, role_code: 'CUSTOMER', consents: requiredConsents() });
         expect(registered.status).toBe(200);
         expect((await api().post('/auth/login').set('x-api-key', apiKey).send({ email, password: PASSWORD })).status).not.toBe(200);
 

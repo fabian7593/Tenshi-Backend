@@ -1295,6 +1295,11 @@
           "access": "login"
         },
         {
+          "method": "POST",
+          "path": "/privacy/consents/batch",
+          "access": "login"
+        },
+        {
           "method": "GET",
           "path": "/privacy/export",
           "access": "login"
@@ -1622,6 +1627,16 @@
           "access": "login"
         },
         {
+          "method": "DELETE",
+          "path": "/me/plan_intent",
+          "access": "login"
+        },
+        {
+          "method": "PUT",
+          "path": "/me/plan_intent",
+          "access": "login"
+        },
+        {
           "method": "GET",
           "path": "/me/subscription",
           "access": "login"
@@ -1770,6 +1785,7 @@
         "coupons",
         "plan_credits",
         "plan_features",
+        "plan_intents",
         "plan_limits",
         "plan_prices",
         "plans",

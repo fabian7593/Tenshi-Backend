@@ -474,6 +474,21 @@ Público (la API key, sin JWT) y guardado 5 segundos, para que un front end mues
 ```
 
 `password_recovery` es `true` cuando el proveedor de correo envía (o guarda, `outbox`) correos; `two_factor` cuando `TWO_FACTOR.ENCRYPTION_KEY` tiene valor; `oauth_providers` lista solo los proveedores activos y configurados; `news_emails` cuando el módulo `email` está activo; `languages` son los idiomas de los correos. Nunca trae un secreto, una dirección del servidor ni datos de un usuario.
+### Registro con un plan y con los términos (2.1k4)
+
+`POST /auth/register` acepta dos campos opcionales más:
+
+```json
+{ "first_name": "Ana", "last_name": "Lopez", "email": "ana@example.com", "password": "Valid#Pass1",
+  "consents": [{ "type": "terms", "version": "2026-01" }, { "type": "privacy", "version": "2026-01" }],
+  "plan_intent": { "plan_code": "pro", "price_id": 12 } }
+```
+
+- **`consents`**: cuando `PRIVACY.REQUIRED_CONSENTS` no está vacío, cada `type` requerido debe venir con exactamente la `version` actual. Si no: `400` con `data: { "reason": "consents_required", "missing": [{ "type": "terms", "version": "2026-01" }] }` y **no se crea nada**. `GET /app/capabilities` trae `required_consents` para que el formulario sepa qué pedir antes del primer intento.
+- **`plan_intent`**: el plan que el visitante eligió en la página de precios. Se guarda para la cuenta **después** de confirmar el registro y nunca lo hace fallar: un plan desconocido, archivado o privado, o un precio que no es de ese plan o está archivado, se ignora (y se registra en el log). El front lo lee de `GET /me/context` después del login y manda a la persona a pagar. Ver [Facturación](billing.md).
+
+Las dos cosas son práctica habitual de los SaaS: guardar qué versión de los términos aceptó la persona, en el momento en que la aceptó, y recordar el plan a lo largo del registro son **estándar de la industria**. Ver [Privacidad](privacy.md) para los consentimientos y qué hacer cuando un texto cambia.
+
 ## 3. Cómo funciona por dentro
 
 **Las capas.** Una petición va `route -> RequestHandlerBuilder -> controller -> service -> repository` ([ciclo de vida de una petición](../core/request-lifecycle.md)). Las rutas están en `tenshi/builtin/auth/routers/` (`AuthRoutes`, `OAuthRoutes`, `SessionRoutes`), los controladores en `controllers/` (solo leen la petición y responden), las reglas de las rutas de la cuenta en `services/AuthService.ts` (un rechazo es un `AuthRuleError`, que responde `AUTH_RULES` de `utils/AuthErrorRules.ts`) y la lógica de un inicio de sesión en `services/SessionService.ts`.

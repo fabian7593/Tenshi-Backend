@@ -113,6 +113,7 @@ export class ConstMessagesJson {
     public static readonly CONSENT_GRANTED: string = "CONSENT_GRANTED";
     public static readonly CONSENT_REVOKED: string = "CONSENT_REVOKED";
     public static readonly CONSENT_TYPE_UNKNOWN: string = "CONSENT_TYPE_UNKNOWN";
+    public static readonly CONSENTS_REQUIRED: string = "CONSENTS_REQUIRED";
     public static readonly PRIVACY_EXPORT_SUCCESS: string = "PRIVACY_EXPORT_SUCCESS";
     public static readonly INVALID_QUERY_PARAMS: string = "INVALID_QUERY_PARAMS";
     public static readonly UNKNOWN_ROLE: string = "UNKNOWN_ROLE";

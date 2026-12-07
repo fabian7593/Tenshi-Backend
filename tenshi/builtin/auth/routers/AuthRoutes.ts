@@ -199,6 +199,33 @@ protected initializeRoutes() {
 
    // What the code of these routes reads from the body (the OpenAPI document, Postman and the client show it)
    const tokens = { type: "object", properties: { access_token: { type: "string" }, refresh_token: { type: "string" } } };
+   this.describe("post", `${this.getRouterName()}/register`, {
+       summary: "Create an account (the answer is the same whether the email already has one)",
+       description: "The body is the user (first_name, last_name, email, password and the optional fields of the user) plus two optional lists. " +
+           "consents: [{ type, version }] saved with the account in the same transaction; with PRIVACY.REQUIRED_CONSENTS set (GET /app/capabilities required_consents) the body must carry every required type at its current version, " +
+           "otherwise 400 with data { reason: \"consents_required\", missing: [{ type, version }] } and nothing is created. " +
+           "plan_intent: { plan_code, price_id? } is the plan the visitor chose on the price page; it is kept for the account (GET /me/context plan_intent) when the module billing is on. " +
+           "An invalid plan_intent (an unknown, archived or private plan, a price of another plan or an archived price) never breaks the registration: it is ignored, written to the log, and the visitor is told nothing.",
+       body: {
+           allOf: [
+               { $ref: "#/components/schemas/UserInput" },
+               {
+                   type: "object",
+                   properties: {
+                       consents: { type: "array", maxItems: 20, items: { type: "object", required: ["type", "version"], properties: { type: { type: "string" }, version: { type: "string" } } } },
+                       plan_intent: { type: "object", required: ["plan_code"], properties: { plan_code: { type: "string" }, price_id: { type: ["integer", "null"] } } },
+                   },
+               },
+           ],
+       },
+       example: {
+           first_name: "Ana", last_name: "Example", email: "ana@example.com", password: "{{password}}",
+           consents: [{ type: "terms", version: "2026-01" }, { type: "privacy", version: "2026-01" }],
+           plan_intent: { plan_code: "pro", price_id: 12 },
+       },
+       response: { type: "object", required: ["email"], properties: { email: { type: "string", format: "email" } } },
+       responseExample: { email: "ana@example.com" },
+   });
    this.describe("post", `${this.getRouterName()}/login`, {
        summary: "Log in with an email and a password",
        description: "The answer has the access_token (send it as Bearer) and the refresh_token. With two-factor authentication on, it answers a challenge for POST /auth/2fa/verify. Errors: 401 \"Incorrect email, user name or password\" for a wrong password and for an account that does not exist (the same text). Only when the password is right it says why the account cannot enter: 403 with data { reason: \"account_not_confirmed\" } (use POST /auth/resend_confirmation), 403 with data { reason: \"account_suspended\" }, 401 with data { reason: \"account_locked\" } and a Retry-After header, and, with AUTH.SESSIONS.ON_LIMIT \"refuse_new\", 409 with data { reason: \"too_many_sessions\" }.",
