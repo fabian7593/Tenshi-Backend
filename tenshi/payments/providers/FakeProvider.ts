@@ -26,6 +26,8 @@ import {
                                until the reconciliation finds it paid
         fake_tok_unreachable: the request never arrives (a network error): nothing is charged
     Redirect / embedded: pending until a webhook arrives. Manual: fake transfer instructions.
+    Saving a method without charging (a payment of purpose "trial_setup", amount 0): the same tokens; a success also saves the
+    method (visa 4242). By redirect, the webhook payment.succeeded may carry data.payment_method_ref, card_brand and card_last4.
     Refunds, by the reason: "fake_fail" is refused; "fake_timeout" is REFUNDED but the answer is lost;
     "fake_unreachable" never arrives.
 
@@ -79,7 +81,7 @@ export class FakeProvider implements IPaymentProvider {
 
     capabilities(): PaymentCapabilities {
         return { flows: ["direct", "redirect", "embedded", "manual"], refunds: true, partialRefunds: true,
-                 subscriptions: false, recurringCharges: true, webhooks: "signed" };
+                 subscriptions: false, recurringCharges: true, setupPaymentMethod: true, webhooks: "signed" };
     }
 
     async createPayment(input: CreatePaymentInput): Promise<ProviderPaymentResult> {
@@ -125,7 +127,7 @@ export class FakeProvider implements IPaymentProvider {
     /** The direct flow: the outcome is chosen by the token. */
     private charge(id: string, token: string | null): ProviderPaymentResult {
         if (token === FAKE_TOKENS.SUCCESS || token === FAKE_TOKENS.TIMEOUT) {
-            return { providerPaymentId: id, status: "succeeded", nextAction: { type: "none" }, paymentMethodRef: token };
+            return { providerPaymentId: id, status: "succeeded", nextAction: { type: "none" }, paymentMethodRef: token, paymentMethod: { brand: "visa", last4: "4242" } };
         }
         if (token === FAKE_TOKENS.THREE_DS) {
             return { providerPaymentId: id, status: "requires_action",
@@ -206,7 +208,10 @@ export class FakeProvider implements IPaymentProvider {
         }
         if (EVENT_STATUS[type]) {
             if (base.providerPaymentId) fakeStates.set(base.providerPaymentId, EVENT_STATUS[type]);
-            return [{ ...base, kind: "payment", status: EVENT_STATUS[type], failureReason: data.reason ? String(data.reason) : null }];
+            // A "trial_setup" payment (saves the method, charges nothing) may tell the method it saved: payment_method_ref, card_brand, card_last4
+            return [{ ...base, kind: "payment", status: EVENT_STATUS[type], failureReason: data.reason ? String(data.reason) : null,
+                      paymentMethodRef: data.payment_method_ref ? String(data.payment_method_ref) : null,
+                      paymentMethod: data.card_last4 ? { brand: String(data.card_brand ?? "card"), last4: String(data.card_last4) } : null }];
         }
         if (type === "refund.succeeded") {
             return [{ ...base, kind: "refund", refundAmount: Number(data.refund_amount ?? 0), providerRefundId: data.refund_id ? String(data.refund_id) : null }];

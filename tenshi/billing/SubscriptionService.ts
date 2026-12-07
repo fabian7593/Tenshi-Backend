@@ -14,6 +14,9 @@ import { EventContext } from "tenshi/events/TenshiEvents";
 import { systemContext } from "tenshi/events/EventContext";
 import { RuleError } from "@TenshiJS/errors/RuleError";
 import { graceEndsAt, nextRetryAt, retryDaysOf } from "tenshi/billing/RetrySchedule";
+import { CouponService, useCouponRedemption } from "tenshi/billing/CouponService";
+import { PaymentMethodSummary } from "tenshi/payments/PaymentTypes";
+import { PaymentProviderFactory } from "tenshi/payments/PaymentProviderFactory";
 
 /*
     The subscriptions to the plans of the database (tables plans and plan_prices).
@@ -125,7 +128,7 @@ export class SubscriptionService {
             const now = new Date();
             const ends = addDays(now, price.trialDays);
             if (!(await this.repository.insertTrial({ owner_id: owner.ownerId, owner_account_id: accountId, tenant_id: owner.tenantId, user_id: userId, plan_code: planCode,
-                                                      price_id: price.id, ends_at: ends }, manager))) {
+                                                      price_id: price.id, ends_at: ends, card_mode: "end" }, manager))) {
                 return null;
             }
             const saved = await this.repository.saveSubscription(this.newSubscription(owner, planCode, price, "trialing", now, ends, null), manager);
@@ -136,6 +139,53 @@ export class SubscriptionService {
         if (!subscription) return null;
         events.add("subscription.activated", subscriptionEvent(subscription, context));
         return { subscription, events };
+    }
+
+    /**
+     * Whether the owner of [userId] may start the free trial of [planCode] now (the plan has a trial, the owner never had one and has
+     * no current subscription), with no side effect. The price of the trial, or null. PLANS.TRIAL_PAYMENT_METHOD "start" asks it
+     * before it opens a checkout that saves the payment method.
+     */
+    async trialPriceFor(userId: string, planCode: string, priceId: number | null = null): Promise<CatalogPrice | null> {
+        const plan = await getPlan(planCode);
+        const price = plan ? purchasePrice(plan, priceId) : null;
+        if (!plan || !price || price.trialDays <= 0) return null;
+        const owner = billingOwnerOf(userId);
+        const accountId = ConfigManager.getInstance().getConfig().PLANS.TRIAL_PER_OWNER_ACCOUNT ? await this.repository.accountOf(owner) : null;
+        if (await this.repository.hasHadTrial(owner.ownerId, undefined, accountId)) return null;
+        return (await this.repository.currentOf(owner.ownerId)) ? null : price;
+    }
+
+    /**
+     * A payment of purpose "trial_setup" succeeded (called inside the transaction of the payment): the payment method is saved and the
+     * free trial starts, with the mode "start" stored on the trial. The trial is recorded once per owner (and account) like any other:
+     * when it was taken meanwhile nothing starts and rejected is true (the caller ends the provider's subscription, if it made one).
+     */
+    async applyTrialSetup(payment: Payment, manager: EntityManager, details: { paymentMethodRef?: string | null; providerSubscriptionId?: string | null } = {},
+                          context: EventContext = systemContext()): Promise<{ subscription: Subscription | null; events: PendingEvents; rejected: boolean }> {
+        const events = new PendingEvents();
+        const plan = await getPlan(payment.plan_code);
+        const price = plan ? ((await getPrice(payment.price_id)) ?? purchasePrice(plan)) : null;
+        if (!plan || !price || !payment.plan_code || price.trialDays <= 0) return { subscription: null, events, rejected: true };
+        const owner: BillingOwner = { ownerId: payment.organization_id ?? payment.user_id, tenantId: payment.organization_id ?? null, userId: payment.user_id };
+        const accountId = ConfigManager.getInstance().getConfig().PLANS.TRIAL_PER_OWNER_ACCOUNT ? await this.repository.accountOf(owner, manager) : null;
+        if (await this.repository.hasHadTrial(owner.ownerId, manager, accountId) || await this.repository.currentOf(owner.ownerId, manager)) {
+            return { subscription: null, events, rejected: true };
+        }
+        const now = new Date();
+        const ends = addDays(now, price.trialDays);
+        if (!(await this.repository.insertTrial({ owner_id: owner.ownerId, owner_account_id: accountId, tenant_id: owner.tenantId, user_id: payment.user_id,
+                                                  plan_code: payment.plan_code, price_id: price.id, ends_at: ends, card_mode: "start" }, manager))) {
+            return { subscription: null, events, rejected: true };
+        }
+        const draft = this.newSubscription(owner, payment.plan_code, price, "trialing", now, ends, payment.provider);
+        draft.payment_method_ref = details.paymentMethodRef ?? null;
+        draft.provider_subscription_id = details.providerSubscriptionId ?? null;
+        const saved = await this.repository.saveSubscription(draft, manager);
+        await manager.query("UPDATE billing_trials SET subscription_id = ? WHERE owner_id = ?", [saved.id, owner.ownerId]);
+        await this.startPeriod(saved, manager, events, context);
+        events.add("subscription.activated", subscriptionEvent(saved, context));
+        return { subscription: saved, events, rejected: false };
     }
 
     /**
@@ -225,8 +275,7 @@ export class SubscriptionService {
 
     /** One use of a redeemed coupon (the last one marks it "used"); a coupon "forever" (uses_left null) has no count. */
     async useCoupon(redemptionId: number, manager: EntityManager): Promise<void> {
-        await manager.query("UPDATE coupon_redemptions SET status = IF(uses_left <= 1, 'used', status), uses_left = uses_left - 1 " +
-            "WHERE id = ? AND uses_left IS NOT NULL AND uses_left > 0", [redemptionId]);
+        await useCouponRedemption(redemptionId, manager);
     }
 
     /** A prepaid period never goes past what is paid (expires_at). */
@@ -283,8 +332,23 @@ export class SubscriptionService {
             Object.assign(current, { cancel_at_period_end: true, canceled_at: new Date() });
             return this.repository.saveSubscription(current, manager);
         });
+        await this.stopProviderCharges(subscription);
         events.add("subscription.canceled", { ...subscriptionEvent(subscription, context), atPeriodEnd: true });
         return { subscription, events };
+    }
+
+    /**
+     * A free trial whose payment method the provider holds (PLANS.TRIAL_PAYMENT_METHOD "start" with Stripe or PayPal) would be charged
+     * by the provider when the trial ends: a cancel during the trial ends that subscription at the provider now (nothing is charged;
+     * the access stays until the trial ends). Best effort: a provider that is down never blocks the cancel (the end of the trial ends it anyway).
+     */
+    private async stopProviderCharges(subscription: Subscription | null): Promise<void> {
+        if (!subscription || subscription.status !== "trialing" || !subscription.provider || !subscription.provider_subscription_id) return;
+        try {
+            await PaymentProviderFactory.forName(subscription.provider).cancelSubscription?.(subscription.provider_subscription_id);
+        } catch {
+            // Nothing else to do: the provider is asked again when the trial ends and the subscription ends
+        }
     }
 
     /**
@@ -301,7 +365,8 @@ export class SubscriptionService {
             return { subscription: await this.repository.saveSubscription(current, manager), changed: true };
         });
         if (result.subscription && result.changed) {
-            events.add("subscription.canceled", { ...subscriptionEvent(result.subscription, context), atPeriodEnd: true });
+            await this.stopProviderCharges(result.subscription);
+            events.add("subscription.canceled",{ ...subscriptionEvent(result.subscription, context), atPeriodEnd: true });
         }
         return { ...result, events };
     }
@@ -471,7 +536,7 @@ export class SubscriptionService {
         if (plans.TRIAL_NOTICE_DAYS > 0) {
             for (const trial of await this.repository.trialsEndingBefore(addDays(now, plans.TRIAL_NOTICE_DAYS), now)) {
                 if (!(await this.repository.claimTrialNotice(trial.id, now))) continue;
-                events.add("subscription.trial_ending", { ...subscriptionEvent(trial), trialEndsAt: new Date(trial.current_period_end).toISOString() });
+                events.add("subscription.trial_ending", { ...subscriptionEvent(trial), trialEndsAt: new Date(trial.current_period_end).toISOString(), ...(await this.trialChargeOf(trial)) });
                 result.trialNotices++;
             }
         }
@@ -483,6 +548,21 @@ export class SubscriptionService {
             }
         }
         return { result, events };
+    }
+
+    /**
+     * What the notice of the end of a trial says: the mode the trial started with and, in the mode "start", what will be charged
+     * (the price minus the coupon of the owner that applies) and the card that will pay it (when the provider told its brand and last 4 digits).
+     */
+    private async trialChargeOf(trial: Subscription): Promise<{ cardMode: "end" | "start"; chargeAmount: number | null; currency: string | null; card: PaymentMethodSummary | null }> {
+        const cardMode = await this.repository.trialCardModeOf(trial.id);
+        if (cardMode === "end") return { cardMode, chargeAmount: null, currency: null, card: null };
+        const plan = await getPlan(trial.plan_code);
+        const price = (await getPrice(trial.price_id)) ?? (plan ? purchasePrice(plan) : null);
+        if (!plan || !price) return { cardMode, chargeAmount: null, currency: null, card: null };
+        const coupon = await new CouponService().discountFor(trial.current_owner ?? trial.user_id, plan, price);
+        const rows = await this.repository.paymentMethodSummaryOf(trial.id);
+        return { cardMode, chargeAmount: price.amount - (coupon?.discount ?? 0), currency: price.currency, card: rows };
     }
 
     /** What happens to [due] when its period ended (see runMaintenance). */
@@ -524,6 +604,11 @@ export class SubscriptionService {
             // The renewal is charged by a job; the subscription stays active while it runs
             await this.enqueueRenewal(due);
             result.renewalsQueued++;
+        } else if (due.status === "trialing" && due.provider_subscription_id &&
+                   now.getTime() < new Date(due.current_period_end).getTime() + ConfigManager.getInstance().getConfig().PLANS.GRACE_DAYS * 86_400_000) {
+            // A trial whose payment method the provider holds (PLANS.TRIAL_PAYMENT_METHOD "start"): the provider charges the first period by
+            // itself when the trial ends and tells us (renewed or failed). It is not late yet: it waits for that event during the grace days
+            return;
         } else {
             await withTransaction(manager => this.markPastDue(due, manager, events));
             result.pastDue++;

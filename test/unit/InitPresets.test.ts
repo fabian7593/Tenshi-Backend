@@ -230,9 +230,9 @@ describe('the questions', () => {
 
     it('the first question is the shortcut, each choice says what it brings, and a shortcut skips the list of modules', async () => {
         // preset SaaS (2), name, description, database (6 answers + password), shape team (tenancy multi), custom roles, adding
-        // without an invitation, support access, payments (Enter keeps fake), infrastructure, environments, administrator
+        // without an invitation, support access, the card of a trial (billing is on), payments (Enter keeps fake), infrastructure, environments, administrator
         const { prompter, text } = prompterFor([
-            '2', '', '', '', '', '', '', '', '', '2', '', '', '', '', '', '', '', 'dev, staging', 'a@example.com', '',
+            '2', '', '', '', '', '', '', '', '', '2', '', '', '', '', '', '', '', '', 'dev, staging', 'a@example.com', '',
         ]);
         const asked = await askAnswers(prompter, defaultAnswers(), catalog, {});
         prompter.close();

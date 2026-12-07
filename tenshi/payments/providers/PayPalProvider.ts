@@ -66,7 +66,8 @@ export class PayPalProvider implements IPaymentProvider {
     }
 
     capabilities(): PaymentCapabilities {
-        return { flows: ["redirect"], refunds: true, partialRefunds: true, subscriptions: false, recurringCharges: false, webhooks: "verified_by_api" };
+        return { flows: ["redirect"], refunds: true, partialRefunds: true, subscriptions: false, recurringCharges: false, setupPaymentMethod: true,
+                 webhooks: "verified_by_api" };
     }
 
     //*************************************** */
@@ -106,6 +107,7 @@ export class PayPalProvider implements IPaymentProvider {
         if (input.flow !== "redirect") {
             throw new PaymentError("flow_not_supported", `PayPal offers only the redirect flow (its approval page), not ${input.flow}`);
         }
+        if (input.setup) return this.createTrialSubscription(input);
         const order = await this.request("POST", "/v2/checkout/orders", {
             intent: "CAPTURE",
             purchase_units: [{
@@ -135,7 +137,54 @@ export class PayPalProvider implements IPaymentProvider {
         return { providerPaymentId: String(order.id), status: "pending", nextAction: { type: "redirect", url: approve.href } };
     }
 
+    /**
+     * A free trial that asks for the payment method first (PLANS.TRIAL_PAYMENT_METHOD "start"): a PayPal billing subscription
+     * of the plan the owner made in PayPal with a trial cycle (PROVIDER_PRICE_IDS.PAYPAL is its plan id, "P-..."). The customer
+     * approves it on PayPal; nothing is charged until the trial cycle ends, then PayPal charges every period by itself.
+     */
+    private async createTrialSubscription(input: CreatePaymentInput): Promise<ProviderPaymentResult> {
+        const planId = input.setup?.providerPriceId ?? null;
+        if (!planId) {
+            throw new PaymentError("invalid_request", "PayPal saves the payment method of a free trial through a billing plan: the price needs PROVIDER_PRICE_IDS.PAYPAL (the plan id, P-...)");
+        }
+        const subscription = await this.request("POST", "/v1/billing/subscriptions", {
+            plan_id: planId,
+            custom_id: input.reference,
+            application_context: {
+                brand_name: String(this.settings.BRAND_NAME ?? "").slice(0, 127) || undefined,
+                return_url: input.returnUrl, cancel_url: input.cancelUrl, user_action: "SUBSCRIBE_NOW", shipping_preference: "NO_SHIPPING",
+            },
+        }, input.idempotencyKey);
+        const approve = (Array.isArray(subscription.links) ? subscription.links : []).find((link: any) => link?.rel === "approve");
+        if (!approve || typeof approve.href !== "string") {
+            throw new PaymentError("provider_error", "PayPal created the subscription without an approval link");
+        }
+        return { providerPaymentId: String(subscription.id), status: "pending", nextAction: { type: "redirect", url: approve.href } };
+    }
+
+    /** A PayPal subscription id starts with "I-" (an order id does not). */
+    private isSubscription(providerPaymentId: string): boolean {
+        return String(providerPaymentId).startsWith("I-");
+    }
+
+    /** ACTIVE (a trial counts) is saved; ended ones are canceled; the rest waits for the customer. */
+    private subscriptionState(subscription: any): ProviderPaymentState {
+        const status = String(subscription?.status ?? "");
+        const state: ProviderPaymentState = { status: "pending", amount: null, currency: null, providerSubscriptionId: subscription?.id ? String(subscription.id) : null };
+        if (status === "ACTIVE") state.status = "succeeded";
+        else if (status === "CANCELLED" || status === "EXPIRED" || status === "SUSPENDED") state.status = "canceled";
+        return state;
+    }
+
+    /** Ends a subscription PayPal renews (cancelling it keeps nothing charged from then on). */
+    async cancelSubscription(providerSubscriptionId: string): Promise<void> {
+        await this.request("POST", `/v1/billing/subscriptions/${encodeURIComponent(providerSubscriptionId)}/cancel`, { reason: "Canceled by the customer" });
+    }
+
     async retrievePayment(providerPaymentId: string): Promise<ProviderPaymentState> {
+        if (this.isSubscription(providerPaymentId)) {
+            return this.subscriptionState(await this.request("GET", `/v1/billing/subscriptions/${encodeURIComponent(providerPaymentId)}`));
+        }
         const order = await this.request("GET", `/v2/checkout/orders/${encodeURIComponent(providerPaymentId)}`);
         return this.orderState(order);
     }
@@ -165,6 +214,7 @@ export class PayPalProvider implements IPaymentProvider {
      * if it is paid, that is the answer; otherwise the original error is thrown.
      */
     async confirmPayment(providerPaymentId: string): Promise<ProviderPaymentState> {
+        if (this.isSubscription(providerPaymentId)) return this.retrievePayment(providerPaymentId); // nothing to capture: it is read
         const id = encodeURIComponent(providerPaymentId);
         try {
             const order = await this.request("POST", `/v2/checkout/orders/${id}/capture`, {}, `capture-${providerPaymentId}`);
@@ -177,8 +227,9 @@ export class PayPalProvider implements IPaymentProvider {
     }
 
     /** PayPal orders that are not captured expire by themselves: nothing to call. */
-    async cancelPayment(): Promise<void> {
-        // Nothing to do at PayPal
+    async cancelPayment(providerPaymentId?: string): Promise<void> {
+        // A subscription that was never approved is ended; an order has nothing to do at PayPal
+        if (providerPaymentId && this.isSubscription(providerPaymentId)) await this.cancelSubscription(providerPaymentId);
     }
 
     /**
@@ -269,6 +320,23 @@ export class PayPalProvider implements IPaymentProvider {
 
     private eventMeaning(eventId: string, type: string, resource: any): ProviderWebhookEvent {
         const base: ProviderWebhookEvent = { eventId, type, kind: "ignored" };
+        if (type === "BILLING.SUBSCRIPTION.ACTIVATED") {
+            // The customer approved the plan (a trial cycle first): the payment method is saved
+            return { ...base, kind: "payment", status: "succeeded", providerPaymentId: resource.id ? String(resource.id) : null,
+                     providerSubscriptionId: resource.id ? String(resource.id) : null, reference: resource.custom_id ?? null };
+        }
+        if (type === "BILLING.SUBSCRIPTION.CANCELLED" || type === "BILLING.SUBSCRIPTION.EXPIRED") {
+            return { ...base, kind: "subscription_canceled", providerSubscriptionId: resource.id ? String(resource.id) : null };
+        }
+        if (type === "BILLING.SUBSCRIPTION.PAYMENT.FAILED") {
+            return { ...base, kind: "subscription_failed", status: "failed", providerSubscriptionId: resource.id ? String(resource.id) : null,
+                     failureReason: "subscription_payment_failed" };
+        }
+        if (type === "PAYMENT.SALE.COMPLETED" && resource.billing_agreement_id) {
+            // A charge of a PayPal subscription (the first one after the trial, and every period)
+            return { ...base, kind: "subscription_renewed", status: "succeeded", providerSubscriptionId: String(resource.billing_agreement_id),
+                     amount: amountOf({ value: resource.amount?.total, currency_code: resource.amount?.currency }), currency: resource.amount?.currency ?? null };
+        }
         if (type === "CHECKOUT.ORDER.APPROVED") {
             // Approved is not paid: the service confirms it, which captures the order
             const unit = resource.purchase_units?.[0] ?? {};

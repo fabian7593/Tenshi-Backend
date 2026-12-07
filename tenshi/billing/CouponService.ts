@@ -29,7 +29,34 @@ import { RuleError } from "@TenshiJS/errors/RuleError";
 */
 
 /** Why a redemption was refused (the message is safe to show). */
-export class CouponError extends RuleError<"not_found" | "not_redeemable" | "limit_reached" | "idempotency_key_reused"> {}
+export class CouponError extends RuleError<"not_found" | "not_redeemable" | "limit_reached" | "not_applicable" | "idempotency_key_reused"> {}
+
+/** What a coupon would do to the first charge of a price or a pack (GET /me/coupons/quote). Nothing is saved. */
+export interface CouponQuote {
+    code: string;
+    currency: string;
+    /** The price before the coupon, in minor units */
+    price: number;
+    /** What the coupon takes off the first charge, in minor units */
+    discount_amount: number;
+    /** What the first charge is: price minus discount_amount */
+    total: number;
+    discount: {
+        type: "percent" | "amount";
+        percent_off: number | null;
+        amount_off: number | null;
+        /** once, repeating or forever */
+        duration: string;
+        /** How many charges the discount lasts (1 = once, null = forever) */
+        charges: number | null;
+    };
+}
+
+/** One use of a redeemed coupon (the last one marks it "used"); a coupon "forever" (uses_left null) has no count. */
+export async function useCouponRedemption(redemptionId: number, manager: EntityManager): Promise<void> {
+    await manager.query("UPDATE coupon_redemptions SET status = IF(uses_left <= 1, 'used', status), uses_left = uses_left - 1 " +
+        "WHERE id = ? AND uses_left IS NOT NULL AND uses_left > 0", [redemptionId]);
+}
 
 /** A JSON list of a coupon column (null or broken = empty: it applies to everything). */
 export function listOf(text: string | null | undefined): Array<string | number> {
@@ -55,6 +82,11 @@ export function couponApplies(coupon: Coupon, plan: CatalogPlan, price: CatalogP
     const plans = listOf(coupon.applies_to_plans).map(String);
     const prices = listOf(coupon.applies_to_prices).map(Number);
     return (plans.length === 0 || plans.includes(plan.code)) && (prices.length === 0 || prices.includes(price.id));
+}
+
+/** A pack of credits has no plan or price: only a coupon that is not limited to plans or prices applies to it. */
+export function couponAppliesToPack(coupon: Coupon): boolean {
+    return listOf(coupon.applies_to_plans).length === 0 && listOf(coupon.applies_to_prices).length === 0;
 }
 
 export class CouponService {
@@ -123,6 +155,61 @@ export class CouponService {
             result.push({ redemption, coupon: await manager.findOne(Coupon, { where: { id: redemption.coupon_id } }) });
         }
         return result;
+    }
+
+    /**
+     * What the coupon [code] would do to the first charge of [target] for [owner], with NO side effect (nothing is locked, saved or
+     * counted: redeemed_count does not change). It refuses with the same codes as redeem() for a missing, archived, expired or used
+     * up coupon, and with "not_applicable" when the coupon does not apply to what is bought (another plan or price, a pack when it
+     * is limited to plans, an amount in another currency, or a discount that would leave nothing to charge on a pack).
+     */
+    async quote(owner: BillingOwner, code: string,
+                target: { kind: "price"; plan: CatalogPlan; price: CatalogPrice } | { kind: "pack"; amount: number; currency: string }): Promise<CouponQuote> {
+        const manager = await this.manager();
+        const normalized = String(code).trim().toUpperCase();
+        const coupon = await manager.findOne(Coupon, { where: { code: normalized, is_deleted: false } });
+        if (!coupon) throw new CouponError("not_found", "The coupon does not exist");
+        if (coupon.status !== "active" || (coupon.expires_at && new Date(coupon.expires_at) <= new Date())) {
+            throw new CouponError("not_redeemable", "The coupon is no longer valid (archived or expired)");
+        }
+        if (coupon.max_redemptions !== null && Number(coupon.redeemed_count) >= Number(coupon.max_redemptions)) {
+            throw new CouponError("limit_reached", "The coupon has no redemptions left");
+        }
+        const [{ used }] = await manager.query("SELECT COUNT(*) AS used FROM coupon_redemptions WHERE coupon_id = ? AND owner_id = ?", [coupon.id, owner.ownerId]);
+        if (Number(used) >= Number(coupon.max_per_owner)) {
+            throw new CouponError("limit_reached", "You already redeemed this coupon as many times as it allows");
+        }
+        const amount = target.kind === "price" ? target.price.amount : target.amount;
+        const currency = target.kind === "price" ? target.price.currency : target.currency;
+        const applies = target.kind === "price" ? couponApplies(coupon, target.plan, target.price) : couponAppliesToPack(coupon);
+        const discount = applies ? couponDiscount(coupon, amount, currency) : 0;
+        if (discount <= 0 || (target.kind === "pack" && discount >= amount)) {
+            throw new CouponError("not_applicable", "The coupon does not apply to this purchase");
+        }
+        return {
+            code: coupon.code, currency, price: amount, discount_amount: discount, total: amount - discount,
+            discount: {
+                type: coupon.discount_type === "percent" ? "percent" : "amount",
+                percent_off: coupon.discount_type === "percent" ? Number(coupon.percent_off ?? 0) : null,
+                amount_off: coupon.discount_type === "percent" ? null : Number(coupon.amount_off ?? 0),
+                duration: coupon.duration,
+                charges: coupon.duration === "forever" ? null : coupon.duration === "repeating" ? Number(coupon.duration_periods ?? 1) : 1,
+            },
+        };
+    }
+
+    /**
+     * The discount of the first active redemption of [ownerId] on a pack of credits of [amount] (a coupon limited to plans or prices
+     * never applies to a pack, and a discount that leaves nothing to charge is skipped): { redemptionId, discount }, or null.
+     */
+    async discountForPack(ownerId: string, amount: number, currency: string): Promise<{ redemptionId: number; discount: number } | null> {
+        for (const { redemption, coupon } of [...(await this.redemptionsOf(ownerId))].reverse()) {
+            if (!coupon || redemption.status !== "active" || (redemption.uses_left !== null && Number(redemption.uses_left) <= 0)) continue;
+            if (!couponAppliesToPack(coupon)) continue;
+            const discount = couponDiscount(coupon, amount, currency);
+            if (discount > 0 && discount < amount) return { redemptionId: redemption.id, discount };
+        }
+        return null;
     }
 
     /**

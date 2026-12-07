@@ -59,6 +59,8 @@ export interface InitAnswers {
     directAdd: boolean;
     /** Multi only: what the platform super admin may do on a support visit inside a company (TENANCY.SUPPORT_ACCESS): off, read (default) or write */
     supportAccess: 'off' | 'read' | 'write';
+    /** Only with billing: when the payment method of a free trial is asked (PLANS.TRIAL_PAYMENT_METHOD): end (default) or start */
+    trialPaymentMethod: 'end' | 'start';
     /** The payment providers that are on (only when the module payments is) */
     payments: string[];
     ai: { provider: string; model: string; credits: boolean; pausePercent: number; embeddings: 'local' | 'ai' };
@@ -129,7 +131,7 @@ export function defaultAnswers(): InitAnswers {
         preset: 'custom', environments: [],
         name: 'my-project', description: 'A project made with Tenshi',
         db: { type: 'mariadb', host: 'localhost', port: 3306, name: 'tenshi', user: 'root' },
-        modules: [], tenancy: 'single', shape: 'personal', customRoles: false, directAdd: false, supportAccess: 'read', payments: [],
+        modules: [], tenancy: 'single', shape: 'personal', customRoles: false, directAdd: false, supportAccess: 'read', trialPaymentMethod: 'end', payments: [],
         ai: { provider: 'ollama', model: AI_DEFAULT_MODELS.ollama, credits: false, pausePercent: 90, embeddings: 'local' },
         cache: 'memory', files: 'local', email: 'log', superAdminEmail: 'admin@example.com',
     };
@@ -151,7 +153,7 @@ export interface InitFlags {
 
 /** The flags that carry a value, and the flags that do not. */
 const VALUE_FLAGS = [
-    'name', 'description', 'db-type', 'db-host', 'db-port', 'db-name', 'db-user', 'modules', 'tenancy', 'shape', 'custom-roles', 'direct-add', 'support-access', 'payments',
+    'name', 'description', 'db-type', 'db-host', 'db-port', 'db-name', 'db-user', 'modules', 'tenancy', 'shape', 'custom-roles', 'direct-add', 'support-access', 'trial-payment-method', 'payments',
     'ai-provider', 'ai-model', 'credits', 'credits-pause', 'embeddings', 'cache-driver', 'file-storage', 'email-provider', 'super-admin-email', 'answers',
     'preset', 'environments',
 ];
@@ -285,6 +287,7 @@ export function mergeAnswers(base: InitAnswers, file: Partial<InitAnswers>, pres
     set('custom-roles', value => { answers.customRoles = /^(1|true|yes|on)$/i.test(value); });
     set('direct-add', value => { answers.directAdd = /^(1|true|yes|on)$/i.test(value); });
     set('support-access', value => { answers.supportAccess = value as InitAnswers['supportAccess']; });
+    set('trial-payment-method', value => { answers.trialPaymentMethod = value as InitAnswers['trialPaymentMethod']; });
     // The shape and the tenancy go together: the one that is not said follows the one that is
     const said = (key: 'tenancy' | 'shape') => file[key] !== undefined || preset[key] !== undefined;
     if (said('shape') && !said('tenancy')) answers.tenancy = answers.shape === 'personal' ? 'single' : 'multi';
@@ -341,6 +344,7 @@ export function validateAnswers(answers: InitAnswers, catalog: ModuleInfo[]): st
     if (typeof answers.directAdd !== 'boolean') problems.push('directAdd must be true or false');
     else if (answers.directAdd && answers.tenancy !== 'multi') problems.push('directAdd needs tenancy "multi" (the members belong to each company)');
     if (!oneOf(answers.supportAccess, ['off', 'read', 'write'])) problems.push('supportAccess must be "off", "read" or "write"');
+    if (!oneOf(answers.trialPaymentMethod, ['end', 'start'])) problems.push('trialPaymentMethod must be "end" or "start"');
     if (!Array.isArray(answers.payments) || answers.payments.some(name => !oneOf(name, PAYMENT_PROVIDERS))) problems.push(`payments must be a list with ${PAYMENT_PROVIDERS.join(', ')}`);
     if (!oneOf(answers.ai?.provider, AI_PROVIDERS)) problems.push(`ai.provider must be one of ${AI_PROVIDERS.join(', ')}`);
     if (typeof answers.ai?.model !== 'string' || answers.ai.model.trim() === '' || /\s/.test(answers.ai.model)) problems.push('ai.model must be a model name without spaces');
@@ -458,6 +462,7 @@ export function buildConfig(base: any, answers: InitAnswers, catalog: ModuleInfo
         else if (info.enabledByDefault) switches[info.name] = false;
     });
     setPath(config, 'MODULES', switches);
+    if (on('billing')) setPath(config, 'PLANS.TRIAL_PAYMENT_METHOD', answers.trialPaymentMethod);
     if (on('payments')) {
         const providers = effectivePayments(answers);
         PAYMENT_PROVIDERS.forEach(provider => setPath(config, `PAYMENTS.PROVIDERS.${provider.toUpperCase()}.ENABLED`, providers.includes(provider)));
@@ -666,6 +671,14 @@ export async function askAnswers(prompter: Prompter, base: InitAnswers, catalog:
     } else {
         answers.supportAccess = 'read';
     }
+    if (resolved.modules.includes('billing')) {
+        answers.trialPaymentMethod = await prompter.select('When do you ask for the card of a free trial (PLANS.TRIAL_PAYMENT_METHOD)?', [
+            { value: 'end', label: 'end', hint: 'the trial starts with no card and the owner adds one before it ends (the usual choice: more people try it)' },
+            { value: 'start', label: 'start', hint: 'the card is saved when the trial starts and charged when it ends (fewer trials, more of them pay)' },
+        ], answers.trialPaymentMethod) as InitAnswers['trialPaymentMethod'];
+    } else {
+        answers.trialPaymentMethod = 'end';
+    }
 
     if (resolved.modules.includes('payments')) {
         say('\nPayments. "fake" needs no account (development); "manual" is a bank transfer you confirm. The keys of the others go in .env, never here.');
@@ -759,6 +772,7 @@ export const INIT_HELP = [
     '                                             without it, single is personal and multi is team',
     '  --custom-roles=true|false                  multi only: each company edits role templates and makes its own roles (TENANCY.ORG_CUSTOM_ROLES)',
     '  --support-access=off|read|write            multi only: what the super admin may do on a support visit inside a company (TENANCY.SUPPORT_ACCESS; default read)',
+    '  --trial-payment-method=end|start           billing only: when the card of a free trial is asked (PLANS.TRIAL_PAYMENT_METHOD; default end)',
     '  --direct-add=true|false                    multi only: a company adds an existing account without an invitation (TENANCY.MEMBERS_DIRECT_ADD; default false)',
     '  --preset=basic|saas|saas-ai|custom         the shortcut: basic = core + email, notification, openapi; saas = basic + billing, payments,',
     '                                             organizations; saas-ai = saas + ai, credits, prompts, rag; custom = --modules decides',

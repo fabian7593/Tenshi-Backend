@@ -1597,7 +1597,22 @@
         },
         {
           "method": "GET",
+          "path": "/me/billing_details",
+          "access": "login"
+        },
+        {
+          "method": "PUT",
+          "path": "/me/billing_details",
+          "access": "login"
+        },
+        {
+          "method": "GET",
           "path": "/me/coupons",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/coupons/quote",
           "access": "login"
         },
         {
@@ -1712,6 +1727,7 @@
         }
       ],
       "events": [
+        "billing_details.updated",
         "coupon.archived",
         "coupon.created",
         "coupon.deleted",
@@ -1735,6 +1751,7 @@
         "subscription.resumed"
       ],
       "tables": [
+        "billing_details",
         "billing_trials",
         "coupon_redemptions",
         "coupons",
@@ -1771,7 +1788,8 @@
           "tenshi/builtin/payments/routers/PaymentRoutes.ts"
         ],
         "controllers": [
-          "tenshi/builtin/payments/controllers/PaymentController.ts"
+          "tenshi/builtin/payments/controllers/PaymentController.ts",
+          "tenshi/builtin/payments/controllers/ReceiptController.ts"
         ]
       },
       "routes": [
@@ -1807,6 +1825,21 @@
         },
         {
           "method": "GET",
+          "path": "/me/receipts",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/receipts/get",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/receipts/pdf",
+          "access": "login"
+        },
+        {
+          "method": "GET",
           "path": "/payments",
           "access": "role:PAYMENT"
         },
@@ -1823,6 +1856,16 @@
         {
           "method": "GET",
           "path": "/payments/{id}/proofs/{proofId}/file",
+          "access": "role:PAYMENT"
+        },
+        {
+          "method": "GET",
+          "path": "/payments/{id}/receipt",
+          "access": "role:PAYMENT"
+        },
+        {
+          "method": "GET",
+          "path": "/payments/{id}/receipt/pdf",
           "access": "role:PAYMENT"
         },
         {
@@ -1851,12 +1894,15 @@
         "payment.manual_approved",
         "payment.manual_rejected",
         "payment.refunded",
-        "payment.succeeded"
+        "payment.succeeded",
+        "receipt.issued"
       ],
       "tables": [
         "payment_events",
         "payment_proofs",
         "payments",
+        "receipt_counters",
+        "receipts",
         "refunds"
       ],
       "tests": [

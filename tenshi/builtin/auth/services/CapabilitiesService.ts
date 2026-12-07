@@ -53,6 +53,11 @@ export interface Capabilities {
         /** Reserved (2.1l): client workspaces under an agency company. Nothing reads it yet */
         sub_accounts: boolean;
     };
+    /**
+     * What a web needs to build the billing screens (null when the module billing is off): trial_payment_method is the live
+     * PLANS.TRIAL_PAYMENT_METHOD, "end" (the trial starts with no card) or "start" (the checkout saves a card first).
+     */
+    billing: { trial_payment_method: "end" | "start" } | null;
     /** The policy of the open sessions (AUTH.SESSIONS) */
     sessions: { max_per_user: number; on_limit: "close_oldest" | "refuse_new" };
     /** The module email is on: the emails of news, with their one-click unsubscribe and the switch of the profile */
@@ -103,6 +108,7 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
             org_branding: config.TENANCY.ORG_BRANDING,
             sub_accounts: isMultiTenant() && config.TENANCY.SUB_ACCOUNTS,
         },
+        billing: isModuleActive("billing") ? { trial_payment_method: config.PLANS.TRIAL_PAYMENT_METHOD } : null,
         sessions: { max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT },
         news_emails: isModuleActive("email"),
         languages: availableEmailLanguages(),

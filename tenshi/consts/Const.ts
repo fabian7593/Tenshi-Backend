@@ -273,6 +273,8 @@ export class ConstMessagesJson {
     public static readonly SUPPORT_READ_ONLY: string = "SUPPORT_READ_ONLY";
     public static readonly SUPPORT_NOT_ALLOWED: string = "SUPPORT_NOT_ALLOWED";
     public static readonly SUPPORT_VISIT_ENDED: string = "SUPPORT_VISIT_ENDED";
+    public static readonly SESSION_ORGANIZATION_SUSPENDED: string = "SESSION_ORGANIZATION_SUSPENDED";
+    public static readonly SESSION_ORGANIZATION_CLOSED: string = "SESSION_ORGANIZATION_CLOSED";
     public static readonly ACCOUNT_NOT_CONFIRMED: string = "ACCOUNT_NOT_CONFIRMED";
     public static readonly ACCOUNT_SUSPENDED: string = "ACCOUNT_SUSPENDED";
     public static readonly CAPABILITIES_SUCCESS: string = "CAPABILITIES_SUCCESS";

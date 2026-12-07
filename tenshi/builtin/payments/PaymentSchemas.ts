@@ -1,0 +1,106 @@
+import { namedSchema } from "@TenshiJS/openapi/NamedSchemas";
+import { PAYMENT } from "@TenshiJS/builtin/billing/BillingSchemas";
+
+/*
+    The contract of the answers of the payments and the receipts. A payment is the one of billing (BillingPayment: its owner also
+    gets next_action). test/e2e/ContractResponsesBilling.e2e.test.ts checks real answers against these schemas.
+*/
+
+const text = (description?: string) => ({ type: "string", ...(description ? { description } : {}) });
+const maybeText = (description?: string) => ({ type: ["string", "null"], ...(description ? { description } : {}) });
+const date = (description?: string) => ({ type: "string", format: "date-time", ...(description ? { description } : {}) });
+const maybeDate = (description?: string) => ({ type: ["string", "null"], format: "date-time", ...(description ? { description } : {}) });
+const integer = (description?: string) => ({ type: "integer", ...(description ? { description } : {}) });
+const money = (description?: string) => ({ type: "integer", description: description ?? "Minor units of the currency (700 = 7.00)" });
+
+export { PAYMENT };
+
+/** A list of payments. */
+export const PAYMENTS = namedSchema("PaymentsList", { type: "array", items: PAYMENT });
+
+/** GET /me/payments/:id: the payment, its next action and the proofs of a manual payment. */
+export const PAYMENT_DETAIL = namedSchema("PaymentDetail", {
+    type: "object",
+    required: ["id", "reference", "amount", "currency", "status", "provider", "purpose", "next_action", "proofs"],
+    properties: {
+        id: integer(), reference: text(), user_id: text(), amount: money(), amount_display: text(), currency: text(), status: text(), flow: maybeText(),
+        provider: text(), purpose: text(), plan_code: maybeText(), subscription_id: { type: ["integer", "null"] }, amount_refunded: money(),
+        failure_reason: maybeText(), created_date: date(), succeeded_at: maybeDate(),
+        next_action: { type: "object", additionalProperties: true, description: "What the client does next (type: none, redirect, embedded, authenticate, manual_instructions)" },
+        proofs: { type: "array", items: { type: "object", additionalProperties: true } },
+    },
+});
+
+/** GET /payments/:id (admin): the payment with its refunds, proofs and the webhook events that touched it. */
+export const PAYMENT_ADMIN_DETAIL = namedSchema("PaymentAdminDetail", {
+    type: "object",
+    required: ["id", "reference", "amount", "currency", "status", "provider", "purpose", "refunds", "proofs", "events"],
+    properties: {
+        id: integer(), reference: text(), user_id: text(), amount: money(), amount_display: text(), currency: text(), status: text(), flow: maybeText(),
+        provider: text(), purpose: text(), plan_code: maybeText(), subscription_id: { type: ["integer", "null"] }, amount_refunded: money(),
+        failure_reason: maybeText(), created_date: date(), succeeded_at: maybeDate(),
+        refunds: { type: "array", items: { type: "object", required: ["id", "payment_id", "amount", "currency", "status"],
+            properties: { id: integer(), payment_id: integer(), amount: money(), currency: text(), status: text(), reason: maybeText(), created_by: maybeText(),
+                          failure_reason: maybeText(), created_date: date() } } },
+        proofs: { type: "array", items: { type: "object", additionalProperties: true } },
+        events: { type: "array", items: { type: "object", required: ["id", "provider", "type", "status"],
+            properties: { id: integer(), provider: text(), provider_event_id: maybeText(), type: text(), status: text(), error: maybeText(), received_at: maybeDate(), processed_at: maybeDate() } } },
+    },
+});
+/** POST /payments/:id/refund (admin). */
+export const REFUND_RESULT = namedSchema("RefundResult", {
+    type: "object", required: ["payment", "refund"],
+    properties: {
+        payment: PAYMENT,
+        refund: { type: "object", required: ["id", "payment_id", "amount", "currency", "status"],
+            properties: { id: integer(), payment_id: integer(), amount: money(), currency: text(), status: text(), reason: maybeText(), created_by: maybeText(),
+                          failure_reason: maybeText(), created_date: date() } },
+    },
+});
+
+/** The proof of a manual payment. */
+export const PAYMENT_PROOF = namedSchema("PaymentProof", {
+    type: "object", required: ["id", "payment_id", "file_name", "content_type", "size", "status"],
+    properties: {
+        id: integer(), payment_id: integer(), file_name: text(), content_type: text(), size: integer("Bytes"),
+        status: { type: "string", enum: ["pending", "approved", "rejected"] }, reviewed_by: maybeText(), review_note: maybeText(), reviewed_at: maybeDate(), created_date: date(),
+    },
+});
+
+const PARTY = {
+    type: "object", required: ["name", "tax_id", "address", "email"],
+    properties: { name: maybeText(), tax_id: maybeText(), address: { type: "array", items: { type: "string" } }, email: maybeText() },
+};
+
+/** One receipt in a list. */
+export const RECEIPT_SUMMARY = namedSchema("ReceiptSummary", {
+    type: "object", required: ["id", "number", "payment_id", "currency", "total", "total_display", "language", "issued_at", "refunded_total"],
+    properties: {
+        id: integer(), number: text("R-2026-000123"), payment_id: integer(), currency: text(), total: money("What was charged"), total_display: text(),
+        language: { type: "string", enum: ["en", "es"] }, issued_at: date(), refunded_total: money("Refunded since it was issued"),
+    },
+});
+
+/** GET /me/receipts. */
+export const RECEIPTS_LIST = namedSchema("ReceiptsList", { type: "array", items: RECEIPT_SUMMARY });
+
+/** A receipt in full (a snapshot taken when it was issued, plus the refunds made after). */
+export const RECEIPT = namedSchema("Receipt", {
+    type: "object",
+    required: ["id", "number", "payment_id", "currency", "total", "total_display", "language", "issued_at", "seller", "buyer", "lines", "discount", "credit_applied",
+               "payment", "refunds", "refunded_total"],
+    properties: {
+        id: integer(), number: text(), payment_id: integer(), currency: text(), total: money(), total_display: text(),
+        language: { type: "string", enum: ["en", "es"] }, issued_at: date(),
+        seller: PARTY, buyer: PARTY,
+        lines: { type: "array", items: { type: "object", required: ["description", "quantity", "amount", "amount_display"],
+            properties: { description: text(), quantity: integer(), amount: money(), amount_display: text() } } },
+        discount: money("What a coupon took off"), credit_applied: money("What the unused credit of the plan took off"),
+        payment: { type: "object", required: ["id", "reference", "provider"],
+            properties: { id: integer(), reference: text(), provider: text(), provider_payment_id: maybeText(),
+                method: { anyOf: [{ type: "object", required: ["brand", "last4"], properties: { brand: maybeText(), last4: maybeText() } }, { type: "null" }] } } },
+        refunds: { type: "array", items: { type: "object", required: ["amount", "amount_display", "date"], properties: { amount: money(), amount_display: text(), date: date() } },
+                   description: "The refunds made to the payment after the receipt was issued (the receipt itself never changes)" },
+        refunded_total: money(),
+    },
+});

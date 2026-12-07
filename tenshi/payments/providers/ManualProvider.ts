@@ -27,7 +27,7 @@ export class ManualProvider implements IPaymentProvider {
     constructor(private readonly settings: PaymentProviderConfig, _options: PaymentProviderOptions) {}
 
     capabilities(): PaymentCapabilities {
-        return { flows: ["manual"], refunds: true, partialRefunds: true, subscriptions: false, recurringCharges: false, webhooks: "none" };
+        return { flows: ["manual"], refunds: true, partialRefunds: true, subscriptions: false, recurringCharges: false, setupPaymentMethod: false, webhooks: "none" };
     }
 
     /** The methods that are on (SINPE_MOVIL, BANK_TRANSFER...), in the order of the configuration. */

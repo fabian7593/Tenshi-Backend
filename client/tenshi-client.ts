@@ -270,6 +270,33 @@ export interface UserInput {
     fail_login_number?: number;
 }
 
+export interface CreditWallet {
+    owner: { type: string; id: string };
+    balance: number;
+    reserved: number;
+    available: number;
+    expiring_soon: Array<{ credits: number; expires_at: string }>;
+    history: { rows: Array<CreditLedgerEntry>; pagination: Pagination };
+}
+
+export interface CreditAdjustmentResult {
+    entry: CreditLedgerEntry;
+    credits: CreditBalance;
+}
+
+export interface BillingDetails {
+    legal_name: string | null;
+    tax_id: string | null;
+    address_line1: string | null;
+    address_line2: string | null;
+    city: string | null;
+    state: string | null;
+    postal_code: string | null;
+    country: string | null;
+    email: string | null;
+    updated_date: string | null;
+}
+
 export interface SessionContext {
     can_create_organization: boolean;
     create_organization_denied: string | null;
@@ -284,6 +311,57 @@ export interface SessionContext {
     tenancy: string;
     preferences: { locale: string; theme: string };
     sessions: { max_per_user: number; on_limit: string };
+}
+
+export interface MyCoupons {
+
+}
+
+export interface CouponQuote {
+    code: string;
+    currency: string;
+    price: number;
+    discount_amount: number;
+    total: number;
+    discount: { type: string; percent_off: number | null; amount_off: number | null; duration: string; charges: number | null };
+}
+
+export interface CouponRedemption {
+    id: number;
+    coupon_id: number;
+    code: string | null;
+    name: string | null;
+    discount_type: string | null;
+    percent_off: number | null;
+    amount_off: number | null;
+    currency: string | null;
+    duration: string | null;
+    uses_left: number | null;
+    status: string;
+    created_date: string;
+}
+
+export interface CreditBalance {
+    owner: { type: string; id: string };
+    balance: number;
+    reserved: number;
+    available: number;
+    expiring_soon: Array<{ credits: number; expires_at: string }>;
+}
+
+export interface CreditHistory {
+    rows: Array<CreditLedgerEntry>;
+    pagination: Pagination;
+}
+
+export interface CreditPacksList {
+
+}
+
+export interface CreditPurchaseResult {
+    payment: BillingPayment;
+    next_action: Record<string, unknown> | null;
+    credits: CreditBalance;
 }
 
 export interface MyInvitation {
@@ -314,6 +392,87 @@ export interface MyOrganization {
     role_code: string;
     last_used_at: string | null;
     current: boolean;
+}
+
+export interface PaymentsList {
+
+}
+
+export interface PaymentDetail {
+    id: number;
+    reference: string;
+    user_id: string;
+    amount: number;
+    amount_display: string;
+    currency: string;
+    status: string;
+    flow: string | null;
+    provider: string;
+    purpose: string;
+    plan_code: string | null;
+    subscription_id: number | null;
+    amount_refunded: number;
+    failure_reason: string | null;
+    created_date: string;
+    succeeded_at: string | null;
+    next_action: Record<string, unknown>;
+    proofs: Array<Record<string, unknown>>;
+}
+
+export interface BillingPayment {
+    id: number;
+    reference: string;
+    user_id: string;
+    amount: number;
+    amount_display: string;
+    currency: string;
+    status: string;
+    flow: string | null;
+    provider: string;
+    purpose: string;
+    plan_code: string | null;
+    subscription_id: number | null;
+    amount_refunded: number;
+    failure_reason: string | null;
+    created_date: string;
+    succeeded_at: string | null;
+    next_action: Record<string, unknown>;
+}
+
+export interface PaymentProof {
+    id: number;
+    payment_id: number;
+    file_name: string;
+    content_type: string;
+    size: number;
+    status: string;
+    reviewed_by: string | null;
+    review_note: string | null;
+    reviewed_at: string | null;
+    created_date: string;
+}
+
+export interface ReceiptsList {
+
+}
+
+export interface Receipt {
+    id: number;
+    number: string;
+    payment_id: number;
+    currency: string;
+    total: number;
+    total_display: string;
+    language: string;
+    issued_at: string;
+    seller: { name: string | null; tax_id: string | null; address: Array<string>; email: string | null };
+    buyer: { name: string | null; tax_id: string | null; address: Array<string>; email: string | null };
+    lines: Array<{ description: string; quantity: number; amount: number; amount_display: string }>;
+    discount: number;
+    credit_applied: number;
+    payment: { id: number; reference: string; provider: string; provider_payment_id: string | null; method: { brand: string | null; last4: string | null } | null };
+    refunds: Array<{ amount: number; amount_display: string; date: string }>;
+    refunded_total: number;
 }
 
 export interface MySubscription {
@@ -567,6 +726,33 @@ export interface OrganizationSuspendResult {
     billing_paused: boolean;
 }
 
+export interface PaymentAdminDetail {
+    id: number;
+    reference: string;
+    user_id: string;
+    amount: number;
+    amount_display: string;
+    currency: string;
+    status: string;
+    flow: string | null;
+    provider: string;
+    purpose: string;
+    plan_code: string | null;
+    subscription_id: number | null;
+    amount_refunded: number;
+    failure_reason: string | null;
+    created_date: string;
+    succeeded_at: string | null;
+    refunds: Array<{ id: number; payment_id: number; amount: number; currency: string; status: string; reason: string | null; created_by: string | null; failure_reason: string | null; created_date: string }>;
+    proofs: Array<Record<string, unknown>>;
+    events: Array<{ id: number; provider: string; provider_event_id: string | null; type: string; status: string; error: string | null; received_at: string | null; processed_at: string | null }>;
+}
+
+export interface RefundResult {
+    payment: BillingPayment;
+    refund: { id: number; payment_id: number; amount: number; currency: string; status: string; reason: string | null; created_by: string | null; failure_reason: string | null; created_date: string };
+}
+
 export interface PlanPriceAdmin {
     id: number;
     type: string;
@@ -660,24 +846,40 @@ export interface SubscriptionChange {
     created_date: string;
 }
 
-export interface BillingPayment {
+export interface ReceiptSummary {
     id: number;
-    reference: string;
-    user_id: string;
-    amount: number;
-    amount_display: string;
+    number: string;
+    payment_id: number;
     currency: string;
-    status: string;
-    flow: string | null;
-    provider: string;
-    purpose: string;
-    plan_code: string | null;
-    subscription_id: number | null;
-    amount_refunded: number;
-    failure_reason: string | null;
+    total: number;
+    total_display: string;
+    language: string;
+    issued_at: string;
+    refunded_total: number;
+}
+
+export interface CreditPackOnSale {
+    id: number;
+    name: string;
+    credits: number;
+    price: number;
+    currency: string;
+    is_active: boolean;
+    sort_order: number;
     created_date: string;
-    succeeded_at: string | null;
-    next_action: Record<string, unknown>;
+    updated_date: string;
+}
+
+export interface CreditLedgerEntry {
+    id: number;
+    type: string;
+    amount: number;
+    balance_after: number;
+    reserved_after: number;
+    available_after: number;
+    reason: string | null;
+    reference: string | null;
+    created_date: string;
 }
 
 /** The body of every answer of Tenshi: { status, data, info, pagination? }. */
@@ -844,8 +1046,8 @@ export class TenshiClient {
     }
 
     /** What the backend offers (before the sign-in) */
-    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
-        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
+    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
+        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
     }
 
     /** GET /audit */
@@ -1038,14 +1240,14 @@ export class TenshiClient {
         return this.request<ApiEnvelope<CreditPack>>("GET", "/credit_pack/get_all");
     }
 
-    /** GET /credits/wallets/{ownerType}/{ownerId} */
-    getCreditsWalletsByOwnerTypeByOwnerId(options: { params: { ownerType: string; ownerId: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/credits/wallets/{ownerType}/{ownerId}", options);
+    /** The wallet of an owner and a page of its ledger (admin, credits.read) */
+    getCreditsWalletsByOwnerTypeByOwnerId(options: { params: { ownerType: string; ownerId: string }; query?: { sort?: string; order?: string; q?: string; type?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<CreditWallet>> {
+        return this.request<ApiEnvelope<CreditWallet>>("GET", "/credits/wallets/{ownerType}/{ownerId}", options);
     }
 
     /** Add or remove credits by hand (a new row of the ledger, audited) */
-    postCreditsWalletsByOwnerTypeByOwnerIdAdjust(options: { params: { ownerType: string; ownerId: string }; headers: { "Idempotency-Key": string }; body: { amount: number; reason: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/credits/wallets/{ownerType}/{ownerId}/adjust", options);
+    postCreditsWalletsByOwnerTypeByOwnerIdAdjust(options: { params: { ownerType: string; ownerId: string }; headers: { "Idempotency-Key": string }; body: { amount: number; reason: string } }): Promise<ApiEnvelope<CreditAdjustmentResult>> {
+        return this.request<ApiEnvelope<CreditAdjustmentResult>>("POST", "/credits/wallets/{ownerType}/{ownerId}/adjust", options);
     }
 
     /** The Swagger UI (development only) */
@@ -1293,39 +1495,54 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/mcp/tools");
     }
 
+    /** The billing details of the owner (the organization in multi-tenant mode): what the receipts show as the buyer */
+    getMeBillingDetails(): Promise<ApiEnvelope<BillingDetails>> {
+        return this.request<ApiEnvelope<BillingDetails>>("GET", "/me/billing_details");
+    }
+
+    /** Save the billing details (a partial update: a field that is missing keeps its value, "" or null clears it) */
+    putMeBillingDetails(options: { body: { legal_name: string; tax_id: string; address_line1: string; address_line2: string; city: string; state: string; postal_code: string; country: string; email: string } }): Promise<ApiEnvelope<BillingDetails>> {
+        return this.request<ApiEnvelope<BillingDetails>>("PUT", "/me/billing_details", options);
+    }
+
     /** The context of the session: user, role, organization, permissions, modules, tenancy and preferences */
     getMeContext(): Promise<ApiEnvelope<SessionContext>> {
         return this.request<ApiEnvelope<SessionContext>>("GET", "/me/context");
     }
 
-    /** GET /me/coupons */
-    getMeCoupons(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/me/coupons");
+    /** The coupons the owner redeemed (the organization's in multi-tenant mode), newest first */
+    getMeCoupons(): Promise<ApiEnvelope<MyCoupons>> {
+        return this.request<ApiEnvelope<MyCoupons>>("GET", "/me/coupons");
+    }
+
+    /** What a coupon would do to the first charge of a price or a pack of credits, changing nothing */
+    getMeCouponsQuote(options?: { query?: { code?: string; price_id?: number; pack_id?: number } }): Promise<ApiEnvelope<CouponQuote>> {
+        return this.request<ApiEnvelope<CouponQuote>>("GET", "/me/coupons/quote", options);
     }
 
     /** Redeem a coupon: the next charges are discounted */
-    postMeCouponsRedeem(options: { headers: { "Idempotency-Key": string }; body: { code: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/me/coupons/redeem", options);
+    postMeCouponsRedeem(options: { headers: { "Idempotency-Key": string }; body: { code: string } }): Promise<ApiEnvelope<CouponRedemption>> {
+        return this.request<ApiEnvelope<CouponRedemption>>("POST", "/me/coupons/redeem", options);
     }
 
-    /** GET /me/credits */
-    getMeCredits(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/me/credits");
+    /** My AI credits: balance, reserved, available and what expires soon */
+    getMeCredits(): Promise<ApiEnvelope<CreditBalance>> {
+        return this.request<ApiEnvelope<CreditBalance>>("GET", "/me/credits");
     }
 
     /** My AI credit ledger, the newest first */
-    getMeCreditsHistory(options?: { query?: { sort?: string; order?: string; q?: string; type?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/me/credits/history", options);
+    getMeCreditsHistory(options?: { query?: { sort?: string; order?: string; q?: string; type?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<CreditHistory>> {
+        return this.request<ApiEnvelope<CreditHistory>>("GET", "/me/credits/history", options);
     }
 
-    /** GET /me/credits/packs */
-    getMeCreditsPacks(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/me/credits/packs");
+    /** The packs of credits on sale */
+    getMeCreditsPacks(): Promise<ApiEnvelope<CreditPacksList>> {
+        return this.request<ApiEnvelope<CreditPacksList>>("GET", "/me/credits/packs");
     }
 
     /** Buy a pack of AI credits */
-    postMeCreditsPacksByIdPurchase(options: { params: { id: string }; headers: { "Idempotency-Key": string }; body: { provider: string; flow: string; payment_method_token: string; manual_method: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/me/credits/packs/{id}/purchase", options);
+    postMeCreditsPacksByIdPurchase(options: { params: { id: string }; headers: { "Idempotency-Key": string }; body: { provider: string; flow: string; payment_method_token: string; manual_method: string } }): Promise<ApiEnvelope<CreditPurchaseResult>> {
+        return this.request<ApiEnvelope<CreditPurchaseResult>>("POST", "/me/credits/packs/{id}/purchase", options);
     }
 
     /** Change my email (step 1: ask) */
@@ -1374,28 +1591,28 @@ export class TenshiClient {
     }
 
     /** My payments */
-    getMePayments(options?: { query?: { sort?: string; order?: string; q?: string; status?: string; provider?: string; flow?: string; currency?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/me/payments", options);
+    getMePayments(options?: { query?: { sort?: string; order?: string; q?: string; status?: string; provider?: string; flow?: string; currency?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<PaymentsList>> {
+        return this.request<ApiEnvelope<PaymentsList>>("GET", "/me/payments", options);
     }
 
-    /** GET /me/payments/{id} */
-    getMePaymentsById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/me/payments/{id}", options);
+    /** One of my payments, with its next_action while it is not finished and the proofs of a manual payment */
+    getMePaymentsById(options: { params: { id: string } }): Promise<ApiEnvelope<PaymentDetail>> {
+        return this.request<ApiEnvelope<PaymentDetail>>("GET", "/me/payments/{id}", options);
     }
 
-    /** POST /me/payments/{id}/cancel */
-    postMePaymentsByIdCancel(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/me/payments/{id}/cancel", options);
+    /** Cancel a payment that was not finished */
+    postMePaymentsByIdCancel(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<BillingPayment>> {
+        return this.request<ApiEnvelope<BillingPayment>>("POST", "/me/payments/{id}/cancel", options);
     }
 
-    /** POST /me/payments/{id}/confirm */
-    postMePaymentsByIdConfirm(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/me/payments/{id}/confirm", options);
+    /** Read the payment again from its provider (after coming back from a hosted checkout) */
+    postMePaymentsByIdConfirm(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<BillingPayment>> {
+        return this.request<ApiEnvelope<BillingPayment>>("POST", "/me/payments/{id}/confirm", options);
     }
 
     /** Upload the receipt of a manual payment (one file) */
-    postMePaymentsByIdProof(options: { params: { id: string }; body: FormData }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/me/payments/{id}/proof", options);
+    postMePaymentsByIdProof(options: { params: { id: string }; body: FormData }): Promise<ApiEnvelope<PaymentProof>> {
+        return this.request<ApiEnvelope<PaymentProof>>("POST", "/me/payments/{id}/proof", options);
     }
 
     /** GET /me/payments/{id}/proofs/{proofId}/file */
@@ -1426,6 +1643,21 @@ export class TenshiClient {
     /** Edit my profile */
     putMeProfile(options: { body: { first_name: string; last_name: string; phone_number: string; language: string; profile_picture_url: string; news_emails: boolean } }): Promise<ApiEnvelope<{ id: string; first_name: string; last_name: string; full_name: string; email: string; user_name: string; phone_number: string; language: string; profile_picture_url: string; role: string; account_status: string; email_status: string; news_emails: boolean; pending_email: string }>> {
         return this.request<ApiEnvelope<{ id: string; first_name: string; last_name: string; full_name: string; email: string; user_name: string; phone_number: string; language: string; profile_picture_url: string; role: string; account_status: string; email_status: string; news_emails: boolean; pending_email: string }>>("PUT", "/me/profile", options);
+    }
+
+    /** My receipts (the organization's in multi-tenant mode), newest first */
+    getMeReceipts(): Promise<ApiEnvelope<ReceiptsList>> {
+        return this.request<ApiEnvelope<ReceiptsList>>("GET", "/me/receipts");
+    }
+
+    /** One receipt in full: the seller, the buyer (the billing details when it was issued), the lines, the discount and the refunds made after */
+    getMeReceiptsGet(options?: { query?: { id?: number } }): Promise<ApiEnvelope<Receipt>> {
+        return this.request<ApiEnvelope<Receipt>>("GET", "/me/receipts/get", options);
+    }
+
+    /** The PDF of a receipt (application/pdf, attachment R-2026-000123.pdf) */
+    getMeReceiptsPdf(options?: { query?: { id?: number } }): Promise<unknown> {
+        return this.request<unknown>("GET", "/me/receipts/pdf", options);
     }
 
     /** GET /me/sessions */
@@ -1669,13 +1901,13 @@ export class TenshiClient {
     }
 
     /** Every payment (the admin) */
-    getPayments(options?: { query?: { sort?: string; order?: string; q?: string; status?: string; provider?: string; flow?: string; currency?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/payments", options);
+    getPayments(options?: { query?: { sort?: string; order?: string; q?: string; status?: string; provider?: string; flow?: string; currency?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<PaymentsList>> {
+        return this.request<ApiEnvelope<PaymentsList>>("GET", "/payments", options);
     }
 
-    /** GET /payments/{id} */
-    getPaymentsById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/payments/{id}", options);
+    /** A payment with its refunds, proofs and webhook events (the admin) */
+    getPaymentsById(options: { params: { id: string } }): Promise<ApiEnvelope<PaymentAdminDetail>> {
+        return this.request<ApiEnvelope<PaymentAdminDetail>>("GET", "/payments/{id}", options);
     }
 
     /** POST /payments/{id}/approve */
@@ -1688,9 +1920,19 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/payments/{id}/proofs/{proofId}/file", options);
     }
 
+    /** The receipt of a payment (the admin) */
+    getPaymentsByIdReceipt(options: { params: { id: string } }): Promise<ApiEnvelope<Receipt>> {
+        return this.request<ApiEnvelope<Receipt>>("GET", "/payments/{id}/receipt", options);
+    }
+
+    /** The PDF of the receipt of a payment (the admin) */
+    getPaymentsByIdReceiptPdf(options: { params: { id: string } }): Promise<unknown> {
+        return this.request<unknown>("GET", "/payments/{id}/receipt/pdf", options);
+    }
+
     /** Refund a payment, in full or in part */
-    postPaymentsByIdRefund(options: { params: { id: string }; headers: { "Idempotency-Key": string }; body: { amount: number; reason: string } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/payments/{id}/refund", options);
+    postPaymentsByIdRefund(options: { params: { id: string }; headers: { "Idempotency-Key": string }; body: { amount: number; reason: string } }): Promise<ApiEnvelope<RefundResult>> {
+        return this.request<ApiEnvelope<RefundResult>>("POST", "/payments/{id}/refund", options);
     }
 
     /** POST /payments/{id}/refunds/{refundId}/resolve */

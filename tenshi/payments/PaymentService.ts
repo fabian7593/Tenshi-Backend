@@ -16,6 +16,8 @@ import { assertTransition, canTransition, FINAL_PAYMENT_STATUSES } from "tenshi/
 import { PaymentProviderFactory } from "tenshi/payments/PaymentProviderFactory";
 import { PaymentRepository } from "tenshi/payments/PaymentRepository";
 import { paymentPurposeHandler } from "tenshi/payments/PaymentPurposes";
+import { parseMetadata } from "tenshi/payments/PaymentMetadata";
+import { ReceiptService } from "tenshi/payments/Receipts";
 import { RefundRepository } from "tenshi/payments/PaymentRecordsRepository";
 import { IPaymentProvider } from "tenshi/payments/providers/IPaymentProvider";
 import {
@@ -169,7 +171,8 @@ export class PaymentService {
     constructor(readonly payments: PaymentRepository = new PaymentRepository(),
                 private readonly refunds: RefundRepository = new RefundRepository(),
                 readonly subscriptions: SubscriptionService = new SubscriptionService(),
-                private readonly providerOf: (name: string) => IPaymentProvider = (name) => PaymentProviderFactory.forName(name)) {}
+                private readonly providerOf: (name: string) => IPaymentProvider = (name) => PaymentProviderFactory.forName(name),
+                readonly receipts: ReceiptService = new ReceiptService()) {}
 
     provider(name: string): IPaymentProvider {
         return this.providerOf(name);
@@ -191,7 +194,15 @@ export class PaymentService {
         if (!PAYMENT_FLOWS.includes(flow) || !capabilities.flows.includes(flow)) {
             throw new PaymentError("flow_not_supported", `${providerName} offers the flows ${capabilities.flows.join(", ")}, not "${String(input.flow).slice(0, 20)}"`);
         }
-        assertPositiveMinorAmount(input.amount);
+        if (input.purpose === "trial_setup") {
+            // A free trial that asks for the card at the start: nothing is charged, the method is saved
+            if (input.amount !== 0) throw new PaymentError("invalid_amount", "A trial_setup payment charges nothing: its amount is 0");
+            if (!capabilities.setupPaymentMethod) {
+                throw new PaymentError("invalid_request", `${providerName} cannot save a payment method without charging it: use another provider, or PLANS.TRIAL_PAYMENT_METHOD = "end"`);
+            }
+        } else {
+            assertPositiveMinorAmount(input.amount);
+        }
         if (!isCurrencyCode(input.currency)) {
             throw new PaymentError("invalid_request", "The currency must be an ISO 4217 code such as USD");
         }
@@ -251,6 +262,7 @@ export class PaymentService {
                 returnUrl: withReference(config.RETURN_URL, payment.reference), cancelUrl: withReference(config.CANCEL_URL, payment.reference),
                 paymentMethodToken: input.paymentMethodToken ?? null, manualMethod: input.manualMethod ?? null,
                 idempotencyKey: `payment:${payment.id}`, offSession: input.offSession === true,
+                setup: input.purpose === "trial_setup" ? { trialDays: price?.trialDays ?? 0, providerPriceId: priceId } : null,
                 subscription: plan && input.planCode && capabilities.subscriptions && priceId && interval && flow === "redirect"
                     ? { planCode: input.planCode, providerPriceId: priceId, interval } : null,
                 metadata: { ...(input.metadata ?? {}), tenshi_reference: payment.reference },
@@ -278,6 +290,7 @@ export class PaymentService {
             await this.applyStatus(payment.id, {
                 status: result.status, failureReason: result.failureReason ?? null,
                 paymentMethodRef: result.paymentMethodRef ?? null, providerSubscriptionId: result.providerSubscriptionId ?? null,
+                paymentMethod: result.paymentMethod ?? null,
             }, input.context);
         }
         const fresh = (await this.payments.findPayment(payment.id)) as Payment;
@@ -295,6 +308,8 @@ export class PaymentService {
      */
     async applyStatus(paymentId: number, state: ProviderPaymentState, context: EventContext = systemContext()): Promise<{ payment: Payment; changed: boolean }> {
         const events = new PendingEvents();
+        // The subscription a provider made for a trial that was rejected (it was taken meanwhile): ended after the commit
+        let rejectedProviderSubscription: { provider: string; id: string } | null = null;
         const outcome = await withTransaction(async (manager) => {
             const payment = await this.payments.lockPayment(paymentId, manager);
             if (!payment) throw new PaymentError("not_found", `The payment ${paymentId} does not exist`);
@@ -310,6 +325,8 @@ export class PaymentService {
                 reason = "amount_mismatch";
             }
             assertTransition(payment.status, target);
+            // The number of the receipt is taken before anything is read: see ReceiptService.reserveNumber
+            const reservedReceipt = target === "succeeded" && Number(payment.amount) > 0 ? await this.receipts.reserveNumber(manager) : null;
 
             const wasUnknown = payment.status === "unknown";
             payment.status = target;
@@ -320,10 +337,26 @@ export class PaymentService {
                 payment.failure_reason = null;
             }
             if (target === "succeeded") payment.succeeded_at = new Date();
+            if (state.paymentMethod && target === "succeeded") {
+                // The brand and last 4 digits the provider told (receipts and trial notices show them, never more)
+                payment.metadata = JSON.stringify({ ...parseMetadata(payment.metadata), payment_method: { brand: state.paymentMethod.brand, last4: state.paymentMethod.last4 } });
+            }
             let saved = await this.payments.savePayment(payment, manager);
 
             if (target === "succeeded") {
                 events.add("payment.succeeded", paymentEvent(saved, context));
+                if (saved.purpose === "trial_setup") {
+                    // The payment method is saved: the free trial starts now (once per owner, like any trial)
+                    const trial = await this.subscriptions.applyTrialSetup(saved, manager,
+                        { paymentMethodRef: state.paymentMethodRef, providerSubscriptionId: state.providerSubscriptionId }, context);
+                    if (trial.subscription) {
+                        saved.subscription_id = trial.subscription.id;
+                        saved = await this.payments.savePayment(saved, manager);
+                        events.addAll(trial.events);
+                    } else if (state.providerSubscriptionId) {
+                        rejectedProviderSubscription = { provider: saved.provider, id: state.providerSubscriptionId };
+                    }
+                }
                 if (saved.purpose === "subscription" || saved.purpose === "renewal" || saved.purpose === "change") {
                     const applied = await this.subscriptions.applySucceededPayment(saved, manager,
                         { paymentMethodRef: state.paymentMethodRef, providerSubscriptionId: state.providerSubscriptionId }, context);
@@ -335,6 +368,8 @@ export class PaymentService {
                 }
                 // The purposes of other modules (a pack of AI credits), in this same transaction
                 await paymentPurposeHandler(saved.purpose)?.succeeded(saved, manager);
+                // The receipt of what was charged (one per payment, numbered without gaps), in this same transaction
+                await this.receipts.issueFor(saved, manager, events, context, reservedReceipt);
             }
             if (target === "failed") {
                 events.add("payment.failed", { ...paymentEvent(saved, context), reason: saved.failure_reason });
@@ -343,6 +378,11 @@ export class PaymentService {
             return { payment: saved, changed: true };
         });
         await events.publish();
+        if (rejectedProviderSubscription !== null) {
+            const rejected = rejectedProviderSubscription as { provider: string; id: string };
+            // Best effort: the customer must not be charged by a subscription that Tenshi never opened
+            await this.provider(rejected.provider).cancelSubscription?.(rejected.id).catch(() => undefined);
+        }
         return outcome;
     }
 

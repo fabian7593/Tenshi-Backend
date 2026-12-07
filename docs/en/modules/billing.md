@@ -248,7 +248,7 @@ Redeeming it again answers `409`: `"You already redeemed this coupon as many tim
 
 **Buying** (`POST /me/subscription`): the controller reads the owner (user, or organization in multi; with `organization.billing`), picks the price (`price_id`, or the plan's default price), applies the coupon if there is one, and calls `PaymentService.startPayment` with the owner's Idempotency-Key. If the final charge is **0** (a 100 % coupon, or credit left over), the plan starts without a payment (`SUBSCRIPTION_STARTED_FREE`). Otherwise the subscription starts **when the payment succeeds** (even later, by webhook).
 
-**Trial once per owner.** The row of `billing_trials` has a unique `owner_id`, so the second request of the same owner cannot create another, even with 10 requests at once (the database decides). Canceling and subscribing again is a paid subscription. In `multi` the trial belongs to the organization.
+**Trial once per owner.** The row of `billing_trials` has a unique `owner_id`, so the second request of the same owner cannot create another, even with 10 requests at once (the database decides). Canceling and subscribing again is a paid subscription. In `multi` the trial belongs to the organization. Whether the card is asked at the start or at the end of the trial is a setting: see [section 3.2](#32-what-phase-21k-added-to-billing).
 
 **Change of plan** (`PlanChangeService`, rules in `Proration.ts`, integers and `BigInt`, never floating point):
 1. Only between `recurring` prices of the **same currency**.
@@ -272,6 +272,7 @@ Redeeming it again answers `409`: `"You already redeemed this coupon as many tim
 |-------|-----|
 | `GET /plans` | API key only |
 | `GET /me/subscription`, `GET /me/usage`, `GET /me/coupons` | any user (in multi, of the organization) |
+| `GET /me/coupons/quote`, `GET` and `PUT /me/billing_details` | any user; in multi `organization.billing` |
 | `POST /me/subscription`, `/me/subscription/cancel`, `/me/subscription/change`, `/me/coupons/redeem` | any user; in multi `organization.billing` |
 | `/plan/*`, `/plan_price/*`, `/coupon/*` | admin permissions `plan.*`, `plan_price.*`, `coupon.*` |
 | `GET/POST/PUT /subscriptions` | admin permission `subscription.*` (assign a plan by hand) |
@@ -296,6 +297,41 @@ Redeeming it again answers `409`: `"You already redeemed this coupon as many tim
 | `test/e2e/SubscriptionResumeQuote.e2e.test.ts`, `test/e2e/BillingPlans.e2e.test.ts` | resume; the quote equals the charge of the real change |
 | `test/unit/ChangeDecision.test.ts`, `test/unit/RetrySchedule.test.ts`, `test/unit/JobInterval.test.ts` | the pure rules |
 | `test/e2e/ContractResponsesBilling.e2e.test.ts` | real answers against the schemas |
+
+### 3.2 What phase 2.1k added to billing
+
+**The trial with the card at the start or at the end** (`PLANS.TRIAL_PAYMENT_METHOD`, live; `GET /app/capabilities` shows it as `billing.trial_payment_method` so the web knows which screen to draw). The mode is stored on the trial (`billing_trials.card_mode`), so changing the setting later never changes a trial that already started.
+
+- **`"end"` (the default).** `POST /me/subscription` on a plan with a trial starts the trial at once, with no payment method: the answer has `payment: null` and a `trialing` subscription. Before the trial ends the owner adds a payment method (the usual purchase routes). The notice `subscription.trial_ending` says "add a payment method before *date*". **If the trial ends and there is no payment method,** nothing is charged and nothing is lost: the subscription becomes `past_due`, keeps working for `PLANS.GRACE_DAYS`, the owner gets the failed-charge notice, and it expires after the grace days if nothing is fixed. Nothing is charged and no data is deleted.
+- **`"start"`.** The same request answers a payment of purpose `trial_setup` with amount `0` and a `next_action`: the web follows it (the provider's checkout or the direct token) to **save a payment method without charging anything**. The subscription becomes `trialing` **only when the method is saved** (until then `subscription` is `null` and the owner has no trial). At the end of the trial the job charges the saved method: a refusal gives `past_due`, with the retries of `PLANS.RETRY_DAYS`. **Canceling during the trial charges nothing**; Tenshi also asks the provider to stop the charges it would make. The notice says "we will charge *amount* on *date* to the card ending *4242*". A provider that cannot save a method (`manual`, `tilopay`) answers `400` and says to use another provider or `"end"`; Stripe needs `PROVIDER_PRICE_IDS.STRIPE` on the price and PayPal needs a billing plan with a trial cycle in `PROVIDER_PRICE_IDS.PAYPAL`.
+- **Both modes** respect `PLANS.TRIAL_PER_OWNER_ACCOUNT` (one trial per owner account, decided by a unique index) and an Idempotency-Key that is repeated returns the same payment, never a second trial.
+
+*Which one do I pick?*
+
+| If... | Pick |
+|-------|------|
+| You want the most sign-ups and a visitor to try the product without a card | `"end"` |
+| Your users are small businesses or students and a card at the door scares them away | `"end"` |
+| You want the people who stay to pay by themselves, with no step in the middle | `"start"` |
+| Your product costs you real money during the trial (AI calls, SMS) and you cannot afford people who never pay | `"start"` |
+| You sell through a provider that cannot save a method (manual transfer, Tilopay) | `"end"` |
+| Your prices are low and people decide alone (a personal tool, a small monthly plan) | `"end"` |
+| You sell to companies (B2B) or your prices are high, and you want fewer but more serious trials | `"start"` |
+
+Both are industry standard: many SaaS products start the trial without a card, and many B2B products ask for it at the start; neither is a workaround. The usual numbers: asking for the card at the start gives **fewer** trials but a **much higher share** of trials that become paid; not asking gives more trials and fewer payers, and needs the notice and the grace days to do their job. If you do not know yet, start with `"end"` and look at how many trials become paid before you change.
+
+**Quote a coupon** (`GET /me/coupons/quote?code=&price_id=` or `?code=&pack_id=`). It says what a coupon would do to the first charge of a plan price or of a pack of AI credits: `price`, `discount_amount`, `total`, `currency` and the discount (`type`, `percent_off` or `amount_off`, `duration`, how many `charges` it lasts). It writes nothing: `redeemed_count` does not change and the owner does not "have" the coupon afterwards (redeem it with `POST /me/coupons/redeem`). A coupon that cannot be used answers with `data.reason`: `not_found` (`404`, also a deleted coupon), `not_redeemable` (archived or expired), `limit_reached` (no places, or the owner used it as many times as allowed) and `not_applicable` (it is for other plans or prices, an amount in another currency, a pack when the coupon is limited to plans, or a discount that would leave nothing to charge on a pack), all `409`. A coupon that is not limited to plans or prices **does** discount a pack of credits, and the purchase charges exactly what the quote said. The route has its own limit per user (30 per minute, shared with redeem) and in multi-tenant mode it needs `organization.billing`.
+
+**Billing details** (`GET` and `PUT /me/billing_details`): the legal name, tax id, address (two lines, city, state, postal code, country in ISO 3166-1) and email that the receipts show as the buyer. They belong to the owner (the organization in multi-tenant mode, so it needs `organization.billing`). `PUT` is a partial update: a missing field keeps its value and `""` or `null` clears it; a bad field answers `400` with `data.errors`. Every change is audited as `billing_details.updated` with the **names** of the fields, never their values, and the privacy export and erase include them ([Privacy](privacy.md)). A receipt that was issued keeps the details it had; only the next ones use the new details.
+
+The receipts of each payment are in the [payments guide](payments.md#32-receipts-and-the-trial-setup-21k).
+
+| File | Look for |
+|------|----------|
+| `test/e2e/TrialCardMode.e2e.test.ts` | both modes end to end with the fake provider: the method saved without charge, the charge at the end, `past_due` on a refusal, no charge on cancel, the one trial per owner account, the retry with the same key |
+| `test/e2e/CouponQuote.e2e.test.ts` | every `reason`, `redeemed_count` unchanged, the pack with and without a redeemed coupon, the rate limit |
+| `test/e2e/BillingDetailsMulti.e2e.test.ts` | the details, the receipts and the quote of an organization; the member without `organization.billing` gets `403`; another organization never sees them |
+| `test/e2e/Receipts.e2e.test.ts` | the billing details (partial update, audit without values) and the receipts |
 
 ## 4. Why it was built this way
 

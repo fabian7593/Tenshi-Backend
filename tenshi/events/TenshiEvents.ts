@@ -143,10 +143,18 @@ export interface TenshiEventMap {
     // B9: a renewal charge failed (the first one or a retry): when the next retry is (null = none left) and when it expires
     "subscription.renewal_failed": SubscriptionEventPayload & { attempt: number; nextRetryAt: string | null; graceEndsAt: string; canRetry: boolean };
     // B9: the free trial ends at trialEndsAt (published once, PLANS.TRIAL_NOTICE_DAYS before)
-    "subscription.trial_ending": SubscriptionEventPayload & { trialEndsAt: string };
+    /** cardMode: how the trial asks for the card (PLANS.TRIAL_PAYMENT_METHOD when it started); in "start", what will be charged and to which card. */
+    "subscription.trial_ending": SubscriptionEventPayload & {
+        trialEndsAt: string; cardMode: "end" | "start"; chargeAmount: number | null; currency: string | null; card: { brand: string | null; last4: string | null } | null;
+    };
     "billing.period_started": BillingPeriodEventPayload;
     "coupon.redeemed": { couponId: number; code: string; redemptionId: number; ownerId: string; userId: string;
                          organizationId: string | null; context: EventContext };
+    // The billing details of an owner changed (audited: the names of the fields, never their values)
+    "billing_details.updated": { ownerId: string; organizationId: string | null; userId: string; fields: string[]; context: EventContext };
+    // A receipt was issued for a succeeded payment (published after the commit; it e-mails the PDF when PAYMENTS.RECEIPTS.EMAIL is true)
+    "receipt.issued": { receiptId: number; number: string; paymentId: number; ownerId: string; organizationId: string | null; userId: string;
+                        total: number; currency: string; language: string; context: EventContext };
     "coupon.created": CouponEventPayload;
     "coupon.updated": CouponEventPayload;
     "coupon.archived": CouponEventPayload;

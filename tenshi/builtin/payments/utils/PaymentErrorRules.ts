@@ -1,8 +1,9 @@
 import { ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
-import { RuleTable } from "@TenshiJS/errors/answerRuleError";
+import { RuleAnswer, RuleTable } from "@TenshiJS/errors/answerRuleError";
 import { PaymentError } from "@TenshiJS/payments/PaymentErrors";
 import { SubscriptionError } from "@TenshiJS/billing/SubscriptionService";
 import { CouponError } from "@TenshiJS/billing/CouponService";
+import { BillingDetailsError } from "@TenshiJS/billing/BillingDetails";
 
 /*
     The statuses of the errors of payments or subscriptions, the same for every route:
@@ -13,6 +14,7 @@ import { CouponError } from "@TenshiJS/billing/CouponService";
       invalid_transition / refund_not_supported   409
       idempotency_key_required                    400  (the header Idempotency-Key is missing)
       idempotency_key_reused                      422  (the same key with another request)
+      coupons: not_found 404, the others 409 (not_redeemable, limit_reached, not_applicable), all with data { reason }
       payment_being_verified 409 (a payment of the user is "unknown")
       not_configured                              503  (which key is missing goes only to the log)
       provider_error / provider_unavailable       502  (the details of the provider only to the log)
@@ -22,6 +24,10 @@ import { CouponError } from "@TenshiJS/billing/CouponService";
     do and never carry keys, tokens or the provider's answer.
 */
 const KEY_REUSED = { status: ConstStatusJson.UNPROCESSABLE_ENTITY, key: ConstMessagesJson.IDEMPOTENCY_KEY_REUSED };
+
+/** A coupon refusal: the status, and data { reason } with the code (not_found, not_redeemable, limit_reached, not_applicable) for the client to switch on. */
+const couponRefusal = (status: string): RuleAnswer => (error, httpExec) =>
+    httpExec.dynamicErrorMessageDirectly(status, (error as CouponError).message, { reason: (error as CouponError).code });
 
 export const PAYMENT_RULES: RuleTable[] = [
     {
@@ -35,10 +41,11 @@ export const PAYMENT_RULES: RuleTable[] = [
         },
         otherwise: ConstStatusJson.VALIDATIONS,
     },
+    { errorClass: BillingDetailsError, codes: {}, otherwise: ConstStatusJson.VALIDATIONS },
     {
         errorClass: CouponError,
-        codes: { not_found: ConstStatusJson.NOT_FOUND, idempotency_key_reused: KEY_REUSED },
-        otherwise: ConstStatusJson.CONFLICT,
+        codes: { not_found: couponRefusal(ConstStatusJson.NOT_FOUND), idempotency_key_reused: KEY_REUSED },
+        otherwise: couponRefusal(ConstStatusJson.CONFLICT),
     },
     {
         errorClass: PaymentError,

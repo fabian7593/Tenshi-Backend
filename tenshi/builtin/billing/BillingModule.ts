@@ -9,6 +9,7 @@ import { PlanFeature } from "@TenshiJS/entity/PlanFeature";
 import { PlanCredit } from "@TenshiJS/entity/PlanCredit";
 import { BillingTrial, SubscriptionChange, SubscriptionPeriod } from "@TenshiJS/entity/BillingRecords";
 import { Coupon, CouponRedemption } from "@TenshiJS/entity/Coupon";
+import { BillingDetails } from "@TenshiJS/entity/BillingDetails";
 import { registerBilling, runSubscriptionMaintenance } from "@TenshiJS/payments";
 import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { cronEveryMinutes } from "@TenshiJS/jobs/JobInterval";
@@ -32,7 +33,7 @@ export const billingModule = defineModule({
     routes: () => [new BillingRoutes(), new PlanRoutes(), new PlanPriceRoutes(), new CouponRoutes()],
     // The plans and their prices, limits, features and credits live in these tables
     entities: [Subscription, UsageCounter, Plan, PlanPrice, PlanLimit, PlanFeature, PlanCredit,
-               BillingTrial, SubscriptionChange, SubscriptionPeriod, Coupon, CouponRedemption],
+               BillingTrial, SubscriptionChange, SubscriptionPeriod, Coupon, CouponRedemption, BillingDetails],
     // B1, multi-tenant: the subscription, its counters, trials, changes and periods, and the redeemed
     // coupons belong to the organization (plans, prices and coupons are of the platform, shared)
     tenantEntities: [Subscription, UsageCounter, BillingTrial, SubscriptionChange, SubscriptionPeriod, CouponRedemption],
@@ -69,7 +70,7 @@ export const billingModule = defineModule({
         // The important changes of the catalog
         "plan.created", "plan.updated", "plan.archived", "plan.deleted",
         "plan_price.created", "plan_price.updated", "plan_price.archived", "plan_price.deleted",
-        "subscription.changed", "subscription.resumed", "coupon.redeemed",
+        "subscription.changed", "subscription.resumed", "coupon.redeemed", "billing_details.updated",
         "coupon.created", "coupon.updated", "coupon.archived", "coupon.deleted",
     ],
 });

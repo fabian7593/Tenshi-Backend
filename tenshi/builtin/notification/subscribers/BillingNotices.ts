@@ -2,6 +2,7 @@ import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { EventBus, eventBus } from "@TenshiJS/events/EventBus";
 import { TenshiEventMap } from "@TenshiJS/events/TenshiEvents";
+import { formatAmount } from "@TenshiJS/payments/Money";
 import { SystemNotice, noticeDate, noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
 
 /*
@@ -27,24 +28,41 @@ export async function billingRecipients(userId: string, organizationId: string |
     return rows.length > 0 ? rows.map(row => row.user_id) : [userId];
 }
 
-export function trialEndingNotice(planCode: string, trialEndsAt: string, timeZone: string, subscriptionId: number): SystemNotice {
+/** What the notice of the end of a trial needs besides its date: the mode the trial started with and, in "start", what is charged and to which card. */
+export interface TrialChargeInfo {
+    cardMode?: "end" | "start";
+    chargeAmount?: number | null;
+    currency?: string | null;
+    card?: { brand: string | null; last4: string | null } | null;
+}
+
+export function trialEndingNotice(planCode: string, trialEndsAt: string, timeZone: string, subscriptionId: number, charge: TrialChargeInfo = {}): SystemNotice {
     const en = noticeDate(trialEndsAt, "en", timeZone);
     const es = noticeDate(trialEndsAt, "es", timeZone);
+    const start = charge.cardMode === "start";
+    const amount = start && typeof charge.chargeAmount === "number" && charge.currency ? formatAmount(charge.chargeAmount, charge.currency) : null;
+    const cardEn = charge.card?.last4 ? `the card ending ${charge.card.last4}` : "your saved payment method";
+    const cardEs = charge.card?.last4 ? `la tarjeta terminada en ${charge.card.last4}` : "tu medio de pago guardado";
     return {
         code: BILLING_NOTICES.TRIAL_ENDING, type: "BILLING",
         texts: {
             en: {
                 subject: `Your free trial ends on ${en}`,
-                message: `Your free trial of the ${planCode} plan ends on ${en}. If you want to keep it, check your payment method before then; if you do nothing, the plan is charged when the trial ends. You can cancel before that day and nothing is charged.`,
+                message: start
+                    ? `Your free trial of the ${planCode} plan ends on ${en}. We will charge ${amount ?? "the price of the plan"} on ${en} to ${cardEn}. You can cancel before that day and nothing is charged.`
+                    : `Your free trial of the ${planCode} plan ends on ${en}. Add a payment method before ${en} to keep the plan; nothing is charged by itself, and your data stays safe if you do not. You can cancel before that day.`,
                 short: `Your free trial ends on ${en}`,
             },
             es: {
                 subject: `Tu prueba gratis termina el ${es}`,
-                message: `Tu prueba gratis del plan ${planCode} termina el ${es}. Si quieres conservarlo, revisa tu medio de pago antes de esa fecha; si no haces nada, el plan se cobra cuando termine la prueba. Puedes cancelar antes de ese día y no se cobra nada.`,
+                message: start
+                    ? `Tu prueba gratis del plan ${planCode} termina el ${es}. Cobraremos ${amount ?? "el precio del plan"} el ${es} a ${cardEs}. Puedes cancelar antes de ese día y no se cobra nada.`
+                    : `Tu prueba gratis del plan ${planCode} termina el ${es}. Agrega un medio de pago antes del ${es} para conservar el plan; no se cobra nada por sí solo y tus datos quedan a salvo si no lo haces. Puedes cancelar antes de ese día.`,
                 short: `Tu prueba gratis termina el ${es}`,
             },
         },
-        payload: { subscription_id: subscriptionId, trial_ends_at: trialEndsAt },
+        payload: { subscription_id: subscriptionId, trial_ends_at: trialEndsAt, card_mode: start ? "start" : "end",
+                   ...(start ? { charge_amount: charge.chargeAmount ?? null, currency: charge.currency ?? null, card_last4: charge.card?.last4 ?? null } : {}) },
     };
 }
 
@@ -79,7 +97,8 @@ export function registerBillingNotices(bus: Pick<EventBus<TenshiEventMap>, "on">
     bus.on("subscription.trial_ending", async (event) => {
         const timeZone = ConfigManager.getInstance().getConfig().PLANS.TIMEZONE;
         await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
-            trialEndingNotice(event.planCode, event.trialEndsAt, timeZone, event.subscriptionId));
+            trialEndingNotice(event.planCode, event.trialEndsAt, timeZone, event.subscriptionId,
+                { cardMode: event.cardMode, chargeAmount: event.chargeAmount, currency: event.currency, card: event.card }));
     }, { mode: "async", name: "notification:subscription-trial-ending" });
 
     bus.on("subscription.renewal_failed", async (event) => {

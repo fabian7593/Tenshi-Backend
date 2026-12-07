@@ -124,7 +124,7 @@ curl http://localhost:3000/privacy/export \
 }
 ```
 
-Las otras secciones de esa respuesta real fueron: `login_methods`, `sessions`, `organizations`, `login_history`, `documents`, `webhooks`, `preferences`, `billing`, `credits`, `vector`, `semantic_notes`, `ai`, `rag`, `uploads` y `mcp`. La sección `profile` tiene más columnas de las que se muestran (teléfono, dirección, fecha de nacimiento...), todas `null` aquí. Nunca contiene el hash de la contraseña, los tokens de los enlaces enviados por correo ni el secreto del 2FA.
+Las otras secciones de esa respuesta real fueron: `login_methods`, `sessions`, `organizations`, `login_history`, `documents`, `webhooks`, `preferences`, `billing`, `receipts`, `credits`, `vector`, `semantic_notes`, `ai`, `rag`, `uploads` y `mcp`. La sección `profile` tiene más columnas de las que se muestran (teléfono, dirección, fecha de nacimiento...), todas `null` aquí. Nunca contiene el hash de la contraseña, los tokens de los enlaces enviados por correo ni el secreto del 2FA.
 
 **Paso 4, borra la cuenta.** Primero con una contraseña incorrecta: no pasa nada.
 
@@ -224,10 +224,12 @@ sequenceDiagram
 | Dato | Tratamiento |
 |---|---|
 | Perfil (`users`) | La fila se conserva, anonimizada (se quitan nombre, email, teléfono, dirección, 2FA y foto; contraseña desconocida; cuenta `closed`). |
-| Consentimientos, documentos, notificaciones recibidas, preferencias, recibos | Se borran (los archivos después del commit). |
+| Consentimientos, documentos, notificaciones recibidas, preferencias, los comprobantes de pagos manuales | Se borran (los archivos después del commit). |
 | Sesiones | Las abiertas se terminan; las filas se conservan con el id anónimo, sin IP y sin dispositivo. |
 | Logs y auditoría | Se **conservan** pero anonimizados: el id del usuario pasa a ser el `anonymousId` aleatorio, se quita la IP, y el id del usuario se reemplaza dentro de `changes`. |
 | Pagos y suscripciones | Se conservan, anonimizados (la contabilidad de un negocio normalmente debe guardarse); el método de pago guardado se olvida. |
+| Datos de facturación (illing_details) | Van en la exportación (sección illing); se borran al eliminar la cuenta. En modo multiempresa pertenecen a la organización y se quedan con ella. |
+| Recibos | Van en la exportación (sección eceipts, tal como se emitieron). Al eliminar la cuenta la fila **se queda** (número, montos, vendedor y pago: es un documento contable); en modo single se quita el comprador que lleva dentro (nombre, identificación fiscal, dirección, correo) y el dueño pasa a ser el id anónimo; en modo multiempresa el comprador es la empresa y se queda, solo se olvida a la persona que pagó. |
 
 5. **Nunca el último super admin.** El handler del perfil se niega (409) a borrar al último super admin activo: siempre debe haber uno.
 6. **El id anónimo es aleatorio** (`deleted-` más un token aleatorio). Un hash del id del usuario se podría rastrear de vuelta; un id aleatorio no.
@@ -257,6 +259,7 @@ sequenceDiagram
 | `test/e2e/AuditPrivacy.e2e.test.ts` | `a registration with an unknown consent type is refused and creates nothing`; `consents: grant, list (history), revoke; unknown types and missing fields are 400`; `export: every module adds its section; never the password hash, the tokens or the 2FA secret`; `delete account: reauthentication, then the data is erased in one transaction, files removed, sessions closed; logs and audit kept anonymized`; `delete account with 2FA on asks for a code; a social-only account needs a recent login`. |
 | `test/integration/SecurityStores.test.ts` | `consents keep their history: granting twice adds one row, revoking sets revoked_at`. |
 | `test/e2e/PlatformAdmin.e2e.test.ts` | `privacy: the export has the preferences and the billing; the deletion erases them and keeps the payments anonymized`. |
+| `test/e2e/Receipts.e2e.test.ts` | `privacy: the export has the billing details and the receipts; erasing the account keeps the receipt (number, amounts, seller) and forgets the person`. |
 | `test/e2e/RbacSessions.e2e.test.ts` | `the last active super admin cannot be deleted, deactivated or erase its account; another one can`. |
 | `test/e2e/Uploads.e2e.test.ts` | `exports and erases what the module keeps about a user (privacy)`. |
 | `test/unit/ModuleRegistry.test.ts` | `registers the subscribers, queue handlers, privacy handlers and onLoad of the loaded modules only`. |

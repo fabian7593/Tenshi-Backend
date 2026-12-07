@@ -98,7 +98,8 @@ export class PaymentWebhookService {
         const state: ProviderPaymentState = event.needsConfirmation
             ? await this.service.provider(row.provider).confirmPayment(payment.provider_payment_id ?? event.providerPaymentId ?? payment.reference, payment.reference)
             : { status: event.status ?? payment.status as any, failureReason: event.failureReason ?? null, amount: event.amount ?? null,
-                currency: event.currency ?? null, providerSubscriptionId: event.providerSubscriptionId ?? null };
+                currency: event.currency ?? null, providerSubscriptionId: event.providerSubscriptionId ?? null,
+                paymentMethodRef: event.paymentMethodRef ?? null, paymentMethod: event.paymentMethod ?? null };
         try {
             const { changed } = await runWithTenant(payment.organization_id ?? null, () => this.service.applyStatus(payment.id, state));
             return this.events.finish(row.id, changed ? "processed" : "ignored", payment.id, changed ? null : `the payment is already ${payment.status}`);
@@ -131,17 +132,26 @@ export class PaymentWebhookService {
             // The charge of the provider becomes a payment of the history (succeeded, purpose renewal)
             const plan = await getPlan(subscription.plan_code);
             const price = plan ? purchasePrice(plan) : null;
-            await this.service.payments.savePayment({
-                reference: newPaymentReference(), user_id: subscription.user_id,
-                amount: Number(event.amount ?? price?.amount ?? 0), currency: String(event.currency ?? price?.currency ?? "USD").toUpperCase(),
-                status: "succeeded", flow: "redirect", provider, provider_payment_id: event.providerPaymentId ?? null,
-                idempotency_key: `${subscription.user_id}:provider-renewal:${event.eventId}`.slice(0, 150), purpose: "renewal",
-                subscription_id: subscription.id, plan_code: subscription.plan_code, amount_refunded: 0, failure_reason: null,
-                next_action: null, metadata: null, succeeded_at: new Date(),
-            }).catch((error) => {
-                // The job ran before for this event (same idempotency key): the payment is already there
-                if (!isDuplicateKeyError(error)) throw error;
+            const key = `${subscription.user_id}:provider-renewal:${event.eventId}`.slice(0, 150);
+            const receiptEvents = new PendingEvents();
+            await withTransaction(async (manager) => {
+                let renewal = await this.service.payments.savePayment({
+                    reference: newPaymentReference(), user_id: subscription.user_id, organization_id: subscription.tenant_id ?? null,
+                    amount: Number(event.amount ?? price?.amount ?? 0), currency: String(event.currency ?? price?.currency ?? "USD").toUpperCase(),
+                    status: "succeeded", flow: "redirect", provider, provider_payment_id: event.providerPaymentId ?? null,
+                    idempotency_key: key, purpose: "renewal", price_id: subscription.price_id ?? null,
+                    subscription_id: subscription.id, plan_code: subscription.plan_code, amount_refunded: 0, failure_reason: null,
+                    next_action: null, metadata: null, succeeded_at: new Date(),
+                }, manager).catch((error) => {
+                    // The job ran before for this event (same idempotency key): the payment is already there
+                    if (!isDuplicateKeyError(error)) throw error;
+                    return null;
+                });
+                renewal = renewal ?? await this.service.payments.findByIdempotencyKey(key);
+                // The receipt of the charge the provider made (idempotent: a job that runs again issues nothing twice)
+                if (renewal) await this.service.receipts.issueFor(renewal, manager, receiptEvents);
             });
+            await receiptEvents.publish();
         }
         return this.events.finish(rowId, "processed", null, null);
     }

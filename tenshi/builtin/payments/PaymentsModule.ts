@@ -4,9 +4,12 @@ import { Payment } from "@TenshiJS/entity/Payment";
 import { PaymentEvent } from "@TenshiJS/entity/PaymentEvent";
 import { Refund } from "@TenshiJS/entity/Refund";
 import { PaymentProof } from "@TenshiJS/entity/PaymentProof";
+import { Receipt, ReceiptCounter } from "@TenshiJS/entity/Receipt";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { registerPaymentJobs, runPaymentReconciliation } from "@TenshiJS/payments";
 import PaymentRoutes from "@TenshiJS/builtin/payments/routers/PaymentRoutes";
+import { receiptsPrivacyHandler } from "@TenshiJS/builtin/payments/privacy/ReceiptsPrivacy";
+import { registerReceiptEmail } from "@TenshiJS/builtin/payments/subscribers/ReceiptEmail";
 
 /**
  * Module payments: every kind of payment (direct, redirect, embedded, manual) with one state
@@ -20,7 +23,7 @@ export const paymentsModule = defineModule({
     dependsOn: ["billing", "queue"],
     routes: () => [new PaymentRoutes()],
     disabledMessage: ConstMessagesJson.PAYMENTS_DISABLED,
-    entities: [Payment, PaymentEvent, Refund, PaymentProof],
+    entities: [Payment, PaymentEvent, Refund, PaymentProof, Receipt, ReceiptCounter],
     migrations: [coreModuleMigrationsDir("payments")],
     jobs: [
         // Pending payments are asked to their provider; abandoned ones are canceled
@@ -30,5 +33,9 @@ export const paymentsModule = defineModule({
     queueHandlers: (queue) => registerPaymentJobs(queue),
     permissions: [{ module: "PAYMENT", actions: ["GET_ALL", "GET_BY_ID", "UPDATE"], description: "See the payments, refund them, approve manual ones" }],
     udcTypes: ["REFUND_REASON"],
-    auditedActions: ["payment.succeeded", "payment.failed", "payment.refunded", "payment.manual_approved", "payment.manual_rejected"],
+    // The receipts are exported and erased with the user (the number and the amounts stay, the person goes)
+    privacy: [receiptsPrivacyHandler],
+    // The e-mail of a receipt, with its PDF (PAYMENTS.RECEIPTS.EMAIL)
+    subscribers: (bus) => registerReceiptEmail(bus),
+    auditedActions: ["payment.succeeded", "payment.failed", "payment.refunded", "payment.manual_approved", "payment.manual_rejected", "receipt.issued"],
 });

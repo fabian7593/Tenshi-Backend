@@ -161,6 +161,26 @@ export class SubscriptionRepository extends GenericRepository {
         return (await target.query("SELECT id FROM billing_trials WHERE owner_id = ? LIMIT 1", [ownerId])).length > 0;
     }
 
+    /** The mode the trial of subscription [subscriptionId] started with ("end" when it has no trial row). */
+    async trialCardModeOf(subscriptionId: number, manager?: EntityManager): Promise<"end" | "start"> {
+        const target = await this.target(manager);
+        const rows = await target.query("SELECT card_mode FROM billing_trials WHERE subscription_id = ? LIMIT 1", [subscriptionId]);
+        return rows?.[0]?.card_mode === "start" ? "start" : "end";
+    }
+
+    /** The brand and last 4 digits of the card a trial saved (what the provider told), or null. */
+    async paymentMethodSummaryOf(subscriptionId: number, manager?: EntityManager): Promise<{ brand: string; last4: string } | null> {
+        const target = await this.target(manager);
+        const rows = await target.query("SELECT metadata FROM payments WHERE subscription_id = ? AND purpose = 'trial_setup' AND status = 'succeeded' ORDER BY id DESC LIMIT 1", [subscriptionId]);
+        const raw = rows?.[0]?.metadata;
+        try {
+            const method = (typeof raw === "string" ? JSON.parse(raw) : raw)?.payment_method;
+            return method?.last4 ? { brand: String(method.brand ?? "card"), last4: String(method.last4) } : null;
+        } catch {
+            return null;
+        }
+    }
+
     /** The account behind an owner: the creator of the organization (multi mode) or the user itself (single). */
     async accountOf(owner: { ownerId: string; tenantId: string | null; userId: string }, manager?: EntityManager): Promise<string> {
         if (owner.tenantId === null) return owner.userId;
@@ -176,8 +196,9 @@ export class SubscriptionRepository extends GenericRepository {
     async insertTrial(trial: Partial<BillingTrial>, manager: EntityManager): Promise<boolean> {
         try {
             // A duplicate key only undoes this statement (InnoDB): the transaction goes on
-            await manager.query("INSERT INTO billing_trials (owner_id, owner_account_id, tenant_id, user_id, plan_code, price_id, subscription_id, ends_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                [trial.owner_id, trial.owner_account_id ?? null, trial.tenant_id ?? null, trial.user_id, trial.plan_code, trial.price_id ?? null, trial.subscription_id ?? null, trial.ends_at]);
+            await manager.query("INSERT INTO billing_trials (owner_id, owner_account_id, tenant_id, user_id, plan_code, price_id, subscription_id, ends_at, card_mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [trial.owner_id, trial.owner_account_id ?? null, trial.tenant_id ?? null, trial.user_id, trial.plan_code, trial.price_id ?? null, trial.subscription_id ?? null, trial.ends_at,
+                 trial.card_mode === "start" ? "start" : "end"]);
             return true;
         } catch (error) {
             if (!isDuplicateKeyError(error)) throw error;

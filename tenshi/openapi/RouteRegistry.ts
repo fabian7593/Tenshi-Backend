@@ -30,6 +30,8 @@ export interface RouteDescription {
     queryRequired?: string[];
     /** The schema of "data" in the answer (replaces the DTO) */
     response?: JsonSchema;
+    /** A route that answers a file instead of the JSON envelope (a PDF): its media type, "application/pdf". The 200 is then that file (binary). */
+    responseContentType?: string;
     /** The list convention of a route that answers its own list (sort, order, q, filters): the document shows its parameters */
     list?: ListSpec;
     /** Postman and the client use this as the example body */

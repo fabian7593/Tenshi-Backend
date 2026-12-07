@@ -32,6 +32,7 @@ Every ADR has the same format: **Status**, **Context**, **Decision**, **Alternat
 | [0022](0022-english-api-with-stable-codes.md) | The API speaks English, with stable codes the client translates | API |
 | [0023](0023-oauth-providers-as-a-registry.md) | Login providers as a registry (Strategy + Registry) | Authentication |
 | [0024](0024-platform-console-and-support-access.md) | The platform console: suspend by status and support visits that are not memberships | Multi-tenant |
+| [0025](0025-receipts-as-snapshots-and-trial-card-modes.md) | Receipts as snapshots with a gap-free number, and the trial with the card at the start or at the end | Billing |
 
 ## How to write a new ADR
 

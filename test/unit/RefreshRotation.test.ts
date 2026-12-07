@@ -20,6 +20,7 @@ function serviceWith(outcome: 'rotated' | 'reused' | 'closed' | 'grace', open: b
     const sessions: any = {
         rotateRefreshToken: async (...args: unknown[]) => { calls.push(`rotate:${args[0]}`); return outcome === 'grace' ? { result: 'grace', successor: 'same-successor' } : { result: outcome }; },
         isOpen: async () => { calls.push('isOpen'); return open; },
+        endReasonOf: async () => null,
         touch: async () => { calls.push('touch'); },
     };
     return new AuthService(users, sessions, {} as any, {} as any);

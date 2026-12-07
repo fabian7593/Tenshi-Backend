@@ -45,6 +45,7 @@ describeWithDb('e2e B7: closing an organization on the last paid day', () => {
     let app: Express;
     const api = () => request(app);
     const tokens: Record<string, string> = {};
+    const refreshTokens: Record<string, string> = {};
     const ids: Record<string, string> = {};
     const orgs: Record<string, string> = {};
     const as = (who: string) => ({ authorization: `Bearer ${tokens[who]}`, 'x-api-key': apiKey });
@@ -55,6 +56,7 @@ describeWithDb('e2e B7: closing an organization on the last paid day', () => {
         const res = await api().post('/me/organization').set(as(who)).send({ organization_id: organizationId });
         expect(res.status).toBe(200);
         tokens[who] = res.body.data.access_token;
+        refreshTokens[who] = res.body.data.refresh_token;
     }
     const subscriptionOf = async (org: string) => (await (await Database.getInstance()).getRepository(Subscription).find({ where: { tenant_id: orgs[org] }, order: { id: 'DESC' } }))[0];
     const organizationRow = async (org: string) => (await (await Database.getInstance()).query('SELECT * FROM organizations WHERE id = ?', [orgs[org]]))[0];
@@ -129,6 +131,10 @@ describeWithDb('e2e B7: closing an organization on the last paid day', () => {
         expect(closed.status).toBe(200);
         expect(closed.body.data).toEqual(expect.objectContaining({ id: orgs.B, status: 'closed', closes_at: null }));
         expect((await organizationRow('B')).status).toBe('closed');
+        // The session of the company ended with it: its refresh token says why (the person is not left with a bare invalid token)
+        const refreshed = await api().post('/auth/refresh_token').set('x-api-key', apiKey).send({ refresh_token: refreshTokens.ownerB });
+        expect(refreshed.status).toBe(401);
+        expect(refreshed.body.data).toEqual({ reason: 'organization_closed' });
     });
 
     it('with a paid period: the preview, then the closing is scheduled for the last paid day and the charges stop', async () => {

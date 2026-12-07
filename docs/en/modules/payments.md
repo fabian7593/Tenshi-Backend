@@ -266,8 +266,8 @@ stateDiagram-v2
 | Provider | Flows | Notes |
 |----------|-------|-------|
 | `fake` | direct, redirect, embedded, manual | Development and tests only; refused in production. |
-| `stripe` | direct (with 3-D Secure), redirect (Checkout), embedded (Payment Element) | Stripe can renew subscriptions by itself. |
-| `paypal` | redirect | Orders v2; the webhook is verified by calling PayPal. |
+| `stripe` | direct (with 3-D Secure), redirect (Checkout), embedded (Payment Element) | Stripe can renew subscriptions by itself. Saves a method for a trial. |
+| `paypal` | redirect | Orders v2; the webhook is verified by calling PayPal. Saves a method for a trial (Billing Subscriptions). |
 | `tilopay` | redirect, embedded | Its webhook is only a hint: the payment is read again. |
 | `manual` | manual | Instructions from `PAYMENTS.PROVIDERS.MANUAL.METHODS`; an admin approves. |
 
@@ -298,9 +298,9 @@ stateDiagram-v2
 
 **Status codes of errors:** `404` provider off or unknown; `400` bad request, flow, amount or signature, and a missing `Idempotency-Key`; `409` invalid transition, a payment being verified; `422` key reused; `503` provider not configured; `502` the provider failed (its details only go to the server log); anything else `500` with a reference.
 
-**Config** (`PAYMENTS`, all live; full table in [the configuration reference](../CONFIGURATION.md)): `DEFAULT_PROVIDER`, `DEFAULT_CURRENCY` (`USD`), `RETURN_URL`, `CANCEL_URL`, `TIMEOUT_MS` (15000), `RECONCILE_AFTER_MINUTES` (30), `PENDING_EXPIRE_HOURS` (72), `PROOF_MAX_MB` (5), `WEBHOOK_RATE_LIMIT`, and `PROVIDERS.<NAME>.*`. Secrets come from environment variables, `TENSHI_PAYMENTS_<NAME>_<KEY>`.
+**Config** (`PAYMENTS`, all live; full table in [the configuration reference](../CONFIGURATION.md)): `DEFAULT_PROVIDER`, `DEFAULT_CURRENCY` (`USD`), `RETURN_URL`, `CANCEL_URL`, `TIMEOUT_MS` (15000), `RECONCILE_AFTER_MINUTES` (30), `PENDING_EXPIRE_HOURS` (72), `PROOF_MAX_MB` (5), `WEBHOOK_RATE_LIMIT`, `RECEIPTS` (`EMAIL`, `PREFIX` and the data of the `SELLER`) and `PROVIDERS.<NAME>.*`. Secrets come from environment variables, `TENSHI_PAYMENTS_<NAME>_<KEY>`.
 
-**Routes.** Customer, with a JWT: `GET /me/payments`, `GET /me/payments/:id`, `POST /me/payments/:id/confirm`, `/cancel`, `/proof`, `GET /me/payments/:id/proofs/:proofId/file`. Admin, with `payment.get_all`, `payment.get_by_id`, `payment.update`: `GET /payments`, `GET /payments/:id`, `POST /payments/:id/refund`, `/approve`, `/reject`, `/refunds/:refundId/resolve`. Public: `POST /payments/webhooks/:provider`. A payment of another user answers `404`.
+**Routes.** Customer, with a JWT: `GET /me/payments`, `GET /me/payments/:id`, `POST /me/payments/:id/confirm`, `/cancel`, `/proof`, `GET /me/payments/:id/proofs/:proofId/file`, `GET /me/receipts`, `/me/receipts/get?id=`, `/me/receipts/pdf?id=`. Admin, with `payment.get_all`, `payment.get_by_id`, `payment.update`: `GET /payments`, `GET /payments/:id`, `/payments/:id/receipt`, `/payments/:id/receipt/pdf`, `POST /payments/:id/refund`, `/approve`, `/reject`, `/refunds/:refundId/resolve`. Public: `POST /payments/webhooks/:provider`. A payment of another user answers `404`.
 
 ### The provider APIs this code follows
 
@@ -311,6 +311,26 @@ Checked against the official documentation (the tests never call a real service:
 - **Tilopay** ([OpenAPI](https://tilopay.com/developers/openapi.json), version `v1`). `login`, `loginSdk`, `processPayment`, `consult` and `processModification` with the documented fields. Its webhooks are only a hint: the payment is read again with `consult` before anything changes.
 
 What no test can prove without an account of the provider (a sandbox run of each flow, real webhooks with real signatures, a partial refund at Tilopay) is not in the suite on purpose. You can add it as an opt-in test with your own sandbox keys in the environment, off by default.
+
+### 3.2 Receipts and the trial setup (2.1k)
+
+**A receipt for each payment that succeeded** (`tenshi/payments/Receipts.ts`, table `receipts`). When `applyStatus` moves a payment to `succeeded`, it issues the receipt **in the same transaction**, so a payment never succeeds without its receipt and a receipt never exists for a payment that rolled back. A payment of amount `0` (a trial setup, a plan paid in full by credit or coupon) has no receipt. The number is `<PREFIX><YEAR>-<6 digits>` (`R-2026-000123`; `PAYMENTS.RECEIPTS.PREFIX` and the year in the zone `PLANS.TIMEZONE`), counted in `receipt_counters` with one row per prefix and year. The number is taken **first**, with locking statements (`INSERT ... ON DUPLICATE KEY UPDATE`, then `UPDATE ... LAST_INSERT_ID(last_number + 1)`), before the transaction reads anything: ten payments at the same moment get ten different numbers, and if the transaction rolls back the counter rolls back with it, so **there are no gaps**. (Reading first would hit the snapshot isolation of MariaDB 11.6 and fail with error 1020 instead of waiting.) Issuing is idempotent: the unique key on `payment_id` means a repeated webhook or a reconciliation never makes a second receipt.
+
+**The receipt is a snapshot.** `receipts.snapshot` is a JSON with the seller (`PAYMENTS.RECEIPTS.SELLER`), the buyer (the billing details of the owner when they exist, else the name and email of the account), the lines (plan and interval, a plan change with its proration, a pack of credits, or just "Payment"), the discount, the credit applied, the total, the payment method (brand and last 4 digits only) and the language of the payer. Changing the billing details, the plan or the price afterwards **does not change a receipt that was issued**. A refund does not change the number either: when a receipt is read, the refunds that succeeded are added as notes ("Refund of 3.00 USD on March 10, 2026").
+
+**Where it is read.** `GET /me/receipts` (a page, newest first), `GET /me/receipts/get?id=` and `GET /me/receipts/pdf?id=` for the owner (in multi-tenant mode the organization, with `organization.billing`: a member without it gets `403`, and another organization gets `404`). `GET /payments/:id/receipt` and `/pdf` are the platform's, with the permission of the payments. The PDF is made with `pdfkit` (a regular dependency; the file is produced in memory, nothing is written to disk), in English or Spanish (the language of the payer when it was issued), with `ñ`, accents, `¿`, `¡` and `€`; a character the standard font cannot print is shown as `?`. The answer is `application/pdf` with `Content-Disposition: attachment; filename="<number>.pdf"`. A logo can be added with `PAYMENTS.RECEIPTS.SELLER.LOGO_PATH` (PNG or JPEG; a file that cannot be read is ignored, the receipt never fails because of it). The tests read the text back out of the PDF.
+
+**The email.** With `PAYMENTS.RECEIPTS.EMAIL` on (default), the event `receipt.issued` (audited) makes the subscriber `payments:receipt-email` send `paymentReceiptEmail` with the PDF attached to the person who paid and, when it is another address, to the billing email of the owner. It runs **after the commit** and **an email that fails is logged and never fails the payment**. With the setting off no email is sent and the receipt is still there.
+
+**Privacy.** The export of the account includes the receipts the user paid. On erase a receipt stays (the accounting of a business usually has to be kept): in single mode the buyer inside the snapshot is removed and the owner becomes the anonymous id; in multi-tenant mode the buyer is the company, so it stays, and only the person who paid is forgotten. See [Privacy](privacy.md).
+
+**The trial setup.** A free trial that asks for the card at the start (`PLANS.TRIAL_PAYMENT_METHOD = "start"`, see [Billing](billing.md#32-what-phase-21k-added-to-billing)) is a payment of purpose `trial_setup`, amount `0`. The provider **saves a payment method without charging** it (new capability `setupPaymentMethod`: `fake`, `stripe` and `paypal` yes; `manual` and `tilopay` no, and they answer `400` for this purpose). When it succeeds, inside the same transaction, billing creates the trial and the `trialing` subscription and keeps the method (and its brand and last 4 digits, for the notice). Stripe uses Checkout in subscription mode with `trial_period_days` and `payment_method_collection=always`; PayPal creates a Billing Subscription from the plan of the price (`PROVIDER_PRICE_IDS.PAYPAL`, a plan with a trial cycle that you create in PayPal) and reads the events `BILLING.SUBSCRIPTION.*` and `PAYMENT.SALE.COMPLETED`. When such a subscription renews, the provider charges it and the webhook creates the payment (and its receipt) with the plan and price of the subscription; an event that arrives twice makes one payment. What no test can prove without an account of the provider is the same as above: only the fake provider runs end to end.
+
+| File | Look for |
+|------|----------|
+| `test/e2e/Receipts.e2e.test.ts` | one receipt per payment, repeated events, ten payments at once without gaps, a rollback that gives the number back, the snapshot, the refund note, the routes and who may read them, the email (on, off, failing), the privacy export and erase |
+| `test/unit/ReceiptPdf.test.ts` | the number format, the PDF text in English and Spanish with `ñ` and `¿`, the logo that cannot be read |
+| `test/e2e/TrialCardMode.e2e.test.ts` | the trial setup end to end |
 
 ## 4. Why it was built this way
 

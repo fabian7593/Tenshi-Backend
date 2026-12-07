@@ -22,7 +22,7 @@ class CapabilitiesRoutes extends GenericRoutes {
             description: "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: " +
                 "registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), " +
                 "two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), " +
-                "sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. " +
+                "billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\"), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. " +
                 "It is kept for 5 seconds (Cache-Control: public, max-age=5).",
             response: {
                 type: "object",
@@ -48,6 +48,11 @@ class CapabilitiesRoutes extends GenericRoutes {
                             sub_accounts: { type: "boolean", description: "Reserved (2.1l)" },
                         },
                     },
+                    billing: {
+                        type: "object", nullable: true,
+                        description: "null when the module billing is off. trial_payment_method is the live PLANS.TRIAL_PAYMENT_METHOD: \"end\" = the free trial starts with no card and the owner adds one before it ends; \"start\" = the checkout saves a payment method first (nothing is charged) and the trial starts when it is saved",
+                        properties: { trial_payment_method: { type: "string", enum: ["end", "start"] } },
+                    },
                     sessions: { type: "object", properties: { max_per_user: { type: "integer", description: "0 = no limit" }, on_limit: { type: "string", enum: ["close_oldest", "refuse_new"] } } },
                     news_emails: { type: "boolean" }, languages: { type: "array", items: { type: "string" } },
                     notifications: {
@@ -65,6 +70,7 @@ class CapabilitiesRoutes extends GenericRoutes {
                 registration: true, require_email_confirmation: true, password_recovery: true, two_factor: true,
                 oauth_providers: ["github", "google"], tenancy: "single",
                 saas: { shape: "personal", signup_creates_organization: false, users_can_create_organizations: false, max_owned_organizations: 5, seats: false, org_custom_roles: false, members_direct_add: false, support_access: "off", support_session_minutes: 60, org_branding: "off", sub_accounts: false },
+                billing: { trial_payment_method: "end" },
                 sessions: { max_per_user: 0, on_limit: "close_oldest" },
                 news_emails: true, languages: ["en", "es"],
                 notifications: { types: ["GENERAL", "SYSTEM", "SECURITY", "BILLING"], email_templates: ["activeAccountPage", "confirmAccount"], languages: ["en", "es"] },

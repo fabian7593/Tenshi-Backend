@@ -262,7 +262,10 @@ describeWithDb('e2e: the platform console of the companies', () => {
         // Every session of the company ended: the tokens and the refresh tokens stop
         expect((await api().get('/me/context').set(as('ownerA'))).status).toBe(401);
         expect((await api().get('/me/context').set(as('memberA'))).status).toBe(401);
-        expect((await api().post('/auth/refresh_token').set('x-api-key', apiKey).send({ refresh_token: refreshTokens.memberA })).status).toBe(401);
+        // The refresh tells why: the company was suspended (the person is not left with a bare invalid token)
+        const refreshedSuspended = await api().post('/auth/refresh_token').set('x-api-key', apiKey).send({ refresh_token: refreshTokens.memberA });
+        expect(refreshedSuspended.status).toBe(401);
+        expect(refreshedSuspended.body.data).toEqual({ reason: 'organization_suspended' });
 
         // Sign in again: no company is chosen for them, and switching into it is a 403 (the owner is told why in the list)
         await login('ownerA');

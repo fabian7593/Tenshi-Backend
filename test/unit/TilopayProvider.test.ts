@@ -56,7 +56,7 @@ async function errorOf(promise: Promise<unknown>): Promise<PaymentError> {
 describe('TilopayProvider: hosted payment page and SDK token', () => {
     it('declares redirect and embedded, refunds, and webhooks that must be confirmed with the API', () => {
         expect(provider().tilopay.capabilities()).toEqual({
-            flows: ['redirect', 'embedded'], refunds: true, partialRefunds: true, subscriptions: false, recurringCharges: false, webhooks: 'confirm_by_api',
+            flows: ['redirect', 'embedded'], refunds: true, partialRefunds: true, subscriptions: false, recurringCharges: false, setupPaymentMethod: false, webhooks: 'confirm_by_api',
         });
     });
 

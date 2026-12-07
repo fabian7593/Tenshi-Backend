@@ -49,7 +49,7 @@
                 "capabilities"
               ]
             },
-            "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5)."
+            "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\"), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5)."
           },
           "response": []
         },
@@ -520,7 +520,7 @@
                 }
               }
             },
-            "description": "The answer has a new access_token. With JWT.REFRESH_TOKEN.ROTATE on it also has a new refresh_token and the one you sent stops working: send the new one next time. Sending an old refresh token again closes the whole session (401)."
+            "description": "The answer has a new access_token. With JWT.REFRESH_TOKEN.ROTATE on it also has a new refresh_token and the one you sent stops working: send the new one next time. Sending an old refresh token again closes the whole session (401). A session that ended because the platform suspended its company, or because the company closed, answers 401 with data { reason: \"organization_suspended\" } or { reason: \"organization_closed\" } so the person knows why; any other closed session answers 401 without a reason."
           },
           "response": [],
           "event": [
@@ -1259,7 +1259,7 @@
           "response": []
         },
         {
-          "name": "GET /credits/wallets/{ownerType}/{ownerId}",
+          "name": "The wallet of an owner and a page of its ledger (admin, credits.read)",
           "request": {
             "method": "GET",
             "header": [
@@ -1284,6 +1284,38 @@
                 "wallets",
                 "{{owner_type}}",
                 "{{owner_id}}"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "type",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
               ]
             }
           },
@@ -1336,7 +1368,7 @@
           "response": []
         },
         {
-          "name": "GET /me/credits",
+          "name": "My AI credits: balance, reserved, available and what expires soon",
           "request": {
             "method": "GET",
             "header": [
@@ -1427,7 +1459,7 @@
           "response": []
         },
         {
-          "name": "GET /me/credits/packs",
+          "name": "The packs of credits on sale",
           "request": {
             "method": "GET",
             "header": [
@@ -1498,7 +1530,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "A coupon the owner redeemed that is not limited to plans or prices takes something off the price of the pack: GET /me/coupons/quote?code=&pack_id= says how much. The credits are added when the payment succeeds (payment.status succeeded); next_action says what the client does for a payment that is not finished."
           },
           "response": []
         }
@@ -2710,7 +2743,76 @@
           "response": []
         },
         {
-          "name": "GET /me/coupons",
+          "name": "The billing details of the owner (the organization in multi-tenant mode): what the receipts show as the buyer",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/billing_details",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "billing_details"
+              ]
+            },
+            "description": "Every field is null until it is saved. Multi-tenant: needs organization.billing."
+          },
+          "response": []
+        },
+        {
+          "name": "Save the billing details (a partial update: a field that is missing keeps its value, \"\" or null clears it)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/billing_details",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "billing_details"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"legal_name\": \"Acme S.A.\",\n    \"tax_id\": \"3-101-123456\",\n    \"address_line1\": \"Avenida Central 100\",\n    \"city\": \"San Jose\",\n    \"country\": \"CR\",\n    \"email\": \"billing@acme.example\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Texts are trimmed. country is ISO 3166-1 alpha-2 (\"CR\"), email an email address. A bad field answers 400 with data.errors (field and code). The receipts that were issued keep the details they had: only the next ones use the new details. Audited as billing_details.updated (the names of the fields, never their values)."
+          },
+          "response": []
+        },
+        {
+          "name": "The coupons the owner redeemed (the organization's in multi-tenant mode), newest first",
           "request": {
             "method": "GET",
             "header": [
@@ -2735,6 +2837,54 @@
                 "coupons"
               ]
             }
+          },
+          "response": []
+        },
+        {
+          "name": "What a coupon would do to the first charge of a price or a pack of credits, changing nothing",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/coupons/quote",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "coupons",
+                "quote"
+              ],
+              "query": [
+                {
+                  "key": "code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "price_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "pack_id",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Send code and either price_id (a plan price, GET /plans) or pack_id (a pack of credits, GET /me/credits/packs). It answers the price, the discount (percent or amount, and for how many charges it lasts), the total of the first charge and the currency. Nothing is redeemed or counted: redeemed_count does not change. It does not say that the owner redeemed the coupon: redeem it with POST /me/coupons/redeem. A coupon that cannot be used answers with data { reason }: not_found (404, also a deleted coupon); not_redeemable (archived or expired), limit_reached (no places left, or the owner already used it as many times as allowed) and not_applicable (it is for other plans or prices, a pack of credits when it is limited to plans, an amount in another currency, or it would leave nothing to charge on a pack) (409). Multi-tenant: needs organization.billing. Rate limited per user together with redeem (30 per minute)."
           },
           "response": []
         },
@@ -2778,7 +2928,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "Refusals carry data { reason }: not_found (404); not_redeemable (archived or expired), limit_reached (no places left, or the owner already used it as many times as allowed) (409). Rate limited per user together with GET /me/coupons/quote (30 per minute)."
           },
           "response": []
         },
@@ -2851,7 +3002,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "A plan with a free trial starts it for the owner (once per user, or once per owner account when PLANS.TRIAL_PER_OWNER_ACCOUNT is on). With PLANS.TRIAL_PAYMENT_METHOD \"end\" (GET /app/capabilities billing.trial_payment_method) the trial starts with no payment method and the answer has payment null. With \"start\" the answer has a payment of purpose trial_setup (amount 0): the client follows payment.next_action to save a payment method, nothing is charged, and the subscription becomes trialing only when the method is saved (until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing."
           },
           "response": []
         },
@@ -8720,7 +8872,7 @@
           "response": []
         },
         {
-          "name": "GET /me/payments/{id}",
+          "name": "One of my payments, with its next_action while it is not finished and the proofs of a manual payment",
           "request": {
             "method": "GET",
             "header": [
@@ -8750,7 +8902,7 @@
           "response": []
         },
         {
-          "name": "POST /me/payments/{id}/cancel",
+          "name": "Cancel a payment that was not finished",
           "request": {
             "method": "POST",
             "header": [
@@ -8790,7 +8942,7 @@
           "response": []
         },
         {
-          "name": "POST /me/payments/{id}/confirm",
+          "name": "Read the payment again from its provider (after coming back from a hosted checkout)",
           "request": {
             "method": "POST",
             "header": [
@@ -8904,6 +9056,112 @@
           "response": []
         },
         {
+          "name": "My receipts (the organization's in multi-tenant mode), newest first",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/receipts",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "receipts"
+              ]
+            },
+            "description": "One receipt per succeeded payment that charged something, numbered <PREFIX><YEAR>-<6 digits> (PAYMENTS.RECEIPTS.PREFIX) with no gaps. Multi-tenant: needs organization.billing."
+          },
+          "response": []
+        },
+        {
+          "name": "One receipt in full: the seller, the buyer (the billing details when it was issued), the lines, the discount and the refunds made after",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/receipts/get",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "receipts",
+                "get"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "A receipt is a snapshot: changing the plan, the prices or the billing details never changes a receipt that exists. 404 with the message RECEIPT_NOT_FOUND for the receipt of another owner."
+          },
+          "response": []
+        },
+        {
+          "name": "The PDF of a receipt (application/pdf, attachment R-2026-000123.pdf)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/receipts/pdf",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "receipts",
+                "pdf"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "In the language the receipt was issued in (the user's language: en or es). A refund made later shows as a note on it."
+          },
+          "response": []
+        },
+        {
           "name": "Every payment (the admin)",
           "request": {
             "method": "GET",
@@ -8984,7 +9242,7 @@
           "response": []
         },
         {
-          "name": "GET /payments/{id}",
+          "name": "A payment with its refunds, proofs and webhook events (the admin)",
           "request": {
             "method": "GET",
             "header": [
@@ -9078,6 +9336,67 @@
                 "proofs",
                 "{{proof_id}}",
                 "file"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "The receipt of a payment (the admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/payments/{{payment_id}}/receipt",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "payments",
+                "{{payment_id}}",
+                "receipt"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "The PDF of the receipt of a payment (the admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/payments/{{payment_id}}/receipt/pdf",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "payments",
+                "{{payment_id}}",
+                "receipt",
+                "pdf"
               ]
             }
           },

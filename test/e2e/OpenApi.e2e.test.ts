@@ -108,6 +108,8 @@ describeWithDb('e2e E: the contract of the API (OpenAPI, Swagger UI, Postman, Ty
                 for (const media of Object.values<any>(operation.requestBody?.content ?? {})) {
                     if (media.example === undefined) missing.push(`${where}: request`);
                 }
+                // A file download (a PDF) has no JSON envelope to give an example of
+                if (operation.responses?.['200']?.content?.['application/pdf']) continue;
                 const answer = operation.responses?.['200']?.content?.['application/json'];
                 if (!answer || answer.example === undefined || answer.example.status?.http_code !== 200) missing.push(`${where}: response`);
             }

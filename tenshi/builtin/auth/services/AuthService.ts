@@ -51,6 +51,8 @@ import { fieldError } from "@TenshiJS/errors/FieldErrors";
 
 export type AuthRuleCode =
     | "support_visit_ended"   // the refresh token is of a support visit that ended (by its time, by hand, or the company was suspended or closed)
+    | "organization_suspended" // the refresh token is of a session that ended because the platform suspended its company
+    | "organization_closed"    // the refresh token is of a session that ended because its company was closed
     | "required_fields"        // the body misses what the route needs
     | "consent_type_unknown"   // a consent of the register body is of an unknown type
     | "role_not_public"        // the role of the register body is not open for registration
@@ -379,18 +381,30 @@ export class AuthService {
                 throw new AuthRuleError("invalid_token", "The refresh token was already used: the session was closed");
             }
             if (outcome.result === "closed") {
-                throw new AuthRuleError("invalid_token", "The session of the refresh token is closed");
+                throw await this.closedSessionError(sessionId, String(user.id));
             }
             return { accessToken: JWTService.generateToken(claims), refreshToken: replacement };
         }
 
         if (sessionId !== undefined) {
             if (!(await this.userSessions.isOpen(sessionId, String(user.id)))) {
-                throw new AuthRuleError("invalid_token", "The session of the refresh token is closed");
+                throw await this.closedSessionError(sessionId, String(user.id));
             }
             await this.userSessions.touch(sessionId);
         }
         return { accessToken: JWTService.generateToken(claims), refreshToken: null };
+    }
+
+    /**
+     * The refusal of a refresh whose session is closed. A person whose session ended because the platform suspended the company (or
+     * the company closed) is told so (organization_suspended, organization_closed); any other closed session stays invalid_token.
+     * The refresh token was verified before, so this tells nothing to a stranger.
+     */
+    private async closedSessionError(sessionId: string, userId: string): Promise<AuthRuleError> {
+        const reason = await this.userSessions.endReasonOf(sessionId, userId);
+        if (reason === "organization_suspended") return new AuthRuleError("organization_suspended", "The organization of the session is suspended");
+        if (reason === "organization_closed") return new AuthRuleError("organization_closed", "The organization of the session is closed");
+        return new AuthRuleError("invalid_token", "The session of the refresh token is closed");
     }
 
     //*************************************** */

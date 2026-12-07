@@ -249,7 +249,7 @@ Canjearlo otra vez responde `409`: `"You already redeemed this coupon as many ti
 
 **Comprar** (`POST /me/subscription`): el controlador lee el dueño (el usuario, o la organización en multi; con `organization.billing`), elige el precio (`price_id`, o el precio por defecto del plan), aplica el cupón si hay uno y llama a `PaymentService.startPayment` con la Idempotency-Key del dueño. Si el cobro final es **0** (un cupón de 100 %, o crédito que sobra), el plan empieza sin un pago (`SUBSCRIPTION_STARTED_FREE`). Si no, la suscripción empieza **cuando el pago tiene éxito** (incluso más tarde, por «webhook»).
 
-**Prueba una vez por dueño.** La fila de `billing_trials` tiene un `owner_id` único, así que la segunda petición del mismo dueño no puede crear otra, ni siquiera con 10 peticiones a la vez (decide la base de datos). Cancelar y suscribirse otra vez es una suscripción de pago. En `multi` la prueba pertenece a la organización.
+**Prueba una vez por dueño.** La fila de `billing_trials` tiene un `owner_id` único, así que la segunda petición del mismo dueño no puede crear otra, ni siquiera con 10 peticiones a la vez (decide la base de datos). Cancelar y suscribirse otra vez es una suscripción de pago. En `multi` la prueba pertenece a la organización. Que la tarjeta se pida al inicio o al final de la prueba es un ajuste: mira la [sección 3.2](#32-lo-que-la-fase-21k-agregó-a-la-facturación).
 
 **Cambio de plan** (`PlanChangeService`, reglas en `Proration.ts`, enteros y `BigInt`, nunca punto flotante):
 1. Solo entre precios `recurring` de la **misma moneda**.
@@ -273,6 +273,7 @@ Canjearlo otra vez responde `409`: `"You already redeemed this coupon as many ti
 |------|-------|
 | `GET /plans` | Solo API key |
 | `GET /me/subscription`, `GET /me/usage`, `GET /me/coupons` | cualquier usuario (en multi, de la organización) |
+| `GET /me/coupons/quote`, `GET` y `PUT /me/billing_details` | cualquier usuario; en multi `organization.billing` |
 | `POST /me/subscription`, `/me/subscription/cancel`, `/me/subscription/change`, `/me/coupons/redeem` | cualquier usuario; en multi `organization.billing` |
 | `/plan/*`, `/plan_price/*`, `/coupon/*` | permisos de admin `plan.*`, `plan_price.*`, `coupon.*` |
 | `GET/POST/PUT /subscriptions` | permiso de admin `subscription.*` (asignar un plan a mano) |
@@ -298,6 +299,40 @@ Canjearlo otra vez responde `409`: `"You already redeemed this coupon as many ti
 | `test/unit/ChangeDecision.test.ts`, `test/unit/RetrySchedule.test.ts`, `test/unit/JobInterval.test.ts` | las reglas puras |
 | `test/e2e/ContractResponsesBilling.e2e.test.ts` | respuestas reales contra los schemas |
 
+### 3.2 Lo que la fase 2.1k agregó a la facturación
+
+**La prueba con la tarjeta al inicio o al final** (`PLANS.TRIAL_PAYMENT_METHOD`, en vivo; `GET /app/capabilities` la muestra como `billing.trial_payment_method` para que la web sepa qué pantalla dibujar). El modo se guarda en la prueba (`billing_trials.card_mode`), así que cambiar el ajuste después nunca cambia una prueba que ya empezó.
+
+- **`"end"` (el valor por defecto).** `POST /me/subscription` sobre un plan con prueba la inicia de inmediato, sin método de pago: la respuesta trae `payment: null` y una suscripción `trialing`. Antes de que termine la prueba el dueño agrega un método de pago (las rutas de compra de siempre). El aviso `subscription.trial_ending` dice "agrega un medio de pago antes del *fecha*". **Si la prueba termina y no hay método de pago,** no se cobra nada y no se pierde nada: la suscripción pasa a `past_due`, sigue funcionando durante `PLANS.GRACE_DAYS`, el dueño recibe el aviso de cobro fallido y expira al terminar los días de gracia si no se arregla. No se cobra nada y no se borra ningún dato.
+- **`"start"`.** La misma petición responde un pago de propósito `trial_setup` con monto `0` y un `next_action`: la web lo sigue (el checkout del proveedor o el token directo) para **guardar un método de pago sin cobrar nada**. La suscripción pasa a `trialing` **solo cuando el método queda guardado** (hasta entonces `subscription` es `null` y el dueño no tiene prueba). Al terminar la prueba el job cobra el método guardado: un rechazo da `past_due`, con los reintentos de `PLANS.RETRY_DAYS`. **Cancelar durante la prueba no cobra nada**; Tenshi además le pide al proveedor que detenga los cobros que haría. El aviso dice "cobraremos *monto* el *fecha* a la tarjeta terminada en *4242*". Un proveedor que no puede guardar un método (`manual`, `tilopay`) responde `400` y dice que uses otro proveedor o `"end"`; Stripe necesita `PROVIDER_PRICE_IDS.STRIPE` en el precio y PayPal necesita un plan de facturación con un ciclo de prueba en `PROVIDER_PRICE_IDS.PAYPAL`.
+- **Ambos modos** respetan `PLANS.TRIAL_PER_OWNER_ACCOUNT` (una prueba por cuenta dueña, decidida por un índice único) y una Idempotency-Key repetida devuelve el mismo pago, nunca una segunda prueba.
+
+*¿Cuál elijo?*
+
+| Si... | Elige |
+|-------|-------|
+| Quieres el mayor número de registros y que un visitante pruebe el producto sin tarjeta | `"end"` |
+| Tus usuarios son pequeños negocios o estudiantes y pedir la tarjeta en la puerta los espanta | `"end"` |
+| Quieres que quienes se quedan paguen solos, sin un paso en el medio | `"start"` |
+| Tu producto te cuesta dinero real durante la prueba (llamadas de IA, SMS) y no puedes pagar por gente que nunca paga | `"start"` |
+| Vendes con un proveedor que no puede guardar un método (transferencia manual, Tilopay) | `"end"` |
+| Tus precios son bajos y la persona decide sola (una herramienta personal, un plan mensual pequeño) | `"end"` |
+| Vendes a empresas (B2B) o tus precios son altos, y prefieres menos pruebas pero más serias | `"start"` |
+
+Los dos son estándar de la industria: muchos SaaS empiezan la prueba sin tarjeta y muchos productos B2B la piden al inicio; ninguno es un parche. Los números de siempre: pedir la tarjeta al inicio da **menos** pruebas pero una **proporción mucho mayor** de pruebas que pasan a pago; no pedirla da más pruebas y menos pagadores, y necesita que el aviso y los días de gracia hagan su trabajo. Si aún no lo sabes, empieza con `"end"` y mira cuántas pruebas pasan a pago antes de cambiar.
+
+**Cotizar un cupón** (`GET /me/coupons/quote?code=&price_id=` o `?code=&pack_id=`). Dice qué haría un cupón con el primer cobro del precio de un plan o de un paquete de créditos de IA: `price`, `discount_amount`, `total`, `currency` y el descuento (`type`, `percent_off` o `amount_off`, `duration`, cuántos cobros `charges` dura). No escribe nada: `redeemed_count` no cambia y el dueño no "tiene" el cupón después (se canjea con `POST /me/coupons/redeem`). Un cupón que no se puede usar responde con `data.reason`: `not_found` (`404`, también un cupón borrado), `not_redeemable` (archivado o vencido), `limit_reached` (sin cupos, o el dueño ya lo usó las veces permitidas) y `not_applicable` (es para otros planes o precios, un monto en otra moneda, un paquete cuando el cupón se limita a planes, o un descuento que dejaría nada por cobrar en un paquete), todos `409`. Un cupón que no se limita a planes ni a precios **sí** descuenta un paquete de créditos, y la compra cobra exactamente lo que dijo la cotización. La ruta tiene su propio límite por usuario (30 por minuto, compartido con el canje) y en modo multiempresa necesita `organization.billing`.
+
+**Datos de facturación** (`GET` y `PUT /me/billing_details`): el nombre legal, la identificación fiscal, la dirección (dos líneas, ciudad, estado, código postal, país en ISO 3166-1) y el correo que los recibos muestran como comprador. Pertenecen al dueño (la organización en modo multiempresa, así que necesita `organization.billing`). `PUT` es una actualización parcial: un campo que falta conserva su valor y `""` o `null` lo borra; un campo malo responde `400` con `data.errors`. Cada cambio se audita como `billing_details.updated` con los **nombres** de los campos, nunca sus valores, y la exportación y el borrado de privacidad los incluyen ([Privacidad](privacy.md)). Un recibo que ya se emitió conserva los datos que tenía; solo los siguientes usan los datos nuevos.
+
+Los recibos de cada pago están en la [guía de pagos](payments.md#32-recibos-y-la-configuración-de-la-prueba-21k).
+
+| Archivo | Qué mirar |
+|---------|-----------|
+| `test/e2e/TrialCardMode.e2e.test.ts` | ambos modos de punta a punta con el proveedor falso: el método guardado sin cobro, el cobro al final, `past_due` ante un rechazo, sin cobro al cancelar, la prueba única por cuenta dueña, el reintento con la misma llave |
+| `test/e2e/CouponQuote.e2e.test.ts` | cada `reason`, `redeemed_count` sin cambios, el paquete con y sin un cupón canjeado, el límite de peticiones |
+| `test/e2e/BillingDetailsMulti.e2e.test.ts` | los datos, los recibos y la cotización de una organización; el miembro sin `organization.billing` recibe `403`; otra organización nunca los ve |
+| `test/e2e/Receipts.e2e.test.ts` | los datos de facturación (actualización parcial, auditoría sin valores) y los recibos |
 ## 4. Por qué se hizo así
 
 - **El catálogo es dato, no configuración.** Un cambio de precio en un archivo JSON necesita un despliegue y no se puede auditar ni lo puede hacer un admin. En tablas queda auditado y en vivo. Costo: una caché con una marca de invalidación, y reglas como "un precio usado nunca se edita", porque los clientes antiguos deben conservar lo que compraron.

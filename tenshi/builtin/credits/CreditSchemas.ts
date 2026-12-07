@@ -1,0 +1,70 @@
+import { namedSchema } from "@TenshiJS/openapi/NamedSchemas";
+import { PAYMENT } from "@TenshiJS/builtin/billing/BillingSchemas";
+
+/*
+    The contract of the answers of the AI credits routes (module credits). test/e2e/ContractResponsesBilling.e2e.test.ts checks real
+    answers against these schemas.
+*/
+
+const maybeText = (description?: string) => ({ type: ["string", "null"], ...(description ? { description } : {}) });
+const text = (description?: string) => ({ type: "string", ...(description ? { description } : {}) });
+const date = (description?: string) => ({ type: "string", format: "date-time", ...(description ? { description } : {}) });
+const integer = (description?: string) => ({ type: "integer", ...(description ? { description } : {}) });
+
+const BALANCE_FIELDS = {
+    owner: { type: "object", required: ["type", "id"], properties: { type: { type: "string", enum: ["user", "organization"] }, id: text() } },
+    balance: integer("Credits the owner has"),
+    reserved: integer("Credits held by AI calls that did not finish"),
+    available: integer("balance - reserved: what can be spent now"),
+    expiring_soon: { type: "array", items: { type: "object", required: ["credits", "expires_at"], properties: { credits: integer(), expires_at: date() } } },
+};
+
+/** GET /me/credits: the balance of the wallet. */
+export const CREDIT_BALANCE = namedSchema("CreditBalance", {
+    type: "object", required: ["owner", "balance", "reserved", "available", "expiring_soon"], properties: BALANCE_FIELDS,
+});
+
+/** One row of the ledger (never edited or deleted). */
+export const CREDIT_ENTRY = namedSchema("CreditLedgerEntry", {
+    type: "object", required: ["id", "type", "amount", "balance_after", "reserved_after", "available_after", "reason", "reference", "created_date"],
+    properties: {
+        id: integer(), type: text("grant, purchase, reserve, release, consume, expire, refund or adjust"), amount: integer(),
+        balance_after: integer(), reserved_after: integer(), available_after: integer(), reason: maybeText(), reference: maybeText(), created_date: date(),
+    },
+});
+
+const HISTORY = {
+    type: "object", required: ["rows", "pagination"],
+    properties: { rows: { type: "array", items: CREDIT_ENTRY }, pagination: { $ref: "#/components/schemas/Pagination" } },
+};
+
+/** GET /me/credits/history: a page of the ledger, the newest first. */
+export const CREDIT_HISTORY = namedSchema("CreditHistory", HISTORY);
+
+/** GET /credits/wallets/:ownerType/:ownerId (admin): the balance and a page of the ledger. */
+export const CREDIT_WALLET = namedSchema("CreditWallet", {
+    type: "object", required: ["owner", "balance", "reserved", "available", "expiring_soon", "history"], properties: { ...BALANCE_FIELDS, history: HISTORY },
+});
+
+/** A pack of credits on sale. */
+export const CREDIT_PACK = namedSchema("CreditPackOnSale", {
+    type: "object", required: ["id", "name", "credits", "price", "currency", "is_active", "sort_order"],
+    properties: {
+        id: integer(), name: text(), credits: integer(), price: integer("Minor units of the currency (700 = 7.00)"), currency: text(),
+        is_active: { type: "boolean" }, sort_order: integer(), created_date: date(), updated_date: date(),
+    },
+});
+
+/** GET /me/credits/packs. */
+export const CREDIT_PACKS = namedSchema("CreditPacksList", { type: "array", items: CREDIT_PACK });
+
+/** POST /me/credits/packs/:id/purchase: the payment (its next action says what the client does) and the balance (the credits arrive when the payment succeeds). */
+export const CREDIT_PURCHASE = namedSchema("CreditPurchaseResult", {
+    type: "object", required: ["payment", "next_action", "credits"],
+    properties: { payment: PAYMENT, next_action: { type: ["object", "null"], additionalProperties: true }, credits: CREDIT_BALANCE },
+});
+
+/** POST /credits/wallets/:ownerType/:ownerId/adjust (admin): the new row and the balance. */
+export const CREDIT_ADJUSTMENT = namedSchema("CreditAdjustmentResult", {
+    type: "object", required: ["entry", "credits"], properties: { entry: CREDIT_ENTRY, credits: CREDIT_BALANCE },
+});

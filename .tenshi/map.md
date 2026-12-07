@@ -25,8 +25,8 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | queue | optional, on by default | - | 4 | 1 |
 | webhooks | optional | queue | 10 | 2 |
 | preferences | optional, on by default | - | 3 | 1 |
-| billing | optional, on by default | - | 30 | 12 |
-| payments | optional | billing, queue | 14 | 4 |
+| billing | optional, on by default | - | 33 | 13 |
+| payments | optional | billing, queue | 19 | 6 |
 | credits | optional | billing | 16 | 6 |
 | vector | optional | - | 0 | 1 |
 | embeddings | optional | vector, queue | 2 | 2 |
@@ -458,8 +458,8 @@ Plans, subscriptions and quotas
 - controllers: BillingController.ts, CouponController.ts, PlanController.ts
 - services: CouponAdminService.ts, PlanAdminService.ts
 - tests: test/unit/BillingBasics.test.ts, test/integration/Billing.test.ts
-- events: coupon.archived, coupon.created, coupon.deleted, coupon.redeemed, coupon.updated, plan.archived, plan.created, plan.deleted, plan.updated, plan_price.archived, plan_price.created, plan_price.deleted, plan_price.updated, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.past_due, subscription.renewal_failed, subscription.renewed, subscription.resumed
-- tables: billing_trials, coupon_redemptions, coupons, plan_credits, plan_features, plan_limits, plan_prices, plans, subscription_changes, subscription_periods, subscriptions, usage_counters
+- events: billing_details.updated, coupon.archived, coupon.created, coupon.deleted, coupon.redeemed, coupon.updated, plan.archived, plan.created, plan.deleted, plan.updated, plan_price.archived, plan_price.created, plan_price.deleted, plan_price.updated, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.past_due, subscription.renewal_failed, subscription.renewed, subscription.resumed
+- tables: billing_details, billing_trials, coupon_redemptions, coupons, plan_credits, plan_features, plan_limits, plan_prices, plans, subscription_changes, subscription_periods, subscriptions, usage_counters
 - routes (who may call them):
   - POST /coupon/add [role:COUPON]
   - POST /coupon/archive [role:COUPON]
@@ -468,7 +468,10 @@ Plans, subscriptions and quotas
   - GET /coupon/get [role:COUPON]
   - GET /coupon/get_all [role:COUPON]
   - POST /examples/quota/match [login]
+  - GET /me/billing_details [login]
+  - PUT /me/billing_details [login]
   - GET /me/coupons [login]
+  - GET /me/coupons/quote [login]
   - POST /me/coupons/redeem [login]
   - GET /me/subscription [login]
   - POST /me/subscription [login]
@@ -499,10 +502,10 @@ Payments with Stripe, PayPal, Tilopay, a fake provider and manual payments
 - folder: `tenshi/builtin/payments`
 - module: PaymentsModule.ts
 - routers: PaymentRoutes.ts
-- controllers: PaymentController.ts
+- controllers: PaymentController.ts, ReceiptController.ts
 - tests: test/unit/PaymentBasics.test.ts, test/e2e/Payments.e2e.test.ts
-- events: payment.failed, payment.manual_approved, payment.manual_rejected, payment.refunded, payment.succeeded
-- tables: payment_events, payment_proofs, payments, refunds
+- events: payment.failed, payment.manual_approved, payment.manual_rejected, payment.refunded, payment.succeeded, receipt.issued
+- tables: payment_events, payment_proofs, payments, receipt_counters, receipts, refunds
 - routes (who may call them):
   - GET /me/payments [login]
   - GET /me/payments/{id} [login]
@@ -510,10 +513,15 @@ Payments with Stripe, PayPal, Tilopay, a fake provider and manual payments
   - POST /me/payments/{id}/confirm [login]
   - POST /me/payments/{id}/proof [login]
   - GET /me/payments/{id}/proofs/{proofId}/file [login]
+  - GET /me/receipts [login]
+  - GET /me/receipts/get [login]
+  - GET /me/receipts/pdf [login]
   - GET /payments [role:PAYMENT]
   - GET /payments/{id} [role:PAYMENT]
   - POST /payments/{id}/approve [role:PAYMENT]
   - GET /payments/{id}/proofs/{proofId}/file [role:PAYMENT]
+  - GET /payments/{id}/receipt [role:PAYMENT]
+  - GET /payments/{id}/receipt/pdf [role:PAYMENT]
   - POST /payments/{id}/refund [role:PAYMENT]
   - POST /payments/{id}/refunds/{refundId}/resolve [role:PAYMENT]
   - POST /payments/{id}/reject [role:PAYMENT]

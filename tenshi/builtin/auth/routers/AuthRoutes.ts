@@ -215,7 +215,7 @@ protected initializeRoutes() {
    });
    this.describe("post", `${this.getRouterName()}/refresh_token`, {
        summary: "Get new tokens with a refresh token",
-       description: "The answer has a new access_token. With JWT.REFRESH_TOKEN.ROTATE on it also has a new refresh_token and the one you sent stops working: send the new one next time. Sending an old refresh token again closes the whole session (401).",
+       description: "The answer has a new access_token. With JWT.REFRESH_TOKEN.ROTATE on it also has a new refresh_token and the one you sent stops working: send the new one next time. Sending an old refresh token again closes the whole session (401). A session that ended because the platform suspended its company, or because the company closed, answers 401 with data { reason: \"organization_suspended\" } or { reason: \"organization_closed\" } so the person knows why; any other closed session answers 401 without a reason.",
        body: { type: "object", required: ["refresh_token"], properties: { refresh_token: { type: "string" } } },
        example: { refresh_token: "{{refresh_token}}" },
        response: tokens,

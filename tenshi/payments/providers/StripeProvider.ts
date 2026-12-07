@@ -17,6 +17,9 @@ import {
                  webhook payment_intent.succeeded confirms it.
       redirect   a Checkout Session (Stripe's hosted page). With a plan that has PROVIDER_PRICE_IDS.STRIPE
                  it is a Checkout Session in subscription mode: Stripe renews it by itself (invoice.paid).
+                 To save a card for a free trial without charging (PLANS.TRIAL_PAYMENT_METHOD "start") the same session
+                 gets subscription_data[trial_period_days] and payment_method_collection=always: it completes with
+                 payment_status "no_payment_required", and Stripe charges the first period when the trial ends.
       embedded   a PaymentIntent that is NOT confirmed: its client_secret goes to the Payment Element
                  (Stripe's widget); the webhook confirms the payment.
 
@@ -88,7 +91,7 @@ export class StripeProvider implements IPaymentProvider {
 
     capabilities(): PaymentCapabilities {
         return { flows: ["direct", "redirect", "embedded"], refunds: true, partialRefunds: true,
-                 subscriptions: true, recurringCharges: false, webhooks: "signed" };
+                 subscriptions: true, recurringCharges: false, setupPaymentMethod: true, webhooks: "signed" };
     }
 
     //*************************************** */
@@ -180,7 +183,10 @@ export class StripeProvider implements IPaymentProvider {
 
     /** Redirect: a Checkout Session, in subscription mode when the plan has a Stripe price. */
     private async createCheckoutSession(input: CreatePaymentInput): Promise<ProviderPaymentResult> {
-        const priceId = input.subscription?.providerPriceId ?? null;
+        const priceId = input.setup ? (input.setup.providerPriceId ?? null) : (input.subscription?.providerPriceId ?? null);
+        if (input.setup && !priceId) {
+            throw new PaymentError("invalid_request", "Stripe saves the card of a free trial through a subscription: the price needs PROVIDER_PRICE_IDS.STRIPE");
+        }
         const form: Record<string, string> = {
             success_url: input.returnUrl,
             cancel_url: input.cancelUrl,
@@ -194,6 +200,11 @@ export class StripeProvider implements IPaymentProvider {
             form.mode = "subscription";
             form["line_items[0][price]"] = priceId;
             Object.assign(form, this.metadata(input, "subscription_data[metadata]"));
+            if (input.setup) {
+                // A free trial that asks for the card first: Stripe saves it now, charges nothing, and charges the first period when the trial ends
+                form["subscription_data[trial_period_days]"] = String(input.setup.trialDays);
+                form.payment_method_collection = "always";
+            }
         } else {
             form.mode = "payment";
             form["line_items[0][price_data][currency]"] = input.currency.toLowerCase();

@@ -32,11 +32,11 @@ afterEach(() => {
 describe('every email of the catalog', () => {
     const definitions = allEmailDefinitions();
 
-    it('has the 20 emails of the groups account, password, email, security, privacy, organization and news', () => {
+    it('has the 22 emails of the groups account, password, email, security, privacy, organization, billing and news', () => {
         expect(definitions.map(def => def.id).sort()).toEqual([
             'accountCreatedByAdminEmail', 'accountDeletedEmail', 'accountLockedEmail', 'dataExportReadyEmail', 'emailChangeConfirmEmail',
             'emailChangeRequestedEmail', 'emailChangedEmail', 'forgotPasswordEmail', 'newDeviceLoginEmail', 'newsEmail', 'notificationEmail', 'oauthLinkedEmail',
-            'organizationInvitationEmail', 'passwordChangedEmail', 'recoverUserByEmail', 'recoveryCodesRegeneratedEmail', 'registerEmail',
+            'organizationInvitationEmail', 'passwordChangedEmail', 'paymentReceiptEmail', 'recoverUserByEmail', 'recoveryCodesRegeneratedEmail', 'registerEmail',
             'registerExistingEmail', 'twoFactorDisabledEmail', 'twoFactorEnabledEmail', 'welcomeEmail',
         ].sort());
         expect(new Set(definitions.map(def => def.category))).toEqual(new Set(['transactional', 'news']));

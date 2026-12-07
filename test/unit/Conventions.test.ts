@@ -42,6 +42,7 @@ const MODULE_FOLDERS = ['routers', 'controllers', 'services', 'repositories', 'd
 const EXTRA_FOLDERS: Record<string, string[]> = {
     ai: ['agents'],              // the sample agents of the AI module
     notification: ['subscribers'], // the event subscribers that send the notifications
+    payments: ['subscribers'],   // the event subscriber that emails the receipt
     privacy: ['handlers'],       // the privacy handlers of the core modules
     uploads: ['targets'],        // what an upload can be attached to
 };

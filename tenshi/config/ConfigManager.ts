@@ -509,6 +509,8 @@ export interface PreferencesConfig {
  * they live in the database (tables plans, plan_prices... of the module billing) and are managed
  * with the admin routes /plan and /plan_price.
  */
+export type TrialPaymentMethod = "end" | "start";
+
 export interface PlansConfig {
     /** Days a subscription stays usable in past_due (a failed renewal) before it expires */
     GRACE_DAYS: number;
@@ -532,6 +534,13 @@ export interface PlansConfig {
      * does not get another in a new company (default true; it stops trial farming by creating companies).
      */
     TRIAL_PER_OWNER_ACCOUNT: boolean;
+    /**
+     * When the payment method of a free trial is asked: "end" (default; the trial starts without a card and the owner is asked
+     * for one before it ends) or "start" (the checkout saves a method without charging, the trial starts when it is saved and
+     * the method is charged when the trial ends). The mode is stored on the trial when it starts: changing this only affects
+     * the trials that start afterwards. It changes while the server runs (no restart).
+     */
+    TRIAL_PAYMENT_METHOD: TrialPaymentMethod;
     /**
      * How often the job tenshi:subscriptions runs (renewals, retries, past_due, expiry, cancels at period end, scheduled
      * downgrades, notices). Default 60 (hourly, like the billing of Stripe). It changes while the server runs (no restart);
@@ -676,7 +685,30 @@ export interface PaymentsConfig {
     ALLOW_TEST_MODE: boolean;
     /** Limit of POST /payments/webhooks/:provider per client IP */
     WEBHOOK_RATE_LIMIT: RouteLimitConfig;
+    /** The receipt of every succeeded payment (tenshi/payments/Receipts.ts) */
+    RECEIPTS: ReceiptsConfig;
     PROVIDERS: Record<string, PaymentProviderConfig>;
+}
+
+/** Who sells: printed on every receipt as the seller. */
+export interface ReceiptSellerConfig {
+    /** Legal name of the seller; empty = COMPANY.NAME */
+    LEGAL_NAME: string;
+    TAX_ID: string;
+    /** One line, or several separated by a line break */
+    ADDRESS: string;
+    EMAIL: string;
+    /** Path of a PNG or JPEG file in the server (never a URL); empty = no logo. Read when a PDF is made. */
+    LOGO_PATH: string;
+}
+
+/** PAYMENTS.RECEIPTS (every key is read live). */
+export interface ReceiptsConfig {
+    /** true = the receipt is e-mailed (PDF attached) to the payer and to the billing email when the payment succeeds (default true) */
+    EMAIL: boolean;
+    /** Start of the number: "<PREFIX><YEAR>-<6 digits>" (default "R-") */
+    PREFIX: string;
+    SELLER: ReceiptSellerConfig;
 }
 
 /** A named AI profile (AI.PROFILES.<name>): what is not set comes from the AI section itself. */
@@ -2235,6 +2267,7 @@ export function normalizePlansConfig(raw: unknown): PlansConfig {
         RETRY_DAYS: positiveNumberList(plans.RETRY_DAYS, [1, 2]),
         TRIAL_NOTICE_DAYS: nonNegativeNumber(plans.TRIAL_NOTICE_DAYS, 3),
         TRIAL_PER_OWNER_ACCOUNT: flag(plans.TRIAL_PER_OWNER_ACCOUNT, true),
+        TRIAL_PAYMENT_METHOD: String(plans.TRIAL_PAYMENT_METHOD ?? "end").trim().toLowerCase() === "start" ? "start" : "end",
         MAINTENANCE_INTERVAL_MINUTES: allowedIntervalMinutes(plans.MAINTENANCE_INTERVAL_MINUTES, 60),
     };
 }
@@ -2369,7 +2402,27 @@ export function normalizePaymentsConfig(raw: unknown): PaymentsConfig {
         PROOF_MAX_MB: positiveNumber(payments.PROOF_MAX_MB, 5),
         ALLOW_TEST_MODE: flag(payments.ALLOW_TEST_MODE, false),
         WEBHOOK_RATE_LIMIT: routeLimit(payments.WEBHOOK_RATE_LIMIT, 120, 60),
+        RECEIPTS: normalizeReceiptsConfig(payments.RECEIPTS),
         PROVIDERS: providers,
+    };
+}
+
+/** PAYMENTS.RECEIPTS with every key filled. The prefix keeps letters, digits, "-" and "_" (a number never carries other characters). */
+export function normalizeReceiptsConfig(raw: unknown): ReceiptsConfig {
+    const receipts = objectOrEmpty(raw);
+    const seller = objectOrEmpty(receipts.SELLER);
+    const text = (value: unknown): string => String(value ?? "").trim();
+    const prefix = text(receipts.PREFIX === undefined ? "R-" : receipts.PREFIX).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 10);
+    return {
+        EMAIL: flag(receipts.EMAIL, true),
+        PREFIX: prefix,
+        SELLER: {
+            LEGAL_NAME: text(seller.LEGAL_NAME),
+            TAX_ID: text(seller.TAX_ID),
+            ADDRESS: text(seller.ADDRESS),
+            EMAIL: text(seller.EMAIL),
+            LOGO_PATH: text(seller.LOGO_PATH),
+        },
     };
 }
 

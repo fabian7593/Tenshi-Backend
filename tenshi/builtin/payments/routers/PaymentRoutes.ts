@@ -6,8 +6,33 @@ import { routeRateLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
 import PaymentController from "@TenshiJS/builtin/payments/controllers/PaymentController";
 import { IDEMPOTENCY_KEY_HEADERS } from "@TenshiJS/openapi/RouteRegistry";
 import { PAYMENT_LIST } from "@TenshiJS/generics/CoreListSpecs";
+import ReceiptController from "@TenshiJS/builtin/payments/controllers/ReceiptController";
+import { PAYMENT, PAYMENTS, PAYMENT_ADMIN_DETAIL, PAYMENT_DETAIL, PAYMENT_PROOF, RECEIPT, RECEIPTS_LIST, REFUND_RESULT } from "@TenshiJS/builtin/payments/PaymentSchemas";
 
 /** Permission module of the admin routes of the payments. */
+
+const DATE = "2026-01-15T12:00:00.000Z";
+
+const PAYMENT_EXAMPLE = {
+    id: 41, reference: "PAY-7F3K9Q2M", user_id: "5b9f2f0e-3c1a-4a52-9d0e-1f7a6a2f8c11", amount: 700, amount_display: "7.00", currency: "USD", status: "succeeded",
+    flow: "direct", provider: "stripe", purpose: "subscription", plan_code: "pro", subscription_id: 12, amount_refunded: 0, failure_reason: null,
+    created_date: DATE, succeeded_at: DATE,
+};
+
+const RECEIPT_SUMMARY_EXAMPLE = {
+    id: 8, number: "R-2026-000123", payment_id: 41, currency: "USD", total: 700, total_display: "7.00", language: "en", issued_at: DATE, refunded_total: 0,
+};
+
+const RECEIPT_EXAMPLE = {
+    ...RECEIPT_SUMMARY_EXAMPLE,
+    seller: { name: "Acme Inc.", tax_id: "3-101-123456", address: ["Calle 1", "San Jose, CR"], email: "billing@acme.example" },
+    buyer: { name: "Sam Lee", tax_id: null, address: [], email: "sam@example.com" },
+    lines: [{ description: "Pro (monthly)", quantity: 1, amount: 700, amount_display: "7.00" }],
+    discount: 0, credit_applied: 0,
+    payment: { id: 41, reference: "PAY-7F3K9Q2M", provider: "stripe", provider_payment_id: "pi_3Nxxxx", method: { brand: "visa", last4: "4242" } },
+    refunds: [],
+};
+
 export const PAYMENT_MODULE = "PAYMENT";
 
 /** The receipt of a manual payment: one file "file" in memory, at most PAYMENTS.PROOF_MAX_MB (read on every request). */
@@ -30,10 +55,14 @@ const proofUpload = (req: Request, res: Response, next: NextFunction) =>
  *     POST /me/payments/:id/cancel             a payment not finished
  *     POST /me/payments/:id/proof              multipart "file": the receipt of a manual payment
  *     GET  /me/payments/:id/proofs/:proofId/file
+ *     GET  /me/receipts?page=&size=            my receipts, newest first (one per succeeded payment with an amount; multi-tenant: organization.billing)
+ *     GET  /me/receipts/get?id=                one receipt as it was issued (seller, buyer, lines, totals, refund notes)
+ *     GET  /me/receipts/pdf?id=                the receipt as a PDF file (application/pdf, attachment <number>.pdf), in its language
  *   The administrator (module PAYMENT):
  *     GET  /payments?user_id=&status=&provider=&flow=&from=&to=     (GET_ALL)
  *     GET  /payments/:id                       with refunds, receipts and webhooks          (GET_BY_ID)
  *     GET  /payments/:id/proofs/:proofId/file                                               (GET_BY_ID)
+ *     GET  /payments/:id/receipt, /payments/:id/receipt/pdf   the receipt of a payment          (GET_BY_ID)
  *     POST /payments/:id/refund { amount?, reason? }    total or partial, Idempotency-Key  (UPDATE)
  *     POST /payments/:id/refunds/:refundId/resolve { status, note? }: close an open refund by hand (UPDATE)
  *     POST /payments/:id/approve { note? } / reject { reason }    manual payments           (UPDATE)
@@ -41,6 +70,8 @@ const proofUpload = (req: Request, res: Response, next: NextFunction) =>
  *     POST /payments/webhooks/:provider        fake, stripe, paypal, tilopay
  */
 class PaymentRoutes extends GenericRoutes {
+    private readonly receiptController = new ReceiptController();
+
     constructor() {
         super(new PaymentController(), "/payments");
     }
@@ -68,10 +99,47 @@ class PaymentRoutes extends GenericRoutes {
         this.router.get("/me/payments/:id/proofs/:proofId/file", (req: Request, res: Response) =>
             controller().proofFile(this.handler(req, res, "getMyPaymentProof"), false));
 
+        // The receipts of the owner (organization.billing in multi-tenant mode); the routes with ?id= never clash with a payment id
+        const receipts = () => this.receiptController;
+        this.router.get("/me/receipts", (req: Request, res: Response) => receipts().myReceipts(this.handler(req, res, "listMyReceipts")));
+        this.router.get("/me/receipts/get", (req: Request, res: Response) => receipts().myReceipt(this.handler(req, res, "getMyReceipt")));
+        this.router.get("/me/receipts/pdf", (req: Request, res: Response) => receipts().myReceiptPdf(this.handler(req, res, "getMyReceiptPdf")));
+
         this.router.get(base, (req: Request, res: Response) => controller().list(this.handler(req, res, "listPayments", true)));
-        this.describe("get", base, { summary: "Every payment (the admin)", list: PAYMENT_LIST });
-        this.describe("get", "/me/payments", { summary: "My payments", list: PAYMENT_LIST });
+        this.describe("get", base, { summary: "Every payment (the admin)", list: PAYMENT_LIST, response: PAYMENTS, responseExample: [PAYMENT_EXAMPLE] });
+        this.describe("get", "/me/payments", { summary: "My payments", list: PAYMENT_LIST, response: PAYMENTS, responseExample: [PAYMENT_EXAMPLE] });
+        this.describe("get", "/me/payments/:id", {
+            summary: "One of my payments, with its next_action while it is not finished and the proofs of a manual payment",
+            response: PAYMENT_DETAIL, responseExample: { ...PAYMENT_EXAMPLE, next_action: { type: "none" }, proofs: [] },
+        });
+        this.describe("post", "/me/payments/:id/confirm", {
+            summary: "Read the payment again from its provider (after coming back from a hosted checkout)", response: PAYMENT, responseExample: PAYMENT_EXAMPLE,
+        });
+        this.describe("post", "/me/payments/:id/cancel", { summary: "Cancel a payment that was not finished", response: PAYMENT, responseExample: { ...PAYMENT_EXAMPLE, status: "canceled" } });
+        this.describe("get", "/me/receipts", {
+            summary: "My receipts (the organization's in multi-tenant mode), newest first",
+            description: "One receipt per succeeded payment that charged something, numbered <PREFIX><YEAR>-<6 digits> (PAYMENTS.RECEIPTS.PREFIX) with no gaps. Multi-tenant: needs organization.billing.",
+            response: RECEIPTS_LIST, responseExample: [RECEIPT_SUMMARY_EXAMPLE],
+        });
+        this.describe("get", "/me/receipts/get", {
+            summary: "One receipt in full: the seller, the buyer (the billing details when it was issued), the lines, the discount and the refunds made after",
+            description: "A receipt is a snapshot: changing the plan, the prices or the billing details never changes a receipt that exists. 404 with the message RECEIPT_NOT_FOUND for the receipt of another owner.",
+            query: { id: { type: "integer", description: "The id of the receipt (GET /me/receipts)" } },
+            response: RECEIPT, responseExample: RECEIPT_EXAMPLE,
+        });
+        this.describe("get", "/me/receipts/pdf", {
+            summary: "The PDF of a receipt (application/pdf, attachment R-2026-000123.pdf)",
+            description: "In the language the receipt was issued in (the user's language: en or es). A refund made later shows as a note on it.",
+            query: { id: { type: "integer", description: "The id of the receipt (GET /me/receipts)" } },
+            responseContentType: "application/pdf",
+        });
         this.router.get(`${base}/:id`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getPayment", true)));
+        this.describe("get", `${base}/:id`, { summary: "A payment with its refunds, proofs and webhook events (the admin)", response: PAYMENT_ADMIN_DETAIL,
+                                              responseExample: { ...PAYMENT_EXAMPLE, refunds: [], proofs: [], events: [] } });
+        this.router.get(`${base}/:id/receipt`, (req: Request, res: Response) => receipts().paymentReceipt(this.handler(req, res, "getPaymentReceipt", true)));
+        this.router.get(`${base}/:id/receipt/pdf`, (req: Request, res: Response) => receipts().paymentReceiptPdf(this.handler(req, res, "getPaymentReceiptPdf", true)));
+        this.describe("get", `${base}/:id/receipt`, { summary: "The receipt of a payment (the admin)", response: RECEIPT, responseExample: RECEIPT_EXAMPLE });
+        this.describe("get", `${base}/:id/receipt/pdf`, { summary: "The PDF of the receipt of a payment (the admin)", responseContentType: "application/pdf" });
         this.router.get(`${base}/:id/proofs/:proofId/file`, (req: Request, res: Response) =>
             controller().proofFile(this.handler(req, res, "getPaymentProof", true), true));
         this.router.post(`${base}/:id/refund`, (req: Request, res: Response) => controller().refund(this.handler(req, res, "refundPayment", true)));
@@ -83,12 +151,18 @@ class PaymentRoutes extends GenericRoutes {
         // What the controller reads from the body, and the header that stops a second refund
         this.describe("post", `${base}/:id/refund`, {
             summary: "Refund a payment, in full or in part",
+            response: REFUND_RESULT,
+            responseExample: { payment: { ...PAYMENT_EXAMPLE, status: "refunded", amount_refunded: 700 },
+                               refund: { id: 3, payment_id: 41, amount: 700, currency: "USD", status: "succeeded", reason: "requested by the customer", created_by: "admin", failure_reason: null, created_date: DATE } },
             headers: IDEMPOTENCY_KEY_HEADERS,
             body: { type: "object", properties: { amount: { type: "number" }, reason: { type: "string" } } },
             example: { reason: "requested by the customer" },
         });
         this.describe("post", "/me/payments/:id/proof", {
             summary: "Upload the receipt of a manual payment (one file)",
+            response: PAYMENT_PROOF,
+            responseExample: { id: 2, payment_id: 41, file_name: "transfer.pdf", content_type: "application/pdf", size: 20480, status: "pending", reviewed_by: null,
+                               review_note: null, reviewed_at: null, created_date: DATE },
             contentType: "multipart/form-data",
             body: { type: "object", required: ["file"], properties: { file: { type: "string", format: "binary" } } },
         });

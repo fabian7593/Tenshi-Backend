@@ -58,7 +58,7 @@ const order = (status: string, capture: Record<string, unknown> | null = { id: '
 describe('PayPalProvider: token, order and approval link', () => {
     it('declares only the redirect flow, refunds and webhooks verified by PayPal', () => {
         expect(provider().paypal.capabilities()).toEqual({
-            flows: ['redirect'], refunds: true, partialRefunds: true, subscriptions: false, recurringCharges: false, webhooks: 'verified_by_api',
+            flows: ['redirect'], refunds: true, partialRefunds: true, subscriptions: false, recurringCharges: false, setupPaymentMethod: true, webhooks: 'verified_by_api',
         });
     });
 

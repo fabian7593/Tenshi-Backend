@@ -13,6 +13,8 @@ import { CreditOwner, creditOwnerOf } from "@TenshiJS/credits/CreditOwner";
 import { CreditError } from "@TenshiJS/credits/CreditErrors";
 import { CREDIT_PACK_PURPOSE } from "@TenshiJS/credits/CreditPurchases";
 import { paymentServices } from "@TenshiJS/payments";
+import { billingOwnerOf } from "@TenshiJS/billing/BillingOwner";
+import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
 import { requireIdempotencyKey } from "@TenshiJS/payments/PaymentService";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
@@ -94,9 +96,14 @@ export default class CreditController extends ActionController {
             const how = { provider: textOf(body.provider), flow: textOf(body.flow), payment_method_token: textOf(body.payment_method_token),
                           manual_method: textOf(body.manual_method) };
             const user = Object.assign({ email: null, first_name: null, last_name: null }, await new GenericRepository(User).findById(viewer.userId, true));
+            // A coupon the owner redeemed (not limited to plans or prices) takes something off the pack; GET /me/coupons/quote?pack_id= says how much
+            const coupon = isModuleActive("billing")
+                ? await paymentServices().coupons.discountForPack(billingOwnerOf(viewer.userId).ownerId, pack.price, pack.currency)
+                : null;
             const started = await paymentServices().payments.startPayment({
                 userId: viewer.userId, customer: { id: viewer.userId, email: user.email, firstName: user.first_name, lastName: user.last_name },
-                amount: pack.price, currency: pack.currency, description: `${pack.name} (${pack.credits} AI credits)`,
+                amount: pack.price - (coupon?.discount ?? 0), currency: pack.currency,
+                couponRedemptionId: coupon?.redemptionId ?? null, discountAmount: coupon?.discount ?? 0, description: `${pack.name} (${pack.credits} AI credits)`,
                 provider: how.provider, flow: how.flow, purpose: CREDIT_PACK_PURPOSE, organizationId: owner.tenantId,
                 paymentMethodToken: how.payment_method_token, manualMethod: how.manual_method,
                 idempotencyKey: key, context: eventContextOf(reqHandler.getResponse()),

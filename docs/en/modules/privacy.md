@@ -123,7 +123,7 @@ curl http://localhost:3000/privacy/export \
 }
 ```
 
-The other sections of that real answer were: `login_methods`, `sessions`, `organizations`, `login_history`, `documents`, `webhooks`, `preferences`, `billing`, `credits`, `vector`, `semantic_notes`, `ai`, `rag`, `uploads` and `mcp`. The `profile` section has more columns than shown (phone, address, birth date...), all `null` here. It never contains the password hash, the tokens of emailed links or the 2FA secret.
+The other sections of that real answer were: `login_methods`, `sessions`, `organizations`, `login_history`, `documents`, `webhooks`, `preferences`, `billing`, `receipts`, `credits`, `vector`, `semantic_notes`, `ai`, `rag`, `uploads` and `mcp`. The `profile` section has more columns than shown (phone, address, birth date...), all `null` here. It never contains the password hash, the tokens of emailed links or the 2FA secret.
 
 **Step 4, delete the account.** First a wrong password: nothing happens.
 
@@ -223,10 +223,12 @@ sequenceDiagram
 | Data | Treatment |
 |---|---|
 | Profile (`users`) | Row kept, anonymized (name, email, phone, address, 2FA, picture removed; unknown password; account `closed`). |
-| Consents, documents, received notifications, preferences, receipts | Deleted (files after the commit). |
+| Consents, documents, received notifications, preferences, the proofs of manual payments | Deleted (files after the commit). |
 | Sessions | Open ones are ended; the rows are kept with the anonymous id, no IP and no device. |
 | Logs and audit | **Kept** but anonymized: the user id becomes the random `anonymousId`, the IP is removed, and the user id is replaced inside `changes`. |
 | Payments and subscriptions | Kept, anonymized (the accounting of a business usually has to be kept); the saved payment method is forgotten. |
+| Billing details (`billing_details`) | In the export (section `billing`); deleted on erase. In multi-tenant mode they belong to the organization and stay with it. |
+| Receipts | In the export (section `receipts`, as they were issued). On erase the row **stays** (number, amounts, seller and payment: an accounting document); in single mode the buyer inside it (name, tax id, address, email) is removed and the owner becomes the anonymous id; in multi-tenant mode the buyer is the company and stays, only the person who paid is forgotten. |
 
 5. **Never the last super admin.** The profile handler refuses (409) to erase the last active super admin: there must always be one.
 6. **The anonymous id is random** (`deleted-` plus a random token). A hash of the user id could be traced back; a random id cannot.
@@ -256,6 +258,7 @@ sequenceDiagram
 | `test/e2e/AuditPrivacy.e2e.test.ts` | `a registration with an unknown consent type is refused and creates nothing`; `consents: grant, list (history), revoke; unknown types and missing fields are 400`; `export: every module adds its section; never the password hash, the tokens or the 2FA secret`; `delete account: reauthentication, then the data is erased in one transaction, files removed, sessions closed; logs and audit kept anonymized`; `delete account with 2FA on asks for a code; a social-only account needs a recent login`. |
 | `test/integration/SecurityStores.test.ts` | `consents keep their history: granting twice adds one row, revoking sets revoked_at`. |
 | `test/e2e/PlatformAdmin.e2e.test.ts` | `privacy: the export has the preferences and the billing; the deletion erases them and keeps the payments anonymized`. |
+| `test/e2e/Receipts.e2e.test.ts` | `privacy: the export has the billing details and the receipts; erasing the account keeps the receipt (number, amounts, seller) and forgets the person`. |
 | `test/e2e/RbacSessions.e2e.test.ts` | `the last active super admin cannot be deleted, deactivated or erase its account; another one can`. |
 | `test/e2e/Uploads.e2e.test.ts` | `exports and erases what the module keeps about a user (privacy)`. |
 | `test/unit/ModuleRegistry.test.ts` | `registers the subscribers, queue handlers, privacy handlers and onLoad of the loaded modules only`. |

@@ -7,6 +7,7 @@ import { Database } from '@TenshiJS/persistance/TypeORMConnection';
 import EmailService from '@TenshiJS/services/EmailServices/EmailService';
 import { LogTransporter } from '@TenshiJS/services/EmailServices/Transporters/LogTransporter';
 import { resetCapabilitiesCacheForTests } from '@TenshiJS/builtin/auth/services/CapabilitiesService';
+import * as ModuleRegistry from '@TenshiJS/modules/ModuleRegistry';
 import { getPermissionService } from '@TenshiJS/rbac/PermissionService';
 import { User } from '@TenshiJS/entity/User';
 import { Log } from '@TenshiJS/entity/Log';
@@ -23,7 +24,7 @@ const run = newRunId();
 const startedAt = new Date(Date.now() - 5000);
 const config = ConfigManager.getInstance().getConfig();
 const apiKey = config.SERVER.SECRET_API_KEY;
-const KEYS = ['languages', 'news_emails', 'notifications', 'oauth_providers', 'password_recovery', 'registration', 'require_email_confirmation', 'saas', 'sessions', 'tenancy', 'two_factor'];
+const KEYS = ['billing', 'languages', 'news_emails', 'notifications', 'oauth_providers', 'password_recovery', 'registration', 'require_email_confirmation', 'saas', 'sessions', 'tenancy', 'two_factor'];
 
 describeWithDb('e2e: GET /app/capabilities', () => {
     let app: Express;
@@ -91,6 +92,25 @@ describeWithDb('e2e: GET /app/capabilities', () => {
         const text = JSON.stringify(body);
         for (const secret of [config.SERVER.SECRET_API_KEY, config.JWT.MAIN_TOKEN.SECRET_KEY, config.TWO_FACTOR.ENCRYPTION_KEY, config.DB.PASSWORD, config.COMPANY.BACKEND_HOST]) {
             if (secret) expect(text).not.toContain(secret);
+        }
+    });
+
+    it('billing says when the card of a free trial is asked (live), and is null when the module billing is off', async () => {
+        const saved = config.PLANS.TRIAL_PAYMENT_METHOD;
+        try {
+            expect((await get()).body.data.billing).toEqual({ trial_payment_method: 'end' });
+            config.PLANS.TRIAL_PAYMENT_METHOD = 'start';
+            resetCapabilitiesCacheForTests();
+            expect((await get()).body.data.billing).toEqual({ trial_payment_method: 'start' });
+            // The module off: the object is null (the key stays, so a web reads one shape)
+            const active = jest.spyOn(ModuleRegistry, 'isModuleActive').mockImplementation(name => name !== 'billing');
+            resetCapabilitiesCacheForTests();
+            const off = (await get()).body.data;
+            active.mockRestore();
+            expect(off.billing).toBeNull();
+        } finally {
+            config.PLANS.TRIAL_PAYMENT_METHOD = saved;
+            resetCapabilitiesCacheForTests();
         }
     });
 

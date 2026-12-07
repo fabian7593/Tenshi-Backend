@@ -17,6 +17,8 @@ import { answerPasswordPolicy } from "@TenshiJS/security/PasswordPolicy";
       account_suspended                       403, data { reason: "account_suspended" }; only with the right password
       registration_disabled                   403, data { reason: "registration_disabled" } (AUTH.REGISTRATION_ENABLED = false)
       support_visit_ended                     401, data { reason: "support_visit_ended" } (the refresh token of a support visit that ended)
+      organization_suspended                  401, data { reason: "organization_suspended" } (the refresh token of a session the platform ended by suspending its company)
+      organization_closed                     401, data { reason: "organization_closed" } (the refresh token of a session that ended when its company closed)
       rate_limited                            429, data { reason: "rate_limited" } (Retry-After)
       password_policy                         the status of the regex (REGEX)
       anything else (a token or a link)       401 INVALID_TOKEN
@@ -33,6 +35,8 @@ export const AUTH_RULES: RuleTable = {
         account_suspended: { status: ConstStatusJson.FORBIDDEN, key: ConstMessagesJson.ACCOUNT_SUSPENDED, reason: "account_suspended" },
         registration_disabled: { status: ConstStatusJson.FORBIDDEN, key: ConstMessagesJson.REGISTRATION_DISABLED, reason: "registration_disabled" },
         support_visit_ended: { status: ConstStatusJson.UNAUTHORIZED, key: ConstMessagesJson.SUPPORT_VISIT_ENDED, reason: "support_visit_ended" },
+        organization_suspended: { status: ConstStatusJson.UNAUTHORIZED, key: ConstMessagesJson.SESSION_ORGANIZATION_SUSPENDED, reason: "organization_suspended" },
+        organization_closed: { status: ConstStatusJson.UNAUTHORIZED, key: ConstMessagesJson.SESSION_ORGANIZATION_CLOSED, reason: "organization_closed" },
         rate_limited: { status: ConstStatusJson.TOO_MANY_REQUESTS, key: ConstMessagesJson.TOO_MANY_REQUESTS, reason: "rate_limited" },
         password_policy: (error, httpExec) => answerPasswordPolicy(httpExec, (error as AuthRuleError).passwordRules ?? []),
     },

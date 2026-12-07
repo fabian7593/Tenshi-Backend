@@ -13,6 +13,13 @@ import { Subscription } from '@TenshiJS/entity/Subscription';
 import { Plan } from '@TenshiJS/entity/Plan';
 import { PlanPrice } from '@TenshiJS/entity/PlanPrice';
 import { PlanLimit } from '@TenshiJS/entity/PlanLimit';
+import { Coupon } from '@TenshiJS/entity/Coupon';
+import { CreditLedgerEntry, CreditLot, CreditReservation, CreditWallet } from '@TenshiJS/entity/CreditRecords';
+import { CreditPack } from '@TenshiJS/entity/CreditPack';
+import { AIProviderFactory } from '@TenshiJS/ai/AIProviderFactory';
+import { resetAI } from '@TenshiJS/ai/AI';
+import { FakeProvider as FakeAI } from '@TenshiJS/ai/providers/FakeProvider';
+import { resetCapabilitiesCacheForTests } from '@TenshiJS/builtin/auth/services/CapabilitiesService';
 import { FAKE_TOKENS } from '@TenshiJS/payments/providers/FakeProvider';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
@@ -26,12 +33,14 @@ import { responseProblems } from '../support/schemaCheck';
 */
 
 const config = ConfigManager.getInstance().getConfig();
+// Before the app starts: the module credits is on in this process
+config.MODULES.credits = true;
 const run = newRunId();
 const startedAt = new Date(Date.now() - 5000);
 const apiKey = config.SERVER.SECRET_API_KEY;
 const PASSWORD = 'Valid#Pass1';
 const emailOf = (who: string) => `${run}-${who}@example.com`;
-const PEOPLE = ['payer', 'other'];
+const PEOPLE = ['payer', 'other', 'trialend', 'trialstart'];
 
 describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
     let app: Express;
@@ -47,6 +56,9 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
 
     beforeAll(async () => {
         jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async () => true);
+        config.MODULES.ai = true;
+        resetAI();
+        AIProviderFactory.useProvider(new FakeAI());
         app = await createApp();
         const ds = await Database.getInstance();
         for (const who of PEOPLE) {
@@ -63,6 +75,18 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
     afterAll(async () => {
         const ds = await Database.getInstance();
         const userIds = Object.values(ids);
+        const wallets = (await ds.getRepository(CreditWallet).find({ where: { owner_id: In(userIds) } })).map(w => w.id);
+        if (wallets.length > 0) {
+            await ds.getRepository(CreditLedgerEntry).delete({ wallet_id: In(wallets) });
+            await ds.getRepository(CreditReservation).delete({ wallet_id: In(wallets) });
+            await ds.getRepository(CreditLot).delete({ wallet_id: In(wallets) });
+            await ds.getRepository(CreditWallet).delete({ id: In(wallets) });
+        }
+        await ds.query('DELETE FROM receipts WHERE user_id IN (?)', [userIds]);
+        await ds.query('DELETE FROM billing_details WHERE owner_id IN (?)', [userIds]);
+        await ds.query('DELETE FROM coupon_redemptions WHERE coupon_id IN (?)', [extraCoupons.length > 0 ? extraCoupons : [0]]);
+        if (extraCoupons.length > 0) await ds.getRepository(Coupon).delete({ id: In(extraCoupons) });
+        if (extraPacks.length > 0) await ds.getRepository(CreditPack).delete({ id: In(extraPacks) });
         await deleteBillingRecordsOf(ds, userIds);
         await ds.query('DELETE FROM refunds WHERE payment_id IN (SELECT id FROM payments WHERE user_id IN (?))', [userIds]);
         await ds.getRepository(Payment).delete({ user_id: In(userIds) });
@@ -80,10 +104,13 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
         await ds.query('DELETE FROM user_sessions WHERE created_date >= ?', [startedAt]);
         await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
         await ds.getRepository(User).delete({ email: config.SUPER_ADMIN.USER_EMAIL, created_date: MoreThanOrEqual(startedAt) });
+        resetAI();
         await Database.closeConnection();
         jest.restoreAllMocks();
     });
 
+    const extraCoupons: number[] = [];
+    const extraPacks: number[] = [];
     let basicCode = '';
     let bigPrice = 0;
     let basicId = 0;
@@ -186,5 +213,163 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
         const updated = await admin('put', `/subscriptions/${assigned.body.data.id}`, { cancel_at_period_end: true });
         expect(updated.status).toBe(200);
         fits(updated.body, '/subscriptions/{id}', 'put');
+    });
+
+    it('the trial in both modes, the payments (mine and admin) and the capabilities fit the contract', async () => {
+        const saved = config.PLANS.TRIAL_PAYMENT_METHOD;
+        try {
+            const trialPlan = await admin('post', '/plan/add', { code: `ctrial-${run}`, name: 'Trial plan' });
+            planIds.push(trialPlan.body.data.id);
+            await admin('post', '/plan_price/add', { plan_id: trialPlan.body.data.id, amount: 1500, currency: 'USD', interval: 'month', trial_days: 7 });
+            for (const mode of ['end', 'start'] as const) {
+                config.PLANS.TRIAL_PAYMENT_METHOD = mode;
+                resetCapabilitiesCacheForTests();
+                const caps = await api().get('/app/capabilities').set('x-api-key', apiKey);
+                expect(caps.body.data.billing).toEqual({ trial_payment_method: mode });
+                fits(caps.body, '/app/capabilities', 'get');
+                const who = mode === 'end' ? 'trialend' : 'trialstart';
+                const trial = await api().post('/me/subscription').set(as(who)).set('Idempotency-Key', newKey())
+                    .send({ plan_code: `ctrial-${run}`, provider: 'fake', flow: 'direct', payment_method_token: FAKE_TOKENS.SUCCESS });
+                expect(trial.status).toBe(200);
+                expect(trial.body.data.subscription).toEqual(expect.objectContaining({ status: 'trialing' }));
+                if (mode === 'start') expect(trial.body.data.payment).toEqual(expect.objectContaining({ purpose: 'trial_setup', amount: 0 }));
+                else expect(trial.body.data.payment).toBeNull();
+                fits(trial.body, '/me/subscription', 'post');
+                fits((await api().get('/me/subscription').set(as(who))).body, '/me/subscription', 'get');
+            }
+        } finally {
+            config.PLANS.TRIAL_PAYMENT_METHOD = saved;
+            resetCapabilitiesCacheForTests();
+        }
+
+        const mine = await api().get('/me/payments').set(as('payer'));
+        expect(mine.body.data.length).toBeGreaterThan(0);
+        fits(mine.body, '/me/payments', 'get');
+        const paid = mine.body.data.find((item: any) => item.status === 'succeeded' && item.amount > 0);
+        const detail = await api().get(`/me/payments/${paid.id}`).set(as('payer'));
+        expect(detail.status).toBe(200);
+        fits(detail.body, '/me/payments/{id}', 'get');
+        const confirmed = await api().post(`/me/payments/${paid.id}/confirm`).set(as('payer'));
+        expect(confirmed.status).toBe(200);
+        fits(confirmed.body, '/me/payments/{id}/confirm', 'post');
+
+        // A redirect payment that is not finished can be canceled
+        const redirect = await api().post('/me/subscription/change').set(as('payer')).set('Idempotency-Key', newKey())
+            .send({ price_id: bigPrice, provider: 'fake', flow: 'redirect' });
+        const pending = redirect.body.data?.payment ?? (await api().get('/me/payments').set(as('payer'))).body.data.find((item: any) => item.status === 'pending');
+        if (pending && pending.status === 'pending') {
+            const canceled = await api().post(`/me/payments/${pending.id}/cancel`).set(as('payer'));
+            expect(canceled.status).toBe(200);
+            fits(canceled.body, '/me/payments/{id}/cancel', 'post');
+        }
+
+        const all = await admin('get', `/payments?user_id=${ids.payer}`);
+        expect(all.status).toBe(200);
+        fits(all.body, '/payments', 'get');
+        const adminDetail = await admin('get', `/payments/${paid.id}`);
+        expect(adminDetail.status).toBe(200);
+        fits(adminDetail.body, '/payments/{id}', 'get');
+        const refund = await api().post(`/payments/${paid.id}/refund`).set(as('admin')).set('Idempotency-Key', newKey()).send({ amount: 100, reason: 'contract' });
+        expect(refund.status).toBe(200);
+        fits(refund.body, '/payments/{id}/refund', 'post');
+    });
+
+    it('the billing details, the coupons and their quote fit the contract', async () => {
+        const empty = await api().get('/me/billing_details').set(as('other'));
+        fits(empty.body, '/me/billing_details', 'get');
+        const saved = await api().put('/me/billing_details').set(as('payer')).send({ legal_name: 'Compañía Peña', tax_id: 'B-1', address_line1: 'Calle 1', city: 'Sevilla', country: 'ES', email: 'cuentas@example.com' });
+        expect(saved.status).toBe(200);
+        fits(saved.body, '/me/billing_details', 'put');
+        fits((await api().get('/me/billing_details').set(as('payer'))).body, '/me/billing_details', 'get');
+
+        const coupon = await admin('post', '/coupon/add', { code: `CC${run}`.toUpperCase(), name: 'Contract', discount_type: 'percent', percent_off: 10 });
+        expect(coupon.status).toBe(200);
+        extraCoupons.push(coupon.body.data.id);
+        const quote = await api().get(`/me/coupons/quote?code=${coupon.body.data.code}&price_id=${bigPrice}`).set(as('other'));
+        expect(quote.status).toBe(200);
+        fits(quote.body, '/me/coupons/quote', 'get');
+        const redeemed = await api().post('/me/coupons/redeem').set(as('other')).set('Idempotency-Key', newKey()).send({ code: coupon.body.data.code });
+        expect(redeemed.status).toBe(200);
+        fits(redeemed.body, '/me/coupons/redeem', 'post');
+        const list = await api().get('/me/coupons').set(as('other'));
+        expect(list.body.data.length).toBe(1);
+        fits(list.body, '/me/coupons', 'get');
+    });
+
+    it('the AI credits routes fit the contract', async () => {
+        const pack = await admin('post', '/credit_pack/add', { name: `Pack ${run}`, credits: 500, price: 300, currency: 'USD' });
+        expect(pack.status).toBe(200);
+        extraPacks.push(pack.body.data.id);
+        const empty = await api().get('/me/credits').set(as('payer'));
+        fits(empty.body, '/me/credits', 'get');
+        const packs = await api().get('/me/credits/packs').set(as('payer'));
+        expect(packs.body.data.map((item: any) => item.id)).toContain(pack.body.data.id);
+        fits(packs.body, '/me/credits/packs', 'get');
+        const bought = await api().post(`/me/credits/packs/${pack.body.data.id}/purchase`).set(as('payer')).set('Idempotency-Key', newKey())
+            .send({ provider: 'fake', flow: 'direct', payment_method_token: FAKE_TOKENS.SUCCESS });
+        expect(bought.status).toBe(200);
+        expect(bought.body.data.credits.available).toBe(500);
+        fits(bought.body, '/me/credits/packs/{id}/purchase', 'post');
+        const history = await api().get('/me/credits/history').set(as('payer'));
+        expect(history.body.data.rows.length).toBeGreaterThan(0);
+        fits(history.body, '/me/credits/history', 'get');
+        const wallet = await admin('get', `/credits/wallets/user/${ids.payer}`);
+        expect(wallet.status).toBe(200);
+        fits(wallet.body, '/credits/wallets/{ownerType}/{ownerId}', 'get');
+        const adjusted = await api().post(`/credits/wallets/user/${ids.payer}/adjust`).set(as('admin')).set('Idempotency-Key', newKey()).send({ amount: 10, reason: 'contract' });
+        expect(adjusted.status).toBe(200);
+        fits(adjusted.body, '/credits/wallets/{ownerType}/{ownerId}/adjust', 'post');
+    });
+
+    it('the receipts (list, one, PDF, and the platform route) fit the contract', async () => {
+        const list = await api().get('/me/receipts').set(as('payer'));
+        expect(list.status).toBe(200);
+        expect(list.body.data.length).toBeGreaterThan(0);
+        fits(list.body, '/me/receipts', 'get');
+        // The newest one: the purchase of the pack, paid after the billing details were saved (a receipt keeps the details it had when it was issued)
+        const id = list.body.data[0].id;
+        const one = await api().get(`/me/receipts/get?id=${id}`).set(as('payer'));
+        expect(one.status).toBe(200);
+        expect(one.body.data.buyer).toEqual(expect.objectContaining({ name: 'Compañía Peña', tax_id: 'B-1' }));
+        fits(one.body, '/me/receipts/get', 'get');
+        const pdf = await api().get(`/me/receipts/pdf?id=${id}`).set(as('payer')).buffer(true).parse((res, done) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (chunk: Buffer) => chunks.push(chunk));
+            res.on('end', () => done(null, Buffer.concat(chunks)));
+        });
+        expect(pdf.status).toBe(200);
+        expect(pdf.headers['content-type']).toMatch(/^application\/pdf/);
+        expect(pdf.headers['content-disposition']).toContain(`${one.body.data.number}.pdf`);
+        expect((pdf.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
+        const platform = await admin('get', `/payments/${one.body.data.payment_id}/receipt`);
+        expect(platform.status).toBe(200);
+        fits(platform.body, '/payments/{id}/receipt', 'get');
+        const document: any = JSON.parse(require('fs').readFileSync(require('path').resolve(__dirname, '../../openapi.json'), 'utf8'));
+        for (const path of ['/me/receipts/pdf', '/payments/{id}/receipt/pdf']) {
+            expect(Object.keys(document.paths[path].get.responses['200'].content)).toEqual(['application/pdf']);
+        }
+    });
+
+    it('every billing, payments, credits, coupons, receipts and billing-details route of the web has a typed answer in openapi.json', () => {
+        const document: any = JSON.parse(require('fs').readFileSync(require('path').resolve(__dirname, '../../openapi.json'), 'utf8'));
+        const typed: Array<[string, string]> = [
+            ['get', '/plans'], ['get', '/me/subscription'], ['post', '/me/subscription'], ['post', '/me/subscription/cancel'], ['post', '/me/subscription/resume'],
+            ['post', '/me/subscription/change'], ['get', '/me/subscription/change/quote'], ['get', '/me/usage'],
+            ['get', '/me/coupons'], ['get', '/me/coupons/quote'], ['post', '/me/coupons/redeem'],
+            ['get', '/me/billing_details'], ['put', '/me/billing_details'],
+            ['get', '/me/payments'], ['get', '/me/payments/{id}'], ['post', '/me/payments/{id}/confirm'], ['post', '/me/payments/{id}/cancel'], ['post', '/me/payments/{id}/proof'],
+            ['get', '/payments'], ['get', '/payments/{id}'], ['post', '/payments/{id}/refund'],
+            ['get', '/me/receipts'], ['get', '/me/receipts/get'], ['get', '/payments/{id}/receipt'],
+            ['get', '/me/credits'], ['get', '/me/credits/history'], ['get', '/me/credits/packs'], ['post', '/me/credits/packs/{id}/purchase'],
+            ['get', '/credits/wallets/{ownerType}/{ownerId}'], ['post', '/credits/wallets/{ownerType}/{ownerId}/adjust'],
+        ];
+        const untyped = typed.filter(([method, path]) => {
+            const data = document.paths?.[path]?.[method]?.responses?.['200']?.content?.['application/json']?.schema?.properties?.data;
+            return !data || Object.keys(data).length === 0;
+        });
+        expect(untyped).toEqual([]);
+        for (const path of ['/me/receipts/pdf', '/payments/{id}/receipt/pdf']) {
+            expect(document.paths[path].get.responses['200'].content['application/pdf']).toBeDefined();
+        }
     });
 });

@@ -2,6 +2,7 @@ import { Payment } from "tenshi/entity/Payment";
 import { registerPaymentPurpose } from "tenshi/payments/PaymentPurposes";
 import { CreditService } from "tenshi/credits/CreditService";
 import { ownerOfPayment } from "tenshi/credits/CreditOwner";
+import { useCouponRedemption } from "tenshi/billing/CouponService";
 
 /*
     The payments of the packs of credits. A pack is bought with the payments of Tenshi
@@ -25,12 +26,14 @@ export function packOfPayment(payment: Payment): { packId: number; credits: numb
 /** Registers what a payment of a pack does when it succeeds or is refunded. */
 export function registerCreditPurchases(credits: CreditService): void {
     registerPaymentPurpose(CREDIT_PACK_PURPOSE, {
-        succeeded: async (payment) => {
+        succeeded: async (payment, manager) => {
             const pack = packOfPayment(payment);
             await credits.grant(ownerOfPayment(payment), {
                 type: "purchase", credits: pack.credits, reason: `pack ${pack.packId}`, reference: `payment:${payment.id}`,
                 key: `payment:${payment.id}`, expiresAt: null, paymentId: payment.id, createdBy: null,
             });
+            // A coupon of the owner that took something off the pack is used once, with the payment
+            if (payment.coupon_redemption_id) await useCouponRedemption(Number(payment.coupon_redemption_id), manager);
         },
         refunded: async (payment, refund) => {
             await credits.takeBackPurchase(payment, refund);

@@ -125,7 +125,7 @@ export const PAYMENT = namedSchema("BillingPayment", {
     required: ["id", "reference", "user_id", "amount", "amount_display", "currency", "status", "provider", "purpose"],
     properties: {
         id: integer(), reference: text(), user_id: text(), amount: money(), amount_display: text(), currency: text(),
-        status: { type: "string", enum: ["pending", "requires_action", "processing", "succeeded", "failed", "canceled", "expired", "unknown"] },
+        status: { type: "string", enum: ["pending", "requires_action", "processing", "succeeded", "failed", "canceled", "expired", "partially_refunded", "refunded", "unknown"] },
         flow: maybeText(), provider: text(), purpose: text("subscription, renewal, change, credits..."), plan_code: maybeText(), subscription_id: { type: ["integer", "null"] },
         amount_refunded: money(), failure_reason: maybeText(), created_date: date(), succeeded_at: maybeDate(),
         next_action: { type: "object", description: "What the client must do next (type: none, redirect, 3ds, manual...)", additionalProperties: true },
@@ -180,6 +180,53 @@ export const CHANGE_QUOTE = namedSchema("ChangeQuote", {
 export const RESUME_RESULT = namedSchema("ResumeResult", {
     type: "object", required: [...SUBSCRIPTION_REQUIRED, "resumed"],
     properties: { ...SUBSCRIPTION_FIELDS, resumed: { type: "boolean", description: "false: it was not set to end (nothing to undo)" } },
+});
+
+/** A coupon an owner redeemed (POST /me/coupons/redeem, GET /me/coupons). */
+export const COUPON_REDEMPTION = namedSchema("CouponRedemption", {
+    type: "object", required: ["id", "coupon_id", "code", "name", "discount_type", "duration", "uses_left", "status", "created_date"],
+    properties: {
+        id: integer(), coupon_id: integer(), code: maybeText(), name: maybeText(),
+        discount_type: { type: ["string", "null"], enum: ["percent", "amount", null] },
+        percent_off: { type: ["integer", "null"] }, amount_off: { type: ["integer", "null"], description: "Minor units of currency" }, currency: maybeText(),
+        duration: { type: ["string", "null"], enum: ["once", "repeating", "forever", null] },
+        uses_left: { type: ["integer", "null"], description: "Charges the discount still applies to; null = forever" },
+        status: { type: "string", enum: ["active", "used"] }, created_date: date(),
+    },
+});
+
+/** GET /me/coupons. */
+export const MY_COUPONS = namedSchema("MyCoupons", { type: "array", items: COUPON_REDEMPTION });
+
+/** GET /me/coupons/quote. */
+export const COUPON_QUOTE = namedSchema("CouponQuote", {
+    type: "object", required: ["code", "currency", "price", "discount_amount", "total", "discount"],
+    properties: {
+        code: text("The coupon, upper case"), currency: text(),
+        price: money("The price before the coupon"), discount_amount: money("What the coupon takes off the first charge"),
+        total: money("What the first charge is: price minus discount_amount"),
+        discount: {
+            type: "object", required: ["type", "percent_off", "amount_off", "duration", "charges"],
+            properties: {
+                type: { type: "string", enum: ["percent", "amount"] },
+                percent_off: { type: ["integer", "null"], description: "A percent coupon: how many percent" },
+                amount_off: { type: ["integer", "null"], description: "An amount coupon: minor units of the currency" },
+                duration: { type: "string", enum: ["once", "repeating", "forever"] },
+                charges: { type: ["integer", "null"], description: "For how many charges the discount lasts; null = every charge" },
+            },
+        },
+    },
+});
+
+/** GET and PUT /me/billing_details. */
+export const BILLING_DETAILS = namedSchema("BillingDetails", {
+    type: "object",
+    required: ["legal_name", "tax_id", "address_line1", "address_line2", "city", "state", "postal_code", "country", "email", "updated_date"],
+    properties: {
+        legal_name: maybeText("Name on the receipts"), tax_id: maybeText("Tax id (VAT, RFC, cedula...)"), address_line1: maybeText(), address_line2: maybeText(),
+        city: maybeText(), state: maybeText(), postal_code: maybeText(), country: maybeText("ISO 3166-1 alpha-2, upper case"),
+        email: maybeText("Where the receipts are also sent"), updated_date: maybeDate("null when nothing was saved yet"),
+    },
 });
 
 /** GET /me/usage. */

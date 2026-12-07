@@ -1736,7 +1736,7 @@
         "tags": [
           "auth"
         ],
-        "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5).",
+        "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\"), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5).",
         "security": [
           {
             "apiKeyAuth": []
@@ -1861,6 +1861,20 @@
                             }
                           }
                         },
+                        "billing": {
+                          "type": "object",
+                          "nullable": true,
+                          "description": "null when the module billing is off. trial_payment_method is the live PLANS.TRIAL_PAYMENT_METHOD: \"end\" = the free trial starts with no card and the owner adds one before it ends; \"start\" = the checkout saves a payment method first (nothing is charged) and the trial starts when it is saved",
+                          "properties": {
+                            "trial_payment_method": {
+                              "type": "string",
+                              "enum": [
+                                "end",
+                                "start"
+                              ]
+                            }
+                          }
+                        },
                         "sessions": {
                           "type": "object",
                           "properties": {
@@ -1951,6 +1965,9 @@
                       "support_session_minutes": 60,
                       "org_branding": "off",
                       "sub_accounts": false
+                    },
+                    "billing": {
+                      "trial_payment_method": "end"
                     },
                     "sessions": {
                       "max_per_user": 0,
@@ -3829,7 +3846,7 @@
         "tags": [
           "auth"
         ],
-        "description": "The answer has a new access_token. With JWT.REFRESH_TOKEN.ROTATE on it also has a new refresh_token and the one you sent stops working: send the new one next time. Sending an old refresh token again closes the whole session (401).",
+        "description": "The answer has a new access_token. With JWT.REFRESH_TOKEN.ROTATE on it also has a new refresh_token and the one you sent stops working: send the new one next time. Sending an old refresh token again closes the whole session (401). A session that ended because the platform suspended its company, or because the company closed, answers 401 with data { reason: \"organization_suspended\" } or { reason: \"organization_closed\" } so the person knows why; any other closed session answers 401 without a reason.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5569,7 +5586,7 @@
     "/credits/wallets/{ownerType}/{ownerId}": {
       "get": {
         "operationId": "getCreditsWalletsByOwnerTypeByOwnerId",
-        "summary": "GET /credits/wallets/{ownerType}/{ownerId}",
+        "summary": "The wallet of an owner and a page of its ledger (admin, credits.read)",
         "tags": [
           "credits"
         ],
@@ -5588,6 +5605,73 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "id",
+                "type",
+                "amount",
+                "created_date"
+              ],
+              "description": "The column to sort by"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "description": "The direction of the sort"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Text searched in: reason, reference"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Only the rows whose type is this value"
+            }
+          },
+          {
+            "name": "created_date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "created_date from this date (included)"
+            }
+          },
+          {
+            "name": "created_date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "created_date up to this date (included)"
             }
           }
         ],
@@ -5612,7 +5696,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/CreditWallet"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -5627,8 +5713,49 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "GET /credits/wallets/{ownerType}/{ownerId}"
+                  "data": {
+                    "owner": {
+                      "type": "<type>",
+                      "id": "<id>"
+                    },
+                    "balance": 0,
+                    "reserved": 0,
+                    "available": 0,
+                    "expiring_soon": [
+                      {
+                        "credits": 0,
+                        "expires_at": "2026-01-01T00:00:00.000Z"
+                      }
+                    ],
+                    "history": {
+                      "rows": [
+                        {
+                          "id": 0,
+                          "type": "<type>",
+                          "amount": 0,
+                          "balance_after": 0,
+                          "reserved_after": 0,
+                          "available_after": 0,
+                          "reason": "<reason>",
+                          "reference": "<reference>",
+                          "created_date": "2026-01-01T00:00:00.000Z"
+                        }
+                      ],
+                      "pagination": {
+                        "total": 0,
+                        "page": 0,
+                        "size": 0,
+                        "total_pages": 0
+                      }
+                    }
+                  },
+                  "info": "The wallet of an owner and a page of its ledger (admin, credits.read)",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
@@ -5737,7 +5864,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/CreditAdjustmentResult"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -5752,7 +5881,34 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": {
+                    "entry": {
+                      "id": 0,
+                      "type": "<type>",
+                      "amount": 0,
+                      "balance_after": 0,
+                      "reserved_after": 0,
+                      "available_after": 0,
+                      "reason": "<reason>",
+                      "reference": "<reference>",
+                      "created_date": "2026-01-01T00:00:00.000Z"
+                    },
+                    "credits": {
+                      "owner": {
+                        "type": "<type>",
+                        "id": "<id>"
+                      },
+                      "balance": 0,
+                      "reserved": 0,
+                      "available": 0,
+                      "expiring_soon": [
+                        {
+                          "credits": 0,
+                          "expires_at": "2026-01-01T00:00:00.000Z"
+                        }
+                      ]
+                    }
+                  },
                   "info": "Add or remove credits by hand (a new row of the ledger, audited)"
                 }
               }
@@ -10423,6 +10579,204 @@
         "x-permission": "mcp.connect"
       }
     },
+    "/me/billing_details": {
+      "get": {
+        "operationId": "getMeBillingDetails",
+        "summary": "The billing details of the owner (the organization in multi-tenant mode): what the receipts show as the buyer",
+        "tags": [
+          "billing"
+        ],
+        "description": "Every field is null until it is saved. Multi-tenant: needs organization.billing.",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/BillingDetails"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "legal_name": "Acme S.A.",
+                    "tax_id": "3-101-123456",
+                    "address_line1": "Avenida Central 100",
+                    "address_line2": null,
+                    "city": "San Jose",
+                    "state": "SJ",
+                    "postal_code": "10101",
+                    "country": "CR",
+                    "email": "billing@acme.example",
+                    "updated_date": "2026-12-01T09:00:00.000Z"
+                  },
+                  "info": "The billing details of the owner (the organization in multi-tenant mode): what the receipts show as the buyer"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putMeBillingDetails",
+        "summary": "Save the billing details (a partial update: a field that is missing keeps its value, \"\" or null clears it)",
+        "tags": [
+          "billing"
+        ],
+        "description": "Texts are trimmed. country is ISO 3166-1 alpha-2 (\"CR\"), email an email address. A bad field answers 400 with data.errors (field and code). The receipts that were issued keep the details they had: only the next ones use the new details. Audited as billing_details.updated (the names of the fields, never their values).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "legal_name": {
+                    "type": "string"
+                  },
+                  "tax_id": {
+                    "type": "string"
+                  },
+                  "address_line1": {
+                    "type": "string"
+                  },
+                  "address_line2": {
+                    "type": "string"
+                  },
+                  "city": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  },
+                  "postal_code": {
+                    "type": "string"
+                  },
+                  "country": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "legal_name": "Acme S.A.",
+                "tax_id": "3-101-123456",
+                "address_line1": "Avenida Central 100",
+                "city": "San Jose",
+                "country": "CR",
+                "email": "billing@acme.example"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/BillingDetails"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "legal_name": "Acme S.A.",
+                    "tax_id": "3-101-123456",
+                    "address_line1": "Avenida Central 100",
+                    "address_line2": null,
+                    "city": "San Jose",
+                    "state": "SJ",
+                    "postal_code": "10101",
+                    "country": "CR",
+                    "email": "billing@acme.example",
+                    "updated_date": "2026-12-01T09:00:00.000Z"
+                  },
+                  "info": "Save the billing details (a partial update: a field that is missing keeps its value, \"\" or null clears it)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
     "/me/context": {
       "get": {
         "operationId": "getMeContext",
@@ -10541,7 +10895,7 @@
     "/me/coupons": {
       "get": {
         "operationId": "getMeCoupons",
-        "summary": "GET /me/coupons",
+        "summary": "The coupons the owner redeemed (the organization's in multi-tenant mode), newest first",
         "tags": [
           "billing"
         ],
@@ -10566,7 +10920,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/MyCoupons"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -10581,11 +10937,135 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "GET /me/coupons"
+                  "data": [
+                    {
+                      "id": 8,
+                      "coupon_id": 2,
+                      "code": "WELCOME10",
+                      "name": "Welcome 10 %",
+                      "discount_type": "percent",
+                      "percent_off": 10,
+                      "amount_off": null,
+                      "currency": null,
+                      "duration": "once",
+                      "uses_left": 1,
+                      "status": "active",
+                      "created_date": "2026-12-01T09:00:00.000Z"
+                    }
+                  ],
+                  "info": "The coupons the owner redeemed (the organization's in multi-tenant mode), newest first"
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/coupons/quote": {
+      "get": {
+        "operationId": "getMeCouponsQuote",
+        "summary": "What a coupon would do to the first charge of a price or a pack of credits, changing nothing",
+        "tags": [
+          "billing"
+        ],
+        "description": "Send code and either price_id (a plan price, GET /plans) or pack_id (a pack of credits, GET /me/credits/packs). It answers the price, the discount (percent or amount, and for how many charges it lasts), the total of the first charge and the currency. Nothing is redeemed or counted: redeemed_count does not change. It does not say that the owner redeemed the coupon: redeem it with POST /me/coupons/redeem. A coupon that cannot be used answers with data { reason }: not_found (404, also a deleted coupon); not_redeemable (archived or expired), limit_reached (no places left, or the owner already used it as many times as allowed) and not_applicable (it is for other plans or prices, a pack of credits when it is limited to plans, an amount in another currency, or it would leave nothing to charge on a pack) (409). Multi-tenant: needs organization.billing. Rate limited per user together with redeem (30 per minute).",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The coupon code (not case sensitive)"
+            }
+          },
+          {
+            "name": "price_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "The id of a plan price (use this or pack_id)"
+            }
+          },
+          {
+            "name": "pack_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "The id of a pack of credits (use this or price_id)"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CouponQuote"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "code": "WELCOME10",
+                    "currency": "USD",
+                    "price": 700,
+                    "discount_amount": 70,
+                    "total": 630,
+                    "discount": {
+                      "type": "percent",
+                      "percent_off": 10,
+                      "amount_off": null,
+                      "duration": "once",
+                      "charges": 1
+                    }
+                  },
+                  "info": "What a coupon would do to the first charge of a price or a pack of credits, changing nothing"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -10606,6 +11086,7 @@
         "tags": [
           "billing"
         ],
+        "description": "Refusals carry data { reason }: not_found (404); not_redeemable (archived or expired), limit_reached (no places left, or the owner already used it as many times as allowed) (409). Rate limited per user together with GET /me/coupons/quote (30 per minute).",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -10660,7 +11141,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/CouponRedemption"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -10675,7 +11158,20 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": {
+                    "id": 8,
+                    "coupon_id": 2,
+                    "code": "WELCOME10",
+                    "name": "Welcome 10 %",
+                    "discount_type": "percent",
+                    "percent_off": 10,
+                    "amount_off": null,
+                    "currency": null,
+                    "duration": "once",
+                    "uses_left": 1,
+                    "status": "active",
+                    "created_date": "2026-12-01T09:00:00.000Z"
+                  },
                   "info": "Redeem a coupon: the next charges are discounted"
                 }
               }
@@ -10699,7 +11195,7 @@
     "/me/credits": {
       "get": {
         "operationId": "getMeCredits",
-        "summary": "GET /me/credits",
+        "summary": "My AI credits: balance, reserved, available and what expires soon",
         "tags": [
           "credits"
         ],
@@ -10724,7 +11220,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/CreditBalance"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -10739,8 +11237,17 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "GET /me/credits"
+                  "data": {
+                    "owner": {
+                      "type": "user",
+                      "id": "42"
+                    },
+                    "balance": 1000,
+                    "reserved": 0,
+                    "available": 1000,
+                    "expiring_soon": []
+                  },
+                  "info": "My AI credits: balance, reserved, available and what expires soon"
                 }
               }
             }
@@ -10854,7 +11361,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/CreditHistory"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -10869,7 +11378,27 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": {
+                    "rows": [
+                      {
+                        "id": 0,
+                        "type": "<type>",
+                        "amount": 0,
+                        "balance_after": 0,
+                        "reserved_after": 0,
+                        "available_after": 0,
+                        "reason": "<reason>",
+                        "reference": "<reference>",
+                        "created_date": "2026-01-01T00:00:00.000Z"
+                      }
+                    ],
+                    "pagination": {
+                      "total": 0,
+                      "page": 0,
+                      "size": 0,
+                      "total_pages": 0
+                    }
+                  },
                   "info": "My AI credit ledger, the newest first",
                   "pagination": {
                     "total": 1,
@@ -10899,7 +11428,7 @@
     "/me/credits/packs": {
       "get": {
         "operationId": "getMeCreditsPacks",
-        "summary": "GET /me/credits/packs",
+        "summary": "The packs of credits on sale",
         "tags": [
           "credits"
         ],
@@ -10924,7 +11453,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/CreditPacksList"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -10939,8 +11470,20 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "GET /me/credits/packs"
+                  "data": [
+                    {
+                      "id": 1,
+                      "name": "Small",
+                      "credits": 1000,
+                      "price": 700,
+                      "currency": "USD",
+                      "is_active": true,
+                      "sort_order": 0,
+                      "created_date": "2026-01-01T00:00:00.000Z",
+                      "updated_date": "2026-01-01T00:00:00.000Z"
+                    }
+                  ],
+                  "info": "The packs of credits on sale"
                 }
               }
             }
@@ -10964,6 +11507,7 @@
         "tags": [
           "credits"
         ],
+        "description": "A coupon the owner redeemed that is not limited to plans or prices takes something off the price of the pack: GET /me/coupons/quote?code=&pack_id= says how much. The credits are added when the payment succeeds (payment.status succeeded); next_action says what the client does for a payment that is not finished.",
         "parameters": [
           {
             "name": "id",
@@ -11034,7 +11578,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/CreditPurchaseResult"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -11049,7 +11595,43 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": {
+                    "payment": {
+                      "id": 0,
+                      "reference": "<reference>",
+                      "user_id": "<user_id>",
+                      "amount": 0,
+                      "amount_display": "<amount_display>",
+                      "currency": "<currency>",
+                      "status": "<status>",
+                      "flow": "<flow>",
+                      "provider": "<provider>",
+                      "purpose": "<purpose>",
+                      "plan_code": "<plan_code>",
+                      "subscription_id": 0,
+                      "amount_refunded": 0,
+                      "failure_reason": "<failure_reason>",
+                      "created_date": "2026-01-01T00:00:00.000Z",
+                      "succeeded_at": "2026-01-01T00:00:00.000Z",
+                      "next_action": {}
+                    },
+                    "next_action": {},
+                    "credits": {
+                      "owner": {
+                        "type": "<type>",
+                        "id": "<id>"
+                      },
+                      "balance": 0,
+                      "reserved": 0,
+                      "available": 0,
+                      "expiring_soon": [
+                        {
+                          "credits": 0,
+                          "expires_at": "2026-01-01T00:00:00.000Z"
+                        }
+                      ]
+                    }
+                  },
                   "info": "Buy a pack of AI credits"
                 }
               }
@@ -12151,7 +12733,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentsList"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -12166,7 +12750,26 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": [
+                    {
+                      "id": 41,
+                      "reference": "PAY-7F3K9Q2M",
+                      "user_id": "5b9f2f0e-3c1a-4a52-9d0e-1f7a6a2f8c11",
+                      "amount": 700,
+                      "amount_display": "7.00",
+                      "currency": "USD",
+                      "status": "succeeded",
+                      "flow": "direct",
+                      "provider": "stripe",
+                      "purpose": "subscription",
+                      "plan_code": "pro",
+                      "subscription_id": 12,
+                      "amount_refunded": 0,
+                      "failure_reason": null,
+                      "created_date": "2026-01-15T12:00:00.000Z",
+                      "succeeded_at": "2026-01-15T12:00:00.000Z"
+                    }
+                  ],
                   "info": "My payments",
                   "pagination": {
                     "total": 1,
@@ -12196,7 +12799,7 @@
     "/me/payments/{id}": {
       "get": {
         "operationId": "getMePaymentsById",
-        "summary": "GET /me/payments/{id}",
+        "summary": "One of my payments, with its next_action while it is not finished and the proofs of a manual payment",
         "tags": [
           "payments"
         ],
@@ -12231,7 +12834,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentDetail"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -12246,8 +12851,29 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "GET /me/payments/{id}"
+                  "data": {
+                    "id": 41,
+                    "reference": "PAY-7F3K9Q2M",
+                    "user_id": "5b9f2f0e-3c1a-4a52-9d0e-1f7a6a2f8c11",
+                    "amount": 700,
+                    "amount_display": "7.00",
+                    "currency": "USD",
+                    "status": "succeeded",
+                    "flow": "direct",
+                    "provider": "stripe",
+                    "purpose": "subscription",
+                    "plan_code": "pro",
+                    "subscription_id": 12,
+                    "amount_refunded": 0,
+                    "failure_reason": null,
+                    "created_date": "2026-01-15T12:00:00.000Z",
+                    "succeeded_at": "2026-01-15T12:00:00.000Z",
+                    "next_action": {
+                      "type": "none"
+                    },
+                    "proofs": []
+                  },
+                  "info": "One of my payments, with its next_action while it is not finished and the proofs of a manual payment"
                 }
               }
             }
@@ -12273,7 +12899,7 @@
     "/me/payments/{id}/cancel": {
       "post": {
         "operationId": "postMePaymentsByIdCancel",
-        "summary": "POST /me/payments/{id}/cancel",
+        "summary": "Cancel a payment that was not finished",
         "tags": [
           "payments"
         ],
@@ -12320,7 +12946,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/BillingPayment"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -12335,8 +12963,25 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "POST /me/payments/{id}/cancel"
+                  "data": {
+                    "id": 41,
+                    "reference": "PAY-7F3K9Q2M",
+                    "user_id": "5b9f2f0e-3c1a-4a52-9d0e-1f7a6a2f8c11",
+                    "amount": 700,
+                    "amount_display": "7.00",
+                    "currency": "USD",
+                    "status": "canceled",
+                    "flow": "direct",
+                    "provider": "stripe",
+                    "purpose": "subscription",
+                    "plan_code": "pro",
+                    "subscription_id": 12,
+                    "amount_refunded": 0,
+                    "failure_reason": null,
+                    "created_date": "2026-01-15T12:00:00.000Z",
+                    "succeeded_at": "2026-01-15T12:00:00.000Z"
+                  },
+                  "info": "Cancel a payment that was not finished"
                 }
               }
             }
@@ -12362,7 +13007,7 @@
     "/me/payments/{id}/confirm": {
       "post": {
         "operationId": "postMePaymentsByIdConfirm",
-        "summary": "POST /me/payments/{id}/confirm",
+        "summary": "Read the payment again from its provider (after coming back from a hosted checkout)",
         "tags": [
           "payments"
         ],
@@ -12409,7 +13054,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/BillingPayment"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -12424,8 +13071,25 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "POST /me/payments/{id}/confirm"
+                  "data": {
+                    "id": 41,
+                    "reference": "PAY-7F3K9Q2M",
+                    "user_id": "5b9f2f0e-3c1a-4a52-9d0e-1f7a6a2f8c11",
+                    "amount": 700,
+                    "amount_display": "7.00",
+                    "currency": "USD",
+                    "status": "succeeded",
+                    "flow": "direct",
+                    "provider": "stripe",
+                    "purpose": "subscription",
+                    "plan_code": "pro",
+                    "subscription_id": 12,
+                    "amount_refunded": 0,
+                    "failure_reason": null,
+                    "created_date": "2026-01-15T12:00:00.000Z",
+                    "succeeded_at": "2026-01-15T12:00:00.000Z"
+                  },
+                  "info": "Read the payment again from its provider (after coming back from a hosted checkout)"
                 }
               }
             }
@@ -12508,7 +13172,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentProof"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -12523,7 +13189,18 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": {
+                    "id": 2,
+                    "payment_id": 41,
+                    "file_name": "transfer.pdf",
+                    "content_type": "application/pdf",
+                    "size": 20480,
+                    "status": "pending",
+                    "reviewed_by": null,
+                    "review_note": null,
+                    "reviewed_at": null,
+                    "created_date": "2026-01-15T12:00:00.000Z"
+                  },
                   "info": "Upload the receipt of a manual payment (one file)"
                 }
               }
@@ -13144,6 +13821,258 @@
         }
       }
     },
+    "/me/receipts": {
+      "get": {
+        "operationId": "getMeReceipts",
+        "summary": "My receipts (the organization's in multi-tenant mode), newest first",
+        "tags": [
+          "payments"
+        ],
+        "description": "One receipt per succeeded payment that charged something, numbered <PREFIX><YEAR>-<6 digits> (PAYMENTS.RECEIPTS.PREFIX) with no gaps. Multi-tenant: needs organization.billing.",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ReceiptsList"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": [
+                    {
+                      "id": 8,
+                      "number": "R-2026-000123",
+                      "payment_id": 41,
+                      "currency": "USD",
+                      "total": 700,
+                      "total_display": "7.00",
+                      "language": "en",
+                      "issued_at": "2026-01-15T12:00:00.000Z",
+                      "refunded_total": 0
+                    }
+                  ],
+                  "info": "My receipts (the organization's in multi-tenant mode), newest first"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/receipts/get": {
+      "get": {
+        "operationId": "getMeReceiptsGet",
+        "summary": "One receipt in full: the seller, the buyer (the billing details when it was issued), the lines, the discount and the refunds made after",
+        "tags": [
+          "payments"
+        ],
+        "description": "A receipt is a snapshot: changing the plan, the prices or the billing details never changes a receipt that exists. 404 with the message RECEIPT_NOT_FOUND for the receipt of another owner.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "The id of the receipt (GET /me/receipts)"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Receipt"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": 8,
+                    "number": "R-2026-000123",
+                    "payment_id": 41,
+                    "currency": "USD",
+                    "total": 700,
+                    "total_display": "7.00",
+                    "language": "en",
+                    "issued_at": "2026-01-15T12:00:00.000Z",
+                    "refunded_total": 0,
+                    "seller": {
+                      "name": "Acme Inc.",
+                      "tax_id": "3-101-123456",
+                      "address": [
+                        "Calle 1",
+                        "San Jose, CR"
+                      ],
+                      "email": "billing@acme.example"
+                    },
+                    "buyer": {
+                      "name": "Sam Lee",
+                      "tax_id": null,
+                      "address": [],
+                      "email": "sam@example.com"
+                    },
+                    "lines": [
+                      {
+                        "description": "Pro (monthly)",
+                        "quantity": 1,
+                        "amount": 700,
+                        "amount_display": "7.00"
+                      }
+                    ],
+                    "discount": 0,
+                    "credit_applied": 0,
+                    "payment": {
+                      "id": 41,
+                      "reference": "PAY-7F3K9Q2M",
+                      "provider": "stripe",
+                      "provider_payment_id": "pi_3Nxxxx",
+                      "method": {
+                        "brand": "visa",
+                        "last4": "4242"
+                      }
+                    },
+                    "refunds": []
+                  },
+                  "info": "One receipt in full: the seller, the buyer (the billing details when it was issued), the lines, the discount and the refunds made after"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/receipts/pdf": {
+      "get": {
+        "operationId": "getMeReceiptsPdf",
+        "summary": "The PDF of a receipt (application/pdf, attachment R-2026-000123.pdf)",
+        "tags": [
+          "payments"
+        ],
+        "description": "In the language the receipt was issued in (the user's language: en or es). A refund made later shows as a note on it.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "The id of the receipt (GET /me/receipts)"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
     "/me/sessions": {
       "get": {
         "operationId": "getMeSessions",
@@ -13413,6 +14342,7 @@
         "tags": [
           "billing"
         ],
+        "description": "A plan with a free trial starts it for the owner (once per user, or once per owner account when PLANS.TRIAL_PER_OWNER_ACCOUNT is on). With PLANS.TRIAL_PAYMENT_METHOD \"end\" (GET /app/capabilities billing.trial_payment_method) the trial starts with no payment method and the answer has payment null. With \"start\" the answer has a payment of purpose trial_setup (amount 0): the client follows payment.next_action to save a payment method, nothing is charged, and the subscription becomes trialing only when the method is saved (until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -19528,7 +20458,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentsList"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -19543,7 +20475,26 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": [
+                    {
+                      "id": 41,
+                      "reference": "PAY-7F3K9Q2M",
+                      "user_id": "5b9f2f0e-3c1a-4a52-9d0e-1f7a6a2f8c11",
+                      "amount": 700,
+                      "amount_display": "7.00",
+                      "currency": "USD",
+                      "status": "succeeded",
+                      "flow": "direct",
+                      "provider": "stripe",
+                      "purpose": "subscription",
+                      "plan_code": "pro",
+                      "subscription_id": 12,
+                      "amount_refunded": 0,
+                      "failure_reason": null,
+                      "created_date": "2026-01-15T12:00:00.000Z",
+                      "succeeded_at": "2026-01-15T12:00:00.000Z"
+                    }
+                  ],
                   "info": "Every payment (the admin)",
                   "pagination": {
                     "total": 1,
@@ -19577,7 +20528,7 @@
     "/payments/{id}": {
       "get": {
         "operationId": "getPaymentsById",
-        "summary": "GET /payments/{id}",
+        "summary": "A payment with its refunds, proofs and webhook events (the admin)",
         "tags": [
           "payments"
         ],
@@ -19612,7 +20563,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentAdminDetail"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -19627,8 +20580,28 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
-                  "info": "GET /payments/{id}"
+                  "data": {
+                    "id": 41,
+                    "reference": "PAY-7F3K9Q2M",
+                    "user_id": "5b9f2f0e-3c1a-4a52-9d0e-1f7a6a2f8c11",
+                    "amount": 700,
+                    "amount_display": "7.00",
+                    "currency": "USD",
+                    "status": "succeeded",
+                    "flow": "direct",
+                    "provider": "stripe",
+                    "purpose": "subscription",
+                    "plan_code": "pro",
+                    "subscription_id": 12,
+                    "amount_refunded": 0,
+                    "failure_reason": null,
+                    "created_date": "2026-01-15T12:00:00.000Z",
+                    "succeeded_at": "2026-01-15T12:00:00.000Z",
+                    "refunds": [],
+                    "proofs": [],
+                    "events": []
+                  },
+                  "info": "A payment with its refunds, proofs and webhook events (the admin)"
                 }
               }
             }
@@ -19837,6 +20810,192 @@
         "x-role-module": "PAYMENT"
       }
     },
+    "/payments/{id}/receipt": {
+      "get": {
+        "operationId": "getPaymentsByIdReceipt",
+        "summary": "The receipt of a payment (the admin)",
+        "tags": [
+          "payments"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Receipt"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": 8,
+                    "number": "R-2026-000123",
+                    "payment_id": 41,
+                    "currency": "USD",
+                    "total": 700,
+                    "total_display": "7.00",
+                    "language": "en",
+                    "issued_at": "2026-01-15T12:00:00.000Z",
+                    "refunded_total": 0,
+                    "seller": {
+                      "name": "Acme Inc.",
+                      "tax_id": "3-101-123456",
+                      "address": [
+                        "Calle 1",
+                        "San Jose, CR"
+                      ],
+                      "email": "billing@acme.example"
+                    },
+                    "buyer": {
+                      "name": "Sam Lee",
+                      "tax_id": null,
+                      "address": [],
+                      "email": "sam@example.com"
+                    },
+                    "lines": [
+                      {
+                        "description": "Pro (monthly)",
+                        "quantity": 1,
+                        "amount": 700,
+                        "amount_display": "7.00"
+                      }
+                    ],
+                    "discount": 0,
+                    "credit_applied": 0,
+                    "payment": {
+                      "id": 41,
+                      "reference": "PAY-7F3K9Q2M",
+                      "provider": "stripe",
+                      "provider_payment_id": "pi_3Nxxxx",
+                      "method": {
+                        "brand": "visa",
+                        "last4": "4242"
+                      }
+                    },
+                    "refunds": []
+                  },
+                  "info": "The receipt of a payment (the admin)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "PAYMENT"
+      }
+    },
+    "/payments/{id}/receipt/pdf": {
+      "get": {
+        "operationId": "getPaymentsByIdReceiptPdf",
+        "summary": "The PDF of the receipt of a payment (the admin)",
+        "tags": [
+          "payments"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "PAYMENT"
+      }
+    },
     "/payments/{id}/refund": {
       "post": {
         "operationId": "postPaymentsByIdRefund",
@@ -19906,7 +21065,9 @@
                     "status": {
                       "$ref": "#/components/schemas/ApiStatus"
                     },
-                    "data": {},
+                    "data": {
+                      "$ref": "#/components/schemas/RefundResult"
+                    },
                     "info": {
                       "type": [
                         "string",
@@ -19921,7 +21082,37 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": null,
+                  "data": {
+                    "payment": {
+                      "id": 41,
+                      "reference": "PAY-7F3K9Q2M",
+                      "user_id": "5b9f2f0e-3c1a-4a52-9d0e-1f7a6a2f8c11",
+                      "amount": 700,
+                      "amount_display": "7.00",
+                      "currency": "USD",
+                      "status": "refunded",
+                      "flow": "direct",
+                      "provider": "stripe",
+                      "purpose": "subscription",
+                      "plan_code": "pro",
+                      "subscription_id": 12,
+                      "amount_refunded": 700,
+                      "failure_reason": null,
+                      "created_date": "2026-01-15T12:00:00.000Z",
+                      "succeeded_at": "2026-01-15T12:00:00.000Z"
+                    },
+                    "refund": {
+                      "id": 3,
+                      "payment_id": 41,
+                      "amount": 700,
+                      "currency": "USD",
+                      "status": "succeeded",
+                      "reason": "requested by the customer",
+                      "created_by": "admin",
+                      "failure_reason": null,
+                      "created_date": "2026-01-15T12:00:00.000Z"
+                    }
+                  },
                   "info": "Refund a payment, in full or in part"
                 }
               }
@@ -31834,6 +33025,185 @@
           }
         }
       },
+      "CreditWallet": {
+        "type": "object",
+        "required": [
+          "owner",
+          "balance",
+          "reserved",
+          "available",
+          "expiring_soon",
+          "history"
+        ],
+        "properties": {
+          "owner": {
+            "type": "object",
+            "required": [
+              "type",
+              "id"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "organization"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            }
+          },
+          "balance": {
+            "type": "integer",
+            "description": "Credits the owner has"
+          },
+          "reserved": {
+            "type": "integer",
+            "description": "Credits held by AI calls that did not finish"
+          },
+          "available": {
+            "type": "integer",
+            "description": "balance - reserved: what can be spent now"
+          },
+          "expiring_soon": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "credits",
+                "expires_at"
+              ],
+              "properties": {
+                "credits": {
+                  "type": "integer"
+                },
+                "expires_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "history": {
+            "type": "object",
+            "required": [
+              "rows",
+              "pagination"
+            ],
+            "properties": {
+              "rows": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CreditLedgerEntry"
+                }
+              },
+              "pagination": {
+                "$ref": "#/components/schemas/Pagination"
+              }
+            }
+          }
+        }
+      },
+      "CreditAdjustmentResult": {
+        "type": "object",
+        "required": [
+          "entry",
+          "credits"
+        ],
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/CreditLedgerEntry"
+          },
+          "credits": {
+            "$ref": "#/components/schemas/CreditBalance"
+          }
+        }
+      },
+      "BillingDetails": {
+        "type": "object",
+        "required": [
+          "legal_name",
+          "tax_id",
+          "address_line1",
+          "address_line2",
+          "city",
+          "state",
+          "postal_code",
+          "country",
+          "email",
+          "updated_date"
+        ],
+        "properties": {
+          "legal_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name on the receipts"
+          },
+          "tax_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Tax id (VAT, RFC, cedula...)"
+          },
+          "address_line1": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "address_line2": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "postal_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 3166-1 alpha-2, upper case"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the receipts are also sent"
+          },
+          "updated_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "null when nothing was saved yet"
+          }
+        }
+      },
       "SessionContext": {
         "type": "object",
         "required": [
@@ -32079,6 +33449,295 @@
           }
         }
       },
+      "MyCoupons": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CouponRedemption"
+        }
+      },
+      "CouponQuote": {
+        "type": "object",
+        "required": [
+          "code",
+          "currency",
+          "price",
+          "discount_amount",
+          "total",
+          "discount"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The coupon, upper case"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "price": {
+            "type": "integer",
+            "description": "The price before the coupon"
+          },
+          "discount_amount": {
+            "type": "integer",
+            "description": "What the coupon takes off the first charge"
+          },
+          "total": {
+            "type": "integer",
+            "description": "What the first charge is: price minus discount_amount"
+          },
+          "discount": {
+            "type": "object",
+            "required": [
+              "type",
+              "percent_off",
+              "amount_off",
+              "duration",
+              "charges"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "percent",
+                  "amount"
+                ]
+              },
+              "percent_off": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "A percent coupon: how many percent"
+              },
+              "amount_off": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "An amount coupon: minor units of the currency"
+              },
+              "duration": {
+                "type": "string",
+                "enum": [
+                  "once",
+                  "repeating",
+                  "forever"
+                ]
+              },
+              "charges": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "For how many charges the discount lasts; null = every charge"
+              }
+            }
+          }
+        }
+      },
+      "CouponRedemption": {
+        "type": "object",
+        "required": [
+          "id",
+          "coupon_id",
+          "code",
+          "name",
+          "discount_type",
+          "duration",
+          "uses_left",
+          "status",
+          "created_date"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "coupon_id": {
+            "type": "integer"
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "discount_type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "percent",
+              "amount",
+              null
+            ]
+          },
+          "percent_off": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "amount_off": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Minor units of currency"
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "once",
+              "repeating",
+              "forever",
+              null
+            ]
+          },
+          "uses_left": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Charges the discount still applies to; null = forever"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "used"
+            ]
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreditBalance": {
+        "type": "object",
+        "required": [
+          "owner",
+          "balance",
+          "reserved",
+          "available",
+          "expiring_soon"
+        ],
+        "properties": {
+          "owner": {
+            "type": "object",
+            "required": [
+              "type",
+              "id"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "organization"
+                ]
+              },
+              "id": {
+                "type": "string"
+              }
+            }
+          },
+          "balance": {
+            "type": "integer",
+            "description": "Credits the owner has"
+          },
+          "reserved": {
+            "type": "integer",
+            "description": "Credits held by AI calls that did not finish"
+          },
+          "available": {
+            "type": "integer",
+            "description": "balance - reserved: what can be spent now"
+          },
+          "expiring_soon": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "credits",
+                "expires_at"
+              ],
+              "properties": {
+                "credits": {
+                  "type": "integer"
+                },
+                "expires_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      },
+      "CreditHistory": {
+        "type": "object",
+        "required": [
+          "rows",
+          "pagination"
+        ],
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditLedgerEntry"
+            }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        }
+      },
+      "CreditPacksList": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CreditPackOnSale"
+        }
+      },
+      "CreditPurchaseResult": {
+        "type": "object",
+        "required": [
+          "payment",
+          "next_action",
+          "credits"
+        ],
+        "properties": {
+          "payment": {
+            "$ref": "#/components/schemas/BillingPayment"
+          },
+          "next_action": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true
+          },
+          "credits": {
+            "$ref": "#/components/schemas/CreditBalance"
+          }
+        }
+      },
       "MyInvitation": {
         "type": "object",
         "required": [
@@ -32204,6 +33863,514 @@
           "current": {
             "type": "boolean",
             "description": "true: the organization of the token"
+          }
+        }
+      },
+      "PaymentsList": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/BillingPayment"
+        }
+      },
+      "PaymentDetail": {
+        "type": "object",
+        "required": [
+          "id",
+          "reference",
+          "amount",
+          "currency",
+          "status",
+          "provider",
+          "purpose",
+          "next_action",
+          "proofs"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Minor units of the currency (700 = 7.00)"
+          },
+          "amount_display": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "flow": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "plan_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subscription_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "amount_refunded": {
+            "type": "integer",
+            "description": "Minor units of the currency (700 = 7.00)"
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "succeeded_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "next_action": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "What the client does next (type: none, redirect, embedded, authenticate, manual_instructions)"
+          },
+          "proofs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        }
+      },
+      "BillingPayment": {
+        "type": "object",
+        "required": [
+          "id",
+          "reference",
+          "user_id",
+          "amount",
+          "amount_display",
+          "currency",
+          "status",
+          "provider",
+          "purpose"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Minor units of the currency (700 = 7.00)"
+          },
+          "amount_display": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "requires_action",
+              "processing",
+              "succeeded",
+              "failed",
+              "canceled",
+              "expired",
+              "partially_refunded",
+              "refunded",
+              "unknown"
+            ]
+          },
+          "flow": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string",
+            "description": "subscription, renewal, change, credits..."
+          },
+          "plan_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subscription_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "amount_refunded": {
+            "type": "integer",
+            "description": "Minor units of the currency (700 = 7.00)"
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "succeeded_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "next_action": {
+            "type": "object",
+            "description": "What the client must do next (type: none, redirect, 3ds, manual...)",
+            "additionalProperties": true
+          }
+        }
+      },
+      "PaymentProof": {
+        "type": "object",
+        "required": [
+          "id",
+          "payment_id",
+          "file_name",
+          "content_type",
+          "size",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "payment_id": {
+            "type": "integer"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "content_type": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "description": "Bytes"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ]
+          },
+          "reviewed_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "review_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ReceiptsList": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ReceiptSummary"
+        }
+      },
+      "Receipt": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "payment_id",
+          "currency",
+          "total",
+          "total_display",
+          "language",
+          "issued_at",
+          "seller",
+          "buyer",
+          "lines",
+          "discount",
+          "credit_applied",
+          "payment",
+          "refunds",
+          "refunded_total"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "number": {
+            "type": "string"
+          },
+          "payment_id": {
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "description": "Minor units of the currency (700 = 7.00)"
+          },
+          "total_display": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "es"
+            ]
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "seller": {
+            "type": "object",
+            "required": [
+              "name",
+              "tax_id",
+              "address",
+              "email"
+            ],
+            "properties": {
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tax_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "address": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "buyer": {
+            "type": "object",
+            "required": [
+              "name",
+              "tax_id",
+              "address",
+              "email"
+            ],
+            "properties": {
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tax_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "address": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "description",
+                "quantity",
+                "amount",
+                "amount_display"
+              ],
+              "properties": {
+                "description": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "integer"
+                },
+                "amount": {
+                  "type": "integer",
+                  "description": "Minor units of the currency (700 = 7.00)"
+                },
+                "amount_display": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "discount": {
+            "type": "integer",
+            "description": "What a coupon took off"
+          },
+          "credit_applied": {
+            "type": "integer",
+            "description": "What the unused credit of the plan took off"
+          },
+          "payment": {
+            "type": "object",
+            "required": [
+              "id",
+              "reference",
+              "provider"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "reference": {
+                "type": "string"
+              },
+              "provider": {
+                "type": "string"
+              },
+              "provider_payment_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "method": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "brand",
+                      "last4"
+                    ],
+                    "properties": {
+                      "brand": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "last4": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "refunds": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "amount",
+                "amount_display",
+                "date"
+              ],
+              "properties": {
+                "amount": {
+                  "type": "integer",
+                  "description": "Minor units of the currency (700 = 7.00)"
+                },
+                "amount_display": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            },
+            "description": "The refunds made to the payment after the receipt was issued (the receipt itself never changes)"
+          },
+          "refunded_total": {
+            "type": "integer",
+            "description": "Minor units of the currency (700 = 7.00)"
           }
         }
       },
@@ -33638,6 +35805,264 @@
           }
         }
       },
+      "PaymentAdminDetail": {
+        "type": "object",
+        "required": [
+          "id",
+          "reference",
+          "amount",
+          "currency",
+          "status",
+          "provider",
+          "purpose",
+          "refunds",
+          "proofs",
+          "events"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Minor units of the currency (700 = 7.00)"
+          },
+          "amount_display": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "flow": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "plan_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subscription_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "amount_refunded": {
+            "type": "integer",
+            "description": "Minor units of the currency (700 = 7.00)"
+          },
+          "failure_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "succeeded_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "refunds": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "payment_id",
+                "amount",
+                "currency",
+                "status"
+              ],
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "payment_id": {
+                  "type": "integer"
+                },
+                "amount": {
+                  "type": "integer",
+                  "description": "Minor units of the currency (700 = 7.00)"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "created_by": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "failure_reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "created_date": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "proofs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "provider",
+                "type",
+                "status"
+              ],
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "provider_event_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "type": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "received_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "processed_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      },
+      "RefundResult": {
+        "type": "object",
+        "required": [
+          "payment",
+          "refund"
+        ],
+        "properties": {
+          "payment": {
+            "$ref": "#/components/schemas/BillingPayment"
+          },
+          "refund": {
+            "type": "object",
+            "required": [
+              "id",
+              "payment_id",
+              "amount",
+              "currency",
+              "status"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "payment_id": {
+                "type": "integer"
+              },
+              "amount": {
+                "type": "integer",
+                "description": "Minor units of the currency (700 = 7.00)"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_by": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "failure_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_date": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      },
       "PlanPriceAdmin": {
         "type": "object",
         "required": [
@@ -34207,82 +36632,141 @@
           }
         }
       },
-      "BillingPayment": {
+      "ReceiptSummary": {
         "type": "object",
         "required": [
           "id",
-          "reference",
-          "user_id",
-          "amount",
-          "amount_display",
+          "number",
+          "payment_id",
           "currency",
-          "status",
-          "provider",
-          "purpose"
+          "total",
+          "total_display",
+          "language",
+          "issued_at",
+          "refunded_total"
         ],
         "properties": {
           "id": {
             "type": "integer"
           },
-          "reference": {
-            "type": "string"
+          "number": {
+            "type": "string",
+            "description": "R-2026-000123"
           },
-          "user_id": {
-            "type": "string"
-          },
-          "amount": {
-            "type": "integer",
-            "description": "Minor units of the currency (700 = 7.00)"
-          },
-          "amount_display": {
-            "type": "string"
+          "payment_id": {
+            "type": "integer"
           },
           "currency": {
             "type": "string"
           },
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "requires_action",
-              "processing",
-              "succeeded",
-              "failed",
-              "canceled",
-              "expired",
-              "unknown"
-            ]
+          "total": {
+            "type": "integer",
+            "description": "What was charged"
           },
-          "flow": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "provider": {
+          "total_display": {
             "type": "string"
           },
-          "purpose": {
+          "language": {
             "type": "string",
-            "description": "subscription, renewal, change, credits..."
-          },
-          "plan_code": {
-            "type": [
-              "string",
-              "null"
+            "enum": [
+              "en",
+              "es"
             ]
           },
-          "subscription_id": {
-            "type": [
-              "integer",
-              "null"
-            ]
+          "issued_at": {
+            "type": "string",
+            "format": "date-time"
           },
-          "amount_refunded": {
+          "refunded_total": {
+            "type": "integer",
+            "description": "Refunded since it was issued"
+          }
+        }
+      },
+      "CreditPackOnSale": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "credits",
+          "price",
+          "currency",
+          "is_active",
+          "sort_order"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "credits": {
+            "type": "integer"
+          },
+          "price": {
             "type": "integer",
             "description": "Minor units of the currency (700 = 7.00)"
           },
-          "failure_reason": {
+          "currency": {
+            "type": "string"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "sort_order": {
+            "type": "integer"
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_date": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreditLedgerEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "amount",
+          "balance_after",
+          "reserved_after",
+          "available_after",
+          "reason",
+          "reference",
+          "created_date"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string",
+            "description": "grant, purchase, reserve, release, consume, expire, refund or adjust"
+          },
+          "amount": {
+            "type": "integer"
+          },
+          "balance_after": {
+            "type": "integer"
+          },
+          "reserved_after": {
+            "type": "integer"
+          },
+          "available_after": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
             "type": [
               "string",
               "null"
@@ -34291,18 +36775,6 @@
           "created_date": {
             "type": "string",
             "format": "date-time"
-          },
-          "succeeded_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "next_action": {
-            "type": "object",
-            "description": "What the client must do next (type: none, redirect, 3ds, manual...)",
-            "additionalProperties": true
           }
         }
       }

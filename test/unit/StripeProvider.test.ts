@@ -65,7 +65,7 @@ async function errorOf(promise: Promise<unknown>): Promise<PaymentError> {
 describe('StripeProvider: capabilities and the direct flow (PaymentIntents)', () => {
     it('declares direct, redirect and embedded, refunds, provider-managed subscriptions and signed webhooks', () => {
         expect(provider().stripe.capabilities()).toEqual({
-            flows: ['direct', 'redirect', 'embedded'], refunds: true, partialRefunds: true, subscriptions: true, recurringCharges: false, webhooks: 'signed',
+            flows: ['direct', 'redirect', 'embedded'], refunds: true, partialRefunds: true, subscriptions: true, recurringCharges: false, setupPaymentMethod: true, webhooks: 'signed',
         });
     });
 
@@ -163,6 +163,21 @@ describe('StripeProvider: embedded (Payment Element) and redirect (Checkout Sess
             .toEqual({ type: 'embedded', provider: 'stripe', client_secret: null, publishable_key: null });
     });
 
+    it('a trial setup: Checkout in subscription mode with the trial days, the card always collected, and nothing to charge', async () => {
+        const { stripe, calls } = provider([{ body: { id: 'cs_t', url: 'https://checkout.stripe.com/c/pay/cs_t' } }]);
+        const result = await stripe.createPayment(input({ flow: 'redirect', amount: 0, paymentMethodToken: undefined, setup: { trialDays: 14, providerPriceId: 'price_trial' } }));
+        expect(result).toMatchObject({ providerPaymentId: 'cs_t', status: 'pending', nextAction: { type: 'redirect' } });
+        expect(form(calls[0])).toMatchObject({
+            mode: 'subscription', 'line_items[0][price]': 'price_trial', 'subscription_data[trial_period_days]': '14', payment_method_collection: 'always',
+        });
+    });
+
+    it('a trial setup without the Stripe price of the plan is refused before any call', async () => {
+        const { stripe, calls } = provider([]);
+        const error = await errorOf(stripe.createPayment(input({ flow: 'redirect', amount: 0, paymentMethodToken: undefined, setup: { trialDays: 7, providerPriceId: null } })));
+        expect(error.code).toBe('invalid_request');
+        expect(calls).toEqual([]);
+    });
     it('redirect: a Checkout Session in payment mode with the price of the server', async () => {
         const { stripe, calls } = provider([{ body: { id: 'cs_1', url: 'https://checkout.stripe.com/c/pay/cs_1' } }]);
         expect(await stripe.createPayment(input({ flow: 'redirect' }))).toEqual({

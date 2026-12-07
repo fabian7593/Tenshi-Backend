@@ -281,7 +281,7 @@ describe('FakeProvider: the four flows and signed webhooks, without network', ()
 
     it('declares the four flows and renewals with a saved method', () => {
         expect(fake().capabilities()).toEqual({
-            flows: ['direct', 'redirect', 'embedded', 'manual'], refunds: true, partialRefunds: true, subscriptions: false, recurringCharges: true, webhooks: 'signed',
+            flows: ['direct', 'redirect', 'embedded', 'manual'], refunds: true, partialRefunds: true, subscriptions: false, recurringCharges: true, setupPaymentMethod: true, webhooks: 'signed',
         });
     });
 
@@ -336,6 +336,7 @@ describe('FakeProvider: the four flows and signed webhooks, without network', ()
         expect(await send('payment.succeeded', data)).toEqual([{
             eventId: 'evt_payment.succeeded', type: 'payment.succeeded', kind: 'payment', status: 'succeeded', failureReason: null,
             providerPaymentId: created.providerPaymentId, reference: 'PAY-BASIC001', amount: 700, currency: 'USD', providerSubscriptionId: null,
+            paymentMethodRef: null, paymentMethod: null,
         }]);
         expect(await provider.retrievePayment(created.providerPaymentId!)).toEqual({ status: 'succeeded' });
         expect((await send('payment.failed', { ...data, reason: 'insufficient_funds' }))[0]).toMatchObject({ status: 'failed', failureReason: 'insufficient_funds' });
@@ -384,7 +385,7 @@ describe('ManualProvider: instructions from the configuration, decided by an adm
 
     it('declares only the manual flow and refunds registered by hand', async () => {
         const provider = manual();
-        expect(provider.capabilities()).toEqual({ flows: ['manual'], refunds: true, partialRefunds: true, subscriptions: false, recurringCharges: false, webhooks: 'none' });
+        expect(provider.capabilities()).toEqual({ flows: ['manual'], refunds: true, partialRefunds: true, subscriptions: false, recurringCharges: false, setupPaymentMethod: false, webhooks: 'none' });
         expect(provider.enabledMethods()).toEqual(['SINPE_MOVIL', 'BANK_TRANSFER']);
         expect(manual(null).enabledMethods()).toEqual([]);
         expect(await provider.retrievePayment()).toEqual({ status: 'pending' });

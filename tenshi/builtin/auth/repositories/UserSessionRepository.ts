@@ -50,6 +50,13 @@ export default class UserSessionRepository extends GenericRepository {
         return rows.length > 0;
     }
 
+    /** Why the session ended (its end_reason), or null when it is open, has no reason or does not exist. */
+    async endReasonOf(sessionId: string, userId: string): Promise<string | null> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query("SELECT end_reason FROM user_sessions WHERE id = ? AND user_id = ? AND ended_at IS NOT NULL LIMIT 1", [sessionId, userId]);
+        return rows.length > 0 && typeof rows[0].end_reason === "string" ? rows[0].end_reason : null;
+    }
+
     /**
      * Reads the state of the refresh token of a session and locks its row until the transaction in course ends
      * (two refreshes of the same session wait for each other). null = no such session of that user.

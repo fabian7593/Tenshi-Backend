@@ -27,10 +27,11 @@ export type PaymentStatus = "pending" | "requires_action" | "unknown" | "succeed
  * subscription  a plan bought (or bought again)
  * renewal       the next period of a subscription
  * change: a change to a more expensive plan, charged now with the prorated credit (SubscriptionChanges)
+ * trial_setup   amount 0: saves a payment method and starts a free trial that asks for the card at the start (PLANS.TRIAL_PAYMENT_METHOD)
  * credit_pack: a pack of AI credits (module credits, see tenshi/payments/PaymentPurposes.ts)
  * one_time      anything else
  */
-export type PaymentPurpose = "subscription" | "renewal" | "change" | "credit_pack" | "one_time";
+export type PaymentPurpose = "subscription" | "renewal" | "change" | "credit_pack" | "one_time" | "trial_setup";
 
 /** The states of a refund. "unknown": no clear answer of the provider; it still counts as pending. */
 export type RefundStatus = "pending" | "succeeded" | "failed" | "unknown";
@@ -52,6 +53,13 @@ export interface PaymentCapabilities {
     subscriptions: boolean;
     /** The backend can charge a saved payment method for a renewal (chargeRecurring) */
     recurringCharges: boolean;
+    /**
+     * A checkout can save a payment method WITHOUT charging it, for a free trial that asks for the card at the start
+     * (PLANS.TRIAL_PAYMENT_METHOD = "start"). Fake: a token, or a redirect; Stripe: Checkout in subscription mode with a trial
+     * period (needs the Stripe price id of the price); PayPal: a Billing Subscription whose plan has a trial cycle (needs the plan
+     * id in provider_price_ids.PAYPAL). Tilopay and manual payments cannot.
+     */
+    setupPaymentMethod: boolean;
     /**
      * How its webhooks are trusted:
      *   "signed"            a signature checked with a shared secret (Stripe, Fake)
@@ -99,7 +107,18 @@ export interface CreatePaymentInput {
     subscription?: { planCode: string; providerPriceId: string | null; interval: "month" | "year" } | null;
     /** true = a renewal charged without the customer (a saved method) */
     offSession?: boolean;
+    /**
+     * Set for a payment of purpose "trial_setup" (amount 0): save the payment method and charge nothing, because a free trial of
+     * [trialDays] days starts. [providerPriceId] is the id of the price (Stripe) or of the plan with the trial cycle (PayPal) at the provider.
+     */
+    setup?: { trialDays: number; providerPriceId: string | null } | null;
     metadata?: Record<string, string>;
+}
+
+/** The card behind a saved payment method, for the receipts and the notices (never a number: the brand and the last 4 digits). */
+export interface PaymentMethodSummary {
+    brand: string | null;
+    last4: string | null;
 }
 
 /** What a provider answers when a payment starts (or is read again). */
@@ -113,6 +132,8 @@ export interface ProviderPaymentResult {
     paymentMethodRef?: string | null;
     /** The subscription at the provider (provider-managed renewals) */
     providerSubscriptionId?: string | null;
+    /** The brand and last 4 digits of the card, when the provider says them */
+    paymentMethod?: PaymentMethodSummary | null;
 }
 
 /** The state of a payment as the provider reports it (retrievePayment, confirmPayment). */
@@ -124,6 +145,7 @@ export interface ProviderPaymentState {
     currency?: string | null;
     providerSubscriptionId?: string | null;
     paymentMethodRef?: string | null;
+    paymentMethod?: PaymentMethodSummary | null;
 }
 
 export interface RefundInput {
@@ -222,6 +244,9 @@ export interface ProviderWebhookEvent {
     refundAmount?: number | null;
     providerRefundId?: string | null;
     providerSubscriptionId?: string | null;
+    /** A payment method the event saved (a trial that asks for the card at the start) */
+    paymentMethodRef?: string | null;
+    paymentMethod?: PaymentMethodSummary | null;
     /** true = read the payment again from the provider's API before trusting this event */
     needsConfirmation?: boolean;
 }

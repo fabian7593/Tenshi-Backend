@@ -103,7 +103,10 @@ describeWithDb('e2e: rotation of the refresh token', () => {
         const reused = await refreshWith(first.refresh);
         expect(reused.status).toBe(401);
         // The session is over: the token that was current stops working, and so does the access token
-        expect((await refreshWith(second.refresh_token)).status).toBe(401);
+        const afterClose = await refreshWith(second.refresh_token);
+        expect(afterClose.status).toBe(401);
+        // An ordinary closed session says nothing more than invalid token (only a suspended or closed company has its own reason)
+        expect(afterClose.body.data?.reason).toBeUndefined();
         expect((await api().get('/me/permissions').set(withToken(second.access_token))).status).toBe(401);
 
         const ds = await Database.getInstance();

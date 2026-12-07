@@ -285,8 +285,11 @@ function responsesOf(route: DocumentedRoute, secured: boolean, hasParameters: bo
             ...(route.paged ? { pagination: { $ref: "#/components/schemas/Pagination" } } : {}),
         },
     };
+    const fileType = route.description?.responseContentType;
     const responses: Record<string, any> = {
-        "200": { description: "Success", content: { "application/json": { schema: success } } },
+        "200": fileType
+            ? { description: "The file", content: { [fileType]: { schema: { type: "string", format: "binary" } } } }
+            : { description: "Success", content: { "application/json": { schema: success } } },
     };
     const add = (code: number) => { responses[String(code)] = { $ref: `#/components/responses/Error${code}` }; };
     if (hasParameters || hasBody) add(400);

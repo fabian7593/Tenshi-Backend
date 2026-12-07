@@ -114,6 +114,12 @@
     "organizationInvitationEmailMessage2": "La invitación sirve una sola vez y vence pronto. Si no la esperabas, ignora este correo.",
     "organizationInvitationEmailButton": "Aceptar invitación",
 
+    "paymentReceiptEmailSubject": "Tu recibo {{ number }} de {{ companyName }}",
+    "paymentReceiptEmailTitle": "Gracias por tu pago",
+    "paymentReceiptEmailMessage": "Recibimos tu pago de {{ total }} el {{ date }} por: {{ description }}. Tu recibo va adjunto a este correo en PDF.",
+    "paymentReceiptEmailMessage2": "Guárdalo para tus registros. Si algo está mal, actualiza tus datos de facturación y escríbenos.",
+    "paymentReceiptEmailBoxLabel": "Número de recibo",
+
     "newsEmailSubject": "Novedades de {{ companyName }}",
     "newsEmailTitle": "Novedades de {{ companyName }}",
     "newsEmailMessage": "",

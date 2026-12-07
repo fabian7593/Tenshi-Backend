@@ -415,6 +415,7 @@
         "RETRY_DAYS": [1, 2],
         "TRIAL_NOTICE_DAYS": 3,
         "TRIAL_PER_OWNER_ACCOUNT": true,
+        "TRIAL_PAYMENT_METHOD": "end",
         "MAINTENANCE_INTERVAL_MINUTES": 60
     },
     "PAYMENTS": {
@@ -428,6 +429,11 @@
         "PROOF_MAX_MB": 5,
         "ALLOW_TEST_MODE": false,
         "WEBHOOK_RATE_LIMIT": { "ENABLED": true, "MAX_REQUESTS": 120, "WINDOW_SECONDS": 60 },
+        "RECEIPTS": {
+            "EMAIL": true,
+            "PREFIX": "R-",
+            "SELLER": { "LEGAL_NAME": "", "TAX_ID": "", "ADDRESS": "", "EMAIL": "", "LOGO_PATH": "" }
+        },
         "PROVIDERS": {
             "FAKE": {
                 "ENABLED": true,

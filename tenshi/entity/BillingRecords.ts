@@ -45,6 +45,10 @@ export class BillingTrial {
   @Column({ type: "datetime" })
   ends_at: Date;
 
+  /** PLANS.TRIAL_PAYMENT_METHOD when the trial started: "end" (the card is asked before it ends) or "start" (saved now, charged when it ends) */
+  @Column({ type: "varchar", length: 10, default: "end" })
+  card_mode: string;
+
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 

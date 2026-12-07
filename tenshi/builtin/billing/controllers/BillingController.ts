@@ -16,16 +16,24 @@ import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import JWTObject from "@TenshiJS/objects/JWTObject";
 import { changeToResponse, quoteToResponse, redemptionToResponse } from "@TenshiJS/builtin/billing/dtos/BillingDTO";
-
-/** B1, multi-tenant: who may buy, change or cancel the plan of the active organization (and redeem coupons for it). */
-export const BILLING_PERMISSION = "organization.billing";
 import { SubscriptionError } from "@TenshiJS/billing/SubscriptionService";
+import { BillingDetailsService } from "@TenshiJS/billing/BillingDetails";
+import { CreditPack } from "@TenshiJS/entity/CreditPack";
 import { PaymentProviderFactory } from "@TenshiJS/payments/PaymentProviderFactory";
 import { PAYMENT_PROVIDER_NAMES } from "@TenshiJS/payments/PaymentConfig";
 import { paymentServices } from "@TenshiJS/payments";
 import { paymentToResponse, subscriptionToResponse } from "@TenshiJS/builtin/payments/dtos/PaymentDTO";
 import { PAYMENT_RULES } from "@TenshiJS/builtin/payments/utils/PaymentErrorRules";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
+import ConfigManager from "@TenshiJS/config/ConfigManager";
+
+/** B1, multi-tenant: who may buy, change or cancel the plan of the active organization (and redeem coupons for it). */
+export const BILLING_PERMISSION = "organization.billing";
+
+/** Whether the logged-in user may manage the billing of what it owns: always in single mode; in multi-tenant mode it needs organization.billing in the active organization. */
+export async function mayManageBilling(jwt: JWTObject): Promise<boolean> {
+    return !isMultiTenant() || (await getPermissionService().check(jwt.role, BILLING_PERMISSION, typeof jwt.org === "string" ? jwt.org : null)).allowed;
+}
 
 /*
     Plans, the subscription of the logged-in user, its usage, and the admin routes of the
@@ -81,7 +89,7 @@ export default class BillingController extends ActionController {
      * organization.billing) buys, changes or cancels it; in single mode every user pays its own.
      */
     private async mayPay(jwt: JWTObject): Promise<boolean> {
-        return !isMultiTenant() || (await getPermissionService().check(jwt.role, BILLING_PERMISSION, typeof jwt.org === "string" ? jwt.org : null)).allowed;
+        return mayManageBilling(jwt);
     }
 
     /** The customer data of the payer (never card data). */
@@ -108,6 +116,30 @@ export default class BillingController extends ActionController {
             // A coupon of the body is redeemed with the request (the same key never redeems twice)
             if (typeof body.coupon_code === "string" && body.coupon_code.trim() !== "") {
                 await this.services.coupons.redeem(owner, body.coupon_code, `${requireIdempotencyKey(key)}:coupon`, requestHash({ code: body.coupon_code.trim().toUpperCase() }), context);
+            }
+
+            if (ConfigManager.getInstance().getConfig().PLANS.TRIAL_PAYMENT_METHOD === "start" && await this.services.subscriptions.trialPriceFor(viewer.userId, planCode, price.id)) {
+                // The trial asks for the payment method first: the checkout saves it without charging, and the trial (and the "trialing"
+                // subscription) starts only when it is saved
+                const setup = await this.services.payments.startPayment({
+                    userId: viewer.userId, customer: await this.customerOf(viewer.userId),
+                    amount: 0, currency: price.currency, description: `${plan.name} (free trial)`,
+                    provider: typeof body.provider === "string" ? body.provider : null, flow: typeof body.flow === "string" ? body.flow : null,
+                    purpose: "trial_setup", planCode, priceId: price.id, organizationId: owner.tenantId,
+                    paymentMethodToken: typeof body.payment_method_token === "string" ? body.payment_method_token : null,
+                    idempotencyKey: key, context,
+                    requestFingerprint: {
+                        plan_code: planCode, provider: body.provider ?? null, flow: body.flow ?? null,
+                        payment_method_token: body.payment_method_token ?? null, manual_method: body.manual_method ?? null,
+                        ...(body.price_id !== undefined ? { price_id: body.price_id } : {}),
+                        ...(body.coupon_code !== undefined ? { coupon_code: body.coupon_code } : {}),
+                    },
+                });
+                const started = await this.services.subscriptions.current(viewer.userId);
+                return httpExec.successAction({
+                    payment: paymentToResponse(setup.payment, true), next_action: setup.nextAction,
+                    subscription: started ? subscriptionToResponse(started) : null,
+                }, setup.payment.status === "succeeded" ? "SUBSCRIPTION_TRIAL_STARTED" : "SUBSCRIPTION_STARTED");
             }
 
             const trial = await this.services.subscriptions.startTrial(viewer.userId, planCode, context, price.id);
@@ -228,6 +260,62 @@ export default class BillingController extends ActionController {
             const { redemption, coupon } = await this.services.coupons.redeem(billingOwnerOf(viewer.userId), code, key, requestHash({ code }),
                 eventContextOf(reqHandler.getResponse()));
             return httpExec.successAction(redemptionToResponse(redemption, coupon), "COUPON_REDEEMED");
+        });
+    }
+
+    /**
+     * GET /me/coupons/quote?code=&price_id= (or ?code=&pack_id=): what the coupon would do to the first charge of a price or a pack of
+     * credits, with no side effect (redeemed_count does not change). A coupon that cannot be used answers with data { reason }:
+     * not_found 404; not_redeemable, limit_reached and not_applicable 409. Multi-tenant: needs organization.billing.
+     */
+    async quoteCoupon(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            const query = reqHandler.getRequest().query;
+            const code = textQuery(query.code, 60) ?? "";
+            const priceId = query.price_id === undefined ? null : Number(textQuery(query.price_id, 20));
+            const packId = query.pack_id === undefined ? null : Number(textQuery(query.pack_id, 20));
+            const problems = [];
+            if (code === "") problems.push(fieldError("code", "required"));
+            if (priceId === null && packId === null) problems.push(fieldError("price_id", "required"));
+            if (priceId !== null && packId !== null) problems.push(fieldError("pack_id", "invalid"));
+            if (priceId !== null && (!Number.isInteger(priceId) || priceId <= 0)) problems.push(fieldError("price_id", "invalid"));
+            if (packId !== null && (!Number.isInteger(packId) || packId <= 0)) problems.push(fieldError("pack_id", "invalid"));
+            if (problems.length > 0) throw new SubscriptionError("invalid_request", "Send code and either price_id or pack_id").withFields(...problems);
+            const owner = billingOwnerOf(viewer.userId);
+            if (priceId !== null) {
+                const price = await getPrice(priceId);
+                const plan = price ? (await planCatalog()).byId.get(price.planId) : undefined;
+                if (!price || !plan || price.status !== "active") {
+                    throw new SubscriptionError("invalid_request", "The price does not exist or is not on sale").withFields(fieldError("price_id", "not_found"));
+                }
+                return httpExec.successAction(await this.services.coupons.quote(owner, code, { kind: "price", plan, price }), "COUPON_QUOTE");
+            }
+            const pack = isModuleActive("credits") ? await (await Database.getInstance()).getRepository(CreditPack).findOne({ where: { id: packId!, is_deleted: false } }) : null;
+            if (!pack || !pack.is_active) {
+                throw new SubscriptionError("invalid_request", "The credit pack does not exist or is not on sale").withFields(fieldError("pack_id", "not_found"));
+            }
+            return httpExec.successAction(await this.services.coupons.quote(owner, code, { kind: "pack", amount: pack.price, currency: pack.currency }), "COUPON_QUOTE");
+        });
+    }
+
+    /** GET /me/billing_details: the legal name, tax id, address and email of the owner (the organization in multi-tenant mode); all null when none were saved. */
+    async getBillingDetails(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            return httpExec.successAction(await new BillingDetailsService().get(billingOwnerOf(viewer.userId)), ConstHTTPRequest.GET_BY_ID_SUCCESS);
+        });
+    }
+
+    /**
+     * PUT /me/billing_details { legal_name?, tax_id?, address_line1?, address_line2?, city?, state?, postal_code?, country?, email? }: a partial
+     * update (a field that is missing keeps its value; "" or null clears it). country is ISO 3166-1 alpha-2, email an email address. Audited.
+     */
+    async updateBillingDetails(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            const saved = await new BillingDetailsService().update(billingOwnerOf(viewer.userId), reqHandler.getRequest().body, eventContextOf(reqHandler.getResponse()));
+            return httpExec.successAction(saved, "BILLING_DETAILS_UPDATED");
         });
     }
 

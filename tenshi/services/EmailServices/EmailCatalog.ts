@@ -16,7 +16,7 @@ import { getEmailMessages } from "tenshi/utils/htmlTemplateUtils";
 */
 
 export type EmailCategory = "transactional" | "news";
-export type EmailGroup = "account" | "password" | "email" | "security" | "privacy" | "organization" | "news";
+export type EmailGroup = "account" | "password" | "email" | "security" | "privacy" | "organization" | "billing" | "news";
 
 export interface EmailDefinition {
     /** The prefix of its texts, e.g. "forgotPasswordEmail" */
@@ -63,6 +63,8 @@ export const EMAIL_DEFINITIONS: EmailDefinition[] = [
     { id: "dataExportReadyEmail", group: "privacy", category: "transactional", link: "login", sample: { ...NAME, minutes: "60" } },
     // Organizations
     { id: "organizationInvitationEmail", group: "organization", category: "transactional", link: "accept_invitation", sample: { ...NAME, token: "sample-token", organization: "Acme Studio", inviter: "Sam Lee", role: "member" } },
+    // Billing: the receipt of a payment (the PDF goes attached; sent when PAYMENTS.RECEIPTS.EMAIL is true)
+    { id: "paymentReceiptEmail", group: "billing", category: "transactional", box: "number", sample: { ...NAME, number: "R-2026-000123", total: "USD 7.00", date: "2026-01-15", description: "Pro plan (monthly)" } },
     // News: the generic one a project reuses
     // The text comes from the caller: "emailSubject" is the title and "emailContent" the body
     { id: "notificationEmail", group: "account", category: "transactional", freeText: true, sample: { ...NAME, emailSubject: "Your report is ready", emailContent: "The report you asked for is ready to read.", buttonLabel: "Open report", buttonUrl: "https://example.com/reports/1" } },

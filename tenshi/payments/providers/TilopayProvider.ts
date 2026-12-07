@@ -91,7 +91,7 @@ export class TilopayProvider implements IPaymentProvider {
 
     capabilities(): PaymentCapabilities {
         return { flows: ["redirect", "embedded"], refunds: true, partialRefunds: true, subscriptions: false,
-                 recurringCharges: false, webhooks: "confirm_by_api" };
+                 recurringCharges: false, setupPaymentMethod: false, webhooks: "confirm_by_api" };
     }
 
     //*************************************** */

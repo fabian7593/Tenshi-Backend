@@ -2,7 +2,8 @@ import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes
 import { requireQuota } from "@TenshiJS/billing/QuotaMiddleware";
 import BillingController from "@TenshiJS/builtin/billing/controllers/BillingController";
 import { IDEMPOTENCY_KEY_HEADERS } from "@TenshiJS/openapi/RouteRegistry";
-import { CHANGE_QUOTE, CHANGE_RESULT, MY_SUBSCRIPTION, PLANS_LIST, RESUME_RESULT, SUBSCRIBE_RESULT, SUBSCRIPTION, USAGE } from "@TenshiJS/builtin/billing/BillingSchemas";
+import { routeRateLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
+import { BILLING_DETAILS, CHANGE_QUOTE, CHANGE_RESULT, COUPON_QUOTE, COUPON_REDEMPTION, MY_COUPONS, MY_SUBSCRIPTION, PLANS_LIST, RESUME_RESULT, SUBSCRIBE_RESULT, SUBSCRIPTION, USAGE } from "@TenshiJS/builtin/billing/BillingSchemas";
 
 /*
     The examples of the answers (the mock servers and the contract tests of a client use them).
@@ -25,6 +26,14 @@ const PAYMENT_EXAMPLE = {
     provider: "stripe", purpose: "subscription", plan_code: "pro", subscription_id: 41, amount_refunded: 0, failure_reason: null, created_date: DATE, succeeded_at: DATE,
     next_action: { type: "none" },
 };
+const COUPON_REDEMPTION_EXAMPLE = {
+    id: 8, coupon_id: 2, code: "WELCOME10", name: "Welcome 10 %", discount_type: "percent", percent_off: 10, amount_off: null, currency: null,
+    duration: "once", uses_left: 1, status: "active", created_date: DATE,
+};
+const BILLING_DETAILS_EXAMPLE = {
+    legal_name: "Acme S.A.", tax_id: "3-101-123456", address_line1: "Avenida Central 100", address_line2: null, city: "San Jose", state: "SJ",
+    postal_code: "10101", country: "CR", email: "billing@acme.example", updated_date: DATE,
+};
 const CHANGE_EXAMPLE = {
     id: 5, subscription_id: 41, from_price_id: 12, to_price_id: 13, kind: "upgrade", status: "applied", effective_at: DATE, credit: 233, charge: 1767, payment_id: 91, created_date: DATE,
 };
@@ -46,6 +55,9 @@ export const SUBSCRIPTION_MODULE = "SUBSCRIPTION";
  *                                       upgrade now with the prorated charge; downgrade at the end of the period
  *   POST /me/coupons/redeem { code }    (Idempotency-Key, B1) the next charges are discounted
  *   GET  /me/coupons                    the coupons redeemed by the owner
+ *   GET  /me/coupons/quote?code=&price_id=|pack_id=   what a coupon would do to the first charge (no side effect)
+ *   GET  /me/billing_details            the legal name, tax id, address and email of the owner (the receipts' buyer)
+ *   PUT  /me/billing_details            a partial update of them (audited)
  *   (B1, multi-tenant: they are of the organization; subscribe, change, cancel and redeem need organization.billing)
  *   GET  /me/usage                      the quotas of the plan: used, remaining, when they reset
  *   GET  /subscriptions?user_id=&status=&plan_code=      admin, module SUBSCRIPTION (GET_ALL)
@@ -77,8 +89,13 @@ class BillingRoutes extends GenericRoutes {
         this.router.post("/me/subscription/resume", (req: Request, res: Response) => controller().resume(this.handler(req, res, "resumeSubscription")));
         this.router.get("/me/subscription/change/quote", (req: Request, res: Response) => controller().quoteChange(this.handler(req, res, "quoteSubscriptionChange")));
         this.router.post("/me/subscription/change", (req: Request, res: Response) => controller().change(this.handler(req, res, "changeSubscription")));
-        this.router.post("/me/coupons/redeem", (req: Request, res: Response) => controller().redeemCoupon(this.handler(req, res, "redeemCoupon")));
+        // The routes that take a coupon code share one budget per user: a code cannot be guessed by trying many of them
+        const codeLimit = routeRateLimit("coupon-codes", () => ({ ENABLED: true, MAX_REQUESTS: 30, WINDOW_SECONDS: 60 }));
+        this.router.post("/me/coupons/redeem", codeLimit, (req: Request, res: Response) => controller().redeemCoupon(this.handler(req, res, "redeemCoupon")));
+        this.router.get("/me/coupons/quote", codeLimit, (req: Request, res: Response) => controller().quoteCoupon(this.handler(req, res, "quoteCoupon")));
         this.router.get("/me/coupons", (req: Request, res: Response) => controller().myCoupons(this.handler(req, res, "getMyCoupons")));
+        this.router.get("/me/billing_details", (req: Request, res: Response) => controller().getBillingDetails(this.handler(req, res, "getBillingDetails")));
+        this.router.put("/me/billing_details", (req: Request, res: Response) => controller().updateBillingDetails(this.handler(req, res, "updateBillingDetails")));
         this.router.get("/me/usage", (req: Request, res: Response) => controller().usage(this.handler(req, res, "getMyUsage")));
 
         this.router.get(admin, (req: Request, res: Response) => controller().list(this.handler(req, res, "listSubscriptions", SUBSCRIPTION_MODULE)));
@@ -104,6 +121,10 @@ class BillingRoutes extends GenericRoutes {
         });
         this.describe("post", "/me/subscription", {
             summary: "Start the payment of a plan (or its free trial)",
+            description: "A plan with a free trial starts it for the owner (once per user, or once per owner account when PLANS.TRIAL_PER_OWNER_ACCOUNT is on). With PLANS.TRIAL_PAYMENT_METHOD \"end\" " +
+                "(GET /app/capabilities billing.trial_payment_method) the trial starts with no payment method and the answer has payment null. With \"start\" the answer has a payment of purpose trial_setup " +
+                "(amount 0): the client follows payment.next_action to save a payment method, nothing is charged, and the subscription becomes trialing only when the method is saved " +
+                "(until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing.",
             response: SUBSCRIBE_RESULT,
             responseExample: { payment: PAYMENT_EXAMPLE, next_action: { type: "none" }, subscription: SUBSCRIPTION_EXAMPLE },
             headers: IDEMPOTENCY_KEY_HEADERS,
@@ -157,9 +178,48 @@ class BillingRoutes extends GenericRoutes {
         this.describe("put", `${admin}/:id`, { summary: "Change the plan, the end of the period, the cancel at period end or the status of a subscription (admin)", response: SUBSCRIPTION, responseExample: SUBSCRIPTION_EXAMPLE });
         this.describe("post", "/me/coupons/redeem", {
             summary: "Redeem a coupon: the next charges are discounted",
+            description: "Refusals carry data { reason }: not_found (404); not_redeemable (archived or expired), limit_reached (no places left, or the owner already used it as many times as allowed) (409). " +
+                "Rate limited per user together with GET /me/coupons/quote (30 per minute).",
             headers: IDEMPOTENCY_KEY_HEADERS,
+            response: COUPON_REDEMPTION,
+            responseExample: COUPON_REDEMPTION_EXAMPLE,
             body: { type: "object", required: ["code"], properties: { code: text } },
             example: { code: "{{coupon_code}}" },
+        });
+        this.describe("get", "/me/coupons", {
+            summary: "The coupons the owner redeemed (the organization's in multi-tenant mode), newest first",
+            response: MY_COUPONS,
+            responseExample: [COUPON_REDEMPTION_EXAMPLE],
+        });
+        this.describe("get", "/me/coupons/quote", {
+            summary: "What a coupon would do to the first charge of a price or a pack of credits, changing nothing",
+            description: "Send code and either price_id (a plan price, GET /plans) or pack_id (a pack of credits, GET /me/credits/packs). It answers the price, the discount (percent or amount, and for " +
+                "how many charges it lasts), the total of the first charge and the currency. Nothing is redeemed or counted: redeemed_count does not change. It does not say that the owner redeemed the " +
+                "coupon: redeem it with POST /me/coupons/redeem. A coupon that cannot be used answers with data { reason }: not_found (404, also a deleted coupon); not_redeemable (archived or expired), " +
+                "limit_reached (no places left, or the owner already used it as many times as allowed) and not_applicable (it is for other plans or prices, a pack of credits when it is limited to plans, " +
+                "an amount in another currency, or it would leave nothing to charge on a pack) (409). Multi-tenant: needs organization.billing. Rate limited per user together with redeem (30 per minute).",
+            query: {
+                code: { type: "string", description: "The coupon code (not case sensitive)" },
+                price_id: { type: "integer", description: "The id of a plan price (use this or pack_id)" },
+                pack_id: { type: "integer", description: "The id of a pack of credits (use this or price_id)" },
+            },
+            response: COUPON_QUOTE,
+            responseExample: { code: "WELCOME10", currency: "USD", price: 700, discount_amount: 70, total: 630, discount: { type: "percent", percent_off: 10, amount_off: null, duration: "once", charges: 1 } },
+        });
+        this.describe("get", "/me/billing_details", {
+            summary: "The billing details of the owner (the organization in multi-tenant mode): what the receipts show as the buyer",
+            description: "Every field is null until it is saved. Multi-tenant: needs organization.billing.",
+            response: BILLING_DETAILS,
+            responseExample: BILLING_DETAILS_EXAMPLE,
+        });
+        this.describe("put", "/me/billing_details", {
+            summary: "Save the billing details (a partial update: a field that is missing keeps its value, \"\" or null clears it)",
+            description: "Texts are trimmed. country is ISO 3166-1 alpha-2 (\"CR\"), email an email address. A bad field answers 400 with data.errors (field and code). " +
+                "The receipts that were issued keep the details they had: only the next ones use the new details. Audited as billing_details.updated (the names of the fields, never their values).",
+            response: BILLING_DETAILS,
+            responseExample: BILLING_DETAILS_EXAMPLE,
+            body: { type: "object", properties: { legal_name: text, tax_id: text, address_line1: text, address_line2: text, city: text, state: text, postal_code: text, country: text, email: text } },
+            example: { legal_name: "Acme S.A.", tax_id: "3-101-123456", address_line1: "Avenida Central 100", city: "San Jose", country: "CR", email: "billing@acme.example" },
         });
     }
 }

@@ -120,6 +120,11 @@ export class UserSessionService {
         return this.sessions.isOpen(sessionId, userId);
     }
 
+    /** Why the session ended, read from the database (null: it is open, or it has no reason). */
+    endReasonOf(sessionId: string, userId: string): Promise<string | null> {
+        return this.sessions.endReasonOf(sessionId, userId);
+    }
+
     /** Remembers the hash (never the token) of the refresh token a session starts with. */
     recordRefreshToken(sessionId: string, refreshToken: string): Promise<void> {
         return this.sessions.setRefreshHash(sessionId, tokenHash(refreshToken));
