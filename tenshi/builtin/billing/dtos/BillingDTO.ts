@@ -22,9 +22,23 @@ export async function scheduledChangeOf(subscription: Subscription): Promise<Rec
     };
 }
 
-/** The subscription of the logged-in owner: its dates, the downgrade that waits and the card that pays it (brand and last 4 digits, as the provider told; null when it did not). */
+/**
+ * The price the subscription is on: what POST /me/subscription/renew charges for one more period (before a coupon), which can be
+ * another price than the first one the plan sells (GET /me/subscription "plan" shows that one). null when the subscription has no price
+ * (a plan an admin assigned) or its price no longer exists.
+ */
+export async function currentPriceOf(subscription: Subscription): Promise<Record<string, unknown> | null> {
+    const price = subscription.price_id ? await getPrice(subscription.price_id) : null;
+    if (!price) return null;
+    return {
+        price_id: price.id, amount: price.amount, amount_display: toDecimalString(price.amount, price.currency), currency: price.currency,
+        type: price.type, interval: price.interval, interval_count: price.intervalCount,
+    };
+}
+
+/** The subscription of the logged-in owner: its dates, its price, the downgrade that waits and the card that pays it (brand and last 4 digits, as the provider told; null when it did not). */
 export async function currentSubscriptionToResponse(subscription: Subscription, paymentMethod: { brand: string; last4: string | null; type: "card" | "wallet" } | null): Promise<Record<string, unknown>> {
-    return { ...subscriptionToResponse(subscription), scheduled_change: await scheduledChangeOf(subscription),
+    return { ...subscriptionToResponse(subscription), price: await currentPriceOf(subscription), scheduled_change: await scheduledChangeOf(subscription),
              payment_method: paymentMethod ? { type: paymentMethod.type, brand: paymentMethod.brand, last4: paymentMethod.last4 } : null };
 }
 

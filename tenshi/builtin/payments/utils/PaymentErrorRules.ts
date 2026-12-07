@@ -17,7 +17,7 @@ import { PlanIntentError } from "@TenshiJS/billing/PlanIntent";
       idempotency_key_reused                      422  (the same key with another request)
       coupons: not_found 404, the others 409 (not_redeemable, limit_reached, not_applicable), all with data { reason }
       trial_not_available 409 with data { reason } (POST /me/subscription with trial: true and no trial to give: nothing is charged)
-      payment_being_verified 409 (a payment of the user is "unknown")
+      payment_being_verified 409 with data { reason: "payment_being_verified" } (a payment of the user is "unknown": do not pay again)
       not_configured                              503  (which key is missing goes only to the log)
       provider_error / provider_unavailable       502  (the details of the provider only to the log)
       anything else                               500  (a general error, with a reference)
@@ -64,7 +64,7 @@ export const PAYMENT_RULES: RuleTable[] = [
             not_configured: { status: ConstStatusJson.SERVICE_UNAVAILABLE, key: "PAYMENT_PROVIDER_NOT_CONFIGURED", log: true },
             provider_error: { status: ConstStatusJson.BAD_GATEWAY, key: "PAYMENT_PROVIDER_ERROR", log: true },
             provider_unavailable: { status: ConstStatusJson.BAD_GATEWAY, key: "PAYMENT_PROVIDER_ERROR", log: true },
-            payment_being_verified: { status: ConstStatusJson.CONFLICT, key: "PAYMENT_BEING_VERIFIED" },
+            payment_being_verified: { status: ConstStatusJson.CONFLICT, key: "PAYMENT_BEING_VERIFIED", reason: "payment_being_verified" },
             idempotency_key_required: { status: ConstStatusJson.VALIDATIONS, key: ConstMessagesJson.IDEMPOTENCY_KEY_REQUIRED },
             idempotency_key_reused: KEY_REUSED,
             invalid_signature: { status: ConstStatusJson.VALIDATIONS, key: "PAYMENT_INVALID_SIGNATURE", log: true },

@@ -132,11 +132,25 @@ const SCHEDULED_CHANGE = {
     },
 };
 
-/** The subscription of the logged-in owner (GET /me/subscription): the subscription plus the downgrade that waits and the card that pays it. */
+const CURRENT_PRICE = {
+    type: "object",
+    required: ["price_id", "amount", "amount_display", "currency", "type", "interval", "interval_count"],
+    properties: {
+        price_id: integer("The price the subscription is on"),
+        amount: money("What one more period costs at this price, before a coupon (what POST /me/subscription/renew charges)"),
+        amount_display: text("The amount as a decimal text (\"190.00\")"), currency: text(),
+        type: { type: "string", enum: PRICE_TYPES },
+        interval: { type: ["string", "null"], enum: [...INTERVALS, null], description: "null for a lifetime price" },
+        interval_count: integer("Every how many intervals it renews"),
+    },
+};
+
+/** The subscription of the logged-in owner (GET /me/subscription): the subscription plus its price, the downgrade that waits and the card that pays it. */
 export const CURRENT_SUBSCRIPTION = namedSchema("CurrentSubscription", {
-    type: "object", required: [...SUBSCRIPTION_REQUIRED, "scheduled_change", "payment_method"],
+    type: "object", required: [...SUBSCRIPTION_REQUIRED, "price", "scheduled_change", "payment_method"],
     properties: {
         ...SUBSCRIPTION_FIELDS,
+        price: { ...nullable(CURRENT_PRICE), description: "The price the subscription is on: what a renewal charges (it can be the yearly price while GET /me/subscription \"plan\" shows the first price the plan sells); null for a plan an admin assigned with no price, or a price that no longer exists" },
         scheduled_change: { ...nullable(SCHEDULED_CHANGE), description: "The downgrade that waits for the end of the period (POST /me/subscription/change/cancel undoes it); null when none waits or the subscription is set to end at the period end" },
         payment_method: {
             ...nullable({ type: "object", required: ["brand", "last4"], properties: {

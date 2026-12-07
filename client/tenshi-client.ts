@@ -545,6 +545,7 @@ export interface CurrentSubscription {
     renews_automatically: boolean;
     renewal_notice_at: string | null;
     created_date: string;
+    price: { price_id: number; amount: number; amount_display: string; currency: string; type: string; interval: string | null; interval_count: number } | null;
     scheduled_change: { price_id: number; plan_code: string; plan_name: string; amount: number; amount_display: string; currency: string; interval: string | null; applies_at: string } | null;
     payment_method: { brand: string; last4: string | null; type: string } | null;
 }

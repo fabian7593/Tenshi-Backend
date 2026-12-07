@@ -51,6 +51,8 @@ module.exports = {
       displayName: 'unit',
       testMatch: ['<rootDir>/test/unit/**/*.test.ts'],
       setupFiles: ['<rootDir>/test/support/setupUnit.ts'],
+      // Waits for a database start a test left running (it fails at once in the unit tests), see the file
+      setupFilesAfterEnv: ['<rootDir>/test/support/afterEachUnitFile.ts'],
     },
     {
       ...base,

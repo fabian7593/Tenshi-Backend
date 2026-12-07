@@ -64,7 +64,7 @@ describeWithDb('e2e: payments with the fake provider (4 flows, webhooks once, su
             eventBus.on(name, (payload: any) => { if (Object.values(ids).includes(payload.userId)) published.push({ name, payload }); }, { name: `test:${name}` });
         }
         const ds = await Database.getInstance();
-        for (const who of ['direct', 'tds', 'redirect', 'embedded', 'manual', 'free', 'other', 'parallel']) {
+        for (const who of ['direct', 'tds', 'redirect', 'embedded', 'manual', 'free', 'other', 'parallel', 'lost']) {
             const user = await ds.getRepository(User).save(Object.assign(new User(), {
                 email: emailOf(who), first_name: 'Ana', last_name: `Ejemplo ${who}`, password: await hashPassword(PASSWORD),
                 role_code: 'CUSTOMER', account_status: 'active', is_active_from_email: true,
@@ -337,6 +337,15 @@ describeWithDb('e2e: payments with the fake provider (4 flows, webhooks once, su
         // The pending payment of this test is canceled (the next tests start from a clean state)
         const pending = await ds.getRepository(Payment).findOneByOrFail({ user_id: ids.parallel, status: 'pending' });
         expect((await api().post(`/me/payments/${pending.id}/cancel`).set(as('parallel'))).status).toBe(200);
+    });
+
+    it('A1, a payment with no clear answer stays unknown, and another payment is refused with 409 reason payment_being_verified (do not pay again)', async () => {
+        const lost = await subscribe('lost', { flow: 'direct', payment_method_token: FAKE_TOKENS.TIMEOUT });
+        expect(lost.status).toBe(200);
+        expect(lost.body.data.payment).toEqual(expect.objectContaining({ status: 'unknown' }));
+        const again = await subscribe('lost', { flow: 'direct', payment_method_token: FAKE_TOKENS.SUCCESS });
+        expect(again.status).toBe(409);
+        expect(again.body.data).toEqual(expect.objectContaining({ reason: 'payment_being_verified' }));
     });
 
     it('A1, no double charges: 10 identical requests at the same time give 1 payment, and 10 identical refunds give 1 refund', async () => {

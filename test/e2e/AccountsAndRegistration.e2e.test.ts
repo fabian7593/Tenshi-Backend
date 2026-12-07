@@ -359,6 +359,22 @@ describeWithDb('e2e: plan chosen before paying, required consents and the free t
             .send({ price_id: prices.plainYearly, provider: 'fake', flow: 'direct', payment_method_token: FAKE_TOKENS.SUCCESS });
         expect(changed.status).toBe(200);
         expect((await contextOf('payer')).plan_intent).toBeNull();
+        // The yearly price costs less per month, so the change waits for the end of the period: subscription.price is still the price
+        // it is on (what a renewal charges now) and scheduled_change the one it moves to
+        const mine = (await api().get('/me/subscription').set(as('payer'))).body.data;
+        expect(mine.subscription.price).toEqual({ price_id: prices.plainMonthly, amount: 1000, amount_display: '10.00', currency: 'USD',
+                                                  type: 'recurring', interval: 'month', interval_count: 1 });
+        expect(mine.subscription.scheduled_change).toEqual(expect.objectContaining({ price_id: prices.plainYearly, amount: 10000, interval: 'year' }));
+
+        // Bought on the yearly price: "plan" shows the first price the plan sells (monthly), subscription.price the yearly one a renewal charges
+        await directAccount('yearly');
+        const yearly = await api().post('/me/subscription').set(as('yearly')).set('Idempotency-Key', newKey())
+            .send({ plan_code: plans.plain.code, price_id: prices.plainYearly, provider: 'fake', flow: 'direct', payment_method_token: FAKE_TOKENS.SUCCESS });
+        expect(yearly.status).toBe(200);
+        const onYearly = (await api().get('/me/subscription').set(as('yearly'))).body.data;
+        expect(onYearly.plan).toEqual(expect.objectContaining({ price: 1000, interval: 'month' }));
+        expect(onYearly.subscription.price).toEqual({ price_id: prices.plainYearly, amount: 10000, amount_display: '100.00', currency: 'USD',
+                                                      type: 'recurring', interval: 'year', interval_count: 1 });
     });
 
     //*************************************** */

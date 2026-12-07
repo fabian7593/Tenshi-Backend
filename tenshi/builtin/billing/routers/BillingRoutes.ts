@@ -23,8 +23,14 @@ const SUBSCRIPTION_EXAMPLE = {
     cancel_at_period_end: false, canceled_at: null, trial_ends_at: null, past_due_since: null, next_retry_at: null, grace_ends_at: null, renewal_attempts: 0,
     ended_at: null, provider: "stripe", has_saved_payment_method: true, renews_automatically: true, renewal_notice_at: null, created_date: DATE,
 };
-const SCHEDULED_CHANGE_EXAMPLE = { price_id: 11, plan_code: "starter", plan_name: "Starter", amount: 300, amount_display: "3.00", currency: "USD", interval: "month", applies_at: NEXT_MONTH };
-const CURRENT_SUBSCRIPTION_EXAMPLE = { ...SUBSCRIPTION_EXAMPLE, scheduled_change: SCHEDULED_CHANGE_EXAMPLE, payment_method: { type: "card", brand: "visa", last4: "4242" } };
+/** The 409 every route that starts a payment can answer while another payment of the owner has no clear answer yet. */
+const BEING_VERIFIED = "While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data " +
+    "{ reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it).";
+const SCHEDULED_CHANGE_EXAMPLE ={ price_id: 11, plan_code: "starter", plan_name: "Starter", amount: 300, amount_display: "3.00", currency: "USD", interval: "month", applies_at: NEXT_MONTH };
+const CURRENT_SUBSCRIPTION_EXAMPLE = {
+    ...SUBSCRIPTION_EXAMPLE, price: { price_id: 12, amount: 700, amount_display: "7.00", currency: "USD", type: "recurring", interval: "month", interval_count: 1 },
+    scheduled_change: SCHEDULED_CHANGE_EXAMPLE, payment_method: { type: "card", brand: "visa", last4: "4242" },
+};
 const SUBSCRIPTION_ROW_EXAMPLE = {
     ...SUBSCRIPTION_EXAMPLE, organization_id: "0b9c1d52-6a3e-4c1f-8f0a-5e2d7c9b1a34", organization_name: "Acme S.A.",
     owner: { id: SUBSCRIPTION_EXAMPLE.user_id, first_name: "Ana", last_name: "Ejemplo", email: "ana@acme.example" }, plan_name: "Pro",
@@ -135,10 +141,13 @@ class BillingRoutes extends GenericRoutes {
             summary: "The plan and the subscription of the user (of the active organization in multi-tenant mode), with the dates that matter",
             description: "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at " +
                 "tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). " +
+                "subscription.price is the price the subscription is on ({ price_id, amount, amount_display, currency, type, interval, interval_count }): what a renewal " +
+                "(POST /me/subscription/renew) charges before a coupon; it can differ from \"plan\", which shows the first price the plan sells (a yearly subscription of a plan " +
+                "sold monthly first); null for a plan an admin assigned with no price. " +
                 "subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), " +
                 "or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. " +
                 "POST /me/subscription/change/cancel undoes it. subscription.payment_method is { type, brand, last4 } of how the subscription was paid last (type \"card\": brand and last 4 digits; type \"wallet\": the PayPal account, brand \"paypal\" and last4 null), only what the provider told " +
-                "(the fake provider and Tilopay say it; the Stripe and PayPal adapters do not report the card yet); null is normal (a bank transfer, a provider that tells nothing). " +
+                "(the fake provider, Tilopay, Stripe and PayPal say it); null is normal (a bank transfer, a provider that tells nothing). " +
                 "trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: " +
                 "a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization.",
             response: MY_SUBSCRIPTION,
@@ -152,7 +161,7 @@ class BillingRoutes extends GenericRoutes {
                 "(until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing. " +
                 "Send trial: true when the person only asked for the free trial: if the owner cannot have it (it was used, even a second ago in another tab, or the price has none) the answer is 409 with data " +
                 "{ reason: \"trial_not_available\" } and NO payment is made and no coupon is redeemed; without trial (or false) a plan whose trial is not available is paid. " +
-                "The same Idempotency-Key repeated after the trial started answers the trial again (200).",
+                "The same Idempotency-Key repeated after the trial started answers the trial again (200). " + BEING_VERIFIED,
             response: SUBSCRIBE_RESULT,
             responseExample: { payment: PAYMENT_EXAMPLE, next_action: { type: "none" }, subscription: SUBSCRIPTION_EXAMPLE },
             headers: IDEMPOTENCY_KEY_HEADERS,
@@ -164,7 +173,7 @@ class BillingRoutes extends GenericRoutes {
             description: "For an owner that pays each period by hand (renews_automatically false in GET /me/subscription): PayPal with RENEWAL \"manual\", a bank transfer, a provider that cannot charge by itself. " +
                 "It pays the plan and the price of the current subscription (the client sends neither) and the period is added from its CURRENT END, so paying before the end loses nothing; paying while it is late (past_due) makes it active again. " +
                 "The answer is the one of POST /me/subscription: a payment and its next_action. 404 when there is no current subscription; 400 when the provider already renews it by itself. " +
-                "Multi-tenant: needs organization.billing.",
+                "What it charges is subscription.price of GET /me/subscription (before a coupon). " + BEING_VERIFIED + " Multi-tenant: needs organization.billing.",
             response: SUBSCRIBE_RESULT,
             responseExample: { payment: { ...PAYMENT_EXAMPLE, purpose: "renewal" }, next_action: { type: "none" }, subscription: SUBSCRIPTION_EXAMPLE },
             headers: IDEMPOTENCY_KEY_HEADERS,
@@ -211,6 +220,7 @@ class BillingRoutes extends GenericRoutes {
         });
         this.describe("post", "/me/subscription/change", {
             summary: "Change the plan: upgrade now (prorated charge) or downgrade at the end of the period",
+            description: "An upgrade with a charge answers a payment and its next_action; a downgrade waits for the end of the period (change.status \"scheduled\"). " + BEING_VERIFIED,
             headers: IDEMPOTENCY_KEY_HEADERS,
             response: CHANGE_RESULT,
             responseExample: { change: CHANGE_EXAMPLE, subscription: { ...SUBSCRIPTION_EXAMPLE, plan_code: "business" }, payment: { ...PAYMENT_EXAMPLE, purpose: "change", amount: 1767, amount_display: "17.67" }, next_action: { type: "none" } },

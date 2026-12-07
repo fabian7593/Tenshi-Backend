@@ -99,6 +99,15 @@ export class Database {
         return Database.initializing;
     }
 
+    /**
+     * Waits for a start that is still running to end, connected or failed, without starting one. The unit tests wait for
+     * it at the end of each file: a repository built by a test starts the connection in the background, and its failure
+     * (no database there) must happen while the file still runs.
+     */
+    public static async settled(): Promise<void> {
+        await Database.initializing?.catch(() => undefined);
+    }
+
     /** Whether the DataSource is connected (without connecting). */
     public static isConnected(): boolean {
         return Database.instance !== null && Database.instance.isInitialized;

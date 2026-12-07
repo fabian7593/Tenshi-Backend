@@ -164,9 +164,11 @@ A request with a wrong signature gets `400 "Invalid webhook signature"`. After t
 Meanwhile the customer cannot make the same mistake twice. A new payment, even with a **different** key, is refused with `409`:
 
 ```json
-{ "status": { "id": 17, "message": "Conflict", "http_code": 409 }, "data": null,
+{ "status": { "id": 17, "message": "Conflict", "http_code": 409 }, "data": { "reason": "payment_being_verified" },
   "info": "A payment of yours is being verified with the provider (it did not answer in time): wait a few minutes and check GET /me/payments" }
 ```
+
+A client switches on `data.reason: "payment_being_verified"` (since 2.1n), never on the text or on "a `409` with no reason": other `409`s exist (an invalid transition, a subscription already canceled). The screen says that the last payment may have gone through and must not offer to pay again.
 
 Canceling it is also `409` (`"The payment is being verified with the provider: it cannot be canceled now"`). When the **reconciliation job** runs, it asks the provider and finds the payment by the idempotency key it sent:
 
@@ -296,7 +298,7 @@ stateDiagram-v2
 
 **Manual approval** (approve and reject) also runs in one transaction with the payment locked: five admins pressing "approve" at once give one success and four `409`.
 
-**Status codes of errors:** `404` provider off or unknown; `400` bad request, flow, amount or signature, and a missing `Idempotency-Key`; `409` invalid transition, a payment being verified; `422` key reused; `503` provider not configured; `502` the provider failed (its details only go to the server log); anything else `500` with a reference.
+**Status codes of errors:** `404` provider off or unknown; `400` bad request, flow, amount or signature, and a missing `Idempotency-Key`; `409` invalid transition, a payment being verified (`data.reason: "payment_being_verified"`); `422` key reused; `503` provider not configured; `502` the provider failed (its details only go to the server log); anything else `500` with a reference.
 
 **Config** (`PAYMENTS`, all live; full table in [the configuration reference](../CONFIGURATION.md)): `DEFAULT_PROVIDER`, `DEFAULT_CURRENCY` (`USD`), `RETURN_URL`, `CANCEL_URL`, `TIMEOUT_MS` (15000), `RECONCILE_AFTER_MINUTES` (30), `PENDING_EXPIRE_HOURS` (72), `PROOF_MAX_MB` (5), `WEBHOOK_RATE_LIMIT`, `RECEIPTS` (`EMAIL`, `PREFIX` and the data of the `SELLER`) and `PROVIDERS.<NAME>.*`. Secrets come from environment variables, `TENSHI_PAYMENTS_<NAME>_<KEY>`.
 

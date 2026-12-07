@@ -165,9 +165,11 @@ Una petición con una firma incorrecta recibe `400 "Invalid webhook signature"`.
 Mientras tanto el cliente no puede cometer el mismo error dos veces. Un pago nuevo, incluso con una llave **distinta**, se rechaza con `409`:
 
 ```json
-{ "status": { "id": 17, "message": "Conflict", "http_code": 409 }, "data": null,
+{ "status": { "id": 17, "message": "Conflict", "http_code": 409 }, "data": { "reason": "payment_being_verified" },
   "info": "A payment of yours is being verified with the provider (it did not answer in time): wait a few minutes and check GET /me/payments" }
 ```
+
+Un cliente decide por `data.reason: "payment_being_verified"` (desde la 2.1n), nunca por el texto ni por «un `409` sin reason»: hay otros `409` (una transición inválida, una suscripción ya cancelada). La pantalla dice que el último pago pudo haberse hecho y no ofrece pagar otra vez.
 
 Cancelarlo también da `409` (`"The payment is being verified with the provider: it cannot be canceled now"`). Cuando corre el **trabajo de conciliación**, le pregunta al proveedor y encuentra el pago por la idempotency key que envió:
 
@@ -297,7 +299,7 @@ stateDiagram-v2
 
 **Aprobación manual** (aprobar y rechazar) también corre en una transacción con el pago bloqueado: cinco admins que presionan "aprobar" a la vez dan un éxito y cuatro `409`.
 
-**Códigos de estado de los errores:** `404` proveedor apagado o desconocido; `400` petición, flujo, monto o firma malos, y un `Idempotency-Key` faltante; `409` transición inválida, un pago en verificación; `422` llave reutilizada; `503` proveedor sin configurar; `502` el proveedor falló (sus detalles solo van al registro del servidor); cualquier otra cosa `500` con una referencia.
+**Códigos de estado de los errores:** `404` proveedor apagado o desconocido; `400` petición, flujo, monto o firma malos, y un `Idempotency-Key` faltante; `409` transición inválida, un pago en verificación (`data.reason: "payment_being_verified"`); `422` llave reutilizada; `503` proveedor sin configurar; `502` el proveedor falló (sus detalles solo van al registro del servidor); cualquier otra cosa `500` con una referencia.
 
 **Configuración** (`PAYMENTS`, todo se aplica en vivo; tabla completa en [la referencia de configuración](../CONFIGURATION.md)): `DEFAULT_PROVIDER`, `DEFAULT_CURRENCY` (`USD`), `RETURN_URL`, `CANCEL_URL`, `TIMEOUT_MS` (15000), `RECONCILE_AFTER_MINUTES` (30), `PENDING_EXPIRE_HOURS` (72), `PROOF_MAX_MB` (5), `WEBHOOK_RATE_LIMIT`, `RECEIPTS` (`EMAIL`, `PREFIX` y los datos del `SELLER`) y `PROVIDERS.<NAME>.*`. Los secretos vienen de variables de entorno, `TENSHI_PAYMENTS_<NAME>_<KEY>`.
 
