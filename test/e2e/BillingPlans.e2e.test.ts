@@ -241,7 +241,7 @@ describeWithDb('e2e: plans, prices and coupons in the database; trials, changes 
         let now = await mine();
         // A current subscription: no trial left to start; the fake provider says the card; nothing waits
         expect(now.trial_available).toBe(false);
-        expect(now.subscription).toEqual(expect.objectContaining({ plan_code: `business-${run}`, scheduled_change: null, payment_method: { brand: 'visa', last4: '4242' } }));
+        expect(now.subscription).toEqual(expect.objectContaining({ plan_code: `business-${run}`, scheduled_change: null, payment_method: { type: 'card', brand: 'visa', last4: '4242' } }));
         const subscriptionId = now.subscription.id;
         const bigPriceNow = (await ds.getRepository(Subscription).findOneByOrFail({ id: subscriptionId })).price_id;
 
@@ -270,7 +270,7 @@ describeWithDb('e2e: plans, prices and coupons in the database; trials, changes 
         const paymentsBefore = await ds.getRepository(Payment).count({ where: { user_id: ids.sched } });
         const undone = await post('/me/subscription/change/cancel', 'sched', {});
         expect(undone.status).toBe(200);
-        expect(undone.body.data).toEqual(expect.objectContaining({ id: subscriptionId, plan_code: `business-${run}`, scheduled_change: null, payment_method: { brand: 'visa', last4: '4242' } }));
+        expect(undone.body.data).toEqual(expect.objectContaining({ id: subscriptionId, plan_code: `business-${run}`, scheduled_change: null, payment_method: { type: 'card', brand: 'visa', last4: '4242' } }));
         const row = await ds.getRepository(Subscription).findOneByOrFail({ id: subscriptionId });
         expect(row).toEqual(expect.objectContaining({ price_id: bigPriceNow, scheduled_price_id: null }));
         expect((await ds.getRepository(SubscriptionChange).find({ where: { subscription_id: subscriptionId } })).map(change => change.status)).toEqual(['canceled']);

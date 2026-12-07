@@ -98,7 +98,7 @@ export const RECEIPT = namedSchema("Receipt", {
         discount: money("What a coupon took off"), credit_applied: money("What the unused credit of the plan took off"),
         payment: { type: "object", required: ["id", "reference", "provider"],
             properties: { id: integer(), reference: text(), provider: text(), provider_payment_id: maybeText(),
-                method: { anyOf: [{ type: "object", required: ["brand", "last4"], properties: { brand: maybeText(), last4: maybeText() } }, { type: "null" }] } } },
+                method: { anyOf: [{ type: "object", required: ["brand", "last4"], properties: { brand: maybeText(), last4: maybeText(), type: { type: "string", enum: ["card", "wallet"], description: "card (default) or wallet: the PayPal account (brand paypal, last4 null). Added in 2.1n" } } }, { type: "null" }] } } },
         refunds: { type: "array", items: { type: "object", required: ["amount", "amount_display", "date"], properties: { amount: money(), amount_display: text(), date: date() } },
                    description: "The refunds made to the payment after the receipt was issued (the receipt itself never changes)" },
         refunded_total: money(),

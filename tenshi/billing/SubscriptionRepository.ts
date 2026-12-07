@@ -295,6 +295,34 @@ export class SubscriptionRepository extends GenericRepository {
         return rows?.[0]?.card_mode === "start" ? "start" : "end";
     }
 
+    /**
+     * Phase 2.1n: the subscriptions whose pause (or resume) at the provider is half done: paused in Tenshi but not at the provider, or
+     * running in Tenshi but still paused at the provider. The job tenshi:subscriptions finishes them.
+     */
+    async providerPauseDue(limit: number = 200): Promise<Subscription[]> {
+        const target = await this.target();
+        const rows = await target.query(
+            "SELECT * FROM subscriptions WHERE status IN ('trialing', 'active', 'past_due') AND provider IS NOT NULL AND provider_subscription_id IS NOT NULL " +
+            "AND ((paused_at IS NOT NULL AND provider_paused_at IS NULL) OR (paused_at IS NULL AND provider_paused_at IS NOT NULL)) ORDER BY id LIMIT ?", [limit]);
+        return rows.map(subscriptionOf);
+    }
+
+    /**
+     * Phase 2.1n: writes whether the provider holds the pause: [pausedAt] a date (it is paused there) or null (it is not). With
+     * [forgetReference] the subscription also stops pointing at the provider's subscription (it was ended there). The reference is checked
+     * in the WHERE ([providerSubscriptionId]) so a subscription that changed meanwhile is never touched.
+     */
+    async setProviderPaused(subscriptionId: number, pausedAt: Date | null, providerSubscriptionId: string | null, forgetReference: boolean = false): Promise<void> {
+        const target = await this.target();
+        if (providerSubscriptionId === null) {
+            await target.query("UPDATE subscriptions SET provider_paused_at = ? WHERE id = ?", [pausedAt, subscriptionId]);
+        } else if (forgetReference) {
+            await target.query("UPDATE subscriptions SET provider_paused_at = NULL, provider_subscription_id = NULL WHERE id = ? AND provider_subscription_id = ?", [subscriptionId, providerSubscriptionId]);
+        } else {
+            await target.query("UPDATE subscriptions SET provider_paused_at = ? WHERE id = ? AND provider_subscription_id = ?", [pausedAt, subscriptionId, providerSubscriptionId]);
+        }
+    }
+
     /** The provider ended its subscription [providerSubscriptionId]: subscription [subscriptionId] no longer points at it. */
     async clearProviderSubscription(subscriptionId: number, providerSubscriptionId: string, manager?: EntityManager): Promise<void> {
         const target = await this.target(manager);
@@ -305,14 +333,16 @@ export class SubscriptionRepository extends GenericRepository {
      * The brand and last 4 digits of the method that paid the subscription last (the card a trial saved, a plan, a renewal or an
      * upgrade): only what the provider told, never more; null when the provider told nothing (a bank transfer, a provider that does not say).
      */
-    async paymentMethodSummaryOf(subscriptionId: number, manager?: EntityManager): Promise<{ brand: string; last4: string } | null> {
+    async paymentMethodSummaryOf(subscriptionId: number, manager?: EntityManager): Promise<{ brand: string; last4: string | null; type: "card" | "wallet" } | null> {
         const target = await this.target(manager);
         const rows = await target.query("SELECT metadata FROM payments WHERE subscription_id = ? AND purpose IN ('trial_setup', 'subscription', 'renewal', 'change') " +
             "AND status = 'succeeded' ORDER BY id DESC LIMIT 1", [subscriptionId]);
         const raw = rows?.[0]?.metadata;
         try {
             const method = (typeof raw === "string" ? JSON.parse(raw) : raw)?.payment_method;
-            return method?.last4 ? { brand: String(method.brand ?? "card"), last4: String(method.last4) } : null;
+            if (method?.last4) return { brand: String(method.brand ?? "card"), last4: String(method.last4), type: "card" };
+            // The PayPal wallet: no card, so no digits (the brand says "paypal")
+            return method?.type === "wallet" ? { brand: String(method.brand ?? "paypal"), last4: null, type: "wallet" } : null;
         } catch {
             return null;
         }

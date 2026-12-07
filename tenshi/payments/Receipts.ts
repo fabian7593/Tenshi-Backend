@@ -56,7 +56,7 @@ export interface ReceiptSnapshot {
     credit_applied: number;
     /** What was charged */
     total: number;
-    payment: { id: number; reference: string; provider: string; provider_payment_id: string | null; method: { brand: string | null; last4: string | null } | null };
+    payment: { id: number; reference: string; provider: string; provider_payment_id: string | null; method: { brand: string | null; last4: string | null; type?: "card" | "wallet" } | null };
 }
 
 /** A number taken from the counter (see ReceiptService.reserveNumber). */
@@ -211,7 +211,9 @@ export class ReceiptService {
         }
         // What the list price does not explain (the credit of the days not used) is shown as a credit
         const credit = Math.max(0, line.amount - discount - total);
-        const method = metadata.payment_method?.last4 ? { brand: metadata.payment_method.brand ?? null, last4: String(metadata.payment_method.last4) } : null;
+        const stored = metadata.payment_method;
+        const method = stored?.last4 ? { brand: stored.brand ?? null, last4: String(stored.last4), type: "card" as const }
+            : stored?.type === "wallet" ? { brand: stored.brand ?? null, last4: null, type: "wallet" as const } : null;
         return {
             version: 1, number, issued_at: issuedAt.toISOString(), language, currency: payment.currency,
             seller: sellerOfConfig(), buyer: buyerOf(details, buyerName, user.email ?? null),

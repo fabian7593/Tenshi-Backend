@@ -207,7 +207,7 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
         expect(down.body.data.change.status).toBe('scheduled');
         const waiting = await api().get('/me/subscription').set(as('payer'));
         expect(waiting.body.data.subscription.scheduled_change).toEqual(expect.objectContaining({ price_id: basicPrice, plan_code: basicCode }));
-        expect(waiting.body.data.subscription.payment_method).toEqual({ brand: 'visa', last4: '4242' });
+        expect(waiting.body.data.subscription.payment_method).toEqual({ type: 'card', brand: 'visa', last4: '4242' });
         fits(waiting.body, '/me/subscription', 'get');
         const undone = await api().post('/me/subscription/change/cancel').set(as('payer'));
         expect(undone.status).toBe(200);

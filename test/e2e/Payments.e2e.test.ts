@@ -135,8 +135,8 @@ describeWithDb('e2e: payments with the fake provider (4 flows, webhooks once, su
         expect(plans.body.data.plans.map((plan: any) => plan.code)).toEqual(['free', 'pro']);
         expect(plans.body.data.plans[1]).toEqual(expect.objectContaining({ price: 700, currency: 'USD', price_display: '7.00', interval: 'month' }));
         expect(plans.body.data.payment_providers).toEqual(expect.arrayContaining([
-            { name: 'fake', flows: ['direct', 'redirect', 'embedded', 'manual'], renews_automatically: true, saves_card_for_trial: true },
-            { name: 'manual', flows: ['manual'], renews_automatically: false, saves_card_for_trial: false }]));
+            { name: 'fake', flows: ['direct', 'redirect', 'embedded', 'manual'], renews_automatically: true, saves_card_for_trial: true, public_config: null },
+            { name: 'manual', flows: ['manual'], renews_automatically: false, saves_card_for_trial: false, public_config: null }]));
         // Never the ids of the prices at the providers
         expect(JSON.stringify(plans.body)).not.toMatch(/PROVIDER_PRICE_IDS|STRIPE/);
         // Public means without JWT: the API key is still asked, like on every route

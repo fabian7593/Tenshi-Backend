@@ -24,7 +24,7 @@ const SUBSCRIPTION_EXAMPLE = {
     ended_at: null, provider: "stripe", has_saved_payment_method: true, renews_automatically: true, renewal_notice_at: null, created_date: DATE,
 };
 const SCHEDULED_CHANGE_EXAMPLE = { price_id: 11, plan_code: "starter", plan_name: "Starter", amount: 300, amount_display: "3.00", currency: "USD", interval: "month", applies_at: NEXT_MONTH };
-const CURRENT_SUBSCRIPTION_EXAMPLE = { ...SUBSCRIPTION_EXAMPLE, scheduled_change: SCHEDULED_CHANGE_EXAMPLE, payment_method: { brand: "visa", last4: "4242" } };
+const CURRENT_SUBSCRIPTION_EXAMPLE = { ...SUBSCRIPTION_EXAMPLE, scheduled_change: SCHEDULED_CHANGE_EXAMPLE, payment_method: { type: "card", brand: "visa", last4: "4242" } };
 const SUBSCRIPTION_ROW_EXAMPLE = {
     ...SUBSCRIPTION_EXAMPLE, organization_id: "0b9c1d52-6a3e-4c1f-8f0a-5e2d7c9b1a34", organization_name: "Acme S.A.",
     owner: { id: SUBSCRIPTION_EXAMPLE.user_id, first_name: "Ana", last_name: "Ejemplo", email: "ana@acme.example" }, plan_name: "Pro",
@@ -129,7 +129,7 @@ class BillingRoutes extends GenericRoutes {
         this.describe("get", "/plans", {
             summary: "The public plans with their prices, and the payment providers that are on (no login needed)",
             response: PLANS_LIST,
-            responseExample: { plans: [PLAN_EXAMPLE], default_plan: "free", payment_providers: [{ name: "stripe", flows: ["direct", "redirect"], renews_automatically: true, saves_card_for_trial: true }] },
+            responseExample: { plans: [PLAN_EXAMPLE], default_plan: "free", payment_providers: [{ name: "stripe", flows: ["direct", "redirect"], renews_automatically: true, saves_card_for_trial: true, public_config: { publishable_key: "pk_test_51Nxxxx" } }] },
         });
         this.describe("get", "/me/subscription", {
             summary: "The plan and the subscription of the user (of the active organization in multi-tenant mode), with the dates that matter",
@@ -137,7 +137,7 @@ class BillingRoutes extends GenericRoutes {
                 "tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). " +
                 "subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), " +
                 "or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. " +
-                "POST /me/subscription/change/cancel undoes it. subscription.payment_method is { brand, last4 } of the card that paid the subscription last, only what the provider told " +
+                "POST /me/subscription/change/cancel undoes it. subscription.payment_method is { type, brand, last4 } of how the subscription was paid last (type \"card\": brand and last 4 digits; type \"wallet\": the PayPal account, brand \"paypal\" and last4 null), only what the provider told " +
                 "(the fake provider and Tilopay say it; the Stripe and PayPal adapters do not report the card yet); null is normal (a bank transfer, a provider that tells nothing). " +
                 "trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: " +
                 "a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization.",

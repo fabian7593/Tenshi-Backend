@@ -84,10 +84,12 @@ export const PLANS_LIST = namedSchema("PlansList", {
     properties: {
         plans: { type: "array", items: PLAN },
         default_plan: text("The code of the plan of whoever has no subscription"),
-        payment_providers: { type: "array", items: { type: "object", required: ["name", "flows", "renews_automatically", "saves_card_for_trial"], properties: {
+        payment_providers: { type: "array", items: { type: "object", required: ["name", "flows", "renews_automatically", "saves_card_for_trial", "public_config"], properties: {
             name: text(), flows: { type: "array", items: text() },
             renews_automatically: { type: "boolean", description: "true: with this provider the next period is charged without the customer (Stripe, PayPal with RENEWAL \"automatic\", Tilopay with its saved card); false: the customer pays each period and gets a notice" },
             saves_card_for_trial: { type: "boolean", description: "true: the provider can save a payment method without charging it, so a free trial can ask for the card at the start (PLANS.TRIAL_PAYMENT_METHOD \"start\")" },
+            public_config: { anyOf: [{ type: "object", additionalProperties: { type: "string" } }, { type: "null" }],
+                description: "What the front end needs to open the widget of the provider, only values that are public by design at the provider (Stripe: { publishable_key } for Stripe.js; PayPal: { client_id } for its JS SDK). null when the provider needs nothing (Tilopay: its SDK token comes in the next_action) or the value is not set. Never a secret key. Added in 2.1n" },
         } }, description: "The providers that are on (empty when the payments module is off)" },
     },
 });
@@ -137,8 +139,11 @@ export const CURRENT_SUBSCRIPTION = namedSchema("CurrentSubscription", {
         ...SUBSCRIPTION_FIELDS,
         scheduled_change: { ...nullable(SCHEDULED_CHANGE), description: "The downgrade that waits for the end of the period (POST /me/subscription/change/cancel undoes it); null when none waits or the subscription is set to end at the period end" },
         payment_method: {
-            ...nullable({ type: "object", required: ["brand", "last4"], properties: { brand: text("visa, mastercard... as the provider said it"), last4: text("The last 4 digits") } }),
-            description: "The card that paid the subscription last, only what the provider told (brand and last 4 digits); null when it told nothing (a bank transfer, a provider that does not say)",
+            ...nullable({ type: "object", required: ["brand", "last4"], properties: {
+                brand: text("visa, mastercard... as the provider said it; \"paypal\" for the PayPal wallet"),
+                last4: { ...nullable(text("The last 4 digits")), description: "The last 4 digits of a card; null for a wallet (PayPal has no card number to show)" },
+                type: { type: "string", enum: ["card", "wallet"], description: "card: brand and last4 of a card; wallet: the PayPal account of the customer (brand \"paypal\", last4 null). Added in 2.1n: a client that ignores it keeps working with cards" } } }),
+            description: "How the subscription was paid last, only what the provider told (brand and last 4 digits of a card, or the PayPal wallet); null when it told nothing (a bank transfer, a provider that does not say)",
         },
     },
 });

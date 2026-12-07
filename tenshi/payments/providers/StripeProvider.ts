@@ -4,7 +4,8 @@ import { callProvider, headerValue, parseJsonBody, PaymentFetch } from "tenshi/p
 import { timestampedSignatureProblem } from "tenshi/security/HmacSignature";
 import { IPaymentProvider, PaymentProviderOptions } from "tenshi/payments/providers/IPaymentProvider";
 import {
-    CreatePaymentInput, PaymentCapabilities, PaymentLookup, PaymentStatus, ProviderPaymentLookup, ProviderPaymentResult, ProviderPaymentState,
+    CreatePaymentInput, PaymentCapabilities, PaymentLookup, PaymentMethodSummary, PaymentStatus, ProviderPaymentLookup, ProviderPaymentResult, ProviderPaymentState,
+    ChangeRecurringInput, ChangeRecurringResult, ProviderPublicConfig, ResumeRecurringResult,
     ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, WebhookRequest,
 } from "tenshi/payments/PaymentTypes";
 
@@ -52,6 +53,9 @@ const INTENT_STATUS: Record<string, PaymentStatus> = {
     canceled: "canceled",
 };
 
+/** What a Checkout Session is read with to find the card behind it (https://docs.stripe.com/api/expanding_objects, read on 2026-12-07). */
+const SESSION_EXPAND = "expand[]=payment_intent.payment_method&expand[]=setup_intent.payment_method&expand[]=subscription.default_payment_method";
+
 /** The payment_intent.* webhooks and the status each one means. */
 const INTENT_EVENTS: Record<string, PaymentStatus> = {
     "payment_intent.succeeded": "succeeded",
@@ -66,6 +70,17 @@ function idOf(value: unknown): string | null {
     if (typeof value === "string" && value !== "") return value;
     if (value && typeof value === "object" && typeof (value as any).id === "string") return (value as any).id;
     return null;
+}
+
+/**
+ * The brand and last 4 digits of an EXPANDED PaymentMethod (card.brand, card.last4), or null: the id of a payment method that was not
+ * expanded, or a method that is not a card, says nothing. Only these two values are kept, never more.
+ * https://docs.stripe.com/api/payment_methods/object#payment_method_object-card (read on 2026-12-07)
+ */
+export function cardSummaryOf(method: unknown): PaymentMethodSummary | null {
+    const card = (method as any)?.card;
+    if (!card || typeof card.last4 !== "string" || !/^\d{4}$/.test(card.last4)) return null;
+    return { brand: typeof card.brand === "string" && card.brand !== "" ? card.brand.slice(0, 30) : null, last4: card.last4, type: "card" };
 }
 
 /** A whole amount of minor units, or null. */
@@ -92,6 +107,12 @@ export class StripeProvider implements IPaymentProvider {
     capabilities(): PaymentCapabilities {
         return { flows: ["direct", "redirect", "embedded"], refunds: true, partialRefunds: true,
                  subscriptions: true, recurringCharges: false, setupPaymentMethod: true, webhooks: "signed" };
+    }
+
+    /** The publishable key (pk_...) is public by design: Stripe.js needs it in the browser. null when it is not set. */
+    publicConfig(): ProviderPublicConfig | null {
+        const key = String(this.settings.PUBLISHABLE_KEY ?? "").trim();
+        return key === "" ? null : { publishable_key: key };
     }
 
     //*************************************** */
@@ -146,6 +167,7 @@ export class StripeProvider implements IPaymentProvider {
             payment_method: token,
             [this.cardOnlyField()]: "card",
             confirm: "true",
+            "expand[0]": "payment_method",
             return_url: input.returnUrl,
             description: input.description,
             ...this.metadata(input),
@@ -223,6 +245,8 @@ export class StripeProvider implements IPaymentProvider {
     private intentResult(intent: any): ProviderPaymentResult {
         const status = INTENT_STATUS[String(intent.status)] ?? "pending";
         const result: ProviderPaymentResult = { providerPaymentId: String(intent.id), status, nextAction: { type: "none" } };
+        const method = cardSummaryOf(intent.payment_method);
+        if (method) result.paymentMethod = method;
         if (status === "requires_action") {
             result.nextAction = {
                 type: "authenticate", provider: this.name, client_secret: intent.client_secret ?? null,
@@ -247,22 +271,49 @@ export class StripeProvider implements IPaymentProvider {
     async retrievePayment(providerPaymentId: string): Promise<ProviderPaymentState> {
         const id = encodeURIComponent(providerPaymentId);
         if (this.isSession(providerPaymentId)) {
-            const session = await this.request("GET", `/v1/checkout/sessions/${id}`);
+            const session = await this.request("GET", `/v1/checkout/sessions/${id}?${SESSION_EXPAND}`);
             return {
                 status: this.sessionStatus(session),
                 amount: minorOrNull(session.amount_total),
                 currency: typeof session.currency === "string" ? session.currency.toUpperCase() : null,
                 providerSubscriptionId: idOf(session.subscription),
+                ...(this.sessionMethod(session) ? { paymentMethod: this.sessionMethod(session) } : {}),
             };
         }
-        const intent = await this.request("GET", `/v1/payment_intents/${id}`);
+        const intent = await this.request("GET", `/v1/payment_intents/${id}?expand[]=payment_method`);
         const result = this.intentResult(intent);
         return {
             status: result.status,
+            ...(result.paymentMethod ? { paymentMethod: result.paymentMethod } : {}),
             failureReason: result.failureReason ?? null,
             amount: minorOrNull(intent.amount_received) || minorOrNull(intent.amount),
             currency: typeof intent.currency === "string" ? intent.currency.toUpperCase() : null,
         };
+    }
+
+    /** The card of a Checkout Session read with SESSION_EXPAND: the one of its payment, of its trial setup or of its subscription. */
+    private sessionMethod(session: any): PaymentMethodSummary | null {
+        return cardSummaryOf(session?.payment_intent?.payment_method) ?? cardSummaryOf(session?.setup_intent?.payment_method)
+            ?? cardSummaryOf(session?.subscription?.default_payment_method) ?? null;
+    }
+
+    /** The card behind an event that carries only ids: one more read of the object, with the method expanded. Best effort: a failure says nothing. */
+    private async methodOfSession(sessionId: string | null): Promise<PaymentMethodSummary | null> {
+        if (!sessionId) return null;
+        try {
+            return this.sessionMethod(await this.request("GET", `/v1/checkout/sessions/${encodeURIComponent(sessionId)}?${SESSION_EXPAND}`));
+        } catch {
+            return null;
+        }
+    }
+
+    private async methodOfIntent(intentId: string | null): Promise<PaymentMethodSummary | null> {
+        if (!intentId) return null;
+        try {
+            return cardSummaryOf((await this.request("GET", `/v1/payment_intents/${encodeURIComponent(intentId)}?expand[]=payment_method`)).payment_method);
+        } catch {
+            return null;
+        }
     }
 
     /** "paid" (or nothing to pay, a trial) is paid; an expired session is canceled; the rest waits. */
@@ -373,9 +424,19 @@ export class StripeProvider implements IPaymentProvider {
         return refund ? { found: true, ...this.refundResult(refund) } : { found: false };
     }
 
-    /** Ends a subscription that Stripe renews (DELETE /v1/subscriptions/:id cancels it at once). */
+    /**
+     * Ends a subscription that Stripe renews (DELETE /v1/subscriptions/:id cancels it at once). One that is already over at Stripe
+     * (the customer canceled it there, or an earlier try did) is a success: Stripe refuses to cancel it again, so it is read.
+     */
     async cancelSubscription(providerSubscriptionId: string): Promise<void> {
-        await this.request("DELETE", `/v1/subscriptions/${encodeURIComponent(providerSubscriptionId)}`);
+        const path = `/v1/subscriptions/${encodeURIComponent(providerSubscriptionId)}`;
+        try {
+            await this.request("DELETE", path);
+        } catch (error) {
+            const current = await this.request("GET", path).catch(() => null);
+            if (current && ["canceled", "incomplete_expired"].includes(String(current.status))) return;
+            throw error;
+        }
     }
 
     /**
@@ -389,6 +450,73 @@ export class StripeProvider implements IPaymentProvider {
     /** Undoes the cancel at the end of the period (cancel_at_period_end=false): Stripe charges again when the period ends. */
     async resumeSubscription(providerSubscriptionId: string): Promise<void> {
         await this.request("POST", `/v1/subscriptions/${encodeURIComponent(providerSubscriptionId)}`, { cancel_at_period_end: "false" });
+    }
+
+    /**
+     * The company is suspended: Stripe stops charging WITHOUT ending the subscription. pause_collection[behavior]=void voids the invoices
+     * made while it is paused (the customer is never charged for them).
+     * https://docs.stripe.com/billing/subscriptions/pause-payment (read on 2026-12-07)
+     */
+    async pauseRecurring(providerSubscriptionId: string): Promise<void> {
+        await this.request("POST", `/v1/subscriptions/${encodeURIComponent(providerSubscriptionId)}`, { "pause_collection[behavior]": "void" });
+    }
+
+    /**
+     * The company is back: the pause is removed (pause_collection set to an empty value) and the next charge moves to [nextBillingAt], the
+     * end of the period Tenshi calculated (the days of the suspension are given back). Stripe's way to move it: trial_end, which "updates the
+     * billing_cycle_anchor to the trial_end value", with proration_behavior=none so no credit or charge is made now. A date that is not in
+     * the future (the period already ended) only removes the pause.
+     * https://docs.stripe.com/api/subscriptions/update (read on 2026-12-07)
+     */
+    async resumeRecurring(providerSubscriptionId: string, options: { nextBillingAt: Date | null }): Promise<ResumeRecurringResult> {
+        const form: Record<string, string> = { pause_collection: "" };
+        const at = options.nextBillingAt ? Math.floor(options.nextBillingAt.getTime() / 1000) : 0;
+        if (at > Math.floor(this.now() / 1000) + 60) {
+            form.trial_end = String(at);
+            form.proration_behavior = "none";
+        }
+        await this.request("POST", `/v1/subscriptions/${encodeURIComponent(providerSubscriptionId)}`, form);
+        return { outcome: "resumed" };
+    }
+
+    /**
+     * Phase 2.1n, a change of plan of a subscription Stripe renews. Without it Stripe would go on charging the OLD price at the end of the
+     * period (more than the customer chose after a downgrade, less after an upgrade).
+     *   Same interval: the item is re-priced in place, POST /v1/subscriptions/:id { items[0][id], items[0][price], proration_behavior=none }.
+     *     "If you don't want to prorate, set the proration_behavior option to none": nothing is charged or credited now (Tenshi charges the
+     *     difference of an upgrade itself; a downgrade starts at the end of the period) and the next invoice is the new price. With the same
+     *     interval the billing date does not move. No approval of the customer is needed.
+     *   A change applied now starts a new period in Tenshi, already charged: the next charge moves to its end with trial_end (the same
+     *     way as resumeRecurring), or Stripe would charge again on its old date for days Tenshi charged.
+     *   Another interval (monthly to yearly, or the other way), a price with no Stripe price, or a subscription without its item: Stripe
+     *     would reset the billing date and charge the whole new price at once, even with proration_behavior=none, so the subscription is
+     *     ENDED at Stripe and Tenshi renews by hand at the new price (never charged twice for the same days).
+     * https://docs.stripe.com/billing/subscriptions/change-price and https://docs.stripe.com/api/subscriptions/update (read on 2026-12-07)
+     */
+    async changeRecurringPlan(input: ChangeRecurringInput): Promise<ChangeRecurringResult> {
+        const path = `/v1/subscriptions/${encodeURIComponent(input.providerSubscriptionId)}`;
+        const ended = async (): Promise<ChangeRecurringResult> => {
+            await this.cancelSubscription(input.providerSubscriptionId);
+            return { approvalUrl: null, ended: true };
+        };
+        if (!input.providerPlanId || !input.interval) return ended();
+        const subscription = await this.request("GET", path);
+        const item = Array.isArray(subscription?.items?.data) ? subscription.items.data[0] : null;
+        const recurring = item?.price?.recurring ?? null;
+        const sameInterval = recurring !== null
+            && String(recurring.interval) === input.interval.unit
+            && Math.max(1, Number(recurring.interval_count) || 1) === Math.max(1, input.interval.count);
+        if (!item?.id || !sameInterval) return ended();
+        const form: Record<string, string> = {};
+        // Already on that price (a retry, or an undo that finds it unchanged): the item is left as it is
+        if (item.price?.id !== input.providerPlanId) {
+            Object.assign(form, { "items[0][id]": String(item.id), "items[0][price]": input.providerPlanId, "items[0][quantity]": "1" });
+        }
+        const at = input.nextBillingAt ? Math.floor(input.nextBillingAt.getTime() / 1000) : 0;
+        if (at > Math.floor(this.now() / 1000) + 60) form.trial_end = String(at);
+        if (Object.keys(form).length === 0) return { approvalUrl: null, ended: false };
+        await this.request("POST", path, { ...form, proration_behavior: "none" });
+        return { approvalUrl: null, ended: false };
     }
 
     //*************************************** */
@@ -412,7 +540,15 @@ export class StripeProvider implements IPaymentProvider {
         if (eventId === "") {
             throw new PaymentError("invalid_request", "The Stripe webhook has no event id");
         }
-        return [this.eventMeaning(eventId, String(event.type ?? ""), event.data?.object ?? {})];
+        const meaning = this.eventMeaning(eventId, String(event.type ?? ""), event.data?.object ?? {});
+        // The webhook carries ids, not the card: the brand and last 4 digits are read once, when the payment is paid
+        if (meaning.kind === "payment" && meaning.status === "succeeded") {
+            const type = String(event.type ?? "");
+            const method = type.startsWith("checkout.session.") ? await this.methodOfSession(meaning.providerPaymentId ?? null)
+                : await this.methodOfIntent(meaning.providerPaymentId ?? null);
+            if (method) meaning.paymentMethod = method;
+        }
+        return [meaning];
     }
 
     /** What one Stripe event means for Tenshi. */

@@ -63,10 +63,13 @@ export default class BillingController extends ActionController {
         try {
             const providers = PAYMENT_PROVIDER_NAMES.flatMap(name => {
                 try {
-                    const capabilities = PaymentProviderFactory.forName(name).capabilities();
+                    const provider = PaymentProviderFactory.forName(name);
+                    const capabilities = provider.capabilities();
                     // The next period is charged without the customer when the provider renews by itself or Tenshi charges the saved method
                     return [{ name, flows: capabilities.flows, renews_automatically: capabilities.subscriptions || capabilities.recurringCharges,
-                              saves_card_for_trial: capabilities.setupPaymentMethod }];
+                              saves_card_for_trial: capabilities.setupPaymentMethod,
+                              // What the front end needs to open the widget of the provider: only values that are public by design (null: none)
+                              public_config: provider.publicConfig?.() ?? null }];
                 } catch {
                     return [];
                 }
@@ -257,13 +260,18 @@ export default class BillingController extends ActionController {
                 // The prorated charge of an upgrade: a payment of purpose "change" (one per change)
                 startPayment: async (change, subscription) => {
                     const price = await getPrice(change.to_price_id);
+                    // A provider where Tenshi charges each period with a saved card (Tilopay): the difference is charged with that card, with
+                    // the rules of any charge of a saved card (an answer that is not clear leaves it "unknown", never sent twice)
+                    const savedCard = subscription.provider && subscription.payment_method_ref && !subscription.provider_subscription_id
+                        && this.services.payments.provider(subscription.provider).chargeRecurring !== undefined;
                     const started = await this.services.payments.startPayment({
                         userId: viewer.userId, customer: await this.customerOf(viewer.userId), amount: Number(change.charge),
                         currency: (price as CatalogPrice).currency, description: `Change of plan to ${subscription.plan_code}`,
-                        provider: typeof body.provider === "string" ? body.provider : null, flow: typeof body.flow === "string" ? body.flow : null,
+                        offSession: Boolean(savedCard),
+                        provider: savedCard ? subscription.provider : (typeof body.provider === "string" ? body.provider : null), flow: typeof body.flow === "string" ? body.flow : null,
                         purpose: "change", planCode: ((await planCatalog()).byId.get((price as CatalogPrice).planId))?.code ?? null, priceId: change.to_price_id,
                         organizationId: subscription.tenant_id ?? null, subscriptionId: subscription.id,
-                        paymentMethodToken: typeof body.payment_method_token === "string" ? body.payment_method_token : null,
+                        paymentMethodToken: savedCard ? subscription.payment_method_ref : (typeof body.payment_method_token === "string" ? body.payment_method_token : null),
                         manualMethod: typeof body.manual_method === "string" ? body.manual_method : null,
                         idempotencyKey: `change:${change.id}`, requestFingerprint: { change: change.id }, context,
                     });

@@ -137,6 +137,9 @@ export interface TenshiEventMap {
     // The scheduled downgrade was undone before the period ended (scheduled_price_id is null again; the plan stays as it is)
     // An admin changed the plan, the end of the period or the cancel at the period end by hand (the names of the fields, not their values)
     "subscription.updated": SubscriptionEventPayload & { fields: string[] };
+    // Phase 2.1n: what Tenshi did at the provider that renews a subscription by itself: paused it (the company was suspended), resumed it
+    // (the next charge moved to nextBillingAt when the provider can) or ended it there (it cannot move its date: Tenshi renews by hand)
+    "subscription.provider_changed": SubscriptionEventPayload & { provider: string; action: "paused" | "resumed" | "ended"; providerSubscriptionId: string; nextBillingAt: string | null };
     "subscription.change_canceled":SubscriptionEventPayload & { changeId: number; fromPriceId: number | null; toPriceId: number };
 
     // A change of plan (upgrade now, downgrade scheduled or applied), the notice before a prepaid

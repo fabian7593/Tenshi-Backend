@@ -479,7 +479,7 @@ export interface Receipt {
     lines: Array<{ description: string; quantity: number; amount: number; amount_display: string }>;
     discount: number;
     credit_applied: number;
-    payment: { id: number; reference: string; provider: string; provider_payment_id: string | null; method: { brand: string | null; last4: string | null } | null };
+    payment: { id: number; reference: string; provider: string; provider_payment_id: string | null; method: { brand: string | null; last4: string | null; type: string } | null };
     refunds: Array<{ amount: number; amount_display: string; date: string }>;
     refunded_total: number;
 }
@@ -546,7 +546,7 @@ export interface CurrentSubscription {
     renewal_notice_at: string | null;
     created_date: string;
     scheduled_change: { price_id: number; plan_code: string; plan_name: string; amount: number; amount_display: string; currency: string; interval: string | null; applies_at: string } | null;
-    payment_method: { brand: string; last4: string } | null;
+    payment_method: { brand: string; last4: string | null; type: string } | null;
 }
 
 export interface ChangeQuote {
@@ -837,7 +837,7 @@ export interface PlanAdmin {
 export interface PlansList {
     plans: Array<Plan>;
     default_plan: string;
-    payment_providers: Array<{ name: string; flows: Array<string>; renews_automatically: boolean; saves_card_for_trial: boolean }>;
+    payment_providers: Array<{ name: string; flows: Array<string>; renews_automatically: boolean; saves_card_for_trial: boolean; public_config: Record<string, unknown> | null }>;
 }
 
 export interface SubscriptionRow {

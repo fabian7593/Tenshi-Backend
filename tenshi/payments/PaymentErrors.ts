@@ -18,6 +18,7 @@ export type PaymentErrorCode =
     | "not_found"            // the payment does not exist or is not yours (404)
     | "idempotency_key_required" // a request that creates a payment or a refund without Idempotency-Key (400)
     | "idempotency_key_reused"   // the same Idempotency-Key with a different request (422)
+    | "plan_trial_mismatch"  // the trial cycle of the PayPal plan is not the trial_days of the price: nothing is created (400)
     | "payment_being_verified"   // A payment of the user is "unknown" (being reconciled): no new one now (409)
     | "provider_error"       // the provider answered a CLEAR refusal (a 4xx, a declined operation) (502)
     | "provider_unavailable"; // No clear answer (timeout, network, 5xx, an answer that cannot be read):

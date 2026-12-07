@@ -238,7 +238,7 @@ describeWithDb('e2e: the free trial asks for the card at the start or at the end
         const { events } = await paymentServices().subscriptions.runMaintenance();
         await events.publish();
         const notice = noticed.find(event => event.subscriptionId === sub.id);
-        expect(notice).toEqual(expect.objectContaining({ cardMode: 'start', chargeAmount: 1000, currency: 'USD', card: { brand: 'visa', last4: '4242' } }));
+        expect(notice).toEqual(expect.objectContaining({ cardMode: 'start', chargeAmount: 1000, currency: 'USD', card: { type: 'card', brand: 'visa', last4: '4242' } }));
     });
 
     it('one trial per owner account in both modes: a second subscription is a normal paid one', async () => {

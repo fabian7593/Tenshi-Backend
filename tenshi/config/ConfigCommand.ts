@@ -7,7 +7,7 @@ import { checkConfig, checkPasses, formatCheckResult } from "tenshi/config/Confi
 */
 
 /** What the command prints for a wrong call. */
-const USAGE = 'Usage: npm run tenshi config check -- [--env=<name>] [--production] [--strict] [--json]';
+const USAGE = 'Usage: npm run tenshi config check -- [--env=<name>] [--production] [--strict] [--json] [--online]';
 
 /** The value of --name=value in [args] (npm also hands them over as npm_config_<name>), or null. */
 function option(args: string[], name: string, env: NodeJS.ProcessEnv): string | null {
@@ -30,7 +30,7 @@ export function runConfigCommand(args: string[], env: NodeJS.ProcessEnv, log: (l
         log(USAGE);
         return 1;
     }
-    const unknown = rest.filter(arg => !/^--(env=.*|production|strict|json)$/.test(arg));
+    const unknown = rest.filter(arg => !/^--(env=.*|production|strict|json|online)$/.test(arg));
     if (unknown.length > 0) {
         log(`${unknown.length} option(s) are not options of config check. ${USAGE}`);
         return 1;

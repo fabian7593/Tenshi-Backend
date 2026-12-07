@@ -8,8 +8,10 @@
       --production     apply the production start guard (the default for --env=prod and for NODE_ENV=production)
       --strict         warnings fail the check too
       --json           print the result as JSON (names only)
+      --online         after the check, open the database and the providers' APIs and compare what is there (the trial cycle of every PayPal
+                       plan with the trial_days of its price). Only with the keys of the provider set; it never prints a value
 
-    It does not open the database. The logic is in tenshi/config/ConfigCommand.ts.
+    Without --online it does not open the database. The logic is in tenshi/config/ConfigCommand.ts.
 */
 import '../aliases';
 import { runConfigCommand } from '@TenshiJS/config/ConfigCommand';
@@ -28,4 +30,26 @@ try {
     // The file is missing or wrong: the check below says so, and the modules are not checked
     moduleRegistry.clear();
 }
-process.exit(runConfigCommand(args, process.env, line => console.log(line)));
+const code = runConfigCommand(args.filter(arg => arg !== '--online'), process.env, line => console.log(line));
+if (!args.includes('--online') || code !== 0) process.exit(code);
+
+(async () => {
+    const { connectForMaintenance } = await import('@TenshiJS/persistance/Setup');
+    const { applicationEntities } = await import('@TenshiJS/app/Entities');
+    const { onlinePaymentProblems } = await import('@TenshiJS/payments/PaymentDoctor');
+    const { default: ConfigManager } = await import('@TenshiJS/config/ConfigManager');
+    const dataSource = await connectForMaintenance(applicationEntities(ConfigManager.getInstance().getConfig()));
+    try {
+        const prices = await dataSource.query('SELECT id, trial_days, provider_price_ids, status FROM plan_prices');
+        const online = await onlinePaymentProblems(prices);
+        online.notes.forEach(note => console.log(`  note     ${note}`));
+        online.problems.forEach(problem => console.log(`  PROBLEM  ${problem}`));
+        console.log(online.problems.length === 0 ? 'OK (online): no problems.' : `FAILED (online): ${online.problems.length} problem(s).`);
+        process.exit(online.problems.length === 0 ? 0 : 1);
+    } finally {
+        await dataSource.destroy().catch(() => undefined);
+    }
+})().catch(error => {
+    console.error(`The online check failed: ${error instanceof Error ? error.message : 'error'}`);
+    process.exit(1);
+});

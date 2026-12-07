@@ -310,7 +310,7 @@ Checked against the official documentation (the tests never call a real service:
 - **PayPal** ([Orders v2](https://developer.paypal.com/docs/api/orders/v2/), [webhooks](https://developer.paypal.com/api/rest/webhooks/rest/)). `POST /v2/checkout/orders` with `payment_source.paypal.experience_context`, capture on approval, refund of the capture, `PayPal-Request-Id` as the idempotency key. The webhook is verified with `POST /v1/notifications/verify-webhook-signature`, and `webhook_event` is posted back **byte for byte** as PayPal requires: the raw text of the request goes inside the body, never a re-serialized copy.
 - **Tilopay** ([OpenAPI](https://tilopay.com/developers/openapi.json), version `v1`). `login`, `loginSdk`, `processPayment`, `consult` and `processModification` with the documented fields. Its webhooks are only a hint: the payment is read again with `consult` before anything changes.
 
-What no test can prove without an account of the provider (a sandbox run of each flow, real webhooks with real signatures, a partial refund at Tilopay) is not in the suite on purpose. You can add it as an opt-in test with your own sandbox keys in the environment, off by default.
+What no test can prove without an account of the provider (a sandbox run of each flow, real webhooks with real signatures, a partial refund at Tilopay) is not in the suite on purpose. Run it with your own sandbox keys: `npm run test:sandbox -- --provider=stripe`, off by default ([guide](../PAYMENTS-SANDBOX.md)).
 
 ### 3.2 Receipts and the trial setup (2.1k)
 
@@ -324,7 +324,7 @@ What no test can prove without an account of the provider (a sandbox run of each
 
 **Privacy.** The export of the account includes the receipts the user paid. On erase a receipt stays (the accounting of a business usually has to be kept): in single mode the buyer inside the snapshot is removed and the owner becomes the anonymous id; in multi-tenant mode the buyer is the company, so it stays, and only the person who paid is forgotten. See [Privacy](privacy.md).
 
-**The trial setup.** A free trial that asks for the card at the start (`PLANS.TRIAL_PAYMENT_METHOD = "start"`, see [Billing](billing.md#32-what-phase-21k-added-to-billing)) is a payment of purpose `trial_setup`, amount `0`. The provider **saves a payment method without charging** it (new capability `setupPaymentMethod`: `fake`, `stripe` and `tilopay` yes; `paypal` only with `RENEWAL: "automatic"`, because PayPal holds the method with a subscription that charges by itself when the trial ends; `manual` no; a provider that cannot answers `400` for this purpose). When it succeeds, inside the same transaction, billing creates the trial and the `trialing` subscription and keeps the method (and its brand and last 4 digits, for the notice). Stripe uses Checkout in subscription mode with `trial_period_days` and `payment_method_collection=always`; PayPal creates a Billing Subscription from the plan of the price (`PROVIDER_PRICE_IDS.PAYPAL`, a plan with a trial cycle that you create in PayPal) and reads the events `BILLING.SUBSCRIPTION.*` and `PAYMENT.SALE.COMPLETED`. When such a subscription renews, the provider charges it and the webhook creates the payment (and its receipt) with the plan and price of the subscription; an event that arrives twice makes one payment. **Canceling during such a trial** charges nothing and keeps the access until the trial ends, in the way each provider documents: Stripe gets `cancel_at_period_end=true` (it ends its subscription when the trial ends, with `customer.subscription.deleted`) and a resume sets it back to `false`; PayPal has no cancel at the end of the period, so its subscription is canceled at once (`POST /v1/billing/subscriptions/{id}/cancel`), Tenshi forgets it and keeps the trial until its date, and a resume keeps the trial but asks for a payment method when it ends (PayPal cannot undo a cancel). **Keep the trial cycle of the PayPal plan as long as `trial_days` of the price**: PayPal charges when its own cycle ends. PayPal marks `application_context` of the subscription call as deprecated but still accepts it; the sandbox tests of phase 2c check it. What no test can prove without an account of the provider is the same as above: only the fake provider runs end to end.
+**The trial setup.** A free trial that asks for the card at the start (`PLANS.TRIAL_PAYMENT_METHOD = "start"`, see [Billing](billing.md#32-what-phase-21k-added-to-billing)) is a payment of purpose `trial_setup`, amount `0`. The provider **saves a payment method without charging** it (new capability `setupPaymentMethod`: `fake`, `stripe` and `tilopay` yes; `paypal` only with `RENEWAL: "automatic"`, because PayPal holds the method with a subscription that charges by itself when the trial ends; `manual` no; a provider that cannot answers `400` for this purpose). When it succeeds, inside the same transaction, billing creates the trial and the `trialing` subscription and keeps the method (and its brand and last 4 digits, for the notice). Stripe uses Checkout in subscription mode with `trial_period_days` and `payment_method_collection=always`; PayPal creates a Billing Subscription from the plan of the price (`PROVIDER_PRICE_IDS.PAYPAL`, a plan with a trial cycle that you create in PayPal) and reads the events `BILLING.SUBSCRIPTION.*` and `PAYMENT.SALE.COMPLETED`. When such a subscription renews, the provider charges it and the webhook creates the payment (and its receipt) with the plan and price of the subscription; an event that arrives twice makes one payment. **Canceling during such a trial** charges nothing and keeps the access until the trial ends, in the way each provider documents: Stripe gets `cancel_at_period_end=true` (it ends its subscription when the trial ends, with `customer.subscription.deleted`) and a resume sets it back to `false`; PayPal has no cancel at the end of the period, so its subscription is canceled at once (`POST /v1/billing/subscriptions/{id}/cancel`), Tenshi forgets it and keeps the trial until its date, and a resume keeps the trial but asks for a payment method when it ends (PayPal cannot undo a cancel). **Keep the trial cycle of the PayPal plan as long as `trial_days` of the price**: PayPal charges when its own cycle ends. Since 2.1n the subscription call sends the experience of the buyer in `subscriber.payment_source.paypal.experience_context` (see [3.4](#34-pause-end-and-change-at-the-provider-and-what-the-front-end-receives-21n)). What no test can prove without an account of the provider is the same as above: only the fake provider runs end to end.
 
 | File | Look for |
 |------|----------|
@@ -361,7 +361,7 @@ Tilopay has no subscriptions of its own that fit Tenshi (the plans, the prices, 
 - **`"automatic"`.** A recurring price is bought with a **PayPal subscription** from the plan you made at PayPal for that price (`PROVIDER_PRICE_IDS.PAYPAL`, `P-...`; a price without it answers `400`). PayPal charges every period by itself and tells Tenshi with `PAYMENT.SALE.COMPLETED` (renewed), `BILLING.SUBSCRIPTION.PAYMENT.FAILED` (past due) and `BILLING.SUBSCRIPTION.CANCELLED`. Cancel and resume reach PayPal (see Billing).
 - **It only changes the purchases made after the change.** A subscription that exists keeps the way it renews: one bought with `"manual"` stays paid by hand if you switch to `"automatic"`, and the other way round. `GET /plans` says it per provider (`renews_automatically`) and `GET /app/capabilities` as `billing.paypal_renewal`.
 - **The trap of the first charge.** A PayPal subscription with no trial charges right when it is approved, and `PAYMENT.SALE.COMPLETED` for that charge arrives like a renewal. Tenshi does not take it as one: an active subscription in the first half of its period ignores a sale that may be the one that opened it.
-- **A change of plan** (`purpose: "change"`) with PayPal in `"automatic"` or with Tilopay is **not** done through the provider in this phase: use the plan change of Billing with a provider that can do it, or cancel and buy the other plan. It is a known limit.
+- **A change of plan** (`purpose: "change"`) goes through the provider too since 2.1n: with Tilopay the difference is charged with the card on file, with Stripe the subscription is re-priced for its next invoice, and with PayPal "automatic" its subscription is ended (Tenshi renews by hand). See [3.4](#34-pause-end-and-change-at-the-provider-and-what-the-front-end-receives-21n).
 
 *Which one do I choose?*
 
@@ -382,6 +382,77 @@ Sources, read on 2026-12-06: the [PayPal Subscriptions API](https://developer.pa
 | `test/unit/TilopayProvider.test.ts` | the tokenize page, the return with and without an amount, approved, declined and lost charges, the renewal charge, the card removal |
 | `test/unit/PayPalProvider.test.ts` | `RENEWAL` manual and automatic, the plan id, the events of a subscription |
 | `test/e2e/RenewalNotices.e2e.test.ts` | the Tilopay card end to end with a stub (save, first charge, renewal, decline, unknown, removal) and the first charge of PayPal |
+
+### 3.4 Pause, end and change at the provider, and what the front end receives (2.1n)
+
+#### A subscription the provider renews (Stripe, PayPal "automatic")
+
+Until 2.1n a suspended company stopped Tenshi's own jobs, but **the provider kept charging**. Now Tenshi tells the provider (after the commit, never inside the transaction; the optional methods `pauseRecurring`, `resumeRecurring` and `changeRecurringPlan` of the adapter):
+
+| When | Stripe | PayPal | Tilopay (Tenshi charges the card on file) |
+|------|--------|--------|-------------------------------------------|
+| **Suspend a company** | `pause_collection[behavior]=void`: nothing is charged and no invoice is paid | `POST /v1/billing/subscriptions/{id}/suspend` | nothing to call: Tenshi's own jobs are paused (`paused_at`) |
+| **Reactivate** | the pause is removed and the next charge goes to the **new end of the period** that Tenshi calculated (`trial_end` with `proration_behavior=none`) | the subscription is **ended** at PayPal and Tenshi renews by hand (the notice to pay): PayPal's `activate` has no date, so it would charge on its old date, for days that Tenshi gave back | the jobs run again with the new end of the period |
+| **Close a company now** | the subscription is canceled at once | canceled at once | the card is removed when the subscription ends |
+| **Close, scheduled** | `cancel_at_period_end`: nothing more is charged | canceled at once (it has no end-of-period cancel); the access stays until the period ends | the same as any cancel |
+| **Upgrade (paid difference)** | Tenshi charges the difference as a payment, then the Stripe item is **re-priced** in place (`items[0][price]` with `proration_behavior=none`): nothing more is charged now and the next invoice is the new price. The upgrade starts a new period in Tenshi (already charged), so the next charge also moves to **its end** (`trial_end`, as when reactivating): Stripe never charges again for those days | the difference is paid as a payment and the PayPal subscription is **ended** (it would charge the old price); Tenshi renews by hand | the difference is **charged with the card on file** (`chargeRecurring`) with the rules of any charge: with no clear answer the payment is `unknown` and is **never sent twice** |
+| **Downgrade (at the period end)** | re-priced the same way when it is scheduled: the next invoice is the lower price. **Undoing** the downgrade re-prices it back | the PayPal subscription is **ended** and Tenshi renews by hand at the lower price | nothing to call: the renewal charges the new price |
+| **Another interval** (monthly ↔ yearly) | the Stripe subscription is **ended** and Tenshi renews by hand: Stripe resets the billing date and bills the whole new price at once when the interval changes, even with `proration_behavior=none`, which would charge twice | ended (as any change) | as any change |
+
+- **Why PayPal is ended and not revised.** PayPal's `revise` needs the buyer's approval at a PayPal page. A buyer who never approves keeps the **old** plan, so PayPal would charge the old price: more than the customer chose after a downgrade. It also cannot charge the difference of an upgrade or move a date. Ending it can never charge a wrong amount; the cost is that the customer pays each period with the notice (one click) instead of automatically.
+- **Stripe without a Stripe price** for the new Tenshi price (`provider_price_ids.STRIPE` empty), or a subscription whose item cannot be read: it is ended too, for the same reason.
+- **When the provider fails** during a change, the change still happens in Tenshi and the provider's subscription is **ended** instead, so it can never charge a price the customer did not choose (the failure goes to the log; if ending fails too, it is logged as an error to look at).
+
+- **A failure at the provider never blocks the company.** Suspending, reactivating and closing finish in Tenshi; the failure goes to the log and the job tries again (`subscriptions.provider_paused_at` says what the provider already did, so a run only does what is missing and a second run does nothing).
+- **A provider without `pauseRecurring`** (or any capability) is **ended** and Tenshi renews by hand; when the company has no saved card the notice to pay asks for it.
+- **Audit and event**: every call that changes the provider is the event `subscription.provider_changed` (`provider`, `action` = `paused` | `resumed` | `ended`, `providerSubscriptionId`, `nextBillingAt`), audited.
+- Migration `ProviderPause` (`subscriptions.provider_paused_at`). See [ADR 0027](../adr/0027-pause-and-end-subscriptions-at-the-provider.md).
+
+*Which one do I choose?*
+
+| If... | Pick |
+|-------|------|
+| You suspend companies often (chargebacks, abuse) and want the provider to stop at once | Stripe (it pauses and resumes **with a date**) |
+| You use PayPal "automatic" and a company is reactivated or changes plan | accept that PayPal is ended and the customer pays the next period by hand; the other choice is charging days the customer did not have, or a price they did not choose |
+| Your customers change plan often and you want renewals to stay automatic | Stripe with a Stripe price for every Tenshi price (`provider_price_ids.STRIPE`), and the same interval on both sides of a change |
+| You want the least work around suspensions | Tilopay or PayPal `"manual"` (Tenshi charges, so a pause is only Tenshi's own) |
+
+Pausing a subscription at the provider is **standard** (Stripe documents `pause_collection` exactly for this). Moving the next charge with `trial_end` is the way Stripe documents to change the date without a proration; PayPal has no equivalent, which is why it is ended. Changing the price of the item with `proration_behavior=none` is how Stripe documents a change of price with no charge now ([change the price](https://docs.stripe.com/billing/subscriptions/change-price), read on 2026-12-07).
+
+#### The brand and last 4 digits, and the wallet
+
+`GET /me/subscription` shows `subscription.payment_method`: `{ type, brand, last4 }`. Stripe says it in the payment method of the intent or the session (`card.brand`, `card.last4`, asked with `expand`), and in the webhook; PayPal in `payment_source.card` (`brand`, `last_digits`) or, for a subscription, in the subscriber. With the **PayPal wallet** there is no card: `type: "wallet"`, `brand: "paypal"`, `last4: null`. `type` is new and optional (`"card"` when it is missing); `last4` can now be `null`, so a front end must not print `•••• null`: it shows the brand alone for a wallet. Only the brand and the last 4 digits are stored, as before.
+
+#### What the front end receives (public keys and `next_action`)
+
+`GET /plans` has, for each enabled provider, `public_config`: the values the front end needs to open the provider's widget, and only values that the provider documents as public (never a secret; a test fails when a key of the secrets shows up in that answer).
+
+| Provider | `public_config` | `next_action` of each flow |
+|----------|-----------------|----------------------------|
+| Stripe | `{ publishable_key }` (`PAYMENTS.PROVIDERS.STRIPE.PUBLISHABLE_KEY`) | `embedded`: `client_secret` and `publishable_key` for the Payment Element; `authenticate` (3-D Secure of the direct flow): `client_secret` for `stripe.handleNextAction` and `url` as a fallback; `redirect`: the Checkout `url` |
+| PayPal | `{ client_id }` | `redirect`: `url` (the approval page) and also `provider`, `order_id` or `subscription_id`, for the PayPal buttons |
+| Tilopay | `null` (its SDK token comes in the payment) | `embedded`: `sdk_token` and `expires_in`; `redirect`: the page `url` (it saves the card; see 3.3) |
+
+When a provider has no public value `public_config` is `null`. The contract (`openapi.json`) says it.
+
+#### What 2.1n checks in PayPal and Tilopay
+
+- **`application_context`** of the creation of a subscription is marked deprecated in the schema of PayPal (read on 2026-12-07, [Subscriptions API schema](https://developer.paypal.com/docs/api/subscriptions/v1/)); the adapter sends `subscriber.payment_source.paypal.experience_context` instead. **The sandbox of 2c must confirm it** (PayPal's page names the field but this has no account behind it).
+- **The trial cycle of the PayPal plan must be as long as `trial_days` of the price.** PayPal charges when its own cycle ends, so a plan with another length charges on another date. The adapter reads the plan (`GET /v1/billing/plans/{id}`) when a subscription with a trial is created and answers `400` with the code `plan_trial_mismatch` instead of creating it, and `npm run tenshi config check -- --online` reads every plan of a price with a trial and lists the ones that differ (it needs the keys and the database).
+- **Tilopay: a token cannot be checked without charging.** The public OpenAPI of Tilopay (read on 2026-12-07) has `processTokenize`, `processRecurrentPayment`, `consult` and `card-remove`, and none of them reads a token without a charge. So the trial with the card at the start (`PLANS.TRIAL_PAYMENT_METHOD = "start"`) still trusts the return of the browser; `config check` now **warns** when Tilopay is enabled and the mode is `"start"`. Ask Tilopay support: whether a token can be validated without charging, the algorithm of `OrderHash`, what an HTTP `300` means in `processRecurrentPayment` and whether the USD 0.10 validation can be turned off.
+
+#### Testing it against the real providers
+
+The unit tests use fetch doubles. To run a real sandbox of one provider with your own test keys (off by default): [Testing the payment providers against their sandbox](../PAYMENTS-SANDBOX.md) (`npm run test:sandbox -- --provider=stripe`).
+
+Sources, read on 2026-12-07: Stripe [pause payment collection](https://docs.stripe.com/billing/subscriptions/pause-payment), [update a subscription](https://docs.stripe.com/api/subscriptions/update) and [expanding objects](https://docs.stripe.com/api/expanding_objects); PayPal [Subscriptions API](https://developer.paypal.com/docs/api/subscriptions/v1/) (suspend, activate, cancel, revise, plans) and [Orders API](https://developer.paypal.com/docs/api/orders/v2/) (`payment_source`); Tilopay [OpenAPI](https://tilopay.com/developers/openapi.json).
+
+| File | Look for |
+|------|----------|
+| `test/unit/ProviderRecurring.test.ts` | the Stripe pause and resume, the Stripe re-price (same interval) or end (another interval, no price), the PayPal suspend and end, the card and the wallet, the public values, the trial cycle |
+| `test/e2e/ProviderRecurring.e2e.test.ts` | suspend, reactivate and close a company with a subscription the provider renews (doubles), a provider that fails, a provider with no pause |
+| `test/e2e/ProviderChange.e2e.test.ts` | the change of plan with Tilopay (saved card, a declined card) and PayPal (upgrade and downgrade), the card of Stripe and the wallet of PayPal in `GET /me/subscription`, and no secret in `GET /plans` |
+| `test/sandbox/Provider.sandbox.test.ts` | the real sandbox of one provider (off by default) |
 
 ## 4. Why it was built this way
 

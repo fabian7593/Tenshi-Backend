@@ -30,6 +30,9 @@ import { OrganizationRuleError, organizationRule } from "@TenshiJS/builtin/organ
       prepaid                    it is paid until its last period ends: it closes then (nothing recurring to stop, it never renews)
       lifetime                   closes at once: one payment for ever has no "last paid day" to wait for, and nothing is refunded
 
+    A subscription that the provider renews by itself (Stripe, PayPal "automatic") is also ended at the provider when the company closes now
+    (after the commit), and its charges stop when the closing is scheduled (cancel at the end of the period): the provider never charges a
+    closed company.
     Closing never deletes anything (status = closed, closed_date, closed_by). The credits left when it closes are lost
     (a row "expire" in the ledger of the wallet). The same ClosingPlan (tenshi/billing/ClosingPlan.ts) answers the preview and
     the real closing, so the screen never promises what the closing does not do.
@@ -216,13 +219,15 @@ export class OrganizationClosingService {
      */
     private async closeNow(id: string, userId: string | null, context: EventContext, byJob: boolean, now: Date = new Date()): Promise<ClosingResult | null> {
         const billing = new PendingEvents();
+        let endedSubscription: Subscription | null = null;
         const done = await runWithTenant(id, () => withTransaction(async () => {
             const current = await this.organizations.lockOrganization(id);
             if (current === null || current.status === "closed") return null;
             if (byJob && (!isScheduled(current) || new Date(current.closing_at as Date) > now)) return null;
             if (this.billingOn()) {
-                const ended = await this.subscriptions.endOwnerNow(id, context);
-                if (ended) billing.addAll(ended.events);
+                // The provider that renews it by itself is ended after the commit (below): never an HTTP call inside the transaction
+                const ended = await this.subscriptions.endOwnerNow(id, context, false);
+                if (ended) { billing.addAll(ended.events); endedSubscription = ended.subscription; }
             }
             const creditsLost = this.creditsOn()
                 ? await creditService().forfeit(organizationOwner(id), "the organization was closed", `closure:${id}`) : 0;
@@ -237,6 +242,8 @@ export class OrganizationClosingService {
         }));
         if (done === null) return null;
         forgetOrganizationStatus(id);
+        // A closing never leaves a charge behind: Stripe or PayPal stop renewing the subscription (a failure is logged, never blocks)
+        if (this.billingOn() && endedSubscription !== null) await this.subscriptions.endAtProvider(endedSubscription);
         await billing.publish();
         await markSessionsEnded(done.sessions);
         return { id, status: "closed", closes_at: null, sessions_ended: done.sessions.length, credits_lost: done.creditsLost };

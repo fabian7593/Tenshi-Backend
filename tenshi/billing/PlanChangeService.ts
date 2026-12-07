@@ -135,8 +135,13 @@ export class PlanChangeService {
         const { change, subscription } = decided;
         if (change.status !== "pending_payment") {
             events.add("subscription.changed", this.changedEvent(subscription, change, request.context));
+            // A subscription the provider renews by itself: its next charge must be the price chosen, never the old one (Stripe re-prices,
+            // PayPal ends it and Tenshi renews by hand). A downgrade waits for the end of the period; a change with no charge applies now.
+            const atProvider = await this.subscriptions.changeAtProvider(subscription, target, change.status === "scheduled" ? "next_cycle" : "now", request.context);
+            events.addAll(atProvider.events);
+            const approval = atProvider.approvalUrl;
             await events.publish();
-            return { change, subscription, payment: null, nextAction: { type: "none" }, created: true };
+            return { change, subscription, payment: null, nextAction: approval ? { type: "redirect", url: approval } : { type: "none" }, created: true };
         }
         // The prorated charge: the change applies when its payment succeeds (applySucceededPayment)
         const started = request.startPayment ? await request.startPayment(change, subscription).catch(async (error) => {

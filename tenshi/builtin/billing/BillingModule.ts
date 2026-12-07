@@ -75,7 +75,7 @@ export const billingModule = defineModule({
         // The important changes of the catalog
         "plan.created", "plan.updated", "plan.archived", "plan.deleted",
         "plan_price.created", "plan_price.updated", "plan_price.archived", "plan_price.deleted",
-        "subscription.changed", "subscription.resumed", "subscription.change_canceled", "subscription.updated", "coupon.redeemed", "billing_details.updated",
+        "subscription.changed", "subscription.resumed", "subscription.change_canceled", "subscription.updated", "subscription.provider_changed", "coupon.redeemed", "billing_details.updated",
         "coupon.created", "coupon.updated", "coupon.archived", "coupon.deleted",
     ],
 });

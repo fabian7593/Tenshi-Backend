@@ -21,8 +21,12 @@ import { OrganizationRuleError, organizationRule } from "@TenshiJS/builtin/organ
         failed charge, no dunning email, no expiry. The credits are kept;
       - the owner gets an email with the reason (the module notification listens to organization.suspended);
       - a closing that was scheduled stays scheduled: it closes on its day, suspended or not.
+      - a subscription that the PROVIDER renews by itself (Stripe, PayPal "automatic") is paused at the provider too, after the commit (Stripe
+        pause_collection void, PayPal suspend), or it would keep charging. A provider that fails never stops the suspension: it is
+        logged and the job tenshi:subscriptions finishes it.
     Reactivating it clears the suspension, runs billing again giving the paid days back (the period end moves forward by the time
-    it was suspended), and tells the owner. Nothing is ever deleted.
+    it was suspended), and tells the owner. The provider charges again from the new date (Stripe), or its subscription is ended and the owner pays each period
+    (PayPal cannot move its date). Nothing is ever deleted.
 
     Every change is one transaction under the lock of the company row; its events arrive after the commit.
 */
@@ -58,6 +62,17 @@ export class OrganizationSuspensionService {
         return moduleRegistry.isActive("billing");
     }
 
+    /** After the commit: the provider that renews the subscription by itself is told (never blocks the suspension: see syncProviderPause). */
+    private async syncProvider(id: string, context: EventContext): Promise<void> {
+        if (!this.billingOn()) return;
+        try {
+            const events = await runWithTenant(id, () => this.subscriptions.syncProviderPause(id, context));
+            await events.publish();
+        } catch {
+            // The job tenshi:subscriptions finishes what is left (provider_paused_at says what)
+        }
+    }
+
     /** POST /organization/suspend?id= { reason }: [id] is suspended by [actorId] (409 already_suspended or organization_closed; 404 when it does not exist). */
     async suspend(actorId: string, id: string, reason: string, context: EventContext, now: Date = new Date()): Promise<SuspendResult> {
         const sessionsEnded = await runWithTenant(id, () => withTransaction(async () => {
@@ -75,6 +90,7 @@ export class OrganizationSuspensionService {
         }));
         forgetOrganizationStatus(id);
         await markSessionsEnded(sessionsEnded.ended);
+        await this.syncProvider(id, context);
         return {
             id, status: "suspended", suspended_at: now.toISOString(), suspended_reason: reason,
             sessions_ended: sessionsEnded.ended.length, billing_paused: sessionsEnded.paused,
@@ -98,6 +114,7 @@ export class OrganizationSuspensionService {
             return { billingResumed: billing.resumed, daysGivenBack };
         }));
         forgetOrganizationStatus(id);
+        await this.syncProvider(id, context);
         return { id, status: "active", billing_resumed: result.billingResumed, days_given_back: result.daysGivenBack };
     }
 }

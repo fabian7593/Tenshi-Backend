@@ -14482,7 +14482,7 @@
         "tags": [
           "billing"
         ],
-        "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. POST /me/subscription/change/cancel undoes it. subscription.payment_method is { brand, last4 } of the card that paid the subscription last, only what the provider told (the fake provider and Tilopay say it; the Stripe and PayPal adapters do not report the card yet); null is normal (a bank transfer, a provider that tells nothing). trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization.",
+        "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. POST /me/subscription/change/cancel undoes it. subscription.payment_method is { type, brand, last4 } of how the subscription was paid last (type \"card\": brand and last 4 digits; type \"wallet\": the PayPal account, brand \"paypal\" and last4 null), only what the provider told (the fake provider and Tilopay say it; the Stripe and PayPal adapters do not report the card yet); null is normal (a bank transfer, a provider that tells nothing). trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization.",
         "security": [
           {
             "bearerAuth": [],
@@ -14595,6 +14595,7 @@
                         "applies_at": "2027-01-01T09:00:00.000Z"
                       },
                       "payment_method": {
+                        "type": "card",
                         "brand": "visa",
                         "last4": "4242"
                       }
@@ -15164,6 +15165,7 @@
                     "created_date": "2026-12-01T09:00:00.000Z",
                     "scheduled_change": null,
                     "payment_method": {
+                      "type": "card",
                       "brand": "visa",
                       "last4": "4242"
                     }
@@ -23446,7 +23448,10 @@
                           "redirect"
                         ],
                         "renews_automatically": true,
-                        "saves_card_for_trial": true
+                        "saves_card_for_trial": true,
+                        "public_config": {
+                          "publishable_key": "pk_test_51Nxxxx"
+                        }
                       }
                     ]
                   },
@@ -35222,6 +35227,14 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "card",
+                          "wallet"
+                        ],
+                        "description": "card (default) or wallet: the PayPal account (brand paypal, last4 null). Added in 2.1n"
                       }
                     }
                   },
@@ -35724,11 +35737,27 @@
                 "properties": {
                   "brand": {
                     "type": "string",
-                    "description": "visa, mastercard... as the provider said it"
+                    "description": "visa, mastercard... as the provider said it; \"paypal\" for the PayPal wallet"
                   },
                   "last4": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "description": "The last 4 digits"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The last 4 digits of a card; null for a wallet (PayPal has no card number to show)"
+                  },
+                  "type": {
                     "type": "string",
-                    "description": "The last 4 digits"
+                    "enum": [
+                      "card",
+                      "wallet"
+                    ],
+                    "description": "card: brand and last4 of a card; wallet: the PayPal account of the customer (brand \"paypal\", last4 null). Added in 2.1n: a client that ignores it keeps working with cards"
                   }
                 }
               },
@@ -35736,7 +35765,7 @@
                 "type": "null"
               }
             ],
-            "description": "The card that paid the subscription last, only what the provider told (brand and last 4 digits); null when it told nothing (a bank transfer, a provider that does not say)"
+            "description": "How the subscription was paid last, only what the provider told (brand and last 4 digits of a card, or the PayPal wallet); null when it told nothing (a bank transfer, a provider that does not say)"
           }
         }
       },
@@ -37491,7 +37520,8 @@
                 "name",
                 "flows",
                 "renews_automatically",
-                "saves_card_for_trial"
+                "saves_card_for_trial",
+                "public_config"
               ],
               "properties": {
                 "name": {
@@ -37510,6 +37540,20 @@
                 "saves_card_for_trial": {
                   "type": "boolean",
                   "description": "true: the provider can save a payment method without charging it, so a free trial can ask for the card at the start (PLANS.TRIAL_PAYMENT_METHOD \"start\")"
+                },
+                "public_config": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "What the front end needs to open the widget of the provider, only values that are public by design at the provider (Stripe: { publishable_key } for Stripe.js; PayPal: { client_id } for its JS SDK). null when the provider needs nothing (Tilopay: its SDK token comes in the next_action) or the value is not set. Never a secret key. Added in 2.1n"
                 }
               }
             },

@@ -440,6 +440,15 @@ Válida significa: el plan existe, está `active` y es público, y el precio (si
 
 Decirle al servidor lo que quisiste, en vez de dejar que lo adivine por el estado, es la **práctica común** para botones que pueden costar dinero.
 
+### 3.6 Lo que la fase 2.1n agregó a la facturación
+
+- **Una suscripción que renueva el proveedor por su cuenta** (Stripe, PayPal «automatic») ahora se pausa en el proveedor mientras la empresa está suspendida, se reanuda (o se termina, en PayPal) al reactivarla y se termina cuando la empresa se cierra. El job de mantenimiento termina lo que un proveedor que falló no hizo (`subscriptions.provider_paused_at`; el job responde `providerSynced`). Evento `subscription.provider_changed`, auditado.
+- **Un cambio de plan** con Tilopay se cobra con la tarjeta guardada; con Stripe la suscripción cambia de precio para que su próxima factura sea el precio elegido (una subida después de pagar la diferencia, con el próximo cobro movido al fin del periodo nuevo; una bajada al programarla; y de vuelta si la bajada se deshace), o se termina si cambia el intervalo; con PayPal «automatic» la suscripción de PayPal se termina y Tenshi renueva a mano (el aviso para pagar cada periodo). El proveedor nunca sigue cobrando un precio que el cliente no eligió. `POST /me/subscription/change` tiene el mismo cuerpo y las mismas reglas de `Idempotency-Key`; su `next_action` es `none` cuando no se cobra nada ahora.
+- **`subscription.payment_method`** ahora se llena con Stripe y PayPal y trae `type` (`"card"` o `"wallet"`); `last4` es `null` en la billetera de PayPal.
+- **`GET /plans`** trae `public_config` de cada proveedor (la llave publicable de Stripe, el client id de PayPal).
+
+Los detalles, la tabla de lo que hace cada proveedor y las razones: [Pagos 3.4](payments.md#34-pausar-terminar-y-cambiar-en-el-proveedor-y-qué-recibe-el-front-end-21n) y la [ADR 0027](../adr/0027-pause-and-end-subscriptions-at-the-provider.md).
+
 ## 4. Por qué se hizo así
 
 - **El catálogo es dato, no configuración.** Un cambio de precio en un archivo JSON necesita un despliegue y no se puede auditar ni lo puede hacer un admin. En tablas queda auditado y en vivo. Costo: una caché con una marca de invalidación, y reglas como "un precio usado nunca se edita", porque los clientes antiguos deben conservar lo que compraron.

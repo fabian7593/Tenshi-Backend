@@ -108,7 +108,7 @@ files) and it exits with a code other than 0 when something is wrong. It does no
 | A secret that is empty in the environment, with the variable that fills it | warning (problem with the guard) |
 | A secret written in a file that is committed | warning |
 
-Options: `--env=<name>` (or `TENSHI_ENV`), `--production`, `--strict` (warnings fail too) and `--json`. From the build (Docker, a
+Options: `--env=<name>` (or `TENSHI_ENV`), `--production`, `--strict` (warnings fail too), `--json` and `--online` (reads the PayPal plans of the prices that have a trial and lists the ones whose trial cycle is not as long as `trial_days`; it needs the PayPal keys and the database). It also warns when Tilopay is enabled and `PLANS.TRIAL_PAYMENT_METHOD` is `"start"`: Tilopay has no call to check a card token, so the trial trusts the return of the browser. From the build (Docker, a
 server) use `npm run config:check:prod`.
 
 A key whose name is `//` (for example `EMBEDDINGS."//"`) is a comment: Tenshi ignores it.
@@ -1035,14 +1035,14 @@ Provider names are upper-cased (`stripe` becomes `STRIPE`).
 | `PAYMENTS.PROVIDERS.FAKE.CHECKOUT_URL` | string (URL) | `"https://checkout.fake.invalid/pay"` | live | — | Address of its pretend checkout. |
 | `PAYMENTS.PROVIDERS.STRIPE.ENABLED` | boolean | `false` | live | — | Stripe: direct (with 3-D Secure), Checkout (redirect) and Payment Element (embedded). |
 | `PAYMENTS.PROVIDERS.STRIPE.SECRET_KEY` | string (secret) | — | live | `TENSHI_PAYMENTS_STRIPE_SECRET_KEY` | Secret key of your account. |
-| `PAYMENTS.PROVIDERS.STRIPE.PUBLISHABLE_KEY` | string | `""` | live | `TENSHI_PAYMENTS_STRIPE_PUBLISHABLE_KEY` | Publishable key, sent to the front end in the embedded flow. |
+| `PAYMENTS.PROVIDERS.STRIPE.PUBLISHABLE_KEY` | string | `""` | live | `TENSHI_PAYMENTS_STRIPE_PUBLISHABLE_KEY` | Publishable key, sent to the front end in the embedded flow and in `public_config` of `GET /plans` (it is public by design). |
 | `PAYMENTS.PROVIDERS.STRIPE.WEBHOOK_SECRET` | string (secret) | — | live | `TENSHI_PAYMENTS_STRIPE_WEBHOOK_SECRET` | Signing secret of your webhook endpoint (`whsec_...`). |
 | `PAYMENTS.PROVIDERS.STRIPE.API_URL` | string (URL) | `"https://api.stripe.com"` | live | — | API address (tests point it to a double). |
 | `PAYMENTS.PROVIDERS.STRIPE.API_VERSION` | string | `"2026-11-18.endive"` | live | — | Stripe API version sent in the `Stripe-Version` header of every call (an upgrade of your account never changes the integration by surprise). Set the same version on your webhook endpoint in the Stripe dashboard. |
 | `PAYMENTS.PROVIDERS.STRIPE.WEBHOOK_TOLERANCE_SECONDS` | number | `300` | live | — | Oldest accepted `Stripe-Signature` timestamp. |
 | `PAYMENTS.PROVIDERS.PAYPAL.ENABLED` | boolean | `false` | live | — | PayPal Orders v2 (redirect). |
 | `PAYMENTS.PROVIDERS.PAYPAL.MODE` | `"sandbox"` or `"live"` | `"sandbox"` | live | — | Picks the PayPal host. |
-| `PAYMENTS.PROVIDERS.PAYPAL.CLIENT_ID` | string | — | live | `TENSHI_PAYMENTS_PAYPAL_CLIENT_ID` | Client id of your REST app. |
+| `PAYMENTS.PROVIDERS.PAYPAL.CLIENT_ID` | string | — | live | `TENSHI_PAYMENTS_PAYPAL_CLIENT_ID` | Client id of your REST app (public by design: `public_config` of `GET /plans` shows it for the PayPal buttons). |
 | `PAYMENTS.PROVIDERS.PAYPAL.CLIENT_SECRET` | string (secret) | — | live | `TENSHI_PAYMENTS_PAYPAL_CLIENT_SECRET` | Its secret. |
 | `PAYMENTS.PROVIDERS.PAYPAL.WEBHOOK_ID` | string | — | live | `TENSHI_PAYMENTS_PAYPAL_WEBHOOK_ID` | Id of the webhook you created at PayPal; it is needed to verify every event. |
 | `PAYMENTS.PROVIDERS.PAYPAL.RENEWAL` | `"manual"` or `"automatic"` | `"manual"` | live | — | How a recurring plan renews with PayPal. `"manual"`: one PayPal order per payment; the customer pays each period and gets a notice (`PLANS.RENEWAL_NOTICE_DAYS`); PayPal does not hold the card of a free trial (`PLANS.TRIAL_PAYMENT_METHOD = "start"` needs another provider). `"automatic"`: a PayPal subscription charges each period by itself and can hold the card of a trial; every price needs the id of its PayPal plan in `PROVIDER_PRICE_IDS.PAYPAL` (`P-...`). It only changes the purchases made after the change: subscriptions that already exist keep the way they renew. `GET /app/capabilities` shows it as `billing.paypal_renewal`. `tenshi init --paypal-renewal=manual\|automatic`. See [Payments](modules/payments.md#paypal-renewal-manual-or-automatic). |

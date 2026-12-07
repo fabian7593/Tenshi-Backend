@@ -17,6 +17,7 @@ import { graceEndsAt, nextRetryAt, renewsAutomatically, retryDaysOf } from "tens
 import { CouponService, useCouponRedemption } from "tenshi/billing/CouponService";
 import { PaymentMethodSummary } from "tenshi/payments/PaymentTypes";
 import { PaymentProviderFactory } from "tenshi/payments/PaymentProviderFactory";
+import { IPaymentProvider } from "tenshi/payments/providers/IPaymentProvider";
 import { insertLogBackend } from "tenshi/utils/logsUtils";
 
 /*
@@ -68,6 +69,8 @@ export interface MaintenanceResult {
     trialNotices: number;
     /** Notices (and last-day reminders) to pay the next period, for owners that pay each period by hand */
     renewalNotices: number;
+    /** Phase 2.1n: calls to the provider (pause, resume) that a failure left half done and this run finished */
+    providerSynced: number;
 }
 
 /** The time zone of the billing calendar (PLANS.TIMEZONE). */
@@ -378,6 +381,8 @@ export class SubscriptionService {
                                                           ...(via ? { via } : {}) });
             return saved;
         });
+        // The provider was told the lower price when the downgrade was scheduled (Stripe): it goes back to the price the subscription keeps
+        events.addAll((await this.changeAtProvider(subscription, await getPrice(subscription.price_id), "next_cycle", context)).events);
         return { subscription, events };
     }
 
@@ -417,11 +422,155 @@ export class SubscriptionService {
      * A subscription that ended in Tenshi while the provider still renews it (a cancel the provider did not take): it is ended at the
      * provider too, so nothing is charged after the end. Best effort; a provider that already ended it answers an error that is ignored.
      */
-    private async endAtProvider(subscription: Subscription): Promise<void> {
+    async endAtProvider(subscription: Subscription): Promise<void> {
         if (!subscription.provider || !subscription.provider_subscription_id) return;
         await Promise.resolve()
             .then(() => PaymentProviderFactory.forName(subscription.provider as string).cancelSubscription?.(subscription.provider_subscription_id as string))
-            .catch(() => undefined);
+            .catch((error) => insertLogBackend("endAtProvider", "SubscriptionService",
+                `The provider ${subscription.provider} did not end subscription ${subscription.id}: ${error instanceof Error ? error.message : String(error)}`,
+                502, "ERROR", null, null).catch(() => undefined));
+    }
+
+    //*************************************** */
+    //   Phase 2.1n: the provider that charges by itself, while the company is suspended or the plan changes
+    //*************************************** */
+
+    /**
+     * What the company [ownerId] being suspended (or reactivated) means for a subscription the PROVIDER renews (Stripe, PayPal "automatic"):
+     * the provider keeps charging unless it is told. After the commit of the suspension (never an HTTP call inside a transaction) the
+     * provider is asked to pause (suspended) or to resume (reactivated). A failure never stops the suspension or the reactivation: it is
+     * logged and the job tenshi:subscriptions finishes it (the state is provider_paused_at, so every step is idempotent).
+     */
+    async syncProviderPause(ownerId: string, context: EventContext = systemContext()): Promise<PendingEvents> {
+        const events = new PendingEvents();
+        const current = await this.repository.currentOf(ownerId);
+        if (current) await this.syncProviderPauseOf(current, events, context);
+        return events;
+    }
+
+    /**
+     * One subscription: paused in Tenshi and not at the provider = pause it there; running in Tenshi and paused at the provider = resume it
+     * there, with the end of the period Tenshi calculated as the next charge date. A provider that cannot pause is ended (Tenshi renews by
+     * hand, and asks for a method when there is none). Answers what was done ("failed": nothing changed, the job tries again).
+     */
+    async syncProviderPauseOf(subscription: Subscription, events: PendingEvents, context: EventContext = systemContext()):
+        Promise<"paused" | "resumed" | "ended" | "none" | "failed"> {
+        const providerSubscriptionId = subscription.provider_subscription_id;
+        if (!subscription.provider || !providerSubscriptionId) {
+            // Nothing is held at a provider any more (it was ended): there is nothing left to pause or resume
+            if (subscription.provider_paused_at) await this.repository.setProviderPaused(subscription.id, null, null);
+            return "none";
+        }
+        const wantPause = Boolean(subscription.paused_at) && !subscription.provider_paused_at;
+        const wantResume = !subscription.paused_at && Boolean(subscription.provider_paused_at);
+        if (!wantPause && !wantResume) return "none";
+        try {
+            const provider = PaymentProviderFactory.forName(subscription.provider);
+            let action: "paused" | "resumed" | "ended";
+            if (wantPause) {
+                if (provider.pauseRecurring) {
+                    await provider.pauseRecurring(providerSubscriptionId);
+                    action = "paused";
+                } else if (provider.cancelSubscription) {
+                    // It cannot pause: it is ended there and Tenshi goes on with its own charge (a saved method) or asks for one at the end
+                    await provider.cancelSubscription(providerSubscriptionId);
+                    action = "ended";
+                } else {
+                    return "none";
+                }
+            } else {
+                const result = provider.resumeRecurring
+                    ? await provider.resumeRecurring(providerSubscriptionId, { nextBillingAt: new Date(subscription.current_period_end) })
+                    : { outcome: "ended" as const };
+                if (result.outcome === "ended" && !provider.resumeRecurring) await provider.cancelSubscription?.(providerSubscriptionId);
+                action = result.outcome;
+            }
+            if (action === "paused") {
+                await this.repository.setProviderPaused(subscription.id, new Date(), providerSubscriptionId);
+                subscription.provider_paused_at = new Date();
+            } else {
+                // Resumed: the provider charges again. Ended: Tenshi charges (or asks) from now on, so the reference is forgotten
+                await this.repository.setProviderPaused(subscription.id, null, providerSubscriptionId, action === "ended");
+                subscription.provider_paused_at = null;
+                if (action === "ended") subscription.provider_subscription_id = null;
+            }
+            events.add("subscription.provider_changed", { ...subscriptionEvent(subscription, context), provider: subscription.provider, action,
+                providerSubscriptionId, nextBillingAt: action === "resumed" ? new Date(subscription.current_period_end).toISOString() : null });
+            return action;
+        } catch (error) {
+            await insertLogBackend("syncProviderPause", "SubscriptionService",
+                `The provider ${subscription.provider} did not take the ${wantPause ? "pause" : "resume"} of subscription ${subscription.id}: ${error instanceof Error ? error.message : String(error)}`,
+                502, "ERROR", null, null).catch(() => undefined);
+            return "failed";
+        }
+    }
+
+    /**
+     * A change of plan applied now (an upgrade that was paid, or one with no charge) of a subscription the provider renews: its next
+     * charge must be the NEW price (see changeAtProvider). Best effort, never blocks the change.
+     */
+    async releaseProviderForChange(subscriptionId: number, context: EventContext = systemContext()): Promise<PendingEvents> {
+        const subscription = await this.repository.findSubscription(subscriptionId);
+        if (!subscription) return new PendingEvents();
+        return (await this.changeAtProvider(subscription, await getPrice(subscription.price_id), "now", context)).events;
+    }
+
+    /**
+     * Tells the provider that renews [subscription] by itself (Stripe, PayPal "automatic") that its next charge is [price]: after an
+     * upgrade ("now"), for a downgrade that waits for the end of the period, or when that downgrade is undone ("next_cycle"). Stripe
+     * re-prices its subscription with nothing charged now (same interval) or ends it; PayPal ends it (see the adapters). "ended": the
+     * provider charges nothing more and Tenshi renews by hand at the price of the subscription (the notice to pay each period).
+     * Never blocks the change: when the provider fails, its subscription is ENDED instead, so it can never charge a price the customer did
+     * not choose; when that fails too, it is logged as an error. Nothing is done for a provider Tenshi charges itself (Tilopay, fake).
+     */
+    async changeAtProvider(subscription: Subscription, price: CatalogPrice | null, when: "now" | "next_cycle",
+                           context: EventContext = systemContext()): Promise<{ approvalUrl: string | null; events: PendingEvents }> {
+        const events = new PendingEvents();
+        const providerName = subscription.provider;
+        const providerSubscriptionId = subscription.provider_subscription_id;
+        if (!providerName || !providerSubscriptionId) return { approvalUrl: null, events };
+        const forget = async () => {
+            await this.repository.clearProviderSubscription(subscription.id, providerSubscriptionId);
+            subscription.provider_subscription_id = null;
+            events.add("subscription.provider_changed", { ...subscriptionEvent(subscription, context), provider: providerName, action: "ended",
+                providerSubscriptionId, nextBillingAt: null });
+        };
+        let provider: IPaymentProvider;
+        try {
+            provider = PaymentProviderFactory.forName(providerName);
+        } catch (error) {
+            await this.logProviderChange(subscription, "change", error);
+            return { approvalUrl: null, events };
+        }
+        if (!provider.changeRecurringPlan) return { approvalUrl: null, events };
+        try {
+            const urls = ConfigManager.getInstance().getConfig().PAYMENTS;
+            const result = await provider.changeRecurringPlan({
+                providerSubscriptionId, when, returnUrl: urls.RETURN_URL, cancelUrl: urls.CANCEL_URL,
+                // A change applied now started a new period (already charged by Tenshi): the provider's next charge moves to its end
+                nextBillingAt: when === "now" && subscription.current_period_end ? new Date(subscription.current_period_end) : null,
+                providerPlanId: price?.providerPriceIds[providerName.toUpperCase()] ?? null,
+                interval: price && price.type === "recurring" && price.interval ? { unit: price.interval, count: price.intervalCount } : null,
+            });
+            if (result.ended) await forget();
+            return { approvalUrl: result.approvalUrl, events };
+        } catch (error) {
+            await this.logProviderChange(subscription, "change", error);
+        }
+        try {
+            // It could not be re-priced: it is ended, so it never charges the old price
+            await provider.cancelSubscription?.(providerSubscriptionId);
+            if (provider.cancelSubscription) await forget();
+        } catch (error) {
+            await this.logProviderChange(subscription, "end after a failed change", error);
+        }
+        return { approvalUrl: null, events };
+    }
+
+    private async logProviderChange(subscription: Subscription, what: string, error: unknown): Promise<void> {
+        await insertLogBackend("changeAtProvider", "SubscriptionService",
+            `The provider ${subscription.provider} did not take the ${what} of subscription ${subscription.id}: ${error instanceof Error ? error.message : String(error)}`,
+            502, "ERROR", null, null).catch(() => undefined);
     }
 
     /**
@@ -524,7 +673,7 @@ export class SubscriptionService {
     }
 
     /** B7: the current subscription of [ownerId] ends now (it is canceled; nothing is refunded). Null when there is none. */
-    async endOwnerNow(ownerId: string, context: EventContext = systemContext()): Promise<{ subscription: Subscription; events: PendingEvents } | null> {
+    async endOwnerNow(ownerId: string, context: EventContext = systemContext(), endAtProviderNow: boolean = true): Promise<{ subscription: Subscription; events: PendingEvents } | null> {
         const events = new PendingEvents();
         const ended = await withTransaction(async (manager) => {
             const current = await this.repository.currentOf(ownerId, manager);
@@ -532,6 +681,10 @@ export class SubscriptionService {
             events.add("subscription.canceled", { ...subscriptionEvent(current, context), atPeriodEnd: false });
             return this.end(current, "canceled", manager, events, context);
         });
+        // Closing an organization ends the subscription now: the provider that renews it by itself (Stripe, PayPal) is ended too, after
+        // the commit, so nothing is charged once the company is closed (a paused one included). Best effort: a failure is logged
+        // [endAtProviderNow] false: the caller is inside a transaction of its own (the closing of an organization) and calls endAtProvider after its commit
+        if (ended && endAtProviderNow) await this.endAtProvider(ended);
         return ended ? { subscription: ended, events } : null;
     }
 
@@ -611,7 +764,7 @@ export class SubscriptionService {
      */
     async runMaintenance(now: Date = new Date()): Promise<{ result: MaintenanceResult; events: PendingEvents }> {
         const events = new PendingEvents();
-        const result: MaintenanceResult = { canceled: 0, pastDue: 0, expired: 0, renewalsQueued: 0, periodsStarted: 0, expiringNotices: 0, retriesQueued: 0, trialNotices: 0, renewalNotices: 0 };
+        const result: MaintenanceResult = { canceled: 0, pastDue: 0, expired: 0, renewalsQueued: 0, periodsStarted: 0, expiringNotices: 0, retriesQueued: 0, trialNotices: 0, renewalNotices: 0, providerSynced: 0 };
         const plans = ConfigManager.getInstance().getConfig().PLANS;
 
         for (const due of await this.repository.periodEndedBefore(["trialing", "active"], now)) {
@@ -631,6 +784,13 @@ export class SubscriptionService {
                     result.retriesQueued++;
                 });
             }
+        }
+        // Phase 2.1n: the pause (or the resume) of a subscription the provider renews that a failure left half done is finished here
+        for (const waiting of await this.repository.providerPauseDue()) {
+            await runWithTenant(waiting.tenant_id ?? null, async () => {
+                const done = await this.syncProviderPauseOf(waiting, events);
+                if (done !== "none" && done !== "failed") result.providerSynced++;
+            });
         }
         if (plans.TRIAL_NOTICE_DAYS > 0) {
             for (const trial of await this.repository.trialsEndingBefore(addDays(now, plans.TRIAL_NOTICE_DAYS), now)) {
@@ -790,6 +950,13 @@ export class SubscriptionService {
         }
         if (kind === "failed") {
             return { subscription: await this.markPastDue(found, manager, events), events, openingCharge: false };
+        }
+        if (found.provider_paused_at) {
+            // Tenshi paused this subscription at the provider and the provider says it ended (PayPal after the cancel that frees it, or the
+            // customer ended it from PayPal): it is not the end of the plan, the provider just holds nothing now; Tenshi renews by hand
+            found.provider_subscription_id = null;
+            found.provider_paused_at = null;
+            return { subscription: await this.repository.saveSubscription(found, manager), events, openingCharge: false };
         }
         if (found.cancel_at_period_end && new Date(found.current_period_end).getTime() > now.getTime()) {
             // The owner canceled at the end of the period and the provider ended its side sooner (PayPal cancels at once): nothing more

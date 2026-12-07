@@ -138,6 +138,11 @@ function moduleRequirements(config: AppConfig): string[] {
         const providers = Object.entries(config.PAYMENTS?.PROVIDERS ?? {}).filter(([, provider]) => provider?.ENABLED === true);
         if (providers.length === 0) warnings.push("MODULES.payments is on but no provider of PAYMENTS.PROVIDERS is enabled (add the section and ENABLED: true)");
         providers.forEach(([name, provider]) => missingProviderKeys(name, provider).forEach(problem => warnings.push(withVariable(problem))));
+        // Tilopay publishes no call that checks a saved card token without charging it (read on 2026-12-07): a free trial that asks for
+        // the card first (a trial_setup of amount 0) trusts the token that comes back in the browser
+        if (providers.some(([name]) => name.toLowerCase() === "tilopay") && config.PLANS?.TRIAL_PAYMENT_METHOD === "start") {
+            warnings.push('PLANS.TRIAL_PAYMENT_METHOD is "start" with Tilopay: Tilopay has no public call to check a card token without charging it, so the test with a card trusts the token that comes back from its page (a forged one only gives a trial whose first charge fails). Ask Tilopay support for a way to check a token, or use "end"');
+        }
     }
     if (on("ai")) {
         const provider = String(config.AI?.PROVIDER ?? "").toLowerCase();

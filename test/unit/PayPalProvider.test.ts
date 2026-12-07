@@ -67,7 +67,7 @@ describe('PayPalProvider: token, order and approval link', () => {
             { rel: 'self', href: `${SANDBOX}/v2/checkout/orders/ORDER-1` }, { rel: 'payer-action', href: 'https://www.sandbox.paypal.com/checkoutnow?token=ORDER-1' },
         ] } }]);
         expect(await paypal.createPayment(input())).toEqual({
-            providerPaymentId: 'ORDER-1', status: 'pending', nextAction: { type: 'redirect', url: 'https://www.sandbox.paypal.com/checkoutnow?token=ORDER-1' },
+            providerPaymentId: 'ORDER-1', status: 'pending', nextAction: { type: 'redirect', url: 'https://www.sandbox.paypal.com/checkoutnow?token=ORDER-1', provider: 'paypal', order_id: 'ORDER-1', subscription_id: null },
         });
 
         expect(calls[0].url).toBe(`${SANDBOX}/v1/oauth2/token`);
@@ -105,7 +105,7 @@ describe('PayPalProvider: token, order and approval link', () => {
 
     it('picks the live host with MODE live, or API_URL; accepts the "approve" link; brand name is optional', async () => {
         const live = provider([TOKEN, { body: { id: 'O2', links: [{ rel: 'approve', href: 'https://www.paypal.com/checkoutnow?token=O2' }] } }], { MODE: 'live', BRAND_NAME: '' });
-        expect((await live.paypal.createPayment(input())).nextAction).toEqual({ type: 'redirect', url: 'https://www.paypal.com/checkoutnow?token=O2' });
+        expect((await live.paypal.createPayment(input())).nextAction).toEqual({ type: 'redirect', url: 'https://www.paypal.com/checkoutnow?token=O2', provider: 'paypal', order_id: 'O2', subscription_id: null });
         expect(live.calls[0].url).toBe('https://api-m.paypal.com/v1/oauth2/token');
         expect(json(live.calls[1]).payment_source.paypal.experience_context.brand_name).toBeUndefined();
 
@@ -294,13 +294,18 @@ describe('PayPalProvider: RENEWAL manual or automatic', () => {
     });
 
     it('automatic buys a recurring price with a PayPal subscription of the plan of the price (no trial), and a price without a plan id is refused', async () => {
-        const { paypal, calls } = provider([TOKEN, SUBSCRIPTION], { RENEWAL: 'automatic' });
+        const { paypal, calls } = provider([TOKEN, { body: { id: 'P-PLAN-1', status: 'ACTIVE', billing_cycles: [{ tenure_type: 'REGULAR', sequence: 1, total_cycles: 0 }] } }, SUBSCRIPTION], { RENEWAL: 'automatic' });
         expect(paypal.capabilities()).toMatchObject({ subscriptions: true, recurringCharges: false, setupPaymentMethod: true });
         expect(await paypal.createPayment(input({ recurring: { interval: 'month' }, subscription: PLAN }))).toEqual({
-            providerPaymentId: 'I-SUB-1', status: 'pending', nextAction: { type: 'redirect', url: 'https://www.sandbox.paypal.com/webapps/billing/subscriptions?ba_token=BA-1' },
+            providerPaymentId: 'I-SUB-1', status: 'pending',
+            nextAction: { type: 'redirect', url: 'https://www.sandbox.paypal.com/webapps/billing/subscriptions?ba_token=BA-1', provider: 'paypal', order_id: null, subscription_id: 'I-SUB-1' },
         });
-        expect(calls[1].url).toBe(`${SANDBOX}/v1/billing/subscriptions`);
-        expect(json(calls[1])).toMatchObject({ plan_id: 'P-PLAN-1', custom_id: 'PAY-PAYPAL01' });
+        expect(calls[1].url).toBe(`${SANDBOX}/v1/billing/plans/P-PLAN-1`);
+        expect(calls[2].url).toBe(`${SANDBOX}/v1/billing/subscriptions`);
+        expect(json(calls[2])).toMatchObject({ plan_id: 'P-PLAN-1', custom_id: 'PAY-PAYPAL01' });
+        // application_context is deprecated: the experience goes in subscriber.payment_source.paypal.experience_context
+        expect(json(calls[2]).application_context).toBeUndefined();
+        expect(json(calls[2]).subscriber.payment_source.paypal.experience_context).toMatchObject({ return_url: 'https://front.example.com/return', user_action: 'SUBSCRIBE_NOW' });
         const missing = provider([], { RENEWAL: 'automatic' });
         const error = await errorOf(missing.paypal.createPayment(input({ recurring: { interval: 'month' }, subscription: { ...PLAN, providerPriceId: null } })));
         expect(error.code).toBe('invalid_request');

@@ -39,7 +39,7 @@ export type RefundStatus = "pending" | "succeeded" | "failed" | "unknown";
 export type NextAction =
     | { type: "none" }
     | { type: "authenticate"; provider: string; client_secret: string | null; url: string | null }
-    | { type: "redirect"; url: string }
+    | { type: "redirect"; url: string; provider?: string; order_id?: string | null; subscription_id?: string | null }
     | { type: "embedded"; provider: string; client_secret?: string | null; iframe_url?: string | null; publishable_key?: string | null; sdk_token?: string | null; expires_in?: number | null }
     | { type: "manual_instructions"; method: string; reference: string; amount: number; currency: string; amount_display: string;
         instructions: Record<string, string>; upload_url: string };
@@ -105,7 +105,7 @@ export interface CreatePaymentInput {
     /** Sent to the provider so a repeated call never charges twice */
     idempotencyKey: string;
     /** Set when the payment buys a plan that the provider should renew by itself */
-    subscription?: { planCode: string; providerPriceId: string | null; interval: "month" | "year" } | null;
+    subscription?: { planCode: string; providerPriceId: string | null; interval: "month" | "year"; trialDays?: number } | null;
     /** true = a renewal charged without the customer (a saved method) */
     offSession?: boolean;
     /**
@@ -139,8 +139,50 @@ export interface SetupReturnInput {
 
 /** The card behind a saved payment method, for the receipts and the notices (never a number: the brand and the last 4 digits). */
 export interface PaymentMethodSummary {
+    /** "visa", "mastercard"... as the provider says it; "paypal" for the PayPal wallet */
     brand: string | null;
+    /** null for a wallet (PayPal): it has no card digits */
     last4: string | null;
+    /** "card" (default when absent) or "wallet" (the PayPal account of the customer: no card, no digits) */
+    type?: "card" | "wallet";
+}
+
+/** What the front end needs from a provider to open its own widget (public by design at the provider: never a secret). */
+export type ProviderPublicConfig = Record<string, string>;
+
+/** What resumeRecurring did: the provider charges again ("resumed"), or its subscription was ended and Tenshi charges (or asks) from now on ("ended"). */
+export interface ResumeRecurringResult {
+    outcome: "resumed" | "ended";
+}
+
+/** The plan of a subscription the provider renews, to change (changeRecurringPlan). */
+export interface ChangeRecurringInput {
+    providerSubscriptionId: string;
+    /** The plan (or price) of the new Tenshi price at the provider; null when the provider has none for it */
+    providerPlanId: string | null;
+    /**
+     * How often the new Tenshi price renews (null: unknown). Stripe re-prices in place only when it is the interval its subscription already
+     * has: a new interval would move the billing date and charge the whole new price at once, on top of what Tenshi charged.
+     */
+    interval: { unit: "day" | "week" | "month" | "year"; count: number } | null;
+    /**
+     * "now": an upgrade that Tenshi charges itself (the provider must not charge the old price again); "next_cycle": a downgrade that starts
+     * at the end of the period, or the undo of one (the price the subscription keeps).
+     */
+    when: "now" | "next_cycle";
+    /**
+     * "now" only: the end of the period Tenshi started with the change (a change applied now starts a new period today, and Tenshi charged
+     * it). The provider moves its next charge there, so it never charges again for days Tenshi already charged. null: the date stays.
+     */
+    nextBillingAt: Date | null;
+    returnUrl: string;
+    cancelUrl: string;
+}
+
+/** What changeRecurringPlan did: the customer must approve at [approvalUrl] (null: nothing to approve); [ended] = the provider subscription was ended (Tenshi renews by hand). */
+export interface ChangeRecurringResult {
+    approvalUrl: string | null;
+    ended: boolean;
 }
 
 /** What a provider answers when a payment starts (or is read again). */

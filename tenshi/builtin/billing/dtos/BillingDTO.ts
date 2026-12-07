@@ -23,9 +23,9 @@ export async function scheduledChangeOf(subscription: Subscription): Promise<Rec
 }
 
 /** The subscription of the logged-in owner: its dates, the downgrade that waits and the card that pays it (brand and last 4 digits, as the provider told; null when it did not). */
-export async function currentSubscriptionToResponse(subscription: Subscription, paymentMethod: { brand: string; last4: string } | null): Promise<Record<string, unknown>> {
+export async function currentSubscriptionToResponse(subscription: Subscription, paymentMethod: { brand: string; last4: string | null; type: "card" | "wallet" } | null): Promise<Record<string, unknown>> {
     return { ...subscriptionToResponse(subscription), scheduled_change: await scheduledChangeOf(subscription),
-             payment_method: paymentMethod ? { brand: paymentMethod.brand, last4: paymentMethod.last4 } : null };
+             payment_method: paymentMethod ? { type: paymentMethod.type, brand: paymentMethod.brand, last4: paymentMethod.last4 } : null };
 }
 
 /** A row of the admin list of subscriptions: the subscription with its company, its owner and the name of its plan. */

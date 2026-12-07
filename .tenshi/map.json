@@ -1773,6 +1773,7 @@
         "subscription.changed",
         "subscription.expired",
         "subscription.past_due",
+        "subscription.provider_changed",
         "subscription.renewal_failed",
         "subscription.renewed",
         "subscription.resumed",

@@ -459,7 +459,7 @@ Plans, subscriptions and quotas
 - controllers: BillingController.ts, CouponController.ts, PlanController.ts
 - services: CouponAdminService.ts, PlanAdminService.ts
 - tests: test/unit/BillingBasics.test.ts, test/integration/Billing.test.ts
-- events: billing_details.updated, coupon.archived, coupon.created, coupon.deleted, coupon.redeemed, coupon.updated, plan.archived, plan.created, plan.deleted, plan.updated, plan_price.archived, plan_price.created, plan_price.deleted, plan_price.updated, subscription.activated, subscription.canceled, subscription.change_canceled, subscription.changed, subscription.expired, subscription.past_due, subscription.renewal_failed, subscription.renewed, subscription.resumed, subscription.updated
+- events: billing_details.updated, coupon.archived, coupon.created, coupon.deleted, coupon.redeemed, coupon.updated, plan.archived, plan.created, plan.deleted, plan.updated, plan_price.archived, plan_price.created, plan_price.deleted, plan_price.updated, subscription.activated, subscription.canceled, subscription.change_canceled, subscription.changed, subscription.expired, subscription.past_due, subscription.provider_changed, subscription.renewal_failed, subscription.renewed, subscription.resumed, subscription.updated
 - tables: billing_details, billing_trials, coupon_redemptions, coupons, plan_credits, plan_features, plan_intents, plan_limits, plan_prices, plans, subscription_changes, subscription_periods, subscriptions, usage_counters
 - routes (who may call them):
   - POST /coupon/add [role:COUPON]

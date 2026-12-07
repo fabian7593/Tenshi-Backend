@@ -311,7 +311,7 @@ Revisado contra la documentación oficial (las pruebas nunca llaman a un servici
 - **PayPal** ([Orders v2](https://developer.paypal.com/docs/api/orders/v2/), [webhooks](https://developer.paypal.com/api/rest/webhooks/rest/)). `POST /v2/checkout/orders` con `payment_source.paypal.experience_context`, captura al aprobar, reembolso de la captura y `PayPal-Request-Id` como llave de idempotencia. El webhook se verifica con `POST /v1/notifications/verify-webhook-signature`, y `webhook_event` se devuelve **byte por byte** como exige PayPal: el texto crudo de la petición va dentro del cuerpo, nunca una copia vuelta a serializar.
 - **Tilopay** ([OpenAPI](https://tilopay.com/developers/openapi.json), versión `v1`). `login`, `loginSdk`, `processPayment`, `consult` y `processModification` con los campos documentados. Sus webhooks son solo una pista: el pago se vuelve a leer con `consult` antes de cambiar nada.
 
-Lo que ninguna prueba puede demostrar sin una cuenta del proveedor (una corrida en sandbox de cada flujo, webhooks reales con firmas reales, un reembolso parcial en Tilopay) no está en la suite a propósito. Puedes agregarlo como prueba opt-in con tus propias llaves de sandbox en el entorno, apagada por defecto.
+Lo que ninguna prueba puede demostrar sin una cuenta del proveedor (una corrida en sandbox de cada flujo, webhooks reales con firmas reales, un reembolso parcial en Tilopay) no está en la suite a propósito. Córrelo con tus propias llaves de sandbox: `npm run test:sandbox -- --provider=stripe`, apagado por defecto ([guía](../PAYMENTS-SANDBOX.md)).
 
 ### 3.2 Recibos y la configuración de la prueba (2.1k)
 
@@ -325,7 +325,7 @@ Lo que ninguna prueba puede demostrar sin una cuenta del proveedor (una corrida 
 
 **Privacidad.** La exportación de la cuenta incluye los recibos que el usuario pagó. Al eliminar la cuenta el recibo se queda (la contabilidad de un negocio normalmente debe guardarse): en modo single se quita el comprador dentro de la foto y el dueño pasa a ser el id anónimo; en modo multiempresa el comprador es la empresa, así que se queda, y solo se olvida a la persona que pagó. Mira [Privacidad](privacy.md).
 
-**La configuración de la prueba.** Una prueba gratis que pide la tarjeta al inicio (`PLANS.TRIAL_PAYMENT_METHOD = "start"`, mira [Facturación](billing.md#32-lo-que-la-fase-21k-agregó-a-la-facturación)) es un pago de propósito `trial_setup`, monto `0`. El proveedor **guarda un método de pago sin cobrarlo** (nueva capacidad `setupPaymentMethod`: `fake`, `stripe` y `tilopay` sí; `paypal` solo con `RENEWAL: "automatic"`, porque PayPal guarda el método con una suscripción que cobra sola al terminar la prueba; `manual` no; un proveedor que no puede responde `400` para este propósito). Cuando sale bien, dentro de la misma transacción, la facturación crea la prueba y la suscripción `trialing` y guarda el método (con su marca y últimos 4 dígitos, para el aviso). Stripe usa Checkout en modo suscripción con `trial_period_days` y `payment_method_collection=always`; PayPal crea una Billing Subscription a partir del plan del precio (`PROVIDER_PRICE_IDS.PAYPAL`, un plan con un ciclo de prueba que creas en PayPal) y lee los eventos `BILLING.SUBSCRIPTION.*` y `PAYMENT.SALE.COMPLETED`. Cuando una suscripción así se renueva, el proveedor la cobra y el webhook crea el pago (y su recibo) con el plan y el precio de la suscripción; un evento que llega dos veces crea un solo pago. **Cancelar durante esa prueba** no cobra nada y mantiene el acceso hasta que la prueba termina, de la forma que documenta cada proveedor: a Stripe se le manda `cancel_at_period_end=true` (termina su suscripción al acabar la prueba, con `customer.subscription.deleted`) y reanudar la vuelve a `false`; PayPal no tiene cancelar al final del periodo, así que su suscripción se cancela de inmediato (`POST /v1/billing/subscriptions/{id}/cancel`), Tenshi la olvida y mantiene la prueba hasta su fecha, y reanudar mantiene la prueba pero pide un medio de pago al terminar (PayPal no puede deshacer una cancelación). **El ciclo de prueba del plan de PayPal debe durar lo mismo que `trial_days` del precio**: PayPal cobra cuando termina su propio ciclo. PayPal marca `application_context` de la llamada de suscripción como obsoleto pero lo sigue aceptando; las pruebas en sandbox de la fase 2c lo revisan. Lo que ninguna prueba puede demostrar sin una cuenta del proveedor es lo mismo de arriba: solo el proveedor falso corre de punta a punta.
+**La configuración de la prueba.** Una prueba gratis que pide la tarjeta al inicio (`PLANS.TRIAL_PAYMENT_METHOD = "start"`, mira [Facturación](billing.md#32-lo-que-la-fase-21k-agregó-a-la-facturación)) es un pago de propósito `trial_setup`, monto `0`. El proveedor **guarda un método de pago sin cobrarlo** (nueva capacidad `setupPaymentMethod`: `fake`, `stripe` y `tilopay` sí; `paypal` solo con `RENEWAL: "automatic"`, porque PayPal guarda el método con una suscripción que cobra sola al terminar la prueba; `manual` no; un proveedor que no puede responde `400` para este propósito). Cuando sale bien, dentro de la misma transacción, la facturación crea la prueba y la suscripción `trialing` y guarda el método (con su marca y últimos 4 dígitos, para el aviso). Stripe usa Checkout en modo suscripción con `trial_period_days` y `payment_method_collection=always`; PayPal crea una Billing Subscription a partir del plan del precio (`PROVIDER_PRICE_IDS.PAYPAL`, un plan con un ciclo de prueba que creas en PayPal) y lee los eventos `BILLING.SUBSCRIPTION.*` y `PAYMENT.SALE.COMPLETED`. Cuando una suscripción así se renueva, el proveedor la cobra y el webhook crea el pago (y su recibo) con el plan y el precio de la suscripción; un evento que llega dos veces crea un solo pago. **Cancelar durante esa prueba** no cobra nada y mantiene el acceso hasta que la prueba termina, de la forma que documenta cada proveedor: a Stripe se le manda `cancel_at_period_end=true` (termina su suscripción al acabar la prueba, con `customer.subscription.deleted`) y reanudar la vuelve a `false`; PayPal no tiene cancelar al final del periodo, así que su suscripción se cancela de inmediato (`POST /v1/billing/subscriptions/{id}/cancel`), Tenshi la olvida y mantiene la prueba hasta su fecha, y reanudar mantiene la prueba pero pide un medio de pago al terminar (PayPal no puede deshacer una cancelación). **El ciclo de prueba del plan de PayPal debe durar lo mismo que `trial_days` del precio**: PayPal cobra cuando termina su propio ciclo. Desde la 2.1n la llamada de suscripción manda la experiencia del comprador en `subscriber.payment_source.paypal.experience_context` (ver [3.4](#34-pausar-terminar-y-cambiar-en-el-proveedor-y-qué-recibe-el-front-end-21n)). Lo que ninguna prueba puede demostrar sin una cuenta del proveedor es lo mismo de arriba: solo el proveedor falso corre de punta a punta.
 
 | Archivo | Qué mirar |
 |---------|-----------|
@@ -362,7 +362,7 @@ Tilopay no tiene suscripciones propias que encajen con Tenshi (los planes, los p
 - **`"automatic"`.** Un precio recurrente se compra con una **suscripción de PayPal** del plan que creaste en PayPal para ese precio (`PROVIDER_PRICE_IDS.PAYPAL`, `P-...`; un precio sin él responde `400`). PayPal cobra cada periodo solo y le avisa a Tenshi con `PAYMENT.SALE.COMPLETED` (renovada), `BILLING.SUBSCRIPTION.PAYMENT.FAILED` (en mora) y `BILLING.SUBSCRIPTION.CANCELLED`. Cancelar y reanudar llegan a PayPal (mira Facturación).
 - **Solo cambia las compras hechas después del cambio.** Una suscripción que ya existe sigue renovándose como estaba: una comprada con `"manual"` sigue pagándose a mano si pasas a `"automatic"`, y al revés. `GET /plans` lo dice por proveedor (`renews_automatically`) y `GET /app/capabilities` como `billing.paypal_renewal`.
 - **La trampa del primer cobro.** Una suscripción de PayPal sin prueba cobra en el momento en que se aprueba, y `PAYMENT.SALE.COMPLETED` de ese cobro llega como si fuera una renovación. Tenshi no lo toma como tal: una suscripción activa en la primera mitad de su periodo ignora una venta que puede ser la que la abrió.
-- **Un cambio de plan** (`purpose: "change"`) con PayPal en `"automatic"` o con Tilopay **no** se hace por el proveedor en esta fase: usa el cambio de plan de Facturación con un proveedor que pueda hacerlo, o cancela y compra el otro plan. Es un límite conocido.
+- **Un cambio de plan** (`purpose: "change"`) también pasa por el proveedor desde la 2.1n: con Tilopay la diferencia se cobra con la tarjeta guardada, con Stripe la suscripción cambia de precio para su próxima factura, y con PayPal «automatic» su suscripción se termina (Tenshi renueva a mano). Ver [3.4](#34-pausar-terminar-y-cambiar-en-el-proveedor-y-qué-recibe-el-front-end-21n).
 
 *¿Cuál elijo?*
 
@@ -383,6 +383,77 @@ Fuentes, leídas el 2026-12-06: la [API de Subscriptions de PayPal](https://deve
 | `test/unit/TilopayProvider.test.ts` | la página de tokenización, el regreso con y sin monto, cobros aprobados, rechazados y perdidos, el cobro de renovación, el borrado de la tarjeta |
 | `test/unit/PayPalProvider.test.ts` | `RENEWAL` manual y automático, el id del plan, los eventos de una suscripción |
 | `test/e2e/RenewalNotices.e2e.test.ts` | la tarjeta de Tilopay de punta a punta con un stub (guardar, primer cobro, renovación, rechazo, unknown, borrado) y el primer cobro de PayPal |
+
+### 3.4 Pausar, terminar y cambiar en el proveedor, y qué recibe el front end (2.1n)
+
+#### Una suscripción que renueva el proveedor (Stripe, PayPal «automatic»)
+
+Hasta la 2.1n, una empresa suspendida detenía los jobs de Tenshi, pero **el proveedor seguía cobrando**. Ahora Tenshi avisa al proveedor (después del commit, nunca dentro de la transacción; los métodos opcionales `pauseRecurring`, `resumeRecurring` y `changeRecurringPlan` del adaptador):
+
+| Cuándo | Stripe | PayPal | Tilopay (Tenshi cobra la tarjeta guardada) |
+|--------|--------|--------|--------------------------------------------|
+| **Suspender una empresa** | `pause_collection[behavior]=void`: no se cobra ni se paga ninguna factura | `POST /v1/billing/subscriptions/{id}/suspend` | nada que llamar: los jobs de Tenshi están pausados (`paused_at`) |
+| **Reactivar** | se quita la pausa y el próximo cobro pasa al **nuevo fin del periodo** que calculó Tenshi (`trial_end` con `proration_behavior=none`) | la suscripción se **termina** en PayPal y Tenshi renueva a mano (el aviso para pagar): el `activate` de PayPal no tiene fecha, cobraría en su fecha vieja, por días que Tenshi devolvió | los jobs corren de nuevo con el nuevo fin del periodo |
+| **Cerrar una empresa ya** | la suscripción se cancela de inmediato | se cancela de inmediato | la tarjeta se borra cuando termina la suscripción |
+| **Cerrar, programado** | `cancel_at_period_end`: no se cobra nada más | se cancela de inmediato (no tiene cancelar al fin del periodo); el acceso sigue hasta que termina el periodo | igual que cualquier cancelación |
+| **Subir de plan (diferencia pagada)** | Tenshi cobra la diferencia como un pago y luego el ítem de Stripe se **cambia de precio** ahí mismo (`items[0][price]` con `proration_behavior=none`): no se cobra nada más ahora y la próxima factura es el precio nuevo. La subida empieza un periodo nuevo en Tenshi (ya cobrado), así que el próximo cobro también pasa a **su fin** (`trial_end`, como al reactivar): Stripe nunca vuelve a cobrar esos días | la diferencia se paga como un pago y la suscripción de PayPal se **termina** (cobraría el precio viejo); Tenshi renueva a mano | la diferencia se **cobra con la tarjeta guardada** (`chargeRecurring`) con las reglas de cualquier cobro: sin respuesta clara el pago queda `unknown` y **nunca se manda dos veces** |
+| **Bajar de plan (al fin del periodo)** | se cambia de precio igual al programarlo: la próxima factura es el precio menor. **Deshacer** la bajada lo devuelve al precio de antes | la suscripción de PayPal se **termina** y Tenshi renueva a mano con el precio menor | nada que llamar: la renovación cobra el precio nuevo |
+| **Otro intervalo** (mensual ↔ anual) | la suscripción de Stripe se **termina** y Tenshi renueva a mano: Stripe reinicia la fecha de cobro y factura todo el precio nuevo de una vez cuando cambia el intervalo, incluso con `proration_behavior=none`, y eso cobraría dos veces | se termina (como cualquier cambio) | como cualquier cambio |
+
+- **Por qué PayPal se termina y no se revisa.** El `revise` de PayPal necesita que el comprador lo apruebe en una página de PayPal. Un comprador que nunca aprueba se queda en el plan **viejo**, así que PayPal cobraría el precio viejo: más de lo que el cliente eligió tras una bajada. Tampoco puede cobrar la diferencia de una subida ni mover una fecha. Terminarla nunca puede cobrar un monto equivocado; el costo es que el cliente paga cada periodo con el aviso (un clic) en vez de automático.
+- **Stripe sin un precio de Stripe** para el precio nuevo de Tenshi (`provider_price_ids.STRIPE` vacío), o una suscripción cuyo ítem no se puede leer: también se termina, por la misma razón.
+- **Si el proveedor falla** durante un cambio, el cambio igual ocurre en Tenshi y la suscripción del proveedor se **termina** en su lugar, así nunca cobra un precio que el cliente no eligió (el fallo va al log; si terminarla también falla, queda como error para revisar).
+
+- **Un fallo del proveedor nunca bloquea a la empresa.** Suspender, reactivar y cerrar terminan en Tenshi; el fallo va al log y el job reintenta (`subscriptions.provider_paused_at` dice lo que el proveedor ya hizo, así una corrida solo hace lo que falta y una segunda no hace nada).
+- **Un proveedor sin `pauseRecurring`** (o sin cualquier capacidad) se **termina** y Tenshi renueva a mano; si la empresa no tiene tarjeta guardada, el aviso para pagar la pide.
+- **Auditoría y evento**: cada llamada que cambia al proveedor es el evento `subscription.provider_changed` (`provider`, `action` = `paused` | `resumed` | `ended`, `providerSubscriptionId`, `nextBillingAt`), auditado.
+- Migración `ProviderPause` (`subscriptions.provider_paused_at`). Ver la [ADR 0027](../adr/0027-pause-and-end-subscriptions-at-the-provider.md).
+
+*¿Cuál elijo?*
+
+| Si... | Elige |
+|-------|-------|
+| Suspendes empresas seguido (contracargos, abuso) y quieres que el proveedor se detenga de inmediato | Stripe (pausa y reanuda **con fecha**) |
+| Usas PayPal «automatic» y una empresa se reactiva o cambia de plan | acepta que PayPal se termina y el cliente paga el siguiente periodo a mano; la otra opción es cobrar días que el cliente no tuvo, o un precio que no eligió |
+| Tus clientes cambian de plan seguido y quieres que la renovación siga automática | Stripe con un precio de Stripe para cada precio de Tenshi (`provider_price_ids.STRIPE`), y el mismo intervalo a los dos lados del cambio |
+| Quieres el menor trabajo alrededor de las suspensiones | Tilopay o PayPal `"manual"` (Tenshi cobra, así que una pausa es solo de Tenshi) |
+
+Pausar una suscripción en el proveedor es **estándar** (Stripe documenta `pause_collection` justo para esto). Mover el próximo cobro con `trial_end` es la forma que documenta Stripe para cambiar la fecha sin prorrateo; PayPal no tiene un equivalente, por eso se termina. Cambiar el precio del ítem con `proration_behavior=none` es como Stripe documenta un cambio de precio sin cobro ahora ([cambiar el precio](https://docs.stripe.com/billing/subscriptions/change-price), leído el 2026-12-07).
+
+#### La marca y los 4 últimos dígitos, y la billetera
+
+`GET /me/subscription` muestra `subscription.payment_method`: `{ type, brand, last4 }`. Stripe lo dice en el método de pago del intent o de la sesión (`card.brand`, `card.last4`, pedido con `expand`) y en el webhook; PayPal en `payment_source.card` (`brand`, `last_digits`) o, en una suscripción, en el suscriptor. Con la **billetera de PayPal** no hay tarjeta: `type: "wallet"`, `brand: "paypal"`, `last4: null`. `type` es nuevo y opcional (`"card"` si falta); `last4` ahora puede ser `null`, así que un front end no debe imprimir `•••• null`: con una billetera muestra solo la marca. Solo se guardan la marca y los 4 últimos dígitos, como antes.
+
+#### Qué recibe el front end (llaves públicas y `next_action`)
+
+`GET /plans` trae, para cada proveedor habilitado, `public_config`: los valores que el front end necesita para abrir el widget del proveedor, y solo valores que el proveedor documenta como públicos (nunca un secreto; una prueba falla si una llave secreta aparece en esa respuesta).
+
+| Proveedor | `public_config` | `next_action` de cada flujo |
+|-----------|-----------------|-----------------------------|
+| Stripe | `{ publishable_key }` (`PAYMENTS.PROVIDERS.STRIPE.PUBLISHABLE_KEY`) | `embedded`: `client_secret` y `publishable_key` para el Payment Element; `authenticate` (3-D Secure del flujo directo): `client_secret` para `stripe.handleNextAction` y `url` de respaldo; `redirect`: la `url` de Checkout |
+| PayPal | `{ client_id }` | `redirect`: `url` (la página de aprobación) y además `provider`, `order_id` o `subscription_id`, para los botones de PayPal |
+| Tilopay | `null` (su token del SDK viene en el pago) | `embedded`: `sdk_token` y `expires_in`; `redirect`: la `url` de la página (guarda la tarjeta; ver 3.3) |
+
+Cuando un proveedor no tiene valor público, `public_config` es `null`. El contrato (`openapi.json`) lo dice.
+
+#### Lo que la 2.1n comprueba en PayPal y Tilopay
+
+- **`application_context`** de la creación de una suscripción está marcado obsoleto en el esquema de PayPal (leído el 2026-12-07, [esquema de la API de Subscriptions](https://developer.paypal.com/docs/api/subscriptions/v1/)); el adaptador manda en su lugar `subscriber.payment_source.paypal.experience_context`. **El sandbox de la 2c debe confirmarlo** (la página de PayPal nombra el campo, pero aquí no hay una cuenta detrás).
+- **El ciclo de prueba del plan de PayPal debe durar lo mismo que `trial_days` del precio.** PayPal cobra cuando termina su propio ciclo, así que un plan con otra duración cobra en otra fecha. El adaptador lee el plan (`GET /v1/billing/plans/{id}`) al crear una suscripción con prueba y responde `400` con el código `plan_trial_mismatch` en vez de crearla, y `npm run tenshi config check -- --online` lee cada plan de un precio con prueba y lista los que difieren (necesita las llaves y la base de datos).
+- **Tilopay: un token no se puede comprobar sin cobrar.** El OpenAPI público de Tilopay (leído el 2026-12-07) tiene `processTokenize` y `user/card-remove` para las tarjetas guardadas, `processRecurrentPayment` para cobrar y `consult` para leer un pedido; ninguno lee un token sin cobrar. Por eso la prueba con tarjeta al inicio (`PLANS.TRIAL_PAYMENT_METHOD = "start"`) sigue confiando en el regreso del navegador; `config check` ahora **avisa** cuando Tilopay está habilitado y el modo es `"start"`. Qué preguntar al soporte de Tilopay: si un token se puede validar sin cobrar, el algoritmo de `OrderHash`, qué significa un HTTP `300` en `processRecurrentPayment` y si la validación de USD 0.10 se puede apagar.
+
+#### Probarlo contra los proveedores reales
+
+Las pruebas unitarias usan dobles de `fetch`. Para correr el sandbox real de un proveedor con tus propias llaves de prueba (apagado por defecto): [Probar los proveedores de pago contra su sandbox](../PAYMENTS-SANDBOX.md) (`npm run test:sandbox -- --provider=stripe`).
+
+Fuentes, leídas el 2026-12-07: Stripe [pausar el cobro](https://docs.stripe.com/billing/subscriptions/pause-payment), [actualizar una suscripción](https://docs.stripe.com/api/subscriptions/update) y [expandir objetos](https://docs.stripe.com/api/expanding_objects); PayPal [API de Subscriptions](https://developer.paypal.com/docs/api/subscriptions/v1/) (suspend, activate, cancel, revise, plans) y [API de Orders](https://developer.paypal.com/docs/api/orders/v2/) (`payment_source`); Tilopay [OpenAPI](https://tilopay.com/developers/openapi.json).
+
+| Archivo | Mira |
+|---------|------|
+| `test/unit/ProviderRecurring.test.ts` | la pausa y la reanudación de Stripe, el cambio de precio de Stripe (mismo intervalo) o su fin (otro intervalo, sin precio), suspender y terminar de PayPal, la tarjeta y la billetera, los valores públicos, el ciclo de prueba |
+| `test/e2e/ProviderRecurring.e2e.test.ts` | suspender, reactivar y cerrar una empresa con una suscripción que renueva el proveedor (dobles), un proveedor que falla, un proveedor sin pausa |
+| `test/e2e/ProviderChange.e2e.test.ts` | el cambio de plan con Tilopay (tarjeta guardada, una tarjeta rechazada) y PayPal (subida y bajada), la tarjeta de Stripe y la billetera de PayPal en `GET /me/subscription`, y ningún secreto en `GET /plans` |
+| `test/sandbox/Provider.sandbox.test.ts` | el sandbox real de un proveedor (apagado por defecto) |
 
 ## 4. Por qué se hizo así
 

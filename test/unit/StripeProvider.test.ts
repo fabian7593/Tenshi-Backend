@@ -80,7 +80,7 @@ describe('StripeProvider: capabilities and the direct flow (PaymentIntents)', ()
         expect(calls[0].headers['Idempotency-Key']).toBe('idem-1');
         expect(calls[0].headers['Content-Type']).toBe('application/x-www-form-urlencoded');
         expect(form(calls[0])).toEqual({
-            amount: '700', currency: 'usd', payment_method: 'pm_card_visa', 'allowed_payment_method_types[0]': 'card', confirm: 'true',
+            amount: '700', currency: 'usd', payment_method: 'pm_card_visa', 'allowed_payment_method_types[0]': 'card', confirm: 'true', 'expand[0]': 'payment_method',
             return_url: 'https://front.example.com/return?payment=PAY-TEST0001', description: 'Pro plan',
             'metadata[tenshi_reference]': 'PAY-TEST0001', 'metadata[tenshi_payment_id]': '42', 'metadata[plan]': 'pro',
         });
@@ -226,11 +226,11 @@ describe('StripeProvider: read, cancel, refund, subscriptions', () => {
             { body: { id: 'cs_1', payment_status: 'unpaid', status: 'open' } },
         ]);
         expect(await stripe.retrievePayment('pi_1')).toEqual({ status: 'succeeded', failureReason: null, amount: 700, currency: 'USD' });
-        expect(calls[0]).toMatchObject({ url: 'https://api.stripe.com/v1/payment_intents/pi_1', method: 'GET' });
+        expect(calls[0]).toMatchObject({ url: 'https://api.stripe.com/v1/payment_intents/pi_1?expand[]=payment_method', method: 'GET' });
         expect(await stripe.retrievePayment('pi_1')).toEqual({ status: 'pending', failureReason: null, amount: 700, currency: null });
         expect(await stripe.confirmPayment('pi_1')).toEqual({ status: 'failed', failureReason: 'expired_card', amount: null, currency: null });
         expect(await stripe.retrievePayment('cs_1')).toEqual({ status: 'succeeded', amount: 700, currency: 'USD', providerSubscriptionId: 'sub_1' });
-        expect(calls[3].url).toBe('https://api.stripe.com/v1/checkout/sessions/cs_1');
+        expect(calls[3].url).toMatch(/^https:\/\/api\.stripe\.com\/v1\/checkout\/sessions\/cs_1\?expand/);
         expect((await stripe.retrievePayment('cs_1')).status).toBe('succeeded');
         expect(await stripe.retrievePayment('cs_1')).toEqual({ status: 'canceled', amount: null, currency: null, providerSubscriptionId: null });
         expect((await stripe.retrievePayment('cs_1')).status).toBe('pending');

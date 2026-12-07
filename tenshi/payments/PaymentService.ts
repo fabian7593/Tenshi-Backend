@@ -23,7 +23,7 @@ import { ReceiptService } from "tenshi/payments/Receipts";
 import { RefundRepository } from "tenshi/payments/PaymentRecordsRepository";
 import { IPaymentProvider } from "tenshi/payments/providers/IPaymentProvider";
 import {
-    NextAction, PaymentCustomer, PaymentFlow, PaymentPurpose, PaymentStatus, ProviderPaymentState, PAYMENT_FLOWS,
+    NextAction, PaymentCustomer, PaymentFlow, PaymentMethodSummary, PaymentPurpose, PaymentStatus, ProviderPaymentState, PAYMENT_FLOWS,
 } from "tenshi/payments/PaymentTypes";
 
 /*
@@ -268,7 +268,7 @@ export class PaymentService {
                 idempotencyKey: `payment:${payment.id}`, offSession: input.offSession === true,
                 setup: input.purpose === "trial_setup" ? { trialDays: price?.trialDays ?? 0, providerPriceId: priceId } : null,
                 subscription: plan && input.planCode && capabilities.subscriptions && priceId && interval && flow === "redirect"
-                    ? { planCode: input.planCode, providerPriceId: priceId, interval } : null,
+                    ? { planCode: input.planCode, providerPriceId: priceId, interval, trialDays: price?.trialDays ?? 0 } : null,
                 // What is bought renews: a provider that renews by itself needs its plan id, one that saves the card saves it first
                 recurring: price?.type === "recurring" && interval && (input.purpose === "subscription" || input.purpose === "renewal") && !input.offSession
                     ? { interval } : null,
@@ -348,14 +348,14 @@ export class PaymentService {
             const stored = parseMetadata(payment.metadata);
             const kept = stored.saved_method && typeof stored.saved_method === "object" ? stored.saved_method : null;
             const methodRef: string | null = state.paymentMethodRef ?? (kept && typeof kept.ref === "string" ? kept.ref : null);
-            const method = state.paymentMethod ?? (kept ? { brand: kept.brand ?? null, last4: kept.last4 ?? null } : null);
+            const method: PaymentMethodSummary | null = state.paymentMethod ?? (kept ? { brand: kept.brand ?? null, last4: kept.last4 ?? null } : null);
             if (kept && (target === "succeeded" || target === "failed" || target === "canceled")) {
                 const { saved_method: _forgotten, ...rest } = stored;
                 payment.metadata = JSON.stringify(rest);
             }
             if (method && target === "succeeded") {
                 // The brand and last 4 digits the provider told (receipts and trial notices show them, never more)
-                payment.metadata = JSON.stringify({ ...parseMetadata(payment.metadata), payment_method: { brand: method.brand, last4: method.last4 } });
+                payment.metadata = JSON.stringify({ ...parseMetadata(payment.metadata), payment_method: { brand: method.brand, last4: method.last4, ...(method.type ? { type: method.type } : {}) } });
             }
             let saved = await this.payments.savePayment(payment, manager);
 
@@ -394,6 +394,10 @@ export class PaymentService {
             return { payment: saved, changed: true };
         });
         await events.publish();
+        if (outcome.changed && outcome.payment.purpose === "change" && outcome.payment.status === "succeeded" && outcome.payment.subscription_id) {
+            // An upgrade was paid: a subscription the provider renews by itself must not go on charging the old price (PayPal: ended there)
+            await (await this.subscriptions.releaseProviderForChange(outcome.payment.subscription_id, context)).publish();
+        }
         if (rejectedProviderSubscription !== null) {
             const rejected = rejectedProviderSubscription as { provider: string; id: string };
             // Best effort: the customer must not be charged by a subscription that Tenshi never opened

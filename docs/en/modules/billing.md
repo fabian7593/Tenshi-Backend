@@ -439,6 +439,15 @@ Valid means: the plan exists, is `active` and public, and the price (if sent) is
 
 Telling the server what you meant, instead of letting it guess from the state, is the **common practice** for buttons that can cost money.
 
+### 3.6 What phase 2.1n added to billing
+
+- **A subscription the provider renews by itself** (Stripe, PayPal "automatic") is now paused at the provider while the company is suspended, resumed (or ended, for PayPal) when it is reactivated, and ended when the company is closed. The maintenance job finishes what a failing provider did not (`subscriptions.provider_paused_at`; the job answers `providerSynced`). Event `subscription.provider_changed`, audited.
+- **A change of plan** with Tilopay is charged with the card on file; with Stripe the subscription is re-priced so its next invoice is the price chosen (an upgrade after the difference is paid, with its next charge moved to the end of the new period; a downgrade when it is scheduled; and back when the downgrade is undone), or ended when the interval changes; with PayPal "automatic" the PayPal subscription is ended and Tenshi renews by hand (the notice to pay each period). The provider never goes on charging a price the customer did not choose. `POST /me/subscription/change` has the same body and the same `Idempotency-Key` rules; its `next_action` is `none` when nothing is charged now.
+- **`subscription.payment_method`** is now filled for Stripe and PayPal and has `type` (`"card"` or `"wallet"`); `last4` is `null` for the PayPal wallet.
+- **`GET /plans`** has `public_config` for each provider (the Stripe publishable key, the PayPal client id).
+
+The details, the table of what each provider does and the reasons: [Payments 3.4](payments.md#34-pause-end-and-change-at-the-provider-and-what-the-front-end-receives-21n) and [ADR 0027](../adr/0027-pause-and-end-subscriptions-at-the-provider.md).
+
 ## 4. Why it was built this way
 
 - **The catalog is data, not configuration.** A price change in a JSON file needs a deploy and cannot be audited or run by an admin. In tables it is audited and live. Cost: a cache with an invalidation stamp, and rules such as "a used price is never edited", because old customers must keep what they bought.

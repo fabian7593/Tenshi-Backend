@@ -4,7 +4,7 @@ import { callProvider, headerValue, parseJsonBody, PaymentFetch } from "tenshi/p
 import { fromDecimalString, toDecimalString } from "tenshi/payments/Money";
 import { IPaymentProvider, PaymentProviderOptions } from "tenshi/payments/providers/IPaymentProvider";
 import {
-    CreatePaymentInput, PaymentCapabilities, PaymentLookup, PaymentStatus, ProviderPaymentLookup, ProviderPaymentResult, ProviderPaymentState,
+    ChangeRecurringInput, ChangeRecurringResult, CreatePaymentInput, PaymentCapabilities, PaymentLookup, PaymentMethodSummary, PaymentStatus, ProviderPublicConfig, ResumeRecurringResult, ProviderPaymentLookup, ProviderPaymentResult, ProviderPaymentState,
     ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, WebhookRequest,
 } from "tenshi/payments/PaymentTypes";
 
@@ -52,6 +52,35 @@ const CAPTURE_EVENTS: Record<string, PaymentStatus> = {
 /** The headers PayPal signs a webhook with (all of them are needed to verify it). */
 const SIGNATURE_HEADERS = ["paypal-auth-algo", "paypal-cert-url", "paypal-transmission-id", "paypal-transmission-sig", "paypal-transmission-time"];
 
+/**
+ * What the customer paid with, from the payment_source of an order (or of a subscription's subscriber): a card says its brand and last 4
+ * digits (payment_source.card.brand / last_digits); the PayPal wallet has no card, so it is { type "wallet", brand "paypal", last4 null }.
+ * https://developer.paypal.com/docs/api/orders/v2/ (payment_source, read on 2026-12-07)
+ */
+export function methodOfPayPalSource(source: any): PaymentMethodSummary | null {
+    if (!source || typeof source !== "object") return null;
+    const card = source.card;
+    if (card && typeof card === "object") {
+        const digits = String(card.last_digits ?? "").replace(/\D/g, "").slice(-4);
+        if (!/^\d{4}$/.test(digits)) return null;
+        return { brand: typeof card.brand === "string" && card.brand !== "" ? card.brand.toLowerCase().slice(0, 30) : null, last4: digits, type: "card" };
+    }
+    if (source.paypal && typeof source.paypal === "object") return { brand: "paypal", last4: null, type: "wallet" };
+    return null;
+}
+
+/** Days a PayPal billing cycle lasts, or null when it cannot be told exactly (a month or a year has no fixed number of days). */
+function cycleDays(cycle: any): number | null {
+    const count = Number(cycle?.frequency?.interval_count);
+    const times = cycle?.total_cycles === undefined ? 1 : Number(cycle.total_cycles);
+    if (!Number.isFinite(count) || !Number.isFinite(times) || count <= 0 || times <= 0) return null;
+    const unit = String(cycle?.frequency?.interval_unit ?? "");
+    if (unit === "DAY") return count * times;
+    if (unit === "WEEK") return 7 * count * times;
+    if (unit === "MONTH" && count * times === 1) return 30;
+    return null;
+}
+
 /** Minor units of a PayPal amount { value: "7.00", currency_code: "USD" }, or null. */
 function amountOf(amount: any): number | null {
     if (!amount || typeof amount.value !== "string" || typeof amount.currency_code !== "string") return null;
@@ -93,6 +122,12 @@ export class PayPalProvider implements IPaymentProvider {
         const automatic = this.renewsAutomatically();
         return { flows: ["redirect"], refunds: true, partialRefunds: true, subscriptions: automatic, recurringCharges: false, setupPaymentMethod: automatic,
                  webhooks: "verified_by_api" };
+    }
+
+    /** The client id is public by design (the PayPal JS SDK loads with it, https://developer.paypal.com/sdk/js/configuration/). null when it is not set. */
+    publicConfig(): ProviderPublicConfig | null {
+        const clientId = String(this.settings.CLIENT_ID ?? "").trim();
+        return clientId === "" ? null : { client_id: clientId };
     }
 
     //*************************************** */
@@ -168,7 +203,8 @@ export class PayPalProvider implements IPaymentProvider {
         if (!approve || typeof approve.href !== "string") {
             throw new PaymentError("provider_error", "PayPal created the order without an approval link");
         }
-        return { providerPaymentId: String(order.id), status: "pending", nextAction: { type: "redirect", url: approve.href } };
+        return { providerPaymentId: String(order.id), status: "pending",
+                 nextAction: { type: "redirect", url: approve.href, provider: this.name, order_id: String(order.id), subscription_id: null } };
     }
 
     /**
@@ -181,19 +217,89 @@ export class PayPalProvider implements IPaymentProvider {
         if (!planId) {
             throw new PaymentError("invalid_request", "PayPal saves the payment method of a free trial through a billing plan: the price needs PROVIDER_PRICE_IDS.PAYPAL (the plan id, P-...)");
         }
+        // The trial cycle of the plan must be the trial_days of the price: otherwise PayPal charges on another date than the one Tenshi promised
+        const wantedTrialDays = input.setup ? input.setup.trialDays : (input.subscription?.trialDays ?? 0);
+        const problem = await this.trialCycleProblem(planId, wantedTrialDays);
+        if (problem !== null) throw new PaymentError("plan_trial_mismatch", problem);
+        // application_context is marked DEPRECATED in the create-subscription schema of PayPal (read on 2026-12-07,
+        // https://developer.paypal.com/docs/api/subscriptions/v1/schema.json): the experience of the buyer goes in the payment source of
+        // the subscriber, the same experience_context the orders already use
         const subscription = await this.request("POST", "/v1/billing/subscriptions", {
             plan_id: planId,
             custom_id: input.reference,
-            application_context: {
-                brand_name: String(this.settings.BRAND_NAME ?? "").slice(0, 127) || undefined,
-                return_url: input.returnUrl, cancel_url: input.cancelUrl, user_action: "SUBSCRIBE_NOW", shipping_preference: "NO_SHIPPING",
+            subscriber: {
+                payment_source: {
+                    paypal: {
+                        experience_context: {
+                            brand_name: String(this.settings.BRAND_NAME ?? "").slice(0, 127) || undefined,
+                            return_url: input.returnUrl, cancel_url: input.cancelUrl, user_action: "SUBSCRIBE_NOW", shipping_preference: "NO_SHIPPING",
+                        },
+                    },
+                },
             },
         }, input.idempotencyKey);
         const approve = (Array.isArray(subscription.links) ? subscription.links : []).find((link: any) => link?.rel === "approve");
         if (!approve || typeof approve.href !== "string") {
             throw new PaymentError("provider_error", "PayPal created the subscription without an approval link");
         }
-        return { providerPaymentId: String(subscription.id), status: "pending", nextAction: { type: "redirect", url: approve.href } };
+        return { providerPaymentId: String(subscription.id), status: "pending",
+                 nextAction: { type: "redirect", url: approve.href, provider: this.name, order_id: null, subscription_id: String(subscription.id) } };
+    }
+
+    /**
+     * Compares the plan of PayPal (GET /v1/billing/plans/:id, billing_cycles with tenure_type TRIAL and REGULAR) with the days of the
+     * trial of the Tenshi price. null = it matches; a text = what differs (the plan must be ACTIVE, and its trial cycle as long as the price says).
+     * https://developer.paypal.com/docs/api/subscriptions/v1/#plans_get (read on 2026-12-07)
+     */
+    async trialCycleProblem(providerPlanId: string, trialDays: number): Promise<string | null> {
+        const plan = await this.request("GET", `/v1/billing/plans/${encodeURIComponent(providerPlanId)}`);
+        if (String(plan?.status ?? "") !== "ACTIVE") {
+            return `The PayPal plan ${providerPlanId} is not ACTIVE (it is ${String(plan?.status ?? "unknown")}): activate it in PayPal`;
+        }
+        const cycles: any[] = Array.isArray(plan?.billing_cycles) ? plan.billing_cycles : [];
+        const trials = cycles.filter(cycle => String(cycle?.tenure_type) === "TRIAL");
+        if (trialDays <= 0) {
+            return trials.length === 0 ? null : `The PayPal plan ${providerPlanId} has a free trial cycle but the price has trial_days 0: remove the cycle or set trial_days`;
+        }
+        if (trials.length !== 1) {
+            return `The price has trial_days ${trialDays} but the PayPal plan ${providerPlanId} has ${trials.length} trial cycles (it needs exactly one)`;
+        }
+        const days = cycleDays(trials[0]);
+        if (days === null || days !== trialDays) {
+            return `The trial cycle of the PayPal plan ${providerPlanId} (${days === null ? "not a whole number of days" : `${days} days`}) is not the trial_days of the price (${trialDays})`;
+        }
+        return null;
+    }
+
+    /**
+     * Phase 2.1n, a suspended company: POST /v1/billing/subscriptions/:id/suspend { reason } stops the charges and keeps the subscription
+     * (it answers 204). https://developer.paypal.com/docs/api/subscriptions/v1/ (read on 2026-12-07)
+     */
+    async pauseRecurring(providerSubscriptionId: string): Promise<void> {
+        await this.request("POST", `/v1/billing/subscriptions/${encodeURIComponent(providerSubscriptionId)}/suspend`, { reason: "Company suspended" });
+    }
+
+    /**
+     * Phase 2.1n, a reactivated company. PayPal's activate has only a reason and no way to move the next billing date (the spec of
+     * activate and revise, read on 2026-12-07, has no date field), so activating it could charge on the old date, for days the customer
+     * did not have because Tenshi gave them back. The safest choice: the subscription is ENDED at PayPal and Tenshi renews by hand from
+     * now on (the notice to pay the next period). Nothing can be charged by PayPal, and nobody pays for days they did not have.
+     */
+    async resumeRecurring(providerSubscriptionId: string, _options: { nextBillingAt: Date | null }): Promise<ResumeRecurringResult> {
+        await this.cancelSubscription(providerSubscriptionId);
+        return { outcome: "ended" };
+    }
+
+    /**
+     * Phase 2.1n, a change of plan: the PayPal subscription is ENDED and Tenshi renews by hand at the new price (the notice to pay each
+     * period). Why not PayPal's revise (POST /v1/billing/subscriptions/:id/revise { plan_id }): it "requires the buyer's consent" at an
+     * approve link, and a buyer who never approves keeps the OLD plan, so PayPal would charge the old price (more than the customer chose
+     * after a downgrade). It also cannot charge the difference of an upgrade or move a date. Ending it can never charge a wrong amount.
+     * https://developer.paypal.com/docs/api/subscriptions/v1/ (read on 2026-12-07)
+     */
+    async changeRecurringPlan(input: ChangeRecurringInput): Promise<ChangeRecurringResult> {
+        await this.cancelSubscription(input.providerSubscriptionId);
+        return { approvalUrl: null, ended: true };
     }
 
     /** A PayPal subscription id starts with "I-" (an order id does not). */
@@ -207,12 +313,26 @@ export class PayPalProvider implements IPaymentProvider {
         const state: ProviderPaymentState = { status: "pending", amount: null, currency: null, providerSubscriptionId: subscription?.id ? String(subscription.id) : null };
         if (status === "ACTIVE") state.status = "succeeded";
         else if (status === "CANCELLED" || status === "EXPIRED" || status === "SUSPENDED") state.status = "canceled";
+        // The subscriber says how it pays: a card (brand, last digits) or its PayPal account
+        const subscriber = subscription?.subscriber ?? {};
+        const method = methodOfPayPalSource(subscriber.payment_source) ?? (subscriber.payer_id || subscriber.email_address ? { brand: "paypal", last4: null, type: "wallet" as const } : null);
+        if (method) state.paymentMethod = method;
         return state;
     }
 
-    /** Ends a subscription PayPal renews (cancelling it keeps nothing charged from then on). */
+    /**
+     * Ends a subscription PayPal renews (cancelling it keeps nothing charged from then on). One that is already over at PayPal
+     * (the customer canceled it there, or an earlier try did) is a success: PayPal refuses to cancel it again, so it is read.
+     */
     async cancelSubscription(providerSubscriptionId: string): Promise<void> {
-        await this.request("POST", `/v1/billing/subscriptions/${encodeURIComponent(providerSubscriptionId)}/cancel`, { reason: "Canceled by the customer" });
+        const path = `/v1/billing/subscriptions/${encodeURIComponent(providerSubscriptionId)}`;
+        try {
+            await this.request("POST", `${path}/cancel`, { reason: "Canceled by the customer" });
+        } catch (error) {
+            const current = await this.request("GET", path).catch(() => null);
+            if (current && ["CANCELLED", "EXPIRED"].includes(String(current.status))) return;
+            throw error;
+        }
     }
 
     async retrievePayment(providerPaymentId: string): Promise<ProviderPaymentState> {
@@ -229,6 +349,8 @@ export class PayPalProvider implements IPaymentProvider {
         const capture = unit?.payments?.captures?.[0] ?? null;
         const state: ProviderPaymentState = { status: "pending", amount: amountOf(capture?.amount ?? unit.amount),
                                               currency: (capture?.amount ?? unit.amount)?.currency_code ?? null };
+        const method = methodOfPayPalSource(order?.payment_source);
+        if (method) state.paymentMethod = method;
         if (order?.status === "VOIDED") {
             state.status = "canceled";
         } else if (order?.status === "COMPLETED") {
@@ -356,8 +478,11 @@ export class PayPalProvider implements IPaymentProvider {
         const base: ProviderWebhookEvent = { eventId, type, kind: "ignored" };
         if (type === "BILLING.SUBSCRIPTION.ACTIVATED") {
             // The customer approved the plan (a trial cycle first): the payment method is saved
+            const subscriber = resource.subscriber ?? {};
+            const method = methodOfPayPalSource(subscriber.payment_source) ?? (subscriber.payer_id || subscriber.email_address ? { brand: "paypal", last4: null, type: "wallet" as const } : null);
             return { ...base, kind: "payment", status: "succeeded", providerPaymentId: resource.id ? String(resource.id) : null,
-                     providerSubscriptionId: resource.id ? String(resource.id) : null, reference: resource.custom_id ?? null };
+                     providerSubscriptionId: resource.id ? String(resource.id) : null, reference: resource.custom_id ?? null,
+                     ...(method ? { paymentMethod: method } : {}) };
         }
         if (type === "BILLING.SUBSCRIPTION.CANCELLED" || type === "BILLING.SUBSCRIPTION.EXPIRED") {
             return { ...base, kind: "subscription_canceled", providerSubscriptionId: resource.id ? String(resource.id) : null };

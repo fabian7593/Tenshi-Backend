@@ -64,5 +64,12 @@ module.exports = {
       testMatch: ['<rootDir>/test/e2e/**/*.test.ts'],
       setupFiles: ['<rootDir>/test/support/setupE2e.ts'],
     },
+    // The real sandbox of a payment provider: off unless npm run test:sandbox turns it on (automation/Sandbox.ts)
+    ...(process.env.TENSHI_SANDBOX === '1' ? [{
+      ...base,
+      displayName: 'sandbox',
+      testMatch: ['<rootDir>/test/sandbox/**/*.test.ts'],
+      setupFiles: ['<rootDir>/test/support/setupSandbox.ts'],
+    }] : []),
   ],
 };

@@ -1,7 +1,7 @@
 import { PaymentProviderConfig } from "tenshi/config/ConfigManager";
 import { PaymentFetch } from "tenshi/payments/PaymentHttp";
 import {
-    CreatePaymentInput, PaymentCapabilities, PaymentLookup, ProviderPaymentLookup, ProviderPaymentResult, ProviderPaymentState,
+    ChangeRecurringInput, ChangeRecurringResult, CreatePaymentInput, PaymentCapabilities, ProviderPublicConfig, ResumeRecurringResult, PaymentLookup, ProviderPaymentLookup, ProviderPaymentResult, ProviderPaymentState,
     ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, SetupReturnInput, WebhookRequest,
 } from "tenshi/payments/PaymentTypes";
 
@@ -103,6 +103,40 @@ export interface IPaymentProvider {
 
     /** Undoes cancelSubscriptionAtPeriodEnd while the period has not ended: the provider charges again when it ends. */
     resumeSubscription?(providerSubscriptionId: string): Promise<void>;
+
+    /**
+     * Phase 2.1n. Stops the charges of a subscription the provider renews while the company is suspended, WITHOUT ending it (Stripe:
+     * pause_collection void; PayPal: suspend). Idempotent: pausing a paused subscription is not an error the caller cares about.
+     */
+    pauseRecurring?(providerSubscriptionId: string): Promise<void>;
+
+    /**
+     * Phase 2.1n. The company was reactivated. [nextBillingAt] is the end of the period Tenshi calculated (the paid days given
+     * back). A provider that can move its next charge to that date (Stripe: trial_end) resumes and answers "resumed"; one that cannot
+     * (PayPal: it keeps its own date, so it could charge days the customer did not have) ends its subscription and answers "ended":
+     * Tenshi renews by hand from then on (the notice to pay).
+     */
+    resumeRecurring?(providerSubscriptionId: string, options: { nextBillingAt: Date | null }): Promise<ResumeRecurringResult>;
+
+    /**
+     * Phase 2.1n. A change of plan of a subscription the provider renews, so its next charge is the new price and never the old one.
+     * Stripe re-prices it in place with no charge now (same interval) or ends it (another interval, or no Stripe price); PayPal always
+     * ends it (its revise needs the buyer's approval, and an approval never given would keep charging the old price). "ended": Tenshi
+     * renews by hand from then on (the notice to pay each period).
+     */
+    changeRecurringPlan?(input: ChangeRecurringInput): Promise<ChangeRecurringResult>;
+
+    /**
+     * Phase 2.1n. The public values the front end needs to open the provider's widget (Stripe: publishable_key; PayPal: client_id),
+     * or null when it needs none or they are not set. Only values that are public by design at the provider: never a secret.
+     */
+    publicConfig?(): ProviderPublicConfig | null;
+
+    /**
+     * Phase 2.1n. Whether the plan of the provider has the trial cycle [trialDays] days long that the Tenshi price says (PayPal: the
+     * plan is read from GET /v1/billing/plans/:id). null = it matches (or nothing to compare); a text = what differs.
+     */
+    trialCycleProblem?(providerPlanId: string, trialDays: number): Promise<string | null>;
 }
 
 /** The constructor every adapter has. */

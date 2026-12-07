@@ -112,6 +112,14 @@ export class Subscription {
   @Column({ type: "datetime", nullable: true, default: null })
   paused_at: Date | null;
 
+  /**
+   * Phase 2.1n: since when the PROVIDER's own charges are paused too (Stripe pause_collection, PayPal suspend), for a subscription the
+   * provider renews by itself. It is set when the provider confirmed the pause and cleared when it confirmed the resume (or ended the
+   * subscription), so the job that retries the calls knows what is left to do (idempotent). null = the provider charges as usual.
+   */
+  @Column({ type: "datetime", nullable: true, default: null })
+  provider_paused_at: Date | null;
+
   /** Since when the renewal is missing (the grace days count from here) */
   @Column({ type: "datetime", nullable: true, default: null })
   past_due_since: Date | null;

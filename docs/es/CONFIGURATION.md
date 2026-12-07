@@ -110,7 +110,7 @@ sale con un código distinto de 0 cuando algo está mal. No abre la base de dato
 | Un secreto vacío en el entorno, con la variable que lo llena | aviso (problema con la protección) |
 | Un secreto escrito en un archivo que se sube a git | aviso |
 
-Opciones: `--env=<nombre>` (o `TENSHI_ENV`), `--production`, `--strict` (los avisos también fallan) y `--json`. Desde la compilación (Docker, un
+Opciones: `--env=<nombre>` (o `TENSHI_ENV`), `--production`, `--strict` (los avisos también fallan), `--json` y `--online` (lee los planes de PayPal de los precios que tienen prueba y lista los que tienen un ciclo de prueba distinto de `trial_days`; necesita las llaves de PayPal y la base de datos). También avisa cuando Tilopay está habilitado y `PLANS.TRIAL_PAYMENT_METHOD` es `"start"`: Tilopay no tiene una llamada para comprobar un token de tarjeta, así que la prueba confía en el regreso del navegador. Desde la compilación (Docker, un
 servidor) usa `npm run config:check:prod`.
 
 Una clave cuyo nombre es `//` (por ejemplo `EMBEDDINGS."//"`) es un comentario: Tenshi la ignora.
