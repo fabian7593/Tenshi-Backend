@@ -304,7 +304,7 @@ Canjearlo otra vez responde `409`: `"You already redeemed this coupon as many ti
 **La prueba con la tarjeta al inicio o al final** (`PLANS.TRIAL_PAYMENT_METHOD`, en vivo; `GET /app/capabilities` la muestra como `billing.trial_payment_method` para que la web sepa qué pantalla dibujar). El modo se guarda en la prueba (`billing_trials.card_mode`), así que cambiar el ajuste después nunca cambia una prueba que ya empezó.
 
 - **`"end"` (el valor por defecto).** `POST /me/subscription` sobre un plan con prueba la inicia de inmediato, sin método de pago: la respuesta trae `payment: null` y una suscripción `trialing`. Antes de que termine la prueba el dueño agrega un método de pago (las rutas de compra de siempre). El aviso `subscription.trial_ending` dice "agrega un medio de pago antes del *fecha*". **Si la prueba termina y no hay método de pago,** no se cobra nada y no se pierde nada: la suscripción pasa a `past_due`, sigue funcionando durante `PLANS.GRACE_DAYS`, el dueño recibe el aviso de cobro fallido y expira al terminar los días de gracia si no se arregla. No se cobra nada y no se borra ningún dato.
-- **`"start"`.** La misma petición responde un pago de propósito `trial_setup` con monto `0` y un `next_action`: la web lo sigue (el checkout del proveedor o el token directo) para **guardar un método de pago sin cobrar nada**. La suscripción pasa a `trialing` **solo cuando el método queda guardado** (hasta entonces `subscription` es `null` y el dueño no tiene prueba). Al terminar la prueba el job cobra el método guardado: un rechazo da `past_due`, con los reintentos de `PLANS.RETRY_DAYS`. **Cancelar durante la prueba no cobra nada** y el acceso sigue hasta que la prueba termina; Tenshi además le pide al proveedor que detenga los cobros que haría (ver [Pagos](payments.md), «La configuración de la prueba», para cómo lo hacen Stripe y PayPal). Una prueba cancelada no recibe el aviso de fin de prueba; si se reanuda antes del final, vuelve. El aviso dice "cobraremos *monto* el *fecha* a la tarjeta terminada en *4242*". Un proveedor que no puede guardar un método (`manual`, `tilopay`) responde `400` y dice que uses otro proveedor o `"end"`; Stripe necesita `PROVIDER_PRICE_IDS.STRIPE` en el precio y PayPal necesita un plan de facturación con un ciclo de prueba en `PROVIDER_PRICE_IDS.PAYPAL`.
+- **`"start"`.** La misma petición responde un pago de propósito `trial_setup` con monto `0` y un `next_action`: la web lo sigue (el checkout del proveedor o el token directo) para **guardar un método de pago sin cobrar nada**. La suscripción pasa a `trialing` **solo cuando el método queda guardado** (hasta entonces `subscription` es `null` y el dueño no tiene prueba). Al terminar la prueba el job cobra el método guardado: un rechazo da `past_due`, con los reintentos de `PLANS.RETRY_DAYS`. **Cancelar durante la prueba no cobra nada** y el acceso sigue hasta que la prueba termina; Tenshi además le pide al proveedor que detenga los cobros que haría (ver [Pagos](payments.md), «La configuración de la prueba», para cómo lo hacen Stripe y PayPal). Una prueba cancelada no recibe el aviso de fin de prueba; si se reanuda antes del final, vuelve. El aviso dice "cobraremos *monto* el *fecha* a la tarjeta terminada en *4242*". Un proveedor que no puede guardar un método (`manual`) responde `400` y dice que uses otro proveedor o `"end"`; Stripe necesita `PROVIDER_PRICE_IDS.STRIPE` en el precio, PayPal necesita `RENEWAL: "automatic"` y un plan de facturación con un ciclo de prueba en `PROVIDER_PRICE_IDS.PAYPAL` (con `"manual"` PayPal guardaría la tarjeta con una suscripción que cobra sola, así que responde `400` como `manual`), y Tilopay guarda la tarjeta en su propia página y Tenshi la cobra cuando la prueba termina (ver [Pagos](payments.md#tilopay-la-tarjeta-guardada)).
 - **Ambos modos** respetan `PLANS.TRIAL_PER_OWNER_ACCOUNT` (una prueba por cuenta dueña, decidida por un índice único) y una Idempotency-Key repetida devuelve el mismo pago, nunca una segunda prueba.
 
 *¿Cuál elijo?*
@@ -315,7 +315,7 @@ Canjearlo otra vez responde `409`: `"You already redeemed this coupon as many ti
 | Tus usuarios son pequeños negocios o estudiantes y pedir la tarjeta en la puerta los espanta | `"end"` |
 | Quieres que quienes se quedan paguen solos, sin un paso en el medio | `"start"` |
 | Tu producto te cuesta dinero real durante la prueba (llamadas de IA, SMS) y no puedes pagar por gente que nunca paga | `"start"` |
-| Vendes con un proveedor que no puede guardar un método (transferencia manual, Tilopay) | `"end"` |
+| Vendes con un proveedor que no puede guardar un método (transferencia manual) | `"end"` |
 | Tus precios son bajos y la persona decide sola (una herramienta personal, un plan mensual pequeño) | `"end"` |
 | Vendes a empresas (B2B) o tus precios son altos, y prefieres menos pruebas pero más serias | `"start"` |
 
@@ -333,6 +333,52 @@ Los recibos de cada pago están en la [guía de pagos](payments.md#32-recibos-y-
 | `test/e2e/CouponQuote.e2e.test.ts` | cada `reason`, `redeemed_count` sin cambios, el paquete con y sin un cupón canjeado, el límite de peticiones |
 | `test/e2e/BillingDetailsMulti.e2e.test.ts` | los datos, los recibos y la cotización de una organización; el miembro sin `organization.billing` recibe `403`; otra organización nunca los ve |
 | `test/e2e/Receipts.e2e.test.ts` | los datos de facturación (actualización parcial, auditoría sin valores) y los recibos |
+
+### 3.3 Lo que la fase 2.1k2 agregó a la facturación
+
+**Dos formas de renovar, y el dueño siempre sabe cuál.** Un plan recurrente se renueva de una de dos formas, y `GET /me/subscription` dice cuál: `renews_automatically`.
+
+| | Se renueva sola (`renews_automatically: true`) | Se paga a mano (`renews_automatically: false`) |
+|---|---|---|
+| Quién cobra | el proveedor (una suscripción de Stripe o PayPal) o Tenshi (un método guardado: `stripe`, `tilopay`, `fake`) | el cliente, cada periodo |
+| Proveedores | Stripe, PayPal con `RENEWAL: "automatic"`, Tilopay con su tarjeta guardada | PayPal con `RENEWAL: "manual"` (por defecto), transferencias `manual` |
+| Antes del fin | nada que avisar (el aviso de la prueba sigue aplicando) | un aviso a `PLANS.RENEWAL_NOTICE_DAYS` días (7 por defecto) y un recordatorio el último día |
+| Si no se paga | el cobro se reintenta en `PLANS.RETRY_DAYS`, luego `past_due` | `past_due` de inmediato, el aviso «paga para seguir» |
+| Después | tras `PLANS.GRACE_DAYS` expira | tras `PLANS.GRACE_DAYS` expira |
+
+**El aviso de pago de cada periodo** (`PLANS.RENEWAL_NOTICE_DAYS`, en vivo, `0` = apagado). El job de las suscripciones busca las suscripciones activas de un precio recurrente de pago que nadie cobra solo y publica el evento `subscription.renewal_due` (el módulo de notificaciones lo convierte en una notificación y un correo con un botón «Pagar ahora» que lleva a `EMAIL.LINKS.BILLING`). Sale **una vez** cuando faltan `PLANS.RENEWAL_NOTICE_DAYS` días para el fin y **una vez más** el último día (las últimas 24 horas); cada uno se reclama una sola vez por fin de periodo (`renewal_notified_for`, `renewal_reminded_for`), así que dos corridas del job, o un job caído un día, nunca lo envían dos veces, y una renovación (un fin nuevo) empieza de nuevo. Un job que corre tarde (ya es el último día) envía solo el recordatorio. Una suscripción marcada para terminar al fin del periodo no recibe aviso. El monto es el precio siguiente menos el cupón y el crédito del dueño. `GET /me/subscription` muestra cuándo sale el aviso como `renewal_notice_at` (`null` cuando se renueva sola, termina al fin del periodo, o el aviso está apagado).
+
+*Ejemplo, con los valores por defecto.* Un plan que se paga a mano termina el **30 de junio**. El **23 de junio** el dueño recibe «Paga tu plan pro antes del 30 de junio» y, si no hay pago, cuando faltan menos de 24 horas (durante el **29 de junio**) «Último día para pagar tu plan». Si nadie paga, el periodo termina y la suscripción pasa a `past_due` con el aviso «Tu periodo terminó: paga para seguir con pro» (dice que el plan sigue funcionando hasta el **3 de julio**, el fin de los días de gracia); el dueño todavía puede pagar hasta entonces, y el **3 de julio** expira. Una tarjeta que cobra Tenshi o el proveedor no tiene nada de esto: se cobra el **30 de junio**, un rechazo da `past_due`, y los reintentos de `PLANS.RETRY_DAYS` corren el 1 y el 2 de julio.
+
+**Pagar antes del fin** (`POST /me/subscription/renew`, encabezado `Idempotency-Key`, el mismo cuerpo de una compra sin el plan: `provider`, `flow`, `payment_method_token`, `manual_method`, `coupon_code`). Paga un periodo más de la suscripción **actual** (su propio plan y precio: la web no envía ninguno) y lo agrega **desde el fin actual, nunca desde ahora**, así que pagar el 23 de junio un plan que termina el 30 hace que el periodo siguiente corra del 30 de junio al 30 de julio y no se pierde nada. También funciona mientras la suscripción está `past_due` (los días de gracia): vuelve a `active`. Respuestas: `404` sin suscripción y `400` cuando el proveedor ya la renueva solo (una suscripción del proveedor que no está marcada para cancelar). Pagar con un método que Tenshi puede cobrar lo guarda, y desde entonces el plan se renueva solo.
+
+**Cancelar y reanudar llegan al proveedor en toda suscripción que el proveedor renueva**, no solo en una prueba. Antes de 2.1k2 cancelar una suscripción activa de Stripe dejaba a Stripe cobrando; ahora:
+
+- *Stripe*: cancelar le pide a Stripe cancelar **al fin del periodo** (el acceso sigue), reanudar lo deshace, y cuando el periodo termina la suscripción termina aquí y también se termina en Stripe (por si su cancelación no llegó).
+- *PayPal (automatic)*: PayPal solo puede cancelar **de inmediato**; el acceso sigue hasta que el periodo termina y Tenshi olvida el vínculo. PayPal no puede deshacerlo: **reanudar** conserva el plan, y desde entonces el plan se paga a mano (aplica el aviso de pago).
+- Un proveedor que falla al cancelar o reanudar no cambia nada aquí y la respuesta es `502`; el dueño lo intenta de nuevo.
+
+**El primer cobro de una suscripción de PayPal no es una renovación.** Una suscripción de PayPal sin prueba cobra en el momento en que el cliente la aprueba, y PayPal avisa con el mismo evento que usa en cada renovación. Ese cobro es el que abrió el periodo, así que no renueva nada: mientras una suscripción activa está en la primera mitad de su periodo, un evento que el adaptador marca como posible apertura se ignora (Stripe y el proveedor falso no marcan nada, así que se comportan como antes).
+
+**Verlo en las respuestas.** `GET /plans` lista, por cada proveedor de pago, `renews_automatically` (un plan recurrente comprado con él se renueva solo) y `saves_card_for_trial` (puede guardar la tarjeta de una prueba gratis) para que la web lo diga antes del checkout. `GET /app/capabilities` agrega `billing.renewal_notice_days` y `billing.paypal_renewal`.
+
+*¿Cuál elijo con PayPal?*
+
+| Si... | Elige |
+|-------|-------|
+| Quieres que el cliente decida cada periodo y no quieres depender de planes de PayPal | `"manual"` |
+| No quieres guardar una tarjeta ni un plan de facturación por precio en PayPal | `"manual"` |
+| Vendes donde la gente prefiere pagar cada vez (un aviso y un clic) | `"manual"` |
+| Quieres la menor fricción y más renovaciones, y un plan mensual que el cliente olvida | `"automatic"` |
+| Puedes crear un plan de PayPal por precio (`PROVIDER_PRICE_IDS.PAYPAL`) | `"automatic"` |
+
+Los dos son estándar de la industria. Con `"manual"` algunos clientes olvidan pagar y se van (para eso existen el aviso y los días de gracia); con `"automatic"` PayPal hace el cobro y necesitas un plan de PayPal por precio. Cambiar el ajuste solo cambia las compras hechas después.
+
+| Archivo | Qué mirar |
+|---------|-----------|
+| `test/e2e/RenewalNotices.e2e.test.ts` | el aviso y el recordatorio una vez cada uno, pagar antes desde el fin, `past_due` con el texto «paga para seguir», cancelar y reanudar con Stripe y PayPal, el primer cobro de PayPal, la tarjeta de Tilopay (guardar, cobrar, renovar, rechazo, borrar) |
+| `test/unit/TilopayProvider.test.ts`, `test/unit/PayPalProvider.test.ts` | las peticiones de la tarjeta guardada y de `RENEWAL`, contra un doble de fetch |
+
 ## 4. Por qué se hizo así
 
 - **El catálogo es dato, no configuración.** Un cambio de precio en un archivo JSON necesita un despliegue y no se puede auditar ni lo puede hacer un admin. En tablas queda auditado y en vivo. Costo: una caché con una marca de invalidación, y reglas como "un precio usado nunca se edita", porque los clientes antiguos deben conservar lo que compraron.

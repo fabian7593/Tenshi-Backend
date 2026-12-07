@@ -38,11 +38,7 @@ let services: PaymentServices | null = null;
 
 /** Whether a provider can charge a saved method now (false when it is off or unknown). */
 function canChargeRecurring(provider: string): boolean {
-    try {
-        return PaymentProviderFactory.forName(provider).capabilities().recurringCharges;
-    } catch {
-        return false;
-    }
+    return PaymentProviderFactory.canChargeRecurring(provider);
 }
 
 export function paymentServices(): PaymentServices {

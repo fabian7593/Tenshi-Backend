@@ -145,7 +145,7 @@ describe('the answers file', () => {
         });
         expect(answers).toEqual({
             preset: 'custom', environments: [],
-            name: 'flag-name', description: 'D', db: { type: 'mysql', host: 'flaghost', port: 3308, name: 'n', user: 'u' }, modules: ['queue', 'mcp'], tenancy: 'multi', shape: 'team', customRoles: false, directAdd: false, supportAccess: 'read', trialPaymentMethod: 'end',
+            name: 'flag-name', description: 'D', db: { type: 'mysql', host: 'flaghost', port: 3308, name: 'n', user: 'u' }, modules: ['queue', 'mcp'], tenancy: 'multi', shape: 'team', customRoles: false, directAdd: false, supportAccess: 'read', trialPaymentMethod: 'end', paypalRenewal: 'manual',
             payments: ['fake', 'manual'], ai: { provider: 'anthropic', model: 'claude-haiku-4-5', credits: true, pausePercent: 80, embeddings: 'ai' },
             cache: 'redis', files: 's3', email: 'smtp', superAdminEmail: 'root@example.com',
         });
@@ -169,7 +169,7 @@ describe('validateAnswers and the modules', () => {
             'db.host must be a host name or an address (letters, digits, . - : only)', 'db.port must be a whole number from 1 to 65535',
             'db.name must be 1 to 64 letters, digits, _ or $', 'db.user must be 1 to 80 letters, digits or _ . @ -', 'modules must be a list of module names', 'tenancy must be "single" or "multi"',
             expect.stringContaining('shape must be one of'), 'customRoles must be true or false', 'directAdd must be true or false',
-            'supportAccess must be "off", "read" or "write"', 'trialPaymentMethod must be "end" or "start"', expect.stringContaining('payments must be a list with'), expect.stringContaining('ai.provider must be one of'), 'ai.model must be a model name without spaces',
+            'supportAccess must be "off", "read" or "write"', 'trialPaymentMethod must be "end" or "start"', 'paypalRenewal must be "manual" or "automatic"', expect.stringContaining('payments must be a list with'), expect.stringContaining('ai.provider must be one of'), 'ai.model must be a model name without spaces',
             'ai.credits must be true or false', 'ai.pausePercent must be a whole number from 1 to 100', 'ai.embeddings must be "local" or "ai"', 'cache must be "memory" or "redis"',
             'files must be "local" or "s3"', expect.stringContaining('email must be one of'), 'superAdminEmail must be an email address',
         ]);
@@ -199,6 +199,10 @@ describe('validateAnswers and the modules', () => {
         expect(defaultAnswers().trialPaymentMethod).toBe('end');
         expect(merged({ 'trial-payment-method': 'start' })).toMatchObject({ trialPaymentMethod: 'start' });
         expect(validateAnswers({ ...defaultAnswers(), trialPaymentMethod: 'later' as any }, CATALOG)).toEqual([expect.stringContaining('trialPaymentMethod must be')]);
+        // How a recurring plan renews with PayPal: manual unless said, one of manual, automatic
+        expect(defaultAnswers().paypalRenewal).toBe('manual');
+        expect(merged({ 'paypal-renewal': 'automatic' })).toMatchObject({ paypalRenewal: 'automatic' });
+        expect(validateAnswers({ ...defaultAnswers(), paypalRenewal: 'daily' as any }, CATALOG)).toEqual([expect.stringContaining('paypalRenewal must be')]);
         expect(shapeSwitches('personal')).toEqual({ SIGNUP_CREATES_ORGANIZATION: false, SEATS: true, SUB_ACCOUNTS: false });
         expect(shapeSwitches('agency')).toEqual({ SIGNUP_CREATES_ORGANIZATION: true, SEATS: true, SUB_ACCOUNTS: true });
     });

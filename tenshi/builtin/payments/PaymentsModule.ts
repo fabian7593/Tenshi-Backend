@@ -9,6 +9,7 @@ import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { registerPaymentJobs, runPaymentReconciliation } from "@TenshiJS/payments";
 import PaymentRoutes from "@TenshiJS/builtin/payments/routers/PaymentRoutes";
 import { receiptsPrivacyHandler } from "@TenshiJS/builtin/payments/privacy/ReceiptsPrivacy";
+import { registerSavedMethodCleanup } from "@TenshiJS/payments/SavedMethodCleanup";
 import { registerReceiptEmail } from "@TenshiJS/builtin/payments/subscribers/ReceiptEmail";
 
 /**
@@ -36,6 +37,10 @@ export const paymentsModule = defineModule({
     // The receipts are exported and erased with the user (the number and the amounts stay, the person goes)
     privacy: [receiptsPrivacyHandler],
     // The e-mail of a receipt, with its PDF (PAYMENTS.RECEIPTS.EMAIL)
-    subscribers: (bus) => registerReceiptEmail(bus),
+    subscribers: (bus) => {
+        registerReceiptEmail(bus);
+        // The card a provider keeps for Tenshi (Tilopay) is removed when its subscription ends
+        registerSavedMethodCleanup(bus);
+    },
     auditedActions: ["payment.succeeded", "payment.failed", "payment.refunded", "payment.manual_approved", "payment.manual_rejected", "receipt.issued"],
 });

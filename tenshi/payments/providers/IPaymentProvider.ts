@@ -2,7 +2,7 @@ import { PaymentProviderConfig } from "tenshi/config/ConfigManager";
 import { PaymentFetch } from "tenshi/payments/PaymentHttp";
 import {
     CreatePaymentInput, PaymentCapabilities, PaymentLookup, ProviderPaymentLookup, ProviderPaymentResult, ProviderPaymentState,
-    ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, WebhookRequest,
+    ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, SetupReturnInput, WebhookRequest,
 } from "tenshi/payments/PaymentTypes";
 
 /*
@@ -79,6 +79,17 @@ export interface IPaymentProvider {
 
     /** Charges a saved payment method for a renewal (only with capabilities().recurringCharges). */
     chargeRecurring?(input: CreatePaymentInput & { paymentMethodRef: string }): Promise<ProviderPaymentResult>;
+
+    /**
+     * The customer came back from the page that saved a payment method (Tilopay): reads what came back, saves the method (a
+     * paymentMethodRef) and, when [input.amount] > 0, charges it right away. Answers the state of the payment: "succeeded" or "failed"
+     * (a clear answer), "unknown" when the charge got no clear answer (the ref is kept so the reconciliation can finish the job), or
+     * "pending" when nothing usable came back. It never charges twice: the caller claims the payment before calling it.
+     */
+    completeSetupReturn?(input: SetupReturnInput): Promise<ProviderPaymentState>;
+
+    /** Forgets a saved payment method at the provider (best effort; the caller logs a failure). Only providers that hold one for Tenshi. */
+    removePaymentMethod?(paymentMethodRef: string): Promise<void>;
 
     /** Ends a subscription the provider renews by itself (only with capabilities().subscriptions). */
     cancelSubscription?(providerSubscriptionId: string): Promise<void>;

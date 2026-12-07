@@ -6,6 +6,8 @@ import { EventContext, PaymentEventPayload } from "tenshi/events/TenshiEvents";
 import { systemContext } from "tenshi/events/EventContext";
 import { withTransaction } from "tenshi/persistance/Transaction";
 import { createHash, randomBytes } from "crypto";
+import GenericRepository from "tenshi/generics/Repository/GenericRepository";
+import { User } from "tenshi/entity/User";
 import { isDuplicateKeyError } from "tenshi/queue/JobRepository";
 import { PendingEvents } from "tenshi/billing/BillingEvents";
 import { SubscriptionService } from "tenshi/billing/SubscriptionService";
@@ -190,8 +192,10 @@ export class PaymentService {
         }
         const provider = this.provider(providerName);
         const capabilities = provider.capabilities();
-        const flow = (input.flow || capabilities.flows[0]) as PaymentFlow;
-        if (!PAYMENT_FLOWS.includes(flow) || !capabilities.flows.includes(flow)) {
+        // A renewal charged with a saved method has no checkout: its flow is "direct" whatever the flows of the provider (Tilopay has none)
+        const offSessionCharge = input.offSession === true && provider.chargeRecurring !== undefined && Boolean(input.paymentMethodToken);
+        const flow = (offSessionCharge ? "direct" : input.flow || capabilities.flows[0]) as PaymentFlow;
+        if (!offSessionCharge && (!PAYMENT_FLOWS.includes(flow) || !capabilities.flows.includes(flow))) {
             throw new PaymentError("flow_not_supported", `${providerName} offers the flows ${capabilities.flows.join(", ")}, not "${String(input.flow).slice(0, 20)}"`);
         }
         if (input.purpose === "trial_setup") {
@@ -265,6 +269,9 @@ export class PaymentService {
                 setup: input.purpose === "trial_setup" ? { trialDays: price?.trialDays ?? 0, providerPriceId: priceId } : null,
                 subscription: plan && input.planCode && capabilities.subscriptions && priceId && interval && flow === "redirect"
                     ? { planCode: input.planCode, providerPriceId: priceId, interval } : null,
+                // What is bought renews: a provider that renews by itself needs its plan id, one that saves the card saves it first
+                recurring: price?.type === "recurring" && interval && (input.purpose === "subscription" || input.purpose === "renewal") && !input.offSession
+                    ? { interval } : null,
                 metadata: { ...(input.metadata ?? {}), tenshi_reference: payment.reference },
             };
             result = input.offSession && provider.chargeRecurring && input.paymentMethodToken
@@ -337,9 +344,18 @@ export class PaymentService {
                 payment.failure_reason = null;
             }
             if (target === "succeeded") payment.succeeded_at = new Date();
-            if (state.paymentMethod && target === "succeeded") {
+            // A card saved while the charge had no clear answer (Tilopay) waits in the metadata until the payment is settled
+            const stored = parseMetadata(payment.metadata);
+            const kept = stored.saved_method && typeof stored.saved_method === "object" ? stored.saved_method : null;
+            const methodRef: string | null = state.paymentMethodRef ?? (kept && typeof kept.ref === "string" ? kept.ref : null);
+            const method = state.paymentMethod ?? (kept ? { brand: kept.brand ?? null, last4: kept.last4 ?? null } : null);
+            if (kept && (target === "succeeded" || target === "failed" || target === "canceled")) {
+                const { saved_method: _forgotten, ...rest } = stored;
+                payment.metadata = JSON.stringify(rest);
+            }
+            if (method && target === "succeeded") {
                 // The brand and last 4 digits the provider told (receipts and trial notices show them, never more)
-                payment.metadata = JSON.stringify({ ...parseMetadata(payment.metadata), payment_method: { brand: state.paymentMethod.brand, last4: state.paymentMethod.last4 } });
+                payment.metadata = JSON.stringify({ ...parseMetadata(payment.metadata), payment_method: { brand: method.brand, last4: method.last4 } });
             }
             let saved = await this.payments.savePayment(payment, manager);
 
@@ -348,7 +364,7 @@ export class PaymentService {
                 if (saved.purpose === "trial_setup") {
                     // The payment method is saved: the free trial starts now (once per owner, like any trial)
                     const trial = await this.subscriptions.applyTrialSetup(saved, manager,
-                        { paymentMethodRef: state.paymentMethodRef, providerSubscriptionId: state.providerSubscriptionId }, context);
+                        { paymentMethodRef: methodRef, providerSubscriptionId: state.providerSubscriptionId }, context);
                     if (trial.subscription) {
                         saved.subscription_id = trial.subscription.id;
                         saved = await this.payments.savePayment(saved, manager);
@@ -359,7 +375,7 @@ export class PaymentService {
                 }
                 if (saved.purpose === "subscription" || saved.purpose === "renewal" || saved.purpose === "change") {
                     const applied = await this.subscriptions.applySucceededPayment(saved, manager,
-                        { paymentMethodRef: state.paymentMethodRef, providerSubscriptionId: state.providerSubscriptionId }, context);
+                        { paymentMethodRef: methodRef, providerSubscriptionId: state.providerSubscriptionId }, context);
                     if (applied.subscription && saved.subscription_id !== applied.subscription.id) {
                         saved.subscription_id = applied.subscription.id;
                         saved = await this.payments.savePayment(saved, manager);
@@ -403,14 +419,52 @@ export class PaymentService {
      * Reads the payment again from its provider and applies what it says (after a redirect back from
      * a hosted checkout; PayPal captures the approved order here).
      */
-    async confirm(viewer: PaymentViewer, id: number, context: EventContext = systemContext()): Promise<Payment> {
+    async confirm(viewer: PaymentViewer, id: number, context: EventContext = systemContext(), returnParams: Record<string, string> | null = null): Promise<Payment> {
         const payment = await this.get(viewer, id);
         if (payment.status !== "pending" && payment.status !== "requires_action") return payment;
+        const provider = this.provider(payment.provider);
+        if (returnParams && Object.keys(returnParams).length > 0 && provider.completeSetupReturn) {
+            return this.completeSetupReturn(payment, provider, returnParams, context);
+        }
         const state = await this.provider(payment.provider).confirmPayment(payment.provider_payment_id ?? payment.reference, payment.reference);
         if (state.status !== payment.status && canTransition(payment.status, state.status)) {
             return (await this.applyStatus(payment.id, state, context)).payment;
         }
         return payment;
+    }
+
+    /**
+     * The customer is back from the page of a provider that saved their card (Tilopay): the card is saved and charged on the server.
+     * The charge API has no idempotency key, so the payment is CLAIMED first (pending -> unknown, locked): a second confirm at the same
+     * moment finds it claimed and charges nothing. What the provider answers decides: succeeded or failed; no clear answer leaves it
+     * "unknown" with the card kept in its metadata, and the reconciliation (consult) finishes it.
+     */
+    private async completeSetupReturn(payment: Payment, provider: IPaymentProvider, params: Record<string, string>, context: EventContext): Promise<Payment> {
+        const claimed = await this.applyStatus(payment.id, { status: "unknown", failureReason: "confirming" }, context);
+        if (!claimed.changed) return claimed.payment;
+        const user = await new GenericRepository(User).findById(payment.user_id, true);
+        let state: ProviderPaymentState;
+        try {
+            state = await provider.completeSetupReturn!({
+                paymentId: payment.id, reference: payment.reference, amount: Number(payment.amount), currency: payment.currency, params,
+                customer: { id: payment.user_id, email: user?.email ?? null, firstName: user?.first_name ?? null, lastName: user?.last_name ?? null },
+            });
+        } catch (error) {
+            if (isAmbiguousProviderError(error)) return (await this.payments.findPayment(payment.id)) as Payment;
+            // A clear refusal before anything was charged: the payment fails and its history says why
+            return (await this.applyStatus(payment.id, { status: "failed", failureReason: (error as PaymentError).code }, context)).payment;
+        }
+        if (state.status === "unknown") {
+            const current = (await this.payments.findPayment(payment.id)) as Payment;
+            if (state.paymentMethodRef) {
+                current.metadata = JSON.stringify({ ...parseMetadata(current.metadata),
+                    saved_method: { ref: state.paymentMethodRef, brand: state.paymentMethod?.brand ?? null, last4: state.paymentMethod?.last4 ?? null } });
+                return this.payments.savePayment(current);
+            }
+            return current;
+        }
+        // "pending": nothing usable came back (the customer may try again); the others are the end of the payment
+        return (await this.applyStatus(payment.id, state, context)).payment;
     }
 
     /** Cancels a payment that was not finished (the provider is told when it can be). */

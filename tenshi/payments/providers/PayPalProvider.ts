@@ -26,6 +26,19 @@ import {
     certificates: there is no shared secret to compare. MODE "sandbox" (default) or "live" picks the host.
     The webhook_event is posted back byte for byte, as PayPal requires (https://developer.paypal.com/api/rest/webhooks/rest/).
     The order uses payment_source.paypal.experience_context (the successor of application_context).
+
+    PAYMENTS.PROVIDERS.PAYPAL.RENEWAL picks how a recurring price renews (read live; it only changes purchases that start afterwards):
+      "manual" (default)  Orders v2 as above: one payment at a time, the customer pays each period (the notice of PLANS.RENEWAL_NOTICE_DAYS).
+      "automatic"         a PayPal billing subscription of the plan in PROVIDER_PRICE_IDS.PAYPAL (POST /v1/billing/subscriptions), with or
+                          without a free trial cycle. PayPal charges every period and tells us with webhooks. Read on 2026-12-06:
+                          - Subscriptions API:  https://developer.paypal.com/docs/api/subscriptions/v1/ (the details of a subscription carry
+                            billing_info: next_billing_time, last_payment, cycle_executions and failed_payments_count);
+                          - webhook events:     https://developer.paypal.com/api/rest/webhooks/event-names/ (BILLING.SUBSCRIPTION.ACTIVATED /
+                            CANCELLED / EXPIRED / PAYMENT.FAILED, and PAYMENT.SALE.COMPLETED "a payment is made on a subscription").
+                          TRAP: without a trial, the first PAYMENT.SALE.COMPLETED arrives right when the subscription is activated, and that
+                          payment is already the one Tenshi applied when the customer came back (it started the period). It must not
+                          renew the period a second time: SubscriptionService.applyProviderSubscriptionEvent ignores a sale that arrives
+                          in the first half of the period it opened (a real renewal arrives at its end, a trial's first charge too).
 */
 
 /** The webhooks of the captures and the status each one means. */
@@ -65,8 +78,20 @@ export class PayPalProvider implements IPaymentProvider {
         this.now = options.now ?? Date.now;
     }
 
+    /** PAYMENTS.PROVIDERS.PAYPAL.RENEWAL: "automatic" = PayPal charges each period with its subscription; "manual" (default) = one order per payment. */
+    private renewsAutomatically(): boolean {
+        return String(this.settings.RENEWAL ?? "manual").trim().toLowerCase() === "automatic";
+    }
+
+    /**
+     * RENEWAL "manual": Orders v2, the customer pays each period (a notice reminds them). "automatic": a PayPal subscription charges
+     * every period by itself (subscriptions). Only "automatic" holds the payment method of a free trial (setupPaymentMethod): PayPal
+     * holds it with a subscription that has a trial cycle, and that subscription charges by itself when the trial ends, which is
+     * what "manual" promises not to do. With "manual" a trial that asks for the card at the start needs another provider.
+     */
     capabilities(): PaymentCapabilities {
-        return { flows: ["redirect"], refunds: true, partialRefunds: true, subscriptions: false, recurringCharges: false, setupPaymentMethod: true,
+        const automatic = this.renewsAutomatically();
+        return { flows: ["redirect"], refunds: true, partialRefunds: true, subscriptions: automatic, recurringCharges: false, setupPaymentMethod: automatic,
                  webhooks: "verified_by_api" };
     }
 
@@ -108,6 +133,15 @@ export class PayPalProvider implements IPaymentProvider {
             throw new PaymentError("flow_not_supported", `PayPal offers only the redirect flow (its approval page), not ${input.flow}`);
         }
         if (input.setup) return this.createTrialSubscription(input);
+        if (input.recurring && this.renewsAutomatically()) {
+            // RENEWAL "automatic": a recurring price is bought with a PayPal subscription, which charges every period by itself
+            const planId = input.subscription?.providerPriceId ?? null;
+            if (!planId) {
+                throw new PaymentError("invalid_request",
+                    "PAYMENTS.PROVIDERS.PAYPAL.RENEWAL is \"automatic\": this price needs PROVIDER_PRICE_IDS.PAYPAL (the id of the PayPal plan, P-...), or use RENEWAL \"manual\"");
+            }
+            return this.createTrialSubscription(input, planId);
+        }
         const order = await this.request("POST", "/v2/checkout/orders", {
             intent: "CAPTURE",
             purchase_units: [{
@@ -142,8 +176,8 @@ export class PayPalProvider implements IPaymentProvider {
      * of the plan the owner made in PayPal with a trial cycle (PROVIDER_PRICE_IDS.PAYPAL is its plan id, "P-..."). The customer
      * approves it on PayPal; nothing is charged until the trial cycle ends, then PayPal charges every period by itself.
      */
-    private async createTrialSubscription(input: CreatePaymentInput): Promise<ProviderPaymentResult> {
-        const planId = input.setup?.providerPriceId ?? null;
+    private async createTrialSubscription(input: CreatePaymentInput, givenPlanId: string | null = null): Promise<ProviderPaymentResult> {
+        const planId = givenPlanId ?? input.setup?.providerPriceId ?? null;
         if (!planId) {
             throw new PaymentError("invalid_request", "PayPal saves the payment method of a free trial through a billing plan: the price needs PROVIDER_PRICE_IDS.PAYPAL (the plan id, P-...)");
         }
@@ -334,7 +368,7 @@ export class PayPalProvider implements IPaymentProvider {
         }
         if (type === "PAYMENT.SALE.COMPLETED" && resource.billing_agreement_id) {
             // A charge of a PayPal subscription (the first one after the trial, and every period)
-            return { ...base, kind: "subscription_renewed", status: "succeeded", providerSubscriptionId: String(resource.billing_agreement_id),
+            return { ...base, kind: "subscription_renewed", status: "succeeded", mayBeOpeningCharge: true, providerSubscriptionId: String(resource.billing_agreement_id),
                      amount: amountOf({ value: resource.amount?.total, currency_code: resource.amount?.currency }), currency: resource.amount?.currency ?? null };
         }
         if (type === "CHECKOUT.ORDER.APPROVED") {

@@ -33,6 +33,7 @@ Every ADR has the same format: **Status**, **Context**, **Decision**, **Alternat
 | [0023](0023-oauth-providers-as-a-registry.md) | Login providers as a registry (Strategy + Registry) | Authentication |
 | [0024](0024-platform-console-and-support-access.md) | The platform console: suspend by status and support visits that are not memberships | Multi-tenant |
 | [0025](0025-receipts-as-snapshots-and-trial-card-modes.md) | Receipts as snapshots with a gap-free number, and the trial with the card at the start or at the end | Billing |
+| [0026](0026-card-on-file-and-the-two-ways-to-renew.md) | Tenshi charges the card on file for providers with no subscriptions, and a recurring plan renews by itself or is paid by hand | Billing |
 
 ## How to write a new ADR
 

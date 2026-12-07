@@ -85,6 +85,8 @@ export class PaymentMaintenance {
         if (!found.found) {
             // Not at the provider: only trusted once the request cannot still be on its way
             if (new Date(payment.created_date) > olderThan) return false;
+            // A charge being made right now (claimed by confirm, Tilopay): its request may not show at the provider yet
+            if (payment.failure_reason === "confirming" && new Date(payment.updated_date) > olderThan) return false;
             return (await this.service.applyStatus(payment.id, { status: "failed", failureReason: "not_at_provider" })).changed;
         }
         if (found.providerPaymentId && found.providerPaymentId !== payment.provider_payment_id) {

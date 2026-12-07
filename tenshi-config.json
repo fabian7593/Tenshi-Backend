@@ -184,6 +184,7 @@
             "UNSUBSCRIBE": "/unsubscribe/{token}",
             "ACCEPT_INVITATION": "/accept-invitation/{token}",
             "FORGOT_PASSWORD": "/forgot-password",
+            "BILLING": "/billing",
             "LOGIN": ""
         }
     },
@@ -414,6 +415,7 @@
         "TIMEZONE": "UTC",
         "RETRY_DAYS": [1, 2],
         "TRIAL_NOTICE_DAYS": 3,
+        "RENEWAL_NOTICE_DAYS": 7,
         "TRIAL_PER_OWNER_ACCOUNT": true,
         "TRIAL_PAYMENT_METHOD": "end",
         "MAINTENANCE_INTERVAL_MINUTES": 60
@@ -451,6 +453,7 @@
             },
             "PAYPAL": {
                 "ENABLED": false,
+                "RENEWAL": "manual",
                 "MODE": "sandbox",
                 "CLIENT_ID": "",
                 "CLIENT_SECRET": "",

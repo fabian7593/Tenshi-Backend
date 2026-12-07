@@ -49,7 +49,7 @@ export interface PaymentCapabilities {
     flows: PaymentFlow[];
     refunds: boolean;
     partialRefunds: boolean;
-    /** The provider renews subscriptions by itself (Stripe Checkout in subscription mode) */
+    /** The provider renews subscriptions by itself (Stripe Checkout in subscription mode; PayPal with RENEWAL "automatic") */
     subscriptions: boolean;
     /** The backend can charge a saved payment method for a renewal (chargeRecurring) */
     recurringCharges: boolean;
@@ -57,7 +57,8 @@ export interface PaymentCapabilities {
      * A checkout can save a payment method WITHOUT charging it, for a free trial that asks for the card at the start
      * (PLANS.TRIAL_PAYMENT_METHOD = "start"). Fake: a token, or a redirect; Stripe: Checkout in subscription mode with a trial
      * period (needs the Stripe price id of the price); PayPal: a Billing Subscription whose plan has a trial cycle (needs the plan
-     * id in provider_price_ids.PAYPAL). Tilopay and manual payments cannot.
+     * id in provider_price_ids.PAYPAL; only with PAYPAL.RENEWAL "automatic"); Tilopay: the hosted page that saves the card (processTokenize).
+     * Manual payments cannot.
      */
     setupPaymentMethod: boolean;
     /**
@@ -112,7 +113,28 @@ export interface CreatePaymentInput {
      * [trialDays] days starts. [providerPriceId] is the id of the price (Stripe) or of the plan with the trial cycle (PayPal) at the provider.
      */
     setup?: { trialDays: number; providerPriceId: string | null } | null;
+    /**
+     * Set when the price bought renews (a monthly or yearly recurring price; purposes subscription and renewal). A provider that renews
+     * by itself with its own subscription (PayPal "automatic") needs [subscription]: without it, it refuses with a clear error. A
+     * provider that saves the card and lets Tenshi charge each period (Tilopay) saves it first.
+     */
+    recurring?: { interval: "month" | "year" } | null;
     metadata?: Record<string, string>;
+}
+
+/**
+ * What the customer's browser brought back from a page that saved a payment method (Tilopay processTokenize: the query of the
+ * redirect). It is the front end's word, never proof of payment: the charge that follows is the truth.
+ */
+export interface SetupReturnInput {
+    paymentId: number;
+    reference: string;
+    /** Minor units to charge now with the saved method (0 = save it and charge nothing, the free trial) */
+    amount: number;
+    currency: string;
+    customer: PaymentCustomer;
+    /** The query parameters of the return (token, crd, code, brand, last-digits...) */
+    params: Record<string, string>;
 }
 
 /** The card behind a saved payment method, for the receipts and the notices (never a number: the brand and the last 4 digits). */
@@ -247,6 +269,12 @@ export interface ProviderWebhookEvent {
     /** A payment method the event saved (a trial that asks for the card at the start) */
     paymentMethodRef?: string | null;
     paymentMethod?: PaymentMethodSummary | null;
+    /**
+     * subscription_renewed only: the provider cannot tell the first charge of a subscription (made when it is activated, already applied
+     * as the payment that opened the period) from a renewal, so Tenshi ignores it while the period it opened is in its first half
+     * (PayPal "automatic": PAYMENT.SALE.COMPLETED).
+     */
+    mayBeOpeningCharge?: boolean;
     /** true = read the payment again from the provider's API before trusting this event */
     needsConfirmation?: boolean;
 }

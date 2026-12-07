@@ -49,7 +49,7 @@
                 "capabilities"
               ]
             },
-            "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\"), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5)."
+            "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\", renewal_notice_days and paypal_renewal), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5)."
           },
           "response": []
         },
@@ -3126,6 +3126,51 @@
               ]
             },
             "description": "Query price_id is the new price. It uses the same code as POST /me/subscription/change, so charge_now is what the change charges. applies is now (an upgrade, or a downgrade when PLANS.DOWNGRADE_AT_PERIOD_END is false) or period_end (a downgrade waits for the end of the period)."
+          },
+          "response": []
+        },
+        {
+          "name": "Pay one more period of the current subscription (the notice \"pay your next period\" leads here)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/subscription/renew",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "subscription",
+                "renew"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"provider\": \"{{payment_provider}}\",\n    \"flow\": \"redirect\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "For an owner that pays each period by hand (renews_automatically false in GET /me/subscription): PayPal with RENEWAL \"manual\", a bank transfer, a provider that cannot charge by itself. It pays the plan and the price of the current subscription (the client sends neither) and the period is added from its CURRENT END, so paying before the end loses nothing; paying while it is late (past_due) makes it active again. The answer is the one of POST /me/subscription: a payment and its next_action. 404 when there is no current subscription; 400 when the provider already renews it by itself. Multi-tenant: needs organization.billing."
           },
           "response": []
         },
@@ -8971,13 +9016,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"return\": {\n        \"token\": \"{{card_token}}\",\n        \"code\": \"1\",\n        \"brand\": \"VISA\",\n        \"last-digits\": \"4242\"\n    }\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "A page that saves a card (Tilopay, for a recurring plan or a free trial that asks for the card first) sends the customer back with token, code, crd, brand and last-digits in the query. Send them as return: the server charges the saved card (when the payment has an amount) and the payment is paid only if that charge is approved. The same call twice charges once: the second one finds the payment already claimed. A charge without a clear answer leaves the payment unknown (status \"unknown\") until the reconciliation reads it."
           },
           "response": []
         },

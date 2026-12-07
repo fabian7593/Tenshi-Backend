@@ -55,9 +55,11 @@ export interface Capabilities {
     };
     /**
      * What a web needs to build the billing screens (null when the module billing is off): trial_payment_method is the live
-     * PLANS.TRIAL_PAYMENT_METHOD, "end" (the trial starts with no card) or "start" (the checkout saves a card first).
+     * PLANS.TRIAL_PAYMENT_METHOD, "end" (the trial starts with no card) or "start" (the checkout saves a card first); renewal_notice_days is
+     * PLANS.RENEWAL_NOTICE_DAYS (0 = no notice to pay the next period); paypal_renewal is PAYMENTS.PROVIDERS.PAYPAL.RENEWAL ("manual" or
+     * "automatic") while PayPal is on, null when it is not.
      */
-    billing: { trial_payment_method: "end" | "start" } | null;
+    billing: { trial_payment_method: "end" | "start"; renewal_notice_days: number; paypal_renewal: "manual" | "automatic" | null } | null;
     /** The policy of the open sessions (AUTH.SESSIONS) */
     sessions: { max_per_user: number; on_limit: "close_oldest" | "refuse_new" };
     /** The module email is on: the emails of news, with their one-click unsubscribe and the switch of the profile */
@@ -108,7 +110,11 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
             org_branding: config.TENANCY.ORG_BRANDING,
             sub_accounts: isMultiTenant() && config.TENANCY.SUB_ACCOUNTS,
         },
-        billing: isModuleActive("billing") ? { trial_payment_method: config.PLANS.TRIAL_PAYMENT_METHOD } : null,
+        billing: isModuleActive("billing") ? {
+            trial_payment_method: config.PLANS.TRIAL_PAYMENT_METHOD,
+            renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS,
+            paypal_renewal: isModuleActive("payments") && config.PAYMENTS.PROVIDERS.PAYPAL?.ENABLED === true ? (config.PAYMENTS.PROVIDERS.PAYPAL.RENEWAL === "automatic" ? "automatic" : "manual") : null,
+        } : null,
         sessions: { max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT },
         news_emails: isModuleActive("email"),
         languages: availableEmailLanguages(),

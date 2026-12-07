@@ -56,7 +56,10 @@ export default class BillingController extends ActionController {
         try {
             const providers = PAYMENT_PROVIDER_NAMES.flatMap(name => {
                 try {
-                    return [{ name, flows: PaymentProviderFactory.forName(name).capabilities().flows }];
+                    const capabilities = PaymentProviderFactory.forName(name).capabilities();
+                    // The next period is charged without the customer when the provider renews by itself or Tenshi charges the saved method
+                    return [{ name, flows: capabilities.flows, renews_automatically: capabilities.subscriptions || capabilities.recurringCharges,
+                              saves_card_for_trial: capabilities.setupPaymentMethod }];
                 } catch {
                     return [];
                 }
@@ -98,9 +101,24 @@ export default class BillingController extends ActionController {
         return { id: userId, email: user?.email ?? null, firstName: user?.first_name ?? null, lastName: user?.last_name ?? null };
     }
 
-    async subscribe(reqHandler: RequestHandler): Promise<any> {
+    /**
+     * [renewCurrent] = POST /me/subscription/renew { provider?, flow?, payment_method_token?, manual_method?, coupon_code? } (Idempotency-Key
+     * required): pays one more period of the CURRENT subscription (its own plan and price, read here: the web sends neither) before it
+     * ends, or while it is late. The period is added from its current end (never from now), so paying early loses nothing. 400 when the
+     * provider already renews the subscription by itself.
+     */
+    async subscribe(reqHandler: RequestHandler, renewCurrent: boolean = false): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
             if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            if (renewCurrent) {
+                const running = await this.services.subscriptions.current(viewer.userId);
+                if (!running) throw new SubscriptionError("not_found", "There is no current subscription to renew");
+                if (running.provider_subscription_id && !running.cancel_at_period_end) {
+                    throw new SubscriptionError("invalid_request", "The provider renews this subscription by itself: there is nothing to pay by hand");
+                }
+                const request = reqHandler.getRequest();
+                request.body = { ...(request.body ?? {}), plan_code: running.plan_code, ...(running.price_id ? { price_id: running.price_id } : {}) };
+            }
             const req = reqHandler.getRequest();
             const body = req.body ?? {};
             const planCode = typeof body.plan_code === "string" ? body.plan_code : "";

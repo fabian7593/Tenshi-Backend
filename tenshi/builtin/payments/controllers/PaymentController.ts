@@ -66,11 +66,23 @@ export default class PaymentController extends ActionController {
         });
     }
 
-    /** POST /me/payments/:id/confirm: reads it again from the provider (after coming back from a hosted checkout). */
+    /**
+     * POST /me/payments/:id/confirm { return? }: reads it again from the provider (after coming back from a hosted checkout). A page that
+     * saves a card (Tilopay) sends back its query: the front end passes it as { return: { token, code, crd, brand, "last-digits" } }
+     * and the server charges the saved card; the charge, not the query, decides whether it was paid.
+     */
     async confirm(reqHandler: RequestHandler): Promise<any> {
-        return this.withPayment(reqHandler, null, false, async (id, { viewer, httpExec }) =>
-            httpExec.successAction(paymentToResponse(await this.services.payments.confirm(viewer, id, eventContextOf(reqHandler.getResponse())), true),
-                "PAYMENT_CONFIRMED"));
+        return this.withPayment(reqHandler, null, false, async (id, { viewer, httpExec }) => {
+            const sent = reqHandler.getRequest().body?.return;
+            const params: Record<string, string> = {};
+            if (sent && typeof sent === "object") {
+                for (const key of ["token", "code", "crd", "brand", "last-digits"]) {
+                    if (typeof sent[key] === "string" && sent[key].length <= 300) params[key] = sent[key];
+                }
+            }
+            return httpExec.successAction(paymentToResponse(await this.services.payments.confirm(viewer, id, eventContextOf(reqHandler.getResponse()), params), true),
+                "PAYMENT_CONFIRMED");
+        });
     }
 
     /** POST /me/payments/:id/cancel */

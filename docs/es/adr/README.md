@@ -35,6 +35,7 @@ Todos los ADR tienen el mismo formato: **Estado**, **Contexto**, **Decisión**, 
 | [0023](0023-oauth-providers-as-a-registry.md) | Proveedores de inicio de sesión como registro (Strategy + Registry) | Autenticación |
 | [0024](0024-platform-console-and-support-access.md) | La consola de plataforma: suspender con un estado y visitas de soporte que no son membresías | Multi-tenant |
 | [0025](0025-receipts-as-snapshots-and-trial-card-modes.md) | Recibos como fotos con un número sin huecos, y la prueba con la tarjeta al inicio o al final | Facturación |
+| [0026](0026-card-on-file-and-the-two-ways-to-renew.md) | Tenshi cobra la tarjeta guardada con los proveedores sin suscripciones, y un plan recurrente se renueva solo o se paga a mano | Facturación |
 
 ## Cómo escribir un ADR nuevo
 

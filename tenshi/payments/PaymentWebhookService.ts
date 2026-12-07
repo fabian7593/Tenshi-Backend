@@ -119,14 +119,20 @@ export class PaymentWebhookService {
         }
         const kind = event.kind === "subscription_renewed" ? "renewed" : event.kind === "subscription_failed" ? "failed" : "canceled";
         const pending = new PendingEvents();
+        let openingCharge = false;
         const subscription = await withTransaction(async (manager) => {
-            const applied = await this.service.subscriptions.applyProviderSubscriptionEvent(provider, event.providerSubscriptionId as string, kind, manager);
+            const applied = await this.service.subscriptions.applyProviderSubscriptionEvent(provider, event.providerSubscriptionId as string, kind, manager,
+                { mayBeOpeningCharge: event.mayBeOpeningCharge === true });
             pending.addAll(applied.events);
+            openingCharge = applied.openingCharge;
             return applied.subscription;
         });
         await pending.publish();
         if (!subscription) {
             return this.events.finish(rowId, "ignored", null, "no subscription matches the event");
+        }
+        if (kind === "renewed" && openingCharge) {
+            return this.events.finish(rowId, "ignored", null, "the charge that opened the period: it renews nothing");
         }
         if (kind === "renewed") {
             // The charge of the provider becomes a payment of the history (succeeded, purpose renewal)

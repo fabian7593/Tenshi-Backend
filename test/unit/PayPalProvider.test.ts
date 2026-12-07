@@ -58,7 +58,7 @@ const order = (status: string, capture: Record<string, unknown> | null = { id: '
 describe('PayPalProvider: token, order and approval link', () => {
     it('declares only the redirect flow, refunds and webhooks verified by PayPal', () => {
         expect(provider().paypal.capabilities()).toEqual({
-            flows: ['redirect'], refunds: true, partialRefunds: true, subscriptions: false, recurringCharges: false, setupPaymentMethod: true, webhooks: 'verified_by_api',
+            flows: ['redirect'], refunds: true, partialRefunds: true, subscriptions: false, recurringCharges: false, setupPaymentMethod: false, webhooks: 'verified_by_api',
         });
     });
 
@@ -275,5 +275,54 @@ describe('PayPalProvider: webhooks verified by PayPal', () => {
         expect((await paypal.parseWebhook(request({ id: 'E-B', event_type: 'CHECKOUT.ORDER.APPROVED' })))[0])
             .toMatchObject({ providerPaymentId: null, reference: null });
         expect((await errorOf(paypal.parseWebhook(request({ event_type: 'CHECKOUT.ORDER.APPROVED' })))).code).toBe('invalid_request');
+    });
+});
+
+describe('PayPalProvider: RENEWAL manual or automatic', () => {
+    const PLAN = { planCode: 'pro', interval: 'month' as const, providerPriceId: 'P-PLAN-1' };
+    const SUBSCRIPTION = { body: { id: 'I-SUB-1', status: 'APPROVAL_PENDING', links: [{ rel: 'approve', href: 'https://www.sandbox.paypal.com/webapps/billing/subscriptions?ba_token=BA-1' }] } };
+    const ORDER = { body: { id: 'ORDER-9', links: [{ rel: 'payer-action', href: 'https://www.sandbox.paypal.com/checkoutnow?token=ORDER-9' }] } };
+
+    it('manual (the default and any other text) buys a recurring price with one order, keeps the renewal for the customer to pay and holds no trial card', async () => {
+        for (const settings of [{}, { RENEWAL: 'manual' }, { RENEWAL: 'weekly' }]) {
+            const { paypal, calls } = provider([TOKEN, ORDER], settings);
+            // A trial card would be held by a PayPal subscription that charges by itself when the trial ends
+            expect(paypal.capabilities()).toMatchObject({ subscriptions: false, recurringCharges: false, setupPaymentMethod: false });
+            expect(await paypal.createPayment(input({ recurring: { interval: 'month' }, subscription: PLAN }))).toMatchObject({ providerPaymentId: 'ORDER-9', status: 'pending' });
+            expect(calls[1].url).toBe(`${SANDBOX}/v2/checkout/orders`);
+        }
+    });
+
+    it('automatic buys a recurring price with a PayPal subscription of the plan of the price (no trial), and a price without a plan id is refused', async () => {
+        const { paypal, calls } = provider([TOKEN, SUBSCRIPTION], { RENEWAL: 'automatic' });
+        expect(paypal.capabilities()).toMatchObject({ subscriptions: true, recurringCharges: false, setupPaymentMethod: true });
+        expect(await paypal.createPayment(input({ recurring: { interval: 'month' }, subscription: PLAN }))).toEqual({
+            providerPaymentId: 'I-SUB-1', status: 'pending', nextAction: { type: 'redirect', url: 'https://www.sandbox.paypal.com/webapps/billing/subscriptions?ba_token=BA-1' },
+        });
+        expect(calls[1].url).toBe(`${SANDBOX}/v1/billing/subscriptions`);
+        expect(json(calls[1])).toMatchObject({ plan_id: 'P-PLAN-1', custom_id: 'PAY-PAYPAL01' });
+        const missing = provider([], { RENEWAL: 'automatic' });
+        const error = await errorOf(missing.paypal.createPayment(input({ recurring: { interval: 'month' }, subscription: { ...PLAN, providerPriceId: null } })));
+        expect(error.code).toBe('invalid_request');
+        expect(error.message).toMatch(/PROVIDER_PRICE_IDS\.PAYPAL/);
+        expect(missing.calls).toHaveLength(0);
+        // A one-off price (no recurring) is still one order, even in automatic
+        const once = provider([TOKEN, ORDER], { RENEWAL: 'automatic' });
+        expect((await once.paypal.createPayment(input())).providerPaymentId).toBe('ORDER-9');
+    });
+
+    it('a charge of a PayPal subscription says it may be the one that opened the period; the failure and the cancel say what they are', async () => {
+        const verified = [TOKEN, ...Array.from({ length: 3 }, () => ({ body: { verification_status: 'SUCCESS' } }))];
+        const { paypal } = provider(verified, { RENEWAL: 'automatic' });
+        const headers = {
+            'paypal-auth-algo': 'SHA256withRSA', 'paypal-cert-url': 'https://api.sandbox.paypal.com/v1/notifications/certs/CERT-1',
+            'paypal-transmission-id': 'T-1', 'paypal-transmission-sig': 'c2ln', 'paypal-transmission-time': '2026-12-06T10:00:00Z',
+        };
+        const event = (type: string, resource: Record<string, unknown>) => ({ rawBody: Buffer.from(JSON.stringify({ id: `E-${type}`, event_type: type, resource })), headers });
+        expect((await paypal.parseWebhook(event('PAYMENT.SALE.COMPLETED', { billing_agreement_id: 'I-SUB-1', amount: { total: '7.00', currency: 'USD' } })))[0]).toMatchObject({
+            kind: 'subscription_renewed', status: 'succeeded', mayBeOpeningCharge: true, providerSubscriptionId: 'I-SUB-1', amount: 700, currency: 'USD',
+        });
+        expect((await paypal.parseWebhook(event('BILLING.SUBSCRIPTION.PAYMENT.FAILED', { id: 'I-SUB-1' })))[0]).toMatchObject({ kind: 'subscription_failed', providerSubscriptionId: 'I-SUB-1' });
+        expect((await paypal.parseWebhook(event('BILLING.SUBSCRIPTION.CANCELLED', { id: 'I-SUB-1' })))[0]).toMatchObject({ kind: 'subscription_canceled', providerSubscriptionId: 'I-SUB-1' });
     });
 });

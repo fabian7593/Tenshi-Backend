@@ -1020,6 +1020,7 @@
         "organization.closing_scheduled",
         "organization.reactivated",
         "organization.suspended",
+        "subscription.renewal_due",
         "subscription.renewal_failed",
         "subscription.trial_ending",
         "user.registered"
@@ -1643,6 +1644,11 @@
         {
           "method": "GET",
           "path": "/me/subscription/change/quote",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/me/subscription/renew",
           "access": "login"
         },
         {

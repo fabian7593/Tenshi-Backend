@@ -267,8 +267,8 @@ stateDiagram-v2
 |----------|-------|-------|
 | `fake` | direct, redirect, embedded, manual | Development and tests only; refused in production. |
 | `stripe` | direct (with 3-D Secure), redirect (Checkout), embedded (Payment Element) | Stripe can renew subscriptions by itself. Saves a method for a trial. |
-| `paypal` | redirect | Orders v2; the webhook is verified by calling PayPal. Saves a method for a trial (Billing Subscriptions). |
-| `tilopay` | redirect, embedded | Its webhook is only a hint: the payment is read again. |
+| `paypal` | redirect | Orders v2; the webhook is verified by calling PayPal. With `RENEWAL: "automatic"` a recurring plan is a PayPal subscription that renews by itself, and it can also hold the method of a trial (a Billing Subscription with a trial cycle). With `"manual"` (the default) it holds no trial method. |
+| `tilopay` | redirect, embedded | Its webhook is only a hint: the payment is read again. Saves the card on its own page and Tenshi charges every period (see [the card on file](#tilopay-the-card-on-file)). |
 | `manual` | manual | Instructions from `PAYMENTS.PROVIDERS.MANUAL.METHODS`; an admin approves. |
 
 **PCI.** No method receives a card number. The `direct` flow gets a **token** created in the browser by the provider's own library, so the card data goes from the customer to the provider and your server stays out of the heaviest PCI DSS scope.
@@ -324,13 +324,64 @@ What no test can prove without an account of the provider (a sandbox run of each
 
 **Privacy.** The export of the account includes the receipts the user paid. On erase a receipt stays (the accounting of a business usually has to be kept): in single mode the buyer inside the snapshot is removed and the owner becomes the anonymous id; in multi-tenant mode the buyer is the company, so it stays, and only the person who paid is forgotten. See [Privacy](privacy.md).
 
-**The trial setup.** A free trial that asks for the card at the start (`PLANS.TRIAL_PAYMENT_METHOD = "start"`, see [Billing](billing.md#32-what-phase-21k-added-to-billing)) is a payment of purpose `trial_setup`, amount `0`. The provider **saves a payment method without charging** it (new capability `setupPaymentMethod`: `fake`, `stripe` and `paypal` yes; `manual` and `tilopay` no, and they answer `400` for this purpose). When it succeeds, inside the same transaction, billing creates the trial and the `trialing` subscription and keeps the method (and its brand and last 4 digits, for the notice). Stripe uses Checkout in subscription mode with `trial_period_days` and `payment_method_collection=always`; PayPal creates a Billing Subscription from the plan of the price (`PROVIDER_PRICE_IDS.PAYPAL`, a plan with a trial cycle that you create in PayPal) and reads the events `BILLING.SUBSCRIPTION.*` and `PAYMENT.SALE.COMPLETED`. When such a subscription renews, the provider charges it and the webhook creates the payment (and its receipt) with the plan and price of the subscription; an event that arrives twice makes one payment. **Canceling during such a trial** charges nothing and keeps the access until the trial ends, in the way each provider documents: Stripe gets `cancel_at_period_end=true` (it ends its subscription when the trial ends, with `customer.subscription.deleted`) and a resume sets it back to `false`; PayPal has no cancel at the end of the period, so its subscription is canceled at once (`POST /v1/billing/subscriptions/{id}/cancel`), Tenshi forgets it and keeps the trial until its date, and a resume keeps the trial but asks for a payment method when it ends (PayPal cannot undo a cancel). **Keep the trial cycle of the PayPal plan as long as `trial_days` of the price**: PayPal charges when its own cycle ends. PayPal marks `application_context` of the subscription call as deprecated but still accepts it; the sandbox tests of phase 2c check it. What no test can prove without an account of the provider is the same as above: only the fake provider runs end to end.
+**The trial setup.** A free trial that asks for the card at the start (`PLANS.TRIAL_PAYMENT_METHOD = "start"`, see [Billing](billing.md#32-what-phase-21k-added-to-billing)) is a payment of purpose `trial_setup`, amount `0`. The provider **saves a payment method without charging** it (new capability `setupPaymentMethod`: `fake`, `stripe` and `tilopay` yes; `paypal` only with `RENEWAL: "automatic"`, because PayPal holds the method with a subscription that charges by itself when the trial ends; `manual` no; a provider that cannot answers `400` for this purpose). When it succeeds, inside the same transaction, billing creates the trial and the `trialing` subscription and keeps the method (and its brand and last 4 digits, for the notice). Stripe uses Checkout in subscription mode with `trial_period_days` and `payment_method_collection=always`; PayPal creates a Billing Subscription from the plan of the price (`PROVIDER_PRICE_IDS.PAYPAL`, a plan with a trial cycle that you create in PayPal) and reads the events `BILLING.SUBSCRIPTION.*` and `PAYMENT.SALE.COMPLETED`. When such a subscription renews, the provider charges it and the webhook creates the payment (and its receipt) with the plan and price of the subscription; an event that arrives twice makes one payment. **Canceling during such a trial** charges nothing and keeps the access until the trial ends, in the way each provider documents: Stripe gets `cancel_at_period_end=true` (it ends its subscription when the trial ends, with `customer.subscription.deleted`) and a resume sets it back to `false`; PayPal has no cancel at the end of the period, so its subscription is canceled at once (`POST /v1/billing/subscriptions/{id}/cancel`), Tenshi forgets it and keeps the trial until its date, and a resume keeps the trial but asks for a payment method when it ends (PayPal cannot undo a cancel). **Keep the trial cycle of the PayPal plan as long as `trial_days` of the price**: PayPal charges when its own cycle ends. PayPal marks `application_context` of the subscription call as deprecated but still accepts it; the sandbox tests of phase 2c check it. What no test can prove without an account of the provider is the same as above: only the fake provider runs end to end.
 
 | File | Look for |
 |------|----------|
 | `test/e2e/Receipts.e2e.test.ts` | one receipt per payment, repeated events, ten payments at once without gaps, a rollback that gives the number back, the snapshot, the refund note, the routes and who may read them, the email (on, off, failing), the privacy export and erase |
 | `test/unit/ReceiptPdf.test.ts` | the number format, the PDF text in English and Spanish with `ñ` and `¿`, the logo that cannot be read |
 | `test/e2e/TrialCardMode.e2e.test.ts` | the trial setup end to end |
+
+### 3.3 The card on file and the renewals (2.1k2)
+
+#### Tilopay: the card on file
+
+Tilopay has no subscriptions of its own that fit Tenshi (the plans, the prices, the coupons and the trials live in Tenshi), so Tenshi keeps the **card on file** that Tilopay offers and charges it every period itself.
+
+1. **Save the card.** A purchase of a recurring price (or the setup of a free trial) with `flow: "redirect"` answers a `next_action` of type `redirect`: the page of Tilopay where the customer types the card (`POST /api/v1/processTokenize`). The card number never touches your server. Nothing is charged on that page by Tenshi.
+2. **Come back.** Tilopay sends the customer to `PAYMENTS.RETURN_URL` with the query `token`, `code` (`1` = saved), `brand`, `crd` (the masked card) and `last-digits`. The front end sends them back to Tenshi: `POST /me/payments/:id/confirm` with the body `{ "return": { "token": "...", "code": "1", "brand": "VISA", "crd": "...", "last-digits": "4242" } }` (only those keys are read; anything else is dropped). With a trial setup (amount `0`) the card is saved and nothing is charged; with a price, the **first period is charged now** with the saved card (`POST /api/v1/processRecurrentPayment`) and the subscription starts when Tilopay approves it.
+3. **Renew.** When a period ends, the job charges the saved card again, with the same rules as every renewal: a refusal makes the subscription `past_due`, the retries of `PLANS.RETRY_DAYS` charge it again, and the grace days (`PLANS.GRACE_DAYS`) end it. A trial that asked for the card at the start is charged when the trial ends.
+4. **Forget the card.** When the subscription ends (canceled at the period end or expired) and when the account is erased by privacy, Tenshi asks Tilopay to remove the card (`POST /api/v1/user/card-remove`) and forgets its own copy. A failure there is logged and never stops the end of the subscription or the erase.
+
+**What is saved and what is not.** In the subscription, `payment_method_ref` has `<token>|<email>`: the token that Tilopay gives and the email that tokenized the card (Tilopay asks for both together). Never the card number; for the receipts and the notices only the **brand and the last 4 digits** are kept. The token is personal data in the sense of privacy: it is removed with the subscription and with the erase (see [Privacy](privacy.md)).
+
+**The USD 0.10 of the validation.** Tilopay may validate a card when it is saved by charging **USD 0.10** and returning it at once (its browser SDK `InitTokenize` does it, and the hosted page may too). Tenshi does not decide this and cannot turn it off: it is Tilopay's check that the card is real. Tell your customers if your bank statements show a small charge and its refund, and ask Tilopay if you need it off for your merchant account.
+
+**Why a charge is never sent twice.** The charge API of Tilopay has **no idempotency key**, so a retry after a timeout could charge the customer twice. Tenshi marks the payment first (`pending` becomes `unknown` and the row is locked), so two confirms at the same moment cannot both charge, and then asks Tilopay. A clear answer (approved or declined) finishes the payment. **No clear answer** (timeout, network error, an answer that is not the documented one, even an HTTP `300` whose meaning is not published) leaves the payment `unknown` with the card kept next to it: it is **never sent again**; the reconciliation reads the order with `consult` (by the reference of the payment) and finishes it. Until then the customer sees it as being verified.
+
+**What a trial setup trusts.** With a price, the first charge on the server is the truth: a made-up `token` charges nothing and the payment fails. A trial setup (amount `0`) charges nothing, so it takes the `token` the browser brings back, and Tilopay's public documentation has no call to check a token before charging it. A person who forges the return gets a trial whose card does not work: when the trial ends the charge fails and the subscription is `past_due`, exactly like a trial with no card (`"end"`). Nothing is lost, and a trial is still once per owner, but the promise of `"start"` ("everybody in a trial has a card") rests on Tilopay here. The sandbox tests of phase 2c look for a way to check it.
+
+*The questions that stay with Tilopay support* (not in its public documentation, so the code does not rely on them): the algorithm of `OrderHash`, the meaning of every `code` of `consult` beyond `1`, what an HTTP `300` means in `processRecurrentPayment`, whether the `0.10` validation can be turned off, and whether a saved token can be checked without charging it. They are listed in the header of `TilopayProvider.ts`.
+
+#### PayPal renewal: manual or automatic
+
+`PAYMENTS.PROVIDERS.PAYPAL.RENEWAL` (live, `"manual"` by default) chooses how a **recurring** plan renews with PayPal.
+
+- **`"manual"`.** PayPal charges **one payment at a time** (an order). Nobody charges the next period: the customer pays it, and Tenshi helps with the notice of [Billing](billing.md#33-what-phase-21k2-added-to-billing) (`PLANS.RENEWAL_NOTICE_DAYS`, the reminder on the last day, `POST /me/subscription/renew` and the grace days). No PayPal plan is needed.
+- **`"automatic"`.** A recurring price is bought with a **PayPal subscription** from the plan you made at PayPal for that price (`PROVIDER_PRICE_IDS.PAYPAL`, `P-...`; a price without it answers `400`). PayPal charges every period by itself and tells Tenshi with `PAYMENT.SALE.COMPLETED` (renewed), `BILLING.SUBSCRIPTION.PAYMENT.FAILED` (past due) and `BILLING.SUBSCRIPTION.CANCELLED`. Cancel and resume reach PayPal (see Billing).
+- **It only changes the purchases made after the change.** A subscription that exists keeps the way it renews: one bought with `"manual"` stays paid by hand if you switch to `"automatic"`, and the other way round. `GET /plans` says it per provider (`renews_automatically`) and `GET /app/capabilities` as `billing.paypal_renewal`.
+- **The trap of the first charge.** A PayPal subscription with no trial charges right when it is approved, and `PAYMENT.SALE.COMPLETED` for that charge arrives like a renewal. Tenshi does not take it as one: an active subscription in the first half of its period ignores a sale that may be the one that opened it.
+- **A change of plan** (`purpose: "change"`) with PayPal in `"automatic"` or with Tilopay is **not** done through the provider in this phase: use the plan change of Billing with a provider that can do it, or cancel and buy the other plan. It is a known limit.
+
+*Which one do I choose?*
+
+| If... | Pick |
+|-------|------|
+| You do not want to create and keep a PayPal plan for every price | `"manual"` |
+| Your customers are used to paying each time (a link, one click) | `"manual"` |
+| You want the least friction, and renewals that nobody has to remember | `"automatic"` |
+| Your prices change often or you use coupons and credits on renewals | `"manual"` (the amount of each charge is yours, not a plan's) |
+| You sell a fixed monthly plan at a fixed price | `"automatic"` |
+
+Both are industry standard (many products make the customer pay each period; many let the provider do it). If you are not sure, start with `"manual"`: it needs nothing at PayPal and you can switch later, for new purchases only.
+
+Sources, read on 2026-12-06: the [PayPal Subscriptions API](https://developer.paypal.com/docs/api/subscriptions/v1/), the [PayPal webhook event names](https://developer.paypal.com/api/rest/webhooks/event-names/) and the Tilopay pages of the [card on file](https://tilopay.com/developers/api/cof/process-tokenize) and of the [recurrent charge](https://tilopay.com/en/developers/api/cof/realizar-cobro).
+
+| File | Look for |
+|------|----------|
+| `test/unit/TilopayProvider.test.ts` | the tokenize page, the return with and without an amount, approved, declined and lost charges, the renewal charge, the card removal |
+| `test/unit/PayPalProvider.test.ts` | `RENEWAL` manual and automatic, the plan id, the events of a subscription |
+| `test/e2e/RenewalNotices.e2e.test.ts` | the Tilopay card end to end with a stub (save, first charge, renewal, decline, unknown, removal) and the first charge of PayPal |
 
 ## 4. Why it was built this way
 

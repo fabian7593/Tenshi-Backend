@@ -17,7 +17,7 @@ export async function deleteBillingRecordsOf(ds: DataSource, users: string[] | s
 }
 
 /** The notice codes the framework creates on first use (SystemNotice): the definitions a test run creates are removed with it. */
-const SYSTEM_NOTICE_CODES = ['ORGANIZATION_CLOSING_SCHEDULED', 'ORGANIZATION_CLOSING_CANCELED', 'ORGANIZATION_CLOSED', 'SUBSCRIPTION_TRIAL_ENDING', 'SUBSCRIPTION_PAYMENT_FAILED'];
+const SYSTEM_NOTICE_CODES = ['ORGANIZATION_CLOSING_SCHEDULED', 'ORGANIZATION_CLOSING_CANCELED', 'ORGANIZATION_CLOSED', 'SUBSCRIPTION_TRIAL_ENDING', 'SUBSCRIPTION_PAYMENT_FAILED', 'SUBSCRIPTION_RENEWAL_DUE'];
 
 /**
  * Removes the notices (user_notifications, written in the background by noticeUsers) of the users of a test whose email starts with

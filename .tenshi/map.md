@@ -25,7 +25,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | queue | optional, on by default | - | 4 | 1 |
 | webhooks | optional | queue | 10 | 2 |
 | preferences | optional, on by default | - | 3 | 1 |
-| billing | optional, on by default | - | 33 | 13 |
+| billing | optional, on by default | - | 34 | 13 |
 | payments | optional | billing, queue | 19 | 6 |
 | credits | optional | billing | 16 | 6 |
 | vector | optional | - | 0 | 1 |
@@ -264,7 +264,7 @@ Notifications and the notifications of each user
 - routers: NotificationRoutes.ts, UserNotificationRoutes.ts
 - controllers: NotificationController.ts, UserNotificationController.ts
 - tests: test/unit/NotificationUtils.test.ts, test/e2e/ModulesReview.e2e.test.ts
-- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.reactivated, organization.suspended, subscription.renewal_failed, subscription.trial_ending, user.registered
+- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.reactivated, organization.suspended, subscription.renewal_due, subscription.renewal_failed, subscription.trial_ending, user.registered
 - tables: notifications, user_notifications
 - routes (who may call them):
   - POST /Notification/add [notification.create]
@@ -478,6 +478,7 @@ Plans, subscriptions and quotas
   - POST /me/subscription/cancel [login]
   - POST /me/subscription/change [login]
   - GET /me/subscription/change/quote [login]
+  - POST /me/subscription/renew [login]
   - POST /me/subscription/resume [login]
   - GET /me/usage [login]
   - POST /plan_price/add [role:PLAN_PRICE]

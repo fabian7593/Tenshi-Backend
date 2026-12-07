@@ -61,6 +61,8 @@ export interface InitAnswers {
     supportAccess: 'off' | 'read' | 'write';
     /** Only with billing: when the payment method of a free trial is asked (PLANS.TRIAL_PAYMENT_METHOD): end (default) or start */
     trialPaymentMethod: 'end' | 'start';
+    /** Only with payments and PayPal on: how a recurring plan renews with PayPal (PAYMENTS.PROVIDERS.PAYPAL.RENEWAL): manual (default) or automatic */
+    paypalRenewal: 'manual' | 'automatic';
     /** The payment providers that are on (only when the module payments is) */
     payments: string[];
     ai: { provider: string; model: string; credits: boolean; pausePercent: number; embeddings: 'local' | 'ai' };
@@ -131,7 +133,7 @@ export function defaultAnswers(): InitAnswers {
         preset: 'custom', environments: [],
         name: 'my-project', description: 'A project made with Tenshi',
         db: { type: 'mariadb', host: 'localhost', port: 3306, name: 'tenshi', user: 'root' },
-        modules: [], tenancy: 'single', shape: 'personal', customRoles: false, directAdd: false, supportAccess: 'read', trialPaymentMethod: 'end', payments: [],
+        modules: [], tenancy: 'single', shape: 'personal', customRoles: false, directAdd: false, supportAccess: 'read', trialPaymentMethod: 'end', paypalRenewal: 'manual', payments: [],
         ai: { provider: 'ollama', model: AI_DEFAULT_MODELS.ollama, credits: false, pausePercent: 90, embeddings: 'local' },
         cache: 'memory', files: 'local', email: 'log', superAdminEmail: 'admin@example.com',
     };
@@ -153,7 +155,7 @@ export interface InitFlags {
 
 /** The flags that carry a value, and the flags that do not. */
 const VALUE_FLAGS = [
-    'name', 'description', 'db-type', 'db-host', 'db-port', 'db-name', 'db-user', 'modules', 'tenancy', 'shape', 'custom-roles', 'direct-add', 'support-access', 'trial-payment-method', 'payments',
+    'name', 'description', 'db-type', 'db-host', 'db-port', 'db-name', 'db-user', 'modules', 'tenancy', 'shape', 'custom-roles', 'direct-add', 'support-access', 'trial-payment-method', 'paypal-renewal', 'payments',
     'ai-provider', 'ai-model', 'credits', 'credits-pause', 'embeddings', 'cache-driver', 'file-storage', 'email-provider', 'super-admin-email', 'answers',
     'preset', 'environments',
 ];
@@ -288,6 +290,7 @@ export function mergeAnswers(base: InitAnswers, file: Partial<InitAnswers>, pres
     set('direct-add', value => { answers.directAdd = /^(1|true|yes|on)$/i.test(value); });
     set('support-access', value => { answers.supportAccess = value as InitAnswers['supportAccess']; });
     set('trial-payment-method', value => { answers.trialPaymentMethod = value as InitAnswers['trialPaymentMethod']; });
+    set('paypal-renewal', value => { answers.paypalRenewal = value as InitAnswers['paypalRenewal']; });
     // The shape and the tenancy go together: the one that is not said follows the one that is
     const said = (key: 'tenancy' | 'shape') => file[key] !== undefined || preset[key] !== undefined;
     if (said('shape') && !said('tenancy')) answers.tenancy = answers.shape === 'personal' ? 'single' : 'multi';
@@ -345,6 +348,7 @@ export function validateAnswers(answers: InitAnswers, catalog: ModuleInfo[]): st
     else if (answers.directAdd && answers.tenancy !== 'multi') problems.push('directAdd needs tenancy "multi" (the members belong to each company)');
     if (!oneOf(answers.supportAccess, ['off', 'read', 'write'])) problems.push('supportAccess must be "off", "read" or "write"');
     if (!oneOf(answers.trialPaymentMethod, ['end', 'start'])) problems.push('trialPaymentMethod must be "end" or "start"');
+    if (!oneOf(answers.paypalRenewal, ['manual', 'automatic'])) problems.push('paypalRenewal must be "manual" or "automatic"');
     if (!Array.isArray(answers.payments) || answers.payments.some(name => !oneOf(name, PAYMENT_PROVIDERS))) problems.push(`payments must be a list with ${PAYMENT_PROVIDERS.join(', ')}`);
     if (!oneOf(answers.ai?.provider, AI_PROVIDERS)) problems.push(`ai.provider must be one of ${AI_PROVIDERS.join(', ')}`);
     if (typeof answers.ai?.model !== 'string' || answers.ai.model.trim() === '' || /\s/.test(answers.ai.model)) problems.push('ai.model must be a model name without spaces');
@@ -468,6 +472,7 @@ export function buildConfig(base: any, answers: InitAnswers, catalog: ModuleInfo
         PAYMENT_PROVIDERS.forEach(provider => setPath(config, `PAYMENTS.PROVIDERS.${provider.toUpperCase()}.ENABLED`, providers.includes(provider)));
         const first = providers.includes('fake') ? 'fake' : providers[0];
         if (first !== undefined) setPath(config, 'PAYMENTS.DEFAULT_PROVIDER', first);
+        if (providers.includes('paypal')) setPath(config, 'PAYMENTS.PROVIDERS.PAYPAL.RENEWAL', answers.paypalRenewal);
     }
     if (on('ai')) {
         setPath(config, 'AI.PROVIDER', answers.ai.provider);
@@ -684,6 +689,14 @@ export async function askAnswers(prompter: Prompter, base: InitAnswers, catalog:
         say('\nPayments. "fake" needs no account (development); "manual" is a bank transfer you confirm. The keys of the others go in .env, never here.');
         answers.payments = await prompter.multiselect('Payment providers', PAYMENT_PROVIDERS.map((provider): Choice => ({ value: provider, label: provider })),
             effectivePayments(answers).length > 0 ? effectivePayments(answers) : ['fake']);
+        if (effectivePayments(answers).includes('paypal')) {
+            answers.paypalRenewal = await prompter.select('How does a recurring plan renew with PayPal (PAYMENTS.PROVIDERS.PAYPAL.RENEWAL)?', [
+                { value: 'manual', label: 'manual', hint: 'the customer pays each period and gets a reminder (the usual choice: no card is stored, fits markets that prefer to pay each time)' },
+                { value: 'automatic', label: 'automatic', hint: 'PayPal charges each period by itself with its subscription (less friction; needs a PayPal plan per price)' },
+            ], answers.paypalRenewal) as InitAnswers['paypalRenewal'];
+        } else {
+            answers.paypalRenewal = 'manual';
+        }
     }
     if (resolved.modules.includes('ai')) {
         say('\nAI. "ollama" runs on your machine for free; the other providers need a key (it goes in .env).');
@@ -777,6 +790,7 @@ export const INIT_HELP = [
     '  --preset=basic|saas|saas-ai|custom         the shortcut: basic = core + email, notification, openapi; saas = basic + billing, payments,',
     '                                             organizations; saas-ai = saas + ai, credits, prompts, rag; custom = --modules decides',
     '  --environments=local,dev,staging,prod      write tenshi-config.<environment>.json for each (no secrets)',
+    '  --paypal-renewal=manual|automatic          payments with paypal only: how a recurring plan renews with PayPal (PAYMENTS.PROVIDERS.PAYPAL.RENEWAL; default manual)',
     '  --payments=fake,manual,stripe,paypal,tilopay',
     '  --ai-provider=ollama|openai|anthropic|gemini --ai-model --credits=true|false --credits-pause=90 --embeddings=local|ai',
     '  --cache-driver=memory|redis  --file-storage=local|s3  --email-provider=smtp|resend|log',

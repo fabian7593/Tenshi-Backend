@@ -225,7 +225,7 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
                 config.PLANS.TRIAL_PAYMENT_METHOD = mode;
                 resetCapabilitiesCacheForTests();
                 const caps = await api().get('/app/capabilities').set('x-api-key', apiKey);
-                expect(caps.body.data.billing).toEqual({ trial_payment_method: mode });
+                expect(caps.body.data.billing).toEqual({ trial_payment_method: mode, renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null });
                 fits(caps.body, '/app/capabilities', 'get');
                 const who = mode === 'end' ? 'trialend' : 'trialstart';
                 const trial = await api().post('/me/subscription').set(as(who)).set('Idempotency-Key', newKey())

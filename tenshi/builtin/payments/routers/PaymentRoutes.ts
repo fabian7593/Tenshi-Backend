@@ -113,7 +113,13 @@ class PaymentRoutes extends GenericRoutes {
             response: PAYMENT_DETAIL, responseExample: { ...PAYMENT_EXAMPLE, next_action: { type: "none" }, proofs: [] },
         });
         this.describe("post", "/me/payments/:id/confirm", {
-            summary: "Read the payment again from its provider (after coming back from a hosted checkout)", response: PAYMENT, responseExample: PAYMENT_EXAMPLE,
+            summary: "Read the payment again from its provider (after coming back from a hosted checkout)",
+            description: "A page that saves a card (Tilopay, for a recurring plan or a free trial that asks for the card first) sends the customer back with token, code, crd, brand and last-digits in the query. " +
+                "Send them as return: the server charges the saved card (when the payment has an amount) and the payment is paid only if that charge is approved. The same call twice charges once: " +
+                "the second one finds the payment already claimed. A charge without a clear answer leaves the payment unknown (status \"unknown\") until the reconciliation reads it.",
+            body: { type: "object", properties: { return: { type: "object", description: "The query of the redirect back from the page that saved the card", additionalProperties: { type: "string" } } } },
+            example: { return: { token: "{{card_token}}", code: "1", brand: "VISA", "last-digits": "4242" } },
+            response: PAYMENT, responseExample: PAYMENT_EXAMPLE,
         });
         this.describe("post", "/me/payments/:id/cancel", { summary: "Cancel a payment that was not finished", response: PAYMENT, responseExample: { ...PAYMENT_EXAMPLE, status: "canceled" } });
         this.describe("get", "/me/receipts", {

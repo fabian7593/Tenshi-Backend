@@ -3,11 +3,14 @@ import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { EventBus, eventBus } from "@TenshiJS/events/EventBus";
 import { TenshiEventMap } from "@TenshiJS/events/TenshiEvents";
 import { formatAmount } from "@TenshiJS/payments/Money";
+import { emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
 import { SystemNotice, noticeDate, noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
 
 /*
     B9: the people who pay are told about the dates that matter, with the date in their language:
       - the free trial ends in a few days (PLANS.TRIAL_NOTICE_DAYS before, once);
+      - an owner that pays each period by hand is told to pay: PLANS.RENEWAL_NOTICE_DAYS before the period ends, and a reminder on the
+        last day (once each per period); when the period ends unpaid the failed-charge notice says "your period ended, pay to keep the plan";
       - a renewal charge failed (the first time and after each retry): when the next retry is, or that there is none, and until
         when the plan keeps working (the grace days).
     Single mode: the user who owns the subscription. Multi-tenant: the owners and admins of the organization (the roles that
@@ -17,6 +20,7 @@ import { SystemNotice, noticeDate, noticeUsers } from "@TenshiJS/builtin/notific
 export const BILLING_NOTICES = Object.freeze({
     TRIAL_ENDING: "SUBSCRIPTION_TRIAL_ENDING",
     PAYMENT_FAILED: "SUBSCRIPTION_PAYMENT_FAILED",
+    RENEWAL_DUE: "SUBSCRIPTION_RENEWAL_DUE",
 });
 
 /** Who is told about the billing of a subscription. */
@@ -66,11 +70,66 @@ export function trialEndingNotice(planCode: string, trialEndsAt: string, timeZon
     };
 }
 
-export function paymentFailedNotice(planCode: string, nextRetryAt: string | null, graceEndsAt: string, timeZone: string, subscriptionId: number): SystemNotice {
+/**
+ * "Pay your next period": for an owner that pays each period by hand. [reminder] is the one of the last day. The amount already has the
+ * coupon and the credit of the owner taken off. [payUrl] is the page of the front end that pays (EMAIL.LINKS.BILLING).
+ */
+export function renewalDueNotice(planCode: string, dueAt: string, amount: number, currency: string, reminder: boolean, payUrl: string,
+                                 timeZone: string, subscriptionId: number): SystemNotice {
+    const en = noticeDate(dueAt, "en", timeZone);
+    const es = noticeDate(dueAt, "es", timeZone);
+    const price = formatAmount(amount, currency);
+    return {
+        code: BILLING_NOTICES.RENEWAL_DUE, type: "BILLING",
+        texts: {
+            en: {
+                subject: reminder ? "Last day to pay your plan" : `Pay your ${planCode} plan before ${en}`,
+                message: (reminder
+                    ? `Your ${planCode} plan period ends on ${en}. Pay ${price} today to keep it without interruption. `
+                    : `Your ${planCode} plan period ends on ${en}. To keep it, pay ${price} before that day: the new period starts when the current one ends, so paying early loses nothing. `) +
+                    "If you do not pay, your plan keeps working for a few more days and then it ends. If you do not want to renew, you can ignore this message.",
+                short: reminder ? `Last day to pay your ${planCode} plan (${price})` : `Pay ${price} before ${en} to keep ${planCode}`,
+            },
+            es: {
+                subject: reminder ? "Último día para pagar tu plan" : `Paga tu plan ${planCode} antes del ${es}`,
+                message: (reminder
+                    ? `El periodo de tu plan ${planCode} termina el ${es}. Paga ${price} hoy para conservarlo sin interrupciones. `
+                    : `El periodo de tu plan ${planCode} termina el ${es}. Para conservarlo, paga ${price} antes de ese día: el nuevo periodo empieza cuando termina el actual, así que pagar antes no pierde nada. `) +
+                    "Si no pagas, tu plan sigue funcionando unos días más y luego termina. Si no quieres renovar, puedes ignorar este mensaje.",
+                short: reminder ? `Último día para pagar tu plan ${planCode} (${price})` : `Paga ${price} antes del ${es} para conservar ${planCode}`,
+            },
+        },
+        payload: { subscription_id: subscriptionId, due_at: dueAt, amount, currency, reminder, pay_url: payUrl },
+        ...(payUrl !== "" ? { button: { label: { en: "Pay now", es: "Pagar ahora" }, url: payUrl } } : {}),
+    };
+}
+
+export function paymentFailedNotice(planCode: string, nextRetryAt: string | null, graceEndsAt: string, timeZone: string, subscriptionId: number,
+                                    chargedByItself: boolean = true, payUrl: string = ""): SystemNotice {
     const graceEn = noticeDate(graceEndsAt, "en", timeZone);
     const graceEs = noticeDate(graceEndsAt, "es", timeZone);
     const retryEn = nextRetryAt ? noticeDate(nextRetryAt, "en", timeZone) : null;
     const retryEs = nextRetryAt ? noticeDate(nextRetryAt, "es", timeZone) : null;
+    if (!chargedByItself) {
+        // Nobody charges this plan: its period ended without a payment (the grace days run, then it ends)
+        return {
+            code: BILLING_NOTICES.PAYMENT_FAILED, type: "BILLING",
+            texts: {
+                en: {
+                    subject: `Your period ended: pay to keep ${planCode}`,
+                    message: `Your ${planCode} plan period ended and we have not received your payment. Pay to keep ${planCode}: your plan keeps working until ${graceEn}; after that it ends.`,
+                    short: `Your period ended. Pay to keep ${planCode}`,
+                },
+                es: {
+                    subject: `Tu periodo terminó: paga para seguir con ${planCode}`,
+                    message: `El periodo de tu plan ${planCode} terminó y no hemos recibido tu pago. Paga para seguir con ${planCode}: tu plan sigue funcionando hasta el ${graceEs}; después termina.`,
+                    short: `Tu periodo terminó. Paga para seguir con ${planCode}`,
+                },
+            },
+            payload: { subscription_id: subscriptionId, next_retry_at: null, grace_ends_at: graceEndsAt, pay_url: payUrl },
+            ...(payUrl !== "" ? { button: { label: { en: "Pay now", es: "Pagar ahora" }, url: payUrl } } : {}),
+        };
+    }
     return {
         code: BILLING_NOTICES.PAYMENT_FAILED, type: "BILLING",
         texts: {
@@ -104,6 +163,12 @@ export function registerBillingNotices(bus: Pick<EventBus<TenshiEventMap>, "on">
     bus.on("subscription.renewal_failed", async (event) => {
         const timeZone = ConfigManager.getInstance().getConfig().PLANS.TIMEZONE;
         await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
-            paymentFailedNotice(event.planCode, event.nextRetryAt, event.graceEndsAt, timeZone, event.subscriptionId));
+            paymentFailedNotice(event.planCode, event.nextRetryAt, event.graceEndsAt, timeZone, event.subscriptionId, event.chargedByItself !== false, emailLink("billing")));
     }, { mode: "async", name: "notification:subscription-payment-failed" });
+
+    bus.on("subscription.renewal_due", async (event) => {
+        const timeZone = ConfigManager.getInstance().getConfig().PLANS.TIMEZONE;
+        await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
+            renewalDueNotice(event.planCode, event.dueAt, event.amount, event.currency, event.reminder, emailLink("billing"), timeZone, event.subscriptionId));
+    }, { mode: "async", name: "notification:subscription-renewal-due" });
 }

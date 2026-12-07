@@ -13,7 +13,7 @@ import { PendingEvents, subscriptionEvent } from "tenshi/billing/BillingEvents";
 import { EventContext } from "tenshi/events/TenshiEvents";
 import { systemContext } from "tenshi/events/EventContext";
 import { RuleError } from "@TenshiJS/errors/RuleError";
-import { graceEndsAt, nextRetryAt, retryDaysOf } from "tenshi/billing/RetrySchedule";
+import { graceEndsAt, nextRetryAt, renewsAutomatically, retryDaysOf } from "tenshi/billing/RetrySchedule";
 import { CouponService, useCouponRedemption } from "tenshi/billing/CouponService";
 import { PaymentMethodSummary } from "tenshi/payments/PaymentTypes";
 import { PaymentProviderFactory } from "tenshi/payments/PaymentProviderFactory";
@@ -65,6 +65,8 @@ export interface MaintenanceResult {
     retriesQueued: number;
     /** B9: notices of free trials that end soon */
     trialNotices: number;
+    /** Notices (and last-day reminders) to pay the next period, for owners that pay each period by hand */
+    renewalNotices: number;
 }
 
 /** The time zone of the billing calendar (PLANS.TIMEZONE). */
@@ -339,16 +341,18 @@ export class SubscriptionService {
     }
 
     /**
-     * A free trial whose payment method the provider holds (PLANS.TRIAL_PAYMENT_METHOD "start" with Stripe or PayPal) would be charged
-     * by the provider when the trial ends: a cancel during the trial tells the provider to charge nothing. The access stays until the
-     * trial ends in both cases:
-     *   - Stripe stops the charges and ends its subscription when the trial ends (cancel_at_period_end), so a resume can undo it;
+     * A subscription the provider renews by itself (Stripe, PayPal "automatic"; a free trial or a paid period) would be charged again
+     * by the provider: a cancel tells the provider to charge nothing more. The access stays until the paid period (or the trial) ends
+     * in both cases:
+     *   - Stripe stops the charges and ends its subscription at the end of the period (cancel_at_period_end), so a resume can undo it;
      *   - PayPal has no cancel at the end of the period: its subscription ends now and Tenshi forgets it (provider_subscription_id
-     *     null), so its "canceled" event ends nothing early. A resume then keeps the trial, which asks for a payment method when it ends.
+     *     null), so its "canceled" event ends nothing early. A resume then keeps the subscription, which renews by hand from then on
+     *     (the notice to pay the next period) because PayPal can no longer charge it.
+     * Tilopay needs nothing: Tenshi charges, and a canceled subscription is simply not charged (its card is removed when it ends).
      * Best effort: a provider that is down never blocks the cancel; the subscription is ended at the provider again when it ends.
      */
     private async stopProviderCharges(subscription: Subscription | null): Promise<void> {
-        if (!subscription || subscription.status !== "trialing" || !subscription.provider || !subscription.provider_subscription_id) return;
+        if (!subscription || !subscription.provider || !subscription.provider_subscription_id) return;
         const providerSubscriptionId = subscription.provider_subscription_id;
         try {
             const provider = PaymentProviderFactory.forName(subscription.provider);
@@ -361,9 +365,9 @@ export class SubscriptionService {
             await this.repository.clearProviderSubscription(subscription.id, providerSubscriptionId);
             subscription.provider_subscription_id = null;
         } catch (error) {
-            // Nothing else to do now: when the trial ends, the subscription is ended at the provider too (see endAtProvider)
+            // Nothing else to do now: when the subscription ends, it is ended at the provider too (see endAtProvider)
             await insertLogBackend("stopProviderCharges", "SubscriptionService",
-                `The provider ${subscription.provider} did not take the cancel of the trial of subscription ${subscription.id}: ${error instanceof Error ? error.message : String(error)}`,
+                `The provider ${subscription.provider} did not take the cancel of subscription ${subscription.id}:${error instanceof Error ? error.message : String(error)}`,
                 502, "ERROR", null, null).catch(() => undefined);
         }
     }
@@ -380,13 +384,14 @@ export class SubscriptionService {
     }
 
     /**
-     * Before a resume: a free trial whose cancel was given to the provider as "at the end of the period" (Stripe) is resumed there
-     * first, so the provider charges again when the trial ends. A provider that fails throws (nothing changes in Tenshi; the owner
-     * tries again). A provider that cannot resume (PayPal ended its side at the cancel) needs nothing here.
+     * Before a resume: a subscription whose cancel was given to the provider as "at the end of the period" (Stripe) is resumed there
+     * first, so the provider charges again when the period ends. A provider that fails throws (nothing changes in Tenshi; the owner
+     * tries again). A provider that cannot resume (PayPal ended its side at the cancel) needs nothing here: the subscription goes on
+     * and its next renewal is paid by hand.
      */
     private async resumeAtProvider(ownerId: string, onlyId: number | null, now: Date): Promise<void> {
         const current = await this.repository.currentOf(ownerId);
-        if (!current || (onlyId !== null && current.id !== onlyId) || !current.cancel_at_period_end || current.status !== "trialing") return;
+        if (!current || (onlyId !== null && current.id !== onlyId) || !current.cancel_at_period_end) return;
         if (new Date(current.current_period_end) <= now || !current.provider || !current.provider_subscription_id) return;
         await PaymentProviderFactory.forName(current.provider).resumeSubscription?.(current.provider_subscription_id);
     }
@@ -553,7 +558,7 @@ export class SubscriptionService {
      */
     async runMaintenance(now: Date = new Date()): Promise<{ result: MaintenanceResult; events: PendingEvents }> {
         const events = new PendingEvents();
-        const result: MaintenanceResult = { canceled: 0, pastDue: 0, expired: 0, renewalsQueued: 0, periodsStarted: 0, expiringNotices: 0, retriesQueued: 0, trialNotices: 0 };
+        const result: MaintenanceResult = { canceled: 0, pastDue: 0, expired: 0, renewalsQueued: 0, periodsStarted: 0, expiringNotices: 0, retriesQueued: 0, trialNotices: 0, renewalNotices: 0 };
         const plans = ConfigManager.getInstance().getConfig().PLANS;
 
         for (const due of await this.repository.periodEndedBefore(["trialing", "active"], now)) {
@@ -583,6 +588,9 @@ export class SubscriptionService {
                 result.trialNotices++;
             }
         }
+        if (plans.RENEWAL_NOTICE_DAYS > 0) {
+            result.renewalNotices += await this.noticesToPay(now, plans.RENEWAL_NOTICE_DAYS, events);
+        }
         if (plans.EXPIRY_NOTICE_DAYS > 0) {
             for (const ending of await this.repository.expiringBefore(addDays(now, plans.EXPIRY_NOTICE_DAYS))) {
                 await withTransaction(manager => manager.query("UPDATE subscriptions SET expiry_notified_at = ? WHERE id = ?", [now, ending.id]));
@@ -591,6 +599,32 @@ export class SubscriptionService {
             }
         }
         return { result, events };
+    }
+
+    /**
+     * The notice to pay the next period, for an owner that pays each period by hand (a recurring price, active, not set to end at the
+     * period end, and no provider subscription nor a saved method Tenshi can charge). It goes once [noticeDays] before the end and
+     * once more on the last day (the final 24 hours); each is claimed once per period end, so a renewal (a new end) starts again. A job
+     * that runs late (the last day already) sends only the reminder. Answers how many were published.
+     */
+    private async noticesToPay(now: Date, noticeDays: number, events: PendingEvents): Promise<number> {
+        let sent = 0;
+        for (const candidate of await this.repository.renewalNoticeCandidates(addDays(now, noticeDays), now)) {
+            if (renewsAutomatically(candidate, this.canChargeRecurring)) continue;
+            // The next price (a scheduled downgrade replaces it at the end) minus the coupon of the owner and the credit it has
+            const plan = await getPlan(candidate.plan_code);
+            const price = (await getPrice(candidate.scheduled_price_id ?? candidate.price_id)) ?? (plan ? purchasePrice(plan) : null);
+            if (!plan || !price || price.type !== "recurring" || price.amount <= 0) continue;
+            const lastDay = new Date(candidate.current_period_end).getTime() - now.getTime() <= 86_400_000;
+            if (!(await this.repository.claimRenewalNotice(candidate.id, lastDay))) continue;
+            const coupon = await new CouponService().discountFor(candidate.current_owner ?? candidate.user_id, plan, price);
+            const discount = coupon?.discount ?? 0;
+            const credit = Math.min(Number(candidate.credit_balance ?? 0), price.amount - discount);
+            events.add("subscription.renewal_due", { ...subscriptionEvent(candidate), dueAt: new Date(candidate.current_period_end).toISOString(),
+                amount: Math.max(0, price.amount - discount - credit), currency: price.currency, reminder: lastDay });
+            sent++;
+        }
+        return sent;
     }
 
     /**
@@ -614,10 +648,9 @@ export class SubscriptionService {
     private async periodEnded(due: Subscription, now: Date, result: MaintenanceResult, events: PendingEvents): Promise<void> {
         const price = await getPrice(due.price_id);
         if (due.cancel_at_period_end) {
-            const wasTrial = due.status === "trialing";
             await withTransaction(manager => this.end(due, "canceled", manager, events));
-            // A trial whose cancel the provider did not take (it was down): it is ended there now, so it charges nothing after the end
-            if (wasTrial) await this.endAtProvider(due);
+            // A subscription whose cancel the provider did not take (it was down): it is ended there now, so it charges nothing after the end
+            await this.endAtProvider(due);
             result.canceled++;
             return;
         }
@@ -678,31 +711,40 @@ export class SubscriptionService {
 
     /** A provider that renews subscriptions by itself says how a renewal went, or that it ended there. */
     async applyProviderSubscriptionEvent(provider: string, providerSubscriptionId: string, kind: "renewed" | "failed" | "canceled",
-                                         manager: EntityManager): Promise<{ subscription: Subscription | null; events: PendingEvents }> {
+                                         manager: EntityManager, options: { mayBeOpeningCharge?: boolean; now?: Date } = {}):
+        Promise<{ subscription: Subscription | null; events: PendingEvents; openingCharge: boolean }> {
+        const now = options.now ?? new Date();
         const events = new PendingEvents();
         const found = await this.repository.findByProvider(provider, providerSubscriptionId, manager);
-        if (!found || !isCurrent(found)) return { subscription: found, events };
+        if (!found || !isCurrent(found)) return { subscription: found, events, openingCharge: false };
         // The company is suspended: a renewal or a failure the provider reports is not applied (the dates come back on reactivation)
-        if (found.paused_at && kind !== "canceled") return { subscription: found, events };
+        if (found.paused_at && kind !== "canceled") return { subscription: found, events, openingCharge: false };
         if (kind === "renewed") {
+            // The first charge of a subscription with no trial (PayPal "automatic") arrives right when it is activated, and it is the payment
+            // that started this period: it renews nothing. A real renewal arrives when the period ends (and the first charge after a trial
+            // too, because a trial is "trialing"): so, when the provider says the event may be that first charge, an active subscription
+            // that is still in the first half of its period ignores it
+            const periodStart = new Date(found.current_period_start).getTime();
+            const halfway = periodStart + (new Date(found.current_period_end).getTime() - periodStart) / 2;
+            if (options.mayBeOpeningCharge && found.status === "active" && now.getTime() < halfway) return { subscription: found, events, openingCharge: true };
             const price = await getPrice(found.price_id);
-            const start = new Date(Math.max(Date.now(), new Date(found.current_period_end).getTime()));
+            const start = new Date(Math.max(now.getTime(), new Date(found.current_period_end).getTime()));
             Object.assign(found, { status: "active", current_period_start: start, past_due_since: null, current_period_end: periodEndOf(price, start) });
             const saved = await this.repository.saveSubscription(found, manager);
             await this.startPeriod(saved, manager, events);
             events.add("subscription.renewed", subscriptionEvent(saved, systemContext()));
-            return { subscription: saved, events };
+            return { subscription: saved, events, openingCharge: false };
         }
         if (kind === "failed") {
-            return { subscription: await this.markPastDue(found, manager, events), events };
+            return { subscription: await this.markPastDue(found, manager, events), events, openingCharge: false };
         }
-        if (found.cancel_at_period_end && new Date(found.current_period_end).getTime() > Date.now()) {
+        if (found.cancel_at_period_end && new Date(found.current_period_end).getTime() > now.getTime()) {
             // The owner canceled at the end of the period and the provider ended its side sooner (PayPal cancels at once): nothing more
             // is charged, and the access stays until the period ends (the job ends it then)
             found.provider_subscription_id = null;
-            return { subscription: await this.repository.saveSubscription(found, manager), events };
+            return { subscription: await this.repository.saveSubscription(found, manager), events, openingCharge: false };
         }
-        return { subscription: await this.end(found, "canceled", manager, events), events };
+        return { subscription: await this.end(found, "canceled", manager, events), events, openingCharge: false };
     }
 
     async list(filters: { userId?: string | null; status?: string | null; planCode?: string | null }, page: number, size: number) {
@@ -745,6 +787,8 @@ export class SubscriptionService {
             ...subscriptionEvent(subscription, context), attempt: Number(subscription.renewal_attempts ?? 0),
             nextRetryAt: retry ? retry.toISOString() : null, graceEndsAt: (graceEndsAt(subscription, plans) as Date).toISOString(),
             canRetry: retry !== null,
+            // false: nobody charges it (the customer pays each period): the notice says "your period ended, pay to keep the plan"
+            chargedByItself: renewsAutomatically(subscription, this.canChargeRecurring),
         });
     }
 

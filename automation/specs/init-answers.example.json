@@ -10,6 +10,7 @@
     "directAdd": false,
     "supportAccess": "read",
     "trialPaymentMethod": "end",
+    "paypalRenewal": "manual",
     "payments": ["fake", "manual"],
     "ai": { "provider": "ollama", "model": "qwen2.5:7b-instruct", "credits": false, "pausePercent": 90, "embeddings": "local" },
     "cache": "memory",

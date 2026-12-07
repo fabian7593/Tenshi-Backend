@@ -56,7 +56,7 @@ async function errorOf(promise: Promise<unknown>): Promise<PaymentError> {
 describe('TilopayProvider: hosted payment page and SDK token', () => {
     it('declares redirect and embedded, refunds, and webhooks that must be confirmed with the API', () => {
         expect(provider().tilopay.capabilities()).toEqual({
-            flows: ['redirect', 'embedded'], refunds: true, partialRefunds: true, subscriptions: false, recurringCharges: false, setupPaymentMethod: false, webhooks: 'confirm_by_api',
+            flows: ['redirect', 'embedded'], refunds: true, partialRefunds: true, subscriptions: false, recurringCharges: true, setupPaymentMethod: true, webhooks: 'confirm_by_api',
         });
     });
 
@@ -201,5 +201,96 @@ describe('TilopayProvider: consult, refunds and webhooks as hints', () => {
         expect((await errorOf(tilopay.parseWebhook({ rawBody: Buffer.from('42'), headers: {} }))).code).toBe('invalid_request');
         expect((await errorOf(tilopay.parseWebhook({ rawBody: Buffer.from(JSON.stringify({ code: '1' })), headers: {} }))).code).toBe('invalid_request');
         expect(calls).toHaveLength(0);
+    });
+});
+
+describe('TilopayProvider: the card on file (tokenize, charge, renew, remove)', () => {
+    const SETUP = { amount: 0, currency: 'USD', reference: 'PAY-TILO0002', paymentId: 10, customer: { id: 'u1', email: 'ana@example.com' } };
+    const returned = (params: Record<string, string>, extra: Record<string, unknown> = {}) => ({ ...SETUP, ...extra, params });
+
+    const TRIAL = { trialDays: 14, providerPriceId: null };
+    it('a recurring price or a trial card goes to processTokenize and charges nothing there', async () => {
+        for (const extra of [{ recurring: { interval: 'month' as const } }, { setup: TRIAL }] as Array<Partial<CreatePaymentInput>>) {
+            const { tilopay, calls } = provider([LOGIN, { body: { type: '100', url: 'https://app.tilopay.com/tokenize/abc' } }]);
+            expect(await tilopay.createPayment(input(extra))).toEqual({
+                providerPaymentId: 'PAY-TILO0001', status: 'pending', nextAction: { type: 'redirect', url: 'https://app.tilopay.com/tokenize/abc' },
+            });
+            expect(calls[1].url).toBe(`${API}/api/v1/processTokenize`);
+            expect(json(calls[1])).toEqual({
+                redirect: 'https://front.example.com/return', key: 'TILO-KEY-FAKE', email: 'ana@example.com', language: 'es', firstname: 'Ana', lastname: 'Ejemplo', token_version: 'v2',
+            });
+            expect(calls).toHaveLength(2);
+        }
+        // A one-off payment keeps its own page and the language is a setting
+        const { tilopay, calls } = provider([LOGIN, { body: { type: '100', url: 'https://app.tilopay.com/tokenize/abc' } }], { ...SETTINGS, LANGUAGE: 'EN' });
+        await tilopay.createPayment(input({ recurring: { interval: 'year' } }));
+        expect(json(calls[1]).language).toBe('en');
+        // No answer with a page, and no email, are errors
+        expect((await errorOf(provider([LOGIN, { body: { type: '300' } }]).tilopay.createPayment(input({ setup: TRIAL })))).code).toBe('provider_error');
+        expect((await errorOf(provider().tilopay.createPayment(input({ setup: TRIAL, customer: { id: 'u1', email: '' } })))).code).toBe('invalid_request');
+    });
+
+    it('the return of the page with no amount saves the card without charging: only the token, the email and the brand and last 4 digits are kept', async () => {
+        const { tilopay, calls } = provider([]);
+        expect(await tilopay.completeSetupReturn(returned({ token: 'tok-1', code: '1', brand: 'VISA', crd: '**** **** **** 4242' }))).toEqual({
+            status: 'succeeded', paymentMethodRef: 'tok-1|ana@example.com', paymentMethod: { brand: 'VISA', last4: '4242' },
+        });
+        expect(calls).toHaveLength(0);
+        // Not the code of an approved card: failed; no token yet: still pending
+        expect(await tilopay.completeSetupReturn(returned({ token: 'tok-1', code: '2' }))).toEqual({ status: 'failed', failureReason: 'tokenize_code_2' });
+        expect(await tilopay.completeSetupReturn(returned({}))).toEqual({ status: 'pending' });
+        // A token without a card summary has no payment method to show
+        expect((await tilopay.completeSetupReturn(returned({ token: 'tok-2', code: '1' }))).paymentMethod).toBeNull();
+    });
+
+    it('the return with an amount charges the saved card at once (processRecurrentPayment): approved, declined, or no answer', async () => {
+        const approved = provider([LOGIN, { body: { type: '200', response: '1' } }]);
+        expect(await approved.tilopay.completeSetupReturn(returned({ token: 'tok-1', code: '1' }, { amount: 700 }))).toEqual({
+            status: 'succeeded', paymentMethodRef: 'tok-1|ana@example.com', paymentMethod: null,
+        });
+        expect(approved.calls[1].url).toBe(`${API}/api/v1/processRecurrentPayment`);
+        expect(json(approved.calls[1])).toEqual({
+            key: 'TILO-KEY-FAKE', amount: '7.00', currency: 'USD', orderNumber: 'PAY-TILO0002', capture: '1', email: 'ana@example.com', card: 'tok-1',
+        });
+
+        const declined = provider([LOGIN, { body: { type: '200', response: '0', description: 'Insufficient funds' } }]);
+        expect(await declined.tilopay.completeSetupReturn(returned({ token: 'tok-1', code: '1' }, { amount: 700 }))).toEqual({
+            status: 'failed', failureReason: 'Insufficient funds', paymentMethodRef: 'tok-1|ana@example.com', paymentMethod: null,
+        });
+
+        // The answer is lost: it cannot be told whether it charged, so it is "unknown" (the card is kept; it is never charged again by us)
+        const lost = provider([LOGIN, new Error('socket hang up')]);
+        expect(await lost.tilopay.completeSetupReturn(returned({ token: 'tok-1', code: '1' }, { amount: 700 }))).toEqual(
+            expect.objectContaining({ status: 'unknown', paymentMethodRef: 'tok-1|ana@example.com' }));
+        // An answer that is not the documented one is not a clear refusal either
+        const odd = provider([LOGIN, { body: { type: '300' } }]);
+        expect((await odd.tilopay.completeSetupReturn(returned({ token: 'tok-1', code: '1' }, { amount: 700 }))).status).toBe('unknown');
+    });
+
+    it('a renewal charges the card on file with the reference as order number; a decline is a failed payment; a lost answer is thrown for the "unknown" path', async () => {
+        const charge = { ...input({ flow: 'direct' }), paymentMethodRef: 'tok-1|ana@example.com' };
+        const ok = provider([LOGIN, { body: { type: '200', response: '1' } }]);
+        expect(await ok.tilopay.chargeRecurring(charge)).toEqual({
+            providerPaymentId: 'PAY-TILO0001', status: 'succeeded', nextAction: { type: 'none' }, paymentMethodRef: 'tok-1|ana@example.com',
+        });
+        expect(json(ok.calls[1])).toMatchObject({ card: 'tok-1', email: 'ana@example.com', orderNumber: 'PAY-TILO0001', amount: '7.00' });
+        const no = provider([LOGIN, { body: { type: '200', response: '0', description: 'Card expired' } }]);
+        expect(await no.tilopay.chargeRecurring(charge)).toEqual({ providerPaymentId: 'PAY-TILO0001', status: 'failed', nextAction: { type: 'none' }, failureReason: 'Card expired' });
+        const lost = provider([LOGIN, new Error('timeout')]);
+        await expect(lost.tilopay.chargeRecurring(charge)).rejects.toBeDefined();
+        // A saved reference that is not "<token>|<email>" is refused before anything is sent
+        const bad = provider([]);
+        expect((await errorOf(bad.tilopay.chargeRecurring({ ...charge, paymentMethodRef: 'just-a-token' }))).code).toBe('invalid_request');
+        expect(bad.calls).toHaveLength(0);
+    });
+
+    it('removing the card calls card-remove with the token and the email, and a bad reference sends nothing', async () => {
+        const { tilopay, calls } = provider([LOGIN, { body: { type: '200' } }]);
+        await tilopay.removePaymentMethod('tok-1|ana@example.com');
+        expect(calls[1].url).toBe(`${API}/api/v1/user/card-remove`);
+        expect(json(calls[1])).toEqual({ key: 'TILO-KEY-FAKE', email: 'ana@example.com', token: 'tok-1' });
+        const none = provider([]);
+        expect((await errorOf(none.tilopay.removePaymentMethod('nope'))).code).toBe('invalid_request');
+        expect(none.calls).toHaveLength(0);
     });
 });

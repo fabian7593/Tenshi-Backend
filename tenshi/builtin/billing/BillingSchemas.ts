@@ -84,13 +84,17 @@ export const PLANS_LIST = namedSchema("PlansList", {
     properties: {
         plans: { type: "array", items: PLAN },
         default_plan: text("The code of the plan of whoever has no subscription"),
-        payment_providers: { type: "array", items: { type: "object", required: ["name", "flows"], properties: { name: text(), flows: { type: "array", items: text() } } }, description: "The providers that are on (empty when the payments module is off)" },
+        payment_providers: { type: "array", items: { type: "object", required: ["name", "flows", "renews_automatically", "saves_card_for_trial"], properties: {
+            name: text(), flows: { type: "array", items: text() },
+            renews_automatically: { type: "boolean", description: "true: with this provider the next period is charged without the customer (Stripe, PayPal with RENEWAL \"automatic\", Tilopay with its saved card); false: the customer pays each period and gets a notice" },
+            saves_card_for_trial: { type: "boolean", description: "true: the provider can save a payment method without charging it, so a free trial can ask for the card at the start (PLANS.TRIAL_PAYMENT_METHOD \"start\")" },
+        } }, description: "The providers that are on (empty when the payments module is off)" },
     },
 });
 
 /** A subscription: the plan of a user (single mode) or of an organization (multi-tenant mode), with its dates. */
 const SUBSCRIPTION_REQUIRED = ["id", "user_id", "plan_code", "status", "current_period_start", "current_period_end", "cancel_at_period_end", "canceled_at",
-               "trial_ends_at", "past_due_since", "next_retry_at", "grace_ends_at", "renewal_attempts", "ended_at", "provider", "has_saved_payment_method", "created_date"];
+               "trial_ends_at", "past_due_since", "next_retry_at", "grace_ends_at", "renewal_attempts", "ended_at", "provider", "has_saved_payment_method", "renews_automatically", "renewal_notice_at", "created_date"];
 const SUBSCRIPTION_FIELDS = {
         id: integer(),
         user_id: text("The user that owns it (the payer)"),
@@ -108,6 +112,8 @@ const SUBSCRIPTION_FIELDS = {
         ended_at: maybeDate(),
         provider: maybeText("The payment provider that charges it; null for a plan an admin assigned"),
         has_saved_payment_method: { type: "boolean" },
+        renews_automatically: { type: "boolean", description: "true: the next period is charged without the customer (the provider renews it, or Tenshi charges the saved method); false: the customer pays each period by hand" },
+        renewal_notice_at: maybeDate("When the owner is told to pay the next period (PLANS.RENEWAL_NOTICE_DAYS before the end); null when it renews by itself, ends at the period end, or has no notice"),
         created_date: date(),
 };
 

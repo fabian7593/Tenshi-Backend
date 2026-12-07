@@ -62,6 +62,14 @@ export class Subscription {
   @Column({ type: "datetime", nullable: true, default: null })
   trial_notified_at: Date | null;
 
+  /** The period end (current_period_end) the "pay the next period" notice was sent for; once per period (PLANS.RENEWAL_NOTICE_DAYS) */
+  @Column({ type: "datetime", nullable: true, default: null })
+  renewal_notified_for: Date | null;
+
+  /** The period end the last-day reminder of that notice was sent for; once per period */
+  @Column({ type: "datetime", nullable: true, default: null })
+  renewal_reminded_for: Date | null;
+
   /** A change to a cheaper price that waits for the end of the period */
   @Column({ type: "int", unsigned: true, nullable: true, default: null })
   scheduled_price_id: number | null;

@@ -25,6 +25,28 @@ export function canRetryByItself(subscription: Pick<Subscription, "provider" | "
     return Boolean(subscription.provider && subscription.payment_method_ref && !subscription.provider_subscription_id);
 }
 
+/**
+ * Whether the next period of [subscription] is charged without the customer: its provider renews it by itself (provider_subscription_id:
+ * Stripe, PayPal "automatic"), or Tenshi charges the saved method with a provider that can ([canCharge]: Tilopay, the fake one).
+ * Anything else (PayPal "manual", a bank transfer, a method of a provider that cannot charge) is paid by hand: the customer is told.
+ */
+export function renewsAutomatically(subscription: Pick<Subscription, "provider" | "payment_method_ref" | "provider_subscription_id">,
+                                    canCharge: (provider: string) => boolean): boolean {
+    if (subscription.provider_subscription_id) return true;
+    return Boolean(subscription.provider && subscription.payment_method_ref && canCharge(subscription.provider));
+}
+
+/**
+ * The moment the owner is (or was) told to pay the next period: PLANS.RENEWAL_NOTICE_DAYS before the period ends. Only an active
+ * subscription of a recurring price that is paid by hand and does not end at the period; otherwise null.
+ */
+export function renewalNoticeAt(subscription: Pick<Subscription, "status" | "current_period_end" | "cancel_at_period_end" | "provider" | "payment_method_ref" | "provider_subscription_id">,
+                                recurringPaid: boolean, plans: Pick<PlansConfig, "RENEWAL_NOTICE_DAYS">, canCharge: (provider: string) => boolean): Date | null {
+    if (plans.RENEWAL_NOTICE_DAYS <= 0 || !recurringPaid || subscription.status !== "active" || subscription.cancel_at_period_end) return null;
+    if (renewsAutomatically(subscription, canCharge)) return null;
+    return new Date(new Date(subscription.current_period_end).getTime() - plans.RENEWAL_NOTICE_DAYS * DAY_MS);
+}
+
 export function graceEndsAt(subscription: Pick<Subscription, "status" | "past_due_since">, plans: Pick<PlansConfig, "GRACE_DAYS">): Date | null {
     if (subscription.status !== "past_due" || !subscription.past_due_since) return null;
     return new Date(new Date(subscription.past_due_since).getTime() + plans.GRACE_DAYS * DAY_MS);

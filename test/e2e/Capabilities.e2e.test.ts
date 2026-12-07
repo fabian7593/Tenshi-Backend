@@ -98,10 +98,10 @@ describeWithDb('e2e: GET /app/capabilities', () => {
     it('billing says when the card of a free trial is asked (live), and is null when the module billing is off', async () => {
         const saved = config.PLANS.TRIAL_PAYMENT_METHOD;
         try {
-            expect((await get()).body.data.billing).toEqual({ trial_payment_method: 'end' });
+            expect((await get()).body.data.billing).toEqual({ trial_payment_method: 'end', renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null });
             config.PLANS.TRIAL_PAYMENT_METHOD = 'start';
             resetCapabilitiesCacheForTests();
-            expect((await get()).body.data.billing).toEqual({ trial_payment_method: 'start' });
+            expect((await get()).body.data.billing).toEqual(expect.objectContaining({ trial_payment_method: 'start' }));
             // The module off: the object is null (the key stays, so a web reads one shape)
             const active = jest.spyOn(ModuleRegistry, 'isModuleActive').mockImplementation(name => name !== 'billing');
             resetCapabilitiesCacheForTests();
@@ -110,6 +110,27 @@ describeWithDb('e2e: GET /app/capabilities', () => {
             expect(off.billing).toBeNull();
         } finally {
             config.PLANS.TRIAL_PAYMENT_METHOD = saved;
+            resetCapabilitiesCacheForTests();
+        }
+    });
+
+    it('billing says how PayPal renews (live) while PayPal is on, and null while it is off', async () => {
+        const paypal = config.PAYMENTS.PROVIDERS.PAYPAL;
+        const saved = { enabled: paypal?.ENABLED, renewal: paypal?.RENEWAL };
+        try {
+            paypal.ENABLED = true;
+            paypal.RENEWAL = 'manual';
+            resetCapabilitiesCacheForTests();
+            expect((await get()).body.data.billing.paypal_renewal).toBe('manual');
+            paypal.RENEWAL = 'automatic';
+            resetCapabilitiesCacheForTests();
+            expect((await get()).body.data.billing.paypal_renewal).toBe('automatic');
+            paypal.ENABLED = false;
+            resetCapabilitiesCacheForTests();
+            expect((await get()).body.data.billing.paypal_renewal).toBeNull();
+        } finally {
+            paypal.ENABLED = saved.enabled;
+            paypal.RENEWAL = saved.renewal;
             resetCapabilitiesCacheForTests();
         }
     });

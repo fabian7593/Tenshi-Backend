@@ -1736,7 +1736,7 @@
         "tags": [
           "auth"
         ],
-        "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\"), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5).",
+        "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\", renewal_notice_days and paypal_renewal), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5).",
         "security": [
           {
             "apiKeyAuth": []
@@ -1864,7 +1864,7 @@
                         "billing": {
                           "type": "object",
                           "nullable": true,
-                          "description": "null when the module billing is off. trial_payment_method is the live PLANS.TRIAL_PAYMENT_METHOD: \"end\" = the free trial starts with no card and the owner adds one before it ends; \"start\" = the checkout saves a payment method first (nothing is charged) and the trial starts when it is saved",
+                          "description": "null when the module billing is off. trial_payment_method is the live PLANS.TRIAL_PAYMENT_METHOD: \"end\" = the free trial starts with no card and the owner adds one before it ends; \"start\" = the checkout saves a payment method first (nothing is charged) and the trial starts when it is saved. renewal_notice_days is the live PLANS.RENEWAL_NOTICE_DAYS (days before the end of a period when an owner that pays by hand is told to pay; 0 = no notice). paypal_renewal is the live PAYMENTS.PROVIDERS.PAYPAL.RENEWAL while PayPal is on: \"manual\" = PayPal charges one payment at a time and the customer pays each period; \"automatic\" = a PayPal subscription charges each period; null = PayPal is off",
                           "properties": {
                             "trial_payment_method": {
                               "type": "string",
@@ -1872,6 +1872,18 @@
                                 "end",
                                 "start"
                               ]
+                            },
+                            "renewal_notice_days": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "paypal_renewal": {
+                              "type": "string",
+                              "enum": [
+                                "manual",
+                                "automatic"
+                              ],
+                              "nullable": true
                             }
                           }
                         },
@@ -1967,7 +1979,9 @@
                       "sub_accounts": false
                     },
                     "billing": {
-                      "trial_payment_method": "end"
+                      "trial_payment_method": "end",
+                      "renewal_notice_days": 7,
+                      "paypal_renewal": "manual"
                     },
                     "sessions": {
                       "max_per_user": 0,
@@ -13011,6 +13025,7 @@
         "tags": [
           "payments"
         ],
+        "description": "A page that saves a card (Tilopay, for a recurring plan or a free trial that asks for the card first) sends the customer back with token, code, crd, brand and last-digits in the query. Send them as return: the server charges the saved card (when the payment has an amount) and the payment is paid only if that charge is approved. The same call twice charges once: the second one finds the payment already claimed. A charge without a clear answer leaves the payment unknown (status \"unknown\") until the reconciliation reads it.",
         "parameters": [
           {
             "name": "id",
@@ -13022,14 +13037,29 @@
           }
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "properties": {
+                  "return": {
+                    "type": "object",
+                    "description": "The query of the redirect back from the page that saved the card",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "return": {
+                  "token": "{{card_token}}",
+                  "code": "1",
+                  "brand": "VISA",
+                  "last-digits": "4242"
+                }
+              }
             }
           }
         },
@@ -14317,6 +14347,8 @@
                       "ended_at": null,
                       "provider": "stripe",
                       "has_saved_payment_method": true,
+                      "renews_automatically": true,
+                      "renewal_notice_at": null,
                       "created_date": "2026-12-01T09:00:00.000Z"
                     }
                   },
@@ -14471,6 +14503,8 @@
                       "ended_at": null,
                       "provider": "stripe",
                       "has_saved_payment_method": true,
+                      "renews_automatically": true,
+                      "renewal_notice_at": null,
                       "created_date": "2026-12-01T09:00:00.000Z"
                     }
                   },
@@ -14568,6 +14602,8 @@
                     "ended_at": null,
                     "provider": "stripe",
                     "has_saved_payment_method": true,
+                    "renews_automatically": true,
+                    "renewal_notice_at": null,
                     "created_date": "2026-12-01T09:00:00.000Z"
                   },
                   "info": "Cancel at the end of the current period (the plan works until then; nothing is refunded)"
@@ -14711,6 +14747,8 @@
                       "ended_at": null,
                       "provider": "stripe",
                       "has_saved_payment_method": true,
+                      "renews_automatically": true,
+                      "renewal_notice_at": null,
                       "created_date": "2026-12-01T09:00:00.000Z"
                     },
                     "payment": {
@@ -14854,6 +14892,162 @@
         }
       }
     },
+    "/me/subscription/renew": {
+      "post": {
+        "operationId": "postMeSubscriptionRenew",
+        "summary": "Pay one more period of the current subscription (the notice \"pay your next period\" leads here)",
+        "tags": [
+          "billing"
+        ],
+        "description": "For an owner that pays each period by hand (renews_automatically false in GET /me/subscription): PayPal with RENEWAL \"manual\", a bank transfer, a provider that cannot charge by itself. It pays the plan and the price of the current subscription (the client sends neither) and the period is added from its CURRENT END, so paying before the end loses nothing; paying while it is late (past_due) makes it active again. The answer is the one of POST /me/subscription: a payment and its next_action. 404 when there is no current subscription; 400 when the provider already renews it by itself. Multi-tenant: needs organization.billing.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required: a new value per operation (a UUID). The same key again answers the first result; the same key with another body answers 422.",
+            "example": "{{idempotency_key}}"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string"
+                  },
+                  "flow": {
+                    "type": "string"
+                  },
+                  "payment_method_token": {
+                    "type": "string"
+                  },
+                  "manual_method": {
+                    "type": "string"
+                  },
+                  "coupon_code": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "provider": "{{payment_provider}}",
+                "flow": "redirect"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SubscribeResult"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "payment": {
+                      "id": 90,
+                      "reference": "pay_8f3a1c",
+                      "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                      "amount": 700,
+                      "amount_display": "7.00",
+                      "currency": "USD",
+                      "status": "succeeded",
+                      "flow": "direct",
+                      "provider": "stripe",
+                      "purpose": "renewal",
+                      "plan_code": "pro",
+                      "subscription_id": 41,
+                      "amount_refunded": 0,
+                      "failure_reason": null,
+                      "created_date": "2026-12-01T09:00:00.000Z",
+                      "succeeded_at": "2026-12-01T09:00:00.000Z",
+                      "next_action": {
+                        "type": "none"
+                      }
+                    },
+                    "next_action": {
+                      "type": "none"
+                    },
+                    "subscription": {
+                      "id": 41,
+                      "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                      "plan_code": "pro",
+                      "status": "active",
+                      "current_period_start": "2026-12-01T09:00:00.000Z",
+                      "current_period_end": "2027-01-01T09:00:00.000Z",
+                      "cancel_at_period_end": false,
+                      "canceled_at": null,
+                      "trial_ends_at": null,
+                      "past_due_since": null,
+                      "next_retry_at": null,
+                      "grace_ends_at": null,
+                      "renewal_attempts": 0,
+                      "ended_at": null,
+                      "provider": "stripe",
+                      "has_saved_payment_method": true,
+                      "renews_automatically": true,
+                      "renewal_notice_at": null,
+                      "created_date": "2026-12-01T09:00:00.000Z"
+                    }
+                  },
+                  "info": "Pay one more period of the current subscription (the notice \"pay your next period\" leads here)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
     "/me/subscription/resume": {
       "post": {
         "operationId": "postMeSubscriptionResume",
@@ -14929,6 +15123,8 @@
                     "ended_at": null,
                     "provider": "stripe",
                     "has_saved_payment_method": true,
+                    "renews_automatically": true,
+                    "renewal_notice_at": null,
                     "created_date": "2026-12-01T09:00:00.000Z",
                     "resumed": true
                   },
@@ -22856,7 +23052,9 @@
                         "flows": [
                           "direct",
                           "redirect"
-                        ]
+                        ],
+                        "renews_automatically": true,
+                        "saves_card_for_trial": true
                       }
                     ]
                   },
@@ -26548,6 +26746,8 @@
                       "ended_at": null,
                       "provider": "stripe",
                       "has_saved_payment_method": true,
+                      "renews_automatically": true,
+                      "renewal_notice_at": null,
                       "created_date": "2026-12-01T09:00:00.000Z"
                     }
                   ],
@@ -26644,6 +26844,8 @@
                     "ended_at": null,
                     "provider": "stripe",
                     "has_saved_payment_method": true,
+                    "renews_automatically": true,
+                    "renewal_notice_at": null,
                     "created_date": "2026-12-01T09:00:00.000Z"
                   },
                   "info": "Assign a plan to a user without a payment (admin)"
@@ -26765,6 +26967,8 @@
                     "ended_at": null,
                     "provider": "stripe",
                     "has_saved_payment_method": true,
+                    "renews_automatically": true,
+                    "renewal_notice_at": null,
                     "created_date": "2026-12-01T09:00:00.000Z"
                   },
                   "info": "Change the plan, the end of the period, the cancel at period end or the status of a subscription (admin)"
@@ -34465,6 +34669,8 @@
           "ended_at",
           "provider",
           "has_saved_payment_method",
+          "renews_automatically",
+          "renewal_notice_at",
           "created_date"
         ],
         "properties": {
@@ -34560,6 +34766,18 @@
           },
           "has_saved_payment_method": {
             "type": "boolean"
+          },
+          "renews_automatically": {
+            "type": "boolean",
+            "description": "true: the next period is charged without the customer (the provider renews it, or Tenshi charges the saved method); false: the customer pays each period by hand"
+          },
+          "renewal_notice_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the owner is told to pay the next period (PLANS.RENEWAL_NOTICE_DAYS before the end); null when it renews by itself, ends at the period end, or has no notice"
           },
           "created_date": {
             "type": "string",
@@ -34720,6 +34938,8 @@
           "ended_at",
           "provider",
           "has_saved_payment_method",
+          "renews_automatically",
+          "renewal_notice_at",
           "created_date",
           "resumed"
         ],
@@ -34816,6 +35036,18 @@
           },
           "has_saved_payment_method": {
             "type": "boolean"
+          },
+          "renews_automatically": {
+            "type": "boolean",
+            "description": "true: the next period is charged without the customer (the provider renews it, or Tenshi charges the saved method); false: the customer pays each period by hand"
+          },
+          "renewal_notice_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the owner is told to pay the next period (PLANS.RENEWAL_NOTICE_DAYS before the end); null when it renews by itself, ends at the period end, or has no notice"
           },
           "created_date": {
             "type": "string",
@@ -36343,7 +36575,9 @@
               "type": "object",
               "required": [
                 "name",
-                "flows"
+                "flows",
+                "renews_automatically",
+                "saves_card_for_trial"
               ],
               "properties": {
                 "name": {
@@ -36354,6 +36588,14 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "renews_automatically": {
+                  "type": "boolean",
+                  "description": "true: with this provider the next period is charged without the customer (Stripe, PayPal with RENEWAL \"automatic\", Tilopay with its saved card); false: the customer pays each period and gets a notice"
+                },
+                "saves_card_for_trial": {
+                  "type": "boolean",
+                  "description": "true: the provider can save a payment method without charging it, so a free trial can ask for the card at the start (PLANS.TRIAL_PAYMENT_METHOD \"start\")"
                 }
               }
             },

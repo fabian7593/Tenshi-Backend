@@ -1,5 +1,7 @@
 import ConfigManager from "@TenshiJS/config/ConfigManager";
-import { graceEndsAt, nextRetryAt, trialEndsAt } from "@TenshiJS/billing/RetrySchedule";
+import { graceEndsAt, nextRetryAt, renewalNoticeAt, renewsAutomatically, trialEndsAt } from "@TenshiJS/billing/RetrySchedule";
+import { getPlanCatalog } from "@TenshiJS/billing/PlanCatalog";
+import { PaymentProviderFactory } from "@TenshiJS/payments/PaymentProviderFactory";
 import { Payment } from "@TenshiJS/entity/Payment";
 import { Refund } from "@TenshiJS/entity/Refund";
 import { PaymentProof } from "@TenshiJS/entity/PaymentProof";
@@ -53,6 +55,10 @@ export function paymentEventToResponse(event: PaymentEvent): Record<string, unkn
 
 export function subscriptionToResponse(subscription: Subscription): Record<string, unknown> {
     const plans = ConfigManager.getInstance().getConfig().PLANS;
+    const canCharge = (provider: string) => PaymentProviderFactory.canChargeRecurring(provider);
+    // The price comes from the cached catalog (the plans are read on every request already): a recurring one with an amount is paid each period
+    const price = subscription.price_id ? getPlanCatalog().cached().pricesById.get(subscription.price_id) : undefined;
+    const recurringPaid = price?.type === "recurring" && price.amount > 0;
     return {
         id: subscription.id,
         user_id: subscription.user_id,
@@ -71,6 +77,10 @@ export function subscriptionToResponse(subscription: Subscription): Record<strin
         ended_at: subscription.ended_at,
         provider: subscription.provider,
         has_saved_payment_method: Boolean(subscription.payment_method_ref),
+        // true: the next period is charged without the customer (the provider renews it, or Tenshi charges the saved method);
+        // false: the customer pays each period by hand and gets a notice (renewal_notice_at, PLANS.RENEWAL_NOTICE_DAYS before the end)
+        renews_automatically: renewsAutomatically(subscription, canCharge),
+        renewal_notice_at: renewalNoticeAt(subscription, recurringPaid, plans, canCharge),
         created_date: subscription.created_date,
     };
 }

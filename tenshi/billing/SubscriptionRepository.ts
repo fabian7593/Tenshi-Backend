@@ -125,6 +125,34 @@ export class SubscriptionRepository extends GenericRepository {
         return Number(result?.affectedRows ?? result?.changedRows ?? 0) === 1;
     }
 
+    /**
+     * The active subscriptions whose period ends on or before [before] (and after [now]), that the owner pays by hand as far as the
+     * database can tell (no provider subscription), that do not end at the period end, and whose notice (or last-day reminder) for this
+     * period end was not sent yet. The caller drops the ones whose saved method Tenshi can charge.
+     */
+    async renewalNoticeCandidates(before: Date, now: Date, limit: number = 500): Promise<Subscription[]> {
+        const target = await this.target();
+        const rows = await target.query(
+            "SELECT * FROM subscriptions WHERE status = 'active' AND current_owner IS NOT NULL AND provider_subscription_id IS NULL AND cancel_at_period_end = 0 " +
+            "AND current_period_end <= ? AND current_period_end > ? AND paused_at IS NULL " +
+            "AND (renewal_reminded_for IS NULL OR renewal_reminded_for <> current_period_end) ORDER BY id LIMIT ?", [before, now, limit]);
+        return rows.map(subscriptionOf);
+    }
+
+    /**
+     * Takes the notice of the current period end of [id] (true for exactly one caller). [lastDay] is the reminder of the final day,
+     * which also takes the first notice (nothing is sent twice for one period); the first notice is only taken when it was not yet.
+     */
+    async claimRenewalNotice(id: number, lastDay: boolean): Promise<boolean> {
+        const target = await this.target();
+        const result: any = lastDay
+            ? await target.query("UPDATE subscriptions SET renewal_reminded_for = current_period_end, renewal_notified_for = current_period_end " +
+                "WHERE id = ? AND status = 'active' AND (renewal_reminded_for IS NULL OR renewal_reminded_for <> current_period_end)", [id])
+            : await target.query("UPDATE subscriptions SET renewal_notified_for = current_period_end " +
+                "WHERE id = ? AND status = 'active' AND (renewal_notified_for IS NULL OR renewal_notified_for <> current_period_end)", [id]);
+        return Number(result?.affectedRows ?? result?.changedRows ?? 0) === 1;
+    }
+
     /** The prepaid subscriptions that end before [before] and were not told yet (the notice before the end). */
     async expiringBefore(before: Date, limit: number = 500): Promise<Subscription[]> {
         const target = await this.target();

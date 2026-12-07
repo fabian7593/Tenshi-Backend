@@ -19,7 +19,7 @@ const PLAN_EXAMPLE = {
 const SUBSCRIPTION_EXAMPLE = {
     id: 41, user_id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", plan_code: "pro", status: "active", current_period_start: DATE, current_period_end: NEXT_MONTH,
     cancel_at_period_end: false, canceled_at: null, trial_ends_at: null, past_due_since: null, next_retry_at: null, grace_ends_at: null, renewal_attempts: 0,
-    ended_at: null, provider: "stripe", has_saved_payment_method: true, created_date: DATE,
+    ended_at: null, provider: "stripe", has_saved_payment_method: true, renews_automatically: true, renewal_notice_at: null, created_date: DATE,
 };
 const PAYMENT_EXAMPLE = {
     id: 90, reference: "pay_8f3a1c", user_id: SUBSCRIPTION_EXAMPLE.user_id, amount: 700, amount_display: "7.00", currency: "USD", status: "succeeded", flow: "direct",
@@ -49,7 +49,8 @@ export const SUBSCRIPTION_MODULE = "SUBSCRIPTION";
  *   POST /me/subscription { plan_code, provider?, flow?, payment_method_token?, manual_method? }   (Idempotency-Key)
  *                                       starts the payment of the plan (or its free trial): { payment, next_action }
  *   POST /me/subscription/cancel        ends at the end of the current period
- *   POST /me/subscription/resume        (B2) undoes that cancel while the period has not ended; no payment; 409 if there is nothing to resume
+ *   POST /me/subscription/renew { provider?, flow?, ... }   (Idempotency-Key) pays one more period of the current plan, from its current end
+ *   POST /me/subscription/resume       (B2) undoes that cancel while the period has not ended; no payment; 409 if there is nothing to resume
  *   GET  /me/subscription/change/quote?price_id=   (B1) what a change would do, with no side effect (same code as the change)
  *   POST /me/subscription/change { price_id, provider?, flow?, payment_method_token? }   (Idempotency-Key, B1)
  *                                       upgrade now with the prorated charge; downgrade at the end of the period
@@ -85,6 +86,7 @@ class BillingRoutes extends GenericRoutes {
         this.router.get("/plans", (req: Request, res: Response) => controller().plans(this.handler(req, res, "listPlans")));
         this.router.get("/me/subscription", (req: Request, res: Response) => controller().mySubscription(this.handler(req, res, "getMySubscription")));
         this.router.post("/me/subscription", (req: Request, res: Response) => controller().subscribe(this.handler(req, res, "subscribe")));
+        this.router.post("/me/subscription/renew", (req: Request, res: Response) => controller().subscribe(this.handler(req, res, "renewSubscription"), true));
         this.router.post("/me/subscription/cancel", (req: Request, res: Response) => controller().cancel(this.handler(req, res, "cancelSubscription")));
         this.router.post("/me/subscription/resume", (req: Request, res: Response) => controller().resume(this.handler(req, res, "resumeSubscription")));
         this.router.get("/me/subscription/change/quote", (req: Request, res: Response) => controller().quoteChange(this.handler(req, res, "quoteSubscriptionChange")));
@@ -110,7 +112,7 @@ class BillingRoutes extends GenericRoutes {
         this.describe("get", "/plans", {
             summary: "The public plans with their prices, and the payment providers that are on (no login needed)",
             response: PLANS_LIST,
-            responseExample: { plans: [PLAN_EXAMPLE], default_plan: "free", payment_providers: [{ name: "stripe", flows: ["direct", "redirect"] }] },
+            responseExample: { plans: [PLAN_EXAMPLE], default_plan: "free", payment_providers: [{ name: "stripe", flows: ["direct", "redirect"], renews_automatically: true, saves_card_for_trial: true }] },
         });
         this.describe("get", "/me/subscription", {
             summary: "The plan and the subscription of the user (of the active organization in multi-tenant mode), with the dates that matter",
@@ -130,6 +132,18 @@ class BillingRoutes extends GenericRoutes {
             headers: IDEMPOTENCY_KEY_HEADERS,
             body: { type: "object", required: ["plan_code"], properties: { plan_code: text, provider: text, flow: text, payment_method_token: text, manual_method: text } },
             example: { plan_code: "pro", provider: "{{payment_provider}}", flow: "direct", payment_method_token: "{{payment_method_token}}" },
+        });
+        this.describe("post", "/me/subscription/renew", {
+            summary: "Pay one more period of the current subscription (the notice \"pay your next period\" leads here)",
+            description: "For an owner that pays each period by hand (renews_automatically false in GET /me/subscription): PayPal with RENEWAL \"manual\", a bank transfer, a provider that cannot charge by itself. " +
+                "It pays the plan and the price of the current subscription (the client sends neither) and the period is added from its CURRENT END, so paying before the end loses nothing; paying while it is late (past_due) makes it active again. " +
+                "The answer is the one of POST /me/subscription: a payment and its next_action. 404 when there is no current subscription; 400 when the provider already renews it by itself. " +
+                "Multi-tenant: needs organization.billing.",
+            response: SUBSCRIBE_RESULT,
+            responseExample: { payment: { ...PAYMENT_EXAMPLE, purpose: "renewal" }, next_action: { type: "none" }, subscription: SUBSCRIPTION_EXAMPLE },
+            headers: IDEMPOTENCY_KEY_HEADERS,
+            body: { type: "object", properties: { provider: text, flow: text, payment_method_token: text, manual_method: text, coupon_code: text } },
+            example: { provider: "{{payment_provider}}", flow: "redirect" },
         });
         this.describe("post", "/me/subscription/cancel", {
             summary: "Cancel at the end of the current period (the plan works until then; nothing is refunded)",

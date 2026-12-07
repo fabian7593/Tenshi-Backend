@@ -54,6 +54,15 @@ export class PaymentProviderFactory {
         return provider;
     }
 
+    /** Whether Tenshi can charge a saved payment method of [name] now (false when it is off or unknown). */
+    static canChargeRecurring(name: string): boolean {
+        try {
+            return PaymentProviderFactory.forName(name).capabilities().recurringCharges;
+        } catch {
+            return false;
+        }
+    }
+
     /** Uses [provider] for [name] from now on (null removes the replacement). */
     static useProvider(name: string, provider: IPaymentProvider | null): void {
         const lower = String(name).toLowerCase();

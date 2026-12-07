@@ -397,6 +397,8 @@ export interface EmailLinksConfig {
     ACCEPT_INVITATION: string;
     /** The page that asks for the email to recover the password ("recover your password" buttons) */
     FORGOT_PASSWORD: string;
+    /** The page of the front end where the customer pays the next period (the notice "your plan renews on..."; no token) */
+    BILLING: string;
 }
 
 /** The durable job queue in the database (table jobs, see tenshi/queue). Every key is read live. */
@@ -529,6 +531,12 @@ export interface PlansConfig {
     RETRY_DAYS: number[];
     /** B9: days before a free trial ends when the owner is told (default 3; 0 = no notice) */
     TRIAL_NOTICE_DAYS: number;
+    /**
+     * Days before the end of a period when an owner who pays each period by hand (PayPal with RENEWAL "manual", a bank transfer, any
+     * provider that cannot charge by itself) is told to pay (once), plus a reminder on the last day (once). Default 7; 0 = no notice.
+     * After the end the grace days (GRACE_DAYS) run as always. It changes while the server runs (no restart).
+     */
+    RENEWAL_NOTICE_DAYS: number;
     /**
      * One free trial per owner ACCOUNT (not only per company): a person who already had a trial in one of their companies
      * does not get another in a new company (default true; it stops trial farming by creating companies).
@@ -1545,7 +1553,7 @@ export function normalizeConfig(config: any): AppConfig {
         CONFIRM_ACCOUNT: text(links.CONFIRM_ACCOUNT, "/confirm/{token}"), RESET_PASSWORD: text(links.RESET_PASSWORD, "/reset-password/{token}"),
         CONFIRM_EMAIL: text(links.CONFIRM_EMAIL, "/confirm-email/{token}"), UNSUBSCRIBE: text(links.UNSUBSCRIBE, "/unsubscribe/{token}"),
         LOGIN: text(links.LOGIN, ""), ACCEPT_INVITATION: text(links.ACCEPT_INVITATION, "/accept-invitation/{token}"),
-        FORGOT_PASSWORD: text(links.FORGOT_PASSWORD, "/forgot-password"),
+        FORGOT_PASSWORD: text(links.FORGOT_PASSWORD, "/forgot-password"), BILLING: text(links.BILLING, "/billing"),
     };
 
     // AI: off unless the configuration turns it on (older configs have no AI section)
@@ -2266,6 +2274,7 @@ export function normalizePlansConfig(raw: unknown): PlansConfig {
         TIMEZONE: isTimeZone(timeZone) ? timeZone : "UTC",
         RETRY_DAYS: positiveNumberList(plans.RETRY_DAYS, [1, 2]),
         TRIAL_NOTICE_DAYS: nonNegativeNumber(plans.TRIAL_NOTICE_DAYS, 3),
+        RENEWAL_NOTICE_DAYS: nonNegativeNumber(plans.RENEWAL_NOTICE_DAYS, 7),
         TRIAL_PER_OWNER_ACCOUNT: flag(plans.TRIAL_PER_OWNER_ACCOUNT, true),
         TRIAL_PAYMENT_METHOD: String(plans.TRIAL_PAYMENT_METHOD ?? "end").trim().toLowerCase() === "start" ? "start" : "end",
         MAINTENANCE_INTERVAL_MINUTES: allowedIntervalMinutes(plans.MAINTENANCE_INTERVAL_MINUTES, 60),
@@ -2390,6 +2399,8 @@ export function normalizePaymentsConfig(raw: unknown): PaymentsConfig {
     for (const [name, value] of Object.entries(objectOrEmpty(payments.PROVIDERS))) {
         const provider = objectOrEmpty(value);
         providers[name.toUpperCase()] = { ...provider, ENABLED: flag(provider.ENABLED, false) };
+        // PayPal: "manual" (default; the customer pays each period) or "automatic" (PayPal charges each period with its subscription)
+        if (name.toUpperCase() === "PAYPAL") providers.PAYPAL.RENEWAL = String(provider.RENEWAL ?? "manual").trim().toLowerCase() === "automatic" ? "automatic" : "manual";
     }
     return {
         DEFAULT_CURRENCY: String(payments.DEFAULT_CURRENCY ?? "USD").trim().toUpperCase() || "USD",

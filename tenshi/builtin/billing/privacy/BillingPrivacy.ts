@@ -7,6 +7,7 @@ import { PaymentProof } from "@TenshiJS/entity/PaymentProof";
 import { PrivacyHandler } from "@TenshiJS/privacy/PrivacyRegistry";
 import { getFileStorage } from "@TenshiJS/services/FileStorage/FileStorageFactory";
 import { paymentToResponse, proofToResponse, subscriptionToResponse } from "@TenshiJS/builtin/payments/dtos/PaymentDTO";
+import { removeSavedMethods, SavedMethod } from "@TenshiJS/payments/SavedMethodCleanup";
 import { isModuleLoaded } from "@TenshiJS/modules/ModuleRegistry";
 import { quoteIdentifier } from "@TenshiJS/persistance/MigrationHelpers";
 
@@ -58,6 +59,11 @@ export const billingPrivacyHandler: PrivacyHandler = {
         await manager.query("UPDATE billing_details SET updated_by = ? WHERE updated_by = ?", [anonymousId, userId]);
         // The subscriptions the user owns end; one of an organization (multi-tenant) keeps going for
         // the organization: only who paid is anonymized and its saved method is forgotten
+        // The cards the providers keep for these subscriptions (Tilopay) are removed there after the commit: read before they are cleared
+        const savedMethods: SavedMethod[] = withPayments
+            ? await manager.query("SELECT provider, payment_method_ref FROM subscriptions WHERE user_id = ? AND payment_method_ref IS NOT NULL", [userId])
+            : [];
+        if (savedMethods.length > 0) afterCommit(async () => { await removeSavedMethods(savedMethods); });
         await manager.query(
             "UPDATE subscriptions SET status = IF(current_owner = user_id, 'canceled', status), " +
             "ended_at = IF(current_owner = user_id, IFNULL(ended_at, ?), ended_at), current_owner = IF(current_owner = user_id, NULL, current_owner), " +

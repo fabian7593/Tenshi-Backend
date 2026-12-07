@@ -503,6 +503,8 @@ export interface Subscription {
     ended_at: string | null;
     provider: string | null;
     has_saved_payment_method: boolean;
+    renews_automatically: boolean;
+    renewal_notice_at: string | null;
     created_date: string;
 }
 
@@ -550,6 +552,8 @@ export interface ResumeResult {
     ended_at: string | null;
     provider: string | null;
     has_saved_payment_method: boolean;
+    renews_automatically: boolean;
+    renewal_notice_at: string | null;
     created_date: string;
     resumed: boolean;
 }
@@ -799,7 +803,7 @@ export interface PlanAdmin {
 export interface PlansList {
     plans: Array<Plan>;
     default_plan: string;
-    payment_providers: Array<{ name: string; flows: Array<string> }>;
+    payment_providers: Array<{ name: string; flows: Array<string>; renews_automatically: boolean; saves_card_for_trial: boolean }>;
 }
 
 export interface Plan {
@@ -1046,8 +1050,8 @@ export class TenshiClient {
     }
 
     /** What the backend offers (before the sign-in) */
-    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
-        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
+    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
+        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string }; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
     }
 
     /** GET /audit */
@@ -1606,7 +1610,7 @@ export class TenshiClient {
     }
 
     /** Read the payment again from its provider (after coming back from a hosted checkout) */
-    postMePaymentsByIdConfirm(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<BillingPayment>> {
+    postMePaymentsByIdConfirm(options: { params: { id: string }; body: { return: Record<string, unknown> } }): Promise<ApiEnvelope<BillingPayment>> {
         return this.request<ApiEnvelope<BillingPayment>>("POST", "/me/payments/{id}/confirm", options);
     }
 
@@ -1693,6 +1697,11 @@ export class TenshiClient {
     /** What a change of plan would do (up or down, what is charged now, the credit, the dates), changing nothing */
     getMeSubscriptionChangeQuote(options?: { query?: { price_id?: number } }): Promise<ApiEnvelope<ChangeQuote>> {
         return this.request<ApiEnvelope<ChangeQuote>>("GET", "/me/subscription/change/quote", options);
+    }
+
+    /** Pay one more period of the current subscription (the notice "pay your next period" leads here) */
+    postMeSubscriptionRenew(options: { headers: { "Idempotency-Key": string }; body: { provider: string; flow: string; payment_method_token: string; manual_method: string; coupon_code: string } }): Promise<ApiEnvelope<SubscribeResult>> {
+        return this.request<ApiEnvelope<SubscribeResult>>("POST", "/me/subscription/renew", options);
     }
 
     /** Undo the scheduled cancel of the subscription (while its period has not ended); no payment is made */

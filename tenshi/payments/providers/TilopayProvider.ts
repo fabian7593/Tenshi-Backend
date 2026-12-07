@@ -1,11 +1,11 @@
 import { PaymentProviderConfig } from "tenshi/config/ConfigManager";
-import { PaymentError } from "tenshi/payments/PaymentErrors";
+import { isAmbiguousProviderError, PaymentError } from "tenshi/payments/PaymentErrors";
 import { callProvider, PaymentFetch } from "tenshi/payments/PaymentHttp";
 import { currencyDecimals, fromDecimalString, toDecimalString } from "tenshi/payments/Money";
 import { IPaymentProvider, PaymentProviderOptions } from "tenshi/payments/providers/IPaymentProvider";
 import {
     CreatePaymentInput, PaymentCapabilities, PaymentLookup, ProviderPaymentLookup, ProviderPaymentResult, ProviderPaymentState,
-    ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, WebhookRequest,
+    ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, SetupReturnInput, WebhookRequest,
 } from "tenshi/payments/PaymentTypes";
 
 /*
@@ -17,6 +17,10 @@ import {
       - consult / modification:  https://tilopay.com/en/developers/api/procesos-operativos (consult, process-modification)
       - webhooks:                https://tilopay.com/en/developers/api/webhooks
       - JavaScript SDK:          https://tilopay.com/en/developers/sdk
+    The card on file (tokenization), read from its public pages on 2026-12-06:
+      - processTokenize:         https://tilopay.com/developers/api/cof/process-tokenize
+      - processRecurrentPayment: https://tilopay.com/en/developers/api/cof/realizar-cobro
+      - card-remove:             the page "Remove card" of the same section (POST /api/v1/user/card-remove { key, email, token })
 
     One host for test and production: https://app.tilopay.com (the credentials decide the mode; there
     are no shared sandbox credentials: each developer registers to get theirs).
@@ -39,6 +43,21 @@ import {
     before any state changes. Purchases get one webhook attempt (no retry): the reconciliation job and
     POST /me/payments/:id/confirm cover a lost one.
 
+    THE CARD ON FILE (Tenshi charges every period; the plans live only in Tenshi, never as Tilopay recurring plans):
+      tokenize       POST /api/v1/processTokenize { redirect, key, email, language, firstname, lastname, token_version: "v2" } (Bearer)
+                     -> { type: "100", url }: the hosted page that saves the card. Back at "redirect" the query carries token and crd
+                     (the masked card; only with code = 1), brand and last-digits. Tilopay may charge USD 0.10 to validate the
+                     card and return it at once (its SDK InitTokenize does): the docs of Tenshi say it.
+      charge         POST /api/v1/processRecurrentPayment { key, amount, currency, orderNumber, capture, email, card } (Bearer)
+                     -> { type: "200", response: "1" = approved, auth, tpt, order_id, ... }. The API has no idempotency key: a charge
+                     that gets no clear answer is NEVER sent again; the payment waits "unknown" and the reconciliation reads it with
+                     consult (by orderNumber = the reference of the payment).
+      remove         POST /api/v1/user/card-remove { key, email, token } when the subscription ends or the account is erased.
+      what is kept   payment_method_ref = "<token>|<email>" (Tilopay asks for the email that tokenized the card together with the
+                     token). Never the card number: only the brand and the last 4 digits (for receipts and notices).
+      the truth      what the browser brings back (the query of the redirect) only says WHICH token to charge. The payment is
+                     paid when processRecurrentPayment says approved (or consult does), never because of the query.
+
     PENDING CONFIRMATION WITH TILOPAY SUPPORT (not in the public docs; do not rely on it until confirmed):
       - the OrderHash algorithm (to verify webhooks and the redirect query without calling consult);
       - the payload of the processPayment webhook (field names: this adapter looks for orderNumber,
@@ -47,7 +66,12 @@ import {
         declined; an order without rows as still pending;
       - whether processModification accepts partial refunds (amount is sent; the docs do not say);
       - the format of "amount" in the consult answer (a decimal text like "1.00" is assumed);
-      - the accepted currencies (the docs show USD, CRC, GTQ) and which billTo fields may be empty.
+      - the accepted currencies (the docs show USD, CRC, GTQ) and which billTo fields may be empty;
+      - what HTTP 300 means for processRecurrentPayment (a declined card or an error?): this adapter treats it as "no clear answer",
+        so the payment waits for consult instead of being failed on a guess;
+      - whether the USD 0.10 validation of processTokenize can be turned off for a merchant;
+      - whether a saved token can be checked without charging it: a trial setup (amount 0) charges nothing, so today it trusts the
+        token of the redirect query, and a forged one only gives a trial whose charge fails at its end (past_due, nothing lost).
 */
 
 /** What processModification answers when the refund was approved (the docs: "1101 = approved"). */
@@ -91,7 +115,7 @@ export class TilopayProvider implements IPaymentProvider {
 
     capabilities(): PaymentCapabilities {
         return { flows: ["redirect", "embedded"], refunds: true, partialRefunds: true, subscriptions: false,
-                 recurringCharges: false, setupPaymentMethod: false, webhooks: "confirm_by_api" };
+                 recurringCharges: true, setupPaymentMethod: true, webhooks: "confirm_by_api" };
     }
 
     //*************************************** */
@@ -129,6 +153,8 @@ export class TilopayProvider implements IPaymentProvider {
     //*************************************** */
 
     async createPayment(input: CreatePaymentInput): Promise<ProviderPaymentResult> {
+        // A recurring price (or a free trial that asks for the card first) saves the card first; the charge comes when it is back
+        if (input.flow === "redirect" && (input.setup || input.recurring)) return this.createTokenizePage(input);
         if (input.flow === "redirect") return this.createHostedPayment(input);
         if (input.flow === "embedded") return this.createSdkSession(input);
         throw new PaymentError("flow_not_supported", `Tilopay is available for the redirect and embedded flows, not ${input.flow}`);
@@ -189,6 +215,106 @@ export class TilopayProvider implements IPaymentProvider {
             status: "pending",
             nextAction: { type: "embedded", provider: this.name, sdk_token: answer.access_token, expires_in: Number.isFinite(expiresIn) ? expiresIn : null },
         };
+    }
+
+    //*************************************** */
+    //   The card on file
+    //*************************************** */
+
+    /** The hosted page that saves the card (processTokenize). Nothing is charged here: the charge is made when the customer is back. */
+    private async createTokenizePage(input: CreatePaymentInput): Promise<ProviderPaymentResult> {
+        if (!input.customer.email) {
+            throw new PaymentError("invalid_request", "Tilopay needs the customer's email to save a card: the account has none");
+        }
+        const setting = (key: string) => String(this.settings[key] ?? "");
+        const answer = await this.post("/api/v1/processTokenize", {
+            redirect: input.returnUrl,
+            key: this.apiKey(),
+            email: input.customer.email,
+            language: setting("LANGUAGE").toLowerCase() === "en" ? "en" : "es",
+            firstname: input.customer.firstName || setting("BILL_TO_FIRST_NAME") || "Customer",
+            lastname: input.customer.lastName || setting("BILL_TO_LAST_NAME") || "Account",
+            token_version: "v2",
+        }, await this.apiToken());
+        if (String(answer.type) !== "100" || typeof answer.url !== "string" || answer.url === "") {
+            throw new PaymentError("provider_error", `Tilopay did not create the page that saves the card (type ${String(answer.type ?? "?").slice(0, 10)})`);
+        }
+        return { providerPaymentId: input.reference, status: "pending", nextAction: { type: "redirect", url: answer.url } };
+    }
+
+    /** "<token>|<email>" (what Tenshi keeps) as the two values Tilopay asks for together. */
+    private splitRef(paymentMethodRef: string): { token: string; email: string } {
+        const at = paymentMethodRef.indexOf("|");
+        if (at <= 0 || at === paymentMethodRef.length - 1) {
+            throw new PaymentError("invalid_request", "The saved Tilopay card is not in the expected form (token and email)");
+        }
+        return { token: paymentMethodRef.slice(0, at), email: paymentMethodRef.slice(at + 1) };
+    }
+
+    /** The brand and last 4 digits the return says (never more); null when it says neither. */
+    private methodOf(params: Record<string, string>): { brand: string | null; last4: string | null } | null {
+        const lastDigits = String(params["last-digits"] ?? params.last_digits ?? params.crd ?? "").replace(/\D/g, "").slice(-4);
+        const last4 = /^\d{4}$/.test(lastDigits) ? lastDigits : null;
+        const brand = String(params.brand ?? "").trim().slice(0, 30) || null;
+        return last4 || brand ? { brand, last4 } : null;
+    }
+
+    /**
+     * processRecurrentPayment with a saved card. A clear refusal answer (type 200 with another response) is a "failed" result; a failure
+     * to talk to Tilopay is thrown as it is (callProvider tells clear refusals from lost answers).
+     */
+    private async chargeSaved(paymentMethodRef: string, amount: number, currency: string, orderNumber: string): Promise<{ approved: boolean; reason: string | null }> {
+        const { token, email } = this.splitRef(paymentMethodRef);
+        const answer = await this.post("/api/v1/processRecurrentPayment", {
+            key: this.apiKey(), amount: toDecimalString(amount, currency), currency, orderNumber, capture: "1", email, card: token,
+        }, await this.apiToken());
+        if (String(answer?.type) !== "200") {
+            // Not the answer the docs describe for a 200: it cannot be told whether it charged
+            throw new PaymentError("provider_unavailable", `Tilopay answered an unexpected type (${String(answer?.type ?? "?").slice(0, 10)}) to the charge of ${orderNumber}`);
+        }
+        if (String(answer.response) === "1") return { approved: true, reason: null };
+        return { approved: false, reason: String(answer.description ?? answer.result ?? `response_${String(answer.response ?? "unknown")}`).slice(0, 200) };
+    }
+
+    /** A renewal charged by Tenshi with the card on file (the job of the renewals and its retries). */
+    async chargeRecurring(input: CreatePaymentInput & { paymentMethodRef: string }): Promise<ProviderPaymentResult> {
+        const charge = await this.chargeSaved(input.paymentMethodRef, input.amount, input.currency, input.reference);
+        // Tilopay gives no id for the charge: the order number (our reference) is what consult reads
+        return charge.approved
+            ? { providerPaymentId: input.reference, status: "succeeded", nextAction: { type: "none" }, paymentMethodRef: input.paymentMethodRef }
+            : { providerPaymentId: input.reference, status: "failed", nextAction: { type: "none" }, failureReason: charge.reason };
+    }
+
+    /**
+     * The customer is back from the page that saved the card: the token of the query is saved and, when there is an amount, charged now.
+     * Nothing in the query proves a payment: the answer of processRecurrentPayment does. A charge without a clear answer is "unknown"
+     * (never sent again: the reconciliation reads it with consult); the card is kept in the answer so that job can finish the subscription.
+     */
+    async completeSetupReturn(input: SetupReturnInput): Promise<ProviderPaymentState> {
+        const token = String(input.params.token ?? "").trim();
+        const code = String(input.params.code ?? "").trim();
+        if (code !== "" && code !== "1") return { status: "failed", failureReason: `tokenize_code_${code.slice(0, 20)}` };
+        if (token === "" || code !== "1") return { status: "pending" };
+        if (!input.customer.email) throw new PaymentError("invalid_request", "Tilopay needs the customer's email to charge the saved card");
+        const paymentMethodRef = `${token}|${input.customer.email}`;
+        if (paymentMethodRef.length > 255) throw new PaymentError("invalid_request", "The token and the email of the card do not fit in 255 characters");
+        const paymentMethod = this.methodOf(input.params);
+        if (input.amount === 0) return { status: "succeeded", paymentMethodRef, paymentMethod };
+        try {
+            const charge = await this.chargeSaved(paymentMethodRef, input.amount, input.currency, input.reference);
+            return charge.approved
+                ? { status: "succeeded", paymentMethodRef, paymentMethod }
+                : { status: "failed", failureReason: charge.reason, paymentMethodRef, paymentMethod };
+        } catch (error) {
+            if (isAmbiguousProviderError(error)) return { status: "unknown", failureReason: "provider_unavailable", paymentMethodRef, paymentMethod };
+            return { status: "failed", failureReason: (error as PaymentError).code, paymentMethodRef, paymentMethod };
+        }
+    }
+
+    /** Forgets the card at Tilopay (POST /api/v1/user/card-remove). */
+    async removePaymentMethod(paymentMethodRef: string): Promise<void> {
+        const { token, email } = this.splitRef(paymentMethodRef);
+        await this.post("/api/v1/user/card-remove", { key: this.apiKey(), email, token }, await this.apiToken());
     }
 
     //*************************************** */

@@ -141,7 +141,11 @@ export interface TenshiEventMap {
                                                           status: string; credit: number; charge: number; effectiveAt: string };
     "subscription.expiring": SubscriptionEventPayload & { expiresAt: string };
     // B9: a renewal charge failed (the first one or a retry): when the next retry is (null = none left) and when it expires
-    "subscription.renewal_failed": SubscriptionEventPayload & { attempt: number; nextRetryAt: string | null; graceEndsAt: string; canRetry: boolean };
+    "subscription.renewal_failed": SubscriptionEventPayload & { attempt: number; nextRetryAt: string | null; graceEndsAt: string; canRetry: boolean;
+                                                                 /** false = nobody charges this subscription (the customer pays by hand): the period ended without a payment */
+                                                                 chargedByItself: boolean };
+    // The customer pays each period by hand: dueAt is the end of the period, amount what it costs now (coupon and credit applied), reminder the last-day one
+    "subscription.renewal_due": SubscriptionEventPayload & { dueAt: string; amount: number; currency: string; reminder: boolean };
     // B9: the free trial ends at trialEndsAt (published once, PLANS.TRIAL_NOTICE_DAYS before)
     /** cardMode: how the trial asks for the card (PLANS.TRIAL_PAYMENT_METHOD when it started); in "start", what will be charged and to which card. */
     "subscription.trial_ending": SubscriptionEventPayload & {

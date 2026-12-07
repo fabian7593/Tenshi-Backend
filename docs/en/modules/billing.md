@@ -303,7 +303,7 @@ Redeeming it again answers `409`: `"You already redeemed this coupon as many tim
 **The trial with the card at the start or at the end** (`PLANS.TRIAL_PAYMENT_METHOD`, live; `GET /app/capabilities` shows it as `billing.trial_payment_method` so the web knows which screen to draw). The mode is stored on the trial (`billing_trials.card_mode`), so changing the setting later never changes a trial that already started.
 
 - **`"end"` (the default).** `POST /me/subscription` on a plan with a trial starts the trial at once, with no payment method: the answer has `payment: null` and a `trialing` subscription. Before the trial ends the owner adds a payment method (the usual purchase routes). The notice `subscription.trial_ending` says "add a payment method before *date*". **If the trial ends and there is no payment method,** nothing is charged and nothing is lost: the subscription becomes `past_due`, keeps working for `PLANS.GRACE_DAYS`, the owner gets the failed-charge notice, and it expires after the grace days if nothing is fixed. Nothing is charged and no data is deleted.
-- **`"start"`.** The same request answers a payment of purpose `trial_setup` with amount `0` and a `next_action`: the web follows it (the provider's checkout or the direct token) to **save a payment method without charging anything**. The subscription becomes `trialing` **only when the method is saved** (until then `subscription` is `null` and the owner has no trial). At the end of the trial the job charges the saved method: a refusal gives `past_due`, with the retries of `PLANS.RETRY_DAYS`. **Canceling during the trial charges nothing** and the access stays until the trial ends; Tenshi also asks the provider to stop the charges it would make (see [Payments](payments.md), "The trial setup", for how Stripe and PayPal do it). A canceled trial gets no end-of-trial notice; a resume before the end brings it back. The notice says "we will charge *amount* on *date* to the card ending *4242*". A provider that cannot save a method (`manual`, `tilopay`) answers `400` and says to use another provider or `"end"`; Stripe needs `PROVIDER_PRICE_IDS.STRIPE` on the price and PayPal needs a billing plan with a trial cycle in `PROVIDER_PRICE_IDS.PAYPAL`.
+- **`"start"`.** The same request answers a payment of purpose `trial_setup` with amount `0` and a `next_action`: the web follows it (the provider's checkout or the direct token) to **save a payment method without charging anything**. The subscription becomes `trialing` **only when the method is saved** (until then `subscription` is `null` and the owner has no trial). At the end of the trial the job charges the saved method: a refusal gives `past_due`, with the retries of `PLANS.RETRY_DAYS`. **Canceling during the trial charges nothing** and the access stays until the trial ends; Tenshi also asks the provider to stop the charges it would make (see [Payments](payments.md), "The trial setup", for how Stripe and PayPal do it). A canceled trial gets no end-of-trial notice; a resume before the end brings it back. The notice says "we will charge *amount* on *date* to the card ending *4242*". A provider that cannot save a method (`manual`) answers `400` and says to use another provider or `"end"`; Stripe needs `PROVIDER_PRICE_IDS.STRIPE` on the price, PayPal needs `RENEWAL: "automatic"` and a billing plan with a trial cycle in `PROVIDER_PRICE_IDS.PAYPAL` (with `"manual"` PayPal would hold the card with a subscription that charges by itself, so it answers `400` like `manual`), and Tilopay saves the card on its own page and Tenshi charges it when the trial ends (see [Payments](payments.md#tilopay-the-card-on-file)).
 - **Both modes** respect `PLANS.TRIAL_PER_OWNER_ACCOUNT` (one trial per owner account, decided by a unique index) and an Idempotency-Key that is repeated returns the same payment, never a second trial.
 
 *Which one do I pick?*
@@ -314,7 +314,7 @@ Redeeming it again answers `409`: `"You already redeemed this coupon as many tim
 | Your users are small businesses or students and a card at the door scares them away | `"end"` |
 | You want the people who stay to pay by themselves, with no step in the middle | `"start"` |
 | Your product costs you real money during the trial (AI calls, SMS) and you cannot afford people who never pay | `"start"` |
-| You sell through a provider that cannot save a method (manual transfer, Tilopay) | `"end"` |
+| You sell through a provider that cannot save a method (manual transfer) | `"end"` |
 | Your prices are low and people decide alone (a personal tool, a small monthly plan) | `"end"` |
 | You sell to companies (B2B) or your prices are high, and you want fewer but more serious trials | `"start"` |
 
@@ -332,6 +332,51 @@ The receipts of each payment are in the [payments guide](payments.md#32-receipts
 | `test/e2e/CouponQuote.e2e.test.ts` | every `reason`, `redeemed_count` unchanged, the pack with and without a redeemed coupon, the rate limit |
 | `test/e2e/BillingDetailsMulti.e2e.test.ts` | the details, the receipts and the quote of an organization; the member without `organization.billing` gets `403`; another organization never sees them |
 | `test/e2e/Receipts.e2e.test.ts` | the billing details (partial update, audit without values) and the receipts |
+
+### 3.3 What phase 2.1k2 added to billing
+
+**Two ways to renew, and the owner always knows which.** A recurring plan renews in one of two ways, and `GET /me/subscription` says which: `renews_automatically`.
+
+| | Renews by itself (`renews_automatically: true`) | Paid by hand (`renews_automatically: false`) |
+|---|---|---|
+| Who charges | the provider (a Stripe or PayPal subscription) or Tenshi (a saved method: `stripe`, `tilopay`, `fake`) | the customer, each period |
+| Providers | Stripe, PayPal with `RENEWAL: "automatic"`, Tilopay with its card on file | PayPal with `RENEWAL: "manual"` (default), `manual` transfers |
+| Before the end | nothing to say (the trial notice still applies) | a notice at `PLANS.RENEWAL_NOTICE_DAYS` days (default 7) and a reminder on the last day |
+| If it is not paid | the charge is retried on `PLANS.RETRY_DAYS`, then `past_due` | `past_due` at once, the "pay to keep" notice |
+| Then | after `PLANS.GRACE_DAYS` it expires | after `PLANS.GRACE_DAYS` it expires |
+
+**The notice to pay each period** (`PLANS.RENEWAL_NOTICE_DAYS`, live, `0` = off). The job of the subscriptions finds the active subscriptions of a recurring paid price that nobody charges by themselves and publishes the event `subscription.renewal_due` (the notification module turns it into a notice and an email with a "Pay now" button that leads to `EMAIL.LINKS.BILLING`). It goes **once** when the end is `PLANS.RENEWAL_NOTICE_DAYS` days away and **once more** on the last day (the final 24 hours); each is claimed once per period end (`renewal_notified_for`, `renewal_reminded_for`), so two runs of the job, or a job that was down for a day, never send it twice, and a renewal (a new end) starts again. A job that runs late (the last day already) sends only the reminder. A subscription that is set to end at the period end gets no notice. The amount is the next price minus the coupon and the credit of the owner. `GET /me/subscription` shows when the notice goes as `renewal_notice_at` (`null` when it renews by itself, ends at the period, or the notice is off).
+
+*Example, with the defaults.* A plan paid by hand ends on **June 30**. On **June 23** the owner gets "Pay your pro plan before June 30" and, if there is no payment, once the end is less than 24 hours away (during **June 29**) "Last day to pay your plan". If nobody pays, the period ends and the subscription becomes `past_due` with the notice "Your period ended: pay to keep pro" (it says the plan keeps working until **July 3**, the end of the grace days); the owner can still pay until then, and on **July 3** it expires. A card that Tenshi or the provider charges has none of this: it is charged on **June 30**, a refusal gives `past_due`, and the retries of `PLANS.RETRY_DAYS` run on July 1 and July 2.
+
+**Pay before the end** (`POST /me/subscription/renew`, header `Idempotency-Key`, the same body as a purchase without the plan: `provider`, `flow`, `payment_method_token`, `manual_method`, `coupon_code`). It pays one more period of the **current** subscription (its own plan and price: the web sends neither) and adds it **from the current end, never from now**, so paying on June 23 for a plan that ends on June 30 makes the next period run from June 30 to July 30 and loses nothing. It also works while the subscription is `past_due` (the grace days): it becomes `active` again. Answers: `404` without a subscription and `400` when the provider already renews it by itself (a provider subscription that is not set to cancel). Paying with a method that Tenshi can charge saves it, and from then on the plan renews by itself.
+
+**Cancel and resume reach the provider for every provider-renewed subscription**, not only for a trial. Before 2.1k2 canceling an active Stripe subscription left Stripe charging; now:
+
+- *Stripe*: cancel asks Stripe to cancel **at the period end** (the access stays), resume undoes it, and when the period ends the subscription ends here and is ended at Stripe too (in case its cancel did not arrive).
+- *PayPal (automatic)*: PayPal can only cancel **at once**; the access stays until the period ends and Tenshi forgets the link. PayPal cannot undo that: **resume** keeps the plan, and from then on the plan is paid by hand (the notice to pay applies).
+- A provider that fails on cancel or resume changes nothing here and the answer is `502`; the owner tries again.
+
+**The first charge of a PayPal subscription is not a renewal.** A PayPal subscription with no trial charges right when the customer approves it, and PayPal tells us with the same event it uses for every renewal. That charge is what opened the period, so it renews nothing: while an active subscription is in the first half of its period, an event the adapter marks as possibly opening is ignored (Stripe and the fake provider mark nothing, so they behave as before).
+
+**Seeing it in the answers.** `GET /plans` lists, for each payment provider, `renews_automatically` (a recurring plan bought with it renews by itself) and `saves_card_for_trial` (it can hold the card of a free trial) so the web can say it before the checkout. `GET /app/capabilities` adds `billing.renewal_notice_days` and `billing.paypal_renewal`.
+
+*Which one do I choose with PayPal?*
+
+| If... | Pick |
+|-------|------|
+| You want the customer to decide each period and you do not want to depend on PayPal plans | `"manual"` |
+| You do not want to keep a card nor a billing plan per price at PayPal | `"manual"` |
+| You sell where people prefer to pay each time (a notice and one click) | `"manual"` |
+| You want the least friction and the most renewals, and a monthly plan the customer forgets about | `"automatic"` |
+| You can create one PayPal plan per price (`PROVIDER_PRICE_IDS.PAYPAL`) | `"automatic"` |
+
+Both are industry standard. With `"manual"` some customers forget to pay and leave (that is why the notice and the grace days exist); with `"automatic"` PayPal does the charging and you need a PayPal plan per price. Changing the setting only changes the purchases made afterwards.
+
+| File | Look for |
+|------|----------|
+| `test/e2e/RenewalNotices.e2e.test.ts` | the notice and the reminder once each, paying early from the end, `past_due` with the "pay to keep" text, cancel and resume with Stripe and PayPal, the first charge of PayPal, the card of Tilopay (save, charge, renew, decline, remove) |
+| `test/unit/TilopayProvider.test.ts`, `test/unit/PayPalProvider.test.ts` | the requests of the card on file and of `RENEWAL`, against a fetch double |
 
 ## 4. Why it was built this way
 
