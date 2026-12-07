@@ -168,6 +168,12 @@ export class SubscriptionRepository extends GenericRepository {
         return rows?.[0]?.card_mode === "start" ? "start" : "end";
     }
 
+    /** The provider ended its subscription [providerSubscriptionId]: subscription [subscriptionId] no longer points at it. */
+    async clearProviderSubscription(subscriptionId: number, providerSubscriptionId: string, manager?: EntityManager): Promise<void> {
+        const target = await this.target(manager);
+        await target.query("UPDATE subscriptions SET provider_subscription_id = NULL WHERE id = ? AND provider_subscription_id = ?", [subscriptionId, providerSubscriptionId]);
+    }
+
     /** The brand and last 4 digits of the card a trial saved (what the provider told), or null. */
     async paymentMethodSummaryOf(subscriptionId: number, manager?: EntityManager): Promise<{ brand: string; last4: string } | null> {
         const target = await this.target(manager);

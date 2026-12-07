@@ -13,6 +13,9 @@ import { Subscription } from '@TenshiJS/entity/Subscription';
 import { Plan } from '@TenshiJS/entity/Plan';
 import { PlanPrice } from '@TenshiJS/entity/PlanPrice';
 import { FAKE_TOKENS } from '@TenshiJS/payments/providers/FakeProvider';
+import { PaymentProviderFactory } from '@TenshiJS/payments/PaymentProviderFactory';
+import { PaymentError } from '@TenshiJS/payments/PaymentErrors';
+import { withTransaction } from '@TenshiJS/persistance/Transaction';
 import { paymentServices } from '@TenshiJS/payments';
 import { eventBus } from '@TenshiJS/events/EventBus';
 import { trialEndingNotice } from '@TenshiJS/builtin/notification/subscribers/BillingNotices';
@@ -37,7 +40,7 @@ const apiKey = config.SERVER.SECRET_API_KEY;
 const PASSWORD = 'Valid#Pass1';
 const DAY = 86_400_000;
 const emailOf = (who: string) => `${run}-${who}@example.com`;
-const PEOPLE = ['paid', 'decline', 'cancel', 'redirect', 'endmode', 'twice', 'taken'];
+const PEOPLE = ['paid', 'decline', 'cancel', 'redirect', 'endmode', 'twice', 'taken', 'heldstripe', 'heldpaypal'];
 
 describeWithDb('e2e: the free trial asks for the card at the start or at the end', () => {
     let app: Express;
@@ -265,6 +268,84 @@ describeWithDb('e2e: the free trial asks for the card at the start or at the end
         expect(answer.status).toBeLessThan(500);
         const fresh = await api().post('/me/subscription').set(as('taken')).set('Idempotency-Key', newKey()).send({ plan_code: `trialmode-${run}`, provider: 'manual', flow: 'manual' });
         expect(fresh.status).toBeLessThan(500);
+    });
+
+    /** A trial whose method a provider holds (it renews by itself), with stubs of that provider instead of the real API. */
+    const holdAtProvider = async (who: string, provider: string, providerSubscriptionId: string, stub: Record<string, jest.Mock>) => {
+        config.PLANS.TRIAL_PAYMENT_METHOD = 'start';
+        await subscribe(who, { flow: 'direct', payment_method_token: FAKE_TOKENS.SUCCESS });
+        const sub = await subscriptionOf(who);
+        await (await Database.getInstance()).query('UPDATE subscriptions SET provider = ?, provider_subscription_id = ?, payment_method_ref = NULL WHERE id = ?',
+            [provider, providerSubscriptionId, sub.id]);
+        const real = PaymentProviderFactory.forName.bind(PaymentProviderFactory);
+        return jest.spyOn(PaymentProviderFactory, 'forName').mockImplementation((name: string) => (name === provider ? stub as any : real(name)));
+    };
+    const noticeSoon = async (who: string) => {
+        config.PLANS.TRIAL_NOTICE_DAYS = 3;
+        const sub = await subscriptionOf(who);
+        await (await Database.getInstance()).query('UPDATE subscriptions SET current_period_end = ?, trial_notified_at = NULL WHERE id = ?', [new Date(Date.now() + DAY), sub.id]);
+        const { events } = await paymentServices().subscriptions.runMaintenance();
+        await events.publish();
+        return noticed.filter(event => event.userId === ids[who]);
+    };
+
+    it('start with a provider that cancels at the end of the period (Stripe): cancel keeps the access, a canceled trial gets no notice, resume undoes it there', async () => {
+        const stub = { cancelSubscriptionAtPeriodEnd: jest.fn(async () => undefined), resumeSubscription: jest.fn(async () => undefined), cancelSubscription: jest.fn(async () => undefined) };
+        const spy = await holdAtProvider('heldstripe', 'stripe', `sub_${run}`, stub);
+        try {
+            expect((await api().post('/me/subscription/cancel').set(as('heldstripe')).send({})).status).toBe(200);
+            expect(stub.cancelSubscriptionAtPeriodEnd).toHaveBeenCalledWith(`sub_${run}`);
+            expect(stub.cancelSubscription).not.toHaveBeenCalled();
+            expect(await subscriptionOf('heldstripe')).toEqual(expect.objectContaining({ status: 'trialing', cancel_at_period_end: true, provider_subscription_id: `sub_${run}` }));
+            // The trial ends with no charge: it gets no notice that says it will be charged
+            expect(await noticeSoon('heldstripe')).toHaveLength(0);
+
+            // Resume: Stripe is told first, then the trial runs again and its notice says what will be charged
+            expect((await api().post('/me/subscription/resume').set(as('heldstripe')).send({})).status).toBe(200);
+            expect(stub.resumeSubscription).toHaveBeenCalledWith(`sub_${run}`);
+            expect((await subscriptionOf('heldstripe')).cancel_at_period_end).toBe(false);
+            const notices = await noticeSoon('heldstripe');
+            expect(notices).toHaveLength(1);
+            expect(notices[0]).toEqual(expect.objectContaining({ cardMode: 'start', chargeAmount: 1000 }));
+
+            // A provider that fails on resume changes nothing: the owner tries again
+            expect((await api().post('/me/subscription/cancel').set(as('heldstripe')).send({})).status).toBe(200);
+            stub.resumeSubscription.mockRejectedValueOnce(new PaymentError('provider_unavailable', 'Stripe at api.stripe.com failed: timeout'));
+            expect((await api().post('/me/subscription/resume').set(as('heldstripe')).send({})).status).toBe(502);
+            expect((await subscriptionOf('heldstripe')).cancel_at_period_end).toBe(true);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    it('start with a provider that only cancels at once (PayPal): the access stays until the trial ends and its "canceled" event ends nothing early', async () => {
+        const stub = { cancelSubscription: jest.fn(async () => undefined) };
+        const spy = await holdAtProvider('heldpaypal', 'paypal', `I-${run}`, stub);
+        try {
+            expect((await api().post('/me/subscription/cancel').set(as('heldpaypal')).send({})).status).toBe(200);
+            expect(stub.cancelSubscription).toHaveBeenCalledWith(`I-${run}`);
+            let sub = await subscriptionOf('heldpaypal');
+            expect(sub).toEqual(expect.objectContaining({ status: 'trialing', cancel_at_period_end: true, provider_subscription_id: null }));
+
+            // PayPal's BILLING.SUBSCRIPTION.CANCELLED arrives (also when it is still linked): the trial keeps its access
+            await (await Database.getInstance()).query('UPDATE subscriptions SET provider_subscription_id = ? WHERE id = ?', [`I-${run}`, sub.id]);
+            await withTransaction(manager => paymentServices().subscriptions.applyProviderSubscriptionEvent('paypal', `I-${run}`, 'canceled', manager));
+            sub = await subscriptionOf('heldpaypal');
+            expect(sub).toEqual(expect.objectContaining({ status: 'trialing', cancel_at_period_end: true, provider_subscription_id: null }));
+
+            // Resume: PayPal cannot undo its cancel, so the trial goes on and asks for a payment method when it ends (like "end")
+            expect((await api().post('/me/subscription/resume').set(as('heldpaypal')).send({})).status).toBe(200);
+            const notices = await noticeSoon('heldpaypal');
+            expect(notices).toHaveLength(1);
+            expect(notices[0]).toEqual(expect.objectContaining({ cardMode: 'end', chargeAmount: null }));
+            await endTrialNow('heldpaypal');
+            const { events } = await paymentServices().subscriptions.runMaintenance();
+            await events.publish();
+            expect((await subscriptionOf('heldpaypal')).status).toBe('past_due');
+            expect((await paymentsOf('heldpaypal')).filter(payment => Number(payment.amount) > 0)).toHaveLength(0);
+        } finally {
+            spy.mockRestore();
+        }
     });
 
     it('the notice of the end of the trial says, in each language, what happens in each mode', () => {

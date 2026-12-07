@@ -31,7 +31,7 @@ A SaaS that charges people needs two things the first versions of billing did no
 - The receipts of a person are in the privacy export. When the account is erased the receipt stays (the accounting of a business usually has to be kept) and, in single mode, the buyer inside it is removed; in multi-tenant mode the buyer is the company and stays.
 - A project must fill `PAYMENTS.RECEIPTS.SELLER` before it takes real payments; Tenshi cannot know the legal data of the seller.
 - The trial with the card at the start needs a plan that the provider knows (a price id for Stripe, a billing plan with a trial cycle for PayPal) and a provider that can save a method. Only the fake provider is proven end to end by the tests: the real ones need an account of the provider.
-- Stopping the charges of a trial that was canceled is best effort: it depends on the provider answering, and a failure is logged. Check at the provider that a canceled trial has no subscription left.
+- Stopping the charges of a trial that was canceled is best effort: it depends on the provider answering, a failure is logged, and the subscription is ended at the provider again when the trial ends. Stripe stops the charges at the end of the trial (`cancel_at_period_end`, so a resume can undo it); PayPal has no such option, so its subscription is canceled at once and a resumed trial asks for a payment method when it ends. Check at the provider that a canceled trial has no subscription left.
 - `pdfkit` is pinned to the 0.17 line: from 0.21 it needs an ES module that the test runner of the framework cannot load yet.
 - New migrations: `TrialCardMode` (`billing_trials.card_mode`), `BillingDetails` and `Receipts` (`receipts` and `receipt_counters`).
 

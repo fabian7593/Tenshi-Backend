@@ -314,6 +314,16 @@ describe('StripeProvider: read, cancel, refund, subscriptions', () => {
         expect(calls[0]).toMatchObject({ method: 'DELETE', url: 'https://api.stripe.com/v1/subscriptions/sub_1' });
         expect(calls[0].body).toBeUndefined();
     });
+
+    it('cancels at the end of the period and resumes with cancel_at_period_end (a trial keeps its access and is charged nothing)', async () => {
+        const { stripe, calls } = provider([{ body: { id: 'sub_2', cancel_at_period_end: true } }, { body: { id: 'sub_2', cancel_at_period_end: false } }]);
+        await stripe.cancelSubscriptionAtPeriodEnd('sub_2');
+        await stripe.resumeSubscription('sub_2');
+        expect(calls[0]).toMatchObject({ method: 'POST', url: 'https://api.stripe.com/v1/subscriptions/sub_2' });
+        expect(form(calls[0])).toEqual({ cancel_at_period_end: 'true' });
+        expect(calls[1]).toMatchObject({ method: 'POST', url: 'https://api.stripe.com/v1/subscriptions/sub_2' });
+        expect(form(calls[1])).toEqual({ cancel_at_period_end: 'false' });
+    });
 });
 
 describe('StripeProvider: Stripe-Signature and the meaning of the webhooks', () => {

@@ -82,6 +82,16 @@ export interface IPaymentProvider {
 
     /** Ends a subscription the provider renews by itself (only with capabilities().subscriptions). */
     cancelSubscription?(providerSubscriptionId: string): Promise<void>;
+
+    /**
+     * Stops the charges of a subscription the provider renews by itself WITHOUT ending it now: it ends when its current period (or
+     * free trial) ends and nothing more is charged (Stripe: cancel_at_period_end). A provider without it (PayPal: its cancel is
+     * immediate) is ended with cancelSubscription and Tenshi keeps the access until the period ends.
+     */
+    cancelSubscriptionAtPeriodEnd?(providerSubscriptionId: string): Promise<void>;
+
+    /** Undoes cancelSubscriptionAtPeriodEnd while the period has not ended: the provider charges again when it ends. */
+    resumeSubscription?(providerSubscriptionId: string): Promise<void>;
 }
 
 /** The constructor every adapter has. */

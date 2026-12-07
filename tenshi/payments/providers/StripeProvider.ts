@@ -378,6 +378,19 @@ export class StripeProvider implements IPaymentProvider {
         await this.request("DELETE", `/v1/subscriptions/${encodeURIComponent(providerSubscriptionId)}`);
     }
 
+    /**
+     * Stripe's cancel at the end of the period (cancel_at_period_end=true): nothing more is charged and Stripe ends the subscription
+     * when its period ends (for a free trial, when the trial ends), with customer.subscription.deleted.
+     */
+    async cancelSubscriptionAtPeriodEnd(providerSubscriptionId: string): Promise<void> {
+        await this.request("POST", `/v1/subscriptions/${encodeURIComponent(providerSubscriptionId)}`, { cancel_at_period_end: "true" });
+    }
+
+    /** Undoes the cancel at the end of the period (cancel_at_period_end=false): Stripe charges again when the period ends. */
+    async resumeSubscription(providerSubscriptionId: string): Promise<void> {
+        await this.request("POST", `/v1/subscriptions/${encodeURIComponent(providerSubscriptionId)}`, { cancel_at_period_end: "false" });
+    }
+
     //*************************************** */
     //   Webhooks
     //*************************************** */
