@@ -35,6 +35,11 @@ export function billingOwnerOf(userId: string): BillingOwner {
     return { ownerId: organizationId, tenantId: organizationId, userId };
 }
 
+/** The owner of the organization [organizationId] chosen by the platform (not the one of the request); [userId] is the member recorded as its payer. */
+export function ownerOfOrganization(organizationId: string, userId: string): BillingOwner {
+    return { ownerId: organizationId, tenantId: organizationId, userId };
+}
+
 /** The owner of an existing subscription (jobs, webhooks: no request). */
 export function ownerOfSubscription(subscription: Subscription): BillingOwner {
     return {

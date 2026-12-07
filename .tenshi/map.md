@@ -25,7 +25,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | queue | optional, on by default | - | 4 | 1 |
 | webhooks | optional | queue | 10 | 2 |
 | preferences | optional, on by default | - | 3 | 1 |
-| billing | optional, on by default | - | 34 | 13 |
+| billing | optional, on by default | - | 35 | 13 |
 | payments | optional | billing, queue | 19 | 6 |
 | credits | optional | billing | 16 | 6 |
 | vector | optional | - | 0 | 1 |
@@ -458,7 +458,7 @@ Plans, subscriptions and quotas
 - controllers: BillingController.ts, CouponController.ts, PlanController.ts
 - services: CouponAdminService.ts, PlanAdminService.ts
 - tests: test/unit/BillingBasics.test.ts, test/integration/Billing.test.ts
-- events: billing_details.updated, coupon.archived, coupon.created, coupon.deleted, coupon.redeemed, coupon.updated, plan.archived, plan.created, plan.deleted, plan.updated, plan_price.archived, plan_price.created, plan_price.deleted, plan_price.updated, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.past_due, subscription.renewal_failed, subscription.renewed, subscription.resumed
+- events: billing_details.updated, coupon.archived, coupon.created, coupon.deleted, coupon.redeemed, coupon.updated, plan.archived, plan.created, plan.deleted, plan.updated, plan_price.archived, plan_price.created, plan_price.deleted, plan_price.updated, subscription.activated, subscription.canceled, subscription.change_canceled, subscription.changed, subscription.expired, subscription.past_due, subscription.renewal_failed, subscription.renewed, subscription.resumed, subscription.updated
 - tables: billing_details, billing_trials, coupon_redemptions, coupons, plan_credits, plan_features, plan_limits, plan_prices, plans, subscription_changes, subscription_periods, subscriptions, usage_counters
 - routes (who may call them):
   - POST /coupon/add [role:COUPON]
@@ -477,6 +477,7 @@ Plans, subscriptions and quotas
   - POST /me/subscription [login]
   - POST /me/subscription/cancel [login]
   - POST /me/subscription/change [login]
+  - POST /me/subscription/change/cancel [login]
   - GET /me/subscription/change/quote [login]
   - POST /me/subscription/renew [login]
   - POST /me/subscription/resume [login]

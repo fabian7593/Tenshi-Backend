@@ -35,7 +35,7 @@ const startedAt = new Date(Date.now() - 5000);
 const apiKey = config.SERVER.SECRET_API_KEY;
 const PASSWORD = 'Valid#Pass1';
 const emailOf = (who: string) => `${run}-${who}@example.com`;
-const PEOPLE = ['buyer', 'changer', 'trial', ...Array.from({ length: 10 }, (_, i) => `coupon${i}`)];
+const PEOPLE = ['buyer', 'changer', 'trial', 'sched', ...Array.from({ length: 10 }, (_, i) => `coupon${i}`)];
 
 describeWithDb('e2e: plans, prices and coupons in the database; trials, changes of plan and periods', () => {
     let app: Express;
@@ -135,6 +135,8 @@ describeWithDb('e2e: plans, prices and coupons in the database; trials, changes 
     });
 
     it('a free trial is given once per account: 10 requests at the same time give 1, and canceling does not give another', async () => {
+        // The web asks before: the trial is there to use (trial_available), and it is not any more once it was used, even when nothing is current
+        expect((await api().get('/me/subscription').set(as('trial'))).body.data.trial_available).toBe(true);
         const answers = await Promise.all(Array.from({ length: 10 }, (_, i) =>
             post('/me/subscription', 'trial', { plan_code: `starter-${run}`, provider: 'fake', flow: 'redirect' }, `${run}-trial-${i}`)));
         const trials = answers.filter(answer => answer.body.info && /free trial started/.test(answer.body.info));
@@ -144,6 +146,7 @@ describeWithDb('e2e: plans, prices and coupons in the database; trials, changes 
         // The others are payments (no second trial): cancel the trial and subscribe again, it must be paid
         await post('/me/subscription/cancel', 'trial', {});
         await ds.query('UPDATE subscriptions SET status = ?, current_owner = NULL WHERE user_id = ?', ['canceled', ids.trial]);
+        expect((await api().get('/me/subscription').set(as('trial'))).body.data).toEqual(expect.objectContaining({ subscription: null, trial_available: false }));
         const again = await post('/me/subscription', 'trial', { plan_code: `starter-${run}`, provider: 'fake', flow: 'direct', payment_method_token: FAKE_TOKENS.SUCCESS }, newKey());
         expect(again.body.info).not.toMatch(/free trial/);
         expect(again.body.data.payment).toEqual(expect.objectContaining({ status: 'succeeded', amount: 1000 }));
@@ -225,6 +228,68 @@ describeWithDb('e2e: plans, prices and coupons in the database; trials, changes 
         expect(renewed).toEqual(expect.objectContaining({ price_id: smallPrice, plan_code: `starter-${run}`, scheduled_price_id: null }));
         expect((await post('/me/subscription/change', 'trial', { price_id: 'x' }, newKey())).status).toBe(400);
         expect((await post('/me/subscription/change', 'buyer', { price_id: bigPrice }, newKey())).status).toBe(404);
+    });
+
+    it('the downgrade that waits shows in GET /me/subscription and is undone; the card and the free trial are told; a cancel keeps its reason', async () => {
+        const ds = await Database.getInstance();
+        const mine = async () => (await api().get('/me/subscription').set(as('sched'))).body.data;
+        // Nobody has used the free trial of this one yet; it is on the default plan
+        expect(await mine()).toEqual(expect.objectContaining({ subscription: null, trial_available: true }));
+
+        const paid = await post('/me/subscription', 'sched', { plan_code: `business-${run}`, provider: 'fake', flow: 'direct', payment_method_token: FAKE_TOKENS.SUCCESS }, newKey());
+        expect(paid.body.data.payment).toEqual(expect.objectContaining({ status: 'succeeded', amount: 3000 }));
+        let now = await mine();
+        // A current subscription: no trial left to start; the fake provider says the card; nothing waits
+        expect(now.trial_available).toBe(false);
+        expect(now.subscription).toEqual(expect.objectContaining({ plan_code: `business-${run}`, scheduled_change: null, payment_method: { brand: 'visa', last4: '4242' } }));
+        const subscriptionId = now.subscription.id;
+        const bigPriceNow = (await ds.getRepository(Subscription).findOneByOrFail({ id: subscriptionId })).price_id;
+
+        // The downgrade waits for the end of the period and the answer says what, how much and when
+        const down = await post('/me/subscription/change', 'sched', { price_id: smallPrice }, newKey());
+        expect(down.body.data.change.status).toBe('scheduled');
+        now = await mine();
+        expect(now.subscription.scheduled_change).toEqual({
+            price_id: smallPrice, plan_code: `starter-${run}`, plan_name: 'Starter', amount: 1000, amount_display: '10.00', currency: 'USD', interval: 'month',
+            applies_at: new Date(now.subscription.current_period_end).toISOString(),
+        });
+        // A subscription that ends at the period end has no downgrade to wait for; resumed, it shows again
+        expect((await post('/me/subscription/cancel', 'sched', { reason: 'nonsense' })).status).toBe(400);
+        expect((await post('/me/subscription/cancel', 'sched', { reason: 'too_expensive', comment: `  ${'x'.repeat(600)}  ` })).status).toBe(200);
+        expect((await mine()).subscription.scheduled_change).toBeNull();
+        expect((await post('/me/subscription/resume', 'sched', {})).status).toBe(200);
+        expect((await mine()).subscription.scheduled_change).toEqual(expect.objectContaining({ price_id: smallPrice }));
+        // The reason and the comment (cut at 500) are in the audit; a cancel without a body still works (the 400 above changed nothing)
+        const canceled = (await ds.getRepository(AuditLog).find({ where: { action: 'subscription.canceled', entity_id: String(subscriptionId) } }))
+            .map(row => JSON.parse(String(row.changes)));
+        expect(canceled).toHaveLength(1);
+        expect(canceled[0]).toEqual(expect.objectContaining({ reason: 'too_expensive', atPeriodEnd: true }));
+        expect(canceled[0].comment).toHaveLength(500);
+
+        // Undo it: no payment, the plan and price stay, the change row is canceled, and a second undo has nothing to undo
+        const paymentsBefore = await ds.getRepository(Payment).count({ where: { user_id: ids.sched } });
+        const undone = await post('/me/subscription/change/cancel', 'sched', {});
+        expect(undone.status).toBe(200);
+        expect(undone.body.data).toEqual(expect.objectContaining({ id: subscriptionId, plan_code: `business-${run}`, scheduled_change: null, payment_method: { brand: 'visa', last4: '4242' } }));
+        const row = await ds.getRepository(Subscription).findOneByOrFail({ id: subscriptionId });
+        expect(row).toEqual(expect.objectContaining({ price_id: bigPriceNow, scheduled_price_id: null }));
+        expect((await ds.getRepository(SubscriptionChange).find({ where: { subscription_id: subscriptionId } })).map(change => change.status)).toEqual(['canceled']);
+        expect(await ds.getRepository(Payment).count({ where: { user_id: ids.sched } })).toBe(paymentsBefore);
+        const again = await post('/me/subscription/change/cancel', 'sched', {});
+        expect(again.status).toBe(409);
+        expect(again.body.data).toEqual(expect.objectContaining({ reason: 'no_scheduled_change' }));
+        expect((await ds.getRepository(AuditLog).find({ where: { action: 'subscription.change_canceled', entity_id: String(subscriptionId) } }))).toHaveLength(1);
+        // Nothing to undo for someone with no subscription
+        expect((await post('/me/subscription/change/cancel', 'buyer', {})).status).toBe(404);
+
+        // The renewal after the undo charges the price it is on (3000), and the plan stays
+        await ds.query('UPDATE subscriptions SET current_period_end = ? WHERE id = ?', [new Date(Date.now() - 1000), subscriptionId]);
+        const { runSubscriptionMaintenance, paymentServices } = require('@TenshiJS/payments');
+        await runSubscriptionMaintenance();
+        await paymentServices().maintenance.chargeRenewal(subscriptionId);
+        const renewal = await ds.getRepository(Payment).findOneOrFail({ where: { user_id: ids.sched, purpose: 'renewal' } });
+        expect([renewal.amount, renewal.status]).toEqual([3000, 'succeeded']);
+        expect(await ds.getRepository(Subscription).findOneByOrFail({ id: subscriptionId })).toEqual(expect.objectContaining({ price_id: bigPriceNow, plan_code: `business-${run}`, scheduled_price_id: null }));
     });
 
     it('a period publishes billing.period_started once, with its own id (gives the credits on it)', async () => {

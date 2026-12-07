@@ -130,10 +130,14 @@ export interface TenshiEventMap {
     "subscription.activated": SubscriptionEventPayload;
     "subscription.renewed": SubscriptionEventPayload;
     "subscription.past_due": SubscriptionEventPayload;
-    "subscription.canceled": SubscriptionEventPayload & { atPeriodEnd: boolean };
+    "subscription.canceled": SubscriptionEventPayload & { atPeriodEnd: boolean; reason?: CancelReason; comment?: string };
     "subscription.expired": SubscriptionEventPayload;
     // B2: the scheduled cancel was undone while the period was not over (cancel_at_period_end is false again)
     "subscription.resumed": SubscriptionEventPayload;
+    // The scheduled downgrade was undone before the period ended (scheduled_price_id is null again; the plan stays as it is)
+    // An admin changed the plan, the end of the period or the cancel at the period end by hand (the names of the fields, not their values)
+    "subscription.updated": SubscriptionEventPayload & { fields: string[] };
+    "subscription.change_canceled":SubscriptionEventPayload & { changeId: number; fromPriceId: number | null; toPriceId: number };
 
     // A change of plan (upgrade now, downgrade scheduled or applied), the notice before a prepaid
     // subscription ends, and one event per period that starts (gives the credits on it)
@@ -274,7 +278,13 @@ export interface SubscriptionEventPayload {
     organizationId?: string | null;
     status: string;
     periodEnd: string;
+    /** "platform": the platform super admin acted on the subscription of a company (the audit says so) */
+    via?: "platform";
     context: EventContext;
 }
+
+/** Why the owner canceled (POST /me/subscription/cancel); the list is closed, the comment is free text. */
+export const CANCEL_REASONS = ["too_expensive", "missing_features", "not_using", "switching", "other"] as const;
+export type CancelReason = typeof CANCEL_REASONS[number];
 
 export type TenshiEventName = keyof TenshiEventMap;

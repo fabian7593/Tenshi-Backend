@@ -14248,7 +14248,7 @@
         "tags": [
           "billing"
         ],
-        "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS).",
+        "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. POST /me/subscription/change/cancel undoes it. subscription.payment_method is { brand, last4 } of the card that paid the subscription last, only what the provider told (the fake provider and Tilopay say it; the Stripe and PayPal adapters do not report the card yet); null is normal (a bank transfer, a provider that tells nothing). trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization.",
         "security": [
           {
             "bearerAuth": [],
@@ -14349,8 +14349,23 @@
                       "has_saved_payment_method": true,
                       "renews_automatically": true,
                       "renewal_notice_at": null,
-                      "created_date": "2026-12-01T09:00:00.000Z"
-                    }
+                      "created_date": "2026-12-01T09:00:00.000Z",
+                      "scheduled_change": {
+                        "price_id": 11,
+                        "plan_code": "starter",
+                        "plan_name": "Starter",
+                        "amount": 300,
+                        "amount_display": "3.00",
+                        "currency": "USD",
+                        "interval": "month",
+                        "applies_at": "2027-01-01T09:00:00.000Z"
+                      },
+                      "payment_method": {
+                        "brand": "visa",
+                        "last4": "4242"
+                      }
+                    },
+                    "trial_available": false
                   },
                   "info": "The plan and the subscription of the user (of the active organization in multi-tenant mode), with the dates that matter"
                 }
@@ -14398,24 +14413,39 @@
                 ],
                 "properties": {
                   "plan_code": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "The plan to buy (GET /plans)"
+                  },
+                  "price_id": {
+                    "type": "integer",
+                    "description": "One of the active prices of the plan (for example the yearly one); without it, the first price to sell"
+                  },
+                  "coupon_code": {
+                    "type": "string",
+                    "description": "A coupon to redeem with this request (GET /me/coupons/quote shows what it does); the same Idempotency-Key never redeems twice"
                   },
                   "provider": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "The payment provider (GET /plans payment_providers)"
                   },
                   "flow": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "direct, redirect..."
                   },
                   "payment_method_token": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "The token of the payment method from the provider's client library (never card data)"
                   },
                   "manual_method": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "For a provider that is paid by hand (a bank transfer)"
                   }
                 }
               },
               "example": {
                 "plan_code": "pro",
+                "price_id": "{{price_id}}",
+                "coupon_code": "WELCOME10",
                 "provider": "{{payment_provider}}",
                 "flow": "direct",
                 "payment_method_token": "{{payment_method_token}}"
@@ -14535,15 +14565,35 @@
         "tags": [
           "billing"
         ],
+        "description": "The body is optional: { reason?, comment? }. reason is one of too_expensive, missing_features, not_using, switching, other (any other value is a 400 naming the field); comment is free text, trimmed and cut at 500 characters. Both are kept in the event subscription.canceled and the audit (nothing is stored in the subscription). Without a body it works as it always did. Multi-tenant: needs organization.billing.",
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "too_expensive",
+                      "missing_features",
+                      "not_using",
+                      "switching",
+                      "other"
+                    ],
+                    "description": "Why the owner cancels (kept in the event subscription.canceled and the audit)"
+                  },
+                  "comment": {
+                    "type": "string",
+                    "description": "Free text; trimmed and cut at 500 characters"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "reason": "too_expensive",
+                "comment": "I only needed it for a month"
+              }
             }
           }
         },
@@ -14777,6 +14827,110 @@
                     }
                   },
                   "info": "Change the plan: upgrade now (prorated charge) or downgrade at the end of the period"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/subscription/change/cancel": {
+      "post": {
+        "operationId": "postMeSubscriptionChangeCancel",
+        "summary": "Undo the downgrade that waits for the end of the period; the plan and the price stay as they are",
+        "tags": [
+          "billing"
+        ],
+        "description": "A downgrade waits for the end of the period (PLANS.DOWNGRADE_AT_PERIOD_END): GET /me/subscription shows it in subscription.scheduled_change. This route undoes it: the subscription keeps its price and the renewal charges that price. No payment is made and there is no body. 409 no_scheduled_change when none waits (a retry after a timeout answers that, harmlessly). The answer is the subscription as GET /me/subscription shows it (scheduled_change null). Audited as subscription.change_canceled. Multi-tenant: needs organization.billing.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "example": {}
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CurrentSubscription"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": 41,
+                    "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                    "plan_code": "pro",
+                    "status": "active",
+                    "current_period_start": "2026-12-01T09:00:00.000Z",
+                    "current_period_end": "2027-01-01T09:00:00.000Z",
+                    "cancel_at_period_end": false,
+                    "canceled_at": null,
+                    "trial_ends_at": null,
+                    "past_due_since": null,
+                    "next_retry_at": null,
+                    "grace_ends_at": null,
+                    "renewal_attempts": 0,
+                    "ended_at": null,
+                    "provider": "stripe",
+                    "has_saved_payment_method": true,
+                    "renews_automatically": true,
+                    "renewal_notice_at": null,
+                    "created_date": "2026-12-01T09:00:00.000Z",
+                    "scheduled_change": null,
+                    "payment_method": {
+                      "brand": "visa",
+                      "last4": "4242"
+                    }
+                  },
+                  "info": "Undo the downgrade that waits for the end of the period; the plan and the price stay as they are"
                 }
               }
             }
@@ -26683,9 +26837,65 @@
     "/subscriptions": {
       "get": {
         "operationId": "getSubscriptions",
-        "summary": "Every subscription (admin), filtered by user_id, status or plan_code",
+        "summary": "Every subscription (admin), filtered by user_id, status, plan_code, organization_id or a text",
         "tags": [
           "billing"
+        ],
+        "description": "Multi-tenant mode: a route of the platform. The super admin, or a platform role acting outside every company, lists the subscriptions of every company (organization_id narrows to one, q searches the name of the company and the name and email of its owner); anyone acting inside a company (its admin included) gets a 403. Each row has organization_id and organization_name (null in single mode), owner { id, first_name, last_name, email } (the owner of the company; the user itself in single mode) and plan_name. Paged like every list.",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Only the subscriptions this user pays"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "trialing",
+                "active",
+                "past_due",
+                "canceled",
+                "expired"
+              ],
+              "description": "Only this status"
+            }
+          },
+          {
+            "name": "plan_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Only this plan"
+            }
+          },
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Multi-tenant mode: only this company"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Text searched in the name of the company and the name and email of its owner (in single mode: of the user)"
+            }
+          }
         ],
         "security": [
           {
@@ -26711,7 +26921,7 @@
                     "data": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/Subscription"
+                        "$ref": "#/components/schemas/SubscriptionRow"
                       }
                     },
                     "info": {
@@ -26748,13 +26958,25 @@
                       "has_saved_payment_method": true,
                       "renews_automatically": true,
                       "renewal_notice_at": null,
-                      "created_date": "2026-12-01T09:00:00.000Z"
+                      "created_date": "2026-12-01T09:00:00.000Z",
+                      "organization_id": "0b9c1d52-6a3e-4c1f-8f0a-5e2d7c9b1a34",
+                      "organization_name": "Acme S.A.",
+                      "owner": {
+                        "id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                        "first_name": "Ana",
+                        "last_name": "Ejemplo",
+                        "email": "ana@acme.example"
+                      },
+                      "plan_name": "Pro"
                     }
                   ],
-                  "info": "Every subscription (admin), filtered by user_id, status or plan_code"
+                  "info": "Every subscription (admin), filtered by user_id, status, plan_code, organization_id or a text"
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -26773,19 +26995,44 @@
       },
       "post": {
         "operationId": "postSubscriptions",
-        "summary": "Assign a plan to a user without a payment (admin)",
+        "summary": "Assign a plan to a company (multi-tenant) or a user (single) without a payment (admin)",
         "tags": [
           "billing"
         ],
+        "description": "Multi-tenant mode: the body is { organization_id, plan_code, current_period_end? } and the plan goes to THAT company (its owner is recorded as the payer), never to the active company of the caller; without organization_id it is a 400. A route of the platform (the super admin, or a platform role outside every company, may name any company; anyone acting inside a company gets a 403). 404 when the company does not exist, 409 organization_closed when it is closed. The audit says via platform when the company is not the active one. Single mode: { user_id, plan_code, current_period_end? }.",
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "required": [
+                  "plan_code"
+                ],
+                "properties": {
+                  "plan_code": {
+                    "type": "string",
+                    "description": "The code of the plan to give (GET /plans)"
+                  },
+                  "organization_id": {
+                    "type": "string",
+                    "description": "Multi-tenant mode (required there): the company that gets the plan, never the active company of the caller"
+                  },
+                  "user_id": {
+                    "type": "string",
+                    "description": "Single mode (required there): the user that gets the plan"
+                  },
+                  "current_period_end": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Until when the plan lasts (default: one period of its price)"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "organization_id": "{{organization_id}}",
+                "plan_code": "pro"
+              }
             }
           }
         },
@@ -26811,7 +27058,7 @@
                       "$ref": "#/components/schemas/ApiStatus"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/Subscription"
+                      "$ref": "#/components/schemas/SubscriptionRow"
                     },
                     "info": {
                       "type": [
@@ -26846,9 +27093,18 @@
                     "has_saved_payment_method": true,
                     "renews_automatically": true,
                     "renewal_notice_at": null,
-                    "created_date": "2026-12-01T09:00:00.000Z"
+                    "created_date": "2026-12-01T09:00:00.000Z",
+                    "organization_id": "0b9c1d52-6a3e-4c1f-8f0a-5e2d7c9b1a34",
+                    "organization_name": "Acme S.A.",
+                    "owner": {
+                      "id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                      "first_name": "Ana",
+                      "last_name": "Ejemplo",
+                      "email": "ana@acme.example"
+                    },
+                    "plan_name": "Pro"
                   },
-                  "info": "Assign a plan to a user without a payment (admin)"
+                  "info": "Assign a plan to a company (multi-tenant) or a user (single) without a payment (admin)"
                 }
               }
             }
@@ -26879,6 +27135,7 @@
         "tags": [
           "billing"
         ],
+        "description": "Multi-tenant mode: a route of the platform. The super admin, or a platform role outside every company, changes the subscription of any company (the audit says via platform when it is not its active one); anyone acting inside a company gets a 403. status canceled or expired ends it now.",
         "parameters": [
           {
             "name": "id",
@@ -26901,14 +27158,38 @@
           }
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "properties": {
+                  "plan_code": {
+                    "type": "string",
+                    "description": "Another plan, by its code"
+                  },
+                  "current_period_end": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "A new end of the period"
+                  },
+                  "cancel_at_period_end": {
+                    "type": "boolean",
+                    "description": "true: it ends at current_period_end instead of renewing"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "canceled",
+                      "expired"
+                    ],
+                    "description": "Ends the subscription now"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "cancel_at_period_end": true
+              }
             }
           }
         },
@@ -26934,7 +27215,7 @@
                       "$ref": "#/components/schemas/ApiStatus"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/Subscription"
+                      "$ref": "#/components/schemas/SubscriptionRow"
                     },
                     "info": {
                       "type": [
@@ -26969,7 +27250,16 @@
                     "has_saved_payment_method": true,
                     "renews_automatically": true,
                     "renewal_notice_at": null,
-                    "created_date": "2026-12-01T09:00:00.000Z"
+                    "created_date": "2026-12-01T09:00:00.000Z",
+                    "organization_id": "0b9c1d52-6a3e-4c1f-8f0a-5e2d7c9b1a34",
+                    "organization_name": "Acme S.A.",
+                    "owner": {
+                      "id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                      "first_name": "Ana",
+                      "last_name": "Ejemplo",
+                      "email": "ana@acme.example"
+                    },
+                    "plan_name": "Pro"
                   },
                   "info": "Change the plan, the end of the period, the cancel at period end or the status of a subscription (admin)"
                 }
@@ -34582,7 +34872,8 @@
         "type": "object",
         "required": [
           "plan",
-          "subscription"
+          "subscription",
+          "trial_available"
         ],
         "properties": {
           "plan": {
@@ -34598,12 +34889,16 @@
           "subscription": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Subscription"
+                "$ref": "#/components/schemas/CurrentSubscription"
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "trial_available": {
+            "type": "boolean",
+            "description": "true: the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription, so a plan with a trial starts it"
           }
         }
       },
@@ -34823,6 +35118,230 @@
             },
             "additionalProperties": true,
             "description": "What the client does next"
+          }
+        }
+      },
+      "CurrentSubscription": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "plan_code",
+          "status",
+          "current_period_start",
+          "current_period_end",
+          "cancel_at_period_end",
+          "canceled_at",
+          "trial_ends_at",
+          "past_due_since",
+          "next_retry_at",
+          "grace_ends_at",
+          "renewal_attempts",
+          "ended_at",
+          "provider",
+          "has_saved_payment_method",
+          "renews_automatically",
+          "renewal_notice_at",
+          "created_date",
+          "scheduled_change",
+          "payment_method"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "user_id": {
+            "type": "string",
+            "description": "The user that owns it (the payer)"
+          },
+          "plan_code": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "trialing",
+              "active",
+              "past_due",
+              "canceled",
+              "expired"
+            ]
+          },
+          "current_period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current_period_end": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the period ends; the renewal is charged then"
+          },
+          "cancel_at_period_end": {
+            "type": "boolean",
+            "description": "true: it ends at current_period_end instead of renewing (POST /me/subscription/resume undoes it)"
+          },
+          "canceled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "trial_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the free trial ends; null when it is not a trial"
+          },
+          "past_due_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Since when the renewal charge is failing; null when it is not late"
+          },
+          "next_retry_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the charge is tried again; null: none left, or it cannot be charged by itself"
+          },
+          "grace_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Until when a late subscription keeps working; then it expires"
+          },
+          "renewal_attempts": {
+            "type": "integer",
+            "description": "Retries of the renewal charge made since it became late"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The payment provider that charges it; null for a plan an admin assigned"
+          },
+          "has_saved_payment_method": {
+            "type": "boolean"
+          },
+          "renews_automatically": {
+            "type": "boolean",
+            "description": "true: the next period is charged without the customer (the provider renews it, or Tenshi charges the saved method); false: the customer pays each period by hand"
+          },
+          "renewal_notice_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the owner is told to pay the next period (PLANS.RENEWAL_NOTICE_DAYS before the end); null when it renews by itself, ends at the period end, or has no notice"
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "scheduled_change": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "price_id",
+                  "plan_code",
+                  "plan_name",
+                  "amount",
+                  "amount_display",
+                  "currency",
+                  "interval",
+                  "applies_at"
+                ],
+                "properties": {
+                  "price_id": {
+                    "type": "integer",
+                    "description": "The price the subscription moves to"
+                  },
+                  "plan_code": {
+                    "type": "string"
+                  },
+                  "plan_name": {
+                    "type": "string"
+                  },
+                  "amount": {
+                    "type": "integer",
+                    "description": "What the new price charges each period"
+                  },
+                  "amount_display": {
+                    "type": "string",
+                    "description": "The amount as a decimal text (\"7.00\")"
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "interval": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "day",
+                      "week",
+                      "month",
+                      "year",
+                      null
+                    ]
+                  },
+                  "applies_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When it applies: the end of the current period (current_period_end)"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The downgrade that waits for the end of the period (POST /me/subscription/change/cancel undoes it); null when none waits or the subscription is set to end at the period end"
+          },
+          "payment_method": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "brand",
+                  "last4"
+                ],
+                "properties": {
+                  "brand": {
+                    "type": "string",
+                    "description": "visa, mastercard... as the provider said it"
+                  },
+                  "last4": {
+                    "type": "string",
+                    "description": "The last 4 digits"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The card that paid the subscription last, only what the provider told (brand and last 4 digits); null when it told nothing (a bank transfer, a provider that does not say)"
           }
         }
       },
@@ -36600,6 +37119,199 @@
               }
             },
             "description": "The providers that are on (empty when the payments module is off)"
+          }
+        }
+      },
+      "SubscriptionRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "plan_code",
+          "status",
+          "current_period_start",
+          "current_period_end",
+          "cancel_at_period_end",
+          "canceled_at",
+          "trial_ends_at",
+          "past_due_since",
+          "next_retry_at",
+          "grace_ends_at",
+          "renewal_attempts",
+          "ended_at",
+          "provider",
+          "has_saved_payment_method",
+          "renews_automatically",
+          "renewal_notice_at",
+          "created_date",
+          "organization_id",
+          "organization_name",
+          "owner",
+          "plan_name"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "user_id": {
+            "type": "string",
+            "description": "The user that owns it (the payer)"
+          },
+          "plan_code": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "trialing",
+              "active",
+              "past_due",
+              "canceled",
+              "expired"
+            ]
+          },
+          "current_period_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "current_period_end": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the period ends; the renewal is charged then"
+          },
+          "cancel_at_period_end": {
+            "type": "boolean",
+            "description": "true: it ends at current_period_end instead of renewing (POST /me/subscription/resume undoes it)"
+          },
+          "canceled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "trial_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the free trial ends; null when it is not a trial"
+          },
+          "past_due_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Since when the renewal charge is failing; null when it is not late"
+          },
+          "next_retry_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the charge is tried again; null: none left, or it cannot be charged by itself"
+          },
+          "grace_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Until when a late subscription keeps working; then it expires"
+          },
+          "renewal_attempts": {
+            "type": "integer",
+            "description": "Retries of the renewal charge made since it became late"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The payment provider that charges it; null for a plan an admin assigned"
+          },
+          "has_saved_payment_method": {
+            "type": "boolean"
+          },
+          "renews_automatically": {
+            "type": "boolean",
+            "description": "true: the next period is charged without the customer (the provider renews it, or Tenshi charges the saved method); false: the customer pays each period by hand"
+          },
+          "renewal_notice_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the owner is told to pay the next period (PLANS.RENEWAL_NOTICE_DAYS before the end); null when it renews by itself, ends at the period end, or has no notice"
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "organization_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The company that owns the subscription (multi-tenant mode); null in single mode"
+          },
+          "organization_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of that company"
+          },
+          "owner": {
+            "type": "object",
+            "required": [
+              "id",
+              "first_name",
+              "last_name",
+              "email"
+            ],
+            "description": "The owner of the company (the active member with the owner role); the user itself in single mode",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "first_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "last_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "plan_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the plan (null when the plan no longer exists)"
           }
         }
       },

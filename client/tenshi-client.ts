@@ -477,7 +477,8 @@ export interface Receipt {
 
 export interface MySubscription {
     plan: Plan | null;
-    subscription: Subscription | null;
+    subscription: CurrentSubscription | null;
+    trial_available: boolean;
 }
 
 export interface SubscribeResult {
@@ -513,6 +514,30 @@ export interface ChangeResult {
     subscription: Subscription;
     payment: BillingPayment | null;
     next_action: { type: string };
+}
+
+export interface CurrentSubscription {
+    id: number;
+    user_id: string;
+    plan_code: string;
+    status: string;
+    current_period_start: string;
+    current_period_end: string;
+    cancel_at_period_end: boolean;
+    canceled_at: string | null;
+    trial_ends_at: string | null;
+    past_due_since: string | null;
+    next_retry_at: string | null;
+    grace_ends_at: string | null;
+    renewal_attempts: number;
+    ended_at: string | null;
+    provider: string | null;
+    has_saved_payment_method: boolean;
+    renews_automatically: boolean;
+    renewal_notice_at: string | null;
+    created_date: string;
+    scheduled_change: { price_id: number; plan_code: string; plan_name: string; amount: number; amount_display: string; currency: string; interval: string | null; applies_at: string } | null;
+    payment_method: { brand: string; last4: string } | null;
 }
 
 export interface ChangeQuote {
@@ -804,6 +829,32 @@ export interface PlansList {
     plans: Array<Plan>;
     default_plan: string;
     payment_providers: Array<{ name: string; flows: Array<string>; renews_automatically: boolean; saves_card_for_trial: boolean }>;
+}
+
+export interface SubscriptionRow {
+    id: number;
+    user_id: string;
+    plan_code: string;
+    status: string;
+    current_period_start: string;
+    current_period_end: string;
+    cancel_at_period_end: boolean;
+    canceled_at: string | null;
+    trial_ends_at: string | null;
+    past_due_since: string | null;
+    next_retry_at: string | null;
+    grace_ends_at: string | null;
+    renewal_attempts: number;
+    ended_at: string | null;
+    provider: string | null;
+    has_saved_payment_method: boolean;
+    renews_automatically: boolean;
+    renewal_notice_at: string | null;
+    created_date: string;
+    organization_id: string | null;
+    organization_name: string | null;
+    owner: { id: string; first_name: string | null; last_name: string | null; email: string | null };
+    plan_name: string | null;
 }
 
 export interface Plan {
@@ -1680,18 +1731,23 @@ export class TenshiClient {
     }
 
     /** Start the payment of a plan (or its free trial) */
-    postMeSubscription(options: { headers: { "Idempotency-Key": string }; body: { plan_code: string; provider: string; flow: string; payment_method_token: string; manual_method: string } }): Promise<ApiEnvelope<SubscribeResult>> {
+    postMeSubscription(options: { headers: { "Idempotency-Key": string }; body: { plan_code: string; price_id: number; coupon_code: string; provider: string; flow: string; payment_method_token: string; manual_method: string } }): Promise<ApiEnvelope<SubscribeResult>> {
         return this.request<ApiEnvelope<SubscribeResult>>("POST", "/me/subscription", options);
     }
 
     /** Cancel at the end of the current period (the plan works until then; nothing is refunded) */
-    postMeSubscriptionCancel(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<Subscription>> {
+    postMeSubscriptionCancel(options: { body: { reason: string; comment: string } }): Promise<ApiEnvelope<Subscription>> {
         return this.request<ApiEnvelope<Subscription>>("POST", "/me/subscription/cancel", options);
     }
 
     /** Change the plan: upgrade now (prorated charge) or downgrade at the end of the period */
     postMeSubscriptionChange(options: { headers: { "Idempotency-Key": string }; body: { price_id: string; provider: string; flow: string; payment_method_token: string } }): Promise<ApiEnvelope<ChangeResult>> {
         return this.request<ApiEnvelope<ChangeResult>>("POST", "/me/subscription/change", options);
+    }
+
+    /** Undo the downgrade that waits for the end of the period; the plan and the price stay as they are */
+    postMeSubscriptionChangeCancel(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<CurrentSubscription>> {
+        return this.request<ApiEnvelope<CurrentSubscription>>("POST", "/me/subscription/change/cancel", options);
     }
 
     /** What a change of plan would do (up or down, what is charged now, the credit, the dates), changing nothing */
@@ -2209,19 +2265,19 @@ export class TenshiClient {
         return this.request<ApiEnvelope<SemanticNote>>("POST", "/semantic_note/search", options);
     }
 
-    /** Every subscription (admin), filtered by user_id, status or plan_code */
-    getSubscriptions(): Promise<ApiEnvelope<Array<Subscription>>> {
-        return this.request<ApiEnvelope<Array<Subscription>>>("GET", "/subscriptions");
+    /** Every subscription (admin), filtered by user_id, status, plan_code, organization_id or a text */
+    getSubscriptions(options?: { query?: { user_id?: string; status?: string; plan_code?: string; organization_id?: string; q?: string } }): Promise<ApiEnvelope<Array<SubscriptionRow>>> {
+        return this.request<ApiEnvelope<Array<SubscriptionRow>>>("GET", "/subscriptions", options);
     }
 
-    /** Assign a plan to a user without a payment (admin) */
-    postSubscriptions(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<Subscription>> {
-        return this.request<ApiEnvelope<Subscription>>("POST", "/subscriptions", options);
+    /** Assign a plan to a company (multi-tenant) or a user (single) without a payment (admin) */
+    postSubscriptions(options: { body: { plan_code: string; organization_id: string; user_id: string; current_period_end: string } }): Promise<ApiEnvelope<SubscriptionRow>> {
+        return this.request<ApiEnvelope<SubscriptionRow>>("POST", "/subscriptions", options);
     }
 
     /** Change the plan, the end of the period, the cancel at period end or the status of a subscription (admin) */
-    putSubscriptionsById(options: { params: { id: string }; query: { id: string | number }; body?: Record<string, unknown> }): Promise<ApiEnvelope<Subscription>> {
-        return this.request<ApiEnvelope<Subscription>>("PUT", "/subscriptions/{id}", options);
+    putSubscriptionsById(options: { params: { id: string }; query: { id: string | number }; body: { plan_code: string; current_period_end: string; cancel_at_period_end: boolean; status: string } }): Promise<ApiEnvelope<SubscriptionRow>> {
+        return this.request<ApiEnvelope<SubscriptionRow>>("PUT", "/subscriptions/{id}", options);
     }
 
     /** POST /udc/add */

@@ -3,12 +3,34 @@ import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { Subscription, SubscriptionStatus } from "tenshi/entity/Subscription";
 import { BillingTrial, SubscriptionChange, SubscriptionPeriod } from "tenshi/entity/BillingRecords";
 import { isDuplicateKeyError } from "tenshi/queue/JobRepository";
+import { likePattern } from "tenshi/generics/ListQuery";
+import { isMultiTenant } from "tenshi/tenancy/Tenancy";
+import { ownerRoleCode } from "tenshi/rbac/RoleGuard";
 
 /** Filters of the admin listing (GET /subscriptions). */
 export interface SubscriptionFilters {
     userId?: string | null;
     status?: string | null;
     planCode?: string | null;
+    /** Multi-tenant: only this organization (the platform super admin) */
+    organizationId?: string | null;
+    /** A text searched in the name of the organization and the name and email of its owner */
+    q?: string | null;
+}
+
+/** The person that owns a subscription (the owner of its organization, or the user in single mode). */
+export interface SubscriptionPerson {
+    id: string;
+    first_name: string | null;
+    last_name: string | null;
+    email: string | null;
+}
+
+/** Whose subscription a row of the admin listing is. */
+export interface SubscriptionContext {
+    organization_id: string | null;
+    organization_name: string | null;
+    owner: SubscriptionPerson;
 }
 
 /** A subscription row of a query written by hand, with its numbers as numbers. */
@@ -163,6 +185,11 @@ export class SubscriptionRepository extends GenericRepository {
         return rows.map(subscriptionOf);
     }
 
+    /**
+     * One page of subscriptions. Multi-tenant: the ones of the organization of the request; inside withoutTenant (the platform
+     * super admin, see BillingController) the ones of every organization, narrowed by [filters.organizationId]. [filters.q] searches
+     * the name of the organization and the name and email of its owner (in single mode: of the user), like the members' search.
+     */
     async list(filters: SubscriptionFilters, page: number, size: number): Promise<{ rows: Subscription[]; total: number }> {
         await this.ready();
         const query = this.getRepository().createQueryBuilder("s");
@@ -172,8 +199,80 @@ export class SubscriptionRepository extends GenericRepository {
         // Multi-tenant: only the subscriptions of the organization of the request
         const tenant = this.tenantWhere() as Record<string, string> | null;
         if (tenant) query.andWhere("s.tenant_id = :tenantId", { tenantId: Object.values(tenant)[0] });
+        if (filters.organizationId && isMultiTenant()) query.andWhere("s.tenant_id = :organizationId", { organizationId: filters.organizationId });
+        if (filters.q) {
+            // The text goes as the parameter :like; the SQL is written whole (no pasted pieces, see SqlInjectionGuard)
+            query.setParameter("like", likePattern(filters.q));
+            if (isMultiTenant()) {
+                query.setParameter("ownerRole", ownerRoleCode());
+                query.andWhere("(s.tenant_id IN (SELECT o.id FROM organizations o WHERE o.name LIKE :like) OR EXISTS (" +
+                    "SELECT 1 FROM organization_members m INNER JOIN users u ON u.id = m.user_id WHERE m.organization_id = s.tenant_id " +
+                    "AND m.role_code = :ownerRole AND m.status = 'active' AND m.is_deleted = 0 " +
+                    "AND (u.first_name LIKE :like OR u.last_name LIKE :like OR u.email LIKE :like)))");
+            } else {
+                query.andWhere("EXISTS (SELECT 1 FROM users u WHERE u.id = s.user_id " +
+                    "AND (u.first_name LIKE :like OR u.last_name LIKE :like OR u.email LIKE :like))");
+            }
+        }
         const [rows, total] = await query.orderBy("s.id", "DESC").skip((page - 1) * size).take(size).getManyAndCount();
         return { rows, total };
+    }
+
+    /** The organization [id] (any state) with its state, or null when it does not exist. Organizations are shared by the tenants: no filter. */
+    async organizationOf(id: string): Promise<{ id: string; name: string; status: string; created_by: string | null } | null> {
+        const rows = await (await this.target()).query("SELECT id, name, status, created_by FROM organizations WHERE id = ? AND is_deleted = 0 LIMIT 1", [id]);
+        return rows.length > 0 ? { id: String(rows[0].id), name: String(rows[0].name), status: String(rows[0].status), created_by: rows[0].created_by ? String(rows[0].created_by) : null } : null;
+    }
+
+    /** The user recorded as the payer of what the platform gives to organization [organizationId]: its owner (active member with the owner role), else its creator. */
+    async payerOfOrganization(organizationId: string): Promise<string | null> {
+        const manager = await this.target();
+        const owners = await manager.query(
+            "SELECT user_id FROM organization_members WHERE organization_id = ? AND role_code = ? AND status = 'active' AND is_deleted = 0 ORDER BY id LIMIT 1",
+            [organizationId, ownerRoleCode()]);
+        if (owners.length > 0) return String(owners[0].user_id);
+        const created = await manager.query("SELECT created_by FROM organizations WHERE id = ? LIMIT 1", [organizationId]);
+        return created[0]?.created_by ? String(created[0].created_by) : null;
+    }
+
+    /**
+     * Who each subscription of a page belongs to, in grouped queries (never one per row): the organization with its name and its owner
+     * (multi-tenant: the active member with the owner role, else the creator of the organization), or the user itself (single mode).
+     * Keyed by the id of the subscription.
+     */
+    async contextOf(subscriptions: Subscription[]): Promise<Map<number, SubscriptionContext>> {
+        const result = new Map<number, SubscriptionContext>();
+        if (subscriptions.length === 0) return result;
+        const manager = await this.target();
+        const multi = isMultiTenant();
+        const organizationIds = multi ? [...new Set(subscriptions.map(item => item.tenant_id).filter((id): id is string => typeof id === "string" && id !== ""))] : [];
+        const names = new Map<string, { name: string; createdBy: string | null }>();
+        const ownerOf = new Map<string, string>();
+        if (organizationIds.length > 0) {
+            for (const row of await manager.query("SELECT id, name, created_by FROM organizations WHERE id IN (?)", [organizationIds])) {
+                names.set(String(row.id), { name: String(row.name), createdBy: row.created_by ? String(row.created_by) : null });
+            }
+            const owners = await manager.query(
+                "SELECT organization_id, user_id FROM organization_members WHERE organization_id IN (?) AND role_code = ? AND status = 'active' AND is_deleted = 0 ORDER BY id",
+                [organizationIds, ownerRoleCode()]);
+            for (const row of owners) if (!ownerOf.has(String(row.organization_id))) ownerOf.set(String(row.organization_id), String(row.user_id));
+        }
+        const ownerFor = (item: Subscription): string => (multi && item.tenant_id
+            ? (ownerOf.get(item.tenant_id) ?? names.get(item.tenant_id)?.createdBy ?? item.user_id) : item.user_id);
+        const userIds = [...new Set(subscriptions.map(ownerFor))];
+        const people = new Map<string, SubscriptionPerson>();
+        for (const row of await manager.query("SELECT id, first_name, last_name, email FROM users WHERE id IN (?)", [userIds])) {
+            people.set(String(row.id), { id: String(row.id), first_name: row.first_name ?? null, last_name: row.last_name ?? null, email: row.email ?? null });
+        }
+        for (const item of subscriptions) {
+            const ownerId = ownerFor(item);
+            result.set(item.id, {
+                organization_id: multi ? (item.tenant_id ?? null) : null,
+                organization_name: multi && item.tenant_id ? (names.get(item.tenant_id)?.name ?? null) : null,
+                owner: people.get(ownerId) ?? { id: ownerId, first_name: null, last_name: null, email: null },
+            });
+        }
+        return result;
     }
 
     //*************************************** */
@@ -202,10 +301,14 @@ export class SubscriptionRepository extends GenericRepository {
         await target.query("UPDATE subscriptions SET provider_subscription_id = NULL WHERE id = ? AND provider_subscription_id = ?", [subscriptionId, providerSubscriptionId]);
     }
 
-    /** The brand and last 4 digits of the card a trial saved (what the provider told), or null. */
+    /**
+     * The brand and last 4 digits of the method that paid the subscription last (the card a trial saved, a plan, a renewal or an
+     * upgrade): only what the provider told, never more; null when the provider told nothing (a bank transfer, a provider that does not say).
+     */
     async paymentMethodSummaryOf(subscriptionId: number, manager?: EntityManager): Promise<{ brand: string; last4: string } | null> {
         const target = await this.target(manager);
-        const rows = await target.query("SELECT metadata FROM payments WHERE subscription_id = ? AND purpose = 'trial_setup' AND status = 'succeeded' ORDER BY id DESC LIMIT 1", [subscriptionId]);
+        const rows = await target.query("SELECT metadata FROM payments WHERE subscription_id = ? AND purpose IN ('trial_setup', 'subscription', 'renewal', 'change') " +
+            "AND status = 'succeeded' ORDER BY id DESC LIMIT 1", [subscriptionId]);
         const raw = rows?.[0]?.metadata;
         try {
             const method = (typeof raw === "string" ? JSON.parse(raw) : raw)?.payment_method;

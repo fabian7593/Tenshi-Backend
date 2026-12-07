@@ -119,11 +119,98 @@ const SUBSCRIPTION_FIELDS = {
 
 export const SUBSCRIPTION = namedSchema("Subscription", { type: "object", required: SUBSCRIPTION_REQUIRED, properties: SUBSCRIPTION_FIELDS });
 
+const SCHEDULED_CHANGE = {
+    type: "object",
+    required: ["price_id", "plan_code", "plan_name", "amount", "amount_display", "currency", "interval", "applies_at"],
+    properties: {
+        price_id: integer("The price the subscription moves to"), plan_code: text(), plan_name: text(),
+        amount: money("What the new price charges each period"), amount_display: text("The amount as a decimal text (\"7.00\")"), currency: text(),
+        interval: { type: ["string", "null"], enum: [...INTERVALS, null] },
+        applies_at: date("When it applies: the end of the current period (current_period_end)"),
+    },
+};
+
+/** The subscription of the logged-in owner (GET /me/subscription): the subscription plus the downgrade that waits and the card that pays it. */
+export const CURRENT_SUBSCRIPTION = namedSchema("CurrentSubscription", {
+    type: "object", required: [...SUBSCRIPTION_REQUIRED, "scheduled_change", "payment_method"],
+    properties: {
+        ...SUBSCRIPTION_FIELDS,
+        scheduled_change: { ...nullable(SCHEDULED_CHANGE), description: "The downgrade that waits for the end of the period (POST /me/subscription/change/cancel undoes it); null when none waits or the subscription is set to end at the period end" },
+        payment_method: {
+            ...nullable({ type: "object", required: ["brand", "last4"], properties: { brand: text("visa, mastercard... as the provider said it"), last4: text("The last 4 digits") } }),
+            description: "The card that paid the subscription last, only what the provider told (brand and last 4 digits); null when it told nothing (a bank transfer, a provider that does not say)",
+        },
+    },
+});
+
 /** GET /me/subscription. */
 export const MY_SUBSCRIPTION = namedSchema("MySubscription", {
-    type: "object", required: ["plan", "subscription"],
-    properties: { plan: nullable(PLAN), subscription: nullable(SUBSCRIPTION) },
+    type: "object", required: ["plan", "subscription", "trial_available"],
+    properties: {
+        plan: nullable(PLAN), subscription: nullable(CURRENT_SUBSCRIPTION),
+        trial_available: { type: "boolean", description: "true: the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription, so a plan with a trial starts it" },
+    },
 });
+
+/** A row of the admin routes of the subscriptions: the subscription with its company, its owner and the name of its plan. */
+export const SUBSCRIPTION_ROW = namedSchema("SubscriptionRow", {
+    type: "object", required: [...SUBSCRIPTION_REQUIRED, "organization_id", "organization_name", "owner", "plan_name"],
+    properties: {
+        ...SUBSCRIPTION_FIELDS,
+        organization_id: maybeText("The company that owns the subscription (multi-tenant mode); null in single mode"),
+        organization_name: maybeText("The name of that company"),
+        owner: {
+            type: "object", required: ["id", "first_name", "last_name", "email"],
+            description: "The owner of the company (the active member with the owner role); the user itself in single mode",
+            properties: { id: text(), first_name: maybeText(), last_name: maybeText(), email: maybeText() },
+        },
+        plan_name: maybeText("The name of the plan (null when the plan no longer exists)"),
+    },
+});
+
+/** The body of POST /subscriptions (admin). */
+export const ASSIGN_SUBSCRIPTION_BODY = {
+    type: "object", required: ["plan_code"],
+    properties: {
+        plan_code: text("The code of the plan to give (GET /plans)"),
+        organization_id: text("Multi-tenant mode (required there): the company that gets the plan, never the active company of the caller"),
+        user_id: text("Single mode (required there): the user that gets the plan"),
+        current_period_end: date("Until when the plan lasts (default: one period of its price)"),
+    },
+};
+
+/** The body of PUT /subscriptions/{id} (admin). */
+export const UPDATE_SUBSCRIPTION_BODY = {
+    type: "object",
+    properties: {
+        plan_code: text("Another plan, by its code"),
+        current_period_end: date("A new end of the period"),
+        cancel_at_period_end: { type: "boolean", description: "true: it ends at current_period_end instead of renewing" },
+        status: { type: "string", enum: ["canceled", "expired"], description: "Ends the subscription now" },
+    },
+};
+
+/** The body of POST /me/subscription/cancel (every field is optional). */
+export const CANCEL_SUBSCRIPTION_BODY = {
+    type: "object",
+    properties: {
+        reason: { type: "string", enum: ["too_expensive", "missing_features", "not_using", "switching", "other"], description: "Why the owner cancels (kept in the event subscription.canceled and the audit)" },
+        comment: { type: "string", description: "Free text; trimmed and cut at 500 characters" },
+    },
+};
+
+/** The body of POST /me/subscription. */
+export const SUBSCRIBE_BODY = {
+    type: "object", required: ["plan_code"],
+    properties: {
+        plan_code: text("The plan to buy (GET /plans)"),
+        price_id: { type: "integer", description: "One of the active prices of the plan (for example the yearly one); without it, the first price to sell" },
+        coupon_code: text("A coupon to redeem with this request (GET /me/coupons/quote shows what it does); the same Idempotency-Key never redeems twice"),
+        provider: text("The payment provider (GET /plans payment_providers)"), flow: text("direct, redirect..."),
+        payment_method_token: text("The token of the payment method from the provider's client library (never card data)"),
+        manual_method: text("For a provider that is paid by hand (a bank transfer)"),
+    },
+};
 
 /** A payment as the user sees it (it adds next_action for its owner). */
 export const PAYMENT = namedSchema("BillingPayment", {

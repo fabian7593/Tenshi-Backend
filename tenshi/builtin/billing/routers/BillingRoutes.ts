@@ -3,8 +3,10 @@ import { requireQuota } from "@TenshiJS/billing/QuotaMiddleware";
 import BillingController from "@TenshiJS/builtin/billing/controllers/BillingController";
 import { IDEMPOTENCY_KEY_HEADERS } from "@TenshiJS/openapi/RouteRegistry";
 import { routeRateLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
-import { BILLING_DETAILS, CHANGE_QUOTE, CHANGE_RESULT, COUPON_QUOTE, COUPON_REDEMPTION, MY_COUPONS, MY_SUBSCRIPTION, PLANS_LIST, RESUME_RESULT, SUBSCRIBE_RESULT, SUBSCRIPTION, USAGE } from "@TenshiJS/builtin/billing/BillingSchemas";
-
+import {
+    ASSIGN_SUBSCRIPTION_BODY, BILLING_DETAILS, CANCEL_SUBSCRIPTION_BODY, CHANGE_QUOTE, CHANGE_RESULT, COUPON_QUOTE, COUPON_REDEMPTION, CURRENT_SUBSCRIPTION, MY_COUPONS,
+    MY_SUBSCRIPTION, PLANS_LIST, RESUME_RESULT, SUBSCRIBE_BODY, SUBSCRIBE_RESULT, SUBSCRIPTION, SUBSCRIPTION_ROW, UPDATE_SUBSCRIPTION_BODY, USAGE,
+} from "@TenshiJS/builtin/billing/BillingSchemas";
 /*
     The examples of the answers (the mock servers and the contract tests of a client use them).
     Amounts are minor units (700 = 7.00).
@@ -20,6 +22,12 @@ const SUBSCRIPTION_EXAMPLE = {
     id: 41, user_id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", plan_code: "pro", status: "active", current_period_start: DATE, current_period_end: NEXT_MONTH,
     cancel_at_period_end: false, canceled_at: null, trial_ends_at: null, past_due_since: null, next_retry_at: null, grace_ends_at: null, renewal_attempts: 0,
     ended_at: null, provider: "stripe", has_saved_payment_method: true, renews_automatically: true, renewal_notice_at: null, created_date: DATE,
+};
+const SCHEDULED_CHANGE_EXAMPLE = { price_id: 11, plan_code: "starter", plan_name: "Starter", amount: 300, amount_display: "3.00", currency: "USD", interval: "month", applies_at: NEXT_MONTH };
+const CURRENT_SUBSCRIPTION_EXAMPLE = { ...SUBSCRIPTION_EXAMPLE, scheduled_change: SCHEDULED_CHANGE_EXAMPLE, payment_method: { brand: "visa", last4: "4242" } };
+const SUBSCRIPTION_ROW_EXAMPLE = {
+    ...SUBSCRIPTION_EXAMPLE, organization_id: "0b9c1d52-6a3e-4c1f-8f0a-5e2d7c9b1a34", organization_name: "Acme S.A.",
+    owner: { id: SUBSCRIPTION_EXAMPLE.user_id, first_name: "Ana", last_name: "Ejemplo", email: "ana@acme.example" }, plan_name: "Pro",
 };
 const PAYMENT_EXAMPLE = {
     id: 90, reference: "pay_8f3a1c", user_id: SUBSCRIPTION_EXAMPLE.user_id, amount: 700, amount_display: "7.00", currency: "USD", status: "succeeded", flow: "direct",
@@ -45,10 +53,11 @@ export const SUBSCRIPTION_MODULE = "SUBSCRIPTION";
  * Plans, subscriptions and quotas.
  *
  *   GET  /plans                         public (no JWT): the plans of PLANS.CATALOG and the payment providers that are on
- *   GET  /me/subscription               the plan and the subscription of the logged-in user
+ *   GET  /me/subscription               the plan and the subscription of the logged-in user (with scheduled_change, payment_method and trial_available)
  *   POST /me/subscription { plan_code, provider?, flow?, payment_method_token?, manual_method? }   (Idempotency-Key)
  *                                       starts the payment of the plan (or its free trial): { payment, next_action }
- *   POST /me/subscription/cancel        ends at the end of the current period
+ *   POST /me/subscription/cancel { reason?, comment? }   ends at the end of the current period
+ *   POST /me/subscription/change/cancel  undoes the downgrade that waits for the end of the period; no payment; 409 if none waits
  *   POST /me/subscription/renew { provider?, flow?, ... }   (Idempotency-Key) pays one more period of the current plan, from its current end
  *   POST /me/subscription/resume       (B2) undoes that cancel while the period has not ended; no payment; 409 if there is nothing to resume
  *   GET  /me/subscription/change/quote?price_id=   (B1) what a change would do, with no side effect (same code as the change)
@@ -61,9 +70,11 @@ export const SUBSCRIPTION_MODULE = "SUBSCRIPTION";
  *   PUT  /me/billing_details            a partial update of them (audited)
  *   (B1, multi-tenant: they are of the organization; subscribe, change, cancel and redeem need organization.billing)
  *   GET  /me/usage                      the quotas of the plan: used, remaining, when they reset
- *   GET  /subscriptions?user_id=&status=&plan_code=      admin, module SUBSCRIPTION (GET_ALL)
- *   POST /subscriptions { user_id, plan_code, current_period_end? }   admin: assign a plan (CREATE)
+ *   GET  /subscriptions?user_id=&status=&plan_code=&organization_id=&q=      admin, module SUBSCRIPTION (GET_ALL)
+ *   POST /subscriptions { user_id | organization_id, plan_code, current_period_end? }   admin: assign a plan (CREATE)
  *   PUT  /subscriptions/:id { plan_code?, current_period_end?, cancel_at_period_end?, status? }   admin (UPDATE)
+ *   (multi-tenant: these routes are of the platform: the super admin, or a platform role acting outside every company, reaches the
+ *   subscriptions of every company; anyone acting inside a company, its admin included, gets a 403)
  *
  *   POST /examples/quota/match          a SAMPLE of requireQuota("matches_per_week", 1): replace it with
  *                                       your own routes (free plan: 2 per week in the development config)
@@ -89,6 +100,7 @@ class BillingRoutes extends GenericRoutes {
         this.router.post("/me/subscription/renew", (req: Request, res: Response) => controller().subscribe(this.handler(req, res, "renewSubscription"), true));
         this.router.post("/me/subscription/cancel", (req: Request, res: Response) => controller().cancel(this.handler(req, res, "cancelSubscription")));
         this.router.post("/me/subscription/resume", (req: Request, res: Response) => controller().resume(this.handler(req, res, "resumeSubscription")));
+        this.router.post("/me/subscription/change/cancel", (req: Request, res: Response) => controller().cancelScheduledChange(this.handler(req, res, "cancelScheduledChange")));
         this.router.get("/me/subscription/change/quote", (req: Request, res: Response) => controller().quoteChange(this.handler(req, res, "quoteSubscriptionChange")));
         this.router.post("/me/subscription/change", (req: Request, res: Response) => controller().change(this.handler(req, res, "changeSubscription")));
         // The routes that take a coupon code share one budget per user: a code cannot be guessed by trying many of them
@@ -117,9 +129,15 @@ class BillingRoutes extends GenericRoutes {
         this.describe("get", "/me/subscription", {
             summary: "The plan and the subscription of the user (of the active organization in multi-tenant mode), with the dates that matter",
             description: "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at " +
-                "tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS).",
+                "tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). " +
+                "subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), " +
+                "or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. " +
+                "POST /me/subscription/change/cancel undoes it. subscription.payment_method is { brand, last4 } of the card that paid the subscription last, only what the provider told " +
+                "(the fake provider and Tilopay say it; the Stripe and PayPal adapters do not report the card yet); null is normal (a bank transfer, a provider that tells nothing). " +
+                "trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: " +
+                "a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization.",
             response: MY_SUBSCRIPTION,
-            responseExample: { plan: PLAN_EXAMPLE, subscription: SUBSCRIPTION_EXAMPLE },
+            responseExample: { plan: PLAN_EXAMPLE, subscription: CURRENT_SUBSCRIPTION_EXAMPLE, trial_available: false },
         });
         this.describe("post", "/me/subscription", {
             summary: "Start the payment of a plan (or its free trial)",
@@ -130,8 +148,8 @@ class BillingRoutes extends GenericRoutes {
             response: SUBSCRIBE_RESULT,
             responseExample: { payment: PAYMENT_EXAMPLE, next_action: { type: "none" }, subscription: SUBSCRIPTION_EXAMPLE },
             headers: IDEMPOTENCY_KEY_HEADERS,
-            body: { type: "object", required: ["plan_code"], properties: { plan_code: text, provider: text, flow: text, payment_method_token: text, manual_method: text } },
-            example: { plan_code: "pro", provider: "{{payment_provider}}", flow: "direct", payment_method_token: "{{payment_method_token}}" },
+            body: SUBSCRIBE_BODY,
+            example: { plan_code: "pro", price_id: "{{price_id}}", coupon_code: "WELCOME10", provider: "{{payment_provider}}", flow: "direct", payment_method_token: "{{payment_method_token}}" },
         });
         this.describe("post", "/me/subscription/renew", {
             summary: "Pay one more period of the current subscription (the notice \"pay your next period\" leads here)",
@@ -147,8 +165,21 @@ class BillingRoutes extends GenericRoutes {
         });
         this.describe("post", "/me/subscription/cancel", {
             summary: "Cancel at the end of the current period (the plan works until then; nothing is refunded)",
+            description: "The body is optional: { reason?, comment? }. reason is one of too_expensive, missing_features, not_using, switching, other (any other value is a 400 naming the field); " +
+                "comment is free text, trimmed and cut at 500 characters. Both are kept in the event subscription.canceled and the audit (nothing is stored in the subscription). " +
+                "Without a body it works as it always did. Multi-tenant: needs organization.billing.",
             response: SUBSCRIPTION,
             responseExample: { ...SUBSCRIPTION_EXAMPLE, cancel_at_period_end: true, canceled_at: DATE },
+            body: CANCEL_SUBSCRIPTION_BODY,
+            example: { reason: "too_expensive", comment: "I only needed it for a month" },
+        });
+        this.describe("post", "/me/subscription/change/cancel", {
+            summary: "Undo the downgrade that waits for the end of the period; the plan and the price stay as they are",
+            description: "A downgrade waits for the end of the period (PLANS.DOWNGRADE_AT_PERIOD_END): GET /me/subscription shows it in subscription.scheduled_change. This route undoes it: the subscription " +
+                "keeps its price and the renewal charges that price. No payment is made and there is no body. 409 no_scheduled_change when none waits (a retry after a timeout answers that, harmlessly). " +
+                "The answer is the subscription as GET /me/subscription shows it (scheduled_change null). Audited as subscription.change_canceled. Multi-tenant: needs organization.billing.",
+            response: CURRENT_SUBSCRIPTION,
+            responseExample: { ...CURRENT_SUBSCRIPTION_EXAMPLE, scheduled_change: null },
         });
         this.describe("post", "/me/subscription/resume", {
             response: RESUME_RESULT,
@@ -184,12 +215,37 @@ class BillingRoutes extends GenericRoutes {
             responseExample: { plan: "pro", metrics: [{ metric: "matches_per_week", period: "week", limit: 50, used: 12, remaining: 38, resets_at: NEXT_MONTH }] },
         });
         this.describe("get", admin, {
-            summary: "Every subscription (admin), filtered by user_id, status or plan_code",
-            response: { type: "array", items: SUBSCRIPTION },
-            responseExample: [SUBSCRIPTION_EXAMPLE],
+            summary: "Every subscription (admin), filtered by user_id, status, plan_code, organization_id or a text",
+            description: "Multi-tenant mode: a route of the platform. The super admin, or a platform role acting outside every company, lists the subscriptions of every company (organization_id narrows to one, q searches the name of the company and the name and email of its owner); " +
+                "anyone acting inside a company (its admin included) gets a 403. Each row has organization_id and organization_name (null in single mode), owner { id, first_name, last_name, email } " +
+                "(the owner of the company; the user itself in single mode) and plan_name. Paged like every list.",
+            query: {
+                user_id: { type: "string", description: "Only the subscriptions this user pays" },
+                status: { type: "string", enum: ["trialing", "active", "past_due", "canceled", "expired"], description: "Only this status" },
+                plan_code: { type: "string", description: "Only this plan" },
+                organization_id: { type: "string", description: "Multi-tenant mode: only this company" },
+                q: { type: "string", maxLength: 200, description: "Text searched in the name of the company and the name and email of its owner (in single mode: of the user)" },
+            },
+            response: { type: "array", items: SUBSCRIPTION_ROW },
+            responseExample: [SUBSCRIPTION_ROW_EXAMPLE],
         });
-        this.describe("post", admin, { summary: "Assign a plan to a user without a payment (admin)", response: SUBSCRIPTION, responseExample: SUBSCRIPTION_EXAMPLE });
-        this.describe("put", `${admin}/:id`, { summary: "Change the plan, the end of the period, the cancel at period end or the status of a subscription (admin)", response: SUBSCRIPTION, responseExample: SUBSCRIPTION_EXAMPLE });
+        this.describe("post", admin, {
+            summary: "Assign a plan to a company (multi-tenant) or a user (single) without a payment (admin)",
+            description: "Multi-tenant mode: the body is { organization_id, plan_code, current_period_end? } and the plan goes to THAT company (its owner is recorded as the payer), never to the active company of the caller; " +
+                "without organization_id it is a 400. A route of the platform (the super admin, or a platform role outside every company, may name any company; anyone acting inside a company gets a 403). 404 when the company does not exist, 409 organization_closed " +
+                "when it is closed. The audit says via platform when the company is not the active one. Single mode: { user_id, plan_code, current_period_end? }.",
+            response: SUBSCRIPTION_ROW, responseExample: SUBSCRIPTION_ROW_EXAMPLE,
+            body: ASSIGN_SUBSCRIPTION_BODY,
+            example: { organization_id: "{{organization_id}}", plan_code: "pro" },
+        });
+        this.describe("put", `${admin}/:id`, {
+            summary: "Change the plan, the end of the period, the cancel at period end or the status of a subscription (admin)",
+            description: "Multi-tenant mode: a route of the platform. The super admin, or a platform role outside every company, changes the subscription of any company (the audit says via platform when it is not its active one); " +
+                "anyone acting inside a company gets a 403. status canceled or expired ends it now.",
+            response: SUBSCRIPTION_ROW, responseExample: SUBSCRIPTION_ROW_EXAMPLE,
+            body: UPDATE_SUBSCRIPTION_BODY,
+            example: { cancel_at_period_end: true },
+        });
         this.describe("post", "/me/coupons/redeem", {
             summary: "Redeem a coupon: the next charges are discounted",
             description: "Refusals carry data { reason }: not_found (404); not_redeemable (archived or expired), limit_reached (no places left, or the owner already used it as many times as allowed) (409). " +

@@ -43,6 +43,7 @@ describeWithDb('e2e B1 multi-tenant: the plan, the counters and the coupons belo
     const orgs: Record<string, string> = {};
     const as = (who: string) => ({ authorization: `Bearer ${tokens[who]}`, 'x-api-key': apiKey });
     let couponId = 0;
+    let trialPlanId = 0;
     let keySequence = 0;
     const newKey = () => `${run}-key-${++keySequence}`;
 
@@ -56,7 +57,7 @@ describeWithDb('e2e B1 multi-tenant: the plan, the counters and the coupons belo
         jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async () => true);
         app = await createApp();
         const ds = await Database.getInstance();
-        for (const who of ['ownerA', 'ownerB', 'memberA']) {
+        for (const who of ['ownerA', 'ownerB', 'ownerC', 'memberA', 'adminA']) {
             const user = await ds.getRepository(User).save(Object.assign(new User(), {
                 email: emailOf(who), first_name: 'Ana', last_name: `Ejemplo ${who}`, password: await hashPassword(PASSWORD),
                 role_code: config.ROLES.CLIENT_ROLE, account_status: 'active', is_active_from_email: true,
@@ -65,7 +66,7 @@ describeWithDb('e2e B1 multi-tenant: the plan, the counters and the coupons belo
             tokens[who] = (await api().post('/auth/login').set('x-api-key', apiKey).send({ email: emailOf(who), password: PASSWORD })).body.data.access_token;
         }
         tokens.root = (await api().post('/auth/login').set('x-api-key', apiKey).send({ email: config.SUPER_ADMIN.USER_EMAIL, password: config.SUPER_ADMIN.PASSWORD })).body.data.access_token;
-        for (const [who, org] of [['ownerA', 'A'], ['ownerB', 'B']]) {
+        for (const [who, org] of [['ownerA', 'A'], ['ownerB', 'B'], ['ownerC', 'C']]) {
             const created = await api().post('/organization/add').set(as(who)).send({ name: `Org ${org} ${run}` });
             expect(created.status).toBe(200);
             orgs[org] = created.body.data.id;
@@ -74,6 +75,10 @@ describeWithDb('e2e B1 multi-tenant: the plan, the counters and the coupons belo
         // memberA joins A with the member role (no organization.billing)
         expect((await api().post('/organization_member/add').set(as('ownerA')).send({ user_id: ids.memberA })).status).toBe(200);
         await switchTo('memberA', orgs.A);
+        // adminA joins A with the admin role: it has the permission of the module SUBSCRIPTION and is NOT the platform super admin
+        await switchTo('root', orgs.A);
+        expect((await api().post('/organization_member/add').set(as('root')).send({ user_id: ids.adminA, role_code: config.ROLES.ADMIN_ROLE })).status).toBe(200);
+        await switchTo('adminA', orgs.A);
         const coupon = await api().post('/coupon/add').set(as('root')).send({ code: `ORG${run}`.toUpperCase(), name: 'Org coupon', discount_type: 'amount',
                                                                                amount_off: 100, currency: 'USD', max_per_owner: 1 });
         expect(coupon.status).toBe(200);
@@ -89,6 +94,10 @@ describeWithDb('e2e B1 multi-tenant: the plan, the counters and the coupons belo
         await ds.getRepository(Coupon).delete({ id: couponId });
         await ds.getRepository(Payment).delete({ user_id: In(userIds) });
         await ds.getRepository(Subscription).delete({ user_id: In(userIds) });
+        if (trialPlanId > 0) {
+            await ds.query('DELETE FROM plan_prices WHERE plan_id = ?', [trialPlanId]);
+            await ds.query('DELETE FROM plans WHERE id = ?', [trialPlanId]);
+        }
         if (orgIds.length > 0) {
             await ds.getRepository(UsageCounter).delete({ owner_id: In(orgIds) });
             await ds.query('DELETE FROM organization_members WHERE organization_id IN (?)', [orgIds]);
@@ -143,15 +152,129 @@ describeWithDb('e2e B1 multi-tenant: the plan, the counters and the coupons belo
         expect((await api().post('/me/coupons/redeem').set(as('ownerB')).set('Idempotency-Key', newKey()).send({ code })).status).toBe(200);
     });
 
-    it('B never reads nor changes the subscription of A, not even through the admin routes', async () => {
+    it('the platform super admin reaches the subscriptions of every company, with its company, its owner and its plan; the others only their active company', async () => {
         const subscriptionA = (await api().get('/me/subscription').set(as('ownerA'))).body.data.subscription.id;
-        // The platform super admin inside B: the subscription of A does not exist there
+        const ds = await Database.getInstance();
+        const idsOf = (res: any) => res.body.data.map((item: any) => item.id);
+
+        // The super admin needs no active company to list: it sees the subscriptions of every company, with the new fields
+        const everything = await api().get(`/subscriptions?q=${run}`).set(as('root'));
+        expect(everything.status).toBe(200);
+        expect(everything.body.data.find((item: any) => item.id === subscriptionA)).toEqual(expect.objectContaining({
+            organization_id: orgs.A, organization_name: `Org A ${run}`, plan_code: 'pro', plan_name: expect.any(String),
+            owner: { id: ids.ownerA, first_name: 'Ana', last_name: 'Ejemplo ownerA', email: emailOf('ownerA') },
+        }));
+
+        // The super admin inside B reaches the subscription of A (before 2.1 it was a 404 there) and the audit says via platform
         await switchTo('root', orgs.B);
-        expect((await api().put(`/subscriptions/${subscriptionA}`).set(as('root')).send({ cancel_at_period_end: true })).status).toBe(404);
-        expect((await api().get('/subscriptions').set(as('root'))).body.data.map((item: any) => item.id)).not.toContain(subscriptionA);
-        // Inside A it is there
+        expect(idsOf(await api().get('/subscriptions?organization_id=' + orgs.A).set(as('root')))).toContain(subscriptionA);
+        const edited = await api().put(`/subscriptions/${subscriptionA}`).set(as('root')).send({ cancel_at_period_end: true });
+        expect(edited.status).toBe(200);
+        expect(edited.body.data).toEqual(expect.objectContaining({ id: subscriptionA, cancel_at_period_end: true, organization_id: orgs.A, organization_name: `Org A ${run}` }));
+        expect((await api().put(`/subscriptions/${subscriptionA}`).set(as('root')).send({ cancel_at_period_end: false })).status).toBe(200);
+        const audit = (await ds.getRepository(AuditLog).find({ where: { action: 'subscription.updated', entity_id: String(subscriptionA) } })).map(row => JSON.parse(String(row.changes)));
+        expect(audit).toHaveLength(2);
+        expect(audit.every(changes => changes.via === 'platform' && changes.fields.includes('cancel_at_period_end') && changes.organizationId === orgs.A)).toBe(true);
+        expect((await api().put('/subscriptions/999999999').set(as('root')).send({ cancel_at_period_end: true })).status).toBe(404);
+
+        // The subscriptions of the platform are never a power of a company: its admin (even its own company) and its members get a 403
+        expect((await api().get('/subscriptions').set(as('memberA'))).status).toBe(403);
+        expect((await api().get('/subscriptions').set(as('adminA'))).status).toBe(403);
+        expect((await api().get('/subscriptions?organization_id=' + orgs.A).set(as('adminA'))).status).toBe(403);
+        expect((await api().post('/subscriptions').set(as('adminA')).send({ organization_id: orgs.A, plan_code: 'business' })).status).toBe(403);
+        expect((await api().put(`/subscriptions/${subscriptionA}`).set(as('adminA')).send({ cancel_at_period_end: true, current_period_end: '2099-01-01T00:00:00.000Z' })).status).toBe(403);
+        const unchanged = await ds.getRepository(Subscription).findOneByOrFail({ id: subscriptionA });
+        expect(unchanged.cancel_at_period_end).toBeFalsy();
+        expect(unchanged.plan_code).toBe('pro');
+        expect(unchanged.current_period_end!.getFullYear()).toBeLessThan(2099);
+        expect(await ds.getRepository(Subscription).count({ where: { tenant_id: orgs.A, current_owner: orgs.A } })).toBe(1);
+    });
+
+    it('a plan given by the platform goes to the company it chose, not to the active one; without a company it is a 400; a closed one a 409', async () => {
+        const ds = await Database.getInstance();
+        // The super admin is inside A and gives a plan to B
         await switchTo('root', orgs.A);
-        expect((await api().get('/subscriptions').set(as('root'))).body.data.map((item: any) => item.id)).toContain(subscriptionA);
-        expect((await (await Database.getInstance()).getRepository(Subscription).findOneByOrFail({ id: subscriptionA })).cancel_at_period_end).toBeFalsy();
+        const subscriptionA = (await api().get('/me/subscription').set(as('ownerA'))).body.data.subscription.id;
+        const missing = await api().post('/subscriptions').set(as('root')).send({ plan_code: 'pro' });
+        expect(missing.status).toBe(400);
+        expect(missing.body.data.errors).toEqual([expect.objectContaining({ field: 'organization_id' })]);
+        // The old single-mode body is not enough: the plan never goes to the active company by default
+        expect((await api().post('/subscriptions').set(as('root')).send({ user_id: ids.ownerA, plan_code: 'pro' })).status).toBe(400);
+        expect((await api().post('/subscriptions').set(as('root')).send({ organization_id: '00000000-0000-4000-8000-000000000000', plan_code: 'pro' })).status).toBe(404);
+        expect((await api().post('/subscriptions').set(as('root')).send({ organization_id: orgs.B, plan_code: 'no-such-plan' })).status).toBe(400);
+
+        const gift = await api().post('/subscriptions').set(as('root')).send({ organization_id: orgs.B, plan_code: 'pro' });
+        expect(gift.status).toBe(200);
+        expect(gift.body.data).toEqual(expect.objectContaining({ organization_id: orgs.B, organization_name: `Org B ${run}`, plan_code: 'pro', user_id: ids.ownerB,
+                                                                owner: expect.objectContaining({ id: ids.ownerB }) }));
+        const row = await ds.getRepository(Subscription).findOneByOrFail({ id: gift.body.data.id });
+        expect(row).toEqual(expect.objectContaining({ tenant_id: orgs.B, current_owner: orgs.B, user_id: ids.ownerB, status: 'active' }));
+        // B has it; A, where the super admin is, is untouched (its subscription is still the current one)
+        expect((await api().get('/me/subscription').set(as('ownerB'))).body.data.subscription.id).toBe(gift.body.data.id);
+        expect((await api().get('/me/subscription').set(as('ownerA'))).body.data.subscription.id).toBe(subscriptionA);
+        expect(await ds.getRepository(Subscription).count({ where: { tenant_id: orgs.A, current_owner: orgs.A } })).toBe(1);
+        const audit = (await ds.getRepository(AuditLog).find({ where: { action: 'subscription.activated', entity_id: String(gift.body.data.id) } })).map(item => JSON.parse(String(item.changes)));
+        expect(audit).toEqual([expect.objectContaining({ via: 'platform', organizationId: orgs.B })]);
+
+        // The filters: by company, by a text of the company or of its owner (the % of a search is not a wildcard), by status
+        expect((await api().get('/subscriptions?organization_id=' + orgs.B).set(as('root'))).body.data.map((item: any) => item.id)).toEqual([gift.body.data.id]);
+        expect((await api().get(`/subscriptions?q=${encodeURIComponent(`Org B ${run}`)}`).set(as('root'))).body.data.map((item: any) => item.id)).toEqual([gift.body.data.id]);
+        expect((await api().get(`/subscriptions?q=${encodeURIComponent(emailOf('ownerB'))}`).set(as('root'))).body.data.map((item: any) => item.id)).toEqual([gift.body.data.id]);
+        expect((await api().get(`/subscriptions?q=${encodeURIComponent(`%${run}`)}`).set(as('root'))).body.data).toEqual([]);
+        const paged = await api().get(`/subscriptions?q=${run}&status=active&plan_code=pro&size=1&page=1`).set(as('root'));
+        expect(paged.body.data).toHaveLength(1);
+        expect(paged.body.pagination).toEqual(expect.objectContaining({ size: 1, total: 2 }));
+        expect((await api().get(`/subscriptions?q=${run}&status=expired`).set(as('root'))).body.data).toEqual([]);
+
+        // The admin of a company gets a 403 on every route, for its own company and for another one
+        expect((await api().post('/subscriptions').set(as('adminA')).send({ organization_id: orgs.B, plan_code: 'pro' })).status).toBe(403);
+        expect((await api().post('/subscriptions').set(as('adminA')).send({ plan_code: 'pro' })).status).toBe(403);
+        expect((await api().put(`/subscriptions/${gift.body.data.id}`).set(as('adminA')).send({ cancel_at_period_end: true })).status).toBe(403);
+        expect((await ds.getRepository(Subscription).findOneByOrFail({ id: gift.body.data.id })).cancel_at_period_end).toBeFalsy();
+
+        // A closed company takes no plan
+        await ds.query("UPDATE organizations SET status = 'closed' WHERE id = ?", [orgs.C]);
+        const closed = await api().post('/subscriptions').set(as('root')).send({ organization_id: orgs.C, plan_code: 'pro' });
+        expect(closed.status).toBe(409);
+        expect(closed.body.data).toEqual(expect.objectContaining({ reason: 'organization_closed' }));
+        expect(await ds.getRepository(Subscription).count({ where: { tenant_id: orgs.C } })).toBe(0);
+    });
+
+    it('trial_available in multi-tenant mode: the free trial is of the company, and with PLANS.TRIAL_PER_OWNER_ACCOUNT of its owner account too', async () => {
+        const ds = await Database.getInstance();
+        const plans = config.PLANS;
+        const previous = plans.TRIAL_PER_OWNER_ACCOUNT;
+        const created = await api().post('/plan/add').set(as('root')).send({ code: `trial-${run}`.slice(0, 50), name: 'Trial plan' });
+        expect(created.status).toBe(200);
+        trialPlanId = created.body.data.id;
+        expect((await api().post('/plan_price/add').set(as('root')).send({ plan_id: trialPlanId, amount: 500, currency: 'USD', interval: 'month', trial_days: 7 })).status).toBe(200);
+        try {
+            // ownerC (its first company was closed above) makes two more: D and E
+            tokens.ownerC = (await api().post('/auth/login').set('x-api-key', apiKey).send({ email: emailOf('ownerC'), password: PASSWORD })).body.data.access_token;
+            for (const name of ['D', 'E']) {
+                const made = await api().post('/organization/add').set(as('ownerC')).send({ name: `Org ${name} ${run}` });
+                expect(made.status).toBe(200);
+                orgs[name] = made.body.data.id;
+            }
+            const available = async () => (await api().get('/me/subscription').set(as('ownerC'))).body.data.trial_available;
+            await switchTo('ownerC', orgs.D);
+            plans.TRIAL_PER_OWNER_ACCOUNT = true;
+            expect(await available()).toBe(true);
+            // Company D uses its trial: it is not available for it any more
+            const started = await api().post('/me/subscription').set(as('ownerC')).set('Idempotency-Key', newKey()).send({ plan_code: `trial-${run}`.slice(0, 50) });
+            expect(started.status).toBe(200);
+            expect(started.body.data.subscription).toEqual(expect.objectContaining({ status: 'trialing' }));
+            expect(await available()).toBe(false);
+            // Once it ended nothing is current, and the trial stays used
+            await ds.query('UPDATE subscriptions SET status = ?, current_owner = NULL WHERE tenant_id = ?', ['canceled', orgs.D]);
+            expect(await available()).toBe(false);
+            // Another company of the same account: it has its own trial, unless PLANS.TRIAL_PER_OWNER_ACCOUNT counts the account (D's trial was recorded with it on)
+            await switchTo('ownerC', orgs.E);
+            expect(await available()).toBe(false);
+            plans.TRIAL_PER_OWNER_ACCOUNT = false;
+            expect(await available()).toBe(true);
+        } finally {
+            plans.TRIAL_PER_OWNER_ACCOUNT = previous;
+        }
     });
 });

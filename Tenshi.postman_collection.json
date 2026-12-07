@@ -2959,7 +2959,7 @@
                 "subscription"
               ]
             },
-            "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS)."
+            "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. POST /me/subscription/change/cancel undoes it. subscription.payment_method is { brand, last4 } of the card that paid the subscription last, only what the provider told (the fake provider and Tilopay say it; the Stripe and PayPal adapters do not report the card yet); null is normal (a bank transfer, a provider that tells nothing). trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization."
           },
           "response": []
         },
@@ -2996,7 +2996,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"plan_code\": \"pro\",\n    \"provider\": \"{{payment_provider}}\",\n    \"flow\": \"direct\",\n    \"payment_method_token\": \"{{payment_method_token}}\"\n}",
+              "raw": "{\n    \"plan_code\": \"pro\",\n    \"price_id\": \"{{price_id}}\",\n    \"coupon_code\": \"WELCOME10\",\n    \"provider\": \"{{payment_provider}}\",\n    \"flow\": \"direct\",\n    \"payment_method_token\": \"{{payment_method_token}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3036,13 +3036,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"reason\": \"too_expensive\",\n    \"comment\": \"I only needed it for a month\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "The body is optional: { reason?, comment? }. reason is one of too_expensive, missing_features, not_using, switching, other (any other value is a 400 naming the field); comment is free text, trimmed and cut at 500 characters. Both are kept in the event subscription.canceled and the audit (nothing is stored in the subscription). Without a body it works as it always did. Multi-tenant: needs organization.billing."
           },
           "response": []
         },
@@ -3087,6 +3088,47 @@
                 }
               }
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Undo the downgrade that waits for the end of the period; the plan and the price stay as they are",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/subscription/change/cancel",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "subscription",
+                "change",
+                "cancel"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "A downgrade waits for the end of the period (PLANS.DOWNGRADE_AT_PERIOD_END): GET /me/subscription shows it in subscription.scheduled_change. This route undoes it: the subscription keeps its price and the renewal charges that price. No payment is made and there is no body. 409 no_scheduled_change when none waits (a retry after a timeout answers that, harmlessly). The answer is the subscription as GET /me/subscription shows it (scheduled_change null). Audited as subscription.change_canceled. Multi-tenant: needs organization.billing."
           },
           "response": []
         },
@@ -3644,7 +3686,7 @@
           "response": []
         },
         {
-          "name": "Every subscription (admin), filtered by user_id, status or plan_code",
+          "name": "Every subscription (admin), filtered by user_id, status, plan_code, organization_id or a text",
           "request": {
             "method": "GET",
             "header": [
@@ -3666,13 +3708,41 @@
               ],
               "path": [
                 "subscriptions"
+              ],
+              "query": [
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "plan_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "organization_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                }
               ]
-            }
+            },
+            "description": "Multi-tenant mode: a route of the platform. The super admin, or a platform role acting outside every company, lists the subscriptions of every company (organization_id narrows to one, q searches the name of the company and the name and email of its owner); anyone acting inside a company (its admin included) gets a 403. Each row has organization_id and organization_name (null in single mode), owner { id, first_name, last_name, email } (the owner of the company; the user itself in single mode) and plan_name. Paged like every list."
           },
           "response": []
         },
         {
-          "name": "Assign a plan to a user without a payment (admin)",
+          "name": "Assign a plan to a company (multi-tenant) or a user (single) without a payment (admin)",
           "request": {
             "method": "POST",
             "header": [
@@ -3698,13 +3768,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"organization_id\": \"{{organization_id}}\",\n    \"plan_code\": \"pro\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "Multi-tenant mode: the body is { organization_id, plan_code, current_period_end? } and the plan goes to THAT company (its owner is recorded as the payer), never to the active company of the caller; without organization_id it is a 400. A route of the platform (the super admin, or a platform role outside every company, may name any company; anyone acting inside a company gets a 403). 404 when the company does not exist, 409 organization_closed when it is closed. The audit says via platform when the company is not the active one. Single mode: { user_id, plan_code, current_period_end? }."
           },
           "response": []
         },
@@ -3742,13 +3813,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"cancel_at_period_end\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "Multi-tenant mode: a route of the platform. The super admin, or a platform role outside every company, changes the subscription of any company (the audit says via platform when it is not its active one); anyone acting inside a company gets a 403. status canceled or expired ends it now."
           },
           "response": []
         }

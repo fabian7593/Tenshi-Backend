@@ -90,6 +90,9 @@ describe('A new database gets its roles and permissions from the modules (no rol
         expect(admin).toEqual(expect.arrayContaining(['organization.update', 'organization.invite', 'organization.member_manage', 'organization.member_read', 'ui.organizations', 'role.get_all']));
         // Nothing that reaches the whole platform, and nothing only an owner has
         expect(admin).not.toEqual(expect.arrayContaining(['user.get_all']));
+        // Gifting or extending a plan is the platform's: the admin of a company never gets subscription.*
+        expect(admin.filter(key => key.startsWith('subscription.'))).toEqual([]);
+        expect(of(config.TENANCY.OWNER_ROLE).filter(key => key.startsWith('subscription.'))).toEqual([]);
         for (const key of ['user.get_all', 'audit.get_all', 'organization.get_all', 'plan.create', 'credits.adjust', 'role.manage', 'role.assign', 'organization.close', 'organization.transfer', 'organization.role_manage']) {
             expect(admin).not.toContain(key);
         }

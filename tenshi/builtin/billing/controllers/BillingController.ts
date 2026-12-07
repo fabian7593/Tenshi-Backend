@@ -9,13 +9,16 @@ import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { dateQuery, idParam, pageOf, paginationOf, textQuery } from "@TenshiJS/helpers/RequestParams";
 import { defaultPlanCode, getPlan, getPrice, isPurchasable, listPublicPlans, planCatalog, planToResponse, purchasePrice } from "@TenshiJS/billing/Plans";
 import { CatalogPrice } from "@TenshiJS/billing/PlanCatalog";
-import { billingOwnerOf } from "@TenshiJS/billing/BillingOwner";
+import { billingOwnerOf, ownerOfOrganization } from "@TenshiJS/billing/BillingOwner";
+import { actorOf } from "@TenshiJS/rbac/RoleGuard";
+import { withoutTenant } from "@TenshiJS/tenancy/TenantContext";
+import { CANCEL_REASONS, CancelReason } from "@TenshiJS/events/TenshiEvents";
 import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { requestHash, requireIdempotencyKey } from "@TenshiJS/payments/PaymentService";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import JWTObject from "@TenshiJS/objects/JWTObject";
-import { changeToResponse, quoteToResponse, redemptionToResponse } from "@TenshiJS/builtin/billing/dtos/BillingDTO";
+import { changeToResponse, currentSubscriptionToResponse, quoteToResponse, redemptionToResponse, subscriptionRowsToResponse } from "@TenshiJS/builtin/billing/dtos/BillingDTO";
 import { SubscriptionError } from "@TenshiJS/billing/SubscriptionService";
 import { BillingDetailsService } from "@TenshiJS/billing/BillingDetails";
 import { CreditPack } from "@TenshiJS/entity/CreditPack";
@@ -26,6 +29,9 @@ import { paymentToResponse, subscriptionToResponse } from "@TenshiJS/builtin/pay
 import { PAYMENT_RULES } from "@TenshiJS/builtin/payments/utils/PaymentErrorRules";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
 import ConfigManager from "@TenshiJS/config/ConfigManager";
+
+/** The longest comment a cancel keeps (what is longer is cut). */
+const CANCEL_COMMENT_MAX = 500;
 
 /** B1, multi-tenant: who may buy, change or cancel the plan of the active organization (and redeem coupons for it). */
 export const BILLING_PERMISSION = "organization.billing";
@@ -71,13 +77,19 @@ export default class BillingController extends ActionController {
         }
     }
 
-    /** GET /me/subscription -> { plan, subscription } (subscription null = on the default plan) */
+    /**
+     * GET /me/subscription -> { plan, subscription, trial_available } (subscription null = on the default plan). The subscription also has
+     * scheduled_change (the downgrade that waits for the end of the period, or null) and payment_method ({ brand, last4 } or null);
+     * trial_available says whether the owner still has its free trial to use.
+     */
     async mySubscription(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ viewer, httpExec }) => {
             const subscription = await this.services.subscriptions.current(viewer.userId);
             const plan = await getPlan(await this.services.subscriptions.planCodeOf(viewer.userId));
+            const method = subscription ? await this.services.subscriptions.records.paymentMethodSummaryOf(subscription.id) : null;
             return httpExec.successAction({ plan: plan ? planToResponse(plan) : null,
-                                            subscription: subscription ? subscriptionToResponse(subscription) : null }, ConstHTTPRequest.GET_BY_ID_SUCCESS);
+                                            subscription: subscription ? await currentSubscriptionToResponse(subscription, method) : null,
+                                            trial_available: await this.services.subscriptions.trialAvailable(viewer.userId) }, ConstHTTPRequest.GET_BY_ID_SUCCESS);
         });
     }
 
@@ -345,13 +357,45 @@ export default class BillingController extends ActionController {
         });
     }
 
-    /** POST /me/subscription/cancel: it ends at the end of the current period. */
+    /**
+     * POST /me/subscription/cancel { reason?, comment? }: it ends at the end of the current period. The optional reason (one of CANCEL_REASONS)
+     * and comment (text, cut at 500 characters) go into the event subscription.canceled and the audit; a reason that is not on the list is a 400
+     * naming the field. Without a body it works as it always did.
+     */
     async cancel(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
             if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
-            const { subscription, events } = await this.services.subscriptions.cancelAtPeriodEnd(viewer.userId, eventContextOf(reqHandler.getResponse()));
+            const body = reqHandler.getRequest().body ?? {};
+            const why: { reason?: CancelReason; comment?: string } = {};
+            if (body.reason !== undefined && body.reason !== null) {
+                if (typeof body.reason !== "string" || !(CANCEL_REASONS as readonly string[]).includes(body.reason)) {
+                    throw new SubscriptionError("invalid_request", `reason must be one of: ${CANCEL_REASONS.join(", ")}`).withFields(fieldError("reason", "invalid"));
+                }
+                why.reason = body.reason as CancelReason;
+            }
+            if (body.comment !== undefined && body.comment !== null) {
+                if (typeof body.comment !== "string") throw new SubscriptionError("invalid_request", "comment must be a text").withFields(fieldError("comment", "invalid"));
+                const comment = body.comment.trim().slice(0, CANCEL_COMMENT_MAX).trim();
+                if (comment !== "") why.comment = comment;
+            }
+            const { subscription, events } = await this.services.subscriptions.cancelAtPeriodEnd(viewer.userId, eventContextOf(reqHandler.getResponse()), why);
             await events.publish();
             return httpExec.successAction(subscriptionToResponse(subscription), "SUBSCRIPTION_CANCELED");
+        });
+    }
+
+    /**
+     * POST /me/subscription/change/cancel: undoes the downgrade that waits for the end of the period (GET /me/subscription scheduled_change).
+     * The plan and the price stay as they are and the renewal charges the price it is on. No payment is made. 409 no_scheduled_change when
+     * none waits. Answers the subscription like GET /me/subscription (scheduled_change null). Multi-tenant: needs organization.billing.
+     */
+    async cancelScheduledChange(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            const { subscription, events } = await this.services.subscriptions.cancelScheduledChange(billingOwnerOf(viewer.userId), eventContextOf(reqHandler.getResponse()));
+            await events.publish();
+            return httpExec.successAction(await currentSubscriptionToResponse(subscription, await this.services.subscriptions.records.paymentMethodSummaryOf(subscription.id)),
+                "SUBSCRIPTION_CHANGE_CANCELED");
         });
     }
 
@@ -387,45 +431,127 @@ export default class BillingController extends ActionController {
         });
     }
 
-    /** GET /subscriptions?user_id=&status=&plan_code=&page=&size= (admin, module SUBSCRIPTION) */
+    /**
+     * Multi-tenant: the admin routes of the subscriptions are of the PLATFORM (gifting or extending a plan is never a power of a company).
+     * They pass the super admin and whoever acts OUTSIDE every company (no active company in the token) with a platform role that holds the
+     * permission (the check of the module already passed); both reach every company. Whoever acts INSIDE a company with a company role
+     * (its admin, a copy of a role, anyone) is refused, even if an old database still holds the grant. Single mode: always passes.
+     */
+    private async mayManagePlatform(jwt: JWTObject): Promise<boolean> {
+        if (!isMultiTenant()) return true;
+        return (await actorOf(jwt)).isSuperAdmin || typeof jwt.org !== "string" || jwt.org === "";
+    }
+
+    /** Whether the admin routes reach every company: multi-tenant mode (the caller already passed mayManagePlatform). */
+    private async reachesEveryCompany(_jwt: JWTObject): Promise<boolean> {
+        return isMultiTenant();
+    }
+
+    /** [work] reaching the rows of every company (the super admin's bypass of the tenant filter, written to the security audit). */
+    private everyCompany<T>(work: () => Promise<T>): Promise<T> {
+        return withoutTenant("platform console: subscriptions of any company", work);
+    }
+
+    /** The admin rows of [subscriptions]: each with its company, its owner and the name of its plan (grouped queries for the whole page). */
+    private async rowsOf(subscriptions: Subscription[]): Promise<Record<string, unknown>[]> {
+        return subscriptionRowsToResponse(subscriptions, await this.services.subscriptions.records.contextOf(subscriptions));
+    }
+
+    /**
+     * GET /subscriptions?user_id=&status=&plan_code=&organization_id=&q=&page=&size= (admin, module SUBSCRIPTION). Multi-tenant: the platform
+     * super admin (or a platform role acting outside every company) lists the subscriptions of every company (organization_id narrows to one;
+     * q searches the name of the company and the name and email of its owner); anyone acting inside a company is a 403. Each row has organization_id, organization_name
+     * (null in single mode), owner and plan_name.
+     */
     async list(reqHandler: RequestHandler): Promise<any> {
-        return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ httpExec }) => {
+        return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ jwt, httpExec }) => {
+            if (!(await this.mayManagePlatform(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
             const query = reqHandler.getRequest().query;
             const { page, size } = pageOf(reqHandler.getRequest());
-            const { rows, total } = await this.services.subscriptions.list({
+            const filters = {
                 userId: textQuery(query.user_id, 100), status: textQuery(query.status, 20), planCode: textQuery(query.plan_code, 50),
-            }, page, size);
-            return httpExec.successAction(rows.map(subscriptionToResponse), ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
+                organizationId: textQuery(query.organization_id, 100), q: textQuery(query.q, 200),
+            };
+            const read = async () => {
+                const { rows, total } = await this.services.subscriptions.list(filters, page, size);
+                return { rows: await this.rowsOf(rows), total };
+            };
+            const { rows, total } = (await this.reachesEveryCompany(jwt)) ? await this.everyCompany(read) : await read();
+            return httpExec.successAction(rows, ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
         });
     }
 
-    /** POST /subscriptions { user_id, plan_code, current_period_end? } (admin): assigns a plan without a payment */
+    /**
+     * POST /subscriptions (admin): assigns a plan without a payment.
+     * Single mode { user_id, plan_code, current_period_end? }. Multi-tenant { organization_id, plan_code, current_period_end? }: the plan goes to THAT
+     * company (its owner is recorded as the payer), never to the active company of the caller; without organization_id it is a 400. Only the
+     * platform (see mayManagePlatform) may call it, and it may name any company; anyone acting inside a company is a 403. 404 when the company
+     * does not exist, 409 organization_closed when it is closed.
+     */
     async assign(reqHandler: RequestHandler): Promise<any> {
-        return this.run(reqHandler, ConstFunctions.CREATE, async ({ httpExec }) => {
+        return this.run(reqHandler, ConstFunctions.CREATE, async ({ jwt, httpExec }) => {
+            if (!(await this.mayManagePlatform(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
             const body = reqHandler.getRequest().body ?? {};
             const end = dateQuery(body.current_period_end);
+            const context = eventContextOf(reqHandler.getResponse());
+            if (isMultiTenant()) {
+                if (typeof body.organization_id !== "string" || body.organization_id.trim() === "" || end === "invalid") {
+                    throw new SubscriptionError("invalid_request", "Send organization_id (the company that gets the plan), plan_code and optionally current_period_end (ISO 8601)")
+                        .withFields(...(typeof body.organization_id !== "string" || body.organization_id.trim() === "" ? [fieldError("organization_id", body.organization_id === undefined ? "required" : "invalid")] : []),
+                                    ...(end === "invalid" ? [fieldError("current_period_end", "invalid")] : []));
+                }
+                const organizationId = body.organization_id.trim();
+                const active = typeof jwt.org === "string" && jwt.org !== "" ? jwt.org : null;
+                const everyCompany = await this.reachesEveryCompany(jwt);
+                const records = this.services.subscriptions.records;
+                const company = everyCompany || organizationId === active ? await records.organizationOf(organizationId) : null;
+                if (!company) throw new SubscriptionError("not_found", "The organization does not exist");
+                if (company.status === "closed") throw new SubscriptionError("organization_closed", "The organization is closed");
+                const payer = await records.payerOfOrganization(organizationId);
+                if (!payer) throw new SubscriptionError("invalid_request", "The organization has no owner to record as the payer");
+                const via = organizationId !== active ? "platform" : undefined;
+                const assignTo = () => this.services.subscriptions.assign(payer, String(body.plan_code ?? ""), end, context, { owner: ownerOfOrganization(organizationId, payer), via });
+                const { subscription, events } = everyCompany ? await this.everyCompany(assignTo) : await assignTo();
+                await events.publish();
+                return httpExec.successAction((await this.rowsOf([subscription]))[0], ConstHTTPRequest.INSERT_SUCCESS);
+            }
             if (typeof body.user_id !== "string" || body.user_id === "" || end === "invalid") {
                 throw new SubscriptionError("invalid_request", "Send user_id, plan_code and optionally current_period_end (ISO 8601)");
             }
             if (!(await new GenericRepository(User).findById(body.user_id, true))) {
                 throw new SubscriptionError("invalid_request", "The user does not exist");
             }
-            const { subscription, events } = await this.services.subscriptions.assign(body.user_id, String(body.plan_code ?? ""), end,
-                eventContextOf(reqHandler.getResponse()));
+            const { subscription, events } = await this.services.subscriptions.assign(body.user_id, String(body.plan_code ?? ""), end, context);
             await events.publish();
-            return httpExec.successAction(subscriptionToResponse(subscription), ConstHTTPRequest.INSERT_SUCCESS);
+            return httpExec.successAction((await this.rowsOf([subscription]))[0], ConstHTTPRequest.INSERT_SUCCESS);
         });
     }
 
-    /** PUT /subscriptions/:id { plan_code?, current_period_end?, cancel_at_period_end?, status? ("canceled" | "expired": ends now) } (admin) */
+    /**
+     * PUT /subscriptions/:id { plan_code?, current_period_end?, cancel_at_period_end?, status? ("canceled" | "expired": ends now) } (admin).
+     * Multi-tenant: the platform (super admin or a platform role outside every company) changes the subscription of any company (audited with
+     * via "platform" when it is not its active one); anyone acting inside a company is a 403.
+     */
     async update(reqHandler: RequestHandler): Promise<any> {
-        return this.run(reqHandler, ConstFunctions.UPDATE, async ({ httpExec }) => {
+        return this.run(reqHandler, ConstFunctions.UPDATE, async ({ jwt, httpExec }) => {
+            if (!(await this.mayManagePlatform(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
             const id = idParam(reqHandler.getRequest());
             if (id === null) return httpExec.paramsError();
-            const { subscription, events } = await this.services.subscriptions.adminUpdate(id, reqHandler.getRequest().body ?? {},
-                eventContextOf(reqHandler.getResponse()));
-            await events.publish();
-            return httpExec.successAction(subscriptionToResponse(subscription), "SUBSCRIPTION_UPDATED");
+            const context = eventContextOf(reqHandler.getResponse());
+            const body = reqHandler.getRequest().body ?? {};
+            const update = async (via: "platform" | null) => this.services.subscriptions.adminUpdate(id, body, context, via);
+            let result;
+            if (await this.reachesEveryCompany(jwt)) {
+                const active = typeof jwt.org === "string" && jwt.org !== "" ? jwt.org : null;
+                result = await this.everyCompany(async () => {
+                    const found = await this.services.subscriptions.find(id);
+                    return update(found?.tenant_id && found.tenant_id !== active ? "platform" : null);
+                });
+            } else {
+                result = await update(null);
+            }
+            await result.events.publish();
+            return httpExec.successAction((await this.rowsOf([result.subscription]))[0], "SUBSCRIPTION_UPDATED");
         });
     }
 

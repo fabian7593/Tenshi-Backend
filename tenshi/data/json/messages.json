@@ -194,6 +194,8 @@
     "SUBSCRIPTION_NOT_FOUND": "You have no current subscription: you are on the default plan",
     "SUBSCRIPTION_ALREADY_CANCELED": "The subscription is already set to end at the end of the period",
     "SUBSCRIPTION_UPDATED": "Subscription updated",
+    "SUBSCRIPTION_CHANGE_CANCELED": "The scheduled change of plan was undone: the subscription stays on its current plan",
+    "SUBSCRIPTION_NO_SCHEDULED_CHANGE": "No change of plan is waiting for the end of the period",
     "QUOTA_EXCEEDED_UPGRADE": "You reached the limit of your plan for this action: upgrade your plan (GET /plans) or wait until the quota resets (X-Quota-Reset)",
     "QUOTA_EXCEEDED_WAIT": "You reached the limit for this action: wait until the quota resets (X-Quota-Reset, Retry-After)",
     "PAYMENTS_DISABLED": "Payments are turned off: set MODULES.payments to true in the configuration (no restart needed)",

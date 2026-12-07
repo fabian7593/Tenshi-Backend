@@ -210,8 +210,8 @@ El viejo `GET /role/get_all` de Tenshi 1.x sigue funcionando y lee los mismos ro
 
 | Alcance | Permisos |
 |---------|----------|
-| `platform` | `user.*`, `audit.get_all`, `role.manage`, `role.assign`, `session.*`, `organization.get_all`, `plan.*`, `plan_price.*`, `coupon.*`, `credits.*`, `credit_pack.*`, `ai_credit_rate.*`, `cache.*`, `job.*`, `webhook.*`, `payment.*`, `embeddings.*`, `ai_prompt.*`, `mcp.*`, `document.*`, `notification.*`, `ui.audit`, `ui.roles`, `ui.sessions`, el resto de los módulos sin entidades de tenant |
-| `organization` | `organization.update`, `organization.invite`, `organization.member_read`, `organization.member_manage`, `organization.billing`, `ui.organizations`, `role.get_all`, `subscription.*`, `ai.*`, `rag.*`, `upload.*` |
+| `platform` | `user.*`, `audit.get_all`, `role.manage`, `role.assign`, `session.*`, `organization.get_all`, `plan.*`, `plan_price.*`, `coupon.*`, `subscription.*` (regalar o alargar un plan), `credits.*`, `credit_pack.*`, `ai_credit_rate.*`, `cache.*`, `job.*`, `webhook.*`, `payment.*`, `embeddings.*`, `ai_prompt.*`, `mcp.*`, `document.*`, `notification.*`, `ui.audit`, `ui.roles`, `ui.sessions`, el resto de los módulos sin entidades de tenant |
+| `organization` | `organization.update`, `organization.invite`, `organization.member_read`, `organization.member_manage`, `organization.billing`, `ui.organizations`, `role.get_all`, `ai.*`, `rag.*`, `upload.*` |
 | `organization`, solo el dueño | `organization.close`, `organization.transfer` |
 
 `GET /me/context` responde el rol, sus permisos (clave y alcance `all` u `own`) y las claves `ui.*` de la sesión en una sola llamada (la misma fuente que `GET /me/permissions`).

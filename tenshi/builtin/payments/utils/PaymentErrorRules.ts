@@ -37,6 +37,8 @@ export const PAYMENT_RULES: RuleTable[] = [
             already_canceled: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_ALREADY_CANCELED" },
             nothing_to_resume: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_NOTHING_TO_RESUME", reason: "nothing_to_resume" },
             closing_scheduled: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_RESUME_CLOSING", reason: "closing_scheduled" },
+            no_scheduled_change: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_NO_SCHEDULED_CHANGE", reason: "no_scheduled_change" },
+            organization_closed: { status: ConstStatusJson.CONFLICT, key: ConstMessagesJson.ORGANIZATION_IS_CLOSED, reason: "organization_closed" },
             idempotency_key_reused: KEY_REUSED,
         },
         otherwise: ConstStatusJson.VALIDATIONS,

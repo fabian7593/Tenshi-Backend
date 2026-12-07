@@ -4,13 +4,13 @@ import { Subscription, SubscriptionStatus, CURRENT_SUBSCRIPTION_STATUSES } from 
 import { Payment } from "tenshi/entity/Payment";
 import { withTransaction } from "tenshi/persistance/Transaction";
 import { runWithTenant } from "tenshi/tenancy/TenantContext";
-import { SubscriptionRepository } from "tenshi/billing/SubscriptionRepository";
+import { SubscriptionFilters, SubscriptionRepository } from "tenshi/billing/SubscriptionRepository";
 import { defaultPlanCode, getPlan, getPrice, planCatalog, purchasePrice } from "tenshi/billing/Plans";
 import { addDays, addInterval } from "tenshi/billing/Periods";
 import { CatalogPrice } from "tenshi/billing/PlanCatalog";
 import { BillingOwner, billingOwnerOf, ownerOfSubscription } from "tenshi/billing/BillingOwner";
 import { PendingEvents, subscriptionEvent } from "tenshi/billing/BillingEvents";
-import { EventContext } from "tenshi/events/TenshiEvents";
+import { CancelReason, EventContext } from "tenshi/events/TenshiEvents";
 import { systemContext } from "tenshi/events/EventContext";
 import { RuleError } from "@TenshiJS/errors/RuleError";
 import { graceEndsAt, nextRetryAt, renewsAutomatically, retryDaysOf } from "tenshi/billing/RetrySchedule";
@@ -46,7 +46,8 @@ import { insertLogBackend } from "tenshi/utils/logsUtils";
 */
 
 /** Why a subscription operation was refused. */
-export class SubscriptionError extends RuleError<"not_found" | "invalid_plan" | "already_canceled" | "invalid_request" | "idempotency_key_reused" | "nothing_to_resume" | "closing_scheduled"> {}
+export class SubscriptionError extends RuleError<"not_found" | "invalid_plan" | "already_canceled" | "invalid_request" | "idempotency_key_reused" | "nothing_to_resume" | "closing_scheduled"
+    | "no_scheduled_change" | "organization_closed"> {}
 
 /** The job that charges the renewal of a subscription with its saved payment method. */
 export const CHARGE_RENEWAL_JOB = "billing.charge_renewal";
@@ -121,9 +122,7 @@ export class SubscriptionService {
         const price = plan ? purchasePrice(plan, priceId) : null;
         if (!plan || !price || price.trialDays <= 0) return null;
         const owner = billingOwnerOf(userId);
-        // One trial per owner account too (PLANS.TRIAL_PER_OWNER_ACCOUNT): creating more companies never gives more trials
-        const perAccount = ConfigManager.getInstance().getConfig().PLANS.TRIAL_PER_OWNER_ACCOUNT;
-        const accountId = perAccount ? await this.repository.accountOf(owner) : null;
+        const accountId = await this.trialAccountOf(owner);
         if (await this.repository.hasHadTrial(owner.ownerId, undefined, accountId)) return null;
         const events = new PendingEvents();
         const subscription = await withTransaction(async (manager) => {
@@ -153,10 +152,22 @@ export class SubscriptionService {
         const plan = await getPlan(planCode);
         const price = plan ? purchasePrice(plan, priceId) : null;
         if (!plan || !price || price.trialDays <= 0) return null;
+        return (await this.trialAvailable(userId)) ? price : null;
+    }
+
+    /**
+     * Whether the owner of [userId] still has its free trial to use: it never had one (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any
+     * other company of its account) and has no current subscription. The same checks startTrial makes (GET /me/subscription trial_available).
+     */
+    async trialAvailable(userId: string): Promise<boolean> {
         const owner = billingOwnerOf(userId);
-        const accountId = ConfigManager.getInstance().getConfig().PLANS.TRIAL_PER_OWNER_ACCOUNT ? await this.repository.accountOf(owner) : null;
-        if (await this.repository.hasHadTrial(owner.ownerId, undefined, accountId)) return null;
-        return (await this.repository.currentOf(owner.ownerId)) ? null : price;
+        if (await this.repository.hasHadTrial(owner.ownerId, undefined, await this.trialAccountOf(owner))) return false;
+        return (await this.repository.currentOf(owner.ownerId)) === null;
+    }
+
+    /** The account whose trial counts for [owner] (PLANS.TRIAL_PER_OWNER_ACCOUNT: creating more companies never gives more trials), or null. */
+    private async trialAccountOf(owner: BillingOwner, manager?: EntityManager): Promise<string | null> {
+        return ConfigManager.getInstance().getConfig().PLANS.TRIAL_PER_OWNER_ACCOUNT ? this.repository.accountOf(owner, manager) : null;
     }
 
     /**
@@ -171,7 +182,7 @@ export class SubscriptionService {
         const price = plan ? ((await getPrice(payment.price_id)) ?? purchasePrice(plan)) : null;
         if (!plan || !price || !payment.plan_code || price.trialDays <= 0) return { subscription: null, events, rejected: true };
         const owner: BillingOwner = { ownerId: payment.organization_id ?? payment.user_id, tenantId: payment.organization_id ?? null, userId: payment.user_id };
-        const accountId = ConfigManager.getInstance().getConfig().PLANS.TRIAL_PER_OWNER_ACCOUNT ? await this.repository.accountOf(owner, manager) : null;
+        const accountId = await this.trialAccountOf(owner, manager);
         if (await this.repository.hasHadTrial(owner.ownerId, manager, accountId) || await this.repository.currentOf(owner.ownerId, manager)) {
             return { subscription: null, events, rejected: true };
         }
@@ -324,8 +335,12 @@ export class SubscriptionService {
         return events;
     }
 
-    /** The owner cancels: it ends at the end of the current period. */
-    async cancelAtPeriodEnd(userId: string, context: EventContext = systemContext()): Promise<{ subscription: Subscription; events: PendingEvents }> {
+    /**
+     * The owner cancels: it ends at the end of the current period. [why] is what the owner said (optional): it goes into the event
+     * subscription.canceled, and so into the audit and the webhooks; nothing is stored in the subscription.
+     */
+    async cancelAtPeriodEnd(userId: string, context: EventContext = systemContext(),
+                            why: { reason?: CancelReason; comment?: string } = {}): Promise<{ subscription: Subscription; events: PendingEvents }> {
         const owner = billingOwnerOf(userId);
         const events = new PendingEvents();
         const subscription = await withTransaction(async (manager) => {
@@ -336,7 +351,33 @@ export class SubscriptionService {
             return this.repository.saveSubscription(current, manager);
         });
         await this.stopProviderCharges(subscription);
-        events.add("subscription.canceled", { ...subscriptionEvent(subscription, context), atPeriodEnd: true });
+        events.add("subscription.canceled", { ...subscriptionEvent(subscription, context), atPeriodEnd: true,
+                                               ...(why.reason ? { reason: why.reason } : {}), ...(why.comment ? { comment: why.comment } : {}) });
+        return { subscription, events };
+    }
+
+    /**
+     * Undoes the downgrade that waits for the end of the period (scheduled_price_id): the subscription stays on the price it has and
+     * renews at that price. The change row of that downgrade is marked canceled. SubscriptionError("no_scheduled_change") when none waits.
+     * [via] "platform": the platform super admin did it for another company (the audit says so).
+     */
+    async cancelScheduledChange(owner: BillingOwner, context: EventContext = systemContext(), via: "platform" | null = null):
+        Promise<{ subscription: Subscription; events: PendingEvents }> {
+        const events = new PendingEvents();
+        const subscription = await withTransaction(async (manager) => {
+            const current = await this.repository.currentOf(owner.ownerId, manager);
+            if (!current) throw new SubscriptionError("not_found", "There is no current subscription");
+            if (!current.scheduled_price_id) throw new SubscriptionError("no_scheduled_change", "No change of plan is waiting for the end of the period");
+            const rows = await manager.query("SELECT id, from_price_id FROM subscription_changes WHERE subscription_id = ? AND status = 'scheduled' ORDER BY id DESC LIMIT 1", [current.id]);
+            const toPriceId = current.scheduled_price_id;
+            current.scheduled_price_id = null;
+            const saved = await this.repository.saveSubscription(current, manager);
+            await this.repository.cancelScheduledChanges(current.id, manager);
+            events.add("subscription.change_canceled", { ...subscriptionEvent(saved, context), changeId: Number(rows[0]?.id ?? 0), toPriceId,
+                                                          fromPriceId: rows[0]?.from_price_id === undefined || rows[0]?.from_price_id === null ? saved.price_id ?? null : Number(rows[0].from_price_id),
+                                                          ...(via ? { via } : {}) });
+            return saved;
+        });
         return { subscription, events };
     }
 
@@ -498,30 +539,39 @@ export class SubscriptionService {
      * An admin assigns [planCode] to the owner of [userId] (no payment): the current subscription
      * ends and a new active one starts now, until [periodEnd] (default: one period of its price).
      */
-    async assign(userId: string, planCode: string, periodEnd: Date | null, context: EventContext = systemContext()): Promise<{ subscription: Subscription; events: PendingEvents }> {
+    async assign(userId: string, planCode: string, periodEnd: Date | null, context: EventContext = systemContext(),
+                 options: { owner?: BillingOwner; via?: "platform" } = {}): Promise<{ subscription: Subscription; events: PendingEvents }> {
         const plan = await getPlan(planCode);
         if (!plan) throw new SubscriptionError("invalid_plan", `Unknown plan "${String(planCode).slice(0, 50)}": use one of GET /plan/get_all`);
         const price = purchasePrice(plan);
-        const owner = billingOwnerOf(userId);
+        // The platform super admin gives the plan to the organization it chose, never to the one it is in
+        const owner = options.owner ?? billingOwnerOf(userId);
+        const via = options.via ? { via: options.via } : {};
         const events = new PendingEvents();
         const subscription = await withTransaction(async (manager) => {
             const current = await this.repository.currentOf(owner.ownerId, manager);
-            if (current) await this.end(current, "canceled", manager, events, context);
+            if (current) await this.end(current, "canceled", manager, events, context, options.via ?? null);
             const now = new Date();
             const saved = await this.repository.saveSubscription(this.newSubscription(owner, planCode, price, "active", now, periodEnd ?? periodEndOf(price, now), null), manager);
             await this.startPeriod(saved, manager, events, context);
             return saved;
         });
-        events.add("subscription.activated", subscriptionEvent(subscription, context));
+        events.add("subscription.activated", { ...subscriptionEvent(subscription, context), ...via });
         return { subscription, events };
     }
 
-    /** An admin changes a subscription: its plan, its end, cancel at the end, or ends it now (status canceled / expired). */
-    async adminUpdate(id: number, changes: Record<string, unknown>, context: EventContext = systemContext()): Promise<{ subscription: Subscription; events: PendingEvents }> {
+    /**
+     * An admin changes a subscription: its plan, its end, cancel at the end, or ends it now (status canceled / expired).
+     * [via] "platform": the platform super admin changed the subscription of another company (the events and the audit say so).
+     */
+    async adminUpdate(id: number, changes: Record<string, unknown>, context: EventContext = systemContext(),
+                      via: "platform" | null = null): Promise<{ subscription: Subscription; events: PendingEvents }> {
         const events = new PendingEvents();
+        const viaPart = via ? { via } : {};
         const subscription = await withTransaction(async (manager) => {
             const found = await this.repository.findSubscription(id, manager, true);
             if (!found) throw new SubscriptionError("not_found", "The subscription does not exist");
+            const touched = ["plan_code", "current_period_end", "cancel_at_period_end"].filter(field => changes[field] !== undefined);
             if (changes.plan_code !== undefined) {
                 if (typeof changes.plan_code !== "string" || !(await getPlan(changes.plan_code))) {
                     throw new SubscriptionError("invalid_plan", "plan_code must be the code of a plan (GET /plan/get_all)");
@@ -542,10 +592,13 @@ export class SubscriptionService {
                     throw new SubscriptionError("invalid_request", 'status can only be set to "canceled" or "expired" (it ends now)');
                 }
                 if (!isCurrent(found)) throw new SubscriptionError("invalid_request", "The subscription already ended");
-                if (changes.status === "canceled") events.add("subscription.canceled", { ...subscriptionEvent(found, context), atPeriodEnd: false });
-                return this.end(found, changes.status, manager, events, context);
+                if (changes.status === "canceled") events.add("subscription.canceled", { ...subscriptionEvent(found, context), atPeriodEnd: false, ...viaPart });
+                return this.end(found, changes.status, manager, events, context, via);
             }
-            return this.repository.saveSubscription(found, manager);
+            const saved = await this.repository.saveSubscription(found, manager);
+            // What an admin changed by hand is written to the audit (the names of the fields, never more)
+            if (touched.length > 0) events.add("subscription.updated", { ...subscriptionEvent(saved, context), fields: touched, ...viaPart });
+            return saved;
         });
         return { subscription, events };
     }
@@ -747,7 +800,7 @@ export class SubscriptionService {
         return { subscription: await this.end(found, "canceled", manager, events), events, openingCharge: false };
     }
 
-    async list(filters: { userId?: string | null; status?: string | null; planCode?: string | null }, page: number, size: number) {
+    async list(filters: SubscriptionFilters, page: number, size: number) {
         return this.repository.list(filters, page, size);
     }
 
@@ -794,13 +847,13 @@ export class SubscriptionService {
 
     /** It stops being current: canceled (by the owner / an admin) or expired (not renewed). */
     private async end(subscription: Subscription, status: "canceled" | "expired", manager: EntityManager, events: PendingEvents,
-                      context: EventContext = systemContext()): Promise<Subscription> {
+                      context: EventContext = systemContext(), via: "platform" | null = null): Promise<Subscription> {
         const now = new Date();
         Object.assign(subscription, { status, current_owner: null, scheduled_price_id: null, ended_at: now,
                                       canceled_at: subscription.canceled_at ?? (status === "canceled" ? now : null) });
         const saved = await this.repository.saveSubscription(subscription, manager);
         await this.repository.cancelScheduledChanges(subscription.id, manager);
-        events.add("subscription.expired", subscriptionEvent(saved, context));
+        events.add("subscription.expired", { ...subscriptionEvent(saved, context), ...(via ? { via } : {}) });
         return saved;
     }
 }

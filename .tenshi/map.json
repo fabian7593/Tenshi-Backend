@@ -1642,6 +1642,11 @@
           "access": "login"
         },
         {
+          "method": "POST",
+          "path": "/me/subscription/change/cancel",
+          "access": "login"
+        },
+        {
           "method": "GET",
           "path": "/me/subscription/change/quote",
           "access": "login"
@@ -1749,12 +1754,14 @@
         "plan_price.updated",
         "subscription.activated",
         "subscription.canceled",
+        "subscription.change_canceled",
         "subscription.changed",
         "subscription.expired",
         "subscription.past_due",
         "subscription.renewal_failed",
         "subscription.renewed",
-        "subscription.resumed"
+        "subscription.resumed",
+        "subscription.updated"
       ],
       "tables": [
         "billing_details",

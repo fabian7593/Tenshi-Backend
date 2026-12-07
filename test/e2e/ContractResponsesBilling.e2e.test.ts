@@ -200,6 +200,26 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
         expect(resumed.status).toBe(200);
         expect(resumed.body.data.resumed).toBe(true);
         fits(resumed.body, '/me/subscription/resume', 'post');
+
+        // The downgrade that waits shows in the subscription (scheduled_change typed), and POST /me/subscription/change/cancel undoes it
+        const basicPrice = plans.body.data.plans.find((plan: any) => plan.code === basicCode).prices[0].id;
+        const down = await api().post('/me/subscription/change').set(as('payer')).set('Idempotency-Key', newKey()).send({ price_id: basicPrice });
+        expect(down.body.data.change.status).toBe('scheduled');
+        const waiting = await api().get('/me/subscription').set(as('payer'));
+        expect(waiting.body.data.subscription.scheduled_change).toEqual(expect.objectContaining({ price_id: basicPrice, plan_code: basicCode }));
+        expect(waiting.body.data.subscription.payment_method).toEqual({ brand: 'visa', last4: '4242' });
+        fits(waiting.body, '/me/subscription', 'get');
+        const undone = await api().post('/me/subscription/change/cancel').set(as('payer'));
+        expect(undone.status).toBe(200);
+        expect(undone.body.data.scheduled_change).toBeNull();
+        fits(undone.body, '/me/subscription/change/cancel', 'post');
+        const nothing = await api().post('/me/subscription/change/cancel').set(as('payer'));
+        expect(nothing.status).toBe(409);
+        // A cancel with its reason fits the contract too
+        const why = await api().post('/me/subscription/cancel').set(as('payer')).send({ reason: 'switching', comment: 'Moving to another tool' });
+        expect(why.status).toBe(200);
+        fits(why.body, '/me/subscription/cancel', 'post');
+        expect((await api().post('/me/subscription/resume').set(as('payer'))).status).toBe(200);
     });
 
     it('the admin routes of the subscriptions fit the contract', async () => {
@@ -207,6 +227,8 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
         expect(list.status).toBe(200);
         expect(list.body.data.length).toBeGreaterThan(0);
         fits(list.body, '/subscriptions', 'get');
+        expect(list.body.data[0]).toEqual(expect.objectContaining({ organization_id: null, organization_name: null, plan_name: expect.any(String),
+                                                                    owner: expect.objectContaining({ id: ids.payer }) }));
         const assigned = await admin('post', '/subscriptions', { user_id: ids.other, plan_code: basicCode });
         expect(assigned.status).toBe(200);
         fits(assigned.body, '/subscriptions', 'post');
@@ -353,7 +375,7 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
     it('every billing, payments, credits, coupons, receipts and billing-details route of the web has a typed answer in openapi.json', () => {
         const document: any = JSON.parse(require('fs').readFileSync(require('path').resolve(__dirname, '../../openapi.json'), 'utf8'));
         const typed: Array<[string, string]> = [
-            ['get', '/plans'], ['get', '/me/subscription'], ['post', '/me/subscription'], ['post', '/me/subscription/cancel'], ['post', '/me/subscription/resume'],
+            ['get', '/plans'], ['get', '/me/subscription'], ['post', '/me/subscription'], ['post', '/me/subscription/cancel'], ['post', '/me/subscription/resume'], ['post', '/me/subscription/change/cancel'],
             ['post', '/me/subscription/change'], ['get', '/me/subscription/change/quote'], ['get', '/me/usage'],
             ['get', '/me/coupons'], ['get', '/me/coupons/quote'], ['post', '/me/coupons/redeem'],
             ['get', '/me/billing_details'], ['put', '/me/billing_details'],

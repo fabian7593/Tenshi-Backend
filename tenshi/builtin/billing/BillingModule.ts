@@ -49,7 +49,8 @@ export const billingModule = defineModule({
     seed: (dataSource) => seedPlans(dataSource),
     privacy: [billingPrivacyHandler],
     permissions: [
-        { module: "SUBSCRIPTION", actions: ["CREATE", "UPDATE", "GET_ALL"], description: "Manage the subscriptions" },
+        // Gifting or extending a plan is a power of the platform, never of a company (multi-tenant: the admin of a company does not get it)
+        { module: "SUBSCRIPTION", actions: ["CREATE", "UPDATE", "GET_ALL"], description: "Manage the subscriptions of the platform", scope: "platform" },
         // The catalog of plans and prices of the platform (the admin gets them)
         { module: PLAN_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the plans", scoped: false, scope: "platform" },
         { module: PLAN_PRICE_MODULE, actions: ["CREATE", "UPDATE", "DELETE"], description: "Manage the prices of the plans", scoped: false, scope: "platform" },
@@ -70,7 +71,7 @@ export const billingModule = defineModule({
         // The important changes of the catalog
         "plan.created", "plan.updated", "plan.archived", "plan.deleted",
         "plan_price.created", "plan_price.updated", "plan_price.archived", "plan_price.deleted",
-        "subscription.changed", "subscription.resumed", "coupon.redeemed", "billing_details.updated",
+        "subscription.changed", "subscription.resumed", "subscription.change_canceled", "subscription.updated", "coupon.redeemed", "billing_details.updated",
         "coupon.created", "coupon.updated", "coupon.archived", "coupon.deleted",
     ],
 });
