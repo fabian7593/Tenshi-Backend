@@ -124,7 +124,7 @@ describe('the types of the UDC lists', () => {
     const modules = config.MODULES;
 
     it('are the types of the modules that are on plus UDC.TYPES', () => {
-        expect(allowedUdcTypes()).toEqual(expect.arrayContaining(['CATEGORY', 'REGION', 'REASON', 'REFUND_REASON', 'SUBSCRIPTION_CANCEL_REASON']));
+        expect(allowedUdcTypes()).toEqual(expect.arrayContaining(['CATEGORY', 'REGION', 'REASON', 'REFUND_REASON']));
         const wasOn = modules.payments;
         modules.payments = false;
         try {

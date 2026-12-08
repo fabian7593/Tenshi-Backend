@@ -22,6 +22,7 @@ import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import JWTObject from "@TenshiJS/objects/JWTObject";
 import { changeToResponse, currentSubscriptionToResponse, quoteToResponse, redemptionToResponse, subscriptionRowsToResponse } from "@TenshiJS/builtin/billing/dtos/BillingDTO";
 import { SubscriptionError } from "@TenshiJS/billing/SubscriptionService";
+import { BusinessMetricsService, metricsRangeOf } from "@TenshiJS/billing/BusinessMetrics";
 import { BillingDetailsService } from "@TenshiJS/billing/BillingDetails";
 import { PlanIntentService } from "@TenshiJS/billing/PlanIntent";
 import { CreditPack } from "@TenshiJS/entity/CreditPack";
@@ -463,8 +464,8 @@ export default class BillingController extends ActionController {
 
     /**
      * POST /me/subscription/cancel { reason?, comment? }: it ends at the end of the current period. The optional reason (one of CANCEL_REASONS)
-     * and comment (text, cut at 500 characters) go into the event subscription.canceled and the audit; a reason that is not on the list is a 400
-     * naming the field. Without a body it works as it always did.
+     * and comment (text, cut at 500 characters) go into the subscription (cancel_reason, cancel_comment: the business metrics count them), the event
+     * subscription.canceled and the audit; a reason that is not on the list is a 400 naming the field. Without a body it works as it always did.
      */
     async cancel(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
@@ -584,6 +585,29 @@ export default class BillingController extends ActionController {
             return httpExec.successAction(rows, ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
         });
     }
+
+    /**
+     * GET /subscriptions/metrics?from=&to=&mrr_past_due= (the platform, permission subscription.metrics_read): the business metrics (MRR, ARR,
+     * counts by state and by plan, new subscriptions, trials, churn by reason, revenue and a series of 12 months). Without from and to: the last
+     * 30 days. Multi-tenant: only the platform (the super admin, or a platform role outside every company); anyone acting inside a company is a 403.
+     * Every definition is in "Business metrics" of docs/en/modules/billing.md (see BusinessMetrics.ts).
+     */
+    async metrics(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
+            if (!(await this.mayManagePlatform(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            const query = reqHandler.getRequest().query;
+            const range = metricsRangeOf(textQuery(query.from, 40), textQuery(query.to, 40));
+            if ("invalid" in range) throw new SubscriptionError("invalid_request", range.why).withFields(fieldError(range.invalid, "invalid"));
+            const pastDue = textQuery(query.mrr_past_due, 10) ?? "include";
+            if (pastDue !== "include" && pastDue !== "exclude") {
+                throw new SubscriptionError("invalid_request", "mrr_past_due must be include or exclude").withFields(fieldError("mrr_past_due", "invalid"));
+            }
+            const read = () => this.metricsService.compute(range, pastDue);
+            return httpExec.successAction(await (isMultiTenant() ? this.everyCompany(read) : read()), ConstHTTPRequest.GET_BY_ID_SUCCESS);
+        });
+    }
+
+    private readonly metricsService = new BusinessMetricsService();
 
     /**
      * POST /subscriptions (admin): assigns a plan without a payment.

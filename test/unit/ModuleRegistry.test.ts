@@ -296,7 +296,9 @@ describe('the modules of the application (src/appModules.ts)', () => {
         // The generic CRUD (entity.*) follows AUDIT.ENABLED: it is not a declared action
         expect(registry.auditedActions()).toEqual(expect.arrayContaining(['payment.refunded', 'user.logged_in', 'config.changed', 'role.permissions_changed', 'session.revoked']));
         expect(registry.auditedActions()).not.toContain('entity.created');
-        expect(registry.udcTypes()).toEqual(expect.arrayContaining(['REFUND_REASON', 'SUBSCRIPTION_CANCEL_REASON']));
+        expect(registry.udcTypes()).toEqual(expect.arrayContaining(['REFUND_REASON']));
+        // 2.1o: the reasons to cancel a subscription are CANCEL_REASONS (GET /app/capabilities), no longer a UDC type
+        expect(registry.udcTypes()).not.toContain('SUBSCRIPTION_CANCEL_REASON');
     });
 
     it('the migration folders of the modules exist', () => {

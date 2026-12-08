@@ -10,7 +10,7 @@ import { addDays, addInterval } from "tenshi/billing/Periods";
 import { CatalogPrice } from "tenshi/billing/PlanCatalog";
 import { BillingOwner, billingOwnerOf, ownerOfSubscription } from "tenshi/billing/BillingOwner";
 import { PendingEvents, subscriptionEvent } from "tenshi/billing/BillingEvents";
-import { CancelReason, EventContext } from "tenshi/events/TenshiEvents";
+import { CancelReason, EventContext, SystemCancelReason } from "tenshi/events/TenshiEvents";
 import { systemContext } from "tenshi/events/EventContext";
 import { RuleError } from "@TenshiJS/errors/RuleError";
 import { graceEndsAt, nextRetryAt, renewsAutomatically, retryDaysOf } from "tenshi/billing/RetrySchedule";
@@ -287,12 +287,14 @@ export class SubscriptionService {
                 periodStarted = start.getTime() <= now.getTime();
             }
             // A payment with no provider (a charge of 0) keeps the provider the subscription has: its saved method still renews it
-            Object.assign(current, { status: "active", past_due_since: null, cancel_at_period_end: false, canceled_at: null, provider: payment.provider ?? current.provider });
+            Object.assign(current, { status: "active", past_due_since: null, cancel_at_period_end: false, canceled_at: null, cancel_reason: null, cancel_comment: null,
+                                     provider: payment.provider ?? current.provider });
             if (!deferred) Object.assign(current, { plan_code: payment.plan_code, price_id: price?.id ?? current.price_id });
         } else {
-            if (current) await this.end(current, "canceled", manager, events, context);
+            if (current) await this.end(current, "canceled", manager, events, context, null, "plan_replaced");
             kind = "subscription.activated";
             subscription = this.newSubscription(owner, payment.plan_code, price, "active", now, periodEndOf(price, now), payment.provider);
+            if (current) subscription.replaces_subscription_id = current.id;
             if (price?.type === "prepaid") {
                 subscription.expires_at = prepaidEndOf(price, now);
                 subscription.current_period_end = this.cappedPeriodEnd(subscription, price, now);
@@ -416,7 +418,8 @@ export class SubscriptionService {
 
     /**
      * The owner cancels: it ends at the end of the current period. [why] is what the owner said (optional): it goes into the event
-     * subscription.canceled, and so into the audit and the webhooks; nothing is stored in the subscription.
+     * subscription.canceled, and so into the audit and the webhooks, and also into the subscription (cancel_reason and cancel_comment, so the
+     * business metrics can count them by reason); a resume clears them in the row, the event and the audit keep the history.
      */
     async cancelAtPeriodEnd(userId: string, context: EventContext = systemContext(),
                             why: { reason?: CancelReason; comment?: string } = {}): Promise<{ subscription: Subscription; events: PendingEvents }> {
@@ -426,7 +429,7 @@ export class SubscriptionService {
             const current = await this.repository.currentOf(owner.ownerId, manager);
             if (!current) throw new SubscriptionError("not_found", "There is no current subscription to cancel");
             if (current.cancel_at_period_end) throw new SubscriptionError("already_canceled", "The subscription already ends at the end of the period");
-            Object.assign(current, { cancel_at_period_end: true, canceled_at: new Date() });
+            Object.assign(current, { cancel_at_period_end: true, canceled_at: new Date(), cancel_reason: why.reason ?? null, cancel_comment: why.comment ?? null });
             return this.repository.saveSubscription(current, manager);
         });
         await this.stopProviderCharges(subscription);
@@ -676,7 +679,7 @@ export class SubscriptionService {
             const current = await this.repository.currentOf(ownerId, manager);
             if (!current) return { subscription: null, changed: false };
             if (current.cancel_at_period_end) return { subscription: current, changed: false };
-            Object.assign(current, { cancel_at_period_end: true, canceled_at: new Date() });
+            Object.assign(current, { cancel_at_period_end: true, canceled_at: new Date(), cancel_reason: "organization_closed", cancel_comment: null });
             return { subscription: await this.repository.saveSubscription(current, manager), changed: true };
         });
         if (result.subscription && result.changed) {
@@ -702,7 +705,8 @@ export class SubscriptionService {
                 return { subscription: current, resumable: false, resumed: false };
             }
             if (!current.cancel_at_period_end) return { subscription: current, resumable: true, resumed: false };
-            Object.assign(current, { cancel_at_period_end: false, canceled_at: null });
+            // The reason and the comment go too: a subscription that is not set to end has no reason to end (the event and the audit keep it)
+            Object.assign(current, { cancel_at_period_end: false, canceled_at: null, cancel_reason: null, cancel_comment: null });
             return { subscription: await this.repository.saveSubscription(current, manager), resumable: true, resumed: true };
         });
         if (result.subscription && result.resumed) events.add("subscription.resumed", subscriptionEvent(result.subscription, context));
@@ -759,7 +763,7 @@ export class SubscriptionService {
             const current = await this.repository.currentOf(ownerId, manager);
             if (!current) return null;
             events.add("subscription.canceled", { ...subscriptionEvent(current, context), atPeriodEnd: false });
-            return this.end(current, "canceled", manager, events, context);
+            return this.end(current, "canceled", manager, events, context, null, "organization_closed");
         });
         // Closing an organization ends the subscription now: the provider that renews it by itself (Stripe, PayPal) is ended too, after
         // the commit, so nothing is charged once the company is closed (a paused one included). Best effort: a failure is logged
@@ -783,7 +787,7 @@ export class SubscriptionService {
         const events = new PendingEvents();
         const subscription = await withTransaction(async (manager) => {
             const current = await this.repository.currentOf(owner.ownerId, manager);
-            if (current) await this.end(current, "canceled", manager, events, context, options.via ?? null);
+            if (current) await this.end(current, "canceled", manager, events, context, options.via ?? null, "admin");
             const now = new Date();
             const saved = await this.repository.saveSubscription(this.newSubscription(owner, planCode, price, "active", now, periodEnd ?? periodEndOf(price, now), null), manager);
             await this.startPeriod(saved, manager, events, context);
@@ -819,6 +823,9 @@ export class SubscriptionService {
             if (changes.cancel_at_period_end !== undefined) {
                 if (typeof changes.cancel_at_period_end !== "boolean") throw new SubscriptionError("invalid_request", "cancel_at_period_end must be true or false");
                 found.cancel_at_period_end = changes.cancel_at_period_end;
+                // An admin who sets it to end is the reason; one who undoes it clears what the owner said (the event and the audit keep it)
+                if (changes.cancel_at_period_end) Object.assign(found, { cancel_reason: found.cancel_reason ?? "admin" });
+                else Object.assign(found, { cancel_reason: null, cancel_comment: null });
             }
             if (changes.status !== undefined) {
                 if (changes.status !== "canceled" && changes.status !== "expired") {
@@ -826,7 +833,7 @@ export class SubscriptionService {
                 }
                 if (!isCurrent(found)) throw new SubscriptionError("invalid_request", "The subscription already ended");
                 if (changes.status === "canceled") events.add("subscription.canceled", { ...subscriptionEvent(found, context), atPeriodEnd: false, ...viaPart });
-                return this.end(found, changes.status, manager, events, context, via);
+                return this.end(found, changes.status, manager, events, context, via, "admin");
             }
             const saved = await this.repository.saveSubscription(found, manager);
             // What an admin changed by hand is written to the audit (the names of the fields, never more)
@@ -1100,7 +1107,7 @@ export class SubscriptionService {
             found.provider_subscription_id = null;
             return { subscription: await this.repository.saveSubscription(found, manager), events, openingCharge: false };
         }
-        return { subscription: await this.end(found, "canceled", manager, events), events, openingCharge: false };
+        return { subscription: await this.end(found, "canceled", manager, events, systemContext(), null, "provider_canceled"), events, openingCharge: false };
     }
 
     async list(filters: SubscriptionFilters, page: number, size: number) {
@@ -1120,7 +1127,7 @@ export class SubscriptionService {
         return Object.assign(new Subscription(), {
             user_id: owner.userId, plan_code: planCode, price_id: price?.id ?? null, expires_at: null, expiry_notified_at: null,
             scheduled_price_id: null, credit_balance: 0, status, current_owner: owner.ownerId, tenant_id: owner.tenantId,
-            current_period_start: start, current_period_end: end, cancel_at_period_end: false, canceled_at: null, past_due_since: null,
+            current_period_start: start, current_period_end: end, cancel_at_period_end: false, canceled_at: null, cancel_reason: null, cancel_comment: null, replaces_subscription_id: null, past_due_since: null,
             ended_at: null, provider, provider_subscription_id: null, payment_method_ref: null, created_date: start, updated_date: start,
         });
     }
@@ -1148,12 +1155,16 @@ export class SubscriptionService {
         });
     }
 
-    /** It stops being current: canceled (by the owner / an admin) or expired (not renewed). */
+    /**
+     * It stops being current: canceled (by the owner / an admin) or expired (not renewed). [reason] is why the PLATFORM ended it (see
+     * SYSTEM_CANCEL_REASONS); what the owner said when it canceled at the end of the period stays (cancel_reason is only filled when it is empty).
+     */
     private async end(subscription: Subscription, status: "canceled" | "expired", manager: EntityManager, events: PendingEvents,
-                      context: EventContext = systemContext(), via: "platform" | null = null): Promise<Subscription> {
+                      context: EventContext = systemContext(), via: "platform" | null = null, reason: SystemCancelReason | null = null): Promise<Subscription> {
         const now = new Date();
         Object.assign(subscription, { status, current_owner: null, scheduled_price_id: null, ended_at: now,
-                                      canceled_at: subscription.canceled_at ?? (status === "canceled" ? now : null) });
+                                      canceled_at: subscription.canceled_at ?? (status === "canceled" ? now : null),
+                                      cancel_reason: status === "canceled" ? (subscription.cancel_reason ?? reason) : subscription.cancel_reason });
         const saved = await this.repository.saveSubscription(subscription, manager);
         await this.repository.cancelScheduledChanges(subscription.id, manager);
         events.add("subscription.expired", { ...subscriptionEvent(saved, context), ...(via ? { via } : {}) });

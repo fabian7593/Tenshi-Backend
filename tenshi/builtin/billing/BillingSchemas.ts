@@ -1,4 +1,6 @@
 import { namedSchema } from "@TenshiJS/openapi/NamedSchemas";
+import { CANCEL_REASONS } from "@TenshiJS/events/TenshiEvents";
+import { CHURN_REASON_KEYS } from "@TenshiJS/billing/BusinessMetrics";
 
 /*
     The contract of the answers of billing (B6, part 2): plans and prices, the subscription of the user (with its dates), the
@@ -298,7 +300,7 @@ export const UPDATE_SUBSCRIPTION_BODY = {
 export const CANCEL_SUBSCRIPTION_BODY = {
     type: "object",
     properties: {
-        reason: { type: "string", enum: ["too_expensive", "missing_features", "not_using", "switching", "other"], description: "Why the owner cancels (kept in the event subscription.canceled and the audit)" },
+        reason: { type: "string", enum: [...CANCEL_REASONS], description: "Why the owner cancels (GET /app/capabilities billing.cancel_reasons is the list). Kept in the subscription (cancel_reason, counted by GET /subscriptions/metrics), in the event subscription.canceled and in the audit" },
         comment: { type: "string", description: "Free text; trimmed and cut at 500 characters" },
     },
 };
@@ -378,6 +380,57 @@ export const CHANGE_QUOTE = namedSchema("ChangeQuote", {
 export const RESUME_RESULT = namedSchema("ResumeResult", {
     type: "object", required: [...SUBSCRIPTION_REQUIRED, "resumed"],
     properties: { ...SUBSCRIPTION_FIELDS, resumed: { type: "boolean", description: "false: it was not set to end (nothing to undo)" } },
+});
+
+const MONEY_BY_CURRENCY = (description: string) => ({
+    type: "object", description: `${description} By currency, in minor units: { "USD": 12000, "CRC": 450000 }. Amounts of different currencies are never added; {} when there is none`,
+    additionalProperties: { type: "integer" },
+});
+
+/** GET /subscriptions/metrics (the platform). */
+export const SUBSCRIPTION_METRICS = namedSchema("SubscriptionMetrics", {
+    type: "object",
+    required: ["generated_at", "tenancy", "counted_by", "range", "mrr_past_due", "mrr", "arr", "counts", "plans", "new_subscriptions", "trials_started", "trials_converted",
+               "conversion_rate", "churned", "churned_by_reason", "active_at_start", "churn_rate", "revenue", "series"],
+    properties: {
+        generated_at: date("When it was calculated (the answer is kept 60 seconds when the module cache is on)"),
+        tenancy: { type: "string", enum: ["single", "multi"] },
+        counted_by: { type: "string", enum: ["organization", "user"], description: "What a count counts: a company (multi-tenant mode) or an account (single mode). Every owner has at most one current subscription" },
+        range: { type: "object", required: ["from", "to"], description: "The range the \"in the range\" fields are about: from included, to excluded", properties: { from: date(), to: date() } },
+        mrr_past_due: { type: "string", enum: ["include", "exclude"], description: "Whether a past_due subscription still in its grace days is in mrr (the query mrr_past_due)" },
+        mrr: MONEY_BY_CURRENCY("Monthly recurring revenue now: the price the next renewal charges (the current price minus the recurring discount of the coupon, never minus the credit), normalized to a month, of every active subscription and, with mrr_past_due include, every past_due one in its grace days. No trials, no paused ones, no prepaid or lifetime prices."),
+        arr: MONEY_BY_CURRENCY("Annual recurring revenue: mrr x 12."),
+        counts: {
+            type: "object", required: ["active", "trialing", "past_due", "cancel_scheduled", "paused"],
+            description: "The current subscriptions now. A paused one (the company is suspended) is only in paused; cancel_scheduled are the ones that end at the end of the period (they are also in active, trialing or past_due)",
+            properties: { active: integer(), trialing: integer(), past_due: integer(), cancel_scheduled: integer(), paused: integer() },
+        },
+        plans: {
+            type: "array", description: "By plan: the subscribers (active and past_due, not paused) and their mrr",
+            items: { type: "object", required: ["plan_code", "plan_name", "subscribers", "mrr"], properties: {
+                plan_code: text(), plan_name: maybeText("null when the plan no longer exists"), subscribers: integer(), mrr: MONEY_BY_CURRENCY("The mrr of the plan."),
+            } },
+        },
+        new_subscriptions: integer("New paid subscriptions in the range: not one that started as a free trial (those are trials_started and, when they pay, trials_converted) and not one that replaces another because the owner bought another plan. New customers that pay in the range = new_subscriptions + trials_converted"),
+        trials_started: integer("Free trials that started in the range"),
+        trials_converted: integer("Free trials whose first paid period started in the range (a charge of 0, a coupon of 100 % or a credit, counts as paid)"),
+        conversion_rate: { type: ["number", "null"], description: "trials_converted / trials_started of the range (0 to 1, 4 decimals); null when no trial started" },
+        churned: integer("Subscriptions that ended (canceled or expired) in the range. Not churn: a free trial that ended without ever paying, and a subscription that another plan bought by the same owner replaced (plan_replaced)"),
+        churned_by_reason: {
+            type: "object", required: [...CHURN_REASON_KEYS], description: "churned by why: what the owner chose (too_expensive, missing_features, not_using, switching, other), what the platform did " +
+                "(organization_closed, admin, provider_canceled), unknown (canceled with no reason), expired_unpaid (the renewal never got paid) and expired (a prepaid or lifetime subscription whose periods ended). The values add up to churned",
+            properties: Object.fromEntries(CHURN_REASON_KEYS.map(key => [key, integer()])),
+        },
+        active_at_start: integer("The paying subscriptions on the first day of the range (started before, not ended, past their trial): the base of churn_rate"),
+        churn_rate: { type: ["number", "null"], description: "churned / active_at_start (0 to 1, 4 decimals); null when there were none at the start" },
+        revenue: MONEY_BY_CURRENCY("What was charged with success in the range minus what was refunded in it (payments of plans and of packs of credits; a charge of 0 has no payment and adds 0). It is empty when the module payments is off."),
+        series: {
+            type: "array", description: "The last 12 calendar months of the clock of the server, the current one included, oldest first. The mrr of a past month is not kept: only the one of now is given",
+            items: { type: "object", required: ["month", "new", "churned", "revenue"], properties: {
+                month: text("\"2026-12\""), new: integer(), churned: integer(), revenue: MONEY_BY_CURRENCY("The revenue of the month."),
+            } },
+        },
+    },
 });
 
 /** A coupon an owner redeemed (POST /me/coupons/redeem, GET /me/coupons). */

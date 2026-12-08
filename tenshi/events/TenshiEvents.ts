@@ -290,4 +290,15 @@ export interface SubscriptionEventPayload {
 export const CANCEL_REASONS = ["too_expensive", "missing_features", "not_using", "switching", "other"] as const;
 export type CancelReason = typeof CANCEL_REASONS[number];
 
+/**
+ * Why the PLATFORM ended a subscription (stored in subscriptions.cancel_reason next to what the owner chose; the owner never sends them):
+ * the company was closed, an admin canceled it or replaced it by another plan, a payment of another plan replaced it, or the provider
+ * (Stripe, PayPal) canceled it.
+ */
+export const SYSTEM_CANCEL_REASONS = ["organization_closed", "admin", "plan_replaced", "provider_canceled"] as const;
+export type SystemCancelReason = typeof SYSTEM_CANCEL_REASONS[number];
+
+/** What subscriptions.cancel_reason can hold. */
+export type StoredCancelReason = CancelReason | SystemCancelReason;
+
 export type TenshiEventName = keyof TenshiEventMap;

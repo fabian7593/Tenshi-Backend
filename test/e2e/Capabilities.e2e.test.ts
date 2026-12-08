@@ -99,7 +99,7 @@ describeWithDb('e2e: GET /app/capabilities', () => {
     it('billing says when the card of a free trial is asked (live), and is null when the module billing is off', async () => {
         const saved = config.PLANS.TRIAL_PAYMENT_METHOD;
         try {
-            expect((await get()).body.data.billing).toEqual({ trial_payment_method: 'end', renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null });
+            expect((await get()).body.data.billing).toEqual({ trial_payment_method: 'end', renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null, cancel_reasons: ['too_expensive', 'missing_features', 'not_using', 'switching', 'other'] });
             config.PLANS.TRIAL_PAYMENT_METHOD = 'start';
             resetCapabilitiesCacheForTests();
             expect((await get()).body.data.billing).toEqual(expect.objectContaining({ trial_payment_method: 'start' }));

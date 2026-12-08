@@ -190,6 +190,16 @@ describeWithDb('e2e B1 multi-tenant: the plan, the counters and the coupons belo
         expect(unchanged.plan_code).toBe('pro');
         expect(unchanged.current_period_end!.getFullYear()).toBeLessThan(2099);
         expect(await ds.getRepository(Subscription).count({ where: { tenant_id: orgs.A, current_owner: orgs.A } })).toBe(1);
+
+        // 2.1o: the business metrics are the platform's too (revenue of every company): the admin of a company and its members get a 403
+        expect((await api().get('/subscriptions/metrics').set(as('adminA'))).status).toBe(403);
+        expect((await api().get('/subscriptions/metrics').set(as('ownerA'))).status).toBe(403);
+        expect((await api().get('/subscriptions/metrics').set(as('memberA'))).status).toBe(403);
+        // The super admin acting inside a company still reads them (it is the platform), counted by company
+        const metrics = await api().get('/subscriptions/metrics').set(as('root'));
+        expect(metrics.status).toBe(200);
+        expect(metrics.body.data).toEqual(expect.objectContaining({ tenancy: 'multi', counted_by: 'organization' }));
+        expect(metrics.body.data.counts.active).toBeGreaterThanOrEqual(1);
     });
 
     it('a role that is NOT the super admin, with the permission of the module SUBSCRIPTION and acting outside every company, reaches the subscriptions of all of them', async () => {
@@ -215,6 +225,16 @@ describeWithDb('e2e B1 multi-tenant: the plan, the counters and the coupons belo
             expect((await api().put(`/subscriptions/${subscriptionA}`).set(as('platformRole')).send({ cancel_at_period_end: false })).status).toBe(200);
             // It has no permission to give a plan (subscription.create): the module still decides
             expect((await api().post('/subscriptions').set(as('platformRole')).send({ organization_id: orgs.A, plan_code: 'business' })).status).toBe(403);
+            // 2.1o: listing the subscriptions does not show the revenue: the metrics have their own permission
+            expect((await api().get('/subscriptions/metrics').set(as('platformRole'))).status).toBe(403);
+            const revokeMetrics = await grantForTest(roleCode, ['subscription.metrics_read']);
+            try {
+                const metrics = await api().get('/subscriptions/metrics').set(as('platformRole'));
+                expect(metrics.status).toBe(200);
+                expect(metrics.body.data.tenancy).toBe('multi');
+            } finally {
+                await revokeMetrics();
+            }
         } finally {
             await revoke();
             await ds.query('DELETE FROM roles WHERE code = ?', [roleCode]);

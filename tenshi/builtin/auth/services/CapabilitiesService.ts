@@ -2,6 +2,7 @@ import { AppConfig } from "@TenshiJS/config/ConfigManager";
 import { configuredOAuthProviders } from "@TenshiJS/oauth/OAuthConfig";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
+import { CANCEL_REASONS } from "@TenshiJS/events/TenshiEvents";
 import EmailService from "@TenshiJS/services/EmailServices/EmailService";
 import { availableEmailLanguages, availableHtmlTemplates } from "@TenshiJS/utils/htmlTemplateUtils";
 import { allEmailDefinitions } from "@TenshiJS/services/EmailServices/EmailCatalog";
@@ -57,9 +58,10 @@ export interface Capabilities {
      * What a web needs to build the billing screens (null when the module billing is off): trial_payment_method is the live
      * PLANS.TRIAL_PAYMENT_METHOD, "end" (the trial starts with no card) or "start" (the checkout saves a card first); renewal_notice_days is
      * PLANS.RENEWAL_NOTICE_DAYS (0 = no notice to pay the next period); paypal_renewal is PAYMENTS.PROVIDERS.PAYPAL.RENEWAL ("manual" or
-     * "automatic") while PayPal is on, null when it is not.
+     * "automatic") while PayPal is on, null when it is not; cancel_reasons are the reasons POST /me/subscription/cancel accepts (CANCEL_REASONS), in the
+     * order the cancel form shows them: the one list, there is no other source.
      */
-    billing: { trial_payment_method: "end" | "start"; renewal_notice_days: number; paypal_renewal: "manual" | "automatic" | null } | null;
+    billing: { trial_payment_method: "end" | "start"; renewal_notice_days: number; paypal_renewal: "manual" | "automatic" | null; cancel_reasons: string[] } | null;
     /** PRIVACY.REQUIRED_CONSENTS: the consents the sign-up form asks, each at the version in force ([] = none) */
     required_consents: Array<{ type: string; version: string }>;
     /** The policy of the open sessions (AUTH.SESSIONS) */
@@ -116,6 +118,7 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
             trial_payment_method: config.PLANS.TRIAL_PAYMENT_METHOD,
             renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS,
             paypal_renewal: isModuleActive("payments") && config.PAYMENTS.PROVIDERS.PAYPAL?.ENABLED === true ? (config.PAYMENTS.PROVIDERS.PAYPAL.RENEWAL === "automatic" ? "automatic" : "manual") : null,
+            cancel_reasons: [...CANCEL_REASONS],
         } : null,
         required_consents: config.PRIVACY.REQUIRED_CONSENTS.map(item => ({ type: item.type, version: item.version })),
         sessions: { max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT },

@@ -1750,6 +1750,11 @@
           "method": "PUT",
           "path": "/subscriptions/{id}",
           "access": "subscription.update"
+        },
+        {
+          "method": "GET",
+          "path": "/subscriptions/metrics",
+          "access": "subscription.metrics_read"
         }
       ],
       "events": [

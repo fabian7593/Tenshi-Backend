@@ -22,7 +22,7 @@ class CapabilitiesRoutes extends GenericRoutes {
             description: "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: " +
                 "registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), " +
                 "two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), " +
-                "billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\", renewal_notice_days and paypal_renewal), required_consents (PRIVACY.REQUIRED_CONSENTS), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. " +
+                "billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\", renewal_notice_days, paypal_renewal and cancel_reasons), required_consents (PRIVACY.REQUIRED_CONSENTS), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. " +
                 "It is kept for 5 seconds (Cache-Control: public, max-age=5).",
             response: {
                 type: "object",
@@ -55,6 +55,7 @@ class CapabilitiesRoutes extends GenericRoutes {
                             trial_payment_method: { type: "string", enum: ["end", "start"] },
                             renewal_notice_days: { type: "integer", minimum: 0 },
                             paypal_renewal: { type: ["string", "null"], enum: ["manual", "automatic", null], description: "manual, automatic, or null when PayPal is off" },
+                            cancel_reasons: { type: "array", items: { type: "string" }, description: "The reasons POST /me/subscription/cancel accepts in reason (the cancel form offers them in this order): too_expensive, missing_features, not_using, switching, other. The only list: the web does not keep its own" },
                         },
                     },
                     required_consents: {
@@ -79,7 +80,7 @@ class CapabilitiesRoutes extends GenericRoutes {
                 registration: true, require_email_confirmation: true, password_recovery: true, two_factor: true,
                 oauth_providers: ["github", "google"], tenancy: "single",
                 saas: { shape: "personal", signup_creates_organization: false, users_can_create_organizations: false, max_owned_organizations: 5, seats: false, org_custom_roles: false, members_direct_add: false, support_access: "off", support_session_minutes: 60, org_branding: "off", sub_accounts: false },
-                billing: { trial_payment_method: "end", renewal_notice_days: 7, paypal_renewal: "manual" },
+                billing: { trial_payment_method: "end", renewal_notice_days: 7, paypal_renewal: "manual", cancel_reasons: ["too_expensive", "missing_features", "not_using", "switching", "other"] },
                 required_consents: [{ type: "terms", version: "2026-01" }, { type: "privacy", version: "2026-01" }],
                 sessions: { max_per_user: 0, on_limit: "close_oldest" },
                 news_emails: true, languages: ["en", "es"],

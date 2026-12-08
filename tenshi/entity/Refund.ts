@@ -7,6 +7,7 @@ import { bigintAsNumber } from "tenshi/entity/Payment";
  */
 @Entity("refunds")
 @Index("IDX_refunds_payment", ["payment_id"])
+@Index("IDX_refunds_status_created", ["status", "created_date"])
 @Index("IDX_refunds_idempotency_key", ["idempotency_key"], { unique: true })
 export class Refund {
   @PrimaryGeneratedColumn({ type: "int", unsigned: true })

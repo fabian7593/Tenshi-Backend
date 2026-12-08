@@ -5,7 +5,7 @@ import { IDEMPOTENCY_KEY_HEADERS } from "@TenshiJS/openapi/RouteRegistry";
 import { routeRateLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
 import {
     ASSIGN_SUBSCRIPTION_BODY, BILLING_DETAILS, CANCEL_SUBSCRIPTION_BODY, CHANGE_QUOTE, CHANGE_RESULT, COUPON_QUOTE, COUPON_REDEMPTION, CURRENT_SUBSCRIPTION, MY_COUPONS,
-    MY_SUBSCRIPTION, PLAN_INTENT, PLAN_INTENT_BODY, PLANS_LIST, RESUME_RESULT, SUBSCRIBE_BODY, SUBSCRIBE_RESULT, SUBSCRIPTION, SUBSCRIPTION_ROW, UPDATE_SUBSCRIPTION_BODY, USAGE,
+    MY_SUBSCRIPTION, PLAN_INTENT, PLAN_INTENT_BODY, PLANS_LIST, RESUME_RESULT, SUBSCRIBE_BODY, SUBSCRIBE_RESULT, SUBSCRIPTION, SUBSCRIPTION_METRICS, SUBSCRIPTION_ROW, UPDATE_SUBSCRIPTION_BODY, USAGE,
 } from "@TenshiJS/builtin/billing/BillingSchemas";
 /*
     The examples of the answers (the mock servers and the contract tests of a client use them).
@@ -59,6 +59,20 @@ const CHANGE_EXAMPLE = {
 /** Permission module of the admin routes of the subscriptions. */
 export const SUBSCRIPTION_MODULE = "SUBSCRIPTION";
 
+/** Phase 2.1o: who reads the business metrics of the platform (GET /subscriptions/metrics): revenue is not what whoever lists subscriptions needs to see. */
+export const SUBSCRIPTION_METRICS_PERMISSION = "subscription.metrics_read";
+
+const METRICS_EXAMPLE = {
+    generated_at: DATE, tenancy: "multi", counted_by: "organization", range: { from: "2026-11-01T00:00:00.000Z", to: DATE }, mrr_past_due: "include",
+    mrr: { USD: 12000, CRC: 450000 }, arr: { USD: 144000, CRC: 5400000 },
+    counts: { active: 18, trialing: 4, past_due: 2, cancel_scheduled: 3, paused: 1 },
+    plans: [{ plan_code: "pro", plan_name: "Pro", subscribers: 14, mrr: { USD: 9800 } }, { plan_code: "business", plan_name: "Business", subscribers: 6, mrr: { USD: 2200, CRC: 450000 } }],
+    new_subscriptions: 9, trials_started: 6, trials_converted: 4, conversion_rate: 0.6667,
+    churned: 3, churned_by_reason: { too_expensive: 1, missing_features: 0, not_using: 1, switching: 0, other: 0, organization_closed: 0, admin: 0, provider_canceled: 0, unknown: 0, expired_unpaid: 1, expired: 0 },
+    active_at_start: 16, churn_rate: 0.1875, revenue: { USD: 11300, CRC: 450000 },
+    series: [{ month: "2026-11", new: 8, churned: 2, revenue: { USD: 10500, CRC: 450000 } }, { month: "2026-12", new: 1, churned: 1, revenue: { USD: 800 } }],
+};
+
 /**
  * Plans, subscriptions and quotas.
  *
@@ -83,6 +97,7 @@ export const SUBSCRIPTION_MODULE = "SUBSCRIPTION";
  *   (B1, multi-tenant: they are of the organization; subscribe, change, cancel and redeem need organization.billing)
  *   GET  /me/usage                      the quotas of the plan: used, remaining, when they reset
  *   GET  /subscriptions?user_id=&status=&plan_code=&organization_id=&q=      admin, module SUBSCRIPTION (GET_ALL)
+ *   GET  /subscriptions/metrics?from=&to=&mrr_past_due=      the business metrics of the platform (subscription.metrics_read)
  *   POST /subscriptions { user_id | organization_id, plan_code, current_period_end? }   admin: assign a plan (CREATE)
  *   PUT  /subscriptions/:id { plan_code?, current_period_end?, cancel_at_period_end?, status? }   admin (UPDATE)
  *   (multi-tenant: these routes are of the platform: the super admin, or a platform role acting outside every company, reaches the
@@ -96,9 +111,10 @@ class BillingRoutes extends GenericRoutes {
         super(new BillingController(), "/subscriptions");
     }
 
-    private handler(req: Request, res: Response, method: string, module: string | null = null): RequestHandler {
+    private handler(req: Request, res: Response, method: string, module: string | null = null, permission: string | null = null): RequestHandler {
         const builder = new RequestHandlerBuilder(res, req).setMethod(method);
         if (module) builder.isValidateRole(module);
+        if (permission) builder.requirePermission(permission);
         return builder.build();
     }
 
@@ -127,6 +143,7 @@ class BillingRoutes extends GenericRoutes {
         this.router.get("/me/usage", (req: Request, res: Response) => controller().usage(this.handler(req, res, "getMyUsage")));
 
         this.router.get(admin, (req: Request, res: Response) => controller().list(this.handler(req, res, "listSubscriptions", SUBSCRIPTION_MODULE)));
+        this.router.get(`${admin}/metrics`, (req: Request, res: Response) => controller().metrics(this.handler(req, res, "getSubscriptionMetrics", null, SUBSCRIPTION_METRICS_PERMISSION)));
         this.router.post(admin, (req: Request, res: Response) => controller().assign(this.handler(req, res, "assignSubscription", SUBSCRIPTION_MODULE)));
         this.router.put(`${admin}/:id`, (req: Request, res: Response) => controller().update(this.handler(req, res, "updateSubscription", SUBSCRIPTION_MODULE)));
 
@@ -201,7 +218,8 @@ class BillingRoutes extends GenericRoutes {
         this.describe("post", "/me/subscription/cancel", {
             summary: "Cancel at the end of the current period (the plan works until then; nothing is refunded)",
             description: "The body is optional: { reason?, comment? }. reason is one of too_expensive, missing_features, not_using, switching, other (any other value is a 400 naming the field); " +
-                "comment is free text, trimmed and cut at 500 characters. Both are kept in the event subscription.canceled and the audit (nothing is stored in the subscription). " +
+                "comment is free text, trimmed and cut at 500 characters. Both are kept in the subscription (cancel_reason and cancel_comment: GET /subscriptions/metrics counts the cancellations by reason; POST /me/subscription/resume clears them there), " +
+                "in the event subscription.canceled and in the audit (those two keep the history). GET /app/capabilities billing.cancel_reasons lists the reasons the form offers. " +
                 "Without a body it works as it always did. Multi-tenant: needs organization.billing.",
             response: SUBSCRIPTION,
             responseExample: { ...SUBSCRIPTION_EXAMPLE, cancel_at_period_end: true, canceled_at: DATE },
@@ -276,6 +294,22 @@ class BillingRoutes extends GenericRoutes {
             },
             response: { type: "array", items: SUBSCRIPTION_ROW },
             responseExample: [SUBSCRIPTION_ROW_EXAMPLE],
+        });
+        this.describe("get", `${admin}/metrics`, {
+            summary: "The business metrics of the platform: MRR, ARR, subscriptions by state and plan, trials, churn by reason, revenue and 12 months",
+            description: "A route of the platform (permission subscription.metrics_read; multi-tenant mode: the super admin, or a platform role outside every company; anyone acting inside a company gets a 403). " +
+                "Amounts are minor units BY CURRENCY ({ \"USD\": 12000, \"CRC\": 450000 }): amounts of different currencies are never added. " +
+                "mrr is what the next renewal of every active subscription charges, per month (a year is divided by 12), with the price the subscription is on now minus the recurring discount of its coupon and never minus its credit; " +
+                "a past_due subscription still in its grace days counts unless mrr_past_due is exclude; trials, paused companies and prepaid or lifetime prices do not. arr is mrr x 12. " +
+                "counts, plans and mrr are about NOW; the rest (new_subscriptions, trials_started, trials_converted, conversion_rate, churned, churned_by_reason, churn_rate, revenue) is about the range from..to " +
+                "(a date alone means the whole day in UTC; the default is the last 30 days; at most 366 days). series is the last 12 calendar months. " +
+                "The definitions (MRR, ARR, churn, conversion, revenue) are in \"Business metrics\" of the billing guide. A 400 names the field when from, to or mrr_past_due is wrong. Kept 60 seconds when the module cache is on.",
+            query: {
+                from: { type: "string", description: "Start of the range (ISO 8601, a date alone is 00:00 UTC). Default: 30 days before to" },
+                to: { type: "string", description: "End of the range (ISO 8601; a date alone includes that whole day). Default: now" },
+                mrr_past_due: { type: "string", enum: ["include", "exclude"], description: "Whether a past_due subscription in its grace days counts in the mrr (default include)" },
+            },
+            response: SUBSCRIPTION_METRICS, responseExample: METRICS_EXAMPLE,
         });
         this.describe("post", admin, {
             summary: "Assign a plan to a company (multi-tenant) or a user (single) without a payment (admin)",

@@ -169,7 +169,7 @@ describeWithDb('e2e: review of every module route (right role, role without perm
     it('udc: the types come from the modules and UDC.TYPES (checked on create and edit), metadata is a JSON object', async () => {
         const types = await api().get('/udc/types').set(as('analyst'));
         expect(types.status).toBe(200);
-        expect(types.body.data).toEqual(expect.arrayContaining(['CATEGORY', 'REGION', 'REASON', 'REFUND_REASON', 'SUBSCRIPTION_CANCEL_REASON']));
+        expect(types.body.data).toEqual(expect.arrayContaining(['CATEGORY', 'REGION', 'REASON', 'REFUND_REASON']));
         expect((await api().get('/udc/types').set(as('customer'))).status).toBe(403);
 
         // The fixed list of another project is gone: any type that no module declares is refused

@@ -49,7 +49,7 @@
                 "capabilities"
               ]
             },
-            "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\", renewal_notice_days and paypal_renewal), required_consents (PRIVACY.REQUIRED_CONSENTS), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5)."
+            "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\", renewal_notice_days, paypal_renewal and cancel_reasons), required_consents (PRIVACY.REQUIRED_CONSENTS), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5)."
           },
           "response": []
         },
@@ -3113,7 +3113,7 @@
                 }
               }
             },
-            "description": "The body is optional: { reason?, comment? }. reason is one of too_expensive, missing_features, not_using, switching, other (any other value is a 400 naming the field); comment is free text, trimmed and cut at 500 characters. Both are kept in the event subscription.canceled and the audit (nothing is stored in the subscription). Without a body it works as it always did. Multi-tenant: needs organization.billing."
+            "description": "The body is optional: { reason?, comment? }. reason is one of too_expensive, missing_features, not_using, switching, other (any other value is a 400 naming the field); comment is free text, trimmed and cut at 500 characters. Both are kept in the subscription (cancel_reason and cancel_comment: GET /subscriptions/metrics counts the cancellations by reason; POST /me/subscription/resume clears them there), in the event subscription.canceled and in the audit (those two keep the history). GET /app/capabilities billing.cancel_reasons lists the reasons the form offers. Without a body it works as it always did. Multi-tenant: needs organization.billing."
           },
           "response": []
         },
@@ -3892,6 +3892,53 @@
               }
             },
             "description": "Multi-tenant mode: a route of the platform. The super admin, or a platform role outside every company, changes the subscription of any company (the audit says via platform when it is not its active one); anyone acting inside a company gets a 403. status canceled or expired ends it now."
+          },
+          "response": []
+        },
+        {
+          "name": "The business metrics of the platform: MRR, ARR, subscriptions by state and plan, trials, churn by reason, revenue and 12 months",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/subscriptions/metrics",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "subscriptions",
+                "metrics"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "mrr_past_due",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "A route of the platform (permission subscription.metrics_read; multi-tenant mode: the super admin, or a platform role outside every company; anyone acting inside a company gets a 403). Amounts are minor units BY CURRENCY ({ \"USD\": 12000, \"CRC\": 450000 }): amounts of different currencies are never added. mrr is what the next renewal of every active subscription charges, per month (a year is divided by 12), with the price the subscription is on now minus the recurring discount of its coupon and never minus its credit; a past_due subscription still in its grace days counts unless mrr_past_due is exclude; trials, paused companies and prepaid or lifetime prices do not. arr is mrr x 12. counts, plans and mrr are about NOW; the rest (new_subscriptions, trials_started, trials_converted, conversion_rate, churned, churned_by_reason, churn_rate, revenue) is about the range from..to (a date alone means the whole day in UTC; the default is the last 30 days; at most 366 days). series is the last 12 calendar months. The definitions (MRR, ARR, churn, conversion, revenue) are in \"Business metrics\" of the billing guide. A 400 names the field when from, to or mrr_past_due is wrong. Kept 60 seconds when the module cache is on."
           },
           "response": []
         }

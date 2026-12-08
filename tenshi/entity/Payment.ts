@@ -24,6 +24,7 @@ export const bigintAsNumber = {
 @Index("IDX_payments_user", ["user_id", "created_date"])
 @Index("IDX_payments_status_created", ["status", "created_date"])
 @Index("IDX_payments_price", ["price_id"])
+@Index("IDX_payments_succeeded", ["succeeded_at"])
 export class Payment {
   @PrimaryGeneratedColumn({ type: "int", unsigned: true })
   id: number;

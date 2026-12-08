@@ -34,14 +34,8 @@ async function runSeed() {
         ];
         await udcRepository.upsert(categories, ["code"]);
 
-        // Reasons to cancel a subscription (a type the module billing declares)
-        const cancelReasons = [
-            { name: "Too expensive", code: "CANCEL_TOO_EXPENSIVE", type: "SUBSCRIPTION_CANCEL_REASON" },
-            { name: "Not using it", code: "CANCEL_NOT_USING", type: "SUBSCRIPTION_CANCEL_REASON" },
-            { name: "Missing a feature", code: "CANCEL_MISSING_FEATURE", type: "SUBSCRIPTION_CANCEL_REASON" },
-            { name: "Other", code: "CANCEL_OTHER", type: "SUBSCRIPTION_CANCEL_REASON" },
-        ];
-        await udcRepository.upsert(cancelReasons, ["code"]);
+        // The reasons to cancel a subscription are NOT here: the only list is CANCEL_REASONS (tenshi/events/TenshiEvents.ts), which
+        // GET /app/capabilities gives to the cancel form (billing.cancel_reasons)
 
         console.log("General seed done!");
     } finally {

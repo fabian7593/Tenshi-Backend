@@ -25,7 +25,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | queue | optional, on by default | - | 4 | 1 |
 | webhooks | optional | queue | 10 | 2 |
 | preferences | optional, on by default | - | 3 | 1 |
-| billing | optional, on by default | - | 37 | 15 |
+| billing | optional, on by default | - | 38 | 15 |
 | payments | optional | billing, queue | 23 | 6 |
 | credits | optional | billing | 16 | 6 |
 | vector | optional | - | 0 | 1 |
@@ -499,6 +499,7 @@ Plans, subscriptions and quotas
   - GET /subscriptions [role:SUBSCRIPTION]
   - POST /subscriptions [role:SUBSCRIPTION]
   - PUT /subscriptions/{id} [subscription.update]
+  - GET /subscriptions/metrics [subscription.metrics_read]
 
 ## payments
 

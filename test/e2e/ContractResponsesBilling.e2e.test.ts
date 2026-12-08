@@ -21,6 +21,7 @@ import { resetAI } from '@TenshiJS/ai/AI';
 import { FakeProvider as FakeAI } from '@TenshiJS/ai/providers/FakeProvider';
 import { resetCapabilitiesCacheForTests } from '@TenshiJS/builtin/auth/services/CapabilitiesService';
 import { FAKE_TOKENS } from '@TenshiJS/payments/providers/FakeProvider';
+import { CANCEL_REASONS } from 'tenshi/events/TenshiEvents';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
 import { deleteBillingRecordsOf } from '../support/billing';
@@ -235,6 +236,10 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
         const updated = await admin('put', `/subscriptions/${assigned.body.data.id}`, { cancel_at_period_end: true });
         expect(updated.status).toBe(200);
         fits(updated.body, '/subscriptions/{id}', 'put');
+        // 2.1o: the business metrics of the platform (a range of its own, so the module cache never answers another one)
+        const metrics = await admin('get', `/subscriptions/metrics?from=2026-01-01&to=2026-06-0${1 + (Date.now() % 9)}`);
+        expect(metrics.status).toBe(200);
+        fits(metrics.body, '/subscriptions/metrics', 'get');
     });
 
     it('the trial in both modes, the payments (mine and admin) and the capabilities fit the contract', async () => {
@@ -247,7 +252,7 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
                 config.PLANS.TRIAL_PAYMENT_METHOD = mode;
                 resetCapabilitiesCacheForTests();
                 const caps = await api().get('/app/capabilities').set('x-api-key', apiKey);
-                expect(caps.body.data.billing).toEqual({ trial_payment_method: mode, renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null });
+                expect(caps.body.data.billing).toEqual({ trial_payment_method: mode, renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null, cancel_reasons: [...CANCEL_REASONS] });
                 fits(caps.body, '/app/capabilities', 'get');
                 const who = mode === 'end' ? 'trialend' : 'trialstart';
                 const trial = await api().post('/me/subscription').set(as(who)).set('Idempotency-Key', newKey())

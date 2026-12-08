@@ -31,6 +31,9 @@ export const CURRENT_SUBSCRIPTION_STATUSES: ReadonlyArray<SubscriptionStatus> = 
 @Index("IDX_subscriptions_status_period_end", ["status", "current_period_end"])
 @Index("IDX_subscriptions_provider", ["provider", "provider_subscription_id"])
 @Index("IDX_subscriptions_price", ["price_id"])
+@Index("IDX_subscriptions_ended", ["ended_at", "status"])
+@Index("IDX_subscriptions_created", ["created_date"])
+@Index("IDX_subscriptions_replaces", ["replaces_subscription_id"])
 export class Subscription {
   @PrimaryGeneratedColumn({ type: "int", unsigned: true })
   id: number;
@@ -104,6 +107,22 @@ export class Subscription {
 
   @Column({ type: "datetime", nullable: true, default: null })
   canceled_at: Date | null;
+
+  /**
+   * Phase 2.1o: why it was canceled: one of CANCEL_REASONS (what the owner chose) or what the platform did (SYSTEM_CANCEL_REASONS:
+   * organization_closed, admin...). Filled when it is canceled, cleared when it is resumed; the event subscription.canceled and the audit keep the
+   * history. null = no reason given (and every subscription canceled before 2.1o).
+   */
+  @Column({ type: "varchar", length: 40, nullable: true, default: null })
+  cancel_reason: string | null;
+
+  /** Phase 2.1o: what the owner wrote when it canceled (at most 500 characters); cleared together with cancel_reason */
+  @Column({ type: "varchar", length: 500, nullable: true, default: null })
+  cancel_comment: string | null;
+
+  /** Phase 2.1o: the subscription this one replaced when the owner bought another plan (it ended with cancel_reason plan_replaced); null for the rest */
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  replaces_subscription_id: number | null;
 
   /**
    * Billing paused (the organization is suspended): the jobs skip it (no renewal, retry, dunning notice or expiry) and no charge is

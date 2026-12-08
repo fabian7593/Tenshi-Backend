@@ -58,7 +58,7 @@ curl http://localhost:3000/udc/types \
 ```json
 {
   "status": { "id": 1, "message": "Success", "http_code": 200 },
-  "data": ["CATEGORY", "REASON", "REFUND_REASON", "REGION", "SUBSCRIPTION_CANCEL_REASON"],
+  "data": ["CATEGORY", "REASON", "REFUND_REASON", "REGION"],
   "info": "Get Entries Successful"
 }
 ```
@@ -311,7 +311,7 @@ Tipos: `enum`, `boolean`, `string` (hasta 200 caracteres por defecto) y `channel
 
 La tabla `units_dynamic_central`: `code`, `name`, `type`, `father_code`, `value1`, `value2`, `description`, `country_iso_code`, `metadata`.
 
-- **Tipos.** Los tipos válidos son los `udcTypes` que **declaran los módulos encendidos** (facturación declara `SUBSCRIPTION_CANCEL_REASON`, pagos declara `REFUND_REASON`) más `UDC.TYPES` de la configuración (`CATEGORY`, `REGION`, `REASON` en el ejemplo). Un tipo de un módulo apagado desaparece de `GET /udc/types`, y crear una fila de ese tipo da un 400. Los nombres deben cumplir `^[A-Za-z][A-Za-z0-9_]{0,99}$`.
+- **Tipos.** Los tipos válidos son los `udcTypes` que **declaran los módulos encendidos** (pagos declara `REFUND_REASON`; facturación no declara ninguno: sus motivos de cancelación son la lista fija `CANCEL_REASONS`, que se lee de `GET /app/capabilities`) más `UDC.TYPES` de la configuración (`CATEGORY`, `REGION`, `REASON` en el ejemplo). Un tipo de un módulo apagado desaparece de `GET /udc/types`, y crear una fila de ese tipo da un 400. Los nombres deben cumplir `^[A-Za-z][A-Za-z0-9_]{0,99}$`.
 - **Caché.** `GET /udc/get_all` guarda sus respuestas (las filas y su conteo, para cada filtro y página) en el espacio de caché `udc` durante `UDC.CACHE_SECONDS` (por defecto `300`; `0` apaga la caché). Cada alta, edición o borrado quita la etiqueta `udc` **después de confirmar (commit)** y mueve el sello `cache:udc`, así los otros procesos de un clúster también olvidan su copia (`tenshi_cache_versions`; con Redis la memoria es compartida y el sello no hace falta). Las lecturas dentro de una transacción nunca usan la caché, así ven sus propios cambios. Mira [Caché](cache.md), el [ADR 0010](../adr/0010-cache-store-abstraction.md) y el [ADR 0015](../adr/0015-cross-process-invalidation-stamps.md).
 - **Rutas** (rol del módulo `UNIT_DYNAMIC_CENTRAL`, administrador): `GET /udc/types`, `get`, `get_all`, `POST add`, `PUT edit`, `DELETE delete`, y las rutas masivas `add_multiple` y `edit_multiple_by_ids`. Los borrados son lógicos (`is_deleted`).
 

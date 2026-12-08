@@ -14,7 +14,7 @@ import { registerBilling, runSubscriptionMaintenance } from "@TenshiJS/payments"
 import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { cronEveryMinutes } from "@TenshiJS/jobs/JobInterval";
 import { seedPlans } from "@TenshiJS/billing/PlanSeeder";
-import BillingRoutes from "@TenshiJS/builtin/billing/routers/BillingRoutes";
+import BillingRoutes, { SUBSCRIPTION_METRICS_PERMISSION } from "@TenshiJS/builtin/billing/routers/BillingRoutes";
 import PlanRoutes, { PLAN_MODULE } from "@TenshiJS/builtin/billing/routers/PlanRoutes";
 import PlanPriceRoutes, { PLAN_PRICE_MODULE } from "@TenshiJS/builtin/billing/routers/PlanPriceRoutes";
 import CouponRoutes, { COUPON_MODULE } from "@TenshiJS/builtin/billing/routers/CouponRoutes";
@@ -55,6 +55,8 @@ export const billingModule = defineModule({
     permissions: [
         // Gifting or extending a plan is a power of the platform, never of a company (multi-tenant: the admin of a company does not get it)
         { module: "SUBSCRIPTION", actions: ["CREATE", "UPDATE", "GET_ALL"], description: "Manage the subscriptions of the platform", scope: "platform" },
+        // Revenue is not what whoever lists the subscriptions needs to see: its own permission (the admin gets it; assign it to a role to share it)
+        { key: SUBSCRIPTION_METRICS_PERMISSION, description: "See the business metrics of the platform: MRR, ARR, churn and revenue", scope: "platform" },
         // The catalog of plans and prices of the platform (the admin gets them)
         { module: PLAN_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the plans", scoped: false, scope: "platform" },
         { module: PLAN_PRICE_MODULE, actions: ["CREATE", "UPDATE", "DELETE"], description: "Manage the prices of the plans", scoped: false, scope: "platform" },
@@ -68,7 +70,6 @@ export const billingModule = defineModule({
             },
         },
     ],
-    udcTypes: ["SUBSCRIPTION_CANCEL_REASON"],
     auditedActions: [
         "subscription.activated", "subscription.renewed", "subscription.past_due", "subscription.canceled", "subscription.expired",
         "subscription.renewal_failed",

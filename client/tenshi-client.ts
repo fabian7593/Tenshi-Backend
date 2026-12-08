@@ -868,6 +868,28 @@ export interface SubscriptionRow {
     plan_name: string | null;
 }
 
+export interface SubscriptionMetrics {
+    generated_at: string;
+    tenancy: string;
+    counted_by: string;
+    range: { from: string; to: string };
+    mrr_past_due: string;
+    mrr: Record<string, unknown>;
+    arr: Record<string, unknown>;
+    counts: { active: number; trialing: number; past_due: number; cancel_scheduled: number; paused: number };
+    plans: Array<{ plan_code: string; plan_name: string | null; subscribers: number; mrr: Record<string, unknown> }>;
+    new_subscriptions: number;
+    trials_started: number;
+    trials_converted: number;
+    conversion_rate: number | null;
+    churned: number;
+    churned_by_reason: { too_expensive: number; missing_features: number; not_using: number; switching: number; other: number; organization_closed: number; admin: number; provider_canceled: number; unknown: number; expired_unpaid: number; expired: number };
+    active_at_start: number;
+    churn_rate: number | null;
+    revenue: Record<string, unknown>;
+    series: Array<{ month: string; new: number; churned: number; revenue: Record<string, unknown> }>;
+}
+
 export interface Plan {
     id: number;
     code: string;
@@ -1112,8 +1134,8 @@ export class TenshiClient {
     }
 
     /** What the backend offers (before the sign-in) */
-    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
-        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
+    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
+        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
     }
 
     /** GET /audit */
@@ -2324,6 +2346,11 @@ export class TenshiClient {
     /** Change the plan, the end of the period, the cancel at period end or the status of a subscription (admin) */
     putSubscriptionsById(options: { params: { id: string }; query: { id: string | number }; body: { plan_code: string; current_period_end: string; cancel_at_period_end: boolean; status: string } }): Promise<ApiEnvelope<SubscriptionRow>> {
         return this.request<ApiEnvelope<SubscriptionRow>>("PUT", "/subscriptions/{id}", options);
+    }
+
+    /** The business metrics of the platform: MRR, ARR, subscriptions by state and plan, trials, churn by reason, revenue and 12 months */
+    getSubscriptionsMetrics(options?: { query?: { from?: string; to?: string; mrr_past_due?: string } }): Promise<ApiEnvelope<SubscriptionMetrics>> {
+        return this.request<ApiEnvelope<SubscriptionMetrics>>("GET", "/subscriptions/metrics", options);
     }
 
     /** POST /udc/add */

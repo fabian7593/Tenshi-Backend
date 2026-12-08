@@ -57,7 +57,7 @@ curl http://localhost:3000/udc/types \
 ```json
 {
   "status": { "id": 1, "message": "Success", "http_code": 200 },
-  "data": ["CATEGORY", "REASON", "REFUND_REASON", "REGION", "SUBSCRIPTION_CANCEL_REASON"],
+  "data": ["CATEGORY", "REASON", "REFUND_REASON", "REGION"],
   "info": "Get Entries Successful"
 }
 ```
@@ -310,7 +310,7 @@ Types: `enum`, `boolean`, `string` (up to 200 characters by default) and `channe
 
 The table `units_dynamic_central`: `code`, `name`, `type`, `father_code`, `value1`, `value2`, `description`, `country_iso_code`, `metadata`.
 
-- **Types.** The valid types are the `udcTypes` that the **turned-on modules declare** (billing declares `SUBSCRIPTION_CANCEL_REASON`, payments declare `REFUND_REASON`) plus `UDC.TYPES` of the configuration (`CATEGORY`, `REGION`, `REASON` in the sample). A type of a module that is off disappears from `GET /udc/types`, and creating a row of it is a 400. Names must match `^[A-Za-z][A-Za-z0-9_]{0,99}$`.
+- **Types.** The valid types are the `udcTypes` that the **turned-on modules declare** (payments declare `REFUND_REASON`; billing declares none: its cancel reasons are the fixed list `CANCEL_REASONS`, read from `GET /app/capabilities`) plus `UDC.TYPES` of the configuration (`CATEGORY`, `REGION`, `REASON` in the sample). A type of a module that is off disappears from `GET /udc/types`, and creating a row of it is a 400. Names must match `^[A-Za-z][A-Za-z0-9_]{0,99}$`.
 - **Cache.** `GET /udc/get_all` keeps its answers (the rows and their count, for each filter and page) in the cache namespace `udc` for `UDC.CACHE_SECONDS` (default `300`; `0` turns the cache off). Every add, edit or delete removes the tag `udc` **after the commit** and moves the stamp `cache:udc`, so the other processes of a cluster forget their copy too (`tenshi_cache_versions`; with Redis the memory is shared and the stamp is not needed). Reads inside a transaction never use the cache, so they see their own changes. See [Cache](cache.md) and [ADR 0010](../adr/0010-cache-store-abstraction.md), [ADR 0015](../adr/0015-cross-process-invalidation-stamps.md).
 - **Routes** (role module `UNIT_DYNAMIC_CENTRAL`, administrator): `GET /udc/types`, `get`, `get_all`, `POST add`, `PUT edit`, `DELETE delete`, and the bulk routes `add_multiple` and `edit_multiple_by_ids`. Deletes are logical (`is_deleted`).
 

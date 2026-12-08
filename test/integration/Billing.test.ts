@@ -120,7 +120,10 @@ describeWithDb('billing against MariaDB: atomic quotas, subscriptions moved by p
         const replaced = await subscriptions.current(user('pay'));
         expect(replaced).toEqual(expect.objectContaining({ plan_code: PLUS, status: 'active' }));
         const old = await (await Database.getInstance()).getRepository(Subscription).findOneByOrFail({ id: active!.id });
-        expect(old).toEqual(expect.objectContaining({ status: 'canceled', current_owner: null }));
+        expect(old).toEqual(expect.objectContaining({ status: 'canceled', current_owner: null, cancel_reason: 'plan_replaced' }));
+        // The new one knows which it replaces (the metrics count neither as a lost customer nor as a new one)
+        expect(replaced!.replaces_subscription_id).toBe(active!.id);
+        expect(active!.replaces_subscription_id).toBeNull();
         expect(events).toEqual(expect.arrayContaining(['payment.succeeded', 'subscription.activated', 'subscription.renewed', 'subscription.expired']));
     });
 
