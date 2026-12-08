@@ -7,7 +7,10 @@ import { OrganizationMember } from "@TenshiJS/entity/OrganizationMember";
 import { OrganizationInvitation } from "@TenshiJS/entity/OrganizationInvitation";
 import { OrganizationSupportVisit } from "@TenshiJS/entity/OrganizationSupportVisit";
 import { OrganizationRetiredSlug } from "@TenshiJS/entity/OrganizationRetiredSlug";
+import { OrganizationAgencyRule } from "@TenshiJS/entity/OrganizationAgencyRule";
+import { OrganizationClientAssignment } from "@TenshiJS/entity/OrganizationClientAssignment";
 import OrganizationBrandingRoutes from "@TenshiJS/builtin/organization/routers/OrganizationBrandingRoutes";
+import AgencyRoutes from "@TenshiJS/builtin/organization/routers/AgencyRoutes";
 import OrganizationRoutes from "@TenshiJS/builtin/organization/routers/OrganizationRoutes";
 import OrganizationConsoleRoutes from "@TenshiJS/builtin/organization/routers/OrganizationConsoleRoutes";
 import OrganizationMemberRoutes from "@TenshiJS/builtin/organization/routers/OrganizationMemberRoutes";
@@ -34,8 +37,8 @@ export const organizationsModule = defineModule({
     enabledByDefault: true,
     activeWhen: () => isMultiTenant(),
     disabledMessage: ConstMessagesJson.ORGANIZATIONS_SINGLE_MODE,
-    routes: () => [new OrganizationRoutes(), new OrganizationConsoleRoutes(), new OrganizationMemberRoutes(), new OrganizationInvitationRoutes(), new OrganizationRoleRoutes(), new OrganizationBrandingRoutes()],
-    entities: [Organization, OrganizationMember, OrganizationInvitation, OrganizationSupportVisit, OrganizationRetiredSlug],
+    routes: () => [new OrganizationRoutes(), new OrganizationConsoleRoutes(), new OrganizationMemberRoutes(), new OrganizationInvitationRoutes(), new OrganizationRoleRoutes(), new OrganizationBrandingRoutes(), new AgencyRoutes()],
+    entities: [Organization, OrganizationMember, OrganizationInvitation, OrganizationSupportVisit, OrganizationRetiredSlug, OrganizationAgencyRule, OrganizationClientAssignment],
     migrations: [coreModuleMigrationsDir("organization")],
     tenantEntities: [
         { entity: OrganizationMember, column: "organization_id" },
@@ -112,6 +115,28 @@ export const organizationsModule = defineModule({
                 es: { name: "Gestionar roles", description: "Editar los roles de la organización y crear roles propios. Solo roles por debajo de tu nivel." },
             },
         },
+        // The agency shape (TENANCY.SUB_ACCOUNTS, 2.1l.2): the permissions only matter while the switch is on
+        {
+            key: ORGANIZATION_PERMISSIONS.CLIENT_READ, description: "See the client workspaces of the active organization (an agency) and their overview", grantTo: ["admin", "owner"],
+            texts: {
+                en: { name: "See client workspaces", description: "See the client workspaces of the agency, the rules of its team access and an overview of the numbers of each workspace." },
+                es: { name: "Ver espacios de clientes", description: "Ver los espacios de clientes de la agencia, las reglas de acceso de su equipo y un resumen de los números de cada espacio." },
+            },
+        },
+        {
+            key: ORGANIZATION_PERMISSIONS.CLIENT_MANAGE, description: "Create client workspaces, write the access rules of the team and assign people to them (below the own level)", grantTo: ["admin", "owner"],
+            texts: {
+                en: { name: "Manage client workspaces", description: "Create client workspaces, decide with which role each role of the agency enters them, and assign people to workspaces. Only roles below your own level." },
+                es: { name: "Gestionar espacios de clientes", description: "Crear espacios de clientes, decidir con qué rol entra a ellos cada rol de la agencia y asignar personas a los espacios. Solo roles por debajo de tu nivel." },
+            },
+        },
+        {
+            key: ORGANIZATION_PERMISSIONS.CLIENT_TRANSFER, description: "Hand a client workspace over to its client (a new owner)", grantTo: ["owner"],
+            texts: {
+                en: { name: "Hand over client workspaces", description: "Hand a client workspace over to its client: a person of the client becomes its owner and the client decides if the agency stays." },
+                es: { name: "Entregar espacios de clientes", description: "Entregar un espacio de cliente a su cliente: una persona del cliente pasa a ser su dueña y el cliente decide si la agencia se queda." },
+            },
+        },
         // The platform console: granted to no role, so only the super admin (who has everything) holds them
         {
             key: ORGANIZATION_PERMISSIONS.SUSPEND, description: "Suspend and reactivate any company of the platform", scope: "platform", grantTo: [],
@@ -140,6 +165,7 @@ export const organizationsModule = defineModule({
         "organization.member_added", "organization.member_changed", "organization.member_removed",
         "organization.invitation_created", "organization.invitation_accepted", "organization.invitation_revoked", "organization.invitation_resent",
         "organization.switched", "organization.ownership_transferred",
+        "organization.client_created", "organization.client_entered", "organization.agency_rule_changed", "organization.client_assignment_changed", "organization.client_transferred", "organization.agency_access_changed",
         "organization.role_created", "organization.role_updated", "organization.role_deleted", "organization.role_reset",
         "organization.suspended", "organization.reactivated", "organization.support_started", "organization.support_ended",
     ],

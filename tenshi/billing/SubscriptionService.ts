@@ -9,6 +9,7 @@ import { defaultPlanCode, getPlan, getPrice, planCatalog, purchasePrice } from "
 import { addDays, addInterval } from "tenshi/billing/Periods";
 import { CatalogPrice } from "tenshi/billing/PlanCatalog";
 import { BillingOwner, billingOwnerOf, ownerOfSubscription } from "tenshi/billing/BillingOwner";
+import { coveringAgencyOf, ownedByAgency } from "tenshi/tenancy/AgencyAccess";
 import { PendingEvents, subscriptionEvent } from "tenshi/billing/BillingEvents";
 import { CancelReason, EventContext, SystemCancelReason } from "tenshi/events/TenshiEvents";
 import { systemContext } from "tenshi/events/EventContext";
@@ -51,7 +52,7 @@ import { scheduledChangePaid } from "tenshi/billing/PaidAhead";
 
 /** Why a subscription operation was refused. */
 export class SubscriptionError extends RuleError<"not_found" | "invalid_plan" | "already_canceled" | "invalid_request" | "idempotency_key_reused" | "nothing_to_resume" | "closing_scheduled"
-    | "no_scheduled_change" | "organization_closed" | "trial_not_available" | "next_period_paid"> {}
+    | "no_scheduled_change" | "organization_closed" | "trial_not_available" | "next_period_paid" | "covered_by_agency"> {}
 
 /** The Idempotency-Key of a charge of 0 (see applyFreeCharge): the key as it is stored, the hash of what the client asked, and who asked (null for the job). */
 export interface FreeChargeRequest {
@@ -116,7 +117,10 @@ export class SubscriptionService {
 
     /** The plan of the owner of [userId]: the one of its current subscription (when the plan still exists), else the default (null: none). */
     async planCodeOf(userId: string): Promise<string | null> {
-        const current = await this.current(userId);
+        // 2.1l.2: a client workspace of an agency in "parent" billing has the plan of the agency (its own counters stay its own)
+        const owner = billingOwnerOf(userId);
+        const covering = owner.tenantId !== null ? await coveringAgencyOf(owner.tenantId) : null;
+        const current = covering !== null ? await this.repository.currentOf(covering) : await this.current(userId);
         return current && (await getPlan(current.plan_code)) ? current.plan_code : defaultPlanCode();
     }
 
@@ -137,6 +141,7 @@ export class SubscriptionService {
         const price = plan ? purchasePrice(plan, priceId) : null;
         if (!plan || !price || price.trialDays <= 0) return null;
         const owner = billingOwnerOf(userId);
+        if (owner.tenantId !== null && await ownedByAgency(owner.tenantId)) return null;
         const accountId = await this.trialAccountOf(owner);
         if (await this.repository.hasHadTrial(owner.ownerId, undefined, accountId)) return null;
         const events = new PendingEvents();
@@ -176,6 +181,8 @@ export class SubscriptionService {
      */
     async trialAvailable(userId: string): Promise<boolean> {
         const owner = billingOwnerOf(userId);
+        // A workspace its agency still owns (covered by it, or paying for itself) has no free trial of its own: the agency may give a coupon
+        if (owner.tenantId !== null && await ownedByAgency(owner.tenantId)) return false;
         if (await this.repository.hasHadTrial(owner.ownerId, undefined, await this.trialAccountOf(owner))) return false;
         return (await this.repository.currentOf(owner.ownerId)) === null;
     }

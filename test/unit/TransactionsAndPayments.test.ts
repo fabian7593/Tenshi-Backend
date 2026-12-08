@@ -70,6 +70,9 @@ describe('the transaction in course', () => {
         expect(isLockConflict({ code: 'ER_LOCK_WAIT_TIMEOUT' })).toBe(true);
         expect(isLockConflict({ driverError: { errno: 1213 } })).toBe(true);
         expect(isLockConflict({ errno: 1205 })).toBe(true);
+        // "Record has changed since last read" (MariaDB, innodb_snapshot_isolation)
+        expect(isLockConflict({ errno: 1020 })).toBe(true);
+        expect(isLockConflict({ driverError: { errno: 1020 } })).toBe(true);
         expect(isLockConflict({ code: '40P01' })).toBe(true);
         expect(isLockConflict({ number: 1205 })).toBe(true);
         expect(isLockConflict(new TransactionConflictError())).toBe(true);

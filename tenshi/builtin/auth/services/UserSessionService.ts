@@ -50,7 +50,7 @@ export class UserSessionService {
      * the organization of its tokens (multi-tenant, A2b; null in single mode).
      */
     async start(user: User, reqHandler: RequestHandler, method: SessionMethod, provider?: string, twoFactor: boolean = false,
-                organizationId: string | null = null): Promise<string> {
+                organizationId: string | null = null, viaAgencyId: string | null = null): Promise<string> {
         const req = reqHandler.getRequest();
         const now = new Date();
         const id = randomUUID();
@@ -63,6 +63,7 @@ export class UserSessionService {
             user_id: String(user.id),
             method,
             organization_id: organizationId,
+            via_agency_id: viaAgencyId,
             provider: cut(provider, 30),
             two_factor: twoFactor,
             ip_address: cut(clientIpAddress(req), 45),
@@ -192,12 +193,12 @@ export class UserSessionService {
      * Multi-tenant: the session [previous] of [user] goes on in [organizationId] (null = none):
      * it ends ("organization_switched") and a new one starts there (method "switch", with the
      * provider and the second factor of the login; method "support": a visit of the super admin to a company). Runs inside the transaction in course; call
-     * markSessionsEnded([previous.id]) after the commit. Returns the id of the new session.
+     * markSessionsEnded([previous.id]) after the commit. [viaAgencyId]: the agency that let the person into a client workspace (kept on the session so a removal of that access ends exactly these sessions). Returns the id of the new session.
      */
     async continueIn(previous: UserSession, user: User, reqHandler: RequestHandler, organizationId: string | null,
-                     method: SessionMethod = "switch"): Promise<string> {
+                     method: SessionMethod = "switch", viaAgencyId: string | null = null): Promise<string> {
         await this.sessions.endOne(previous.id, "organization_switched", String(user.id));
-        return this.start(user, reqHandler, method, previous.provider ?? undefined, Boolean(Number(previous.two_factor)), organizationId);
+        return this.start(user, reqHandler, method, previous.provider ?? undefined, Boolean(Number(previous.two_factor)), organizationId, viaAgencyId);
     }
 
     /**
@@ -207,6 +208,19 @@ export class UserSessionService {
      */
     endInOrganization(organizationId: string, userId: string | null, reason: SessionEndReason, endedBy: string | null): Promise<string[]> {
         return this.sessions.endAllInOrganization(organizationId, userId, reason, endedBy);
+    }
+
+    /**
+     * 2.1l.2: ends the sessions the team of the agency [agencyId] has inside its client workspaces (of [userId] and / or in [clientId]; null =
+     * all), so a token that came through the agency stops at once when the access ends. Returns their ids (pass them to markSessionsEnded).
+     */
+    endAgencyAccess(agencyId: string, filter: { userId?: string | null; clientId?: string | null }, reason: SessionEndReason, endedBy: string | null): Promise<string[]> {
+        return this.sessions.endAgencyAccess(agencyId, filter.userId ?? null, filter.clientId ?? null, reason, endedBy);
+    }
+
+    /** 2.1l.2: records the agency the session [sessionId] enters through now (null = directly), when it changed since the session began. */
+    setViaAgency(sessionId: string, viaAgencyId: string | null): Promise<boolean> {
+        return this.sessions.setViaAgency(sessionId, viaAgencyId);
     }
 
     /** The session [sessionId] of [userId], or null. */

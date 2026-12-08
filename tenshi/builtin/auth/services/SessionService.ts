@@ -19,7 +19,7 @@ import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionS
 import { SessionLimitError } from "@TenshiJS/builtin/auth/services/SessionLimit";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { OrganizationClaim, organizationClaims } from "@TenshiJS/tenancy/TenantClaims";
-import { loginOrganizationOf } from "@TenshiJS/tenancy/Memberships";
+import { loginOrganizationOf } from "@TenshiJS/tenancy/AgencyAccess";
 
 /*
     The end of every login: password (/auth/login), social login (/auth/oauth/exchange) and the second
@@ -102,7 +102,8 @@ export class SessionService {
             }
             throw error;
         }
-        // Multi-tenant, the login enters the organization the user used last (if any)
+        // Multi-tenant, the login enters the organization the user used last (if any), by a direct membership that counts: the hidden row of
+        // a person of an agency is skipped. A client workspace is entered through the agency only by switching company, never at login.
         const organization = isMultiTenant() ? await loginOrganizationOf(String(user.id)) : null;
         // The "ui.*" permissions of the role (its effective role), with the names of the screens of 1.x
         const screens = await getPermissionService().screensOf(

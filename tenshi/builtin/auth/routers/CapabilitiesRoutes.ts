@@ -33,7 +33,7 @@ class CapabilitiesRoutes extends GenericRoutes {
                     saas: {
                         type: "object",
                         description: "What kind of SaaS this is and the live switches of TENANCY (spec 110). Turning a switch off keeps the data.",
-                        required: ["shape", "signup_creates_organization", "users_can_create_organizations", "max_owned_organizations", "seats", "org_custom_roles", "members_direct_add", "support_access", "support_session_minutes", "org_branding", "sub_accounts"],
+                        required: ["shape", "signup_creates_organization", "users_can_create_organizations", "max_owned_organizations", "seats", "org_custom_roles", "members_direct_add", "support_access", "support_session_minutes", "org_branding", "sub_accounts", "sub_account_billing"],
                         properties: {
                             shape: { type: "string", enum: ["personal", "team", "agency"] },
                             signup_creates_organization: { type: "boolean", description: "After sign-up the web asks the company name and creates it (an invitation skips the step)" },
@@ -45,7 +45,8 @@ class CapabilitiesRoutes extends GenericRoutes {
                             support_access: { type: "string", enum: ["off", "read", "write"], description: "What the platform super admin may do on a support visit inside a company (POST /organization/support_session): off = the support routes answer 404, read = it sees and changes nothing, write = it acts like the owner except handing the company over and closing it. Always off in single mode" },
                             support_session_minutes: { type: "integer", description: "How long a support visit lasts at most, in minutes (TENANCY.SUPPORT_SESSION_MINUTES): after it the visit ends on its own" },
                             org_branding: { type: "string", enum: ["off", "basic", "white_label"], description: "Company branding (2.1l.1): off = no routes (404 branding_off); basic = logo, accent color and display name of each company; white_label = basic plus hiding the brand of the SaaS, a sign-in page per company and its sender name. Always off in single mode. This is what the app offers: whether the plan of the active company includes it (plan features branding and white_label) is in GET /organization/branding (level, features) and GET /me/context (branding is null when it does not apply)" },
-                            sub_accounts: { type: "boolean", description: "Reserved (2.1l)" },
+                            sub_accounts: { type: "boolean", description: "Agency shape (2.1l.2): an agency company creates client workspaces, gives its team access to them with rules, and may hand a workspace over to its client. false = nothing of it exists (its routes answer 404 sub_accounts_off). Always false in single mode" },
+                            sub_account_billing: { type: "string", enum: ["parent", "each"], description: "Who pays for the client workspaces (TENANCY.SUB_ACCOUNT_BILLING): parent = the subscription of the agency covers them (plan limit client_workspaces); each = every workspace has its own subscription. Only matters when sub_accounts is true" },
                         },
                     },
                     billing: {
@@ -79,7 +80,7 @@ class CapabilitiesRoutes extends GenericRoutes {
             responseExample: {
                 registration: true, require_email_confirmation: true, password_recovery: true, two_factor: true,
                 oauth_providers: ["github", "google"], tenancy: "single",
-                saas: { shape: "personal", signup_creates_organization: false, users_can_create_organizations: false, max_owned_organizations: 5, seats: false, org_custom_roles: false, members_direct_add: false, support_access: "off", support_session_minutes: 60, org_branding: "off", sub_accounts: false },
+                saas: { shape: "personal", signup_creates_organization: false, users_can_create_organizations: false, max_owned_organizations: 5, seats: false, org_custom_roles: false, members_direct_add: false, support_access: "off", support_session_minutes: 60, org_branding: "off", sub_accounts: false, sub_account_billing: "parent" },
                 billing: { trial_payment_method: "end", renewal_notice_days: 7, paypal_renewal: "manual", cancel_reasons: ["too_expensive", "missing_features", "not_using", "switching", "other"] },
                 required_consents: [{ type: "terms", version: "2026-01" }, { type: "privacy", version: "2026-01" }],
                 sessions: { max_per_user: 0, on_limit: "close_oldest" },

@@ -69,7 +69,7 @@ The installer groups mode and switches into four **shapes**. The shape is not st
 | personal | `single` | `--shape=personal` | One account is one person. No companies. |
 | team | `multi` | `--shape=team` | People create and join companies; every customer is a company. |
 | team, solo plans | `multi` | `--shape=team-solo` | The same as team, also sold to one person (a plan with `members` = 1). The web sees `team`. |
-| agency | `multi` | `--shape=agency` | **Reserved:** an agency with workspaces for its clients. Not built yet. |
+| agency | `multi` | `--shape=agency` | An agency with a workspace for each client, a team that enters them by rules, billing by the agency or by each client (2.1l.2). |
 
 ## 2. Shape personal: a plain SaaS (`single`)
 
@@ -116,7 +116,7 @@ The same as `team`, for a product that is bought by teams **and** by one person 
 
 ## 5. Shape agency (reserved)
 
-The agency shape is a company that serves its own clients and gives each one a workspace under it. It is **reserved**: `TENANCY.SUB_ACCOUNTS` exists in the configuration and in `GET /app/capabilities`, but **nothing reads it yet** (the branding of a company, `TENANCY.ORG_BRANDING`, is built: [Multi-tenant 3.6](modules/multi-tenant.md#36-branding-and-white-label-21l1)). If you choose `agency` today you get `team` with a `shape` of `agency` in the capabilities. Do not sell an agency feature until it is built; the status is in the [CHANGELOG](../../CHANGELOG.md).
+The agency shape is a company that serves its own clients and gives each one a workspace under it. It is built since 2.1l.2: `TENANCY.SUB_ACCOUNTS` turns it on and `TENANCY.SUB_ACCOUNT_BILLING` says who pays (`parent`: the agency's subscription, `each`: every workspace). The team of the agency enters the workspaces by rules, never by copied memberships; the people of a client never see the agency; a workspace can be handed over to the client. Everything is in [Multi-tenant 3.7](modules/multi-tenant.md#37-agencies-client-workspaces-21l2). The company brand that an agency shows on its workspaces is [Multi-tenant 3.6](modules/multi-tenant.md#36-branding-and-white-label-21l1) (`white_label`).
 
 ## 6. The switches of a company, one by one
 
@@ -135,7 +135,8 @@ All of them live under `TENANCY` in `tenshi-config.json`. They apply only in `mu
 | `SEATS` | `true` | The plan limit `members` counts members plus pending invitations. Needs `billing`. |
 | `ORG_CUSTOM_ROLES` | `false` | Each company edits its role templates and makes roles of its own. |
 | `ORG_BRANDING` | `"off"` | `off`, `basic` (logo, color, display name) or `white_label` (also hides "powered by", a slug, the sender name). [Multi-tenant 3.6](modules/multi-tenant.md#36-branding-and-white-label-21l1). |
-| `SUB_ACCOUNTS` | `false` | Reserved: nothing reads it yet. |
+| `SUB_ACCOUNTS` | `false` | The agency shape: client workspaces under a company. [Multi-tenant 3.7](modules/multi-tenant.md#37-agencies-client-workspaces-21l2). |
+| `SUB_ACCOUNT_BILLING` | `"parent"` | `parent` (the agency pays) or `each` (each workspace pays). Only read with `SUB_ACCOUNTS` on. |
 
 The full table, with the type and whether each key is live, is in [Configuration](CONFIGURATION.md#tenancy). A switch turned off never deletes data: turn it on again and everything is back.
 

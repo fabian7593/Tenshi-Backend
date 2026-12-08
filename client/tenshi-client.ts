@@ -297,13 +297,24 @@ export interface BillingDetails {
     updated_date: string | null;
 }
 
+export interface EnterableClientWorkspace {
+    id: string;
+    name: string;
+    status: string;
+    agency_id: string;
+    agency_name: string;
+    agency_role: string;
+    client_role: string;
+}
+
 export interface SessionContext {
     can_create_organization: boolean;
     create_organization_denied: string | null;
     pending_invitations: number;
     user: { id: string; email: string; name: string };
     role: { code: string; name: string | null; level: number; system_key: string | null };
-    organization: { id: string; name: string | null; role: string; closes_at: string | null } | null;
+    organization: { id: string; name: string | null; role: string; kind: string; closes_at: string | null } | null;
+    agency_access: { agency_id: string; agency_name: string; agency_role: string } | null;
     branding: { display_name: string; logo_url: string | null; accent_color: string | null; hide_powered_by: boolean } | null;
     support: { mode: string; until: string; reason: string; organization_id: string } | null;
     permissions: Array<{ key: string; scope: string }>;
@@ -489,6 +500,7 @@ export interface MySubscription {
     plan: Plan | null;
     subscription: CurrentSubscription | null;
     trial_available: boolean;
+    covered_by_agency: boolean;
 }
 
 export interface SubscribeResult {
@@ -685,6 +697,25 @@ export interface OrganizationDetail {
     updated_date: string;
 }
 
+export interface AgencyAccess {
+    agency_name: string;
+    state: string;
+    collaborator_role: string | null;
+    transferred_at: string;
+}
+
+export interface AgencyLeft {
+    left: boolean;
+}
+
+export interface AgencyRule {
+    agency_role: string;
+    client_role: string;
+    scope: string;
+    updated_by: string | null;
+    updated_date: string;
+}
+
 export interface OrganizationBranding {
     mode: string;
     level: string;
@@ -707,6 +738,30 @@ export interface OrganizationBrandingApplied {
     logo_url: string | null;
     accent_color: string | null;
     hide_powered_by: boolean;
+}
+
+export interface ClientWorkspace {
+    id: string;
+    name: string;
+    status: string;
+    slug: string | null;
+    transferred: boolean;
+    collaborator_role: string | null;
+    created_date: string;
+}
+
+export interface ClientAssignment {
+    user_id: string;
+    first_name: string | null;
+    last_name: string | null;
+    email: string | null;
+    assigned_by: string | null;
+    created_date: string;
+}
+
+export interface ClientOverview {
+    totals: { clients: number; by_status: Record<string, unknown>; members: number; by_plan: Array<{ plan_code: string | null; count: number }> };
+    items: Array<ClientOverviewItem>;
 }
 
 export interface OrganizationClosePreview {
@@ -945,6 +1000,18 @@ export interface PlanPrice {
     status: string;
 }
 
+export interface ClientOverviewItem {
+    id: string;
+    name: string;
+    status: string;
+    transferred: boolean;
+    covered_by_agency: boolean;
+    members: { used: number; limit: number | null };
+    plan: { code: string | null; name: string | null };
+    subscription_status: string | null;
+    created_date: string;
+}
+
 export interface SubscriptionChange {
     id: number;
     subscription_id: number;
@@ -1159,8 +1226,8 @@ export class TenshiClient {
     }
 
     /** What the backend offers (before the sign-in) */
-    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
-        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
+    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean; sub_account_billing: string }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
+        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean; sub_account_billing: string }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
     }
 
     /** GET /audit */
@@ -1618,6 +1685,11 @@ export class TenshiClient {
         return this.request<ApiEnvelope<BillingDetails>>("PUT", "/me/billing_details", options);
     }
 
+    /** The client workspaces the person may enter through the agencies they belong to */
+    getMeClientWorkspaces(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<Array<EnterableClientWorkspace>>> {
+        return this.request<ApiEnvelope<Array<EnterableClientWorkspace>>>("GET", "/me/client_workspaces", options);
+    }
+
     /** The context of the session: user, role, organization, permissions, modules, tenancy and preferences */
     getMeContext(): Promise<ApiEnvelope<SessionContext>> {
         return this.request<ApiEnvelope<SessionContext>>("GET", "/me/context");
@@ -1978,6 +2050,36 @@ export class TenshiClient {
         return this.request<ApiEnvelope<OrganizationDetail>>("POST", "/organization/add", options);
     }
 
+    /** Client side: what the agency that handed this workspace over may do in it */
+    getOrganizationAgencyAccess(): Promise<ApiEnvelope<AgencyAccess>> {
+        return this.request<ApiEnvelope<AgencyAccess>>("GET", "/organization/agency_access");
+    }
+
+    /** Client side: the agency stays as a collaborator with this role at most */
+    putOrganizationAgencyAccess(options: { body: { role_code: string } }): Promise<ApiEnvelope<AgencyAccess>> {
+        return this.request<ApiEnvelope<AgencyAccess>>("PUT", "/organization/agency_access", options);
+    }
+
+    /** Client side: the agency leaves this workspace for good */
+    deleteOrganizationAgencyAccess(): Promise<ApiEnvelope<AgencyLeft>> {
+        return this.request<ApiEnvelope<AgencyLeft>>("DELETE", "/organization/agency_access");
+    }
+
+    /** The rules of the team access: which role of the agency enters the client workspaces with which role */
+    getOrganizationAgencyRules(): Promise<ApiEnvelope<Array<AgencyRule>>> {
+        return this.request<ApiEnvelope<Array<AgencyRule>>>("GET", "/organization/agency_rules");
+    }
+
+    /** Set the rule of a role of the agency (creates it or changes it); the sessions of the people it covers inside the workspaces end */
+    putOrganizationAgencyRules(options: { body: { agency_role: string; client_role: string; scope: string } }): Promise<ApiEnvelope<Array<AgencyRule>>> {
+        return this.request<ApiEnvelope<Array<AgencyRule>>>("PUT", "/organization/agency_rules", options);
+    }
+
+    /** Remove the rule of a role of the agency: the people it covered lose the access to the workspaces at once */
+    deleteOrganizationAgencyRules(options: { query: { agency_role: string } }): Promise<ApiEnvelope<Array<AgencyRule>>> {
+        return this.request<ApiEnvelope<Array<AgencyRule>>>("DELETE", "/organization/agency_rules", options);
+    }
+
     /** The branding of the active company: what it saved, what applies now and the limits */
     getOrganizationBranding(): Promise<ApiEnvelope<OrganizationBranding>> {
         return this.request<ApiEnvelope<OrganizationBranding>>("GET", "/organization/branding");
@@ -2006,6 +2108,41 @@ export class TenshiClient {
     /** PUBLIC: what a stranger sees of a white label company, by its slug */
     getOrganizationBrandingPublic(options: { query: { slug: string } }): Promise<ApiEnvelope<OrganizationBrandingApplied>> {
         return this.request<ApiEnvelope<OrganizationBrandingApplied>>("GET", "/organization/branding/public", options);
+    }
+
+    /** The client workspaces of the active company (an agency), by name, paged */
+    getOrganizationClients(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<Array<ClientWorkspace>>> {
+        return this.request<ApiEnvelope<Array<ClientWorkspace>>>("GET", "/organization/clients", options);
+    }
+
+    /** Create a client workspace: a company of its own that belongs to the agency */
+    postOrganizationClients(options: { body: { name: string } }): Promise<ApiEnvelope<ClientWorkspace>> {
+        return this.request<ApiEnvelope<ClientWorkspace>>("POST", "/organization/clients", options);
+    }
+
+    /** The people of the agency assigned to a client workspace */
+    getOrganizationClientsByIdAssignments(options: { params: { id: string }; query?: { page?: number; size?: number } }): Promise<ApiEnvelope<Array<ClientAssignment>>> {
+        return this.request<ApiEnvelope<Array<ClientAssignment>>>("GET", "/organization/clients/{id}/assignments", options);
+    }
+
+    /** Assign a person of the agency to a client workspace */
+    postOrganizationClientsByIdAssignments(options: { params: { id: string }; query: { id: string }; body: { user_id: string } }): Promise<ApiEnvelope<Array<ClientAssignment>>> {
+        return this.request<ApiEnvelope<Array<ClientAssignment>>>("POST", "/organization/clients/{id}/assignments", options);
+    }
+
+    /** Remove the assignment of a person: their sessions in that workspace end at once */
+    deleteOrganizationClientsByIdAssignments(options: { params: { id: string }; query: { id: string; user_id: string } }): Promise<ApiEnvelope<Array<ClientAssignment>>> {
+        return this.request<ApiEnvelope<Array<ClientAssignment>>>("DELETE", "/organization/clients/{id}/assignments", options);
+    }
+
+    /** Hand a client workspace over to its client: a person of the client becomes its owner */
+    postOrganizationClientsByIdTransfer(options: { params: { id: string }; query: { id: string }; body: { email: string; user_id: string; confirm: string } }): Promise<ApiEnvelope<ClientWorkspace>> {
+        return this.request<ApiEnvelope<ClientWorkspace>>("POST", "/organization/clients/{id}/transfer", options);
+    }
+
+    /** Read-only overview of the client workspaces: members, state, plan and subscription, with totals */
+    getOrganizationClientsOverview(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<ClientOverview>> {
+        return this.request<ApiEnvelope<ClientOverview>>("GET", "/organization/clients/overview", options);
     }
 
     /** What closing the organization would do (changes nothing) */

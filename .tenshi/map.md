@@ -13,7 +13,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | oauth | optional | - | 7 | 1 |
 | users | core | - | 11 | 1 |
 | roles | core | - | 11 | 3 |
-| organizations | optional, on by default | - | 42 | 5 |
+| organizations | optional, on by default | - | 56 | 7 |
 | udc | optional, on by default | - | 10 | 1 |
 | notification | optional, on by default | - | 16 | 2 |
 | logs | core | - | 2 | 1 |
@@ -186,14 +186,15 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
 
 - folder: `tenshi/builtin/organization`
 - module: OrganizationsModule.ts
-- routers: OrganizationBrandingRoutes.ts, OrganizationConsoleRoutes.ts, OrganizationInvitationRoutes.ts, OrganizationMemberRoutes.ts, OrganizationRoleRoutes.ts, OrganizationRoutes.ts
-- controllers: OrganizationBrandingController.ts, OrganizationConsoleController.ts, OrganizationController.ts, OrganizationInvitationController.ts, OrganizationMemberController.ts, OrganizationRoleController.ts
-- services: InvitationService.ts, MemberService.ts, OrganizationBranding.ts, OrganizationClosingService.ts, OrganizationCreation.ts, OrganizationRoleService.ts, OrganizationSeats.ts, OrganizationService.ts, OrganizationSuspensionService.ts, PendingInvitations.ts, SupportAccessService.ts
+- routers: AgencyRoutes.ts, OrganizationBrandingRoutes.ts, OrganizationConsoleRoutes.ts, OrganizationInvitationRoutes.ts, OrganizationMemberRoutes.ts, OrganizationRoleRoutes.ts, OrganizationRoutes.ts
+- controllers: AgencyController.ts, OrganizationBrandingController.ts, OrganizationConsoleController.ts, OrganizationController.ts, OrganizationInvitationController.ts, OrganizationMemberController.ts, OrganizationRoleController.ts
+- services: AgencyPrivacy.ts, AgencyService.ts, AgencySessions.ts, InvitationService.ts, MemberService.ts, OrganizationBranding.ts, OrganizationClosingService.ts, OrganizationCreation.ts, OrganizationRoleService.ts, OrganizationSeats.ts, OrganizationService.ts, OrganizationSuspensionService.ts, PendingInvitations.ts, SupportAccessService.ts
 - repositories: OrganizationRepositories.ts
 - tests: test/unit/Tenancy.test.ts, test/e2e/Organizations.e2e.test.ts
-- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.created, organization.invitation_accepted, organization.invitation_created, organization.invitation_resent, organization.invitation_revoked, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.reactivated, organization.role_created, organization.role_deleted, organization.role_reset, organization.role_updated, organization.support_ended, organization.support_started, organization.suspended, organization.switched, organization.updated
-- tables: organization_invitations, organization_members, organization_retired_slugs, organization_support_visits, organizations
+- events: organization.agency_access_changed, organization.agency_rule_changed, organization.client_assignment_changed, organization.client_created, organization.client_entered, organization.client_transferred, organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.created, organization.invitation_accepted, organization.invitation_created, organization.invitation_resent, organization.invitation_revoked, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.reactivated, organization.role_created, organization.role_deleted, organization.role_reset, organization.role_updated, organization.support_ended, organization.support_started, organization.suspended, organization.switched, organization.updated
+- tables: organization_agency_rules, organization_client_assignments, organization_invitations, organization_members, organization_retired_slugs, organization_support_visits, organizations
 - routes (who may call them):
+  - GET /me/client_workspaces [login]
   - GET /me/invitations [login]
   - POST /me/invitations/{id}/accept [login]
   - POST /me/organization [login]
@@ -219,12 +220,25 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
   - GET /organization_role/permissions [organization.role_manage]
   - POST /organization_role/reset [organization.role_manage]
   - POST /organization/add [login]
+  - DELETE /organization/agency_access [organization.transfer]
+  - GET /organization/agency_access [organization.transfer]
+  - PUT /organization/agency_access [organization.transfer]
+  - DELETE /organization/agency_rules [organization.client_manage]
+  - GET /organization/agency_rules [organization.client_read]
+  - PUT /organization/agency_rules [organization.client_manage]
   - GET /organization/branding [organization.update]
   - PUT /organization/branding [organization.update]
   - DELETE /organization/branding/logo [organization.update]
   - POST /organization/branding/logo [organization.update]
   - GET /organization/branding/logo_file/{file} [public]
   - GET /organization/branding/public [public]
+  - GET /organization/clients [organization.client_read]
+  - POST /organization/clients [organization.client_manage]
+  - DELETE /organization/clients/{id}/assignments [organization.client_manage]
+  - GET /organization/clients/{id}/assignments [organization.client_read]
+  - POST /organization/clients/{id}/assignments [organization.client_manage]
+  - POST /organization/clients/{id}/transfer [organization.client_transfer]
+  - GET /organization/clients/overview [organization.client_read]
   - GET /organization/close_preview [organization.close]
   - POST /organization/close_undo [organization.close]
   - DELETE /organization/delete [organization.close]

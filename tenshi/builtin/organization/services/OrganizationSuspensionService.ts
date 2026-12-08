@@ -7,6 +7,7 @@ import { forgetOrganizationStatus } from "@TenshiJS/tenancy/PlatformGuard";
 import { markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { SubscriptionService } from "@TenshiJS/billing/SubscriptionService";
+import { endAgencyTeamSessions } from "@TenshiJS/builtin/organization/services/AgencySessions";
 import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionService";
 import { OrganizationRepository, OrganizationSupportVisitRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
 import { OrganizationRuleError, organizationRule } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
@@ -82,7 +83,9 @@ export class OrganizationSuspensionService {
             if (current.status === "suspended") throw organizationRule("already_suspended", ConstMessagesJson.ORGANIZATION_ALREADY_SUSPENDED);
             const paused = this.billingOn() ? await this.subscriptions.pauseOwner(id, now) : { paused: false };
             await this.organizations.update(id, { status: "suspended", suspended_at: now, suspended_reason: reason, suspended_by: actorId }, false);
-            const ended = await this.sessions.endInOrganization(id, null, "organization_suspended", actorId);
+            // An agency that is suspended stops its team in its client workspaces too (2.1l.2)
+            const ended = [...await this.sessions.endInOrganization(id, null, "organization_suspended", actorId),
+                           ...await endAgencyTeamSessions(this.sessions, id, null, "organization_suspended", actorId)];
             const visits = await this.visits.endOfOrganization(id, now);
             await eventBus.publish("organization.suspended", { organizationId: id, reason, sessionsEnded: ended.length, billingPaused: paused.paused, context });
             for (const visitId of visits) await eventBus.publish("organization.support_ended", { organizationId: id, visitId, context });

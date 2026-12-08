@@ -33,6 +33,8 @@ export type SessionEndReason =
 @Index("IDX_user_sessions_started", ["started_at"])
 // The open sessions of an organization (closed when a member leaves or the organization closes)
 @Index("IDX_user_sessions_organization", ["organization_id", "ended_at"])
+// The open sessions that came in through an agency (ended when that access ends)
+@Index("IDX_user_sessions_via_agency", ["via_agency_id", "ended_at"])
 export class UserSession {
   /** A random UUID (the "sid" of the tokens) */
   @PrimaryColumn({ type: "varchar", length: 36 })
@@ -48,6 +50,10 @@ export class UserSession {
   /** Multi-tenant: the organization of its tokens (claim "org"); null in single mode or with none chosen */
   @Column({ type: "varchar", length: 36, nullable: true, default: null })
   organization_id: string | null;
+
+  /** 2.1l.2: the agency whose rule let the person into [organization_id] (a client workspace); null for every other session */
+  @Column({ type: "varchar", length: 36, nullable: true, default: null })
+  via_agency_id: string | null;
 
   /** The provider of a social login ("google", "github"...), null for a password */
   @Column({ type: "varchar", length: 30, nullable: true, default: null })

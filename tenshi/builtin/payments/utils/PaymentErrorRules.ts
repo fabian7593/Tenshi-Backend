@@ -16,6 +16,7 @@ import { PlanIntentError } from "@TenshiJS/billing/PlanIntent";
       idempotency_key_required                    400  (the header Idempotency-Key is missing)
       idempotency_key_reused                      422  (the same key with another request)
       coupons: not_found 404, the others 409 (not_redeemable, limit_reached, not_applicable), all with data { reason }
+      covered_by_agency 409 with data { reason } (a client workspace whose agency pays: it has nothing to buy)
       trial_not_available 409 with data { reason } (POST /me/subscription with trial: true and no trial to give: nothing is charged)
       next_period_paid 409 with data { reason: "next_period_paid" } (the next period is already paid with the new plan: undoing the downgrade, or a change of plan now that cannot be priced exactly)
       payment_being_verified 409 with data { reason: "payment_being_verified" } (a payment of the user is "unknown": do not pay again)
@@ -42,6 +43,8 @@ export const PAYMENT_RULES: RuleTable[] = [
             closing_scheduled: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_RESUME_CLOSING", reason: "closing_scheduled" },
             no_scheduled_change: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_NO_SCHEDULED_CHANGE", reason: "no_scheduled_change" },
             organization_closed: { status: ConstStatusJson.CONFLICT, key: ConstMessagesJson.ORGANIZATION_IS_CLOSED, reason: "organization_closed" },
+            // 2.1l.2: a client workspace covered by the subscription of its agency does not buy, change or cancel anything itself
+            covered_by_agency: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_COVERED_BY_AGENCY", reason: "covered_by_agency" },
             trial_not_available: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_TRIAL_NOT_AVAILABLE", reason: "trial_not_available" },
             // The message of the error says what is blocked (the change of plan, or undoing the downgrade): both are the same refusal
             next_period_paid: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.CONFLICT, (error as SubscriptionError).message, { reason: "next_period_paid" }),

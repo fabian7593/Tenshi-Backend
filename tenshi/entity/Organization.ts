@@ -17,6 +17,7 @@ export type OrganizationStatus = "active" | "suspended" | "closed";
 @Index("IDX_organizations_closing_at", ["status", "closing_at"])
 @Index("UQ_organizations_slug", ["slug"], { unique: true })
 @Index("IDX_organizations_logo", ["logo_storage_key"])
+@Index("IDX_organizations_parent", ["parent_id"])
 export class Organization {
   /** A random UUID (the claim "org" of the tokens) */
   @PrimaryColumn({ type: "varchar", length: 36 })
@@ -98,6 +99,34 @@ export class Organization {
 
   @Column({ type: "int", unsigned: true, nullable: true, default: null })
   logo_height: number | null;
+
+  /**
+   * 2.1l.2, the agency shape (TENANCY.SUB_ACCOUNTS): the agency this company is a client workspace of; null = a normal company or an
+   * agency. One level only: a workspace never has children and an agency is never a child. Kept (never erased) while the switch is off.
+   */
+  @Column({ type: "varchar", length: 36, nullable: true, default: null })
+  parent_id: string | null;
+
+  /**
+   * 2.1l.2: when the agency handed this workspace over to its client (the client owns it now); null = the agency owns it. A transferred
+   * workspace is no longer covered by the subscription of the agency and does not take the brand of the agency.
+   */
+  @Column({ type: "datetime", nullable: true, default: null })
+  transferred_at: Date | null;
+
+  /**
+   * 2.1l.2: after a transfer, the role the agency team keeps in the workspace, chosen (and removable) by the client; null = the agency
+   * team has no access. Only used while parent_id is set and transferred_at is not null.
+   */
+  @Column({ type: "varchar", length: 100, nullable: true, default: null })
+  collaborator_role: string | null;
+
+  /**
+   * 2.1l.2: who pays for this client workspace, fixed when the agency made it from TENANCY.SUB_ACCOUNT_BILLING ("parent": the subscription of
+   * the agency covers it; "each": it pays for itself). Changing the switch later only applies to the workspaces made after. null: not a workspace.
+   */
+  @Column({ type: "varchar", length: 10, nullable: true, default: null })
+  billing_mode: string | null;
 
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;

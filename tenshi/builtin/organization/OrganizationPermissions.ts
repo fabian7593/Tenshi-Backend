@@ -22,4 +22,10 @@ export const ORGANIZATION_PERMISSIONS = Object.freeze({
      * give it to the admin, who then edits only roles below its own level (TENANCY.ORG_CUSTOM_ROLES must be on).
      */
     ROLE_MANAGE: "organization.role_manage",
+    /** Agency shape (TENANCY.SUB_ACCOUNTS): see the client workspaces of the active company and their overview */
+    CLIENT_READ: "organization.client_read",
+    /** Agency shape: create client workspaces, write the rules of the team access and assign people to workspaces */
+    CLIENT_MANAGE: "organization.client_manage",
+    /** Agency shape: hand a client workspace over to its client (the owner of the agency only) */
+    CLIENT_TRANSFER: "organization.client_transfer",
 });

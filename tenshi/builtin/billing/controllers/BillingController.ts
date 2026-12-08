@@ -19,6 +19,7 @@ import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { requestHash, requireIdempotencyKey } from "@TenshiJS/payments/PaymentService";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
+import { coveringAgencyOf } from "@TenshiJS/tenancy/AgencyAccess";
 import JWTObject from "@TenshiJS/objects/JWTObject";
 import { changeToResponse, currentSubscriptionToResponse, quoteToResponse, redemptionToResponse, subscriptionRowsToResponse } from "@TenshiJS/builtin/billing/dtos/BillingDTO";
 import { SubscriptionError } from "@TenshiJS/billing/SubscriptionService";
@@ -90,7 +91,13 @@ export default class BillingController extends ActionController {
      * trial_available says whether the owner still has its free trial to use.
      */
     async mySubscription(reqHandler: RequestHandler): Promise<any> {
-        return this.run(reqHandler, null, async ({ viewer, httpExec }) => {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            // 2.1l.2: a workspace the agency pays for says so and shows nothing of the payment of the agency (no subscription, no method)
+            if (typeof jwt.org === "string" && (await coveringAgencyOf(jwt.org)) !== null) {
+                const covered = await getPlan(await this.services.subscriptions.planCodeOf(viewer.userId));
+                return httpExec.successAction({ plan: covered ? planToResponse(covered) : null, subscription: null, trial_available: false,
+                                                covered_by_agency: true }, ConstHTTPRequest.GET_BY_ID_SUCCESS);
+            }
             const subscription = await this.services.subscriptions.current(viewer.userId);
             const plan = await getPlan(await this.services.subscriptions.planCodeOf(viewer.userId));
             const method = subscription ? await this.services.subscriptions.records.paymentMethodSummaryOf(subscription.id) : null;
@@ -111,6 +118,10 @@ export default class BillingController extends ActionController {
      * organization.billing) buys, changes or cancels it; in single mode every user pays its own.
      */
     private async mayPay(jwt: JWTObject): Promise<boolean> {
+        // 2.1l.2: the agency pays for its client workspaces ("parent" billing): nothing of the payment is done from inside one
+        if (typeof jwt.org === "string" && (await coveringAgencyOf(jwt.org)) !== null) {
+            throw new SubscriptionError("covered_by_agency", "The subscription of this workspace is paid by its agency");
+        }
         return mayManageBilling(jwt);
     }
 

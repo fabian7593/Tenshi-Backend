@@ -15,8 +15,11 @@ import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionService";
 import { OrganizationMemberRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
 import { OrganizationService } from "@TenshiJS/builtin/organization/services/OrganizationService";
+import { assertCanOwnAnother } from "@TenshiJS/builtin/organization/services/OrganizationCreation";
 import { assertSeatFree } from "@TenshiJS/builtin/organization/services/OrganizationSeats";
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
+import { endAgencyTeamSessions } from "@TenshiJS/builtin/organization/services/AgencySessions";
+import { isAgencyTeamOf } from "@TenshiJS/tenancy/AgencyAccess";
 
 /*
     The members of an organization (multi-tenant): add one, change its role or state,
@@ -64,6 +67,8 @@ export class MemberService {
     private async memberOf(organizationId: string, memberId: number): Promise<OrganizationMember> {
         const member: OrganizationMember | null = await runWithTenant(organizationId, () => this.members.findById(memberId, true));
         if (!member || member.status === "removed") throw notFound();
+        // 2.1l.2: a person of the agency of this workspace is not managed from the workspace (golden rule: a client role never affects them)
+        if (await isAgencyTeamOf(member.user_id, organizationId)) throw notFound();
         return member;
     }
 
@@ -79,6 +84,10 @@ export class MemberService {
         }
         const roleCode = input.roleCode ?? OrganizationService.memberRoleCode();
         await this.assertCanGive(actor, String(user.id), 0, roleCode);
+        // 2.1l.2: a person of the agency of this workspace is never added as a member of it (and the answer does not say why)
+        if (await isAgencyTeamOf(String(user.id), organizationId)) {
+            throw new OrganizationRuleError("not_found", "There is no account with that user_id or email");
+        }
 
         const memberId = await withTransaction(() => runWithTenant(organizationId, async () => {
             const existing = await this.members.findOfUser(String(user.id));
@@ -125,8 +134,12 @@ export class MemberService {
             await assertKeepsAnActiveOwner(manager, organizationId, member.user_id,
                 { roleCode: input.roleCode ?? undefined, active: (input.status ?? member.status) === "active" });
             await this.members.update(member.id, { role_code: input.roleCode ?? member.role_code, status: input.status ?? member.status }, false);
-            const sessions = await this.sessions.endInOrganization(organizationId, member.user_id,
-                changes.status ? "organization_removed" : "organization_role_changed", actor.userId);
+            const reason = changes.status ? "organization_removed" : "organization_role_changed";
+            const sessions = [
+                ...await this.sessions.endInOrganization(organizationId, member.user_id, reason, actor.userId),
+                // If this company is an agency, the person also loses the tokens they hold in its client workspaces
+                ...await endAgencyTeamSessions(this.sessions, organizationId, member.user_id, reason, actor.userId),
+            ];
             await eventBus.publish("organization.member_changed", { organizationId, userId: member.user_id, changes, context });
             return sessions;
         }));
@@ -167,7 +180,8 @@ export class MemberService {
      * POST /organization_member/:id/transfer_ownership: the owner [actor] hands the ownership of [organizationId] to
      * the active member [memberId] and keeps [previousOwnerRole] (or the role previousOwnerRole() chooses), in one
      * transaction: the organization always keeps an owner. The sessions of both in the organization end (they enter
-     * again with the new role). Only an owner transfers (the permission organization.transfer is only theirs).
+     * again with the new role). Only an owner transfers (the permission organization.transfer is only theirs). The new owner must be
+     * under TENANCY.MAX_OWNED_ORGANIZATIONS (409 organization_limit), as when creating a company.
      */
     async transferOwnership(actor: RoleActor, organizationId: string, memberId: number, context: EventContext,
                             previousOwnerRole: string | null = null): Promise<OrganizationMember> {
@@ -180,6 +194,10 @@ export class MemberService {
         }
         const ownerRole = ownerRoleCode();
         const keptRole = await this.previousOwnerRole(actor, organizationId, previousOwnerRole);
+        // Read before the transaction: a plain read inside it, before the account row is locked, would make the snapshot that the count of
+        // the owned companies reads, and two transfers to the same person at the same moment could pass the limit
+        const recipientIsSuperAdmin = target.role_code === ownerRole ? false
+            : await this.permissions.isSuperAdmin((await this.users.findById(target.user_id, true))?.role_code);
         const ended = await withTransaction(() => runWithTenant(organizationId, async () => {
             const manager = await this.members.getEntityManager();
             // The owner that hands it over must still be an owner (rows locked: two transfers at once go one after the other)
@@ -189,12 +207,16 @@ export class MemberService {
             if (!owners.some(row => String(row.user_id) === actor.userId)) {
                 throw new RoleRuleError("forbidden_level", "Only an owner of the organization transfers it");
             }
+            // The new owner owns one more company: the limit of the account applies here too (a member who is an owner already adds none)
+            if (target.role_code !== ownerRole) await assertCanOwnAnother(manager, target.user_id, recipientIsSuperAdmin);
             await this.members.update(target.id, { role_code: ownerRole }, false);
             const mine = await this.members.findOfUser(actor.userId);
             if (mine !== null) await this.members.update(mine.id, { role_code: keptRole }, false);
             const sessions = [
                 ...await this.sessions.endInOrganization(organizationId, target.user_id, "organization_role_changed", actor.userId),
                 ...await this.sessions.endInOrganization(organizationId, actor.userId, "organization_role_changed", actor.userId),
+                ...await endAgencyTeamSessions(this.sessions, organizationId, target.user_id, "organization_role_changed", actor.userId),
+                ...await endAgencyTeamSessions(this.sessions, organizationId, actor.userId, "organization_role_changed", actor.userId),
             ];
             await eventBus.publish("organization.ownership_transferred",
                 { organizationId, fromUserId: actor.userId, toUserId: target.user_id, previousOwnerRole: keptRole, context });
@@ -215,7 +237,10 @@ export class MemberService {
             const manager = await this.members.getEntityManager();
             await assertKeepsAnActiveOwner(manager, organizationId, member.user_id, { active: false });
             await this.members.update(member.id, { status: "removed" }, false);
-            const sessions = await this.sessions.endInOrganization(organizationId, member.user_id, "organization_removed", actor.userId);
+            const sessions = [
+                ...await this.sessions.endInOrganization(organizationId, member.user_id, "organization_removed", actor.userId),
+                ...await endAgencyTeamSessions(this.sessions, organizationId, member.user_id, "organization_removed", actor.userId),
+            ];
             await eventBus.publish("organization.member_removed", { organizationId, userId: member.user_id, context });
             return sessions;
         }));

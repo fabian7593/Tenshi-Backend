@@ -21,6 +21,8 @@ import { eventBus } from "@TenshiJS/events/EventBus";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { LoginFailureReason } from "@TenshiJS/events/TenshiEvents";
 import { organizationOfToken } from "@TenshiJS/tenancy/TenantClaims";
+import { agencyEnabled, effectiveMembershipIn } from "@TenshiJS/tenancy/AgencyAccess";
+import { isSuperAdminRole } from "@TenshiJS/rbac/SuperAdmin";
 import { supportOfToken } from "@TenshiJS/tenancy/PlatformGuard";
 import { supportAccessService } from "@TenshiJS/builtin/organization/services/SupportAccessService";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
@@ -390,7 +392,22 @@ export class AuthService {
         // the refresh writes its last activity. A token of before 2.0 has no session
         const sessionId = typeof verify.sid === 'string' && verify.sid !== '' ? verify.sid : undefined;
         // The new access token keeps the organization of its session (multi-tenant)
-        const claims: JWTObject = claimsOf(user, user.id, sessionId, organizationOfToken(verify));
+        // The company of the token is resolved again: a membership (or an agency access) that ended since the token was made gives no new
+        // token, and a role that changed is the current one. A super admin keeps theirs (they enter companies without a membership).
+        let organization = organizationOfToken(verify);
+        if (organization !== null && !isSuperAdminRole(user.role_code)) {
+            const current = await effectiveMembershipIn(String(user.id), organization.id);
+            if (current === null) {
+                // A session the platform ended (the company was suspended or closed) says why, as ever; any other loss of access is invalid_token
+                if (sessionId !== undefined && !(await this.userSessions.isOpen(sessionId, String(user.id)))) throw await this.closedSessionError(sessionId, String(user.id));
+                throw new AuthRuleError("invalid_token", "You no longer have access to the organization of this session: log in again");
+            }
+            organization = { id: organization.id, roleCode: current.roleCode };
+            // The way in may have changed since the session began (a person who entered directly and later joined the agency, or the
+            // other way round): the session is updated, so a later revocation of the agency access finds it (ends it)
+            if (sessionId !== undefined && agencyEnabled()) await this.userSessions.setViaAgency(sessionId, current.viaAgency?.agencyId ?? null);
+        }
+        const claims: JWTObject = claimsOf(user, user.id, sessionId, organization);
         // A support visit keeps its claim, and ends at its time: the refresh after it is refused
         const support = supportOfToken(verify);
         if (support !== null) {

@@ -53,6 +53,7 @@ export interface Capabilities {
         org_branding: "off" | "basic" | "white_label";
         /** Reserved (2.1l): client workspaces under an agency company. Nothing reads it yet */
         sub_accounts: boolean;
+        sub_account_billing: "parent" | "each";
     };
     /**
      * What a web needs to build the billing screens (null when the module billing is off): trial_payment_method is the live
@@ -113,6 +114,7 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
             support_session_minutes: config.TENANCY.SUPPORT_SESSION_MINUTES,
             org_branding: isMultiTenant() ? config.TENANCY.ORG_BRANDING : "off",
             sub_accounts: isMultiTenant() && config.TENANCY.SUB_ACCOUNTS,
+            sub_account_billing: config.TENANCY.SUB_ACCOUNT_BILLING === "each" ? "each" : "parent",
         },
         billing: isModuleActive("billing") ? {
             trial_payment_method: config.PLANS.TRIAL_PAYMENT_METHOD,

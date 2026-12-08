@@ -1065,10 +1065,24 @@ export interface TenancyConfig {
     SUPPORT_ACCESS: "off" | "read" | "write";
     /** How long one support visit lasts (5 to 480 minutes, default 60). Deployment config, like SUPPORT_ACCESS */
     SUPPORT_SESSION_MINUTES: number;
-    /** Reserved (2.1l): the branding of a company: "off", "basic" or "white_label". Nothing reads it yet */
+    /** The branding of a company: "off", "basic" or "white_label" (see OrganizationBranding.ts) */
     ORG_BRANDING: "off" | "basic" | "white_label";
-    /** Reserved (agency shape, later): client workspaces under a company. Nothing reads it yet */
+    /**
+     * The agency shape (2.1l.2): a company may create client workspaces under it (organizations with parent_id), give its team access to
+     * them with rules and hand one over to its client (default false: none of it exists and nothing changes for any company).
+     */
     SUB_ACCOUNTS: boolean;
+    /**
+     * Who pays for the client workspaces of an agency (only with SUB_ACCOUNTS): "parent" (default) = the subscription of the agency covers
+     * them (plan limit client_workspaces) and each workspace uses the limits of the plan of the agency; "each" = every workspace pays for
+     * itself like any company. Changing it only applies to what comes next: nothing that already happened is rewritten.
+     */
+    SUB_ACCOUNT_BILLING: "parent" | "each";
+    /**
+     * The most client workspaces one agency may have when the billing module is OFF (default 25; 0 = no limit). With billing on, the plan limit
+     * client_workspaces decides, in both billing modes. Only read with SUB_ACCOUNTS.
+     */
+    MAX_CLIENT_WORKSPACES: number;
 }
 
 /** Consents, data export and account deletion (see tenshi/privacy). */
@@ -2130,6 +2144,11 @@ export function normalizeTenancyConfig(raw: unknown, roles: RolesConfig): Tenanc
         SUPPORT_SESSION_MINUTES: Math.min(480, Math.max(5, Math.floor(positiveNumber(tenancy.SUPPORT_SESSION_MINUTES, 60)))),
         ORG_BRANDING: ["off", "basic", "white_label"].includes(String(tenancy.ORG_BRANDING)) ? tenancy.ORG_BRANDING as TenancyConfig["ORG_BRANDING"] : "off",
         SUB_ACCOUNTS: flag(tenancy.SUB_ACCOUNTS, false),
+        // Like MODE, an unknown value stays as it was written (in lower case): the start refuses it (tenancyProblems) instead of
+        // quietly choosing who pays for a typo
+        SUB_ACCOUNT_BILLING: (typeof tenancy.SUB_ACCOUNT_BILLING === "string" && tenancy.SUB_ACCOUNT_BILLING.trim() !== ""
+            ? tenancy.SUB_ACCOUNT_BILLING.trim().toLowerCase() : "parent") as TenancyConfig["SUB_ACCOUNT_BILLING"],
+        MAX_CLIENT_WORKSPACES: Math.min(10_000, Math.floor(nonNegativeNumber(tenancy.MAX_CLIENT_WORKSPACES, 25))),
     };
 }
 

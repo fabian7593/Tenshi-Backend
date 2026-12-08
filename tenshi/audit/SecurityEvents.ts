@@ -35,6 +35,8 @@ export const SECURITY_AUDIT_ACTIONS: ReadonlyArray<string> = Object.freeze([
     "organization.invitation_created", "organization.invitation_accepted", "organization.invitation_revoked", "organization.invitation_resent",
     "organization.role_created", "organization.role_updated", "organization.role_deleted", "organization.role_reset",
     "organization.switched", "organization.ownership_transferred", "tenant.bypassed",
+    // The agency shape: workspaces, the rules of the team access, who entered a client, transfers
+    "organization.client_created", "organization.client_entered", "organization.agency_rule_changed", "organization.client_assignment_changed", "organization.client_transferred", "organization.agency_access_changed",
     // The platform console: a company suspended or reactivated, and every visit of the super admin to a company
     "organization.suspended", "organization.reactivated", "organization.support_started", "organization.support_ended",
 ]);

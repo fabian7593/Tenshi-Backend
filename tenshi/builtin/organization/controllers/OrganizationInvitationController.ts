@@ -4,6 +4,8 @@ import { ConstFunctions, ConstHTTPRequest, ConstMessagesJson, ConstStatusJson } 
 import { runRequestTransaction } from "@TenshiJS/generics/RequestHandler/RequestTransaction";
 import { OrganizationInvitationRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
 import { OrganizationInvitation } from "@TenshiJS/entity/OrganizationInvitation";
+import { hideAgencyAuthors } from "@TenshiJS/builtin/organization/services/AgencyPrivacy";
+import { currentOrganizationId } from "@TenshiJS/tenancy/TenantContext";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { actorOf } from "@TenshiJS/rbac/RoleGuard";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
@@ -43,7 +45,7 @@ export default class OrganizationInvitationController extends ActionController {
                 if (!invitation) return httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.DONT_EXISTS);
                 const adapter = reqHandler.getAdapter() as OrganizationInvitationDTO;
                 const names = await this.rows.namesOf([invitation.invited_by]);
-                return httpExec.successAction(adapter.entityToResponse(invitation, adapter.nameOf(names, invitation)), ConstHTTPRequest.GET_BY_ID_SUCCESS);
+                return httpExec.successAction((await hideAgencyAuthors(currentOrganizationId(), [adapter.entityToResponse(invitation, adapter.nameOf(names, invitation))]))[0], ConstHTTPRequest.GET_BY_ID_SUCCESS);
             } catch (error: any) {
                 return await httpExec.databaseError(error, null, reqHandler.getMethod(), this.getControllerName());
             }
@@ -87,7 +89,7 @@ export default class OrganizationInvitationController extends ActionController {
                 rowIdOf(reqHandler.getRequest()), eventContextOf(reqHandler.getResponse()));
             const adapter = reqHandler.getAdapter() as OrganizationInvitationDTO;
             const names = await this.rows.namesOf([invitation.invited_by]);
-            return httpExec.successAction(adapter.entityToResponse(invitation, adapter.nameOf(names, invitation)), ConstMessagesJson.ORGANIZATION_INVITATION_REVOKED);
+            return httpExec.successAction((await hideAgencyAuthors(currentOrganizationId(), [adapter.entityToResponse(invitation, adapter.nameOf(names, invitation))]))[0], ConstMessagesJson.ORGANIZATION_INVITATION_REVOKED);
         });
     }
 

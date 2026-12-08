@@ -54,7 +54,7 @@ const PLAN_FIELDS = {
     interval: { type: ["string", "null"], enum: [...INTERVALS, null] },
     trial_days: integer(),
     features: { type: "array", items: text(), description: "The feature flags of the plan" },
-    limits: { type: "array", items: { type: "object", required: ["metric", "limit", "period"], properties: { metric: text(), limit: integer(), period: { type: "string", enum: ["day", "week", "month", "year", "total"] } } } },
+    limits: { type: "array", items: { type: "object", required: ["metric", "limit", "period"], properties: { metric: text(), limit: integer(), period: { type: "string", enum: ["day", "week", "month", "year", "total", "lifetime"] } } } },
     credits: { type: "array", items: { type: "object", required: ["type", "credits"], properties: { type: text(), credits: integer() } }, description: "Credits the plan gives at the start of each period" },
     is_default: { type: "boolean", description: "The plan of whoever has no subscription" },
 };
@@ -255,6 +255,7 @@ export const MY_SUBSCRIPTION = namedSchema("MySubscription", {
     properties: {
         plan: nullable(PLAN), subscription: nullable(CURRENT_SUBSCRIPTION),
         trial_available: { type: "boolean", description: "true: the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription, so a plan with a trial starts it" },
+        covered_by_agency: { type: "boolean", description: "Only present (true) in a client workspace whose subscription is paid by its agency (TENANCY.SUB_ACCOUNT_BILLING = parent): plan is the plan of the agency, subscription is null and nothing can be bought here. It never shows anything of the payment of the agency" },
     },
 });
 
@@ -508,7 +509,7 @@ export const USAGE = namedSchema("Usage", {
             items: {
                 type: "object", required: ["metric", "period", "limit", "used", "remaining", "resets_at"],
                 properties: {
-                    metric: text(), period: { type: "string", enum: ["day", "week", "month", "year", "total"] },
+                    metric: text(), period: { type: "string", enum: ["day", "week", "month", "year", "total", "lifetime"] },
                     limit: { type: ["integer", "null"], description: "null: unlimited" }, used: integer(), remaining: { type: ["integer", "null"] }, resets_at: maybeDate(),
                 },
             },

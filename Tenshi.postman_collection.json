@@ -3029,7 +3029,7 @@
                 "subscription"
               ]
             },
-            "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). subscription.price is the price the subscription is on NOW ({ price_id, amount, amount_display, currency, type, interval, interval_count }); it can differ from \"plan\", which shows the first price the plan sells (a yearly subscription of a plan sold monthly first); null for a plan an admin assigned with no price. It is not what the next period charges: that is subscription.next_charge. subscription.next_charge is what paying the next period charges (POST /me/subscription/renew, and what the notice to pay says): { price_id, plan_code, amount, discount, credit, total, total_display, currency, interval, interval_count }, the price of the next period (the one of the downgrade that waits, when one does) minus the coupon and the credit of the owner. The web shows total as \"Pay the next period: X\". It is null when nobody asks the customer for it: the subscription ends at the period end, its price is lifetime or it has none, or the provider renews it by itself (Stripe, PayPal automatic: the provider charges and says how much). subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. When the owner pays the next period before the end, the plan and price stay as they are (price and scheduled_change keep showing the downgrade) until applies_at, when the maintenance job applies it with no charge. POST /me/subscription/change/cancel undoes it. subscription.payment_method is { type, brand, last4 } of how the subscription was paid last (type \"card\": brand and last 4 digits; type \"wallet\": the PayPal account, brand \"paypal\" and last4 null), only what the provider told (the fake provider, Tilopay, Stripe and PayPal say it); null is normal (a bank transfer, a provider that tells nothing). trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization."
+            "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). subscription.price is the price the subscription is on NOW ({ price_id, amount, amount_display, currency, type, interval, interval_count }); it can differ from \"plan\", which shows the first price the plan sells (a yearly subscription of a plan sold monthly first); null for a plan an admin assigned with no price. It is not what the next period charges: that is subscription.next_charge. subscription.next_charge is what paying the next period charges (POST /me/subscription/renew, and what the notice to pay says): { price_id, plan_code, amount, discount, credit, total, total_display, currency, interval, interval_count }, the price of the next period (the one of the downgrade that waits, when one does) minus the coupon and the credit of the owner. The web shows total as \"Pay the next period: X\". It is null when nobody asks the customer for it: the subscription ends at the period end, its price is lifetime or it has none, or the provider renews it by itself (Stripe, PayPal automatic: the provider charges and says how much). subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. When the owner pays the next period before the end, the plan and price stay as they are (price and scheduled_change keep showing the downgrade) until applies_at, when the maintenance job applies it with no charge. POST /me/subscription/change/cancel undoes it. subscription.payment_method is { type, brand, last4 } of how the subscription was paid last (type \"card\": brand and last 4 digits; type \"wallet\": the PayPal account, brand \"paypal\" and last4 null), only what the provider told (the fake provider, Tilopay, Stripe and PayPal say it); null is normal (a bank transfer, a provider that tells nothing). trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization. A client workspace that its agency pays for (TENANCY.SUB_ACCOUNT_BILLING = parent) answers covered_by_agency: true, the plan of the agency, subscription null and no payment data; buying, changing or canceling there answers 409 covered_by_agency."
           },
           "response": []
         },
@@ -6172,6 +6172,2709 @@
       ]
     },
     {
+      "name": "organizations",
+      "description": "Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)",
+      "item": [
+        {
+          "name": "The client workspaces the person may enter through the agencies they belong to",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/client_workspaces",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "client_workspaces"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Any JWT. Only what the rules of the agencies reach (scope all, or assigned and the person is assigned), and, after a transfer, only the workspaces whose client kept the agency. Enter one with POST /me/organization { organization_id }: the entry is audited. 404 sub_accounts_off with the switch off."
+          },
+          "response": []
+        },
+        {
+          "name": "The invitations waiting for you in any company (pending, not expired, of a company you are not in)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/invitations",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "invitations"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Only for an account whose email is proven (verified_at): an account that never confirmed its email gets an empty list and joins with the link of the email (POST /organization_invitation/accept with its token). Never carries a token."
+          },
+          "response": []
+        },
+        {
+          "name": "Join a company with one invitation of GET /me/invitations (then enter it with POST /me/organization)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/invitations/{{invitation_id}}/accept",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "invitations",
+                "{{invitation_id}}",
+                "accept"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"email\": null,\n    \"role_code\": null,\n    \"send_email\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "The invitation must be for your proven email: any other answers 404 (reason not_found). Expired, used or canceled answer 409 (invitation_expired, invitation_used, invitation_revoked); a company at its seat limit answers 402 (seats_limit)."
+          },
+          "response": []
+        },
+        {
+          "name": "Switch organization",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/organization",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "organization"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"organization_id\": \"{{organization_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "New access and refresh tokens for that organization (the session of this token ends). Needs an active membership (the platform super admin enters any). Any JWT."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.access_token) {",
+                  "    pm.collectionVariables.set(\"auth_jwt\", body.data.access_token);",
+                  "    pm.collectionVariables.set(\"refresh_token\", body.data.refresh_token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Leave a company on your own (the active one, or organization_id)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/organization/leave",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "organization",
+                "leave"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"<name>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Any member may leave; 409 (reason last_owner) for the last active owner: hand the ownership over first. Nothing is deleted: the membership stays as removed and the sessions of the person in that company end."
+          },
+          "response": []
+        },
+        {
+          "name": "The organizations where the user is an active member",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/organizations",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "organizations"
+              ]
+            },
+            "description": "A company the platform suspended is listed with status suspended (switching into it answers 403 organization_suspended); suspended_reason is told to its owner only."
+          },
+          "response": []
+        },
+        {
+          "name": "Send a pending or expired invitation again (a new link; the old one stops working)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_invitation/{{organization_invitation_id}}/resend",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_invitation",
+                "{{organization_invitation_id}}",
+                "resend"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"send_email\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Extends the invitation by TENANCY.INVITATION_TTL_HOURS from now and answers like the creation (token, accept_url, email_sent). An accepted or canceled invitation answers 409 (reason invitation_used / invitation_revoked); more times than TENANCY.INVITATION_MAX_RESENDS answers 409 (reason resend_limit). Needs organization.invite."
+          },
+          "response": []
+        },
+        {
+          "name": "The invited user joins the organization (then enter it with POST /me/organization)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_invitation/accept",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_invitation",
+                "accept"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"email\": null,\n    \"role_code\": null,\n    \"send_email\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Invite",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_invitation/add",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_invitation",
+                "add"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"email\": \"{{member_email}}\",\n    \"role_code\": \"{{role_code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "The answer has the token, only this once (only its hash is kept). It works once, for that email, until TENANCY.INVITATION_TTL_HOURS. Needs organization.invite."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.token) {",
+                  "    pm.collectionVariables.set(\"invitation_token\", body.data.token);",
+                  "    pm.collectionVariables.set(\"organization_invitation_id\", String(body.data.id));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Cancel a pending invitation",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_invitation/delete",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_invitation",
+                "delete"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "One invitation of the active organization",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_invitation/get?id={{organization_invitation_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_invitation",
+                "get"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{organization_invitation_id}}"
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "The invitations of the active organization (status: pending, accepted, expired or canceled)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_invitation/get_all",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_invitation",
+                "get_all"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "invited_by is the id of who invited and invited_by_name their first and last name (null when nobody did or the account no longer exists). There is no search or order by the name."
+          },
+          "response": []
+        },
+        {
+          "name": "Hand the ownership of the active organization to another active member (the owner keeps a role below)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_member/{{organization_member_id}}/transfer_ownership",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_member",
+                "{{organization_member_id}}",
+                "transfer_ownership"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"previous_owner_role\": \"member\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Only the owner (permission organization.transfer). previous_owner_role is the role the owner keeps: one the organization can give, below the owner (else 403 not_assignable or forbidden_level; an unknown code answers 400 unknown_role). Without it the owner becomes an admin when the organization can give that role, else a member. The new owner counts one more company of theirs: 409 organization_limit when they own TENANCY.MAX_OWNED_ORGANIZATIONS already (the platform super admin has no limit). The sessions of both in the organization end: they enter again with the new role."
+          },
+          "response": []
+        },
+        {
+          "name": "Add an existing account (by user_id or email) as a member with a role, without an invitation (off by default)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_member/add",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_member",
+                "add"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"user_id\": null,\n    \"email\": null,\n    \"role_code\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Off by default (TENANCY.MEMBERS_DIRECT_ADD = false): the route answers 404 like one that does not exist, for everyone including the owner and the super admin, before reading the body or looking up any account. The default is off because the person does not agree to join, their name and email become visible to the members of the company, and a 404 not_found against 200 tells whether an email has an account. People join with POST /organization_invitation/add and accept it. Turn it on only where the company owns the accounts (an internal tool): then it works as follows. Needs organization.member_manage; the role must be one the caller can give, below its own level; a removed member comes back; the seats of the plan apply (402 seats_limit); the audit event carries via \"direct\". An unknown user_id or email answers 404 not_found. GET /app/capabilities tells it in saas.members_direct_add."
+          },
+          "response": []
+        },
+        {
+          "name": "Remove a member (the row stays as removed)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_member/delete",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_member",
+                "delete"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Change the role or the state of a member (its sessions in the organization end)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_member/edit",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_member",
+                "edit"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"role_code\": null,\n    \"status\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "One member of the active organization",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_member/get?id={{organization_member_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_member",
+                "get"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{organization_member_id}}"
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "The members of the active organization, with their name and email (searched, sorted and paged in the database)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_member/get_all",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_member",
+                "get_all"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "role_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Each row has first_name, last_name and email of the account (null when it no longer exists). ?q searches first_name, last_name and email (each one on its own). ?sort= takes id, user_id, role_code, status, last_used_at, created_date, name (first name, then last name) or email. Without ?status= only the active and suspended members are listed (the total and the pages count only them); ?status=removed lists the removed ones (the history). Needs organization.member_read."
+          },
+          "response": []
+        },
+        {
+          "name": "Make a role of the organization's own (level 11 to 59, below yours)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_role/add",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_role",
+                "add"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"constructor\": \"<constructor>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete a role of the organization's own that no member or invitation has (?code=)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_role/delete",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_role",
+                "delete"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Edit a role (?code=); editing a template makes the organization's copy",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_role/edit",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_role",
+                "edit"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"constructor\": \"<constructor>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "One role of the active organization with its permissions (?code=)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_role/get",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_role",
+                "get"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "The roles of the active organization below your level, and yours (templates, its copies and its own roles)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_role/get_all",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_role",
+                "get_all"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "The permissions a role of the active organization can hold, with what you may give of each (can_give)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_role/permissions",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_role",
+                "permissions"
+              ]
+            },
+            "description": "Only permissions of the organization scope of the modules that are on, sorted by module and key; same item as GET /permissions plus can_give: \"all\" (you hold it for every row), \"own\" (you hold it only for your own rows: you can give it with scope own) or null (you do not hold it: it cannot be given; show the toggle disabled). It is the rule that add and edit apply, so the screen and the server agree. name and description come in the language of Accept-Language. It also answers when TENANCY.ORG_CUSTOM_ROLES is off, but then add, edit, reset and delete answer 409 custom_roles_disabled."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete the organization's copy of a template: its members get the template again (?code=)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization_role/reset",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization_role",
+                "reset"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"constructor\": \"<constructor>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create an organization",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/add",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "add"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"{{organization_name}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "The user becomes its owner (TENANCY.OWNER_ROLE). Needs organization.create."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body && body.data && body.data.id) pm.collectionVariables.set(\"organization_id\", body.data.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Client side: what the agency that handed this workspace over may do in it",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/agency_access",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "agency_access"
+              ]
+            },
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.transfer (the owner of the workspace). 404 not_found when the workspace was not handed over by an agency. state pending: the agency has no access until the owner decides."
+          },
+          "response": []
+        },
+        {
+          "name": "Client side: the agency stays as a collaborator with this role at most",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/agency_access",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "agency_access"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"role_code\": \"member\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.transfer. role_code is a role the owner may give a member (never the owner). The agency team enters with the lower of the role of its rule and this one. The sessions of the team end."
+          },
+          "response": []
+        },
+        {
+          "name": "Client side: the agency leaves this workspace for good",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/agency_access",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "agency_access"
+              ]
+            },
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.transfer. The workspace becomes a normal company that depends on no agency. Nothing is deleted; the sessions of the agency team in it end."
+          },
+          "response": []
+        },
+        {
+          "name": "The rules of the team access: which role of the agency enters the client workspaces with which role",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/agency_rules",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "agency_rules"
+              ]
+            },
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_read. Nothing is copied into the workspaces: the role is worked out when the person enters."
+          },
+          "response": []
+        },
+        {
+          "name": "Set the rule of a role of the agency (creates it or changes it); the sessions of the people it covers inside the workspaces end",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/agency_rules",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "agency_rules"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"agency_role\": \"member\",\n    \"client_role\": \"member\",\n    \"scope\": \"assigned\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_manage. Anti-escalation: agency_role must be below your level (the owner may also write the rule of the owner role), client_role is a role the companies may give, below your level, with no permission you lack, and never the owner (403 forbidden_level, permission_not_held, not_assignable). scope all (every workspace) needs you to reach every workspace; assigned (the default) only the workspaces the person is assigned to."
+          },
+          "response": []
+        },
+        {
+          "name": "Remove the rule of a role of the agency: the people it covered lose the access to the workspaces at once",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/agency_rules?agency_role={{agency_role}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "agency_rules"
+              ],
+              "query": [
+                {
+                  "key": "agency_role",
+                  "value": "{{agency_role}}"
+                }
+              ]
+            },
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_manage. The row stays as removed (history)."
+          },
+          "response": []
+        },
+        {
+          "name": "The branding of the active company: what it saved, what applies now and the limits",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/branding",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "branding"
+              ]
+            },
+            "description": "Needs organization.update. mode is TENANCY.ORG_BRANDING (404 reason branding_off when it is off). level is what applies to this company now: the switch and its plan together (the plan features branding and white_label). With level none (the plan was lowered) the saved values are still here but nothing applies them; they are never erased. limits tells the form the size of the logo, the slug rules and the contrast it needs."
+          },
+          "response": []
+        },
+        {
+          "name": "Change the branding of the active company (a field that is not sent stays; null clears display_name and accent_color)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/branding?id={{organization_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "branding"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{organization_id}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"display_name\": \"Example\",\n    \"accent_color\": \"#0369a1\",\n    \"hide_powered_by\": true,\n    \"slug\": \"example\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Needs organization.update and the plan feature branding. accent_color (#rgb or #rrggbb) is checked against the WCAG 2.x contrast on the light and the dark theme (400 reason low_contrast with data.details: one entry per theme with ok, reason too_light or too_dark, the ratio and the one required) and the text on it (black or white). hide_powered_by and slug are white label: they need TENANCY.ORG_BRANDING white_label (404 reason white_label_off) and the plan feature white_label (402 reason feature_not_in_plan). slug is 3 to 40 characters, lower case letters, digits and single hyphens, not a reserved word; another company has it: 409 reason slug_taken; another company gave it up less than 90 days ago: 409 reason slug_retired with available_at. The slug the company gives up is held back from other companies for 90 days."
+          },
+          "response": []
+        },
+        {
+          "name": "Set the logo from a finished upload of the person",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/branding/logo",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "branding",
+                "logo"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"upload_id\": \"b93ce671e04da111488270d2bf320384\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Needs organization.update and the plan feature branding. Upload the file first (module uploads, tus: POST /uploads/files) and send its upload id here. The type is read from the bytes: PNG, JPEG or WebP (never SVG), at most 512 KB, 64 to 2048 pixels on each side; otherwise 400 with data.errors upload_id and params.reason (not_complete, file_size, dimensions, unsupported_type). The bytes are copied, so the upload may be cleaned later. Without the module uploads: 404 reason uploads_off."
+          },
+          "response": []
+        },
+        {
+          "name": "Remove the logo of the active company",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/branding/logo",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "branding",
+                "logo"
+              ]
+            },
+            "description": "Needs organization.update. The company has no logo afterwards; the stored file is kept (nothing is deleted)."
+          },
+          "response": []
+        },
+        {
+          "name": "PUBLIC: the logo of a company as an image",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{host}}/organization/branding/logo_file/{{file}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "branding",
+                "logo_file",
+                "{{file}}"
+              ]
+            },
+            "description": "No API key and no JWT (an <img> sends none). file is the last part of logo.url (24 hexadecimal characters and the extension): the address changes with every new logo, so it is kept an hour. 404 when the logo was removed or replaced, the company is closed, or its plan does not apply branding."
+          },
+          "response": []
+        },
+        {
+          "name": "PUBLIC: what a stranger sees of a white label company, by its slug",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/branding/public?slug={{slug}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "branding",
+                "public"
+              ],
+              "query": [
+                {
+                  "key": "slug",
+                  "value": "{{slug}}"
+                }
+              ]
+            },
+            "description": "Needs the API key, no JWT (it feeds the sign-in page /o/{slug}/sign-in before login). It answers only the name shown, the logo, the accent color and whether the brand of the SaaS is hidden: never members, plan or state. The same 404 (reason not_found) answers a slug that does not exist, a closed company and a company whose plan does not include white label, or TENANCY.ORG_BRANDING that is not white_label. Kept 30 seconds (Cache-Control: public, max-age=30)."
+          },
+          "response": []
+        },
+        {
+          "name": "The client workspaces of the active company (an agency), by name, paged",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/clients",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "clients"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_read. The workspaces that were handed over show transferred true and the role the client left to the agency."
+          },
+          "response": []
+        },
+        {
+          "name": "Create a client workspace: a company of its own that belongs to the agency",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/clients",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "clients"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"Acme Bakery\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_manage. The workspace starts with NO members and no owner: the rules of the agency (PUT /organization/agency_rules) decide who of the team enters, and the agency owner needs a rule for the owner role to enter. While the agency pays for its workspaces (TENANCY.SUB_ACCOUNT_BILLING = parent, billing on) the plan limit client_workspaces caps them: a plan without that limit allows none, and the refusal is 402 reason client_workspaces_limit with limit, used, plan and upgrade_available. With billing each there is no agency cap."
+          },
+          "response": []
+        },
+        {
+          "name": "The people of the agency assigned to a client workspace",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/clients/{{client_id}}/assignments",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "clients",
+                "{{client_id}}",
+                "assignments"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_read. Only used by the rules with scope assigned."
+          },
+          "response": []
+        },
+        {
+          "name": "Assign a person of the agency to a client workspace",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/clients/{{client_id}}/assignments?id={{organization_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "clients",
+                "{{client_id}}",
+                "assignments"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{organization_id}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"user_id\": \"7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_manage. The person must be an active member of the agency, below your level, and not yourself; you must be able to enter the workspace yourself (an unknown workspace, or one you cannot enter, answers 404). Assigning again is harmless. Answers the people assigned."
+          },
+          "response": []
+        },
+        {
+          "name": "Remove the assignment of a person: their sessions in that workspace end at once",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/clients/{{client_id}}/assignments?id={{organization_id}}&user_id={{user_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "clients",
+                "{{client_id}}",
+                "assignments"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{organization_id}}"
+                },
+                {
+                  "key": "user_id",
+                  "value": "{{user_id}}"
+                }
+              ]
+            },
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_manage. The person keeps the access that a rule with scope all gives them. Answers the people still assigned."
+          },
+          "response": []
+        },
+        {
+          "name": "Hand a client workspace over to its client: a person of the client becomes its owner",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/clients/{{client_id}}/transfer?id={{organization_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "clients",
+                "{{client_id}}",
+                "transfer"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{organization_id}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"email\": \"carla.mora@example.com\",\n    \"confirm\": \"Acme Bakery\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_transfer (the owner of the agency). confirm must be the exact name of the workspace (written confirmation, 400 otherwise). The new owner is named by email or user_id (as in POST /organization_member/add) and must already be an ACTIVE MEMBER of the workspace, with a direct membership (invite them first): else 400 reason not_a_member, the same answer for a person who is not a member and for an email that has no account (it never tells which accounts exist); a person of the agency answers 400 reason agency_member. Their membership becomes the owner's; 409 organization_limit when they own TENANCY.MAX_OWNED_ORGANIZATIONS companies already. Nothing is deleted. The agency has NO access until the new owner decides (PUT or DELETE /organization/agency_access): its team's sessions in the workspace end now. From then on the workspace is not covered by the subscription of the agency (it uses its own plan, or the default), does not count against client_workspaces and no longer inherits the brand of the agency."
+          },
+          "response": []
+        },
+        {
+          "name": "Read-only overview of the client workspaces: members, state, plan and subscription, with totals",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/clients/overview",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "clients",
+                "overview"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_read. It only counts the children of THIS agency. totals is over all of them; items is the page. members.used / limit is the main usage (the limits of the plan are per workspace). With billing parent the plan shown is the one of the agency and covered_by_agency is true."
+          },
+          "response": []
+        },
+        {
+          "name": "What closing the organization would do (changes nothing)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/close_preview",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "close_preview"
+              ]
+            },
+            "description": "Query id is the organization. closing is now or at_period_end; closes_at is the last paid day; credits_lost is null when the credits module is off."
+          },
+          "response": []
+        },
+        {
+          "name": "Undo a scheduled closing (the subscription it stopped goes on)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/close_undo",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "close_undo"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"<name>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Query id is the organization. 409 (reason closing_not_scheduled) when nothing is scheduled."
+          },
+          "response": []
+        },
+        {
+          "name": "Close the organization: on the last paid day when a period is paid ahead, at once otherwise",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/delete",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "delete"
+              ]
+            },
+            "description": "With a paid period left the answer has status closing_scheduled and closes_at: the recurring charges stop now, everyone keeps working until that day and the owner can undo it (POST /organization/close_undo). Without one (trial, free plan, past_due, lifetime) it closes at once (status closed, the sessions end, the credits left are lost). Nothing is ever deleted. Look first at GET /organization/close_preview."
+          },
+          "response": []
+        },
+        {
+          "name": "Rename the active organization (the super admin may rename any one with ?id=)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/edit",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "edit"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"<name>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Without ?id= it renames the active organization. With the id of another one only the platform super admin may: anyone else gets 404 not_found, like close_preview. The audit event says via platform when the super admin renames another company. A closed company cannot be renamed (409 organization_closed)."
+          },
+          "response": []
+        },
+        {
+          "name": "One organization, with the same row as get_all (members, plan, subscription state, credits, closing and suspension)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/get?id={{organization_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "get"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{organization_id}}"
+                }
+              ]
+            },
+            "description": "The platform (organization.get_all) reads any company. Anyone else may read only their active company: any other id, and an id that does not exist, answers 404 not_found (the rule of close_preview). suspended_reason is shown to the platform and to the owner of the company only."
+          },
+          "response": []
+        },
+        {
+          "name": "Every organization of the platform, with its members, plan, subscription state and credit balance",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/get_all",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "get_all"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "order",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "created_date_to",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "The numbers are read with grouped queries for the page (never one per row). credit_balance is only present when the credits module is on. ?status= takes active, suspended or closed; suspended_at and suspended_reason say when and why the platform suspended a company."
+          },
+          "response": []
+        },
+        {
+          "name": "Reactivate a suspended company (the platform super admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/reactivate?id={{organization_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "reactivate"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{organization_id}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"<name>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Billing runs again and gives the paid days back: the end of the paid period moves forward by the time the company was suspended (paid until 2026-12-31, suspended 12-10, reactivated 12-15: paid until 2027-01-05). A past_due subscription stays past_due and its dunning resumes. The owner gets an email. 409 with reason not_suspended or organization_closed; 404 when the company does not exist."
+          },
+          "response": []
+        },
+        {
+          "name": "Enter a company as support (the platform super admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/support_session?id={{organization_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "support_session"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{organization_id}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"reason\": \"Ticket 4821: the invoices do not load\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Answers new tokens like POST /me/organization, marked as a support visit: no membership is made (no seat, not in the list of members). Inside, support has the permissions of the owner role. Mode read (TENANCY.SUPPORT_ACCESS = read): only GET and HEAD answer; anything else is 403 support_read_only, except ending the visit and the /me switch routes. Mode write: everything except organization.transfer and organization.close (403 support_not_allowed); every change is audited with via support and the visit id. The visit ends at its time (TENANCY.SUPPORT_SESSION_MINUTES; a refresh after it answers 401 support_visit_ended), with POST /organization/support_session/end, or when switching company. The super admin holds one open visit at a time. 404 while TENANCY.SUPPORT_ACCESS is off; 409 organization_closed for a closed company; an active or suspended one may be visited. Both settings are deployment config, never a screen."
+          },
+          "response": []
+        },
+        {
+          "name": "End the support visit of this session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/support_session/end",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "support_session",
+                "end"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"name\": \"<name>\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Answers new tokens without a company (like POST /me/organization with organization_id null). 409 not_in_support when the session is not a visit; 404 while TENANCY.SUPPORT_ACCESS is off. Allowed in mode read too."
+          },
+          "response": []
+        },
+        {
+          "name": "Who entered the active company as support, newest first",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/support_visits",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "support_visits"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "For whoever holds organization.update in the active company. Shows the name (never the email) of who entered, the reason, the mode and the times. Paged. It stays readable while TENANCY.SUPPORT_ACCESS is off, as a history."
+          },
+          "response": []
+        },
+        {
+          "name": "Suspend a company (the platform super admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/suspend?id={{organization_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "suspend"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{organization_id}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"reason\": \"Chargeback under review\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Every session of the company ends; switching into it answers 403 organization_suspended and sign-in and refresh skip it; its tokens get 403 organization_suspended at the door (except /me/context, /me/organizations, /me/organization and support visits). Billing pauses (module billing): no renewal, no retry, no dunning email, no expiry; the credits are kept. A scheduled closing stays scheduled. The owner gets an email with the reason. 409 with reason already_suspended or organization_closed; 404 when the company does not exist. Nothing is deleted."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
       "name": "roles",
       "description": "The roles and their permissions",
       "item": [
@@ -7064,2159 +9767,6 @@
                 }
               ]
             }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "organizations",
-      "description": "Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)",
-      "item": [
-        {
-          "name": "The invitations waiting for you in any company (pending, not expired, of a company you are not in)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/me/invitations",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "me",
-                "invitations"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            },
-            "description": "Only for an account whose email is proven (verified_at): an account that never confirmed its email gets an empty list and joins with the link of the email (POST /organization_invitation/accept with its token). Never carries a token."
-          },
-          "response": []
-        },
-        {
-          "name": "Join a company with one invitation of GET /me/invitations (then enter it with POST /me/organization)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/me/invitations/{{invitation_id}}/accept",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "me",
-                "invitations",
-                "{{invitation_id}}",
-                "accept"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"email\": null,\n    \"role_code\": null,\n    \"send_email\": null\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "The invitation must be for your proven email: any other answers 404 (reason not_found). Expired, used or canceled answer 409 (invitation_expired, invitation_used, invitation_revoked); a company at its seat limit answers 402 (seats_limit)."
-          },
-          "response": []
-        },
-        {
-          "name": "Switch organization",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/me/organization",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "me",
-                "organization"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"organization_id\": \"{{organization_id}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "New access and refresh tokens for that organization (the session of this token ends). Needs an active membership (the platform super admin enters any). Any JWT."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "const body = pm.response.json();",
-                  "if (body && body.data && body.data.access_token) {",
-                  "    pm.collectionVariables.set(\"auth_jwt\", body.data.access_token);",
-                  "    pm.collectionVariables.set(\"refresh_token\", body.data.refresh_token);",
-                  "}"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Leave a company on your own (the active one, or organization_id)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/me/organization/leave",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "me",
-                "organization",
-                "leave"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"name\": \"<name>\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Any member may leave; 409 (reason last_owner) for the last active owner: hand the ownership over first. Nothing is deleted: the membership stays as removed and the sessions of the person in that company end."
-          },
-          "response": []
-        },
-        {
-          "name": "The organizations where the user is an active member",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/me/organizations",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "me",
-                "organizations"
-              ]
-            },
-            "description": "A company the platform suspended is listed with status suspended (switching into it answers 403 organization_suspended); suspended_reason is told to its owner only."
-          },
-          "response": []
-        },
-        {
-          "name": "Send a pending or expired invitation again (a new link; the old one stops working)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_invitation/{{organization_invitation_id}}/resend",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_invitation",
-                "{{organization_invitation_id}}",
-                "resend"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"send_email\": true\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Extends the invitation by TENANCY.INVITATION_TTL_HOURS from now and answers like the creation (token, accept_url, email_sent). An accepted or canceled invitation answers 409 (reason invitation_used / invitation_revoked); more times than TENANCY.INVITATION_MAX_RESENDS answers 409 (reason resend_limit). Needs organization.invite."
-          },
-          "response": []
-        },
-        {
-          "name": "The invited user joins the organization (then enter it with POST /me/organization)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_invitation/accept",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_invitation",
-                "accept"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"email\": null,\n    \"role_code\": null,\n    \"send_email\": null\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Invite",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_invitation/add",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_invitation",
-                "add"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"email\": \"{{member_email}}\",\n    \"role_code\": \"{{role_code}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "The answer has the token, only this once (only its hash is kept). It works once, for that email, until TENANCY.INVITATION_TTL_HOURS. Needs organization.invite."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "const body = pm.response.json();",
-                  "if (body && body.data && body.data.token) {",
-                  "    pm.collectionVariables.set(\"invitation_token\", body.data.token);",
-                  "    pm.collectionVariables.set(\"organization_invitation_id\", String(body.data.id));",
-                  "}"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Cancel a pending invitation",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_invitation/delete",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_invitation",
-                "delete"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "One invitation of the active organization",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_invitation/get?id={{organization_invitation_id}}",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_invitation",
-                "get"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "{{organization_invitation_id}}"
-                },
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "The invitations of the active organization (status: pending, accepted, expired or canceled)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_invitation/get_all",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_invitation",
-                "get_all"
-              ],
-              "query": [
-                {
-                  "key": "page",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "size",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            },
-            "description": "invited_by is the id of who invited and invited_by_name their first and last name (null when nobody did or the account no longer exists). There is no search or order by the name."
-          },
-          "response": []
-        },
-        {
-          "name": "Hand the ownership of the active organization to another active member (the owner keeps a role below)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_member/{{organization_member_id}}/transfer_ownership",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_member",
-                "{{organization_member_id}}",
-                "transfer_ownership"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "user_id",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"previous_owner_role\": \"member\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Only the owner (permission organization.transfer). previous_owner_role is the role the owner keeps: one the organization can give, below the owner (else 403 not_assignable or forbidden_level; an unknown code answers 400 unknown_role). Without it the owner becomes an admin when the organization can give that role, else a member. The sessions of both in the organization end: they enter again with the new role."
-          },
-          "response": []
-        },
-        {
-          "name": "Add an existing account (by user_id or email) as a member with a role, without an invitation (off by default)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_member/add",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_member",
-                "add"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "user_id",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"user_id\": null,\n    \"email\": null,\n    \"role_code\": null\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Off by default (TENANCY.MEMBERS_DIRECT_ADD = false): the route answers 404 like one that does not exist, for everyone including the owner and the super admin, before reading the body or looking up any account. The default is off because the person does not agree to join, their name and email become visible to the members of the company, and a 404 not_found against 200 tells whether an email has an account. People join with POST /organization_invitation/add and accept it. Turn it on only where the company owns the accounts (an internal tool): then it works as follows. Needs organization.member_manage; the role must be one the caller can give, below its own level; a removed member comes back; the seats of the plan apply (402 seats_limit); the audit event carries via \"direct\". An unknown user_id or email answers 404 not_found. GET /app/capabilities tells it in saas.members_direct_add."
-          },
-          "response": []
-        },
-        {
-          "name": "Remove a member (the row stays as removed)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_member/delete",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_member",
-                "delete"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "user_id",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Change the role or the state of a member (its sessions in the organization end)",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_member/edit",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_member",
-                "edit"
-              ],
-              "query": [
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "user_id",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"role_code\": null,\n    \"status\": null\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "One member of the active organization",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_member/get?id={{organization_member_id}}",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_member",
-                "get"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "{{organization_member_id}}"
-                },
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "user_id",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "The members of the active organization, with their name and email (searched, sorted and paged in the database)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_member/get_all",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_member",
-                "get_all"
-              ],
-              "query": [
-                {
-                  "key": "page",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "size",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "role_code",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "user_id",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            },
-            "description": "Each row has first_name, last_name and email of the account (null when it no longer exists). ?q searches first_name, last_name and email (each one on its own). ?sort= takes id, user_id, role_code, status, last_used_at, created_date, name (first name, then last name) or email. Without ?status= only the active and suspended members are listed (the total and the pages count only them); ?status=removed lists the removed ones (the history). Needs organization.member_read."
-          },
-          "response": []
-        },
-        {
-          "name": "Make a role of the organization's own (level 11 to 59, below yours)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_role/add",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_role",
-                "add"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"constructor\": \"<constructor>\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Delete a role of the organization's own that no member or invitation has (?code=)",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_role/delete",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_role",
-                "delete"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Edit a role (?code=); editing a template makes the organization's copy",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_role/edit",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_role",
-                "edit"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"constructor\": \"<constructor>\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "One role of the active organization with its permissions (?code=)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_role/get",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_role",
-                "get"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "The roles of the active organization below your level, and yours (templates, its copies and its own roles)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_role/get_all",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_role",
-                "get_all"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "The permissions a role of the active organization can hold, with what you may give of each (can_give)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_role/permissions",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_role",
-                "permissions"
-              ]
-            },
-            "description": "Only permissions of the organization scope of the modules that are on, sorted by module and key; same item as GET /permissions plus can_give: \"all\" (you hold it for every row), \"own\" (you hold it only for your own rows: you can give it with scope own) or null (you do not hold it: it cannot be given; show the toggle disabled). It is the rule that add and edit apply, so the screen and the server agree. name and description come in the language of Accept-Language. It also answers when TENANCY.ORG_CUSTOM_ROLES is off, but then add, edit, reset and delete answer 409 custom_roles_disabled."
-          },
-          "response": []
-        },
-        {
-          "name": "Delete the organization's copy of a template: its members get the template again (?code=)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization_role/reset",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization_role",
-                "reset"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"constructor\": \"<constructor>\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Create an organization",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization/add",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "add"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"name\": \"{{organization_name}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "The user becomes its owner (TENANCY.OWNER_ROLE). Needs organization.create."
-          },
-          "response": [],
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "const body = pm.response.json();",
-                  "if (body && body.data && body.data.id) pm.collectionVariables.set(\"organization_id\", body.data.id);"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "The branding of the active company: what it saved, what applies now and the limits",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization/branding",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "branding"
-              ]
-            },
-            "description": "Needs organization.update. mode is TENANCY.ORG_BRANDING (404 reason branding_off when it is off). level is what applies to this company now: the switch and its plan together (the plan features branding and white_label). With level none (the plan was lowered) the saved values are still here but nothing applies them; they are never erased. limits tells the form the size of the logo, the slug rules and the contrast it needs."
-          },
-          "response": []
-        },
-        {
-          "name": "Change the branding of the active company (a field that is not sent stays; null clears display_name and accent_color)",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization/branding?id={{organization_id}}",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "branding"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "{{organization_id}}"
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"display_name\": \"Example\",\n    \"accent_color\": \"#0369a1\",\n    \"hide_powered_by\": true,\n    \"slug\": \"example\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Needs organization.update and the plan feature branding. accent_color (#rgb or #rrggbb) is checked against the WCAG 2.x contrast on the light and the dark theme (400 reason low_contrast with data.details: one entry per theme with ok, reason too_light or too_dark, the ratio and the one required) and the text on it (black or white). hide_powered_by and slug are white label: they need TENANCY.ORG_BRANDING white_label (404 reason white_label_off) and the plan feature white_label (402 reason feature_not_in_plan). slug is 3 to 40 characters, lower case letters, digits and single hyphens, not a reserved word; another company has it: 409 reason slug_taken; another company gave it up less than 90 days ago: 409 reason slug_retired with available_at. The slug the company gives up is held back from other companies for 90 days."
-          },
-          "response": []
-        },
-        {
-          "name": "Set the logo from a finished upload of the person",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization/branding/logo",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "branding",
-                "logo"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"upload_id\": \"b93ce671e04da111488270d2bf320384\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Needs organization.update and the plan feature branding. Upload the file first (module uploads, tus: POST /uploads/files) and send its upload id here. The type is read from the bytes: PNG, JPEG or WebP (never SVG), at most 512 KB, 64 to 2048 pixels on each side; otherwise 400 with data.errors upload_id and params.reason (not_complete, file_size, dimensions, unsupported_type). The bytes are copied, so the upload may be cleaned later. Without the module uploads: 404 reason uploads_off."
-          },
-          "response": []
-        },
-        {
-          "name": "Remove the logo of the active company",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization/branding/logo",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "branding",
-                "logo"
-              ]
-            },
-            "description": "Needs organization.update. The company has no logo afterwards; the stored file is kept (nothing is deleted)."
-          },
-          "response": []
-        },
-        {
-          "name": "PUBLIC: the logo of a company as an image",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{host}}/organization/branding/logo_file/{{file}}",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "branding",
-                "logo_file",
-                "{{file}}"
-              ]
-            },
-            "description": "No API key and no JWT (an <img> sends none). file is the last part of logo.url (24 hexadecimal characters and the extension): the address changes with every new logo, so it is kept an hour. 404 when the logo was removed or replaced, the company is closed, or its plan does not apply branding."
-          },
-          "response": []
-        },
-        {
-          "name": "PUBLIC: what a stranger sees of a white label company, by its slug",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization/branding/public?slug={{slug}}",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "branding",
-                "public"
-              ],
-              "query": [
-                {
-                  "key": "slug",
-                  "value": "{{slug}}"
-                }
-              ]
-            },
-            "description": "Needs the API key, no JWT (it feeds the sign-in page /o/{slug}/sign-in before login). It answers only the name shown, the logo, the accent color and whether the brand of the SaaS is hidden: never members, plan or state. The same 404 (reason not_found) answers a slug that does not exist, a closed company and a company whose plan does not include white label, or TENANCY.ORG_BRANDING that is not white_label. Kept 30 seconds (Cache-Control: public, max-age=30)."
-          },
-          "response": []
-        },
-        {
-          "name": "What closing the organization would do (changes nothing)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization/close_preview",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "close_preview"
-              ]
-            },
-            "description": "Query id is the organization. closing is now or at_period_end; closes_at is the last paid day; credits_lost is null when the credits module is off."
-          },
-          "response": []
-        },
-        {
-          "name": "Undo a scheduled closing (the subscription it stopped goes on)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization/close_undo",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "close_undo"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"name\": \"<name>\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Query id is the organization. 409 (reason closing_not_scheduled) when nothing is scheduled."
-          },
-          "response": []
-        },
-        {
-          "name": "Close the organization: on the last paid day when a period is paid ahead, at once otherwise",
-          "request": {
-            "method": "DELETE",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization/delete",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "delete"
-              ]
-            },
-            "description": "With a paid period left the answer has status closing_scheduled and closes_at: the recurring charges stop now, everyone keeps working until that day and the owner can undo it (POST /organization/close_undo). Without one (trial, free plan, past_due, lifetime) it closes at once (status closed, the sessions end, the credits left are lost). Nothing is ever deleted. Look first at GET /organization/close_preview."
-          },
-          "response": []
-        },
-        {
-          "name": "Rename the active organization (the super admin may rename any one with ?id=)",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization/edit",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "edit"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"name\": \"<name>\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Without ?id= it renames the active organization. With the id of another one only the platform super admin may: anyone else gets 404 not_found, like close_preview. The audit event says via platform when the super admin renames another company. A closed company cannot be renamed (409 organization_closed)."
-          },
-          "response": []
-        },
-        {
-          "name": "One organization, with the same row as get_all (members, plan, subscription state, credits, closing and suspension)",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization/get?id={{organization_id}}",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "get"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "{{organization_id}}"
-                }
-              ]
-            },
-            "description": "The platform (organization.get_all) reads any company. Anyone else may read only their active company: any other id, and an id that does not exist, answers 404 not_found (the rule of close_preview). suspended_reason is shown to the platform and to the owner of the company only."
-          },
-          "response": []
-        },
-        {
-          "name": "Every organization of the platform, with its members, plan, subscription state and credit balance",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization/get_all",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "get_all"
-              ],
-              "query": [
-                {
-                  "key": "page",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "size",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "sort",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "order",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "q",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_from",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "created_date_to",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            },
-            "description": "The numbers are read with grouped queries for the page (never one per row). credit_balance is only present when the credits module is on. ?status= takes active, suspended or closed; suspended_at and suspended_reason say when and why the platform suspended a company."
-          },
-          "response": []
-        },
-        {
-          "name": "Reactivate a suspended company (the platform super admin)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization/reactivate?id={{organization_id}}",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "reactivate"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "{{organization_id}}"
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"name\": \"<name>\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Billing runs again and gives the paid days back: the end of the paid period moves forward by the time the company was suspended (paid until 2026-12-31, suspended 12-10, reactivated 12-15: paid until 2027-01-05). A past_due subscription stays past_due and its dunning resumes. The owner gets an email. 409 with reason not_suspended or organization_closed; 404 when the company does not exist."
-          },
-          "response": []
-        },
-        {
-          "name": "Enter a company as support (the platform super admin)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization/support_session?id={{organization_id}}",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "support_session"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "{{organization_id}}"
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"reason\": \"Ticket 4821: the invoices do not load\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Answers new tokens like POST /me/organization, marked as a support visit: no membership is made (no seat, not in the list of members). Inside, support has the permissions of the owner role. Mode read (TENANCY.SUPPORT_ACCESS = read): only GET and HEAD answer; anything else is 403 support_read_only, except ending the visit and the /me switch routes. Mode write: everything except organization.transfer and organization.close (403 support_not_allowed); every change is audited with via support and the visit id. The visit ends at its time (TENANCY.SUPPORT_SESSION_MINUTES; a refresh after it answers 401 support_visit_ended), with POST /organization/support_session/end, or when switching company. The super admin holds one open visit at a time. 404 while TENANCY.SUPPORT_ACCESS is off; 409 organization_closed for a closed company; an active or suspended one may be visited. Both settings are deployment config, never a screen."
-          },
-          "response": []
-        },
-        {
-          "name": "End the support visit of this session",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization/support_session/end",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "support_session",
-                "end"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"name\": \"<name>\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Answers new tokens without a company (like POST /me/organization with organization_id null). 409 not_in_support when the session is not a visit; 404 while TENANCY.SUPPORT_ACCESS is off. Allowed in mode read too."
-          },
-          "response": []
-        },
-        {
-          "name": "Who entered the active company as support, newest first",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization/support_visits",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "support_visits"
-              ],
-              "query": [
-                {
-                  "key": "page",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "size",
-                  "value": "",
-                  "disabled": true
-                }
-              ]
-            },
-            "description": "For whoever holds organization.update in the active company. Shows the name (never the email) of who entered, the reason, the mode and the times. Paged. It stays readable while TENANCY.SUPPORT_ACCESS is off, as a history."
-          },
-          "response": []
-        },
-        {
-          "name": "Suspend a company (the platform super admin)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{auth_jwt}}",
-                "type": "text"
-              },
-              {
-                "key": "x-api-key",
-                "value": "{{secret_api_key}}",
-                "type": "text"
-              }
-            ],
-            "url": {
-              "raw": "{{host}}/organization/suspend?id={{organization_id}}",
-              "host": [
-                "{{host}}"
-              ],
-              "path": [
-                "organization",
-                "suspend"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "{{organization_id}}"
-                }
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"reason\": \"Chargeback under review\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
-            "description": "Every session of the company ends; switching into it answers 403 organization_suspended and sign-in and refresh skip it; its tokens get 403 organization_suspended at the door (except /me/context, /me/organizations, /me/organization and support visits). Billing pauses (module billing): no renewal, no retry, no dunning email, no expiry; the credits are kept. A scheduled closing stays scheduled. The owner gets an email with the reason. 409 with reason already_suspended or organization_closed; 404 when the company does not exist. Nothing is deleted."
           },
           "response": []
         }
@@ -12821,6 +13371,10 @@
   ],
   "variable": [
     {
+      "key": "agency_role",
+      "value": ""
+    },
+    {
       "key": "ai_credit_rate_id",
       "value": ""
     },
@@ -12830,6 +13384,10 @@
     },
     {
       "key": "authorization",
+      "value": ""
+    },
+    {
+      "key": "client_id",
       "value": ""
     },
     {

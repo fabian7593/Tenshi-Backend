@@ -37,6 +37,7 @@ Every ADR has the same format: **Status**, **Context**, **Decision**, **Alternat
 | [0027](0027-pause-and-end-subscriptions-at-the-provider.md) | A subscription the provider renews is paused, re-priced or ended at the provider, and a failure there never blocks the company | Billing |
 | [0028](0028-one-next-charge-and-the-paid-next-period.md) | One function says what the next period costs, and a period paid ahead keeps its plan until the old end | Billing |
 | [0029](0029-company-branding-slug-and-contrast.md) | Company branding: the plan decides the level, the slug is stable and held after it is given up, and the color must pass a contrast check | Multi-tenant |
+| [0030](0030-agency-access-is-resolved-not-copied.md) | Agencies: the access of the team is resolved on entry and never copied, and there is one level only | Multi-tenant |
 
 ## How to write a new ADR
 

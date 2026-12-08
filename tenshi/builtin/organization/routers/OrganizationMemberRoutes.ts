@@ -53,8 +53,9 @@ class OrganizationMemberRoutes extends GenericRoutes {
             summary: "Hand the ownership of the active organization to another active member (the owner keeps a role below)",
             description: "Only the owner (permission organization.transfer). previous_owner_role is the role the owner keeps: one the organization " +
                 "can give, below the owner (else 403 not_assignable or forbidden_level; an unknown code answers 400 unknown_role). Without it the " +
-                "owner becomes an admin when the organization can give that role, else a member. The sessions of both in the organization " +
-                "end: they enter again with the new role.",
+                "owner becomes an admin when the organization can give that role, else a member. The new owner counts one more company of theirs: " +
+                "409 organization_limit when they own TENANCY.MAX_OWNED_ORGANIZATIONS already (the platform super admin has no limit). " +
+                "The sessions of both in the organization end: they enter again with the new role.",
             body: { type: "object", properties: { previous_owner_role: { type: "string" } } },
             example: { previous_owner_role: "member" },
             response: ORGANIZATION_MEMBER,

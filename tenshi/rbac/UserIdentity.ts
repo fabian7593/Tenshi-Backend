@@ -2,7 +2,7 @@ import { EntityManager } from "typeorm";
 import JWTObject from "tenshi/objects/JWTObject";
 import { Database } from "tenshi/persistance/TypeORMConnection";
 import { isMultiTenant } from "tenshi/tenancy/Tenancy";
-import { activeMembershipIn } from "tenshi/tenancy/Memberships";
+import { effectiveMembershipIn } from "tenshi/tenancy/AgencyAccess";
 import { requestIdentityOf } from "tenshi/tenancy/TenantClaims";
 import { getPermissionService } from "tenshi/rbac/PermissionService";
 
@@ -44,7 +44,8 @@ export async function identityOfUser(userId: string, organizationId: string | nu
     const claims: JWTObject = { id: String(user.id), email: String(user.email), role: String(user.role_code) };
     if (user.user_name) claims.user_name = String(user.user_name);
     if (isMultiTenant() && organizationId) {
-        const membership = await activeMembershipIn(String(user.id), organizationId, manager);
+        // A direct membership, or (agency shape) the access of its agency to a client workspace, worked out now
+        const membership = await effectiveMembershipIn(String(user.id), organizationId, manager);
         if (membership === null) return null;
         claims.org = membership.id;
         claims.org_role = membership.roleCode;

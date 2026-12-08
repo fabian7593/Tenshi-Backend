@@ -16,6 +16,7 @@ import { OrganizationInvitationRepository, OrganizationMemberRepository } from "
 import { OrganizationService } from "@TenshiJS/builtin/organization/services/OrganizationService";
 import { MemberService } from "@TenshiJS/builtin/organization/services/MemberService";
 import { OrganizationBrandingService } from "@TenshiJS/builtin/organization/services/OrganizationBranding";
+import { isAgencyTeamOf } from "@TenshiJS/tenancy/AgencyAccess";
 import { assertSeatFree } from "@TenshiJS/builtin/organization/services/OrganizationSeats";
 import { OrganizationRuleError, organizationRule } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
@@ -263,6 +264,10 @@ export class InvitationService {
             throw error;
         }
 
+        // 2.1l.2: the people of the agency that owns a client workspace enter it through the agency, never as members of it
+        if (await isAgencyTeamOf(userId, organizationId)) {
+            throw organizationRule("agency_member", ConstMessagesJson.INVITATION_AGENCY_MEMBER);
+        }
         await runWithTenant(organizationId, async () => {
             // The invitation holds its seat already: it must still fit (a plan that went down since may not allow it)
             await assertSeatFree(await this.members.getEntityManager(), organizationId, 0);

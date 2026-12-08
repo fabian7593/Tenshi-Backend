@@ -15,6 +15,7 @@ import { ClosingPlan, ClosingReason, closingPlanOf } from "@TenshiJS/billing/Clo
 import { getPrice } from "@TenshiJS/billing/Plans";
 import { creditService } from "@TenshiJS/credits/CreditService";
 import { organizationOwner } from "@TenshiJS/credits/CreditOwner";
+import { endAgencyTeamSessions } from "@TenshiJS/builtin/organization/services/AgencySessions";
 import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionService";
 import { OrganizationRepository, OrganizationSupportVisitRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
 import { forgetOrganizationStatus } from "@TenshiJS/tenancy/PlatformGuard";
@@ -235,7 +236,8 @@ export class OrganizationClosingService {
             await this.organizations.update(id, { status: "closed", closed_date: new Date(), closed_by: userId, closing_at: null,
                                                  closing_requested_by: null, closing_subscription_id: null,
                                                  suspended_at: null, suspended_reason: null, suspended_by: null }, false);
-            const sessions = await this.sessions.endInOrganization(id, null, "organization_closed", userId);
+            const sessions = [...await this.sessions.endInOrganization(id, null, "organization_closed", userId),
+                              ...await endAgencyTeamSessions(this.sessions, id, null, "organization_closed", userId)];
             await this.visits.endOfOrganization(id, new Date());
             await eventBus.publish("organization.closed", { organizationId: id, sessionsEnded: sessions.length, creditsLost, byJob, context });
             return { sessions, creditsLost };

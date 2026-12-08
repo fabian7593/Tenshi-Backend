@@ -66,7 +66,7 @@ describe('A new database gets its roles and permissions from the modules (no rol
         const { catalog, of } = seedFromModules();
         // Only the owner of an organization closes it or hands it over; role.manage, suspending a company and entering it as support
         // are the super admin's (the platform console)
-        const onlyOthers = ['role.manage', 'organization.close', 'organization.transfer', 'organization.role_manage', 'organization.suspend', 'organization.support_access'];
+        const onlyOthers = ['role.manage', 'organization.close', 'organization.transfer', 'organization.role_manage', 'organization.suspend', 'organization.support_access', 'organization.client_transfer'];
         const everything = catalog.map(entry => entry.key).filter(key => !onlyOthers.includes(key)).sort();
         expect(of(config.ROLES.ADMIN_ROLE)).toEqual(everything);
         expect(everything).toEqual(expect.arrayContaining(['user.update', 'payment.update', 'audit.get_all', 'role.get_all', 'role.assign', 'session.revoke', 'ui.audit']));

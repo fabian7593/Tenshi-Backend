@@ -92,7 +92,7 @@ export interface TenshiEventMap {
     "organization.member_added": { organizationId: string; userId: string; roleCode: string; via: "creator" | "direct" | "invitation" | "migration"; context: EventContext };
     "organization.ownership_transferred": { organizationId: string; fromUserId: string; toUserId: string; previousOwnerRole: string; context: EventContext };
     "organization.member_changed": { organizationId: string; userId: string; changes: Record<string, { from: unknown; to: unknown }>; context: EventContext };
-    "organization.member_removed": { organizationId: string; userId: string; via?: "leave"; context: EventContext };
+    "organization.member_removed": { organizationId: string; userId: string; via?: "leave" | "agency_transfer"; context: EventContext };
     "organization.invitation_created": { organizationId: string; invitationId: number; roleCode: string; expiresAt: string; sendEmail?: boolean; context: EventContext };
     // A new token (the old link stops working) and a new period; resendCount counts the times it was sent again
     "organization.invitation_resent": { organizationId: string; invitationId: number; expiresAt: string; resendCount: number; sendEmail: boolean; context: EventContext };
@@ -103,6 +103,14 @@ export interface TenshiEventMap {
     "organization.role_reset": { organizationId: string; roleCode: string; context: EventContext };
     "organization.invitation_accepted": { organizationId: string; invitationId: number; userId: string; context: EventContext };
     "organization.invitation_revoked": { organizationId: string; invitationId: number; context: EventContext };
+    // 2.1l.2, the agency shape: a client workspace made by an agency; a person of the agency entered one (through a rule); a rule or an assignment changed
+    "organization.client_created": { organizationId: string; agencyId: string; name: string; context: EventContext };
+    "organization.client_entered": { organizationId: string; userId: string; agencyId: string; agencyRole: string; roleCode: string; context: EventContext };
+    "organization.agency_rule_changed": { organizationId: string; agencyRole: string; clientRole: string | null; scope: string | null; action: "set" | "removed"; context: EventContext };
+    "organization.client_assignment_changed": { organizationId: string; clientId: string; userId: string; action: "assigned" | "unassigned"; context: EventContext };
+    // The agency handed a workspace over to [toUserId]; later the client decides if the agency stays ("kept", with [collaboratorRole]) or leaves ("left")
+    "organization.client_transferred": { organizationId: string; agencyId: string; toUserId: string; context: EventContext };
+    "organization.agency_access_changed": { organizationId: string; agencyId: string; action: "kept" | "changed" | "left"; collaboratorRole: string | null; context: EventContext };
     "organization.switched": { userId: string; from: string | null; to: string | null; platformAdmin: boolean; context: EventContext };
     // The filter of the organizations was skipped on purpose (withoutTenant), inside a request
     "tenant.bypassed": { reason: string; organizationId: string | null; context: EventContext };

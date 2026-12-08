@@ -350,7 +350,9 @@
         "SUPPORT_ACCESS": "read",
         "SUPPORT_SESSION_MINUTES": 60,
         "ORG_BRANDING": "off",
-        "SUB_ACCOUNTS": false
+        "SUB_ACCOUNTS": false,
+        "SUB_ACCOUNT_BILLING": "parent",
+        "MAX_CLIENT_WORKSPACES": 25
     },
     "PRIVACY": {
         "CONSENT_TYPES": ["terms", "privacy", "marketing"],

@@ -584,6 +584,7 @@
           "tenshi/builtin/organization/OrganizationsModule.ts"
         ],
         "routers": [
+          "tenshi/builtin/organization/routers/AgencyRoutes.ts",
           "tenshi/builtin/organization/routers/OrganizationBrandingRoutes.ts",
           "tenshi/builtin/organization/routers/OrganizationConsoleRoutes.ts",
           "tenshi/builtin/organization/routers/OrganizationInvitationRoutes.ts",
@@ -592,6 +593,7 @@
           "tenshi/builtin/organization/routers/OrganizationRoutes.ts"
         ],
         "controllers": [
+          "tenshi/builtin/organization/controllers/AgencyController.ts",
           "tenshi/builtin/organization/controllers/OrganizationBrandingController.ts",
           "tenshi/builtin/organization/controllers/OrganizationConsoleController.ts",
           "tenshi/builtin/organization/controllers/OrganizationController.ts",
@@ -600,6 +602,9 @@
           "tenshi/builtin/organization/controllers/OrganizationRoleController.ts"
         ],
         "services": [
+          "tenshi/builtin/organization/services/AgencyPrivacy.ts",
+          "tenshi/builtin/organization/services/AgencyService.ts",
+          "tenshi/builtin/organization/services/AgencySessions.ts",
           "tenshi/builtin/organization/services/InvitationService.ts",
           "tenshi/builtin/organization/services/MemberService.ts",
           "tenshi/builtin/organization/services/OrganizationBranding.ts",
@@ -617,6 +622,11 @@
         ]
       },
       "routes": [
+        {
+          "method": "GET",
+          "path": "/me/client_workspaces",
+          "access": "login"
+        },
         {
           "method": "GET",
           "path": "/me/invitations",
@@ -743,6 +753,36 @@
           "access": "login"
         },
         {
+          "method": "DELETE",
+          "path": "/organization/agency_access",
+          "access": "organization.transfer"
+        },
+        {
+          "method": "GET",
+          "path": "/organization/agency_access",
+          "access": "organization.transfer"
+        },
+        {
+          "method": "PUT",
+          "path": "/organization/agency_access",
+          "access": "organization.transfer"
+        },
+        {
+          "method": "DELETE",
+          "path": "/organization/agency_rules",
+          "access": "organization.client_manage"
+        },
+        {
+          "method": "GET",
+          "path": "/organization/agency_rules",
+          "access": "organization.client_read"
+        },
+        {
+          "method": "PUT",
+          "path": "/organization/agency_rules",
+          "access": "organization.client_manage"
+        },
+        {
           "method": "GET",
           "path": "/organization/branding",
           "access": "organization.update"
@@ -771,6 +811,41 @@
           "method": "GET",
           "path": "/organization/branding/public",
           "access": "public"
+        },
+        {
+          "method": "GET",
+          "path": "/organization/clients",
+          "access": "organization.client_read"
+        },
+        {
+          "method": "POST",
+          "path": "/organization/clients",
+          "access": "organization.client_manage"
+        },
+        {
+          "method": "DELETE",
+          "path": "/organization/clients/{id}/assignments",
+          "access": "organization.client_manage"
+        },
+        {
+          "method": "GET",
+          "path": "/organization/clients/{id}/assignments",
+          "access": "organization.client_read"
+        },
+        {
+          "method": "POST",
+          "path": "/organization/clients/{id}/assignments",
+          "access": "organization.client_manage"
+        },
+        {
+          "method": "POST",
+          "path": "/organization/clients/{id}/transfer",
+          "access": "organization.client_transfer"
+        },
+        {
+          "method": "GET",
+          "path": "/organization/clients/overview",
+          "access": "organization.client_read"
         },
         {
           "method": "GET",
@@ -829,6 +904,12 @@
         }
       ],
       "events": [
+        "organization.agency_access_changed",
+        "organization.agency_rule_changed",
+        "organization.client_assignment_changed",
+        "organization.client_created",
+        "organization.client_entered",
+        "organization.client_transferred",
         "organization.closed",
         "organization.closing_canceled",
         "organization.closing_scheduled",
@@ -853,6 +934,8 @@
         "organization.updated"
       ],
       "tables": [
+        "organization_agency_rules",
+        "organization_client_assignments",
         "organization_invitations",
         "organization_members",
         "organization_retired_slugs",

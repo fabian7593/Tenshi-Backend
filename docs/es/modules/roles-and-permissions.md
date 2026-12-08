@@ -241,6 +241,18 @@ Por qué se hizo así y qué más se consideró: [ADR 0021](../adr/0021-roles-pe
 
 Si una base ya es `multi` y el rol admin todavía tiene nivel 80 o permisos del alcance de plataforma (el arranque avisa con `adminRoleProblems`), corre `npm run tenancy:repair-roles` (`:prod` después del build). Deja el rol admin como dice `multi` (nivel 60, `is_org_assignable`, sin permisos que alcancen toda la plataforma, y con los permisos de client y admin que necesita para darlos), después de una copia de `roles` y `role_permissions` y de la confirmación escrita `repair roles`. No borra ningún rol ni usuario, queda auditado (`role.permissions_changed`, `via: "tenancy:repair-roles"`) y una segunda corrida no cambia nada. Un rol que **no** es el super admin puede conservar a propósito permisos de plataforma como `subscription.get_all`: usado fuera de toda empresa alcanza las suscripciones de todas las empresas (dentro de una empresa no). Lo mismo vale para `subscription.metrics_read` (alcance `platform`, 2.1o), el permiso de `GET /subscriptions/metrics`, las métricas de negocio (MRR, churn, ingresos). Está aparte de `subscription.get_all` porque listar suscripciones no necesita mostrar los ingresos; el admin lo recibe por defecto y un rol de una empresa nunca puede tenerlo. Ver [multi-tenant](multi-tenant.md) y [facturación 3.8](billing.md).
 
+### 3.4 Reglas en cascada para agencias (2.1l.2)
+
+Con `TENANCY.SUB_ACCOUNTS` encendido, una agencia asigna **sus roles a roles dentro de los espacios de sus clientes** ([Multi-tenant 3.7](multi-tenant.md#37-agencias-espacios-de-trabajo-de-clientes-21l2)). El rol se **resuelve cuando la persona entra**, a partir del rol de agencia, una regla y un alcance (`all` o `assigned`); nunca se guarda en `organization_members`. La escalera lo protege:
+
+- Una regla nunca da el rol **dueño**, ni un rol del nivel del autor o superior, ni un permiso que el autor no tenga. El rol de origen debe estar por debajo del nivel del autor (el dueño puede mapear el rol dueño).
+- Una regla con alcance `all` exige el permiso `organization.client_manage` con alcance `all`.
+- Un rol dado del lado del cliente nunca cambia a una persona de la agencia.
+- Después de un traspaso el cliente puede dejar a la agencia como colaboradora con un rol (nunca dueño); la persona recibe entonces el rol de la regla solo si no da nada más que el rol del colaborador (un nivel que no lo supera y ningún permiso que le falte); si no, el rol del colaborador.
+- El nuevo dueño de un espacio de cliente es uno de sus miembros activos y, igual que el nuevo dueño de `POST /organization_member/{id}/transfer_ownership`, cuenta como una empresa más contra `TENANCY.MAX_OWNED_ORGANIZATIONS` (`409 organization_limit`; el super admin no tiene tope).
+
+Permisos nuevos (módulo `organizations`): `organization.client_read` y `organization.client_manage` (admin y dueño), `organization.client_transfer` (dueño).
+
 ## 4. Por qué se hizo así
 
 - **Un rol por usuario.** Varios roles por usuario volverían ambigua cada comprobación: qué `role` va en el JWT, qué nivel cuenta para la anti-escalada, qué rol muestra la auditoría. Una combinación de permisos es simplemente **otro rol**, creado en una sola petición. Costo: no existe «el usuario es soporte y facturación a la vez». Si lo necesitas más adelante, se puede agregar una tabla `user_roles`; `PermissionService.rolesOf()` es el único lugar que cambiaría. Ver [ADR 0002](../adr/0002-one-role-per-user.md).

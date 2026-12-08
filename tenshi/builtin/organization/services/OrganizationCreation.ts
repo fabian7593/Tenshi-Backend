@@ -5,6 +5,7 @@ import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { ownerRoleCode } from "@TenshiJS/rbac/RoleGuard";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
+import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
 /*
     May this account create a company? (one account, many companies). It is a question about the ACCOUNT, so it is
@@ -27,6 +28,21 @@ export async function ownedOrganizationsCount(userId: string, manager?: EntityMa
         "SELECT COUNT(*) AS n FROM organization_members m INNER JOIN organizations o ON o.id = m.organization_id AND o.status = 'active' AND o.is_deleted = 0 " +
         "WHERE m.user_id = ? AND m.role_code = ? AND m.status = 'active' AND m.is_deleted = 0", [userId, ownerRoleCode()]);
     return Number(rows[0]?.n) || 0;
+}
+
+/**
+ * The limit TENANCY.MAX_OWNED_ORGANIZATIONS, checked inside the transaction [manager] before [userId] becomes the owner of one more company
+ * (creating one, or receiving one: the transfer of the ownership and the transfer of a client workspace): "an account owns at most N
+ * companies" holds every way a company gets an owner. The row of the account is locked first, so two of them at the same moment go one
+ * after the other and the count is never stale. [superAdmin]: the platform super admin has no limit. 409 organization_limit.
+ */
+export async function assertCanOwnAnother(manager: EntityManager, userId: string, superAdmin: boolean): Promise<void> {
+    const limit = ConfigManager.getInstance().getConfig().TENANCY.MAX_OWNED_ORGANIZATIONS;
+    if (limit <= 0 || superAdmin) return;
+    await manager.query("SELECT id FROM users WHERE id = ? FOR UPDATE", [userId]);
+    if (await ownedOrganizationsCount(userId, manager) >= limit) {
+        throw new OrganizationRuleError("organization_limit", `An account may own at most ${limit} organizations`);
+    }
 }
 
 /** Why [userId] (whose platform role is [platformRole]) may not create a company, or null when it may. */

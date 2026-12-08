@@ -3,6 +3,7 @@ import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
 import { defaultPlanCode, getPlan, hasBetterPlan, limitOf } from "@TenshiJS/billing/Plans";
+import { coveringAgencyOf } from "@TenshiJS/tenancy/AgencyAccess";
 import { SubscriptionRepository } from "@TenshiJS/billing/SubscriptionRepository";
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
@@ -45,9 +46,10 @@ export function seatsEnforced(): boolean {
     return isMultiTenant() && ConfigManager.getInstance().getConfig().TENANCY.SEATS === true && isModuleActive("billing");
 }
 
-/** The plan of [organizationId]: the one of its current subscription (when it still exists), else the default plan. */
+/** The plan of [organizationId]: the one of its current subscription (or the one of the agency that covers it), else the default plan. */
 export async function planOf(organizationId: string): Promise<string | null> {
-    const current = await new SubscriptionRepository().currentOf(organizationId);
+    // 2.1l.2: a client workspace covered by its agency (billing "parent") has the plan of the agency
+    const current = await new SubscriptionRepository().currentOf((await coveringAgencyOf(organizationId)) ?? organizationId);
     return current && (await getPlan(current.plan_code)) ? current.plan_code : defaultPlanCode();
 }
 

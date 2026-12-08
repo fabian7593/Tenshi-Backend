@@ -14,6 +14,7 @@ import { getFileStorage } from "@TenshiJS/services/FileStorage/FileStorageFactor
 import { insertLogBackend } from "@TenshiJS/utils/logsUtils";
 import { UploadRepository } from "@TenshiJS/uploads/UploadRepository";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
+import { agencyEnabled } from "@TenshiJS/tenancy/AgencyAccess";
 import { ACCENT_MIN_CONTRAST, AccentContrast, BRANDING_BACKGROUNDS, ON_ACCENT_MIN_CONTRAST, accentContrast } from "@TenshiJS/tenancy/BrandingContrast";
 import { IMAGE_CONTENT_TYPES, imageInfoOf } from "@TenshiJS/tenancy/ImageInfo";
 import { SLUG_MAX, SLUG_MIN, stableSlugFor } from "@TenshiJS/tenancy/OrgSlug";
@@ -32,6 +33,10 @@ import { planOf } from "@TenshiJS/builtin/organization/services/OrganizationSeat
         switch basic                  plan has branding     basic        (else none)
         switch white_label            plan has white_label  white_label
                                       plan has branding     basic        (else none)
+
+    The agency shape (2.1l.2): with white label, the brand of an agency covers its client workspaces (the ones it still owns). The brand is
+    RESOLVED AT READ TIME from the row of the agency: nothing of it is copied into a workspace (never its logo key: the file of a logo is
+    deleted when the agency replaces it). A logo of the workspace itself is optional and wins when it has one.
 
     Without the module billing there are no plans: the switch alone decides. What a company saved is always kept; a level that is
     lower than the one it was saved with only stops applying it (nothing is erased), and bringing the level back applies it again.
@@ -386,6 +391,9 @@ export class OrganizationBrandingService {
         const row = await this.organizations.findBySlug(slug);
         if (row === null || row.status === "closed") return null;
         const access = await brandingAccessOf(row.id);
+        // A client workspace answers with the brand of its agency (2.1l.2); the same 404 as always when nothing applies
+        const agency = await this.providerOf(row);
+        if (agency !== null) return this.inherited(row, agency, access.level);
         return access.level === "white_label" ? appliedBranding(row, access.level) : null;
     }
 
@@ -402,12 +410,36 @@ export class OrganizationBrandingService {
         return stored === null ? null : { stream: stored.stream, contentType: row.logo_content_type };
     }
 
+    /**
+     * The agency whose brand covers the client workspace [row]: the workspace has an agency that it still belongs to (not handed over), the
+     * switch is white_label and the agency itself has white label by its plan. null: the workspace uses its own branding.
+     */
+    private async providerOf(row: Organization): Promise<Organization | null> {
+        if (!agencyEnabled() || brandingMode() !== "white_label") return null;
+        if (!row.parent_id || (row.transferred_at !== null && row.transferred_at !== undefined)) return null;
+        const agency = await this.organizations.findBranding(row.parent_id);
+        if (agency === null || agency.status === "closed") return null;
+        return (await brandingAccessOf(agency.id)).level === "white_label" ? agency : null;
+    }
+
+    /**
+     * The branding of [row] with the agency brand of its provider [agency]: its name, color and the choice to hide the brand of the SaaS,
+     * and its logo unless the workspace has a logo of its own that applies (it wins). Read from the rows each time, never stored.
+     */
+    private inherited(row: Organization, agency: Organization, ownLevel: BrandingLevel): AppliedBranding {
+        const brand = appliedBranding(agency, "white_label") as AppliedBranding;
+        const own = ownLevel !== "none" ? logoUrlOf(row) : null;
+        return own !== null ? { ...brand, logo_url: own } : brand;
+    }
+
     /** The branding that applies to [organizationId] (GET /me/context); null when the switch or the plan do not give it. */
     async appliedOf(organizationId: string): Promise<AppliedBranding | null> {
         if (brandingMode() === "off") return null;
         const row = await this.organizations.findBranding(organizationId);
         if (row === null || row.status === "closed") return null;
-        return appliedBranding(row, (await brandingAccessOf(organizationId)).level);
+        const level = (await brandingAccessOf(organizationId)).level;
+        const agency = await this.providerOf(row);
+        return agency !== null ? this.inherited(row, agency, level) : appliedBranding(row, level);
     }
 
     /** The name the emails of the company are sent in (white label only), or null: the sender name of the SaaS. */
@@ -415,6 +447,8 @@ export class OrganizationBrandingService {
         if (brandingMode() !== "white_label") return null;
         const row = await this.organizations.findBranding(organizationId);
         if (row === null) return null;
+        const agency = await this.providerOf(row);
+        if (agency !== null) return agency.display_name ?? agency.name;
         return (await brandingAccessOf(organizationId)).level === "white_label" ? (row.display_name ?? row.name) : null;
     }
 

@@ -69,7 +69,7 @@ El instalador agrupa el modo y los interruptores en cuatro **formas**. La forma 
 | personal | `single` | `--shape=personal` | Una cuenta es una persona. Sin empresas. |
 | equipo | `multi` | `--shape=team` | Las personas crean y se unen a empresas; cada cliente es una empresa. |
 | equipo, planes individuales | `multi` | `--shape=team-solo` | Igual que equipo, vendido también a una sola persona (un plan con `members` = 1). La web ve `team`. |
-| agencia | `multi` | `--shape=agency` | **Reservada:** una agencia con espacios de trabajo para sus clientes. Aún no está construida. |
+| agencia | `multi` | `--shape=agency` | Una agencia con un espacio para cada cliente, un equipo que entra por reglas y cobro por la agencia o por cada cliente (2.1l.2). |
 
 ## 2. Forma personal: un SaaS normal (`single`)
 
@@ -116,7 +116,7 @@ Igual que `team`, para un producto que compran equipos **y** una persona sola. L
 
 ## 5. Forma agencia (reservada)
 
-La forma agencia es una empresa que atiende a sus propios clientes y le da a cada uno un espacio de trabajo bajo ella. Está **reservada**: `TENANCY.SUB_ACCOUNTS` existe en la configuración y en `GET /app/capabilities`, pero **todavía nada lo lee** (la marca de una empresa, `TENANCY.ORG_BRANDING`, ya está construida: [Multi-tenant 3.6](modules/multi-tenant.md#36-marca-y-marca-blanca-21l1)). Si hoy eliges `agency` obtienes `team` con `shape` igual a `agency` en las capacidades. No vendas una función de agencia hasta que esté construida; el estado está en el [CHANGELOG](../../CHANGELOG.md).
+La forma agencia es una empresa que atiende a sus propios clientes y le da a cada uno un espacio de trabajo bajo ella. Está construida desde 2.1l.2: `TENANCY.SUB_ACCOUNTS` la enciende y `TENANCY.SUB_ACCOUNT_BILLING` dice quién paga (`parent`: la suscripción de la agencia, `each`: cada espacio). El equipo de la agencia entra a los espacios por reglas, nunca por membresías copiadas; la gente de un cliente no ve nunca la agencia; un espacio se puede entregar al cliente. Todo está en [Multi-tenant 3.7](modules/multi-tenant.md#37-agencias-espacios-de-trabajo-de-clientes-21l2). La marca que una agencia muestra en sus espacios es [Multi-tenant 3.6](modules/multi-tenant.md#36-marca-y-marca-blanca-21l1) (`white_label`).
 
 ## 6. Los interruptores de las empresas, uno por uno
 
@@ -135,7 +135,8 @@ Todos están bajo `TENANCY` en `tenshi-config.json`. Aplican solo en `multi` (`G
 | `SEATS` | `true` | El límite `members` del plan cuenta miembros más invitaciones pendientes. Necesita `billing`. |
 | `ORG_CUSTOM_ROLES` | `false` | Cada empresa edita sus plantillas de rol y crea roles propios. |
 | `ORG_BRANDING` | `"off"` | `off`, `basic` (logo, color, nombre para mostrar) o `white_label` (además oculta «powered by», un slug, el nombre del remitente). [Multi-tenant 3.6](modules/multi-tenant.md#36-marca-y-marca-blanca-21l1). |
-| `SUB_ACCOUNTS` | `false` | Reservada: todavía nada la lee. |
+| `SUB_ACCOUNTS` | `false` | La forma agencia: espacios de clientes bajo una empresa. [Multi-tenant 3.7](modules/multi-tenant.md#37-agencias-espacios-de-trabajo-de-clientes-21l2). |
+| `SUB_ACCOUNT_BILLING` | `"parent"` | `parent` (paga la agencia) o `each` (paga cada espacio). Solo se lee con `SUB_ACCOUNTS` encendido. |
 
 La tabla completa, con el tipo y si cada clave es en vivo, está en [Configuración](CONFIGURATION.md#tenancy). Apagar un interruptor nunca borra datos: al encenderlo otra vez todo vuelve.
 

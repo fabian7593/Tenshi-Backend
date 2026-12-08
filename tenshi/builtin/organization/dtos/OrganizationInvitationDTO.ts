@@ -1,3 +1,5 @@
+import { hideAgencyAuthors } from "@TenshiJS/builtin/organization/services/AgencyPrivacy";
+import { currentOrganizationId } from "@TenshiJS/tenancy/TenantContext";
 import { OrganizationInvitation } from "@TenshiJS/entity/OrganizationInvitation";
 import { Request, IAdapterFromBody } from "@TenshiJS/modules/index";
 import { OrganizationInvitationRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
@@ -52,7 +54,7 @@ export default class OrganizationInvitationDTO implements IAdapterFromBody {
     /** GET get_all: who invited each one of the page (invited_by_name), from one query for the whole page */
     async enrichPage(rows: any[], entities: OrganizationInvitation[]): Promise<any[]> {
         const names = await new OrganizationInvitationRepository().namesOf(entities.map(entity => entity.invited_by));
-        return rows.map((row, index) => ({ ...row, invited_by_name: this.nameOf(names, entities[index]) }));
+        return hideAgencyAuthors(currentOrganizationId(), rows.map((row, index) => ({ ...row, invited_by_name: this.nameOf(names, entities[index]) })));
     }
 
     /**

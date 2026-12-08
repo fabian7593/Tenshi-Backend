@@ -240,6 +240,18 @@ Why it was built this way, and what else was considered: [ADR 0021](../adr/0021-
 
 If a database is already `multi` and the admin role still has level 80 or permissions of the platform scope (the start warns with `adminRoleProblems`), run `npm run tenancy:repair-roles` (`:prod` after the build). It makes the admin role what `multi` says (level 60, `is_org_assignable`, no permission that reaches the whole platform, the client and admin permissions it must hold to give those roles), after a backup of `roles` and `role_permissions` and the typed confirmation `repair roles`. It deletes no role and no user, is audited (`role.permissions_changed`, `via: "tenancy:repair-roles"`) and a second run changes nothing. A role that is **not** the super admin can still hold platform permissions such as `subscription.get_all` on purpose: used outside any company it reaches the subscriptions of all companies (inside a company it does not). The same holds for `subscription.metrics_read` (scope `platform`, 2.1o), the permission of `GET /subscriptions/metrics`, the business metrics (MRR, churn, revenue). It is separate from `subscription.get_all` because listing subscriptions does not need to show the revenue; the admin gets it by default and a role of a company never can. See [multi-tenant](multi-tenant.md) and [billing 3.8](billing.md).
 
+### 3.4 Cascading rules for agencies (2.1l.2)
+
+With `TENANCY.SUB_ACCOUNTS` on, an agency maps **its roles to roles inside its client workspaces** ([Multi-tenant 3.7](multi-tenant.md#37-agencies-client-workspaces-21l2)). The role is **resolved when the person enters**, from the agency role, a rule and a scope (`all` or `assigned`); it is never stored in `organization_members`. The ladder protects it:
+
+- A rule never gives the **owner** role, nor a role of the author's level or above, nor a permission the author lacks. The source role must be below the author's level (the owner may map the owner role).
+- A rule with scope `all` needs the permission `organization.client_manage` with scope `all`.
+- A role given on the client side never changes an agency person.
+- After a transfer the client may keep the agency as a collaborator with a role (never owner); the person then gets the role of the rule only when it gives nothing more than the collaborator role (a level not above it, and no permission it lacks), else the collaborator role.
+- The new owner of a client workspace is one of its active members, and, like the new owner of `POST /organization_member/{id}/transfer_ownership`, counts one more company against `TENANCY.MAX_OWNED_ORGANIZATIONS` (`409 organization_limit`; the super admin has no limit).
+
+New permissions (module `organizations`): `organization.client_read` and `organization.client_manage` (admin and owner), `organization.client_transfer` (owner).
+
 ## 4. Why it was built this way
 
 - **One role per user.** Several roles per user would make every check ambiguous: which `role` goes in the JWT, which level counts for anti-escalation, which role does the audit show. A combination of permissions is simply **another role**, created in one request. Cost: no "user is both support and billing". If you need it later, a `user_roles` table can be added; `PermissionService.rolesOf()` is the one place that would change. See [ADR 0002](../adr/0002-one-role-per-user.md).

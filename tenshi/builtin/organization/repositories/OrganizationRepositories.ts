@@ -6,6 +6,7 @@ import { OrganizationSupportVisit, SupportMode } from "@TenshiJS/entity/Organiza
 import { SelectQueryBuilder } from "typeorm";
 import { ListQuery, applyListQuery, ensureListJoin } from "@TenshiJS/generics/ListQuery";
 import { MEMBER_LIST } from "@TenshiJS/generics/CoreListSpecs";
+import { hiddenAgencyPeopleSql } from "@TenshiJS/tenancy/AgencyAccess";
 import { quoteIdentifier } from "@TenshiJS/persistance/MigrationHelpers";
 
 /** The branding columns saveBranding may write: the only names that reach its SQL. */
@@ -222,6 +223,8 @@ export class OrganizationMemberRepository extends GenericRepository {
         const query = this.getRepository().createQueryBuilder("m").where("m.is_deleted = 0");
         const tenant = this.tenantWhere();
         if (tenant !== null) query.andWhere(tenant);
+        // 2.1l.2: the people of the agency that owns a client workspace are not in its lists (the client never sees them)
+        query.andWhere(hiddenAgencyPeopleSql("m"));
         ensureListJoin(query, "m", list, "person");
         return query
             .addSelect("person.first_name", "person_first_name")

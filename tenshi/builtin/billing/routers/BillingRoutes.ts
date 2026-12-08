@@ -172,7 +172,8 @@ class BillingRoutes extends GenericRoutes {
                 "POST /me/subscription/change/cancel undoes it. subscription.payment_method is { type, brand, last4 } of how the subscription was paid last (type \"card\": brand and last 4 digits; type \"wallet\": the PayPal account, brand \"paypal\" and last4 null), only what the provider told " +
                 "(the fake provider, Tilopay, Stripe and PayPal say it); null is normal (a bank transfer, a provider that tells nothing). " +
                 "trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: " +
-                "a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization.",
+                "a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization. " +
+                "A client workspace that its agency pays for (TENANCY.SUB_ACCOUNT_BILLING = parent) answers covered_by_agency: true, the plan of the agency, subscription null and no payment data; buying, changing or canceling there answers 409 covered_by_agency.",
             response: MY_SUBSCRIPTION,
             responseExample: { plan: PLAN_EXAMPLE, subscription: CURRENT_SUBSCRIPTION_EXAMPLE, trial_available: false },
         });

@@ -147,7 +147,7 @@ describeWithDb('e2e: the admin of an organization in multi-tenant mode', () => {
         expect(context.tenancy).toBe('multi');
         expect(context.user).toEqual({ id: ids.adminA, email: emailOf('adminA'), name: 'Ana Ejemplo adminA' });
         expect(context.role).toEqual(expect.objectContaining({ code: ADMIN, level: 60, system_key: 'admin' }));
-        expect(context.organization).toEqual({ id: orgs.A, name: `${run} A`, role: ADMIN, closes_at: null });
+        expect(context.organization).toEqual({ id: orgs.A, name: `${run} A`, role: ADMIN, closes_at: null, kind: 'standard' });
         const keys = context.permissions.map((permission: any) => permission.key);
         expect(keys).toEqual(expect.arrayContaining(['organization.update', 'organization.invite', 'organization.member_manage', 'role.get_all']));
         for (const key of ['user.get_all', 'audit.get_all', 'organization.get_all', 'organization.close', 'organization.transfer', 'role.manage']) expect(keys).not.toContain(key);
@@ -347,6 +347,27 @@ describeWithDb('e2e: the admin of an organization in multi-tenant mode', () => {
         expect(JSON.parse(String(audit.changes))).toEqual(expect.objectContaining({ from_user_id: ids.memberB, to_user_id: ids.ownerB, previous_owner_role: MEMBER }));
         await loginAs('ownerB');
         await switchTo('ownerB', orgs.B);
+    });
+
+    it('the new owner of a transfer counts one more company: an account that owns the most gets 409 organization_limit and nothing changes', async () => {
+        const ds = await Database.getInstance();
+        // adminA owns A; ownerB adds them to B as an admin and tries to hand B over to them
+        expect((await api().post('/organization_member/add').set(as('ownerB')).send({ user_id: ids.adminA, role_code: ADMIN })).status).toBe(200);
+        const adminInB = await memberIdOf('adminA', 'ownerB');
+        const before = config.TENANCY.MAX_OWNED_ORGANIZATIONS;
+        config.TENANCY.MAX_OWNED_ORGANIZATIONS = 1;
+        try {
+            const refused = await api().post(`/organization_member/${adminInB}/transfer_ownership`).set(as('ownerB')).send({});
+            expect(refused.status).toBe(409);
+            expect(refused.body.data).toEqual({ reason: 'organization_limit' });
+        } finally {
+            config.TENANCY.MAX_OWNED_ORGANIZATIONS = before;
+        }
+        const roles = await ds.query('SELECT user_id, role_code FROM organization_members WHERE organization_id = ? AND status = ? ORDER BY user_id', [orgs.B, 'active']);
+        expect(roles.find((row: any) => row.user_id === ids.ownerB).role_code).toBe(OWNER);
+        expect(roles.find((row: any) => row.user_id === ids.adminA).role_code).toBe(ADMIN);
+        // The owner kept its session: the refused transfer ended nothing
+        expect((await api().get('/me/context').set(as('ownerB'))).status).toBe(200);
     });
 
     it('only the owner closes the organization; its sessions end', async () => {

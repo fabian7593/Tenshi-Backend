@@ -128,7 +128,7 @@ describe('ContextService: the context of a session with partial data', () => {
         state.role = { name: 'Support', level: 30, systemKey: null };
         state.account = { email: 'ana@example.com', first_name: ' Ana ', last_name: '' };
         const context = await service.contextOf({ id: '9', role: 'support', org: 'org-1', platform_role: 'client' } as any);
-        expect(context.organization).toEqual({ id: 'org-1', name: 'Bakery', role: 'support', closes_at: null });
+        expect(context.organization).toEqual({ id: 'org-1', name: 'Bakery', role: 'support', closes_at: null, kind: 'standard' });
         expect(state.roleCalls).toEqual([['support', 'org-1']]);
         expect(context.role).toEqual({ code: 'support', name: 'Support', level: 30, system_key: null });
         expect(context.user.name).toBe('Ana');
@@ -162,10 +162,10 @@ describe('ContextService: the context of a session with partial data', () => {
     it('a company whose closing is scheduled says when it closes; a company that is gone has no name', async () => {
         state.summary = { name: 'Bakery', closesAt: new Date('2026-12-31T23:59:59.000Z') };
         expect((await service.contextOf({ id: '9', role: 'owner', org: 'org-1' } as any)).organization)
-            .toEqual({ id: 'org-1', name: 'Bakery', role: 'owner', closes_at: '2026-12-31T23:59:59.000Z' });
+            .toEqual({ id: 'org-1', name: 'Bakery', role: 'owner', closes_at: '2026-12-31T23:59:59.000Z', kind: 'standard' });
         state.summary = null;
         expect((await service.contextOf({ id: '9', role: 'owner', org: 'org-1' } as any)).organization)
-            .toEqual({ id: 'org-1', name: null, role: 'owner', closes_at: null });
+            .toEqual({ id: 'org-1', name: null, role: 'owner', closes_at: null, kind: 'standard' });
     });
 
     it('the invitations waiting for the account are counted from the account; none without an account or in single mode', async () => {

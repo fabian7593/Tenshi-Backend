@@ -16,6 +16,7 @@ import ConfigManager, { AppConfig } from "tenshi/config/ConfigManager";
 export type TenancyMode = "single" | "multi";
 
 const MODES: ReadonlyArray<string> = ["single", "multi"];
+const SUB_ACCOUNT_BILLINGS: ReadonlyArray<string> = ["parent", "each"];
 
 // The mode of this process, fixed at start (null before: the configuration in use decides)
 let modeAtStart: TenancyMode | null = null;
@@ -54,6 +55,15 @@ export function tenancyProblems(config: AppConfig): string[] {
     }
     if (mode === "multi" && (config as any)?.MODULES?.organizations === false) {
         return ["TENANCY.MODE = \"multi\" needs the module organizations: set MODULES.organizations to true (or remove it)"];
+    }
+    // The agency shape: who pays for the client workspaces must be one of the two ways (a typo never chooses for you)
+    const billing = String((config as any)?.TENANCY?.SUB_ACCOUNT_BILLING ?? "parent");
+    if (!SUB_ACCOUNT_BILLINGS.includes(billing)) {
+        return [`TENANCY.SUB_ACCOUNT_BILLING "${billing.slice(0, 30)}" must be "parent" or "each"`];
+    }
+    const cap = (config as any)?.TENANCY?.MAX_CLIENT_WORKSPACES;
+    if (cap !== undefined && !(typeof cap === "number" && Number.isInteger(cap) && cap >= 0 && cap <= 10_000)) {
+        return [`TENANCY.MAX_CLIENT_WORKSPACES must be a whole number from 0 to 10000 (0 = no limit)`];
     }
     return [];
 }

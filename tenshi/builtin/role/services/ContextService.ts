@@ -5,6 +5,7 @@ import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { organizationSummaryOf } from "@TenshiJS/tenancy/Memberships";
+import { agencyContextOf } from "@TenshiJS/tenancy/AgencyAccess";
 import { supportOfToken } from "@TenshiJS/tenancy/PlatformGuard";
 import { PreferenceService } from "@TenshiJS/preferences/PreferenceService";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
@@ -31,7 +32,12 @@ export interface SessionContext {
      * Multi-tenant: the active organization, the role the user has there and, when its closing is scheduled, the moment
      * it closes (closes_at; null: nothing scheduled). null in single mode or with none chosen
      */
-    organization: { id: string; name: string | null; role: string; closes_at: string | null } | null;
+    organization: { id: string; name: string | null; role: string; closes_at: string | null; kind: "standard" | "agency" | "client" } | null;
+    /**
+     * Agency shape (TENANCY.SUB_ACCOUNTS): only for a person of an agency who entered one of its client workspaces: the agency, and the role
+     * they have in the agency. null for everybody else, so the people of a client never learn there is an agency
+     */
+    agency_access: { agency_id: string; agency_name: string; agency_role: string } | null;
     /**
      * Multi-tenant (TENANCY.ORG_BRANDING basic or white_label): the branding of the active company that applies now (its plan includes the
      * feature): the name it shows, its logo address, its accent color and whether the brand of the SaaS is hidden. null in single mode, with
@@ -88,11 +94,13 @@ export class ContextService {
         const account: any = await this.users.findById(userId, true);
 
         const summary = organizationId === null ? null : await organizationSummaryOf(organizationId);
+        const agency = organizationId === null ? null : await agencyContextOf(String(jwt.id), organizationId);
         const organization = organizationId === null ? null : {
             id: organizationId,
             name: summary?.name ?? null,
             role: String(jwt.org_role ?? roleCode),
             closes_at: summary?.closesAt ? summary.closesAt.toISOString() : null,
+            kind: agency?.kind ?? "standard",
         };
         // Single mode has no companies: no rule is asked
         const denied = isMultiTenant() ? await creationDeniedFor(userId, String(jwt.platform_role ?? jwt.role ?? "")) : "not_allowed";
@@ -109,6 +117,7 @@ export class ContextService {
             },
             role: { code: roleCode, name: role?.name ?? null, level: await permissions.levelOf(roleCode, organizationId), system_key: role?.systemKey ?? null },
             organization,
+            agency_access: agency?.access ?? null,
             branding: organizationId === null ? null : await this.branding.appliedOf(organizationId),
             support,
             can_create_organization: denied === null,

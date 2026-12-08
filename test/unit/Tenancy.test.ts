@@ -65,13 +65,21 @@ afterEach(() => setTenancyModeForTests(null));
 describe('the tenancy of the configuration', () => {
     it('TENANCY has safe defaults, keeps an unknown mode to refuse it, and its mode is a restart key', () => {
         const roles = config.ROLES;
-        const shapes = { USERS_CAN_CREATE_ORGANIZATIONS: true, MAX_OWNED_ORGANIZATIONS: 5, SIGNUP_CREATES_ORGANIZATION: false, SEATS: true, ORG_CUSTOM_ROLES: false, MEMBERS_DIRECT_ADD: false, SUPPORT_ACCESS: 'read', SUPPORT_SESSION_MINUTES: 60, ORG_BRANDING: 'off', SUB_ACCOUNTS: false };
+        const shapes = { USERS_CAN_CREATE_ORGANIZATIONS: true, MAX_OWNED_ORGANIZATIONS: 5, SIGNUP_CREATES_ORGANIZATION: false, SEATS: true, ORG_CUSTOM_ROLES: false, MEMBERS_DIRECT_ADD: false, SUPPORT_ACCESS: 'read', SUPPORT_SESSION_MINUTES: 60, ORG_BRANDING: 'off', SUB_ACCOUNTS: false, SUB_ACCOUNT_BILLING: 'parent', MAX_CLIENT_WORKSPACES: 25 };
         expect(normalizeTenancyConfig(undefined, roles)).toEqual({ MODE: 'single', OWNER_ROLE: 'org_owner', MEMBER_ROLE: roles.CLIENT_ROLE, INVITATION_TTL_HOURS: 72, INVITATION_MAX_RESENDS: 5, ...shapes });
         expect(normalizeTenancyConfig({ MODE: ' MULTI ', OWNER_ROLE: 'boss', MEMBER_ROLE: 'MEMBER', INVITATION_TTL_HOURS: 9999 }, roles))
             .toEqual({ MODE: 'multi', OWNER_ROLE: 'boss', MEMBER_ROLE: 'MEMBER', INVITATION_TTL_HOURS: 720, INVITATION_MAX_RESENDS: 5, ...shapes });
         expect(normalizeTenancyConfig({ MAX_OWNED_ORGANIZATIONS: 3, ORG_BRANDING: 'white_label', SEATS: false }, roles))
             .toEqual(expect.objectContaining({ MAX_OWNED_ORGANIZATIONS: 3, ORG_BRANDING: 'white_label', SEATS: false }));
         expect(normalizeTenancyConfig({ ORG_BRANDING: 'rainbow' }, roles).ORG_BRANDING).toBe('off');
+        // The agency shape: billing is "parent" unless "each" is written; a typo is kept so the start refuses it
+        expect(normalizeTenancyConfig({ SUB_ACCOUNT_BILLING: ' EACH ', SUB_ACCOUNTS: true }, roles)).toEqual(expect.objectContaining({ SUB_ACCOUNT_BILLING: 'each', SUB_ACCOUNTS: true }));
+        expect(normalizeTenancyConfig({ SUB_ACCOUNT_BILLING: 'both' }, roles).SUB_ACCOUNT_BILLING).toBe('both');
+        expect(tenancyProblems({ ...config, TENANCY: { ...config.TENANCY, SUB_ACCOUNT_BILLING: 'both' as any } })[0]).toMatch(/SUB_ACCOUNT_BILLING.*parent.*each/);
+        // The most client workspaces without billing: 25 by default, 0 = no limit, a whole number up to 10000
+        expect(normalizeTenancyConfig({ MAX_CLIENT_WORKSPACES: 0 }, roles).MAX_CLIENT_WORKSPACES).toBe(0);
+        expect(normalizeTenancyConfig({ MAX_CLIENT_WORKSPACES: 99999 }, roles).MAX_CLIENT_WORKSPACES).toBe(10000);
+        expect(tenancyProblems({ ...config, TENANCY: { ...config.TENANCY, MAX_CLIENT_WORKSPACES: -1 } })[0]).toMatch(/MAX_CLIENT_WORKSPACES/);
         // Support visits: read by default, an unknown value falls back to read, the minutes stay between 5 and 480
         expect(normalizeTenancyConfig({ SUPPORT_ACCESS: 'write' }, roles).SUPPORT_ACCESS).toBe('write');
         expect(normalizeTenancyConfig({ SUPPORT_ACCESS: 'off' }, roles).SUPPORT_ACCESS).toBe('off');

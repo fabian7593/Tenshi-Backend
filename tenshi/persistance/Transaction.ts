@@ -58,7 +58,9 @@ export function isInTransaction(manager: EntityManager | null | undefined): bool
 
 /**
  * Whether [error] is a deadlock or a lock wait timeout (the cases where trying the transaction again
- * usually works): MySQL/MariaDB 1213 and 1205, PostgreSQL 40P01, 40001 and 55P03, SQL Server 1205.
+ * usually works): MySQL/MariaDB 1213, 1205 and 1020, PostgreSQL 40P01, 40001 and 55P03, SQL Server 1205.
+ * 1020 is "Record has changed since last read" (MariaDB with innodb_snapshot_isolation on): a row that was read, or that is
+ * to be locked, was changed by another transaction after the snapshot of this one; a new try takes a new snapshot.
  */
 export function isLockConflict(error: any): boolean {
     if (!error) return false;
@@ -67,7 +69,7 @@ export function isLockConflict(error: any): boolean {
     const errno = Number(error.errno ?? error.driverError?.errno ?? error.number ?? error.driverError?.number);
     return code === "ER_LOCK_DEADLOCK" || code === "ER_LOCK_WAIT_TIMEOUT" ||
            code === "40P01" || code === "40001" || code === "55P03" ||
-           errno === 1213 || errno === 1205;
+           errno === 1213 || errno === 1205 || errno === 1020;
 }
 
 /** How many times a transaction is tried again, and the pause between tries (DB.TRANSACTION_*). */

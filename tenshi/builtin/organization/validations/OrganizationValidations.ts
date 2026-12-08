@@ -43,7 +43,12 @@ export type OrganizationRuleCode =
     | "feature_not_in_plan"   // 402: the plan of the company does not include the feature (branding or white_label)
     | "low_contrast"          // 400: the accent color does not reach the contrast of WCAG AA (data.details says which theme)
     | "slug_taken"            // 409: another company has that slug
-    | "slug_retired";         // 409: another company gave that slug up not long ago and it waits (data.available_at)
+    | "slug_retired"          // 409: another company gave that slug up not long ago and it waits (data.available_at)
+    | "sub_accounts_off"      // 404: TENANCY.SUB_ACCOUNTS is off, so the routes of the agencies do not exist
+    | "client_workspaces_limit" // 402: the plan of the agency has no free "client_workspaces" (data: limit, used, plan, upgrade_available)
+    | "agency_member"         // 409: the person belongs to the agency that owns this workspace: they enter through it, never as a member of it
+    | "client_not_transferred" // 409: the workspace was not handed over, so the client has nothing to decide
+    | "client_already_transferred" // 409: the workspace was handed over already
 
 /** A rule of the organizations that refuses the request. The message is safe to show. */
 export class OrganizationRuleError extends RuleError<OrganizationRuleCode> {}
@@ -208,4 +213,68 @@ export function organizationIdOf(req: Request): string {
         throw invalid("id", raw === "" ? "required" : "invalid", "Send the id of the organization in the URL: ?id=");
     }
     return raw.toLowerCase();
+}
+
+/** The :id of a client workspace in a route of an agency (a UUID). */
+export function clientIdParam(req: Request): string {
+    const raw = String(req.params?.id ?? "");
+    if (!UUID.test(raw)) throw invalid("id", "invalid", "The id of the client workspace is a UUID: /organization/clients/<id>/...");
+    return raw.toLowerCase();
+}
+
+/** POST /organization/clients: { name }. */
+export function parseClientCreate(body: unknown): { name: string } {
+    return { name: parseOrganizationName((body as any)?.name) };
+}
+
+/** PUT /organization/agency_rules: { agency_role, client_role, scope? ("assigned" by default) }. */
+export function parseAgencyRule(body: unknown): { agencyRole: string; clientRole: string; scope: "all" | "assigned" } {
+    const data = (body ?? {}) as Record<string, unknown>;
+    const agencyRole = optionalRoleCode(data.agency_role, "agency_role");
+    if (agencyRole === null) throw invalid("agency_role", "required", "agency_role is the code of a role of the agency");
+    const clientRole = optionalRoleCode(data.client_role, "client_role");
+    if (clientRole === null) throw invalid("client_role", "required", "client_role is the code of the role the person gets inside the client workspaces");
+    if (data.scope !== undefined && data.scope !== "all" && data.scope !== "assigned") {
+        throw invalid("scope", "invalid", "scope is all (every client workspace) or assigned (only the ones the person is assigned to)");
+    }
+    return { agencyRole, clientRole, scope: (data.scope ?? "assigned") as "all" | "assigned" };
+}
+
+/** DELETE /organization/agency_rules?agency_role=: the role of the agency whose rule goes. */
+export function agencyRoleOfQuery(req: Request): string {
+    const role = optionalRoleCode(req.query?.agency_role, "agency_role");
+    if (role === null) throw invalid("agency_role", "required", "Send the role in the URL: ?agency_role=");
+    return role;
+}
+
+/** POST /organization/clients/:id/assignments and DELETE .../assignments: { user_id }. */
+export function parseAssignment(body: unknown, query?: unknown): { userId: string } {
+    const raw = (body as any)?.user_id ?? (query as any)?.user_id;
+    if (typeof raw !== "string" || !UUID.test(raw)) throw invalid("user_id", raw === undefined ? "required" : "invalid", "user_id is the id (a UUID) of a person of the agency");
+    return { userId: raw.toLowerCase() };
+}
+
+/**
+ * POST /organization/clients/:id/transfer: { user_id } or { email } of the new owner (an active member of the workspace), and confirm, the
+ * exact name of the workspace. Same way to name a person as POST /organization_member/add (see parseNewMember).
+ */
+export function parseClientTransfer(body: unknown): { userId: string | null; email: string | null; confirm: string } {
+    const data = (body ?? {}) as Record<string, unknown>;
+    const userId = typeof data.user_id === "string" && UUID.test(data.user_id) ? data.user_id.toLowerCase() : null;
+    if (userId === null && data.user_id !== undefined && data.email === undefined) {
+        throw invalid("user_id", "invalid", "user_id is the id (a UUID) of the person who becomes the owner");
+    }
+    const email = userId === null && data.email !== undefined ? emailOf(data.email) : null;
+    if (userId === null && email === null) {
+        throw invalid("email", "required", "Send the new owner: user_id (a UUID) or email, of an active member of the workspace");
+    }
+    if (typeof data.confirm !== "string" || data.confirm.trim() === "") throw invalid("confirm", "required", "confirm is the exact name of the workspace, written by the person who transfers it");
+    return { userId, email, confirm: data.confirm };
+}
+
+/** PUT /organization/agency_access: { role_code }, the role the agency keeps as a collaborator. */
+export function parseAgencyAccess(body: unknown): { roleCode: string } {
+    const role = optionalRoleCode((body as any)?.role_code, "role_code");
+    if (role === null) throw invalid("role_code", "required", "role_code is the role the agency keeps in this workspace");
+    return { roleCode: role };
 }

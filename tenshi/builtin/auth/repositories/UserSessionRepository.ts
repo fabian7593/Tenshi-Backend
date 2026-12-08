@@ -168,6 +168,38 @@ export default class UserSessionRepository extends GenericRepository {
         return ids;
     }
 
+    /**
+     * 2.1l.2, the agency shape: ends the open sessions that entered a client workspace THROUGH the agency [agencyId] (user_sessions.via_agency_id):
+     * of [userId] only, or of everybody when it is null; and of the workspace [clientId] only, or of every one when it is null. A session
+     * of a person who is (or became) a member of the client in their own right is never touched. Returns the ids.
+     */
+    async endAgencyAccess(agencyId: string, userId: string | null, clientId: string | null, reason: SessionEndReason, endedBy: string | null): Promise<string[]> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query(
+            "SELECT s.id FROM user_sessions s WHERE s.via_agency_id = ? AND s.ended_at IS NULL " +
+            "AND (? IS NULL OR s.user_id = ?) AND (? IS NULL OR s.organization_id = ?)",
+            [agencyId, userId, userId, clientId, clientId]);
+        const ids: string[] = rows.map((row: any) => String(row.id));
+        if (ids.length > 0) {
+            await manager.query(
+                "UPDATE user_sessions SET ended_at = ?, end_reason = ?, ended_by = ? WHERE id IN (?) AND ended_at IS NULL",
+                [new Date(), reason, endedBy, ids]);
+        }
+        return ids;
+    }
+
+    /**
+     * 2.1l.2: sets the agency a session entered through (null = a direct membership) when it differs from what is stored (one statement:
+     * nothing is written when it is the same). Used by the refresh of the token, so a revocation made after a change in the way the
+     * person gets in finds the session. Returns whether the row changed.
+     */
+    async setViaAgency(sessionId: string, viaAgencyId: string | null): Promise<boolean> {
+        const manager = await this.getEntityManager();
+        const result: any = await manager.query(
+            "UPDATE user_sessions SET via_agency_id = ? WHERE id = ? AND NOT (via_agency_id <=> ?)", [viaAgencyId, sessionId, viaAgencyId]);
+        return Number(result?.affectedRows ?? 0) > 0;
+    }
+
     /** The sessions of [userId], the newest first. */
     async listOf(userId: string, page: number, size: number): Promise<{ rows: UserSession[]; total: number }> {
         await this.ready();

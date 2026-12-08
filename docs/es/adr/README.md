@@ -39,6 +39,7 @@ Todos los ADR tienen el mismo formato: **Estado**, **Contexto**, **Decisión**, 
 | [0027](0027-pause-and-end-subscriptions-at-the-provider.md) | Una suscripción que renueva el proveedor se pausa, cambia de precio o se termina en el proveedor, y un fallo allá nunca bloquea a la empresa | Facturación |
 | [0028](0028-one-next-charge-and-the-paid-next-period.md) | Una sola función dice cuánto cuesta el próximo periodo, y un periodo pagado por adelantado conserva su plan hasta el fin actual | Facturación |
 | [0029](0029-company-branding-slug-and-contrast.md) | Marca de la empresa: el plan decide el nivel, el slug es estable y se retiene al abandonarlo, y el color debe pasar una prueba de contraste | Multi-tenant |
+| [0030](0030-agency-access-is-resolved-not-copied.md) | Agencias: el acceso del equipo se resuelve al entrar y nunca se copia, y hay un solo nivel | Multi-tenant |
 
 ## Cómo escribir un ADR nuevo
 

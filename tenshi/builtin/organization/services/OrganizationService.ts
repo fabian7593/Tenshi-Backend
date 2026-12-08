@@ -13,6 +13,8 @@ import { assertKeepsAnActiveOwner, ownerRoleCode } from "@TenshiJS/rbac/RoleGuar
 import { isSuperAdminRole } from "@TenshiJS/rbac/SuperAdmin";
 import { runWithTenant } from "@TenshiJS/tenancy/TenantContext";
 import { MyMembership, activeMembershipIn, myMembershipsOf, touchMembership } from "@TenshiJS/tenancy/Memberships";
+import { AgencyAccess, agencyAccessOf, effectiveMembershipIn, lockAccessFacts } from "@TenshiJS/tenancy/AgencyAccess";
+import { endAgencyTeamSessions } from "@TenshiJS/builtin/organization/services/AgencySessions";
 import { OrganizationClaim } from "@TenshiJS/tenancy/TenantClaims";
 import { markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
@@ -23,7 +25,7 @@ import { OrganizationMemberRepository, OrganizationRepository, OrganizationSuppo
 import { OrganizationRuleError, organizationRule } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
 import { OrganizationBrandingService } from "@TenshiJS/builtin/organization/services/OrganizationBranding";
-import { ownedOrganizationsCount } from "@TenshiJS/builtin/organization/services/OrganizationCreation";
+import { assertCanOwnAnother } from "@TenshiJS/builtin/organization/services/OrganizationCreation";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 
 /*
@@ -93,15 +95,9 @@ export class OrganizationService {
         // 2.1l.1: every company has a slug, the address of its sign-in page (white label); it is editable later
         const slug = await new OrganizationBrandingService(this.organizations).newSlugFor(id, name);
         await withTransaction(async (manager) => {
-            const limit = config.TENANCY.MAX_OWNED_ORGANIZATIONS;
-            if (limit > 0 && !superAdmin) {
-                // The row of the account is locked: two creations at the same moment are done one after the other, so the
-                // count below is never stale and the limit cannot be passed
-                await manager.query("SELECT id FROM users WHERE id = ? FOR UPDATE", [userId]);
-                if (await ownedOrganizationsCount(userId, manager) >= limit) {
-                    throw new OrganizationRuleError("organization_limit", `An account may own at most ${limit} organizations`);
-                }
-            }
+            // The row of the account is locked: two creations at the same moment are done one after the other, so the
+            // count is never stale and the limit cannot be passed
+            await assertCanOwnAnother(manager, userId, superAdmin);
             await this.organizations.add(Object.assign(new Organization(), { id, name, slug, status: "active", created_by: userId }));
             await runWithTenant(id, () => this.members.add({ user_id: userId, role_code: ownerRole, status: "active", added_by: userId }));
             await eventBus.publish("organization.created", { organizationId: id, name, ownerId: userId, context });
@@ -150,25 +146,35 @@ export class OrganizationService {
         const user: User | null = await this.users.findById(userId, true);
         if (!user) throw notFound();
 
-        let organization: OrganizationClaim | null = null;
-        if (target !== null) {
-            const membership = await activeMembershipIn(userId, target);
-            if (membership !== null) {
-                organization = { id: target, roleCode: membership.roleCode };
-            } else if (platformAdmin) {
-                // A suspended company is entered as support (POST /organization/support_session), never by switching
-                await this.activeOrganization(target);
-                organization = { id: target, roleCode: platformRole };
-            } else if ((await myMembershipsOf(userId)).some(item => item.id === target && item.status === "suspended")) {
-                throw organizationRule("organization_suspended", ConstMessagesJson.ORGANIZATION_IS_SUSPENDED);
-            } else {
-                throw new OrganizationRuleError("not_member", "You are not an active member of that organization");
+        let organization = null as OrganizationClaim | null;
+        let viaAgency = null as AgencyAccess | null;
+        const newSessionId = await withTransaction(async manager => {
+            // The rows the access depends on are locked FIRST, in the order of the transfer and the revocations (company, agency, memberships,
+            // rules, assignments), and only then the row of the session that is replaced: a revocation locks the rule and then the session, so
+            // taking the session first here would be a deadlock. Both are locking reads, before any plain read, so no snapshot exists yet:
+            // a late touch of the session row (last activity) cannot make the update that ends it fail with "record has changed since last read"
+            if (target !== null) await lockAccessFacts(manager, userId, target);
+            await manager.query("SELECT id FROM user_sessions WHERE id = ? FOR UPDATE", [previous.id]);
+            if (target !== null) {
+                // The access is read INSIDE the transaction that makes the session, with the rows locked (2.1l.2): a removal of the access
+                // cannot happen between the check and the new session. A direct membership, else the access through the agency.
+                const membership = await effectiveMembershipIn(userId, target, manager);
+                if (membership !== null) {
+                    organization = { id: target, roleCode: membership.roleCode };
+                    viaAgency = membership.viaAgency;
+                } else if (platformAdmin) {
+                    // A suspended company is entered as support (POST /organization/support_session), never by switching
+                    await this.activeOrganization(target);
+                    organization = { id: target, roleCode: platformRole };
+                } else if ((await myMembershipsOf(userId)).some(item => item.id === target && item.status === "suspended")
+                    || (await agencyAccessOf(userId, target, manager))?.clientStatus === "suspended") {
+                    throw organizationRule("organization_suspended", ConstMessagesJson.ORGANIZATION_IS_SUSPENDED);
+                } else {
+                    throw new OrganizationRuleError("not_member", "You are not an active member of that organization");
+                }
             }
-        }
-
-        const newSessionId = await withTransaction(async () => {
-            const id = await this.sessions.continueIn(previous, user, reqHandler, organization?.id ?? null);
-            if (organization !== null) await touchMembership(userId, organization.id);
+            const id = await this.sessions.continueIn(previous, user, reqHandler, organization?.id ?? null, "switch", viaAgency?.agencyId ?? null);
+            if (organization !== null && viaAgency === null) await touchMembership(userId, organization.id, manager);
             // Leaving a support visit (to the platform view or to another company) ends the visit
             const visit = await this.visits.endBySession(previous.id, new Date());
             if (visit !== null) await eventBus.publish("organization.support_ended", { organizationId: visit.organization_id, visitId: visit.id, context });
@@ -176,6 +182,12 @@ export class OrganizationService {
                 userId, from: previous.organization_id ?? null, to: organization?.id ?? null,
                 platformAdmin: platformAdmin && organization !== null, context,
             });
+            if (viaAgency !== null && organization !== null) {
+                await eventBus.publish("organization.client_entered", {
+                    organizationId: organization.id, userId, agencyId: viaAgency.agencyId, agencyRole: viaAgency.agencyRole,
+                    roleCode: viaAgency.roleCode, context,
+                });
+            }
             return id;
         });
         await markSessionsEnded([previous.id]);
@@ -203,7 +215,10 @@ export class OrganizationService {
             const mine = await this.members.findOfUser(userId);
             if (mine === null || mine.status !== "active") throw new OrganizationRuleError("not_member", "You are not an active member of that organization");
             await this.members.update(mine.id, { status: "removed" }, false);
-            const sessions = await this.sessions.endInOrganization(organizationId, userId, "organization_removed", userId);
+            const sessions = [
+                ...await this.sessions.endInOrganization(organizationId, userId, "organization_removed", userId),
+                ...await endAgencyTeamSessions(this.sessions, organizationId, userId, "organization_removed", userId),
+            ];
             await eventBus.publish("organization.member_removed", { organizationId, userId, via: "leave", context });
             return sessions;
         }));

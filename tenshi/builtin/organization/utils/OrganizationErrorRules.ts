@@ -3,6 +3,7 @@ import { RuleAnswer, RuleTable, dataOf, textOf } from "@TenshiJS/errors/answerRu
 import { TenantRequiredError } from "@TenshiJS/tenancy/TenantContext";
 import { ROLE_RULES } from "@TenshiJS/builtin/role/utils/RoleErrorRules";
 import { SeatsInfo, SeatsLimitError } from "@TenshiJS/builtin/organization/services/OrganizationSeats";
+import { ClientLimitError, ClientLimitInfo } from "@TenshiJS/builtin/organization/services/AgencyService";
 import { BrandingContrastError, BrandingPlanError, SlugWaitError } from "@TenshiJS/builtin/organization/services/OrganizationBranding";
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
@@ -53,6 +54,13 @@ export const ORGANIZATION_RULES: RuleTable[] = [
                 const { contrast } = error as BrandingContrastError;
                 return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.VALIDATIONS, textOf(error, httpExec),
                     dataOf(error, { reason: "low_contrast", field: "accent_color", details: contrast.themes.map(theme => ({ theme: theme.theme, ok: theme.ok, reason: theme.reason, ratio: theme.ratio, required: theme.required, background: theme.background })), on_accent: contrast.on_accent }));
+            },
+            // 2.1l.2, the agency shape: the switch is off (404, the routes do not exist); the plan has no free client workspace (402, like the other limits)
+            sub_accounts_off: withReason(ConstStatusJson.NOT_FOUND),
+            client_workspaces_limit: (error, httpExec) => {
+                const info: ClientLimitInfo = (error as ClientLimitError).info;
+                return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, textOf(error, httpExec),
+                    { reason: "client_workspaces_limit", metric: "client_workspaces", ...info });
             },
             slug_retired: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.CONFLICT, textOf(error, httpExec),
                 dataOf(error, { reason: "slug_retired", available_at: (error as SlugWaitError).availableAt.toISOString() })),

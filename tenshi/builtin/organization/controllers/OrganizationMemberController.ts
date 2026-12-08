@@ -1,3 +1,5 @@
+import { hideAgencyAuthors } from "@TenshiJS/builtin/organization/services/AgencyPrivacy";
+import { currentOrganizationId } from "@TenshiJS/tenancy/TenantContext";
 import { RequestHandler } from "@TenshiJS/modules/index";
 import ActionController from "@TenshiJS/generics/Controller/ActionController";
 import { ConstFunctions, ConstMessagesJson } from "@TenshiJS/consts/Const";
@@ -38,7 +40,7 @@ export default class OrganizationMemberController extends ActionController {
                 const list = listQueryOf(reqHandler.getRequest(), reqHandler.getListSpec() ?? MEMBER_LIST);
                 const { rows, total } = await this.people.listWithPeople(list, page, size);
                 const adapter = reqHandler.getAdapter() as OrganizationMemberDTO;
-                return httpExec.successAction(rows.map(row => adapter.entityToResponse(row.member, row.person)),
+                return httpExec.successAction(await hideAgencyAuthors(currentOrganizationId(), rows.map(row => adapter.entityToResponse(row.member, row.person))),
                     ConstHTTPRequest.GET_ALL_SUCCESS, { total, page, size, total_pages: size > 0 ? Math.ceil(total / size) : 1 });
             } catch (error: any) {
                 return await httpExec.databaseError(error, null, reqHandler.getMethod(), this.getControllerName());
@@ -52,7 +54,7 @@ export default class OrganizationMemberController extends ActionController {
             try {
                 const found = Number.isInteger(Number(id)) ? await this.people.findWithPerson(Number(id)) : null;
                 if (found === null) return httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.DONT_EXISTS);
-                return httpExec.successAction((reqHandler.getAdapter() as OrganizationMemberDTO).entityToResponse(found.member, found.person),
+                return httpExec.successAction((await hideAgencyAuthors(currentOrganizationId(), [(reqHandler.getAdapter() as OrganizationMemberDTO).entityToResponse(found.member, found.person)]))[0],
                     ConstHTTPRequest.GET_BY_ID_SUCCESS);
             } catch (error: any) {
                 return await httpExec.databaseError(error, null, reqHandler.getMethod(), this.getControllerName());
@@ -63,7 +65,7 @@ export default class OrganizationMemberController extends ActionController {
     /** The answer of a member: the row and its person. */
     private async responseOf(reqHandler: RequestHandler, member: OrganizationMember): Promise<any> {
         const found = await this.people.findWithPerson(member.id);
-        return (reqHandler.getAdapter() as OrganizationMemberDTO).entityToResponse(member, found?.person ?? null);
+        return (await hideAgencyAuthors(currentOrganizationId(), [(reqHandler.getAdapter() as OrganizationMemberDTO).entityToResponse(member, found?.person ?? null)]))[0];
     }
 
     /**
