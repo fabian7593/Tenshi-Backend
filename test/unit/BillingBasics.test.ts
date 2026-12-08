@@ -226,17 +226,21 @@ describe('quotas: the service and requireQuota', () => {
         const upgrade = await run(free, { id: 'u1' });
         expect(upgrade.res.statusCode).toBe(402);
         expect(upgrade.res.body.info).toMatch(/upgrade your plan/);
+        // The screen decides by the reason and the numbers, never by the text
+        expect(upgrade.res.body.data).toEqual({ reason: 'quota_exceeded', metric: 'matches_per_week', limit: 2, resets_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
         const pro = service('pro');
         pro.counters.counts.set(`u2|matches_per_week|${periodKey('week')}`, 50);
         const wait = await run(pro.quotas, { id: 'u2' });
         expect(wait.res.statusCode).toBe(429);
         expect(Number(wait.res.headers['retry-after'])).toBeGreaterThan(0);
+        expect(wait.res.body.data).toEqual({ reason: 'quota_exceeded', metric: 'matches_per_week', limit: 50, resets_at: wait.res.headers['x-quota-reset'] });
         expect((await run(free, null)).res.statusCode).toBe(401);
         const lifetime = service('free');
         snapshot.byCode.get('free')!.limits.projects = 0;
         const never = await run(lifetime.quotas, { id: 'u3' }, 'projects');
         expect(never.res.statusCode).toBe(402);
         expect(never.res.headers['x-quota-reset']).toBeUndefined();
+        expect(never.res.body.data).toEqual({ reason: 'quota_exceeded', metric: 'projects', limit: 0, resets_at: null });
         const broken = new QuotaService({ consume: async () => { throw new Error('db down'); } } as any, async () => 'free');
         expect((await run(broken, { id: 'u4' })).res.statusCode).toBe(500);
         expect((await run(service('free').quotas, { id: 'u5' }, 'unlimited_metric')).res.headers['x-quota-limit']).toBeUndefined();

@@ -65,12 +65,12 @@ curl -X POST http://localhost:3000/ai/chat \
 ```json
 {
   "status": { "id": 18, "message": "Payment Required", "http_code": 402 },
-  "data": null,
+  "data": { "reason": "insufficient_credits" },
   "info": "This needs 5 AI credits and 0 are available: buy a pack (GET /me/credits/packs) or wait for the next period of the plan"
 }
 ```
 
-El `info` dice qué hacer. Un cliente puede mostrar un botón «comprar créditos» cuando ve un 402.
+El `info` dice qué hacer, para las personas. Un cliente muestra un botón «comprar créditos» cuando `data.reason` es `insufficient_credits`: el texto puede cambiar o traducirse, el código no (decidir por un código estable es el estándar de la industria en errores de API). Toda forma de quedarse sin créditos lo responde: una llamada de IA, una corrida de un agente, las rutas de créditos, `requireCredits(n)` y `.requireCredits(n)`. La tabla completa de razones está en [billing, llamadas rechazadas](billing.md).
 
 **Paso 3. Un admin agrega créditos.** La llamada necesita un encabezado `Idempotency-Key` (ver [idempotencia](../GLOSSARY.md#idempotency)): enviar la misma petición dos veces agrega los créditos una sola vez.
 

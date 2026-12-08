@@ -1,5 +1,5 @@
 import ConfigManager from '@TenshiJS/config/ConfigManager';
-import { AIError, AILimitError, AIStructuredOutputError } from '@TenshiJS/ai/AIErrors';
+import { AICreditsError, AIError, AILimitError, AIStructuredOutputError } from '@TenshiJS/ai/AIErrors';
 import { VectorValidationError } from '@TenshiJS/persistance/Vector/VectorSupport';
 import { routeRateLimit, resetRateLimitForTests } from '@TenshiJS/middlewares/RateLimitMiddleware';
 import HttpAction from '@TenshiJS/helpers/HttpAction';
@@ -109,7 +109,19 @@ describe('AI module: error answers', () => {
         }
         const noCredits = await answer(new AgentRunError('no_credits', 'none left', { balance: 5, reserved: 5, available: 0 }));
         expect(noCredits.statusCode).toBe(402);
-        expect(noCredits.body.data).toEqual({ balance: 5, reserved: 5, available: 0 });
+        expect(noCredits.body.data).toEqual({ reason: 'insufficient_credits', balance: 5, reserved: 5, available: 0 });
+        // Every AIError answer carries its stable code as the reason (no provider detail); the provider's 429 is not the quota of the person
+        const provider = await answer(new AIError('rate_limited', 'slow down', { provider: 'openai', detail: 'secret detail of the provider' }));
+        expect(provider.statusCode).toBe(429);
+        expect(provider.body.data).toEqual({ reason: 'provider_rate_limited' });
+        expect(JSON.stringify(provider.body)).not.toContain('secret detail');
+        const credits = await answer(new AICreditsError('not enough'));
+        expect(credits.statusCode).toBe(402);
+        expect(credits.body.data).toEqual({ reason: 'insufficient_credits' });
+        const unavailable = await answer(new AIError('unavailable', 'Ollama is down', { detail: 'ECONNREFUSED 10.0.0.5' }));
+        expect(unavailable.body.data).toEqual({ reason: 'unavailable' });
+        expect((await answer(new AILimitError('too long'))).body.data).toEqual({ reason: 'limit' });
+        expect((await answer(new AIError('timeout', 'slow'))).body.data).toEqual({ reason: 'timeout' });
         const generic = await answer(new Error('SELECT * FROM users failed'));
         expect(generic.statusCode).toBe(500);
         expect(JSON.stringify(generic.body)).not.toContain('SELECT');

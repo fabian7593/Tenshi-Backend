@@ -265,7 +265,24 @@ Redeeming it again answers `409`: `"You already redeemed this coupon as many tim
 
 **The event `billing.period_started`** goes out **once** per period (unique row in `subscription_periods`), with `periodId`, plan, price, owner and organization. A listener, such as the AI credits module, uses `periodId` as its idempotency key.
 
-**Quotas.** A route protected with `requireQuota("matches_per_week", 1)` consumes the quota with one atomic `UPDATE` whose condition contains the limit, so 30 parallel requests never pass it. The answer has the headers `X-Quota-Limit`, `X-Quota-Remaining` and `X-Quota-Reset`. Over the limit it answers `402` ("upgrade your plan") when a better plan exists, or `429` when not.
+**Quotas.** A route protected with `requireQuota("matches_per_week", 1)` consumes the quota with one atomic `UPDATE` whose condition contains the limit, so 30 parallel requests never pass it. The answer has the headers `X-Quota-Limit`, `X-Quota-Remaining` and `X-Quota-Reset`. Over the limit it answers `402` ("upgrade your plan") when a better plan exists, or `429` when not (with `Retry-After`). Both carry `data: { reason: "quota_exceeded", metric, limit, resets_at }` (`resets_at` is an ISO date, `null` when the quota never resets).
+
+**Refused calls (402 and 429): the stable reason (2.1m.2).**
+
+A client decides what to show by `data.reason`, never by the text of `info`: the text is for humans and can change or be translated, a stable code does not (it is the industry standard for API errors). Every `402` and every `429` of a quota or a rate limit has one. `data` never carries a value of a row, a key or a message of the AI provider.
+
+| Status | `data.reason` | Extra `data` | What the client shows |
+|---|---|---|---|
+| 402 | `insufficient_credits` | none (a run: the balance too) | Buy credits |
+| 402 | `quota_exceeded` | `metric`, `limit`, `resets_at` | Change plan (a better plan allows more) |
+| 429 | `quota_exceeded` | `metric`, `limit`, `resets_at`; header `Retry-After` | Wait until `resets_at` (no plan allows more) |
+| 402 | `seats_limit`, `client_workspaces_limit` | `metric`, `limit`, `used`, `plan`... | Change plan |
+| 402 | `feature_not_in_plan` | `feature`, `plan`, `upgrade_available` | Change plan |
+| 429 | `rate_limited` | header `Retry-After` | Wait a moment (too many requests) |
+| 429 | `provider_rate_limited` | none | Try again later (the AI provider is limiting; it is not the quota of the person) |
+| 429 | `account_locked` | header `Retry-After` | Wait (see [auth](auth.md)) |
+
+The other answers of an AI call that fails (`limit`, `structured_output`, `unavailable`, `timeout`, `config`...) carry `data: { reason: <the code of the error> }` with no provider detail.
 
 **Routes.**
 

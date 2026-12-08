@@ -8,6 +8,7 @@ import { PasswordPolicy, answerPasswordPolicy, subjectOfBody } from "tenshi/secu
 import { isSuperAdminRole } from "tenshi/rbac/SuperAdmin";
 import { getPermissionService } from "tenshi/rbac/PermissionService";
 import { legacyPermissionKey } from "tenshi/rbac/PermissionCatalog";
+import { insufficientCreditsData } from "tenshi/errors/RefusalReasons";
 import { answerSupportNotAllowed, supportDenies } from "tenshi/tenancy/PlatformGuard";
 
 import { FindManyOptions } from 'typeorm';
@@ -61,7 +62,7 @@ export default  class GenericValidation{
         // Loaded here: the credits reach the repositories, which load this file
         const { hasCredits } = require("tenshi/credits/RequireCredits");
         const userId = String(reqHandler.getResponse().locals.jwtData?.id ?? "");
-        return (await hasCredits(userId, credits)) ? true : httpAction.dynamicError(ConstStatusJson.PAYMENT_REQUIRED, ConstMessagesJson.CREDITS_INSUFFICIENT);
+        return (await hasCredits(userId, credits)) ? true : httpAction.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, httpAction.messageOf(ConstMessagesJson.CREDITS_INSUFFICIENT), insufficientCreditsData());
     }
 
     private async validatePermission(reqHandler: RequestHandler, role: string | null | undefined, action: string,  httpAction: HttpAction): Promise<any> {

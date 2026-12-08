@@ -209,7 +209,7 @@ describeWithDb('e2e: the runs of agents (queue, events, pauses, credits, approva
         const refused = await api().post(`/ai/runs/${broke}/continue`).set(as('alice')).send({});
         expect(refused.status).toBe(402);
         expect(refused.body.info).toContain('no AI credits left');
-        expect(refused.body.data).toEqual({ balance: 0, reserved: 0, available: 0 });
+        expect(refused.body.data).toEqual({ reason: 'insufficient_credits', balance: 0, reserved: 0, available: 0 });
         // Close keeps the partial result (none here) and ends it
         const closed = await api().post(`/ai/runs/${broke}/close`).set(as('alice'));
         expect(closed.body.data).toEqual(expect.objectContaining({ status: 'completed', is_partial: true, close_reason: 'closed' }));

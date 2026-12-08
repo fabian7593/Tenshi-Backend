@@ -290,6 +290,7 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
             const limited = await api().post('/ai/embed').set(auth('bob')).send({ texts: ['a'] });
             expect(limited.status).toBe(429);
             expect(limited.headers['retry-after']).toBeDefined();
+            expect(limited.body.data).toEqual({ reason: 'rate_limited' });
             // Another user still has its budget
             expect((await api().post('/ai/embed').set(auth('alice')).send({ texts: ['a'] })).status).toBe(200);
         } finally {

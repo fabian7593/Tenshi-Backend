@@ -449,6 +449,7 @@ describeWithDb('e2e: payments with the fake provider (4 flows, webhooks once, su
         const refused = await call();
         expect(refused.status).toBe(402);
         expect(refused.body.info).toMatch(/upgrade your plan/);
+        expect(refused.body.data).toEqual({ reason: 'quota_exceeded', metric: 'matches_per_week', limit: 2, resets_at: first.headers['x-quota-reset'] });
         expect((await api().get('/me/usage').set(as('free'))).body.data.metrics[0]).toEqual(expect.objectContaining({ used: 2, remaining: 0 }));
         // A pro user has room (50)
         expect((await api().post('/examples/quota/match').set(as('redirect'))).headers['x-quota-limit']).toBe('50');

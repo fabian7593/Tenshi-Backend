@@ -8,6 +8,7 @@ import { maskSecretsForLog } from "@TenshiJS/utils/httpUtils";
 import { getStatus } from "@TenshiJS/utils/jsonUtils";
 import { AgentRunError, AgentRunErrorCode } from "@TenshiJS/ai/agents/AgentRunService";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
+import { REASON_PROVIDER_RATE_LIMITED, insufficientCreditsData } from "@TenshiJS/errors/RefusalReasons";
 
 /*
     The statuses of the errors of the AI routes. Every AIError has a code, so the HTTP status is
@@ -25,6 +26,11 @@ import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 
     F1, the runs of agents (AgentRunError): not_found 404, invalid and unknown_agent 400, not_paused
     and finished 409, no_credits 402 (with the credits of the owner), queue_off 503.
+
+    Every AIError answer carries data { reason }, a stable code the screen switches on: the code of
+    the error (limit, structured_output, unavailable, timeout, insufficient_credits...), except the
+    provider's 429, which is "provider_rate_limited" (not the quota of the person). A run without
+    credits (no_credits) answers reason "insufficient_credits" next to the balance.
 
     The client gets the message of Tenshi (no keys, no prompts); the detail of the provider goes only
     to the server log, masked.
@@ -64,7 +70,22 @@ async function answerAIProviderError(error: AIError, httpExec: HttpAction, conte
                     (error.detail ? ` | ${error.detail}` : "");
     await insertLogBackend(context.method ?? "", context.controller ?? "", maskSecretsForLog(logText), getStatus(status)?.httpStatus ?? 502,
                            ConstStatusJson.ERROR, context.userId ?? null, error.message);
-    return httpExec.dynamicErrorMessageDirectly(status, error.message);
+    return httpExec.dynamicErrorMessageDirectly(status, error.message, { reason: reasonOfAIError(error.code) });
+}
+
+/**
+ * The stable reason of an AIError: its code (no provider detail). The two that mean a refusal of
+ * the person's money have the shared names: not enough credits is "insufficient_credits"; the
+ * provider limiting us is "provider_rate_limited" (it is not the quota of the person).
+ */
+export function reasonOfAIError(code: AIErrorCode): string {
+    return code === "rate_limited" ? REASON_PROVIDER_RATE_LIMITED : code;
+}
+
+/** The 402 of a run that cannot go on without credits: data { reason: "insufficient_credits", ...the balance }. */
+function answerRunError(error: AgentRunError, httpExec: HttpAction): any {
+    const data = error.code === "no_credits" ? insufficientCreditsData(error.data) : error.data ?? null;
+    return httpExec.dynamicErrorMessageDirectly(STATUS_BY_RUN_CODE[error.code], error.message, dataOf(error, data));
 }
 
 export const AI_RULES: RuleTable[] = [
@@ -72,7 +93,7 @@ export const AI_RULES: RuleTable[] = [
     {
         errorClass: AgentRunError,
         codes: {},
-        otherwise: (error: AgentRunError, httpExec) => httpExec.dynamicErrorMessageDirectly(STATUS_BY_RUN_CODE[error.code], error.message, dataOf(error, error.data ?? null)),
+        otherwise: answerRunError,
     },
     { errorClass: VectorValidationError, codes: {}, otherwise: ConstStatusJson.VALIDATIONS },
     { errorClass: AIError, codes: {}, otherwise: answerAIProviderError },

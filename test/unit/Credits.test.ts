@@ -285,6 +285,7 @@ describe('RequireCredits and the answers of the errors', () => {
         expect((await call(requireCredits(5), { id: 'u1' })).next).toHaveBeenCalledWith();
         const short = await call(requireCredits(9), { id: 'u1' });
         expect(short.res.statusCode).toBe(402);
+        expect(short.res.body.data).toEqual({ reason: 'insufficient_credits' });
         expect(short.next).not.toHaveBeenCalled();
         balance.mockRejectedValueOnce(new Error('db down'));
         expect((await call(requireCredits(1), { id: 'u1' })).next).toHaveBeenCalledWith(expect.any(Error));
@@ -307,6 +308,7 @@ describe('RequireCredits and the answers of the errors', () => {
         const refused = await answer(4);
         expect(refused.res.statusCode).toBe(402);
         expect(refused.res.body.info).toMatch(/not enough AI credits/);
+        expect(refused.res.body.data).toEqual({ reason: 'insufficient_credits' });
     });
 
     it('each error of the credits has its status; the errors of the payments answer as on every payment route', async () => {
@@ -316,6 +318,9 @@ describe('RequireCredits and the answers of the errors', () => {
             return res.statusCode;
         };
         expect(await statusOf(new CreditError('insufficient_credits', 'x'))).toBe(402);
+        const noCredits = fakeResponse();
+        await answerRuleErrorOrGeneral(new HttpAction(noCredits), new CreditError('insufficient_credits', 'x'), CREDIT_RULES, { method: 'm', controller: 'c' });
+        expect(noCredits.body.data).toEqual({ reason: 'insufficient_credits' });
         expect(await statusOf(new CreditError('not_found', 'x'))).toBe(404);
         expect(await statusOf(new CreditError('invalid', 'x'))).toBe(400);
         expect(await statusOf(new CreditError('below_zero', 'x'))).toBe(409);
@@ -324,6 +329,7 @@ describe('RequireCredits and the answers of the errors', () => {
         const res = fakeResponse();
         await answerRuleErrorOrGeneral(new HttpAction(res), new AICreditsError('not enough'), AI_RULES, { method: 'm', controller: 'c' });
         expect(res.statusCode).toBe(402);
+        expect(res.body.data).toEqual({ reason: 'insufficient_credits' });
     });
 });
 

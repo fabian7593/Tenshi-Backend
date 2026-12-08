@@ -8,6 +8,13 @@ import { clientIpAddress } from 'tenshi/utils/trustedClientIp';
 import { Database } from 'tenshi/persistance/TypeORMConnection';
 import { DataSource } from 'typeorm';
 import { inProcessIdentityOf } from 'tenshi/helpers/InProcessRequest';
+import { rateLimitedData } from 'tenshi/errors/RefusalReasons';
+
+/** The 429 of a rate limit: data { reason: "rate_limited" } (the text is for humans, the screen reads the reason). */
+function tooManyRequests(res: Response) {
+    const httpExec = new HttpAction(res);
+    return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.TOO_MANY_REQUESTS, httpExec.messageOf(ConstMessagesJson.TOO_MANY_REQUESTS), rateLimitedData());
+}
 
 /**
  * RateLimitMiddleware limits the number of requests per client IP within a time window,
@@ -109,7 +116,7 @@ export default async function RateLimitMiddleware(req : Request, res: Response, 
     } catch (rejection) {
         if (rejection instanceof RateLimiterRes) {
             res.set('Retry-After', String(Math.max(1, Math.ceil(rejection.msBeforeNext / 1000))));
-            return new HttpAction(res).dynamicError(ConstStatusJson.TOO_MANY_REQUESTS, ConstMessagesJson.TOO_MANY_REQUESTS);
+            return tooManyRequests(res);
         }
         // Any other error comes from the limiter itself: never cut traffic because of it
     }
@@ -193,7 +200,7 @@ export function routeRateLimit(name: string, settings: () => RouteRateLimitSetti
         } catch (rejection) {
             if (rejection instanceof RateLimiterRes) {
                 res.set('Retry-After', String(Math.max(1, Math.ceil(rejection.msBeforeNext / 1000))));
-                return new HttpAction(res).dynamicError(ConstStatusJson.TOO_MANY_REQUESTS, ConstMessagesJson.TOO_MANY_REQUESTS);
+                return tooManyRequests(res);
             }
             // An error of the limiter itself: never cut traffic because of it
         }

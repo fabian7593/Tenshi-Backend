@@ -15,6 +15,9 @@ export interface FieldError {
 
 export interface ApiErrorData {
     reason: string;
+    metric: string;
+    limit: number | null;
+    resets_at: string | null;
     errors: Array<FieldError>;
 }
 

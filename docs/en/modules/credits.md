@@ -64,12 +64,12 @@ curl -X POST http://localhost:3000/ai/chat \
 ```json
 {
   "status": { "id": 18, "message": "Payment Required", "http_code": 402 },
-  "data": null,
+  "data": { "reason": "insufficient_credits" },
   "info": "This needs 5 AI credits and 0 are available: buy a pack (GET /me/credits/packs) or wait for the next period of the plan"
 }
 ```
 
-The `info` says what to do. A client can show a "buy credits" button when it sees a 402.
+The `info` says what to do, for humans. A client shows a "buy credits" button when `data.reason` is `insufficient_credits`: the text can change or be translated, the code does not (branching on a stable code is the industry standard for API errors). Every way to run out of credits answers it: an AI call, a run of an agent, the credits routes, `requireCredits(n)` and `.requireCredits(n)`. The full table of reasons is in [billing, refused calls](billing.md).
 
 **Step 3. An admin adds credits.** The call needs an `Idempotency-Key` header (see [idempotency](../GLOSSARY.md#idempotency)): sending the same request twice adds the credits once.
 

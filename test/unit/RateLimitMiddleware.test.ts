@@ -52,7 +52,7 @@ describe('RateLimitMiddleware', () => {
         expect(blocked.status).toBe(429);
         expect(blocked.body).toEqual({
             status: { id: 12, message: 'Too Many Requests', http_code: 429 },
-            data: null,
+            data: { reason: 'rate_limited' },
             info: 'Too many requests, please try again later',
         });
         expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);

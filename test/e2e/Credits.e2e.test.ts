@@ -187,6 +187,7 @@ describeWithDb('e2e: AI credits (packs, rates, 402, adjustments, purchases once,
         const refused = await post('/ai/chat', 'poor', { message: 'Hello' });
         expect(refused.status).toBe(402);
         expect(refused.body.info).toMatch(/AI credits/);
+        expect(refused.body.data).toEqual({ reason: 'insufficient_credits' });
         expect(fake.requests.length).toBe(calls);
 
         const wallet = `/credits/wallets/user/${ids.poor}`;

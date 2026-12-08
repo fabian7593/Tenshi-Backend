@@ -266,7 +266,24 @@ Canjearlo otra vez responde `409`: `"You already redeemed this coupon as many ti
 
 **El evento `billing.period_started`** sale **una sola vez** por período (fila única en `subscription_periods`), con `periodId`, plan, precio, dueño y organización. Un oyente, como el módulo de créditos de IA, usa `periodId` como su idempotency key.
 
-**Cuotas.** Una ruta protegida con `requireQuota("matches_per_week", 1)` consume la cuota con un único `UPDATE` atómico cuya condición contiene el límite, así que 30 peticiones en paralelo nunca lo pasan. La respuesta trae los encabezados `X-Quota-Limit`, `X-Quota-Remaining` y `X-Quota-Reset`. Al pasarse del límite responde `402` ("mejora tu plan") cuando existe un plan mejor, o `429` cuando no.
+**Cuotas.** Una ruta protegida con `requireQuota("matches_per_week", 1)` consume la cuota con un único `UPDATE` atómico cuya condición contiene el límite, así que 30 peticiones en paralelo nunca lo pasan. La respuesta trae los encabezados `X-Quota-Limit`, `X-Quota-Remaining` y `X-Quota-Reset`. Al pasarse del límite responde `402` ("mejora tu plan") cuando existe un plan mejor, o `429` cuando no (con `Retry-After`). Ambos traen `data: { reason: "quota_exceeded", metric, limit, resets_at }` (`resets_at` es una fecha ISO, `null` cuando la cuota nunca se reinicia).
+
+**Llamadas rechazadas (402 y 429): la razón estable (2.1m.2).**
+
+Un cliente decide qué mostrar por `data.reason`, nunca por el texto de `info`: el texto es para las personas y puede cambiar o traducirse, un código estable no (es el estándar de la industria en errores de API). Todo `402` y todo `429` de una cuota o de un límite de peticiones tiene una. `data` nunca lleva el valor de una fila, una clave ni un mensaje del proveedor de IA.
+
+| Estado | `data.reason` | `data` extra | Qué muestra el cliente |
+|---|---|---|---|
+| 402 | `insufficient_credits` | ninguno (una corrida: también el saldo) | Comprar créditos |
+| 402 | `quota_exceeded` | `metric`, `limit`, `resets_at` | Cambiar de plan (un plan mejor permite más) |
+| 429 | `quota_exceeded` | `metric`, `limit`, `resets_at`; encabezado `Retry-After` | Esperar hasta `resets_at` (ningún plan permite más) |
+| 402 | `seats_limit`, `client_workspaces_limit` | `metric`, `limit`, `used`, `plan`... | Cambiar de plan |
+| 402 | `feature_not_in_plan` | `feature`, `plan`, `upgrade_available` | Cambiar de plan |
+| 429 | `rate_limited` | encabezado `Retry-After` | Esperar un momento (demasiadas peticiones) |
+| 429 | `provider_rate_limited` | ninguno | Reintentar más tarde (el proveedor de IA está limitando; no es la cuota de la persona) |
+| 429 | `account_locked` | encabezado `Retry-After` | Esperar (ver [auth](auth.md)) |
+
+Las demás respuestas de una llamada de IA que falla (`limit`, `structured_output`, `unavailable`, `timeout`, `config`...) llevan `data: { reason: <el código del error> }` sin detalle del proveedor.
 
 **Rutas.**
 
