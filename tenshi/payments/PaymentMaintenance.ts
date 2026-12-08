@@ -4,12 +4,12 @@ import { Refund } from "tenshi/entity/Refund";
 import { Subscription } from "tenshi/entity/Subscription";
 import { insertLogBackend } from "tenshi/utils/logsUtils";
 import { errorText } from "tenshi/queue/JobRepository";
-import { getPlan, getPrice, purchasePrice } from "tenshi/billing/Plans";
+import { nextChargeOf } from "tenshi/billing/NextCharge";
 import { CouponService } from "tenshi/billing/CouponService";
 import { ownerOfSubscription } from "tenshi/billing/BillingOwner";
 import { runWithTenant, withoutTenant } from "tenshi/tenancy/TenantContext";
 import { canTransition } from "tenshi/payments/PaymentStateMachine";
-import { PaymentService } from "tenshi/payments/PaymentService";
+import { PaymentService, requestHash } from "tenshi/payments/PaymentService";
 import { PaymentFlow } from "tenshi/payments/PaymentTypes";
 
 /*
@@ -134,32 +134,30 @@ export class PaymentMaintenance {
     }
 
     private async chargeRenewalOf(subscription: Subscription, now: Date): Promise<void> {
-        const plan = await getPlan(subscription.plan_code);
-        // The price it is on, or the price to sell of its plan (subscriptions made before 2.0)
-        const price = (await getPrice(subscription.price_id)) ?? (plan ? purchasePrice(plan) : null);
         // A paused subscription (its company is suspended) is never charged
         if (subscription.paused_at) return;
-        if (!plan || !price || !subscription.provider || !subscription.payment_method_ref ||
+        if (!subscription.provider || !subscription.payment_method_ref ||
             (subscription.status !== "active" && subscription.status !== "trialing" && subscription.status !== "past_due") || new Date(subscription.current_period_end) > now) {
             return;
         }
-        // A coupon of the owner and its prorated credit lower the charge (never below 0)
+        // What the notice to pay says and POST /me/subscription/renew charges: the next price minus the coupon of the owner and its credit (never below 0)
+        const next = await nextChargeOf(subscription, this.coupons);
+        if (!next) return;
+        const { plan, price, discount, total: amount } = next;
         const owner = ownerOfSubscription(subscription);
-        const coupon = await this.coupons.discountFor(owner.ownerId, plan, price);
-        const discount = coupon?.discount ?? 0;
-        const credit = Math.min(Number(subscription.credit_balance ?? 0), price.amount - discount);
-        const amount = price.amount - discount - credit;
+        const periodEnd = new Date(subscription.current_period_end).toISOString();
         if (amount <= 0) {
-            const { events } = await this.service.subscriptions.applyFreeCharge(owner, subscription.plan_code, price, "renewal", discount, coupon?.redemptionId ?? null);
+            // The key is the end it renews: two runs of the job renew that period once
+            const { events } = await this.service.subscriptions.applyFreeCharge(owner, next.planCode, price, "renewal", discount, next.redemptionId, undefined, subscription.id,
+                { key: `renewal:${subscription.id}:${periodEnd}`, hash: requestHash({ renewal: subscription.id, periodEnd }), userId: null });
             await events.publish();
             return;
         }
-        const periodEnd = new Date(subscription.current_period_end).toISOString();
         await this.service.startPayment({
             userId: subscription.user_id, customer: { id: subscription.user_id, email: null },
             amount, currency: price.currency, description: `${plan.name} renewal`,
-            provider: subscription.provider, flow: "direct", purpose: "renewal", planCode: subscription.plan_code, priceId: price.id,
-            organizationId: owner.tenantId, couponRedemptionId: coupon?.redemptionId ?? null, discountAmount: discount,
+            provider: subscription.provider, flow: "direct", purpose: "renewal", planCode: next.planCode, priceId: price.id,
+            organizationId: owner.tenantId, couponRedemptionId: next.redemptionId, discountAmount: discount,
             subscriptionId: subscription.id, paymentMethodToken: subscription.payment_method_ref, offSession: true,
             // A retry of a past_due subscription (B9) has its own key: renewal_attempts is the number of the retry
             idempotencyKey: `renewal:${subscription.id}:${periodEnd}${Number(subscription.renewal_attempts) > 0 ? `:r${subscription.renewal_attempts}` : ""}`,

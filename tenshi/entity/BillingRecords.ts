@@ -164,3 +164,75 @@ export class SubscriptionPeriod {
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
   created_date: Date;
 }
+
+/**
+ * A charge that came to 0 (table subscription_free_charges): a subscription or a renewal paid with a coupon of 100 % or with the
+ * credit of the owner has no payment row, so this row is what its Idempotency-Key answers (like a payment answers its own). Unique per
+ * key: "<user>:<key>" for a request (the same as payments), "renewal:<subscription>:<end>" for the job that renews by itself. It is
+ * written in the same transaction that renews, first, so the unique index decides which of two requests with the same key wins.
+ *   purpose: subscription | renewal
+ */
+@Entity("subscription_free_charges")
+@Index("IDX_subscription_free_charges_key", ["idempotency_key"], { unique: true })
+@Index("IDX_subscription_free_charges_subscription", ["subscription_id"])
+export class SubscriptionFreeCharge {
+  @PrimaryGeneratedColumn({ type: "int", unsigned: true })
+  id: number;
+
+  /** The subscription it started or renewed (filled when the charge is applied: a new subscription has no id before) */
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  subscription_id: number | null;
+
+  @Column({ type: "varchar", length: 36, nullable: true, default: null })
+  tenant_id: string | null;
+
+  @Column({ type: "varchar", length: 100 })
+  owner_id: string;
+
+  /** Who asked for it; null for the job that renews by itself */
+  @Column({ type: "varchar", length: 100, nullable: true, default: null })
+  user_id: string | null;
+
+  @Column({ type: "varchar", length: 20 })
+  purpose: string;
+
+  @Column({ type: "varchar", length: 50 })
+  plan_code: string;
+
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  price_id: number | null;
+
+  /** The price of the list, in minor units */
+  @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
+  amount: number;
+
+  /** What the coupon took off */
+  @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
+  discount: number;
+
+  /** What it took from the credit balance of the subscription */
+  @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
+  credit: number;
+
+  @Column({ type: "varchar", length: 150 })
+  idempotency_key: string;
+
+  @Column({ type: "char", length: 64, nullable: true, default: null })
+  request_hash: string | null;
+
+  /** The period that this charge paid */
+  @Column({ type: "datetime" })
+  period_start: Date;
+
+  @Column({ type: "datetime" })
+  period_end: Date;
+
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
+  is_deleted: boolean;
+
+  @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
+  created_date: Date;
+
+  @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP", onUpdate: "CURRENT_TIMESTAMP" })
+  updated_date: Date;
+}

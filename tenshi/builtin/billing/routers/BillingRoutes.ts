@@ -29,7 +29,10 @@ const BEING_VERIFIED = "While another payment of the owner is being verified wit
 const SCHEDULED_CHANGE_EXAMPLE ={ price_id: 11, plan_code: "starter", plan_name: "Starter", amount: 300, amount_display: "3.00", currency: "USD", interval: "month", applies_at: NEXT_MONTH };
 const CURRENT_SUBSCRIPTION_EXAMPLE = {
     ...SUBSCRIPTION_EXAMPLE, price: { price_id: 12, amount: 700, amount_display: "7.00", currency: "USD", type: "recurring", interval: "month", interval_count: 1 },
-    scheduled_change: SCHEDULED_CHANGE_EXAMPLE, payment_method: { type: "card", brand: "visa", last4: "4242" },
+    scheduled_change: SCHEDULED_CHANGE_EXAMPLE,
+    // The next period is the one of the downgrade that waits (3.00) minus a coupon of 0.50 and 1.00 of credit
+    next_charge: { price_id: 11, plan_code: "starter", amount: 300, discount: 50, credit: 100, total: 150, total_display: "1.50", currency: "USD", interval: "month", interval_count: 1 },
+    payment_method: { type: "card", brand: "visa", last4: "4242" },
 };
 const SUBSCRIPTION_ROW_EXAMPLE = {
     ...SUBSCRIPTION_EXAMPLE, organization_id: "0b9c1d52-6a3e-4c1f-8f0a-5e2d7c9b1a34", organization_name: "Acme S.A.",
@@ -65,10 +68,10 @@ export const SUBSCRIPTION_MODULE = "SUBSCRIPTION";
  *                                       starts the payment of the plan (or its free trial): { payment, next_action }
  *   POST /me/subscription/cancel { reason?, comment? }   ends at the end of the current period
  *   POST /me/subscription/change/cancel  undoes the downgrade that waits for the end of the period; no payment; 409 if none waits
- *   POST /me/subscription/renew { provider?, flow?, ... }   (Idempotency-Key) pays one more period of the current plan, from its current end
+ *   POST /me/subscription/renew { provider?, flow?, ... }   (Idempotency-Key) pays the next charge (subscription.next_charge) of the current subscription, from its current end
  *   POST /me/subscription/resume       (B2) undoes that cancel while the period has not ended; no payment; 409 if there is nothing to resume
  *   GET  /me/subscription/change/quote?price_id=   (B1) what a change would do, with no side effect (same code as the change)
- *   POST /me/subscription/change { price_id, provider?, flow?, payment_method_token? }   (Idempotency-Key, B1)
+ *   POST /me/subscription/change { price_id, provider?, flow?, payment_method_token?, manual_method? }   (Idempotency-Key, B1)
  *                                       upgrade now with the prorated charge; downgrade at the end of the period
  *   POST /me/coupons/redeem { code }    (Idempotency-Key, B1) the next charges are discounted
  *   GET  /me/coupons                    the coupons redeemed by the owner
@@ -141,11 +144,14 @@ class BillingRoutes extends GenericRoutes {
             summary: "The plan and the subscription of the user (of the active organization in multi-tenant mode), with the dates that matter",
             description: "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at " +
                 "tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). " +
-                "subscription.price is the price the subscription is on ({ price_id, amount, amount_display, currency, type, interval, interval_count }): what a renewal " +
-                "(POST /me/subscription/renew) charges before a coupon; it can differ from \"plan\", which shows the first price the plan sells (a yearly subscription of a plan " +
-                "sold monthly first); null for a plan an admin assigned with no price. " +
+                "subscription.price is the price the subscription is on NOW ({ price_id, amount, amount_display, currency, type, interval, interval_count }); it can differ from \"plan\", which shows the first price the plan sells (a yearly subscription of a plan " +
+                "sold monthly first); null for a plan an admin assigned with no price. It is not what the next period charges: that is subscription.next_charge. " +
+                "subscription.next_charge is what paying the next period charges (POST /me/subscription/renew, and what the notice to pay says): { price_id, plan_code, amount, discount, credit, total, total_display, currency, interval, interval_count }, " +
+                "the price of the next period (the one of the downgrade that waits, when one does) minus the coupon and the credit of the owner. The web shows total as \"Pay the next period: X\". " +
+                "It is null when nobody asks the customer for it: the subscription ends at the period end, its price is lifetime or it has none, or the provider renews it by itself (Stripe, PayPal automatic: the provider charges and says how much). " +
                 "subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), " +
                 "or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. " +
+                "When the owner pays the next period before the end, the plan and price stay as they are (price and scheduled_change keep showing the downgrade) until applies_at, when the maintenance job applies it with no charge. " +
                 "POST /me/subscription/change/cancel undoes it. subscription.payment_method is { type, brand, last4 } of how the subscription was paid last (type \"card\": brand and last 4 digits; type \"wallet\": the PayPal account, brand \"paypal\" and last4 null), only what the provider told " +
                 "(the fake provider, Tilopay, Stripe and PayPal say it); null is normal (a bank transfer, a provider that tells nothing). " +
                 "trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: " +
@@ -171,13 +177,25 @@ class BillingRoutes extends GenericRoutes {
         this.describe("post", "/me/subscription/renew", {
             summary: "Pay one more period of the current subscription (the notice \"pay your next period\" leads here)",
             description: "For an owner that pays each period by hand (renews_automatically false in GET /me/subscription): PayPal with RENEWAL \"manual\", a bank transfer, a provider that cannot charge by itself. " +
-                "It pays the plan and the price of the current subscription (the client sends neither) and the period is added from its CURRENT END, so paying before the end loses nothing; paying while it is late (past_due) makes it active again. " +
-                "The answer is the one of POST /me/subscription: a payment and its next_action. 404 when there is no current subscription; 400 when the provider already renews it by itself. " +
-                "What it charges is subscription.price of GET /me/subscription (before a coupon). " + BEING_VERIFIED + " Multi-tenant: needs organization.billing.",
+                "It pays the NEXT CHARGE of the current subscription (the client sends no plan and no price): the price of the next period (the one of the downgrade that waits, when one does) minus the coupon of the owner " +
+                "and minus its credit, which is subscription.next_charge.total of GET /me/subscription and the amount of the notice subscription.renewal_due. When that is 0 (a coupon of 100 %, or a credit that covers it) nothing is charged and it renews at once (payment null). " +
+                "The period is added from its CURRENT END, so paying before the end loses nothing; paying while it is late (past_due) makes it active again. " +
+                "A downgrade that waits is paid at its lower price: the owner keeps the plan it has until the old end and the downgrade is applied then (no charge, with the credits of the new plan); " +
+                "meanwhile POST /me/subscription/change/cancel answers 409 next_period_paid. The same Idempotency-Key answers the first payment again (it never charges twice). " +
+                "The answer is the one of POST /me/subscription: a payment and its next_action. 404 when there is no current subscription; 400 when the provider already renews it by itself. " + BEING_VERIFIED + " Multi-tenant: needs organization.billing.",
             response: SUBSCRIBE_RESULT,
             responseExample: { payment: { ...PAYMENT_EXAMPLE, purpose: "renewal" }, next_action: { type: "none" }, subscription: SUBSCRIPTION_EXAMPLE },
             headers: IDEMPOTENCY_KEY_HEADERS,
-            body: { type: "object", properties: { provider: text, flow: text, payment_method_token: text, manual_method: text, coupon_code: text } },
+            body: {
+                type: "object",
+                properties: {
+                    provider: { type: "string", description: "The payment provider (GET /plans payment_providers); the one of the subscription when it has a saved method" },
+                    flow: { type: "string", description: "direct, redirect... (GET /plans payment_providers flows)" },
+                    payment_method_token: { type: "string", description: "The token of the payment method from the provider's client library (never card data)" },
+                    manual_method: { type: "string", description: "For a provider that is paid by hand (a bank transfer)" },
+                    coupon_code: { type: "string", description: "A coupon to redeem with this request; the same Idempotency-Key never redeems twice" },
+                },
+            },
             example: { provider: "{{payment_provider}}", flow: "redirect" },
         });
         this.describe("post", "/me/subscription/cancel", {
@@ -194,6 +212,7 @@ class BillingRoutes extends GenericRoutes {
             summary: "Undo the downgrade that waits for the end of the period; the plan and the price stay as they are",
             description: "A downgrade waits for the end of the period (PLANS.DOWNGRADE_AT_PERIOD_END): GET /me/subscription shows it in subscription.scheduled_change. This route undoes it: the subscription " +
                 "keeps its price and the renewal charges that price. No payment is made and there is no body. 409 no_scheduled_change when none waits (a retry after a timeout answers that, harmlessly). " +
+                "409 next_period_paid when the owner already paid the next period at the price of the downgrade (the new plan starts when that period does: it cannot be undone). " +
                 "The answer is the subscription as GET /me/subscription shows it (scheduled_change null). Audited as subscription.change_canceled. Multi-tenant: needs organization.billing.",
             response: CURRENT_SUBSCRIPTION,
             responseExample: { ...CURRENT_SUBSCRIPTION_EXAMPLE, scheduled_change: null },
@@ -220,11 +239,22 @@ class BillingRoutes extends GenericRoutes {
         });
         this.describe("post", "/me/subscription/change", {
             summary: "Change the plan: upgrade now (prorated charge) or downgrade at the end of the period",
-            description: "An upgrade with a charge answers a payment and its next_action; a downgrade waits for the end of the period (change.status \"scheduled\"). " + BEING_VERIFIED,
+            description: "An upgrade with a charge answers a payment and its next_action; a downgrade waits for the end of the period (change.status \"scheduled\"). " +
+                "When the owner already paid the next period (before the end), a change now credits what was paid and not used: the unused part of the period in course plus the paid period. " +
+                "When that cannot be known exactly, or a downgrade would replace a paid one, it answers 409 with data { reason: \"next_period_paid\" } and the change can be made when the paid period starts. " + BEING_VERIFIED,
             headers: IDEMPOTENCY_KEY_HEADERS,
             response: CHANGE_RESULT,
             responseExample: { change: CHANGE_EXAMPLE, subscription: { ...SUBSCRIPTION_EXAMPLE, plan_code: "business" }, payment: { ...PAYMENT_EXAMPLE, purpose: "change", amount: 1767, amount_display: "17.67" }, next_action: { type: "none" } },
-            body: { type: "object", required: ["price_id"], properties: { price_id: text, provider: text, flow: text, payment_method_token: text } },
+            body: {
+                type: "object", required: ["price_id"],
+                properties: {
+                    price_id: { type: "integer", minimum: 1, description: "The id of the new price: an active recurring price (GET /plans). A number, not a text" },
+                    provider: { type: "string", description: "The payment provider that charges the prorated amount of an upgrade (GET /plans payment_providers); a subscription that Tenshi charges with a saved card uses that card" },
+                    flow: { type: "string", description: "direct, redirect... (GET /plans payment_providers flows)" },
+                    payment_method_token: { type: "string", description: "The token of the payment method from the provider's client library (never card data)" },
+                    manual_method: { type: "string", description: "For a provider that is paid by hand (a bank transfer)" },
+                },
+            },
             example: { price_id: "{{new_price_id}}", provider: "{{payment_provider}}", flow: "direct", payment_method_token: "{{payment_method_token}}" },
         });
         this.describe("get", "/me/usage", {
@@ -323,7 +353,18 @@ class BillingRoutes extends GenericRoutes {
                 "The receipts that were issued keep the details they had: only the next ones use the new details. Audited as billing_details.updated (the names of the fields, never their values).",
             response: BILLING_DETAILS,
             responseExample: BILLING_DETAILS_EXAMPLE,
-            body: { type: "object", properties: { legal_name: text, tax_id: text, address_line1: text, address_line2: text, city: text, state: text, postal_code: text, country: text, email: text } },
+            body: {
+                type: "object",
+                description: "A partial update: a field that is missing keeps its value; \"\" or null clears it. Texts are trimmed",
+                properties: {
+                    legal_name: { type: ["string", "null"], maxLength: 200, description: "Name on the receipts" },
+                    tax_id: { type: ["string", "null"], maxLength: 60, description: "Tax id (VAT, RFC, cedula...)" },
+                    address_line1: { type: ["string", "null"], maxLength: 200 }, address_line2: { type: ["string", "null"], maxLength: 200 },
+                    city: { type: ["string", "null"], maxLength: 100 }, state: { type: ["string", "null"], maxLength: 100 }, postal_code: { type: ["string", "null"], maxLength: 30 },
+                    country: { type: ["string", "null"], maxLength: 2, description: "ISO 3166-1 alpha-2 (upper or lower case; kept upper case); \"\" or null clears it" },
+                    email: { type: ["string", "null"], maxLength: 255, description: "Where the receipts are also sent (an email address)" },
+                },
+            },
             example: { legal_name: "Acme S.A.", tax_id: "3-101-123456", address_line1: "Avenida Central 100", city: "San Jose", country: "CR", email: "billing@acme.example" },
         });
     }

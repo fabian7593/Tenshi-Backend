@@ -69,7 +69,7 @@ export const billingPrivacyHandler: PrivacyHandler = {
             "ended_at = IF(current_owner = user_id, IFNULL(ended_at, ?), ended_at), current_owner = IF(current_owner = user_id, NULL, current_owner), " +
             "payment_method_ref = NULL, user_id = ? WHERE user_id = ?", [new Date(), anonymousId, userId]);
         // The trials, changes and coupons keep their rows (a trial is used once) with the anonymous id
-        for (const table of ["billing_trials", "subscription_changes", "coupon_redemptions"]) {
+        for (const table of ["billing_trials", "subscription_changes", "subscription_free_charges", "coupon_redemptions"]) {
             await manager.query(`UPDATE ${quoteIdentifier(table)} SET owner_id = IF(owner_id = user_id, ?, owner_id), user_id = ? WHERE user_id = ?`, [anonymousId, anonymousId, userId]);
         }
         if (withPayments) {

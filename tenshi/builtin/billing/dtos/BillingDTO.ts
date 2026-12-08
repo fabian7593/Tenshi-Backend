@@ -1,7 +1,9 @@
 import { SubscriptionChange } from "@TenshiJS/entity/BillingRecords";
 import { Subscription } from "@TenshiJS/entity/Subscription";
 import { getPrice, planCatalog } from "@TenshiJS/billing/Plans";
-import { SubscriptionContext } from "@TenshiJS/billing/SubscriptionRepository";
+import { SubscriptionContext, SubscriptionRepository } from "@TenshiJS/billing/SubscriptionRepository";
+import { nextChargeOf } from "@TenshiJS/billing/NextCharge";
+import { scheduledChangePaid } from "@TenshiJS/billing/PaidAhead";
 import { subscriptionToResponse } from "@TenshiJS/builtin/payments/dtos/PaymentDTO";
 import { Coupon, CouponRedemption } from "@TenshiJS/entity/Coupon";
 import { ChangeQuote } from "@TenshiJS/billing/PlanChangeService";
@@ -16,14 +18,34 @@ export async function scheduledChangeOf(subscription: Subscription): Promise<Rec
     const price = await getPrice(subscription.scheduled_price_id);
     const plan = price ? (await planCatalog()).byId.get(price.planId) : undefined;
     if (!price || !plan) return null;
+    // It applies at the end of the period in course; when the next period was paid before (at the price of the downgrade) that end is
+    // where the paid period starts, not the end of the paid one
+    const change = await new SubscriptionRepository().scheduledChangeOf(subscription.id);
+    const appliesAt = change && scheduledChangePaid(subscription, change) ? change.effective_at : subscription.current_period_end;
     return {
         price_id: price.id, plan_code: plan.code, plan_name: plan.name, amount: price.amount, amount_display: toDecimalString(price.amount, price.currency),
-        currency: price.currency, interval: price.interval, applies_at: new Date(subscription.current_period_end).toISOString(),
+        currency: price.currency, interval: price.interval, applies_at: new Date(appliesAt).toISOString(),
     };
 }
 
 /**
- * The price the subscription is on: what POST /me/subscription/renew charges for one more period (before a coupon), which can be
+ * What POST /me/subscription/renew charges for the next period, as GET /me/subscription shows it (subscription.next_charge): the price of the next
+ * period (the downgrade's, when one waits), its plan, the list price and what the coupon and the credit of the owner take off, and the total.
+ * null when nobody asks the customer for it: the subscription ends at the period end, its price is a lifetime one (or it has none), or the
+ * provider renews it by itself (the provider charges, and says how much).
+ */
+export async function nextChargeToResponse(subscription: Subscription): Promise<Record<string, unknown> | null> {
+    if (subscription.cancel_at_period_end || subscription.provider_subscription_id) return null;
+    const next = await nextChargeOf(subscription);
+    if (!next || next.price.type === "lifetime" || next.amount <= 0) return null;
+    return {
+        price_id: next.price.id, plan_code: next.planCode, amount: next.amount, discount: next.discount, credit: next.credit, total: next.total,
+        total_display: toDecimalString(next.total, next.currency), currency: next.currency, interval: next.price.interval, interval_count: next.price.intervalCount,
+    };
+}
+
+/**
+ * The price the subscription is on (the period it is in; what the next payment charges is next_charge), which can be
  * another price than the first one the plan sells (GET /me/subscription "plan" shows that one). null when the subscription has no price
  * (a plan an admin assigned) or its price no longer exists.
  */
@@ -39,6 +61,7 @@ export async function currentPriceOf(subscription: Subscription): Promise<Record
 /** The subscription of the logged-in owner: its dates, its price, the downgrade that waits and the card that pays it (brand and last 4 digits, as the provider told; null when it did not). */
 export async function currentSubscriptionToResponse(subscription: Subscription, paymentMethod: { brand: string; last4: string | null; type: "card" | "wallet" } | null): Promise<Record<string, unknown>> {
     return { ...subscriptionToResponse(subscription), price: await currentPriceOf(subscription), scheduled_change: await scheduledChangeOf(subscription),
+             next_charge: await nextChargeToResponse(subscription),
              payment_method: paymentMethod ? { type: paymentMethod.type, brand: paymentMethod.brand, last4: paymentMethod.last4 } : null };
 }
 

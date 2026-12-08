@@ -2,6 +2,7 @@ import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes
 import CouponDTO from "@TenshiJS/builtin/billing/dtos/CouponDTO";
 import CouponController from "@TenshiJS/builtin/billing/controllers/CouponController";
 import { COUPON_LIST } from "@TenshiJS/generics/CoreListSpecs";
+import { COUPON_CREATE_BODY, COUPON_EDIT_BODY } from "@TenshiJS/builtin/billing/BillingSchemas";
 
 /** Permission module of the admin routes of the coupons: coupon.get_all, coupon.create... */
 export const COUPON_MODULE = "COUPON";
@@ -38,6 +39,8 @@ class CouponRoutes extends GenericRoutes {
         this.router.get(`${base}/get_all`, (req: Request, res: Response) => controller().list(this.handler(req, res, "getCoupons")));
         this.describe("get", `${base}/get_all`, { summary: "Every coupon", list: COUPON_LIST });
         this.router.get(`${base}/get`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getCouponById")));
+        this.describe("post", `${base}/add`, { summary: "Create a coupon", body: COUPON_CREATE_BODY, example: { code: "WELCOME10", name: "Welcome 10 %", discount_type: "percent", percent_off: 10, duration: "once", max_redemptions: 100 } });
+        this.describe("put", `${base}/edit`, { summary: "Edit a coupon (the name, the limits, the dates and the targets)", body: COUPON_EDIT_BODY, example: { name: "Welcome 10 %", max_redemptions: 200 } });
         this.router.post(`${base}/add`, (req: Request, res: Response) => controller().create(this.handler(req, res, "insertCoupon")));
         this.router.put(`${base}/edit`, (req: Request, res: Response) => controller().update(this.handler(req, res, "updateCoupon")));
         this.router.post(`${base}/archive`, (req: Request, res: Response) => controller().archive(this.handler(req, res, "archiveCoupon")));

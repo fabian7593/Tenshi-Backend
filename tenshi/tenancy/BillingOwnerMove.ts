@@ -49,7 +49,7 @@ export interface BillingMoveSummary {
 }
 
 /** Tables whose rows carry the owner in `owner_id` (and the organization in `tenant_id`). */
-const OWNER_ID_TABLES = ["usage_counters", "billing_trials", "coupon_redemptions", "subscription_changes", "subscription_periods"];
+const OWNER_ID_TABLES = ["usage_counters", "billing_trials", "coupon_redemptions", "subscription_changes", "subscription_periods", "subscription_free_charges"];
 /** Tables of a wallet: they follow it by `wallet_id` and carry only the organization. */
 const WALLET_CHILDREN = ["credit_ledger", "credit_reservations", "credit_lots"];
 

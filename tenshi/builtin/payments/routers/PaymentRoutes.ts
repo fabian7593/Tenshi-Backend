@@ -161,8 +161,38 @@ class PaymentRoutes extends GenericRoutes {
             responseExample: { payment: { ...PAYMENT_EXAMPLE, status: "refunded", amount_refunded: 700 },
                                refund: { id: 3, payment_id: 41, amount: 700, currency: "USD", status: "succeeded", reason: "requested by the customer", created_by: "admin", failure_reason: null, created_date: DATE } },
             headers: IDEMPOTENCY_KEY_HEADERS,
-            body: { type: "object", properties: { amount: { type: "number" }, reason: { type: "string" } } },
+            body: {
+                type: "object",
+                properties: {
+                    amount: { type: ["integer", "null"], minimum: 1, description: "What to refund, in minor units (700 = 7.00); at most what is left of the payment. Without it (or null) the whole rest is refunded" },
+                    reason: { type: "string", description: "Why (up to 250 characters are kept)" },
+                },
+            },
             example: { reason: "requested by the customer" },
+        });
+        this.describe("post", `${base}/:id/refunds/:refundId/resolve`, {
+            summary: "Close an open refund by hand, after checking the dashboard of the provider",
+            description: "Only a refund that is pending or unknown. status says what happened at the provider; note is kept in the audit (up to 250 characters). Always audited.",
+            body: {
+                type: "object", required: ["status"],
+                properties: {
+                    status: { type: "string", enum: ["succeeded", "failed"], description: "succeeded: the provider refunded it; failed: it did not" },
+                    note: { type: "string", description: "A note for the audit (up to 250 characters)" },
+                },
+            },
+            example: { status: "succeeded", note: "Checked in the dashboard of the provider" },
+        });
+        this.describe("post", `${base}/:id/approve`, {
+            summary: "Approve a manual payment whose money arrived",
+            description: "Only a manual payment that waits for its receipt to be reviewed. It succeeds and what it paid is applied. Always audited.",
+            body: { type: "object", properties: { note: { type: "string", description: "A note kept with the review of the receipt" } } },
+            example: { note: "Transfer received" },
+        });
+        this.describe("post", `${base}/:id/reject`, {
+            summary: "Reject a manual payment whose money did not arrive",
+            description: "Only a manual payment that waits for its receipt to be reviewed. It fails with the reason. Always audited.",
+            body: { type: "object", properties: { reason: { type: "string", description: "Why it was rejected (kept with the payment and the review of the receipt)" } } },
+            example: { reason: "The transfer did not arrive" },
         });
         this.describe("post", "/me/payments/:id/proof", {
             summary: "Upload the receipt of a manual payment (one file)",

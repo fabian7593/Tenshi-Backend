@@ -10,6 +10,7 @@ import { ChangeDecision, assertChangeAllowed, decideChange } from "tenshi/billin
 import { billingOwnerOf } from "tenshi/billing/BillingOwner";
 import { PendingEvents, subscriptionEvent } from "tenshi/billing/BillingEvents";
 import { SubscriptionError, SubscriptionService, periodEndOf } from "tenshi/billing/SubscriptionService";
+import { PaidAhead, paidAheadOf } from "tenshi/billing/PaidAhead";
 
 /*
     A change of plan (POST /me/subscription/change). The money rule is in Proration.ts:
@@ -20,6 +21,8 @@ import { SubscriptionError, SubscriptionService, periodEndOf } from "tenshi/bill
         with no payment and what is left stays as a credit of the owner (credit_balance).
       - downgrade: at the END of the period (scheduled_price_id; the renewal charges the new price),
         or now like an upgrade when PLANS.DOWNGRADE_AT_PERIOD_END is false.
+      - the next period already paid (before the end): a change now credits the unused part of the period in course plus the paid period;
+        when that cannot be known exactly, or a downgrade whose period is paid waits, it is a 409 next_period_paid (see PaidAhead.ts).
       - during a free trial: now, without credit nor charge (the trial keeps its end).
       - only between recurring prices of the same currency.
 
@@ -27,6 +30,16 @@ import { SubscriptionError, SubscriptionService, periodEndOf } from "tenshi/bill
     requests give 1 change and at most 1 payment) and the current subscription is locked while it is
     decided (a second change waits and finds the first one).
 */
+
+/**
+ * A downgrade that waits for the end of the period cannot be scheduled while the next period is already paid with the price of another
+ * downgrade (it would replace it, and the period that was paid would have no plan): 409 next_period_paid until that period starts.
+ */
+function assertNotOverPaidChange(decision: ChangeDecision, paidAhead: PaidAhead | null): void {
+    if (decision.when === "period_end" && paidAhead?.scheduledPaid) {
+        throw new SubscriptionError("next_period_paid", "The next period is already paid with the new plan: change the plan when it starts");
+    }
+}
 
 /** What a change asks to start a payment (the payments module gives it; null = payments are off). */
 export type ChangePayment = (change: SubscriptionChange, subscription: Subscription) => Promise<{ payment: any; nextAction: any } | null>;
@@ -92,7 +105,9 @@ export class PlanChangeService {
 
                 const now = new Date();
                 const fromPrice = from as CatalogPrice;
-                const decision = decideChange(current, fromPrice, target, now, ConfigManager.getInstance().getConfig().PLANS.DOWNGRADE_AT_PERIOD_END);
+                const paidAhead = await paidAheadOf(current, now, repository, manager);
+                const decision = decideChange(current, fromPrice, target, now, ConfigManager.getInstance().getConfig().PLANS.DOWNGRADE_AT_PERIOD_END, paidAhead);
+                assertNotOverPaidChange(decision, paidAhead);
                 const upgrade = decision.kind === "upgrade";
                 const atPeriodEnd = decision.when === "period_end";
                 const base = { subscription_id: current.id, tenant_id: owner.tenantId, owner_id: owner.ownerId, user_id: request.userId,
@@ -172,7 +187,9 @@ export class PlanChangeService {
         const from = current ? await getPrice(current.price_id) : null;
         assertChangeAllowed(current, from, target);
         const fromPrice = from as CatalogPrice;
-        const decision = decideChange(current, fromPrice, target, now, ConfigManager.getInstance().getConfig().PLANS.DOWNGRADE_AT_PERIOD_END);
+        const paidAhead = await paidAheadOf(current, now, this.subscriptions.records);
+        const decision = decideChange(current, fromPrice, target, now, ConfigManager.getInstance().getConfig().PLANS.DOWNGRADE_AT_PERIOD_END, paidAhead);
+        assertNotOverPaidChange(decision, paidAhead);
         return { decision, fromPrice, toPrice: target, toPlanCode: targetPlan.code, subscription: current };
     }
 

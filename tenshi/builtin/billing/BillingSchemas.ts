@@ -75,6 +75,74 @@ export const PLAN_ADMIN = namedSchema("PlanAdmin", {
     },
 });
 
+const PLAN_BODY_FIELDS = {
+    name: { type: "string", minLength: 1, maxLength: 150, description: "The name people see" },
+    description: { type: ["string", "null"], maxLength: 500 },
+    is_public: { type: "boolean", description: "true: it is listed in GET /plans" },
+    is_default: { type: "boolean", description: "true: the plan of whoever has no subscription (only one plan is)" },
+    sort_order: { type: "integer", minimum: -1000000, maximum: 1000000 },
+    limits: { type: "object", additionalProperties: { type: "integer", minimum: 0, maximum: 4294967295 }, description: "metric -> limit, for example { \"matches_per_week\": 2 }; when sent it replaces every limit of the plan" },
+    features: { type: "array", items: text(), description: "The feature flags of the plan (letters, digits, \"_\" or \".\"); when sent it replaces them" },
+    credits: { type: "object", additionalProperties: { type: "integer", minimum: 0 }, description: "credit type -> credits each period, for example { \"ai\": 100 }; when sent it replaces them" },
+};
+
+/** The body of POST /plan/add (admin). */
+export const PLAN_CREATE_BODY = {
+    type: "object", required: ["code", "name"],
+    properties: { code: { type: "string", pattern: "^[a-z0-9][a-z0-9_-]{0,49}$", description: "Lower case letters, digits, \"_\" or \"-\" (at most 50); it never changes" }, ...PLAN_BODY_FIELDS },
+};
+
+/** The body of PUT /plan/edit (admin): every field is optional and the code is not accepted (it never changes). */
+export const PLAN_EDIT_BODY = { type: "object", properties: PLAN_BODY_FIELDS };
+
+const PRICE_BODY_FIELDS = {
+    type: { type: "string", enum: PRICE_TYPES, default: "recurring", description: "recurring renews each period; prepaid pays period_count periods at once; lifetime is one payment" },
+    amount: { type: "integer", minimum: 1, description: "Minor units of the currency (700 = 7.00), never a decimal number" },
+    currency: text("ISO 4217 such as USD or CRC (any case; kept upper case)"),
+    interval: { type: "string", enum: INTERVALS, description: "Required for recurring and prepaid; a lifetime price has none" },
+    interval_count: { type: "integer", minimum: 1, maximum: 366, default: 1, description: "Every how many intervals it renews" },
+    period_count: { type: "integer", minimum: 1, maximum: 1200, description: "Required for a prepaid price: how many periods one payment covers" },
+    trial_days: { type: "integer", minimum: 0, maximum: 366, default: 0, description: "Days of free trial" },
+    provider_price_ids: { type: ["object", "null"], additionalProperties: text(), description: "The id of this price at each payment provider, for example { \"STRIPE\": \"price_...\" }" },
+    sort_order: { type: "integer", minimum: -1000000, maximum: 1000000, default: 0 },
+};
+
+/** The body of POST /plan_price/add (admin). */
+export const PRICE_CREATE_BODY = {
+    type: "object", required: ["plan_id", "amount", "currency"],
+    properties: { plan_id: integer("The plan of the price"), ...PRICE_BODY_FIELDS },
+};
+
+/** The body of PUT /plan_price/edit (admin; only a price nobody used yet). Every field the route reads is checked again, so send amount and currency too. */
+export const PRICE_EDIT_BODY = { type: "object", required: ["amount", "currency"], properties: PRICE_BODY_FIELDS };
+
+const COUPON_BODY_FIELDS = {
+    name: { type: "string", minLength: 1, maxLength: 150, description: "The name the admin sees" },
+    max_redemptions: { type: ["integer", "null"], minimum: 1, maximum: 100000000, description: "How many owners may redeem it in total (null = no limit)" },
+    max_per_owner: { type: "integer", minimum: 1, maximum: 1000, description: "How many times one owner may redeem it" },
+    expires_at: { type: ["string", "null"], format: "date-time", description: "Until when it can be redeemed (null = no end)" },
+    applies_to_plans: { type: ["array", "null"], items: text(), description: "Plan codes it applies to (empty or null = every plan)" },
+    applies_to_prices: { type: ["array", "null"], items: integer(), description: "Price ids it applies to (empty or null = every price)" },
+};
+
+/** The body of POST /coupon/add (admin): what it takes off and how long it lasts are set here and never change. */
+export const COUPON_CREATE_BODY = {
+    type: "object", required: ["code", "name", "discount_type"],
+    properties: {
+        code: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{1,49}$", description: "What the customer types: 2 to 50 letters, digits, \"_\" or \"-\" (kept upper case)" },
+        discount_type: { type: "string", enum: ["percent", "amount"] },
+        percent_off: { type: "integer", minimum: 1, maximum: 100, description: "Required for a percent coupon" },
+        amount_off: { type: "integer", minimum: 1, description: "Required for an amount coupon: minor units of currency (500 = 5.00)" },
+        currency: text("Required for an amount coupon: ISO 4217 such as USD"),
+        duration: { type: "string", enum: ["once", "repeating", "forever"], default: "once", description: "For how many charges it discounts" },
+        duration_periods: { type: "integer", minimum: 1, maximum: 1200, description: "Required when duration is repeating: how many charges" },
+        ...COUPON_BODY_FIELDS,
+    },
+};
+
+/** The body of PUT /coupon/edit (admin): the name, the limits, the dates and the targets; what it takes off and its duration never change. */
+export const COUPON_EDIT_BODY = { type: "object", properties: COUPON_BODY_FIELDS };
+
 /** The answer of the delete routes of plans and prices. */
 export const DELETED = namedSchema("BillingDeleted", { type: "object", required: ["id", "deleted"], properties: { id: integer(), deleted: { type: "boolean" } } });
 
@@ -128,7 +196,23 @@ const SCHEDULED_CHANGE = {
         price_id: integer("The price the subscription moves to"), plan_code: text(), plan_name: text(),
         amount: money("What the new price charges each period"), amount_display: text("The amount as a decimal text (\"7.00\")"), currency: text(),
         interval: { type: ["string", "null"], enum: [...INTERVALS, null] },
-        applies_at: date("When it applies: the end of the current period (current_period_end)"),
+        applies_at: date("When it applies: the end of the current period (current_period_end). When the owner already paid the next period at this lower price, it is the start of that paid period (the plan changes then, with no charge)"),
+    },
+};
+
+const NEXT_CHARGE = {
+    type: "object",
+    required: ["price_id", "plan_code", "amount", "discount", "credit", "total", "total_display", "currency", "interval", "interval_count"],
+    properties: {
+        price_id: integer("The price of the next period: the downgrade's when one waits, else the price the subscription is on"),
+        plan_code: text("The plan of that price"),
+        amount: money("The list price of the next period"),
+        discount: money("What the coupon of the owner takes off"),
+        credit: money("What the credit of the owner takes off (never more than what is left to pay)"),
+        total: money("What POST /me/subscription/renew charges: amount - discount - credit, never below 0. The notice to pay and the renewal Tenshi makes by itself charge the same"),
+        total_display: text("The total as a decimal text (\"9.00\")"), currency: text(),
+        interval: { type: ["string", "null"], enum: [...INTERVALS, null] },
+        interval_count: integer("Every how many intervals it renews"),
     },
 };
 
@@ -137,7 +221,7 @@ const CURRENT_PRICE = {
     required: ["price_id", "amount", "amount_display", "currency", "type", "interval", "interval_count"],
     properties: {
         price_id: integer("The price the subscription is on"),
-        amount: money("What one more period costs at this price, before a coupon (what POST /me/subscription/renew charges)"),
+        amount: money("What one more period costs at this price, before a coupon. What the next period charges is subscription.next_charge (it can be the price of a downgrade that waits, minus the coupon and the credit)"),
         amount_display: text("The amount as a decimal text (\"190.00\")"), currency: text(),
         type: { type: "string", enum: PRICE_TYPES },
         interval: { type: ["string", "null"], enum: [...INTERVALS, null], description: "null for a lifetime price" },
@@ -147,10 +231,11 @@ const CURRENT_PRICE = {
 
 /** The subscription of the logged-in owner (GET /me/subscription): the subscription plus its price, the downgrade that waits and the card that pays it. */
 export const CURRENT_SUBSCRIPTION = namedSchema("CurrentSubscription", {
-    type: "object", required: [...SUBSCRIPTION_REQUIRED, "price", "scheduled_change", "payment_method"],
+    type: "object", required: [...SUBSCRIPTION_REQUIRED, "price", "scheduled_change", "next_charge", "payment_method"],
     properties: {
         ...SUBSCRIPTION_FIELDS,
-        price: { ...nullable(CURRENT_PRICE), description: "The price the subscription is on: what a renewal charges (it can be the yearly price while GET /me/subscription \"plan\" shows the first price the plan sells); null for a plan an admin assigned with no price, or a price that no longer exists" },
+        price: { ...nullable(CURRENT_PRICE), description: "The price the subscription is on now (it can be the yearly price while GET /me/subscription \"plan\" shows the first price the plan sells); null for a plan an admin assigned with no price, or a price that no longer exists. It is NOT what the next period charges: that is next_charge" },
+        next_charge: { ...nullable(NEXT_CHARGE), description: "What paying the next period charges (POST /me/subscription/renew): the price of the next period (a downgrade that waits changes it), minus the coupon and the credit of the owner. null when nobody asks the customer to pay it: the subscription ends at the period end, its price is lifetime or it has none, or the provider renews it by itself (Stripe, PayPal automatic: the provider charges and says how much). Added in 2.1n.2" },
         scheduled_change: { ...nullable(SCHEDULED_CHANGE), description: "The downgrade that waits for the end of the period (POST /me/subscription/change/cancel undoes it); null when none waits or the subscription is set to end at the period end" },
         payment_method: {
             ...nullable({ type: "object", required: ["brand", "last4"], properties: {

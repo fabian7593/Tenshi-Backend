@@ -35,6 +35,7 @@ Every ADR has the same format: **Status**, **Context**, **Decision**, **Alternat
 | [0025](0025-receipts-as-snapshots-and-trial-card-modes.md) | Receipts as snapshots with a gap-free number, and the trial with the card at the start or at the end | Billing |
 | [0026](0026-card-on-file-and-the-two-ways-to-renew.md) | Tenshi charges the card on file for providers with no subscriptions, and a recurring plan renews by itself or is paid by hand | Billing |
 | [0027](0027-pause-and-end-subscriptions-at-the-provider.md) | A subscription the provider renews is paused, re-priced or ended at the provider, and a failure there never blocks the company | Billing |
+| [0028](0028-one-next-charge-and-the-paid-next-period.md) | One function says what the next period costs, and a period paid ahead keeps its plan until the old end | Billing |
 
 ## How to write a new ADR
 

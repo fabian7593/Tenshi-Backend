@@ -1,7 +1,7 @@
 import { EntityManager } from "typeorm";
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { Subscription, SubscriptionStatus } from "tenshi/entity/Subscription";
-import { BillingTrial, SubscriptionChange, SubscriptionPeriod } from "tenshi/entity/BillingRecords";
+import { BillingTrial, SubscriptionChange, SubscriptionFreeCharge, SubscriptionPeriod } from "tenshi/entity/BillingRecords";
 import { isDuplicateKeyError } from "tenshi/queue/JobRepository";
 import { likePattern } from "tenshi/generics/ListQuery";
 import { isMultiTenant } from "tenshi/tenancy/Tenancy";
@@ -427,6 +427,91 @@ export class SubscriptionRepository extends GenericRepository {
     async saveChange(change: Partial<SubscriptionChange>, manager?: EntityManager): Promise<SubscriptionChange> {
         const target = await this.target(manager);
         return target.save(SubscriptionChange, Object.assign(new SubscriptionChange(), change));
+    }
+
+    /** The change of [subscriptionId] that waits for its date (status "scheduled"), or null. FOR UPDATE with [lock] inside a transaction. */
+    async scheduledChangeOf(subscriptionId: number, manager?: EntityManager, lock: boolean = false): Promise<SubscriptionChange | null> {
+        const target = await this.target(manager);
+        const rows = lock && manager
+            ? await target.query("SELECT * FROM subscription_changes WHERE subscription_id = ? AND status = 'scheduled' ORDER BY id DESC LIMIT 1 FOR UPDATE", [subscriptionId])
+            : await target.query("SELECT * FROM subscription_changes WHERE subscription_id = ? AND status = 'scheduled' ORDER BY id DESC LIMIT 1", [subscriptionId]);
+        return rows.length > 0 ? Object.assign(new SubscriptionChange(), rows[0]) : null;
+    }
+
+    /** Takes the scheduled change [id] as applied; true for exactly one caller (two jobs never apply it twice). */
+    async claimScheduledChange(id: number, manager: EntityManager): Promise<boolean> {
+        const result: any = await manager.query("UPDATE subscription_changes SET status = 'applied' WHERE id = ? AND status = 'scheduled'", [id]);
+        return Number(result?.affectedRows ?? result?.changedRows ?? 0) === 1;
+    }
+
+    /**
+     * Takes the Idempotency-Key of a charge of 0 by writing its row (the period dates are filled by completeFreeCharge once the charge is
+     * applied). True for exactly one caller: the unique index decides, also for two requests at the same moment (the other one gets false).
+     * Inside the transaction that applies the charge, so a charge that fails leaves no row.
+     */
+    async claimFreeCharge(row: Partial<SubscriptionFreeCharge>, manager: EntityManager): Promise<number | null> {
+        try {
+            // A duplicate key only undoes this statement (InnoDB): the transaction goes on
+            const result: any = await manager.query(
+                "INSERT INTO subscription_free_charges (subscription_id, tenant_id, owner_id, user_id, purpose, plan_code, price_id, amount, discount, credit, idempotency_key, request_hash, period_start, period_end) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [row.subscription_id ?? null, row.tenant_id ?? null, row.owner_id, row.user_id ?? null, row.purpose, row.plan_code, row.price_id ?? null, row.amount ?? 0,
+                 row.discount ?? 0, row.credit ?? 0, row.idempotency_key, row.request_hash ?? null, row.period_start, row.period_end]);
+            return Number(result.insertId);
+        } catch (error) {
+            if (!isDuplicateKeyError(error)) throw error;
+            return null;
+        }
+    }
+
+    /** The subscription and the period that the charge of 0 [id] paid (known once it was applied). */
+    async completeFreeCharge(id: number, subscriptionId: number, start: Date, end: Date, manager: EntityManager): Promise<void> {
+        await manager.query("UPDATE subscription_free_charges SET subscription_id = ?, period_start = ?, period_end = ? WHERE id = ?", [subscriptionId, start, end, id]);
+    }
+
+    /** The charge of 0 that answered [key], or null. */
+    async findFreeCharge(key: string, manager?: EntityManager): Promise<SubscriptionFreeCharge | null> {
+        const target = await this.target(manager);
+        const rows = await target.query("SELECT * FROM subscription_free_charges WHERE idempotency_key = ? LIMIT 1", [key]);
+        return rows.length > 0 ? Object.assign(new SubscriptionFreeCharge(), rows[0]) : null;
+    }
+
+    /**
+     * The active subscriptions whose current period already began but has no row in subscription_periods (so its billing.period_started and
+     * its credits were never given): a period paid before the end of the previous one starts here, when its date comes. A running
+     * subscription is never late for this more than one run. [limit] bounds one run.
+     */
+    async periodsToStart(now: Date, limit: number = 500): Promise<Subscription[]> {
+        const target = await this.target();
+        const rows = await target.query(
+            "SELECT s.* FROM subscriptions s WHERE s.status = 'active' AND s.current_owner IS NOT NULL AND s.paused_at IS NULL " +
+            "AND s.current_period_start <= ? AND s.current_period_end > ? " +
+            "AND NOT EXISTS (SELECT 1 FROM subscription_periods p WHERE p.subscription_id = s.id AND p.period_start = s.current_period_start) ORDER BY s.id LIMIT ?",
+            [now, now, limit]);
+        return rows.map(subscriptionOf);
+    }
+
+    /**
+     * The active subscriptions whose scheduled downgrade is already paid and whose date came: the change row waits ("scheduled") for a date
+     * that passed, while the period that starts then (current_period_start is on or after that date) has not ended. The downgrade is applied
+     * with no charge (SubscriptionService.applyPaidScheduledChanges). A downgrade that waits for the end of an unpaid period never matches:
+     * its period starts before its date.
+     */
+    async paidScheduledChangesDue(now: Date, limit: number = 500): Promise<Subscription[]> {
+        const target = await this.target();
+        const rows = await target.query(
+            "SELECT s.* FROM subscriptions s INNER JOIN subscription_changes c ON c.subscription_id = s.id AND c.status = 'scheduled' " +
+            "WHERE s.status = 'active' AND s.current_owner IS NOT NULL AND s.scheduled_price_id IS NOT NULL AND s.paused_at IS NULL " +
+            "AND c.effective_at <= ? AND s.current_period_start >= c.effective_at AND s.current_period_end > ? ORDER BY s.id LIMIT ?", [now, now, limit]);
+        return rows.map(subscriptionOf);
+    }
+
+    /** The recorded period of [subscriptionId] that is running at [now] (started on or before it, ends after it), or null. */
+    async periodInCourse(subscriptionId: number, now: Date, manager?: EntityManager): Promise<SubscriptionPeriod | null> {
+        const target = await this.target(manager);
+        const rows = await target.query(
+            "SELECT * FROM subscription_periods WHERE subscription_id = ? AND period_start <= ? AND period_end > ? ORDER BY period_start DESC LIMIT 1", [subscriptionId, now, now]);
+        return rows.length > 0 ? Object.assign(new SubscriptionPeriod(), rows[0]) : null;
     }
 
     /** The scheduled changes of a subscription are canceled (another change replaces them). */

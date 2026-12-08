@@ -20,6 +20,10 @@
          like an upgrade (credit, charge, leftover).
       5. During a free trial nothing was paid: the change applies now without credit nor charge and
          the trial keeps its end (the first charge is the new price).
+      6. The next period was already paid (before the end): a change now gives back what was paid and not used,
+         the unused part of the period in course plus the whole paid period (prorateWithPaidPeriod). The period
+         in course comes from the periods recorded, so it is exact; when it is not known, the change waits
+         (409 next_period_paid) until the paid period starts.
 */
 
 /** The part of [amount] (paid for the period [start, end)) that was not used at [now], rounded down. */
@@ -42,6 +46,16 @@ export interface Proration {
     charge: number;
     /** The credit that is left after the charge (it stays with the owner for the next charges) */
     leftover: number;
+}
+
+/**
+ * The credit, the charge and the leftover of a change applied at [now] when the NEXT period is already paid (the owner paid it before
+ * the end, POST /me/subscription/renew). The credit is what was paid and not used: the unused part of the period in course (at its
+ * price) and the whole paid period (at the price paid). The same rounding down and the same rule 3 as prorate.
+ */
+export function prorateWithPaidPeriod(inCourseAmount: number, inCourseStart: Date, inCourseEnd: Date, now: Date, paidAmount: number, newAmount: number): Proration {
+    const credit = unusedCredit(inCourseAmount, inCourseStart, inCourseEnd, now) + Math.max(0, paidAmount);
+    return { credit, charge: Math.max(0, newAmount - credit), leftover: Math.max(0, credit - newAmount) };
 }
 
 /** The credit, the charge and the leftover of a change applied at [now] (rule 3). */

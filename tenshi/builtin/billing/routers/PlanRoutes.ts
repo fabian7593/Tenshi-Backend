@@ -1,7 +1,7 @@
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
 import PlanController from "@TenshiJS/builtin/billing/controllers/PlanController";
 import { PLAN_LIST } from "@TenshiJS/generics/CoreListSpecs";
-import { DELETED, PLAN_ADMIN } from "@TenshiJS/builtin/billing/BillingSchemas";
+import { DELETED, PLAN_ADMIN, PLAN_CREATE_BODY, PLAN_EDIT_BODY } from "@TenshiJS/builtin/billing/BillingSchemas";
 
 /* The examples of the answers of these routes (the mock servers and the contract tests of a client use them). Amounts are minor units. */
 const PRICE = {
@@ -54,8 +54,10 @@ class PlanRoutes extends GenericRoutes {
         });
         this.router.get(`${base}/get`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getPlanById")));
         this.describe("get", `${base}/get`, { summary: "One plan with every price", response: PLAN_ADMIN, responseExample: { ...PLAN, active_subscribers: 12, trial_subscribers: 3 } });
-        this.describe("post", `${base}/add`, { summary: "Create a plan", response: PLAN_ADMIN, responseExample: PLAN });
-        this.describe("put", `${base}/edit`, { summary: "Edit a plan (its code never changes)", response: PLAN_ADMIN, responseExample: PLAN });
+        this.describe("post", `${base}/add`, { summary: "Create a plan", body: PLAN_CREATE_BODY, example: { code: "pro", name: "Pro", description: "For small teams", is_public: true, limits: { matches_per_week: 50 }, features: ["export"], credits: { ai: 100 } },
+                                               response: PLAN_ADMIN, responseExample: PLAN });
+        this.describe("put", `${base}/edit`, { summary: "Edit a plan (its code never changes)", body: PLAN_EDIT_BODY, example: { name: "Pro", is_public: true },
+                                              response: PLAN_ADMIN, responseExample: PLAN });
         this.describe("post", `${base}/archive`, { summary: "Stop selling a plan (its subscriptions keep it)", response: PLAN_ADMIN, responseExample: { ...PLAN, status: "archived" } });
         this.describe("delete", `${base}/delete`, { summary: "Delete a plan nobody used (409 otherwise: archive it)", response: DELETED, responseExample: { id: 3, deleted: true } });
         this.router.post(`${base}/add`, (req: Request, res: Response) => controller().create(this.handler(req, res, "insertPlan")));

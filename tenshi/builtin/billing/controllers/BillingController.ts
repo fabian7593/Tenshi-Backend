@@ -9,6 +9,8 @@ import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { dateQuery, idParam, pageOf, paginationOf, textQuery } from "@TenshiJS/helpers/RequestParams";
 import { defaultPlanCode, getPlan, getPrice, isPurchasable, listPublicPlans, planCatalog, planToResponse, purchasePrice } from "@TenshiJS/billing/Plans";
 import { CatalogPrice } from "@TenshiJS/billing/PlanCatalog";
+import { nextChargeOf } from "@TenshiJS/billing/NextCharge";
+import HttpAction from "@TenshiJS/helpers/HttpAction";
 import { billingOwnerOf, ownerOfOrganization } from "@TenshiJS/billing/BillingOwner";
 import { actorOf } from "@TenshiJS/rbac/RoleGuard";
 import { withoutTenant } from "@TenshiJS/tenancy/TenantContext";
@@ -119,22 +121,14 @@ export default class BillingController extends ActionController {
 
     /**
      * [renewCurrent] = POST /me/subscription/renew { provider?, flow?, payment_method_token?, manual_method?, coupon_code? } (Idempotency-Key
-     * required): pays one more period of the CURRENT subscription (its own plan and price, read here: the web sends neither) before it
-     * ends, or while it is late. The period is added from its current end (never from now), so paying early loses nothing. 400 when the
-     * provider already renews the subscription by itself.
+     * required): pays one more period of the CURRENT subscription before it ends, or while it is late (the web sends no plan nor price: see
+     * renewNextPeriod). The period is added from its current end (never from now), so paying early loses nothing. 400 when the provider
+     * already renews the subscription by itself.
      */
     async subscribe(reqHandler: RequestHandler, renewCurrent: boolean = false): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
             if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
-            if (renewCurrent) {
-                const running = await this.services.subscriptions.current(viewer.userId);
-                if (!running) throw new SubscriptionError("not_found", "There is no current subscription to renew");
-                if (running.provider_subscription_id && !running.cancel_at_period_end) {
-                    throw new SubscriptionError("invalid_request", "The provider renews this subscription by itself: there is nothing to pay by hand");
-                }
-                const request = reqHandler.getRequest();
-                request.body = { ...(request.body ?? {}), plan_code: running.plan_code, ...(running.price_id ? { price_id: running.price_id } : {}) };
-            }
+            if (renewCurrent) return this.renewNextPeriod(reqHandler, viewer.userId, httpExec);
             const req = reqHandler.getRequest();
             const body = req.body ?? {};
             const planCode = typeof body.plan_code === "string" ? body.plan_code : "";
@@ -146,6 +140,17 @@ export default class BillingController extends ActionController {
             const context = eventContextOf(reqHandler.getResponse());
             const key = textQuery(req.header("idempotency-key"), 100);
             const owner = billingOwnerOf(viewer.userId);
+            // What the client sent (never what the server derived): it is what the same key is compared with
+            const fingerprint = {
+                plan_code: planCode, provider: body.provider ?? null, flow: body.flow ?? null,
+                payment_method_token: body.payment_method_token ?? null, manual_method: body.manual_method ?? null,
+                ...(body.price_id !== undefined ? { price_id: body.price_id } : {}),
+                ...(body.coupon_code !== undefined ? { coupon_code: body.coupon_code } : {}),
+                ...(body.trial !== undefined ? { trial: body.trial } : {}),
+            };
+            const freeHash = requestHash({ userId: viewer.userId, ...fingerprint });
+            // The key of a charge of 0 that already started or renewed the subscription answers it again (before anything is calculated or redeemed)
+            if (key && await this.services.subscriptions.answerFreeCharge(`${viewer.userId}:${key}`, freeHash)) return this.freeChargeAgain(httpExec, viewer.userId);
 
             // trial: true only asks for the free trial. When there is none to give it is never turned into a payment (nothing is charged and
             // no coupon is redeemed); the repeat of the request that already started that trial answers the trial again
@@ -173,13 +178,7 @@ export default class BillingController extends ActionController {
                     purpose: "trial_setup", planCode, priceId: price.id, organizationId: owner.tenantId,
                     paymentMethodToken: typeof body.payment_method_token === "string" ? body.payment_method_token : null,
                     idempotencyKey: key, context,
-                    requestFingerprint: {
-                        plan_code: planCode, provider: body.provider ?? null, flow: body.flow ?? null,
-                        payment_method_token: body.payment_method_token ?? null, manual_method: body.manual_method ?? null,
-                        ...(body.price_id !== undefined ? { price_id: body.price_id } : {}),
-                        ...(body.coupon_code !== undefined ? { coupon_code: body.coupon_code } : {}),
-                        ...(body.trial !== undefined ? { trial: body.trial } : {}),
-                    },
+                    requestFingerprint: fingerprint,
                 });
                 const started = await this.services.subscriptions.current(viewer.userId);
                 return httpExec.successAction({
@@ -204,7 +203,8 @@ export default class BillingController extends ActionController {
             if (price.amount - discount <= 0) {
                 // A coupon of 100 %: nothing to charge (it works as a payment that succeeded)
                 const free = await this.services.subscriptions.applyFreeCharge(owner, planCode, price, renewing ? "renewal" : "subscription", discount,
-                    coupon?.redemptionId ?? null, context);
+                    coupon?.redemptionId ?? null, context, null, { key: `${viewer.userId}:${requireIdempotencyKey(key)}`, hash: freeHash, userId: viewer.userId });
+                if (free.again) return this.freeChargeAgain(httpExec, viewer.userId);
                 await free.events.publish();
                 return httpExec.successAction({ subscription: free.subscription ? subscriptionToResponse(free.subscription) : null, payment: null,
                                                 next_action: { type: "none" } }, "SUBSCRIPTION_STARTED_FREE");
@@ -221,13 +221,7 @@ export default class BillingController extends ActionController {
                 idempotencyKey: key, context,
                 // The retry of the same request is compared with what the client sent, not with what
                 // the server derived (the purpose changes once the first payment started the plan)
-                requestFingerprint: {
-                    plan_code: planCode, provider: body.provider ?? null, flow: body.flow ?? null,
-                    payment_method_token: body.payment_method_token ?? null, manual_method: body.manual_method ?? null,
-                    ...(body.price_id !== undefined ? { price_id: body.price_id } : {}),
-                    ...(body.coupon_code !== undefined ? { coupon_code: body.coupon_code } : {}),
-                    ...(body.trial !== undefined ? { trial: body.trial } : {}),
-                },
+                requestFingerprint: fingerprint,
             });
             const subscription = await this.services.subscriptions.current(viewer.userId);
             return httpExec.successAction({
@@ -235,6 +229,77 @@ export default class BillingController extends ActionController {
                 subscription: subscription ? subscriptionToResponse(subscription) : null,
             }, started.payment.status === "unknown" ? "PAYMENT_BEING_VERIFIED_STARTED" : "SUBSCRIPTION_STARTED");
         });
+    }
+
+    /** The same Idempotency-Key of a charge of 0 again: 200 with the subscription as it is now, and nothing is applied. */
+    private async freeChargeAgain(httpExec: HttpAction, userId: string): Promise<any> {
+        const current = await this.services.subscriptions.current(userId);
+        return httpExec.successAction({ subscription: current ? subscriptionToResponse(current) : null, payment: null, next_action: { type: "none" } }, "SUBSCRIPTION_STARTED_FREE");
+    }
+
+    /**
+     * POST /me/subscription/renew: pays the NEXT CHARGE of the subscription, the same amount the notice to pay says and the renewal that
+     * Tenshi makes by itself charges (nextChargeOf): the price of the next period (the one of the downgrade that waits, when one does),
+     * minus the coupon of the owner, minus its credit. The payment carries that price and its plan, and renews THIS subscription (a downgrade
+     * to another plan starts at the end of the period that is in course, see SubscriptionService.applySucceededPayment). A total of 0
+     * (a coupon of 100 %, or a credit that covers it) pays nothing and renews at once. The same Idempotency-Key answers the first payment
+     * again, compared with what the client sent (never with what the server calculated).
+     */
+    private async renewNextPeriod(reqHandler: RequestHandler, userId: string, httpExec: HttpAction): Promise<any> {
+        const running = await this.services.subscriptions.current(userId);
+        if (!running) throw new SubscriptionError("not_found", "There is no current subscription to renew");
+        if (running.provider_subscription_id && !running.cancel_at_period_end) {
+            throw new SubscriptionError("invalid_request", "The provider renews this subscription by itself: there is nothing to pay by hand");
+        }
+        const req = reqHandler.getRequest();
+        const body = req.body ?? {};
+        const key = requireIdempotencyKey(textQuery(req.header("idempotency-key"), 100));
+        const context = eventContextOf(reqHandler.getResponse());
+        const owner = billingOwnerOf(userId);
+        // What the client sent (never what the server calculated): it is what the same key is compared with
+        const fingerprint = {
+            renew: true, provider: body.provider ?? null, flow: body.flow ?? null,
+            payment_method_token: body.payment_method_token ?? null, manual_method: body.manual_method ?? null,
+            ...(body.coupon_code !== undefined ? { coupon_code: body.coupon_code } : {}),
+        };
+        const freeKey = `${userId}:${key}`;
+        const freeHash = requestHash({ userId, ...fingerprint });
+        // The key of a charge of 0 that already renewed answers it again (before anything is calculated or redeemed)
+        if (await this.services.subscriptions.answerFreeCharge(freeKey, freeHash)) return this.freeChargeAgain(httpExec, userId);
+        // A coupon of the body is redeemed with the request (the same key never redeems twice) and lowers this charge
+        if (typeof body.coupon_code === "string" && body.coupon_code.trim() !== "") {
+            await this.services.coupons.redeem(owner, body.coupon_code, `${key}:coupon`, requestHash({ code: body.coupon_code.trim().toUpperCase() }), context);
+        }
+        const next = await nextChargeOf(running, this.services.coupons);
+        if (!next || next.price.type === "lifetime" || next.amount <= 0) return httpExec.dynamicError("VALIDATIONS", "PLAN_NOT_PURCHASABLE");
+        // The same key again answers the payment it made, whatever the balance and the coupon are now
+        const prior = await this.services.payments.payments.findByIdempotencyKey(`${userId}:${key}`);
+        const total = prior ? Number(prior.amount) : next.total;
+        if (total <= 0) {
+            const free = await this.services.subscriptions.applyFreeCharge(owner, next.planCode, next.price, "renewal", next.discount, next.redemptionId, context, running.id,
+                { key: freeKey, hash: freeHash, userId });
+            if (free.again) return this.freeChargeAgain(httpExec, userId);
+            await free.events.publish();
+            return httpExec.successAction({ subscription: free.subscription ? subscriptionToResponse(free.subscription) : null, payment: null,
+                                            next_action: { type: "none" } }, "SUBSCRIPTION_STARTED_FREE");
+        }
+        const started = await this.services.payments.startPayment({
+            userId, customer: await this.customerOf(userId),
+            amount: total, currency: next.currency, description: `${next.plan.name} (${next.price.interval ?? next.price.type})`,
+            provider: typeof body.provider === "string" ? body.provider : null, flow: typeof body.flow === "string" ? body.flow : null,
+            purpose: "renewal", planCode: next.planCode, priceId: next.price.id,
+            organizationId: owner.tenantId, couponRedemptionId: next.redemptionId, discountAmount: prior ? Number(prior.discount_amount ?? 0) : next.discount,
+            subscriptionId: running.id,
+            paymentMethodToken: typeof body.payment_method_token === "string" ? body.payment_method_token : null,
+            manualMethod: typeof body.manual_method === "string" ? body.manual_method : null,
+            idempotencyKey: key, context,
+            requestFingerprint: fingerprint,
+        });
+        const subscription = await this.services.subscriptions.current(userId);
+        return httpExec.successAction({
+            payment: paymentToResponse(started.payment, true), next_action: started.nextAction,
+            subscription: subscription ? subscriptionToResponse(subscription) : null,
+        }, started.payment.status === "unknown" ? "PAYMENT_BEING_VERIFIED_STARTED" : "SUBSCRIPTION_STARTED");
     }
 
     /**

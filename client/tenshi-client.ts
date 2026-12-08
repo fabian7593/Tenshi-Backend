@@ -546,6 +546,7 @@ export interface CurrentSubscription {
     renewal_notice_at: string | null;
     created_date: string;
     price: { price_id: number; amount: number; amount_display: string; currency: string; type: string; interval: string | null; interval_count: number } | null;
+    next_charge: { price_id: number; plan_code: string; amount: number; discount: number; credit: number; total: number; total_display: string; currency: string; interval: string | null; interval_count: number } | null;
     scheduled_change: { price_id: number; plan_code: string; plan_name: string; amount: number; amount_display: string; currency: string; interval: string | null; applies_at: string } | null;
     payment_method: { brand: string; last4: string | null; type: string } | null;
 }
@@ -1111,8 +1112,8 @@ export class TenshiClient {
     }
 
     /** What the backend offers (before the sign-in) */
-    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string }; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
-        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string }; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
+    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
+        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
     }
 
     /** GET /audit */
@@ -1250,8 +1251,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<User>>("GET", "/confirmation_register/{registerToken}", options);
     }
 
-    /** POST /coupon/add */
-    postCouponAdd(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<Coupon>> {
+    /** Create a coupon */
+    postCouponAdd(options: { body: { code: string; discount_type: string; percent_off: number; amount_off: number; currency: string; duration: string; duration_periods: number; name: string; max_redemptions: number | null; max_per_owner: number; expires_at: string | null; applies_to_plans: Array<string> | null; applies_to_prices: Array<number> | null } }): Promise<ApiEnvelope<Coupon>> {
         return this.request<ApiEnvelope<Coupon>>("POST", "/coupon/add", options);
     }
 
@@ -1265,8 +1266,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<Coupon>>("DELETE", "/coupon/delete");
     }
 
-    /** PUT /coupon/edit */
-    putCouponEdit(options: { query: { id: string | number }; body?: Record<string, unknown> }): Promise<ApiEnvelope<Coupon>> {
+    /** Edit a coupon (the name, the limits, the dates and the targets) */
+    putCouponEdit(options: { query: { id: string | number }; body: { name: string; max_redemptions: number | null; max_per_owner: number; expires_at: string | null; applies_to_plans: Array<string> | null; applies_to_prices: Array<number> | null } }): Promise<ApiEnvelope<Coupon>> {
         return this.request<ApiEnvelope<Coupon>>("PUT", "/coupon/edit", options);
     }
 
@@ -1371,8 +1372,8 @@ export class TenshiClient {
     }
 
     /** Subscribe to the news emails again */
-    postEmailResubscribeByToken(options: { params: { token: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string }>> {
-        return this.request<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string }>>("POST", "/email/resubscribe/{token}", options);
+    postEmailResubscribeByToken(options: { params: { token: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string | null }>> {
+        return this.request<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string | null }>>("POST", "/email/resubscribe/{token}", options);
     }
 
     /** POST /email/send_email */
@@ -1386,13 +1387,13 @@ export class TenshiClient {
     }
 
     /** The state of the news emails (the page of the link) */
-    getEmailUnsubscribeByToken(options: { params: { token: string } }): Promise<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string }>> {
-        return this.request<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string }>>("GET", "/email/unsubscribe/{token}", options);
+    getEmailUnsubscribeByToken(options: { params: { token: string } }): Promise<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string | null }>> {
+        return this.request<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string | null }>>("GET", "/email/unsubscribe/{token}", options);
     }
 
     /** Unsubscribe from the news emails in one click (RFC 8058) */
-    postEmailUnsubscribeByToken(options: { params: { token: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string }>> {
-        return this.request<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string }>>("POST", "/email/unsubscribe/{token}", options);
+    postEmailUnsubscribeByToken(options: { params: { token: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string | null }>> {
+        return this.request<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string | null }>>("POST", "/email/unsubscribe/{token}", options);
     }
 
     /** The webhook of the email provider (bounces and complaints) */
@@ -1566,7 +1567,7 @@ export class TenshiClient {
     }
 
     /** Save the billing details (a partial update: a field that is missing keeps its value, "" or null clears it) */
-    putMeBillingDetails(options: { body: { legal_name: string; tax_id: string; address_line1: string; address_line2: string; city: string; state: string; postal_code: string; country: string; email: string } }): Promise<ApiEnvelope<BillingDetails>> {
+    putMeBillingDetails(options: { body: { legal_name: string | null; tax_id: string | null; address_line1: string | null; address_line2: string | null; city: string | null; state: string | null; postal_code: string | null; country: string | null; email: string | null } }): Promise<ApiEnvelope<BillingDetails>> {
         return this.request<ApiEnvelope<BillingDetails>>("PUT", "/me/billing_details", options);
     }
 
@@ -1616,8 +1617,8 @@ export class TenshiClient {
     }
 
     /** Cancel my pending email change */
-    deleteMeEmail(): Promise<ApiEnvelope<{ pending_email: string }>> {
-        return this.request<ApiEnvelope<{ pending_email: string }>>("DELETE", "/me/email");
+    deleteMeEmail(): Promise<ApiEnvelope<{ pending_email: string | null }>> {
+        return this.request<ApiEnvelope<{ pending_email: string | null }>>("DELETE", "/me/email");
     }
 
     /** Change my email (step 2: the link of the email) */
@@ -1705,19 +1706,19 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/me/preferences");
     }
 
-    /** PUT /me/preferences */
-    putMePreferences(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Change my preferences (only the keys sent) */
+    putMePreferences(options: { body: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("PUT", "/me/preferences", options);
     }
 
     /** My profile */
-    getMeProfile(): Promise<ApiEnvelope<{ id: string; first_name: string; last_name: string; full_name: string; email: string; user_name: string; phone_number: string; language: string; profile_picture_url: string; role: string; account_status: string; email_status: string; news_emails: boolean; pending_email: string }>> {
-        return this.request<ApiEnvelope<{ id: string; first_name: string; last_name: string; full_name: string; email: string; user_name: string; phone_number: string; language: string; profile_picture_url: string; role: string; account_status: string; email_status: string; news_emails: boolean; pending_email: string }>>("GET", "/me/profile");
+    getMeProfile(): Promise<ApiEnvelope<{ id: string; first_name: string; last_name: string; full_name: string; email: string; user_name: string | null; phone_number: string | null; language: string; profile_picture_url: string | null; role: string; account_status: string; email_status: string; news_emails: boolean; pending_email: string | null }>> {
+        return this.request<ApiEnvelope<{ id: string; first_name: string; last_name: string; full_name: string; email: string; user_name: string | null; phone_number: string | null; language: string; profile_picture_url: string | null; role: string; account_status: string; email_status: string; news_emails: boolean; pending_email: string | null }>>("GET", "/me/profile");
     }
 
     /** Edit my profile */
-    putMeProfile(options: { body: { first_name: string; last_name: string; phone_number: string; language: string; profile_picture_url: string; news_emails: boolean } }): Promise<ApiEnvelope<{ id: string; first_name: string; last_name: string; full_name: string; email: string; user_name: string; phone_number: string; language: string; profile_picture_url: string; role: string; account_status: string; email_status: string; news_emails: boolean; pending_email: string }>> {
-        return this.request<ApiEnvelope<{ id: string; first_name: string; last_name: string; full_name: string; email: string; user_name: string; phone_number: string; language: string; profile_picture_url: string; role: string; account_status: string; email_status: string; news_emails: boolean; pending_email: string }>>("PUT", "/me/profile", options);
+    putMeProfile(options: { body: { first_name: string; last_name: string; phone_number: string | null; language: string; profile_picture_url: string | null; news_emails: boolean } }): Promise<ApiEnvelope<{ id: string; first_name: string; last_name: string; full_name: string; email: string; user_name: string | null; phone_number: string | null; language: string; profile_picture_url: string | null; role: string; account_status: string; email_status: string; news_emails: boolean; pending_email: string | null }>> {
+        return this.request<ApiEnvelope<{ id: string; first_name: string; last_name: string; full_name: string; email: string; user_name: string | null; phone_number: string | null; language: string; profile_picture_url: string | null; role: string; account_status: string; email_status: string; news_emails: boolean; pending_email: string | null }>>("PUT", "/me/profile", options);
     }
 
     /** My receipts (the organization's in multi-tenant mode), newest first */
@@ -1761,7 +1762,7 @@ export class TenshiClient {
     }
 
     /** Change the plan: upgrade now (prorated charge) or downgrade at the end of the period */
-    postMeSubscriptionChange(options: { headers: { "Idempotency-Key": string }; body: { price_id: string; provider: string; flow: string; payment_method_token: string } }): Promise<ApiEnvelope<ChangeResult>> {
+    postMeSubscriptionChange(options: { headers: { "Idempotency-Key": string }; body: { price_id: number; provider: string; flow: string; payment_method_token: string; manual_method: string } }): Promise<ApiEnvelope<ChangeResult>> {
         return this.request<ApiEnvelope<ChangeResult>>("POST", "/me/subscription/change", options);
     }
 
@@ -1995,8 +1996,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<PaymentAdminDetail>>("GET", "/payments/{id}", options);
     }
 
-    /** POST /payments/{id}/approve */
-    postPaymentsByIdApprove(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Approve a manual payment whose money arrived */
+    postPaymentsByIdApprove(options: { params: { id: string }; body: { note: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/payments/{id}/approve", options);
     }
 
@@ -2016,17 +2017,17 @@ export class TenshiClient {
     }
 
     /** Refund a payment, in full or in part */
-    postPaymentsByIdRefund(options: { params: { id: string }; headers: { "Idempotency-Key": string }; body: { amount: number; reason: string } }): Promise<ApiEnvelope<RefundResult>> {
+    postPaymentsByIdRefund(options: { params: { id: string }; headers: { "Idempotency-Key": string }; body: { amount: number | null; reason: string } }): Promise<ApiEnvelope<RefundResult>> {
         return this.request<ApiEnvelope<RefundResult>>("POST", "/payments/{id}/refund", options);
     }
 
-    /** POST /payments/{id}/refunds/{refundId}/resolve */
-    postPaymentsByIdRefundsByRefundIdResolve(options: { params: { id: string; refundId: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Close an open refund by hand, after checking the dashboard of the provider */
+    postPaymentsByIdRefundsByRefundIdResolve(options: { params: { id: string; refundId: string }; body: { status: string; note: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/payments/{id}/refunds/{refundId}/resolve", options);
     }
 
-    /** POST /payments/{id}/reject */
-    postPaymentsByIdReject(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Reject a manual payment whose money did not arrive */
+    postPaymentsByIdReject(options: { params: { id: string }; body: { reason: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/payments/{id}/reject", options);
     }
 
@@ -2041,7 +2042,7 @@ export class TenshiClient {
     }
 
     /** Create a price of a plan (amounts in minor units) */
-    postPlanPriceAdd(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<PlanPriceAdmin>> {
+    postPlanPriceAdd(options: { body: { plan_id: number; type: string; amount: number; currency: string; interval: string; interval_count: number; period_count: number; trial_days: number; provider_price_ids: Record<string, unknown> | null; sort_order: number } }): Promise<ApiEnvelope<PlanPriceAdmin>> {
         return this.request<ApiEnvelope<PlanPriceAdmin>>("POST", "/plan_price/add", options);
     }
 
@@ -2056,12 +2057,12 @@ export class TenshiClient {
     }
 
     /** Edit a price nobody used yet (409 otherwise: archive it and create another) */
-    putPlanPriceEdit(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<PlanPriceAdmin>> {
+    putPlanPriceEdit(options: { body: { type: string; amount: number; currency: string; interval: string; interval_count: number; period_count: number; trial_days: number; provider_price_ids: Record<string, unknown> | null; sort_order: number } }): Promise<ApiEnvelope<PlanPriceAdmin>> {
         return this.request<ApiEnvelope<PlanPriceAdmin>>("PUT", "/plan_price/edit", options);
     }
 
     /** Create a plan */
-    postPlanAdd(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<PlanAdmin>> {
+    postPlanAdd(options: { body: { code: string; name: string; description: string | null; is_public: boolean; is_default: boolean; sort_order: number; limits: Record<string, unknown>; features: Array<string>; credits: Record<string, unknown> } }): Promise<ApiEnvelope<PlanAdmin>> {
         return this.request<ApiEnvelope<PlanAdmin>>("POST", "/plan/add", options);
     }
 
@@ -2076,7 +2077,7 @@ export class TenshiClient {
     }
 
     /** Edit a plan (its code never changes) */
-    putPlanEdit(options: { query: { id: string | number }; body?: Record<string, unknown> }): Promise<ApiEnvelope<PlanAdmin>> {
+    putPlanEdit(options: { query: { id: string | number }; body: { name: string; description: string | null; is_public: boolean; is_default: boolean; sort_order: number; limits: Record<string, unknown>; features: Array<string>; credits: Record<string, unknown> } }): Promise<ApiEnvelope<PlanAdmin>> {
         return this.request<ApiEnvelope<PlanAdmin>>("PUT", "/plan/edit", options);
     }
 
@@ -2095,7 +2096,7 @@ export class TenshiClient {
         return this.request<ApiEnvelope<PlansList>>("GET", "/plans");
     }
 
-    /** DELETE /privacy/account */
+    /** Erase my account */
     deletePrivacyAccount(): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("DELETE", "/privacy/account");
     }
@@ -2105,9 +2106,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/privacy/consents");
     }
 
-    /** POST /privacy/consents */
-    postPrivacyConsents(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/privacy/consents", options);
+    /** Grant one consent */
+    postPrivacyConsents(options: { body: { type: string; version: string | number } }): Promise<ApiEnvelope<{ type: string; version: string; granted_at: string; revoked_at: string | null; active: boolean }>> {
+        return this.request<ApiEnvelope<{ type: string; version: string; granted_at: string; revoked_at: string | null; active: boolean }>>("POST", "/privacy/consents", options);
     }
 
     /** DELETE /privacy/consents/{type} */
@@ -2115,9 +2116,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("DELETE", "/privacy/consents/{type}", options);
     }
 
-    /** POST /privacy/consents/batch */
-    postPrivacyConsentsBatch(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/privacy/consents/batch", options);
+    /** Grant several consents at once (all or none) */
+    postPrivacyConsentsBatch(options: { body: { consents: Array<{ type: string; version: string | number }> } }): Promise<ApiEnvelope<Array<{ type: string; version: string; granted_at: string; revoked_at: string | null; active: boolean }>>> {
+        return this.request<ApiEnvelope<Array<{ type: string; version: string; granted_at: string; revoked_at: string | null; active: boolean }>>>("POST", "/privacy/consents/batch", options);
     }
 
     /** GET /privacy/export */

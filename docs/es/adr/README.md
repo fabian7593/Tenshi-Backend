@@ -37,6 +37,7 @@ Todos los ADR tienen el mismo formato: **Estado**, **Contexto**, **Decisión**, 
 | [0025](0025-receipts-as-snapshots-and-trial-card-modes.md) | Recibos como fotos con un número sin huecos, y la prueba con la tarjeta al inicio o al final | Facturación |
 | [0026](0026-card-on-file-and-the-two-ways-to-renew.md) | Tenshi cobra la tarjeta guardada con los proveedores sin suscripciones, y un plan recurrente se renueva solo o se paga a mano | Facturación |
 | [0027](0027-pause-and-end-subscriptions-at-the-provider.md) | Una suscripción que renueva el proveedor se pausa, cambia de precio o se termina en el proveedor, y un fallo allá nunca bloquea a la empresa | Facturación |
+| [0028](0028-one-next-charge-and-the-paid-next-period.md) | Una sola función dice cuánto cuesta el próximo periodo, y un periodo pagado por adelantado conserva su plan hasta el fin actual | Facturación |
 
 ## Cómo escribir un ADR nuevo
 

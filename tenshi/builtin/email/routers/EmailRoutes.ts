@@ -47,7 +47,7 @@ class EmailRoutes extends GenericRoutes {
         this.router.post(`${this.getRouterName()}/webhooks/:provider`, limit, (req: Request, res: Response) => controller().webhook(handler(req, res, "emailWebhook")));
 
         // What the routes of the links and the webhooks say about themselves (the OpenAPI document, Postman and the client show it)
-        const state = { type: "object", properties: { email_status: { type: "string", enum: ["ok", "unsubscribed", "bounced", "complained"] }, subscribed: { type: "boolean" }, language: { type: "string", nullable: true } } };
+        const state = { type: "object", properties: { email_status: { type: "string", enum: ["ok", "unsubscribed", "bounced", "complained"] }, subscribed: { type: "boolean" }, language: { type: ["string", "null"] } } };
         const stateExample = { email_status: "unsubscribed", subscribed: false, language: "en" };
         this.describe("get", `${this.getRouterName()}/unsubscribe/:token`, {
             summary: "The state of the news emails (the page of the link)",

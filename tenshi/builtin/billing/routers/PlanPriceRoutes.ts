@@ -1,6 +1,6 @@
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
 import PlanController from "@TenshiJS/builtin/billing/controllers/PlanController";
-import { DELETED, PLAN_PRICE_ADMIN } from "@TenshiJS/builtin/billing/BillingSchemas";
+import { DELETED, PLAN_PRICE_ADMIN, PRICE_CREATE_BODY, PRICE_EDIT_BODY } from "@TenshiJS/builtin/billing/BillingSchemas";
 
 /* The examples of the answers of these routes (the mock servers and the contract tests of a client use them). Amounts are minor units. */
 const PRICE = {
@@ -46,8 +46,11 @@ class PlanPriceRoutes extends GenericRoutes {
         this.router.post(`${base}/archive`, (req: Request, res: Response) => controller().archivePrice(this.handler(req, res, "archivePlanPrice")));
         this.router.delete(`${base}/delete`, (req: Request, res: Response) => controller().removePrice(this.handler(req, res, "deletePlanPrice")));
 
-        this.describe("post", `${base}/add`, { summary: "Create a price of a plan (amounts in minor units)", response: PLAN_PRICE_ADMIN, responseExample: PRICE });
-        this.describe("put", `${base}/edit`, { summary: "Edit a price nobody used yet (409 otherwise: archive it and create another)", response: PLAN_PRICE_ADMIN, responseExample: PRICE });
+        this.describe("post", `${base}/add`, { summary: "Create a price of a plan (amounts in minor units)", body: PRICE_CREATE_BODY,
+                                               example: { plan_id: 3, type: "recurring", amount: 700, currency: "USD", interval: "month", interval_count: 1, trial_days: 7 },
+                                               response: PLAN_PRICE_ADMIN, responseExample: PRICE });
+        this.describe("put", `${base}/edit`, { summary: "Edit a price nobody used yet (409 otherwise: archive it and create another)", body: PRICE_EDIT_BODY,
+                                              example: { type: "recurring", amount: 800, currency: "USD", interval: "month" }, response: PLAN_PRICE_ADMIN, responseExample: PRICE });
         this.describe("post", `${base}/archive`, { summary: "Stop selling a price (its subscriptions keep it)", response: PLAN_PRICE_ADMIN, responseExample: { ...PRICE, status: "archived" } });
         this.describe("delete", `${base}/delete`, { summary: "Delete a price nobody used (409 otherwise: archive it)", response: DELETED, responseExample: { id: 12, deleted: true } });
     }

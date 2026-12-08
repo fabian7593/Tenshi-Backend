@@ -11,6 +11,7 @@ export async function deleteBillingRecordsOf(ds: DataSource, users: string[] | s
     if (subscriptions.length > 0) {
         await ds.query('DELETE FROM subscription_periods WHERE subscription_id IN (?)', [subscriptions]);
         await ds.query('DELETE FROM subscription_changes WHERE subscription_id IN (?)', [subscriptions]);
+        await ds.query('DELETE FROM subscription_free_charges WHERE subscription_id IN (?)', [subscriptions]);
     }
     await ds.query(`DELETE FROM billing_trials WHERE ${byUser.sql}`, byUser.params);
     await ds.query(`DELETE FROM coupon_redemptions WHERE ${byUser.sql}`, byUser.params);

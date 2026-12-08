@@ -1791,6 +1791,7 @@
         "plan_prices",
         "plans",
         "subscription_changes",
+        "subscription_free_charges",
         "subscription_periods",
         "subscriptions",
         "usage_counters"

@@ -2461,7 +2461,7 @@
       "description": "Plans, subscriptions and quotas",
       "item": [
         {
-          "name": "POST /coupon/add",
+          "name": "Create a coupon",
           "request": {
             "method": "POST",
             "header": [
@@ -2488,7 +2488,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"code\": \"WELCOME10\",\n    \"name\": \"Welcome 10 %\",\n    \"discount_type\": \"percent\",\n    \"percent_off\": 10,\n    \"duration\": \"once\",\n    \"max_redemptions\": 100\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2566,7 +2566,7 @@
           "response": []
         },
         {
-          "name": "PUT /coupon/edit",
+          "name": "Edit a coupon (the name, the limits, the dates and the targets)",
           "request": {
             "method": "PUT",
             "header": [
@@ -2599,7 +2599,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"name\": \"Welcome 10 %\",\n    \"max_redemptions\": 200\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3029,7 +3029,7 @@
                 "subscription"
               ]
             },
-            "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). subscription.price is the price the subscription is on ({ price_id, amount, amount_display, currency, type, interval, interval_count }): what a renewal (POST /me/subscription/renew) charges before a coupon; it can differ from \"plan\", which shows the first price the plan sells (a yearly subscription of a plan sold monthly first); null for a plan an admin assigned with no price. subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. POST /me/subscription/change/cancel undoes it. subscription.payment_method is { type, brand, last4 } of how the subscription was paid last (type \"card\": brand and last 4 digits; type \"wallet\": the PayPal account, brand \"paypal\" and last4 null), only what the provider told (the fake provider, Tilopay, Stripe and PayPal say it); null is normal (a bank transfer, a provider that tells nothing). trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization."
+            "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). subscription.price is the price the subscription is on NOW ({ price_id, amount, amount_display, currency, type, interval, interval_count }); it can differ from \"plan\", which shows the first price the plan sells (a yearly subscription of a plan sold monthly first); null for a plan an admin assigned with no price. It is not what the next period charges: that is subscription.next_charge. subscription.next_charge is what paying the next period charges (POST /me/subscription/renew, and what the notice to pay says): { price_id, plan_code, amount, discount, credit, total, total_display, currency, interval, interval_count }, the price of the next period (the one of the downgrade that waits, when one does) minus the coupon and the credit of the owner. The web shows total as \"Pay the next period: X\". It is null when nobody asks the customer for it: the subscription ends at the period end, its price is lifetime or it has none, or the provider renews it by itself (Stripe, PayPal automatic: the provider charges and says how much). subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. When the owner pays the next period before the end, the plan and price stay as they are (price and scheduled_change keep showing the downgrade) until applies_at, when the maintenance job applies it with no charge. POST /me/subscription/change/cancel undoes it. subscription.payment_method is { type, brand, last4 } of how the subscription was paid last (type \"card\": brand and last 4 digits; type \"wallet\": the PayPal account, brand \"paypal\" and last4 null), only what the provider told (the fake provider, Tilopay, Stripe and PayPal say it); null is normal (a bank transfer, a provider that tells nothing). trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization."
           },
           "response": []
         },
@@ -3158,7 +3158,7 @@
                 }
               }
             },
-            "description": "An upgrade with a charge answers a payment and its next_action; a downgrade waits for the end of the period (change.status \"scheduled\"). While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it)."
+            "description": "An upgrade with a charge answers a payment and its next_action; a downgrade waits for the end of the period (change.status \"scheduled\"). When the owner already paid the next period (before the end), a change now credits what was paid and not used: the unused part of the period in course plus the paid period. When that cannot be known exactly, or a downgrade would replace a paid one, it answers 409 with data { reason: \"next_period_paid\" } and the change can be made when the paid period starts. While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it)."
           },
           "response": []
         },
@@ -3199,7 +3199,7 @@
                 }
               }
             },
-            "description": "A downgrade waits for the end of the period (PLANS.DOWNGRADE_AT_PERIOD_END): GET /me/subscription shows it in subscription.scheduled_change. This route undoes it: the subscription keeps its price and the renewal charges that price. No payment is made and there is no body. 409 no_scheduled_change when none waits (a retry after a timeout answers that, harmlessly). The answer is the subscription as GET /me/subscription shows it (scheduled_change null). Audited as subscription.change_canceled. Multi-tenant: needs organization.billing."
+            "description": "A downgrade waits for the end of the period (PLANS.DOWNGRADE_AT_PERIOD_END): GET /me/subscription shows it in subscription.scheduled_change. This route undoes it: the subscription keeps its price and the renewal charges that price. No payment is made and there is no body. 409 no_scheduled_change when none waits (a retry after a timeout answers that, harmlessly). 409 next_period_paid when the owner already paid the next period at the price of the downgrade (the new plan starts when that period does: it cannot be undone). The answer is the subscription as GET /me/subscription shows it (scheduled_change null). Audited as subscription.change_canceled. Multi-tenant: needs organization.billing."
           },
           "response": []
         },
@@ -3283,7 +3283,7 @@
                 }
               }
             },
-            "description": "For an owner that pays each period by hand (renews_automatically false in GET /me/subscription): PayPal with RENEWAL \"manual\", a bank transfer, a provider that cannot charge by itself. It pays the plan and the price of the current subscription (the client sends neither) and the period is added from its CURRENT END, so paying before the end loses nothing; paying while it is late (past_due) makes it active again. The answer is the one of POST /me/subscription: a payment and its next_action. 404 when there is no current subscription; 400 when the provider already renews it by itself. What it charges is subscription.price of GET /me/subscription (before a coupon). While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it). Multi-tenant: needs organization.billing."
+            "description": "For an owner that pays each period by hand (renews_automatically false in GET /me/subscription): PayPal with RENEWAL \"manual\", a bank transfer, a provider that cannot charge by itself. It pays the NEXT CHARGE of the current subscription (the client sends no plan and no price): the price of the next period (the one of the downgrade that waits, when one does) minus the coupon of the owner and minus its credit, which is subscription.next_charge.total of GET /me/subscription and the amount of the notice subscription.renewal_due. When that is 0 (a coupon of 100 %, or a credit that covers it) nothing is charged and it renews at once (payment null). The period is added from its CURRENT END, so paying before the end loses nothing; paying while it is late (past_due) makes it active again. A downgrade that waits is paid at its lower price: the owner keeps the plan it has until the old end and the downgrade is applied then (no charge, with the credits of the new plan); meanwhile POST /me/subscription/change/cancel answers 409 next_period_paid. The same Idempotency-Key answers the first payment again (it never charges twice). The answer is the one of POST /me/subscription: a payment and its next_action. 404 when there is no current subscription; 400 when the provider already renews it by itself. While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it). Multi-tenant: needs organization.billing."
           },
           "response": []
         },
@@ -3384,7 +3384,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"plan_id\": 3,\n    \"type\": \"recurring\",\n    \"amount\": 700,\n    \"currency\": \"USD\",\n    \"interval\": \"month\",\n    \"interval_count\": 1,\n    \"trial_days\": 7\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3489,7 +3489,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"type\": \"recurring\",\n    \"amount\": 800,\n    \"currency\": \"USD\",\n    \"interval\": \"month\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3527,7 +3527,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"code\": \"pro\",\n    \"name\": \"Pro\",\n    \"description\": \"For small teams\",\n    \"is_public\": true,\n    \"limits\": {\n        \"matches_per_week\": 50\n    },\n    \"features\": [\n        \"export\"\n    ],\n    \"credits\": {\n        \"ai\": 100\n    }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3638,7 +3638,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"name\": \"Pro\",\n    \"is_public\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5307,7 +5307,7 @@
           "response": []
         },
         {
-          "name": "PUT /me/preferences",
+          "name": "Change my preferences (only the keys sent)",
           "request": {
             "method": "PUT",
             "header": [
@@ -5334,13 +5334,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"theme\": \"dark\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "Send an object with at least one preference: { \"theme\": \"dark\" }. A key that is not defined is a 400 naming it, a value that does not fit the definition of its key is a 400, and null puts the key back to its default. GET /me/preferences lists the keys with their type, values and default. The answer is every preference after the change."
           },
           "response": []
         }
@@ -9460,7 +9461,7 @@
           "response": []
         },
         {
-          "name": "POST /payments/{id}/approve",
+          "name": "Approve a manual payment whose money arrived",
           "request": {
             "method": "POST",
             "header": [
@@ -9488,13 +9489,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"note\": \"Transfer received\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "Only a manual payment that waits for its receipt to be reviewed. It succeeds and what it paid is applied. Always audited."
           },
           "response": []
         },
@@ -9636,7 +9638,7 @@
           "response": []
         },
         {
-          "name": "POST /payments/{id}/refunds/{refundId}/resolve",
+          "name": "Close an open refund by hand, after checking the dashboard of the provider",
           "request": {
             "method": "POST",
             "header": [
@@ -9666,18 +9668,19 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"status\": \"succeeded\",\n    \"note\": \"Checked in the dashboard of the provider\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "Only a refund that is pending or unknown. status says what happened at the provider; note is kept in the audit (up to 250 characters). Always audited."
           },
           "response": []
         },
         {
-          "name": "POST /payments/{id}/reject",
+          "name": "Reject a manual payment whose money did not arrive",
           "request": {
             "method": "POST",
             "header": [
@@ -9705,13 +9708,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"reason\": \"The transfer did not arrive\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "Only a manual payment that waits for its receipt to be reviewed. It fails with the reason. Always audited."
           },
           "response": []
         },
@@ -10403,7 +10407,7 @@
       "description": "Consents, export of the personal data and deletion of the account",
       "item": [
         {
-          "name": "DELETE /privacy/account",
+          "name": "Erase my account",
           "request": {
             "method": "DELETE",
             "header": [
@@ -10427,7 +10431,8 @@
                 "privacy",
                 "account"
               ]
-            }
+            },
+            "description": "Anonymizes the account and erases its data. It needs proof that the owner is the one asking: { password } (an account with a password), or { code } (the code of the authenticator app, or a recovery code, when 2FA is on). An account with no password (a social login only) needs a recent login instead and sends no body. A wrong proof answers 401 and counts for the lock of the account."
           },
           "response": []
         },
@@ -10461,7 +10466,7 @@
           "response": []
         },
         {
-          "name": "POST /privacy/consents",
+          "name": "Grant one consent",
           "request": {
             "method": "POST",
             "header": [
@@ -10488,13 +10493,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"type\": \"terms\",\n    \"version\": \"2026-01\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "Body { type, version }: type is one of PRIVACY.CONSENT_TYPES and version the text that was accepted (up to 50 characters). A missing field answers 400 naming it; an unknown type, or a version that is empty or too long, answers 400. The answer is the consent."
           },
           "response": []
         },
@@ -10529,7 +10535,7 @@
           "response": []
         },
         {
-          "name": "POST /privacy/consents/batch",
+          "name": "Grant several consents at once (all or none)",
           "request": {
             "method": "POST",
             "header": [
@@ -10557,13 +10563,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"consents\": [\n        {\n            \"type\": \"terms\",\n            \"version\": \"2026-01\"\n        },\n        {\n            \"type\": \"privacy\",\n            \"version\": \"2026-01\"\n        }\n    ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "Body { consents: [{ type, version }] }: at most 20, each as in POST /privacy/consents. All or none: an empty list, more than 20, or one with an unknown type or no version answers 400 and nothing is saved. It is how a screen that asks the account to accept the new texts (GET /me/context consents_missing) answers with one call. The answer is the list of the consents granted."
           },
           "response": []
         },

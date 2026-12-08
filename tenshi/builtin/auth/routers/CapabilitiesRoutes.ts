@@ -49,12 +49,12 @@ class CapabilitiesRoutes extends GenericRoutes {
                         },
                     },
                     billing: {
-                        type: "object", nullable: true,
+                        type: ["object", "null"],
                         description: "null when the module billing is off. trial_payment_method is the live PLANS.TRIAL_PAYMENT_METHOD: \"end\" = the free trial starts with no card and the owner adds one before it ends; \"start\" = the checkout saves a payment method first (nothing is charged) and the trial starts when it is saved. renewal_notice_days is the live PLANS.RENEWAL_NOTICE_DAYS (days before the end of a period when an owner that pays by hand is told to pay; 0 = no notice). paypal_renewal is the live PAYMENTS.PROVIDERS.PAYPAL.RENEWAL while PayPal is on: \"manual\" = PayPal charges one payment at a time and the customer pays each period; \"automatic\" = a PayPal subscription charges each period; null = PayPal is off",
                         properties: {
                             trial_payment_method: { type: "string", enum: ["end", "start"] },
                             renewal_notice_days: { type: "integer", minimum: 0 },
-                            paypal_renewal: { type: "string", enum: ["manual", "automatic"], nullable: true },
+                            paypal_renewal: { type: ["string", "null"], enum: ["manual", "automatic", null], description: "manual, automatic, or null when PayPal is off" },
                         },
                     },
                     required_consents: {

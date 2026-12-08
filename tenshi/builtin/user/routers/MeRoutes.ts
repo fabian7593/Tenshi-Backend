@@ -47,12 +47,12 @@ class MeRoutes extends GenericRoutes {
             type: "object",
             properties: {
                 id: { type: "string" }, first_name: { type: "string" }, last_name: { type: "string" }, full_name: { type: "string" },
-                email: { type: "string", format: "email" }, user_name: { type: "string", nullable: true },
-                phone_number: { type: "string", nullable: true }, language: { type: "string" },
-                profile_picture_url: { type: "string", nullable: true }, role: { type: "string" }, account_status: { type: "string" },
+                email: { type: "string", format: "email" }, user_name: { type: ["string", "null"] },
+                phone_number: { type: ["string", "null"] }, language: { type: "string" },
+                profile_picture_url: { type: ["string", "null"] }, role: { type: "string" }, account_status: { type: "string" },
                 email_status: { type: "string", enum: ["ok", "unsubscribed", "bounced", "complained"] },
                 news_emails: { type: "boolean", description: "true when the user receives the emails of news (email_status ok)" },
-                pending_email: { type: "string", nullable: true, description: "The new email that waits for its link (POST /me/email), or null" },
+                pending_email: { type: ["string", "null"], description: "The new email that waits for its link (POST /me/email), or null" },
             },
         };
         const profileExample = {
@@ -76,8 +76,8 @@ class MeRoutes extends GenericRoutes {
                 type: "object",
                 properties: {
                     first_name: { type: "string", maxLength: 250 }, last_name: { type: "string", maxLength: 250 },
-                    phone_number: { type: "string", maxLength: 250, nullable: true }, language: { type: "string", maxLength: 10 },
-                    profile_picture_url: { type: "string", maxLength: 500, nullable: true },
+                    phone_number: { type: ["string", "null"], maxLength: 250 }, language: { type: "string", maxLength: 10 },
+                    profile_picture_url: { type: ["string", "null"], maxLength: 500 },
                     news_emails: { type: "boolean" },
                 },
             },
@@ -114,7 +114,7 @@ class MeRoutes extends GenericRoutes {
         this.describe("delete", email, {
             summary: "Cancel my pending email change",
             description: "Clears the address that waits for its link (pending_email) and its token, so the link sent to it stops working. It answers 200 with pending_email null also when there was nothing pending.",
-            response: { type: "object", properties: { pending_email: { type: "string", nullable: true } } },
+            response: { type: "object", properties: { pending_email: { type: ["string", "null"] } } },
             responseExample: { pending_email: null },
         });
         this.describe("get", `${email}/confirm/:token`, {
