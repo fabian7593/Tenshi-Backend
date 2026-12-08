@@ -19,11 +19,14 @@ export function displayName(receiver: EmailReceiver): string {
     return `${receiver.first_name ?? ""} ${receiver.last_name ?? ""}`.trim();
 }
 
-/** Sends the email [id] of the catalog to [receiver]; true when the transport accepted it, false on any failure. */
-export async function sendAccountEmail(receiver: EmailReceiver, id: string, variables: Record<string, string> = {}): Promise<boolean> {
+/**
+ * Sends the email [id] of the catalog to [receiver]; true when the transport accepted it, false on any failure. [fromName] is the display
+ * name of the sender (white label: the company); null keeps the sender name of the SaaS.
+ */
+export async function sendAccountEmail(receiver: EmailReceiver, id: string, variables: Record<string, string> = {}, fromName: string | null = null): Promise<boolean> {
     try {
         if (!receiver.email) return false;
-        return await sendTemplatedEmail(id, receiver.email, receiver.language ?? null, { userName: displayName(receiver), ...variables });
+        return await sendTemplatedEmail(id, receiver.email, receiver.language ?? null, { userName: displayName(receiver), ...variables }, [], fromName);
     } catch {
         return false;
     }

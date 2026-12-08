@@ -1902,6 +1902,9 @@ export const SECURITY_ROUTES_WITHOUT_JWT: ReadonlyArray<string> = Object.freeze(
     "/auth/resend_confirmation",
     // What the backend offers, before any sign-in (the API key still applies)
     "/app/capabilities",
+    // 2.1l.1: the branding of a white label company for its sign-in page (the API key still applies), and its logo as an image
+    "/organization/branding/public",
+    "/organization/branding/logo_file/:file",
     // The link of the email of a change of email (POST /me/email): the token of the link is the proof
     "/me/email/confirm/:token",
     // The links of the emails of news (unsubscribe in one click, RFC 8058; the signed token is the proof) and the
@@ -1913,6 +1916,8 @@ export const SECURITY_ROUTES_WITHOUT_JWT: ReadonlyArray<string> = Object.freeze(
 export const SECURITY_ROUTES_WITHOUT_API_KEY: ReadonlyArray<string> = Object.freeze([
     "/auth/oauth/:provider/start",
     "/auth/oauth/:provider/callback",
+    // 2.1l.1: an <img> sends no API key: the logo of a company is a public file
+    "/organization/branding/logo_file/:file",
     // A link of an email is opened by a browser, which has no API key
     "/me/email/confirm/:token",
     "/email/unsubscribe/:token", "/email/resubscribe/:token", "/email/webhooks/:provider",

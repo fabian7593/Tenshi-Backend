@@ -10,6 +10,7 @@ import { systemContext } from "tenshi/events/EventContext";
 import { permissionCatalog } from "tenshi/rbac/PermissionCatalog";
 import { AdminRoleResult, applyAdminRole } from "tenshi/rbac/AdminRole";
 import { BillingMoveSummary, existingBillingTables, moveBillingOwners } from "tenshi/tenancy/BillingOwnerMove";
+import { fillMissingSlugs } from "tenshi/tenancy/OrgSlugFill";
 import { LeftOutRows, PerUserTablePlan, planPerUser, runPerUser, tenantTableInfos } from "tenshi/tenancy/PerUserMove";
 import type { TenancyStrategy } from "tenshi/tenancy/TenancyStrategy";
 
@@ -231,6 +232,7 @@ export async function migrateToMulti(dataSource: DataSource, registry: Pick<Modu
                 const name = String(options.name ?? "").trim().slice(0, 150) || "Default organization";
                 await manager.query("INSERT INTO organizations (id, name, status, created_by) VALUES (?, ?, 'active', ?)",
                     [organizationId, name, owner.id]);
+                await fillMissingSlugs(manager);
                 organizationsCreated = 1;
             }
             for (const { table, column } of plan.tenantTables) {

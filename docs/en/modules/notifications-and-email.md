@@ -289,6 +289,8 @@ A module that has to tell people something calls `noticeUsers(userIds, notice)` 
 
 The invitation routes **do send the email** now (`organizationInvitationEmail`): `POST /organization_invitation/add` and `.../:id/resend` take `send_email` (default `true`; `false` only returns the link).
 
+**The sender name of a company (2.1l.1).** With `TENANCY.ORG_BRANDING` on, the invitation email names the company with its display name, and when the company has the `white_label` level the email also comes from that name: `sendAccountEmail` and `sendTemplatedEmail` take an optional `fromName`, which goes through the same cleaning as any sender name (line breaks, quotes and angle brackets removed). The **address** never changes: it is the one of `EMAIL.EMAIL_FROM`, because sending from an address the app does not control fails SPF and DKIM. Only invitations use it; receipts, security emails and platform notices keep the platform's name. See [Multi-tenant 3.6](multi-tenant.md#36-branding-and-white-label-21l1).
+
 ## 4. Why it was built this way
 
 - **Decision:** the email provider is an interface plus a factory, and a provider with missing settings degrades to `log`. See [ADR 0008](../adr/0008-modules-as-single-source-of-truth.md): each module declares its routes and permissions in one place (`defineModule`), and the email provider follows the same Adapter + Factory shape as the database adapters.

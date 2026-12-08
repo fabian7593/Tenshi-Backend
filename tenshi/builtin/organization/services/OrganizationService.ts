@@ -22,6 +22,7 @@ import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionS
 import { OrganizationMemberRepository, OrganizationRepository, OrganizationSupportVisitRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
 import { OrganizationRuleError, organizationRule } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
+import { OrganizationBrandingService } from "@TenshiJS/builtin/organization/services/OrganizationBranding";
 import { ownedOrganizationsCount } from "@TenshiJS/builtin/organization/services/OrganizationCreation";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 
@@ -89,6 +90,8 @@ export class OrganizationService {
         }
         const superAdmin = await this.assertMayCreate(platformRole);
         const id = randomUUID();
+        // 2.1l.1: every company has a slug, the address of its sign-in page (white label); it is editable later
+        const slug = await new OrganizationBrandingService(this.organizations).newSlugFor(id, name);
         await withTransaction(async (manager) => {
             const limit = config.TENANCY.MAX_OWNED_ORGANIZATIONS;
             if (limit > 0 && !superAdmin) {
@@ -99,7 +102,7 @@ export class OrganizationService {
                     throw new OrganizationRuleError("organization_limit", `An account may own at most ${limit} organizations`);
                 }
             }
-            await this.organizations.add(Object.assign(new Organization(), { id, name, status: "active", created_by: userId }));
+            await this.organizations.add(Object.assign(new Organization(), { id, name, slug, status: "active", created_by: userId }));
             await runWithTenant(id, () => this.members.add({ user_id: userId, role_code: ownerRole, status: "active", added_by: userId }));
             await eventBus.publish("organization.created", { organizationId: id, name, ownerId: userId, context });
             await eventBus.publish("organization.member_added", { organizationId: id, userId, roleCode: ownerRole, via: "creator", context });

@@ -15,6 +15,7 @@ import { displayName, sendAccountEmail } from "@TenshiJS/builtin/auth/services/S
 import { OrganizationInvitationRepository, OrganizationMemberRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
 import { OrganizationService } from "@TenshiJS/builtin/organization/services/OrganizationService";
 import { MemberService } from "@TenshiJS/builtin/organization/services/MemberService";
+import { OrganizationBrandingService } from "@TenshiJS/builtin/organization/services/OrganizationBranding";
 import { assertSeatFree } from "@TenshiJS/builtin/organization/services/OrganizationSeats";
 import { OrganizationRuleError, organizationRule } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
@@ -68,7 +69,8 @@ export class InvitationService {
                 private readonly members: OrganizationMemberRepository = new OrganizationMemberRepository(),
                 private readonly users: UserRepository = new UserRepository(),
                 private readonly organizations: OrganizationService = new OrganizationService(),
-                private readonly memberRules: MemberService = new MemberService()) {}
+                private readonly memberRules: MemberService = new MemberService(),
+                private readonly branding: OrganizationBrandingService = new OrganizationBrandingService()) {}
 
     /** A new token and the end of its period. */
     private newToken(): { token: string; expiresAt: Date } {
@@ -160,10 +162,13 @@ export class InvitationService {
             this.users.findById(inviterId, true),
             this.users.findByOptions(true, false, { where: { email: invitation.email } }),
         ]);
+        // 2.1l.1: with branding the email says the name the company shows; with white label it also comes in that name (the address is the same)
+        const [shownName, senderName] = await Promise.all([this.branding.nameShownOf(organization), this.branding.senderNameOf(organization.id)]);
         const emailSent = await sendAccountEmail(
             { email: invitation.email, language: invited?.language ?? language, first_name: invited?.first_name, last_name: invited?.last_name },
             ConstTemplate.ORGANIZATION_INVITATION_EMAIL,
-            { token, organization: organization.name, inviter: inviter ? (displayName(inviter) || inviter.email) : "", role: invitation.role_code });
+            { token, organization: shownName, inviter: inviter ? (displayName(inviter) || inviter.email) : "", role: invitation.role_code },
+            senderName);
         return { acceptUrl, emailSent };
     }
 

@@ -10,6 +10,7 @@ import { PreferenceService } from "@TenshiJS/preferences/PreferenceService";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import { creationDeniedFor } from "@TenshiJS/builtin/organization/services/OrganizationCreation";
 import { pendingInvitationCount } from "@TenshiJS/builtin/organization/services/PendingInvitations";
+import { AppliedBranding, OrganizationBrandingService } from "@TenshiJS/builtin/organization/services/OrganizationBranding";
 import { supportAccessService } from "@TenshiJS/builtin/organization/services/SupportAccessService";
 import { PlanIntentData, PlanIntentService } from "@TenshiJS/billing/PlanIntent";
 import ConsentRepository from "@TenshiJS/builtin/privacy/repositories/ConsentRepository";
@@ -31,6 +32,12 @@ export interface SessionContext {
      * it closes (closes_at; null: nothing scheduled). null in single mode or with none chosen
      */
     organization: { id: string; name: string | null; role: string; closes_at: string | null } | null;
+    /**
+     * Multi-tenant (TENANCY.ORG_BRANDING basic or white_label): the branding of the active company that applies now (its plan includes the
+     * feature): the name it shows, its logo address, its accent color and whether the brand of the SaaS is hidden. null in single mode, with
+     * no company, with the switch off, or when the plan does not include it (what the company saved is kept, not applied)
+     */
+    branding: AppliedBranding | null;
     /**
      * Multi-tenant: the support visit of this session (the super admin entered the company with a reason): its mode (read or write),
      * when it ends, why and the company; null when the session is not a visit
@@ -65,7 +72,8 @@ export interface SessionContext {
 export class ContextService {
 
     constructor(private readonly users: UserRepository = new UserRepository(),
-                private readonly preferences: PreferenceService = new PreferenceService()) {}
+                private readonly preferences: PreferenceService = new PreferenceService(),
+                private readonly branding: OrganizationBrandingService = new OrganizationBrandingService()) {}
 
     /** The context of the user of [jwt] (the identity of the request: its role is the effective one). */
     async contextOf(jwt: JWTObject): Promise<SessionContext> {
@@ -101,6 +109,7 @@ export class ContextService {
             },
             role: { code: roleCode, name: role?.name ?? null, level: await permissions.levelOf(roleCode, organizationId), system_key: role?.systemKey ?? null },
             organization,
+            branding: organizationId === null ? null : await this.branding.appliedOf(organizationId),
             support,
             can_create_organization: denied === null,
             create_organization_denied: denied === null ? null : denied === "limit" ? "organization_limit" : "creation_not_allowed",

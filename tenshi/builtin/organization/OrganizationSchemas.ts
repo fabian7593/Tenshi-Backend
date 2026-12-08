@@ -258,3 +258,71 @@ export const SUPPORT_VISIT = namedSchema("OrganizationSupportVisit", {
         ended_at: maybeDate("When it ended (by hand, by its time, or because the company was suspended or closed); null while it is open"),
     },
 });
+
+/** The branding that applies (what GET /me/context branding and the public read answer). */
+export const BRANDING_APPLIED = namedSchema("OrganizationBrandingApplied", {
+    type: "object", required: ["display_name", "logo_url", "accent_color", "hide_powered_by"],
+    properties: {
+        display_name: text("The name the company shows: its display name, or its name"),
+        logo_url: maybeText("The address of the logo (relative to the API: GET it with no token); null: no logo"),
+        accent_color: maybeText("#rrggbb; null: the color of the SaaS"),
+        hide_powered_by: { type: "boolean", description: "true: hide the brand of the SaaS (white label only)" },
+    },
+});
+
+const BRANDING_FEATURES = {
+    type: "object", required: ["branding", "white_label"],
+    properties: {
+        branding: { type: "boolean", description: "The plan of the company includes the feature branding (without the module billing: true)" },
+        white_label: { type: "boolean", description: "The plan of the company includes the feature white_label (without the module billing: true)" },
+    },
+};
+
+/** GET and PUT /organization/branding, and the logo routes: what the company saved, what applies now and the limits. */
+export const ORGANIZATION_BRANDING = namedSchema("OrganizationBranding", {
+    type: "object",
+    required: ["mode", "level", "applied", "plan", "features", "name", "display_name", "accent_color", "hide_powered_by", "slug", "logo", "on_accent", "limits", "logo_uploads_available"],
+    properties: {
+        mode: { type: "string", enum: ["basic", "white_label"], description: "TENANCY.ORG_BRANDING (the routes answer 404 branding_off when it is off)" },
+        level: { type: "string", enum: ["none", "basic", "white_label"], description: "What applies to this company now: the switch and its plan together. none: the plan does not include the feature (what it saved is kept, not applied)" },
+        applied: { type: "boolean", description: "level is not none" },
+        plan: maybeText("The plan of the company (null without the module billing)"),
+        features: BRANDING_FEATURES,
+        name: text("The name of the company"),
+        display_name: maybeText("The name it shows when it differs from its name"),
+        accent_color: maybeText("#rrggbb; it passed the contrast check when it was saved"),
+        hide_powered_by: { type: "boolean", description: "Hide the brand of the SaaS (it applies with the level white_label)" },
+        slug: maybeText("The address of its sign-in page, /o/{slug}/sign-in (it applies with the level white_label)"),
+        logo: {
+            type: ["object", "null"], required: ["url", "content_type", "width", "height"],
+            properties: { url: text("Relative to the API, public"), content_type: text(), width: { type: "integer" }, height: { type: "integer" } },
+        },
+        on_accent: {
+            type: ["object", "null"], required: ["color", "ratio"],
+            description: "The text color on the accent (black or white, the higher contrast, like ON_ACCENT auto) and its ratio",
+            properties: { color: text(), ratio: { type: "number" } },
+        },
+        limits: {
+            type: "object", required: ["logo", "slug", "accent"],
+            properties: {
+                logo: {
+                    type: "object", required: ["max_bytes", "min_pixels", "max_pixels", "content_types"],
+                    properties: { max_bytes: { type: "integer" }, min_pixels: { type: "integer" }, max_pixels: { type: "integer" }, content_types: { type: "array", items: text() } },
+                },
+                slug: {
+                    type: "object", required: ["min_length", "max_length", "wait_days"],
+                    properties: { min_length: { type: "integer" }, max_length: { type: "integer" }, wait_days: { type: "integer", description: "How many days another company waits before it takes a slug this company gave up" } },
+                },
+                accent: {
+                    type: "object", required: ["min_contrast", "on_accent_min_contrast", "light_background", "dark_background"],
+                    properties: {
+                        min_contrast: { type: "number", description: "WCAG 2.x ratio the accent needs against each background (3: non-text, AA)" },
+                        on_accent_min_contrast: { type: "number", description: "WCAG 2.x ratio of the text on the accent (4.5: normal text, AA)" },
+                        light_background: text(), dark_background: text(),
+                    },
+                },
+            },
+        },
+        logo_uploads_available: { type: "boolean", description: "The module uploads is on, so the logo can be set" },
+    },
+});

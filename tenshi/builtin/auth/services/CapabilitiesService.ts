@@ -111,7 +111,7 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
             members_direct_add: isMultiTenant() && config.TENANCY.MEMBERS_DIRECT_ADD,
             support_access: isMultiTenant() ? config.TENANCY.SUPPORT_ACCESS : "off",
             support_session_minutes: config.TENANCY.SUPPORT_SESSION_MINUTES,
-            org_branding: config.TENANCY.ORG_BRANDING,
+            org_branding: isMultiTenant() ? config.TENANCY.ORG_BRANDING : "off",
             sub_accounts: isMultiTenant() && config.TENANCY.SUB_ACCOUNTS,
         },
         billing: isModuleActive("billing") ? {

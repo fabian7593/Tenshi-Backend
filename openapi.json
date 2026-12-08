@@ -1853,7 +1853,7 @@
                                 "basic",
                                 "white_label"
                               ],
-                              "description": "Reserved (2.1l)"
+                              "description": "Company branding (2.1l.1): off = no routes (404 branding_off); basic = logo, accent color and display name of each company; white_label = basic plus hiding the brand of the SaaS, a sign-in page per company and its sender name. Always off in single mode. This is what the app offers: whether the plan of the active company includes it (plan features branding and white_label) is in GET /organization/branding (level, features) and GET /me/context (branding is null when it does not apply)"
                             },
                             "sub_accounts": {
                               "type": "boolean",
@@ -11128,6 +11128,7 @@
                       "role": "admin",
                       "closes_at": null
                     },
+                    "branding": null,
                     "support": null,
                     "can_create_organization": true,
                     "create_organization_denied": null,
@@ -20014,6 +20015,676 @@
                     "updated_date": "2026-01-15T10:30:00.000Z"
                   },
                   "info": "Create an organization (its creator becomes its owner)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/organization/branding": {
+      "get": {
+        "operationId": "getOrganizationBranding",
+        "summary": "The branding of the active company: what it saved, what applies now and the limits",
+        "tags": [
+          "organizations"
+        ],
+        "description": "Needs organization.update. mode is TENANCY.ORG_BRANDING (404 reason branding_off when it is off). level is what applies to this company now: the switch and its plan together (the plan features branding and white_label). With level none (the plan was lowered) the saved values are still here but nothing applies them; they are never erased. limits tells the form the size of the logo, the slug rules and the contrast it needs.",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationBranding"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "mode": "white_label",
+                    "level": "white_label",
+                    "applied": true,
+                    "plan": "pro",
+                    "features": {
+                      "branding": true,
+                      "white_label": true
+                    },
+                    "name": "Example Inc.",
+                    "display_name": "Example",
+                    "accent_color": "#0369a1",
+                    "hide_powered_by": true,
+                    "slug": "example",
+                    "logo": {
+                      "url": "/organization/branding/logo_file/3f9a1c5e7b2d4a6c8e0f1a2b.png",
+                      "content_type": "image/png",
+                      "width": 256,
+                      "height": 256
+                    },
+                    "on_accent": {
+                      "color": "#ffffff",
+                      "ratio": 5.93
+                    },
+                    "limits": {
+                      "logo": {
+                        "max_bytes": 524288,
+                        "min_pixels": 64,
+                        "max_pixels": 2048,
+                        "content_types": [
+                          "image/png",
+                          "image/jpeg",
+                          "image/webp"
+                        ]
+                      },
+                      "slug": {
+                        "min_length": 3,
+                        "max_length": 40,
+                        "wait_days": 90
+                      },
+                      "accent": {
+                        "min_contrast": 3,
+                        "on_accent_min_contrast": 4.5,
+                        "light_background": "#ffffff",
+                        "dark_background": "#17131f"
+                      }
+                    },
+                    "logo_uploads_available": true
+                  },
+                  "info": "The branding of the active company: what it saved, what applies now and the limits"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.update"
+      },
+      "put": {
+        "operationId": "putOrganizationBranding",
+        "summary": "Change the branding of the active company (a field that is not sent stays; null clears display_name and accent_color)",
+        "tags": [
+          "organizations"
+        ],
+        "description": "Needs organization.update and the plan feature branding. accent_color (#rgb or #rrggbb) is checked against the WCAG 2.x contrast on the light and the dark theme (400 reason low_contrast with data.details: one entry per theme with ok, reason too_light or too_dark, the ratio and the one required) and the text on it (black or white). hide_powered_by and slug are white label: they need TENANCY.ORG_BRANDING white_label (404 reason white_label_off) and the plan feature white_label (402 reason feature_not_in_plan). slug is 3 to 40 characters, lower case letters, digits and single hyphens, not a reserved word; another company has it: 409 reason slug_taken; another company gave it up less than 90 days ago: 409 reason slug_retired with available_at. The slug the company gives up is held back from other companies for 90 days.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "display_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 150,
+                    "description": "The name shown when it differs from the name of the company; null clears it"
+                  },
+                  "accent_color": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "A hex color (#0369a1); null clears it"
+                  },
+                  "hide_powered_by": {
+                    "type": "boolean",
+                    "description": "White label: hide the brand of the SaaS"
+                  },
+                  "slug": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 40,
+                    "description": "White label: the address of the sign-in page /o/{slug}/sign-in"
+                  }
+                }
+              },
+              "example": {
+                "display_name": "Example",
+                "accent_color": "#0369a1",
+                "hide_powered_by": true,
+                "slug": "example"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationBranding"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "mode": "white_label",
+                    "level": "white_label",
+                    "applied": true,
+                    "plan": "pro",
+                    "features": {
+                      "branding": true,
+                      "white_label": true
+                    },
+                    "name": "Example Inc.",
+                    "display_name": "Example",
+                    "accent_color": "#0369a1",
+                    "hide_powered_by": true,
+                    "slug": "example",
+                    "logo": {
+                      "url": "/organization/branding/logo_file/3f9a1c5e7b2d4a6c8e0f1a2b.png",
+                      "content_type": "image/png",
+                      "width": 256,
+                      "height": 256
+                    },
+                    "on_accent": {
+                      "color": "#ffffff",
+                      "ratio": 5.93
+                    },
+                    "limits": {
+                      "logo": {
+                        "max_bytes": 524288,
+                        "min_pixels": 64,
+                        "max_pixels": 2048,
+                        "content_types": [
+                          "image/png",
+                          "image/jpeg",
+                          "image/webp"
+                        ]
+                      },
+                      "slug": {
+                        "min_length": 3,
+                        "max_length": 40,
+                        "wait_days": 90
+                      },
+                      "accent": {
+                        "min_contrast": 3,
+                        "on_accent_min_contrast": 4.5,
+                        "light_background": "#ffffff",
+                        "dark_background": "#17131f"
+                      }
+                    },
+                    "logo_uploads_available": true
+                  },
+                  "info": "Change the branding of the active company (a field that is not sent stays; null clears display_name and accent_color)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.update"
+      }
+    },
+    "/organization/branding/logo": {
+      "post": {
+        "operationId": "postOrganizationBrandingLogo",
+        "summary": "Set the logo from a finished upload of the person",
+        "tags": [
+          "organizations"
+        ],
+        "description": "Needs organization.update and the plan feature branding. Upload the file first (module uploads, tus: POST /uploads/files) and send its upload id here. The type is read from the bytes: PNG, JPEG or WebP (never SVG), at most 512 KB, 64 to 2048 pixels on each side; otherwise 400 with data.errors upload_id and params.reason (not_complete, file_size, dimensions, unsupported_type). The bytes are copied, so the upload may be cleaned later. Without the module uploads: 404 reason uploads_off.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "upload_id"
+                ],
+                "properties": {
+                  "upload_id": {
+                    "type": "string",
+                    "description": "The tus id of a finished upload of yours (the last part of its address)"
+                  }
+                }
+              },
+              "example": {
+                "upload_id": "b93ce671e04da111488270d2bf320384"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationBranding"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "mode": "white_label",
+                    "level": "white_label",
+                    "applied": true,
+                    "plan": "pro",
+                    "features": {
+                      "branding": true,
+                      "white_label": true
+                    },
+                    "name": "Example Inc.",
+                    "display_name": "Example",
+                    "accent_color": "#0369a1",
+                    "hide_powered_by": true,
+                    "slug": "example",
+                    "logo": {
+                      "url": "/organization/branding/logo_file/3f9a1c5e7b2d4a6c8e0f1a2b.png",
+                      "content_type": "image/png",
+                      "width": 256,
+                      "height": 256
+                    },
+                    "on_accent": {
+                      "color": "#ffffff",
+                      "ratio": 5.93
+                    },
+                    "limits": {
+                      "logo": {
+                        "max_bytes": 524288,
+                        "min_pixels": 64,
+                        "max_pixels": 2048,
+                        "content_types": [
+                          "image/png",
+                          "image/jpeg",
+                          "image/webp"
+                        ]
+                      },
+                      "slug": {
+                        "min_length": 3,
+                        "max_length": 40,
+                        "wait_days": 90
+                      },
+                      "accent": {
+                        "min_contrast": 3,
+                        "on_accent_min_contrast": 4.5,
+                        "light_background": "#ffffff",
+                        "dark_background": "#17131f"
+                      }
+                    },
+                    "logo_uploads_available": true
+                  },
+                  "info": "Set the logo from a finished upload of the person"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.update"
+      },
+      "delete": {
+        "operationId": "deleteOrganizationBrandingLogo",
+        "summary": "Remove the logo of the active company",
+        "tags": [
+          "organizations"
+        ],
+        "description": "Needs organization.update. The company has no logo afterwards; the stored file is kept (nothing is deleted).",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationBranding"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "mode": "white_label",
+                    "level": "white_label",
+                    "applied": true,
+                    "plan": "pro",
+                    "features": {
+                      "branding": true,
+                      "white_label": true
+                    },
+                    "name": "Example Inc.",
+                    "display_name": "Example",
+                    "accent_color": "#0369a1",
+                    "hide_powered_by": true,
+                    "slug": "example",
+                    "logo": null,
+                    "on_accent": {
+                      "color": "#ffffff",
+                      "ratio": 5.93
+                    },
+                    "limits": {
+                      "logo": {
+                        "max_bytes": 524288,
+                        "min_pixels": 64,
+                        "max_pixels": 2048,
+                        "content_types": [
+                          "image/png",
+                          "image/jpeg",
+                          "image/webp"
+                        ]
+                      },
+                      "slug": {
+                        "min_length": 3,
+                        "max_length": 40,
+                        "wait_days": 90
+                      },
+                      "accent": {
+                        "min_contrast": 3,
+                        "on_accent_min_contrast": 4.5,
+                        "light_background": "#ffffff",
+                        "dark_background": "#17131f"
+                      }
+                    },
+                    "logo_uploads_available": true
+                  },
+                  "info": "Remove the logo of the active company"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.update"
+      }
+    },
+    "/organization/branding/logo_file/{file}": {
+      "get": {
+        "operationId": "getOrganizationBrandingLogoFileByFile",
+        "summary": "PUBLIC: the logo of a company as an image",
+        "tags": [
+          "organizations"
+        ],
+        "description": "No API key and no JWT (an <img> sends none). file is the last part of logo.url (24 hexadecimal characters and the extension): the address changes with every new logo, so it is kept an hour. 404 when the logo was removed or replaced, the company is closed, or its plan does not apply branding.",
+        "parameters": [
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/organization/branding/public": {
+      "get": {
+        "operationId": "getOrganizationBrandingPublic",
+        "summary": "PUBLIC: what a stranger sees of a white label company, by its slug",
+        "tags": [
+          "organizations"
+        ],
+        "description": "Needs the API key, no JWT (it feeds the sign-in page /o/{slug}/sign-in before login). It answers only the name shown, the logo, the accent color and whether the brand of the SaaS is hidden: never members, plan or state. The same 404 (reason not_found) answers a slug that does not exist, a closed company and a company whose plan does not include white label, or TENANCY.ORG_BRANDING that is not white_label. Kept 30 seconds (Cache-Control: public, max-age=30).",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The slug of the company"
+            }
+          }
+        ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationBrandingApplied"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "display_name": "Example",
+                    "logo_url": "/organization/branding/logo_file/3f9a1c5e7b2d4a6c8e0f1a2b.png",
+                    "accent_color": "#0369a1",
+                    "hide_powered_by": true
+                  },
+                  "info": "PUBLIC: what a stranger sees of a white label company, by its slug"
                 }
               }
             }
@@ -35335,6 +36006,7 @@
           "user",
           "role",
           "organization",
+          "branding",
           "support",
           "can_create_organization",
           "create_organization_denied",
@@ -35458,6 +36130,43 @@
                 ],
                 "format": "date-time",
                 "description": "When its closing is scheduled (DELETE /organization/delete with a paid period left): the moment it closes. Every member may be told; null when nothing is scheduled."
+              }
+            }
+          },
+          "branding": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "display_name",
+              "logo_url",
+              "accent_color",
+              "hide_powered_by"
+            ],
+            "description": "The branding of the active company that applies now (TENANCY.ORG_BRANDING basic or white_label and a plan that includes it): the web paints the shell with it. null in single mode, with no company, with the switch off, or when the plan does not include the feature (what the company saved is kept, not applied).",
+            "properties": {
+              "display_name": {
+                "type": "string",
+                "description": "The name the company shows: its display name, or its name"
+              },
+              "logo_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The address of the logo, relative to the API (GET it with no token); null: no logo"
+              },
+              "accent_color": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "#rrggbb; null: the color of the SaaS"
+              },
+              "hide_powered_by": {
+                "type": "boolean",
+                "description": "true: hide the brand of the SaaS (white label only)"
               }
             }
           },
@@ -37979,6 +38688,265 @@
           "updated_date": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "OrganizationBranding": {
+        "type": "object",
+        "required": [
+          "mode",
+          "level",
+          "applied",
+          "plan",
+          "features",
+          "name",
+          "display_name",
+          "accent_color",
+          "hide_powered_by",
+          "slug",
+          "logo",
+          "on_accent",
+          "limits",
+          "logo_uploads_available"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "basic",
+              "white_label"
+            ],
+            "description": "TENANCY.ORG_BRANDING (the routes answer 404 branding_off when it is off)"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "none",
+              "basic",
+              "white_label"
+            ],
+            "description": "What applies to this company now: the switch and its plan together. none: the plan does not include the feature (what it saved is kept, not applied)"
+          },
+          "applied": {
+            "type": "boolean",
+            "description": "level is not none"
+          },
+          "plan": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plan of the company (null without the module billing)"
+          },
+          "features": {
+            "type": "object",
+            "required": [
+              "branding",
+              "white_label"
+            ],
+            "properties": {
+              "branding": {
+                "type": "boolean",
+                "description": "The plan of the company includes the feature branding (without the module billing: true)"
+              },
+              "white_label": {
+                "type": "boolean",
+                "description": "The plan of the company includes the feature white_label (without the module billing: true)"
+              }
+            }
+          },
+          "name": {
+            "type": "string",
+            "description": "The name of the company"
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name it shows when it differs from its name"
+          },
+          "accent_color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "#rrggbb; it passed the contrast check when it was saved"
+          },
+          "hide_powered_by": {
+            "type": "boolean",
+            "description": "Hide the brand of the SaaS (it applies with the level white_label)"
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address of its sign-in page, /o/{slug}/sign-in (it applies with the level white_label)"
+          },
+          "logo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "url",
+              "content_type",
+              "width",
+              "height"
+            ],
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "Relative to the API, public"
+              },
+              "content_type": {
+                "type": "string"
+              },
+              "width": {
+                "type": "integer"
+              },
+              "height": {
+                "type": "integer"
+              }
+            }
+          },
+          "on_accent": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "color",
+              "ratio"
+            ],
+            "description": "The text color on the accent (black or white, the higher contrast, like ON_ACCENT auto) and its ratio",
+            "properties": {
+              "color": {
+                "type": "string"
+              },
+              "ratio": {
+                "type": "number"
+              }
+            }
+          },
+          "limits": {
+            "type": "object",
+            "required": [
+              "logo",
+              "slug",
+              "accent"
+            ],
+            "properties": {
+              "logo": {
+                "type": "object",
+                "required": [
+                  "max_bytes",
+                  "min_pixels",
+                  "max_pixels",
+                  "content_types"
+                ],
+                "properties": {
+                  "max_bytes": {
+                    "type": "integer"
+                  },
+                  "min_pixels": {
+                    "type": "integer"
+                  },
+                  "max_pixels": {
+                    "type": "integer"
+                  },
+                  "content_types": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "slug": {
+                "type": "object",
+                "required": [
+                  "min_length",
+                  "max_length",
+                  "wait_days"
+                ],
+                "properties": {
+                  "min_length": {
+                    "type": "integer"
+                  },
+                  "max_length": {
+                    "type": "integer"
+                  },
+                  "wait_days": {
+                    "type": "integer",
+                    "description": "How many days another company waits before it takes a slug this company gave up"
+                  }
+                }
+              },
+              "accent": {
+                "type": "object",
+                "required": [
+                  "min_contrast",
+                  "on_accent_min_contrast",
+                  "light_background",
+                  "dark_background"
+                ],
+                "properties": {
+                  "min_contrast": {
+                    "type": "number",
+                    "description": "WCAG 2.x ratio the accent needs against each background (3: non-text, AA)"
+                  },
+                  "on_accent_min_contrast": {
+                    "type": "number",
+                    "description": "WCAG 2.x ratio of the text on the accent (4.5: normal text, AA)"
+                  },
+                  "light_background": {
+                    "type": "string"
+                  },
+                  "dark_background": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "logo_uploads_available": {
+            "type": "boolean",
+            "description": "The module uploads is on, so the logo can be set"
+          }
+        }
+      },
+      "OrganizationBrandingApplied": {
+        "type": "object",
+        "required": [
+          "display_name",
+          "logo_url",
+          "accent_color",
+          "hide_powered_by"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "description": "The name the company shows: its display name, or its name"
+          },
+          "logo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address of the logo (relative to the API: GET it with no token); null: no logo"
+          },
+          "accent_color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "#rrggbb; null: the color of the SaaS"
+          },
+          "hide_powered_by": {
+            "type": "boolean",
+            "description": "true: hide the brand of the SaaS (white label only)"
           }
         }
       },

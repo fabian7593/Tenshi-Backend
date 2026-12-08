@@ -584,6 +584,7 @@
           "tenshi/builtin/organization/OrganizationsModule.ts"
         ],
         "routers": [
+          "tenshi/builtin/organization/routers/OrganizationBrandingRoutes.ts",
           "tenshi/builtin/organization/routers/OrganizationConsoleRoutes.ts",
           "tenshi/builtin/organization/routers/OrganizationInvitationRoutes.ts",
           "tenshi/builtin/organization/routers/OrganizationMemberRoutes.ts",
@@ -591,6 +592,7 @@
           "tenshi/builtin/organization/routers/OrganizationRoutes.ts"
         ],
         "controllers": [
+          "tenshi/builtin/organization/controllers/OrganizationBrandingController.ts",
           "tenshi/builtin/organization/controllers/OrganizationConsoleController.ts",
           "tenshi/builtin/organization/controllers/OrganizationController.ts",
           "tenshi/builtin/organization/controllers/OrganizationInvitationController.ts",
@@ -600,6 +602,7 @@
         "services": [
           "tenshi/builtin/organization/services/InvitationService.ts",
           "tenshi/builtin/organization/services/MemberService.ts",
+          "tenshi/builtin/organization/services/OrganizationBranding.ts",
           "tenshi/builtin/organization/services/OrganizationClosingService.ts",
           "tenshi/builtin/organization/services/OrganizationCreation.ts",
           "tenshi/builtin/organization/services/OrganizationRoleService.ts",
@@ -741,6 +744,36 @@
         },
         {
           "method": "GET",
+          "path": "/organization/branding",
+          "access": "organization.update"
+        },
+        {
+          "method": "PUT",
+          "path": "/organization/branding",
+          "access": "organization.update"
+        },
+        {
+          "method": "DELETE",
+          "path": "/organization/branding/logo",
+          "access": "organization.update"
+        },
+        {
+          "method": "POST",
+          "path": "/organization/branding/logo",
+          "access": "organization.update"
+        },
+        {
+          "method": "GET",
+          "path": "/organization/branding/logo_file/{file}",
+          "access": "public"
+        },
+        {
+          "method": "GET",
+          "path": "/organization/branding/public",
+          "access": "public"
+        },
+        {
+          "method": "GET",
           "path": "/organization/close_preview",
           "access": "organization.close"
         },
@@ -822,6 +855,7 @@
       "tables": [
         "organization_invitations",
         "organization_members",
+        "organization_retired_slugs",
         "organization_support_visits",
         "organizations"
       ],

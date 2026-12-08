@@ -36,7 +36,14 @@ export type OrganizationRuleCode =
     | "custom_roles_disabled" // 409: TENANCY.ORG_CUSTOM_ROLES is off
     | "not_customized"        // 409: the role has no copy of the company to reset
     | "roles_limit"           // 409: the company has the most roles of its own already
-    | "seats_limit";          // 402: the plan limit "members" (active members + pending invitations) is reached
+    | "seats_limit"           // 402: the plan limit "members" (active members + pending invitations) is reached
+    | "branding_off"          // 404: TENANCY.ORG_BRANDING is off, so the branding routes do not exist
+    | "white_label_off"       // 404: the change is of white label and TENANCY.ORG_BRANDING is not white_label
+    | "uploads_off"           // 404: the logo comes from an upload and the module uploads is off
+    | "feature_not_in_plan"   // 402: the plan of the company does not include the feature (branding or white_label)
+    | "low_contrast"          // 400: the accent color does not reach the contrast of WCAG AA (data.details says which theme)
+    | "slug_taken"            // 409: another company has that slug
+    | "slug_retired";         // 409: another company gave that slug up not long ago and it waits (data.available_at)
 
 /** A rule of the organizations that refuses the request. The message is safe to show. */
 export class OrganizationRuleError extends RuleError<OrganizationRuleCode> {}

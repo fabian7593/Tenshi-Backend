@@ -232,6 +232,9 @@ export class ConstMessagesJson {
     public static readonly ROLES_KEEP_CLIENT_PERMISSIONS: string = "ROLES_KEEP_CLIENT_PERMISSIONS";
     public static readonly ORGANIZATION_CREATED: string = "ORGANIZATION_CREATED";
     public static readonly ORGANIZATION_UPDATED: string = "ORGANIZATION_UPDATED";
+    public static readonly ORGANIZATION_BRANDING: string = "ORGANIZATION_BRANDING";
+    public static readonly ORGANIZATION_BRANDING_UPDATED: string = "ORGANIZATION_BRANDING_UPDATED";
+    public static readonly ORGANIZATION_BRANDING_PUBLIC: string = "ORGANIZATION_BRANDING_PUBLIC";
     public static readonly ORGANIZATION_CLOSED: string = "ORGANIZATION_CLOSED";
     public static readonly ORGANIZATION_CLOSING_SCHEDULED: string = "ORGANIZATION_CLOSING_SCHEDULED";
     public static readonly ORGANIZATION_CLOSING_CANCELED: string = "ORGANIZATION_CLOSING_CANCELED";

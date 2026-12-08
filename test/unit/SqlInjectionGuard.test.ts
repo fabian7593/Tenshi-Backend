@@ -107,6 +107,9 @@ const SAFE = /^(?:[A-Z][A-Z0-9_]*|quoteIdentifier\([^)]*\)|vectorColumnDefinitio
 
 /** Reviewed: code, never data from a request or the database. */
 const REVIEWED: Record<string, Record<string, string>> = {
+    'tenshi/builtin/organization/repositories/OrganizationRepositories.ts': {
+        "assignments": "column names from the fixed list BRANDING_COLUMNS through quoteIdentifier (never the keys of the request); the values go as parameters",
+    },
     'tenshi/tenancy/BillingOwnerMove.ts': {
         "t.sql": "a fragment written by this file (a join through the owner membership, fixed table names); the owners go as parameters",
         "t.target": "a fragment written by this file (a join through the owner membership, fixed table names); the owners go as parameters",

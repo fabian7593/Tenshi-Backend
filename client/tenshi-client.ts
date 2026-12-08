@@ -304,6 +304,7 @@ export interface SessionContext {
     user: { id: string; email: string; name: string };
     role: { code: string; name: string | null; level: number; system_key: string | null };
     organization: { id: string; name: string | null; role: string; closes_at: string | null } | null;
+    branding: { display_name: string; logo_url: string | null; accent_color: string | null; hide_powered_by: boolean } | null;
     support: { mode: string; until: string; reason: string; organization_id: string } | null;
     permissions: Array<{ key: string; scope: string }>;
     ui: Array<string>;
@@ -682,6 +683,30 @@ export interface OrganizationDetail {
     suspended_reason: string | null;
     created_date: string;
     updated_date: string;
+}
+
+export interface OrganizationBranding {
+    mode: string;
+    level: string;
+    applied: boolean;
+    plan: string | null;
+    features: { branding: boolean; white_label: boolean };
+    name: string;
+    display_name: string | null;
+    accent_color: string | null;
+    hide_powered_by: boolean;
+    slug: string | null;
+    logo: { url: string; content_type: string; width: number; height: number } | null;
+    on_accent: { color: string; ratio: number } | null;
+    limits: { logo: { max_bytes: number; min_pixels: number; max_pixels: number; content_types: Array<string> }; slug: { min_length: number; max_length: number; wait_days: number }; accent: { min_contrast: number; on_accent_min_contrast: number; light_background: string; dark_background: string } };
+    logo_uploads_available: boolean;
+}
+
+export interface OrganizationBrandingApplied {
+    display_name: string;
+    logo_url: string | null;
+    accent_color: string | null;
+    hide_powered_by: boolean;
 }
 
 export interface OrganizationClosePreview {
@@ -1951,6 +1976,36 @@ export class TenshiClient {
     /** Create an organization (its creator becomes its owner) */
     postOrganizationAdd(options: { body: OrganizationInput }): Promise<ApiEnvelope<OrganizationDetail>> {
         return this.request<ApiEnvelope<OrganizationDetail>>("POST", "/organization/add", options);
+    }
+
+    /** The branding of the active company: what it saved, what applies now and the limits */
+    getOrganizationBranding(): Promise<ApiEnvelope<OrganizationBranding>> {
+        return this.request<ApiEnvelope<OrganizationBranding>>("GET", "/organization/branding");
+    }
+
+    /** Change the branding of the active company (a field that is not sent stays; null clears display_name and accent_color) */
+    putOrganizationBranding(options: { query: { id: string | number }; body: { display_name: string | null; accent_color: string | null; hide_powered_by: boolean; slug: string } }): Promise<ApiEnvelope<OrganizationBranding>> {
+        return this.request<ApiEnvelope<OrganizationBranding>>("PUT", "/organization/branding", options);
+    }
+
+    /** Set the logo from a finished upload of the person */
+    postOrganizationBrandingLogo(options: { body: { upload_id: string } }): Promise<ApiEnvelope<OrganizationBranding>> {
+        return this.request<ApiEnvelope<OrganizationBranding>>("POST", "/organization/branding/logo", options);
+    }
+
+    /** Remove the logo of the active company */
+    deleteOrganizationBrandingLogo(): Promise<ApiEnvelope<OrganizationBranding>> {
+        return this.request<ApiEnvelope<OrganizationBranding>>("DELETE", "/organization/branding/logo");
+    }
+
+    /** PUBLIC: the logo of a company as an image */
+    getOrganizationBrandingLogoFileByFile(options: { params: { file: string } }): Promise<unknown> {
+        return this.request<unknown>("GET", "/organization/branding/logo_file/{file}", options);
+    }
+
+    /** PUBLIC: what a stranger sees of a white label company, by its slug */
+    getOrganizationBrandingPublic(options: { query: { slug: string } }): Promise<ApiEnvelope<OrganizationBrandingApplied>> {
+        return this.request<ApiEnvelope<OrganizationBrandingApplied>>("GET", "/organization/branding/public", options);
     }
 
     /** What closing the organization would do (changes nothing) */

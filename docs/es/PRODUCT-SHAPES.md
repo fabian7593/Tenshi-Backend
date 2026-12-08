@@ -116,7 +116,7 @@ Igual que `team`, para un producto que compran equipos **y** una persona sola. L
 
 ## 5. Forma agencia (reservada)
 
-La forma agencia es una empresa que atiende a sus propios clientes y le da a cada uno un espacio de trabajo bajo ella. Está **reservada**: `TENANCY.SUB_ACCOUNTS` y `TENANCY.ORG_BRANDING` (`"off"`, `"basic"`, `"white_label"`) existen en la configuración y en `GET /app/capabilities`, pero **todavía nada los lee**. Si hoy eliges `agency` obtienes `team` con `shape` igual a `agency` en las capacidades. No vendas una función de agencia hasta que esté construida; el estado está en el [CHANGELOG](../../CHANGELOG.md).
+La forma agencia es una empresa que atiende a sus propios clientes y le da a cada uno un espacio de trabajo bajo ella. Está **reservada**: `TENANCY.SUB_ACCOUNTS` existe en la configuración y en `GET /app/capabilities`, pero **todavía nada lo lee** (la marca de una empresa, `TENANCY.ORG_BRANDING`, ya está construida: [Multi-tenant 3.6](modules/multi-tenant.md#36-marca-y-marca-blanca-21l1)). Si hoy eliges `agency` obtienes `team` con `shape` igual a `agency` en las capacidades. No vendas una función de agencia hasta que esté construida; el estado está en el [CHANGELOG](../../CHANGELOG.md).
 
 ## 6. Los interruptores de las empresas, uno por uno
 
@@ -134,7 +134,7 @@ Todos están bajo `TENANCY` en `tenshi-config.json`. Aplican solo en `multi` (`G
 | `SIGNUP_CREATES_ORGANIZATION` | `false` (el instalador pone `true` en las formas de equipo) | Pista para la web: pedir la primera empresa después del registro. |
 | `SEATS` | `true` | El límite `members` del plan cuenta miembros más invitaciones pendientes. Necesita `billing`. |
 | `ORG_CUSTOM_ROLES` | `false` | Cada empresa edita sus plantillas de rol y crea roles propios. |
-| `ORG_BRANDING` | `"off"` | Reservada: todavía nada la lee. |
+| `ORG_BRANDING` | `"off"` | `off`, `basic` (logo, color, nombre para mostrar) o `white_label` (además oculta «powered by», un slug, el nombre del remitente). [Multi-tenant 3.6](modules/multi-tenant.md#36-marca-y-marca-blanca-21l1). |
 | `SUB_ACCOUNTS` | `false` | Reservada: todavía nada la lee. |
 
 La tabla completa, con el tipo y si cada clave es en vivo, está en [Configuración](CONFIGURATION.md#tenancy). Apagar un interruptor nunca borra datos: al encenderlo otra vez todo vuelve.

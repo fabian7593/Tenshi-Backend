@@ -314,6 +314,8 @@ sequenceDiagram
 
 **Routes and permissions.** `upload.create | get_all | get_by_id | update | delete` (module `UPLOAD`, clients with scope "own", admins see all inside their organization). The routes are listed in the comment of `tenshi/builtin/uploads/routers/UploadRoutes.ts`. The tus routes are protocol routes marked `noProbe()` and described with `describe()` so they appear in the OpenAPI ([OpenAPI and the generator](openapi-and-generator.md)).
 
+**The logo of a company (2.1l.1).** `POST /organization/branding/logo` takes the `upload_id` of a finished upload of the person in the active company, reads the real type from its bytes (PNG, JPEG or WebP; not SVG), checks 512 KB and 64 to 2048 pixels per side, and **copies** it to `organization-logos/<random>.<ext>` in the same storage. The upload can then be deleted. See [Multi-tenant 3.6](multi-tenant.md#36-branding-and-white-label-21l1).
+
 ### The S3 SDK and the checksums
 
 The S3 storage uses the AWS SDK for JavaScript v3. Since version 3.729 the SDK adds a CRC checksum to every request by default, and many S3-compatible services (MinIO, Ceph, R2 and others) do not accept it. When `FILE_STORAGE.AWS.ENDPOINT` is set, Tenshi creates the client with `requestChecksumCalculation` and `responseChecksumValidation` set to `WHEN_REQUIRED`; on AWS itself the defaults of the SDK stay.

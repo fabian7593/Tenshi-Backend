@@ -116,7 +116,7 @@ The same as `team`, for a product that is bought by teams **and** by one person 
 
 ## 5. Shape agency (reserved)
 
-The agency shape is a company that serves its own clients and gives each one a workspace under it. It is **reserved**: `TENANCY.SUB_ACCOUNTS` and `TENANCY.ORG_BRANDING` (`"off"`, `"basic"`, `"white_label"`) exist in the configuration and in `GET /app/capabilities`, but **nothing reads them yet**. If you choose `agency` today you get `team` with a `shape` of `agency` in the capabilities. Do not sell an agency feature until it is built; the status is in the [CHANGELOG](../../CHANGELOG.md).
+The agency shape is a company that serves its own clients and gives each one a workspace under it. It is **reserved**: `TENANCY.SUB_ACCOUNTS` exists in the configuration and in `GET /app/capabilities`, but **nothing reads it yet** (the branding of a company, `TENANCY.ORG_BRANDING`, is built: [Multi-tenant 3.6](modules/multi-tenant.md#36-branding-and-white-label-21l1)). If you choose `agency` today you get `team` with a `shape` of `agency` in the capabilities. Do not sell an agency feature until it is built; the status is in the [CHANGELOG](../../CHANGELOG.md).
 
 ## 6. The switches of a company, one by one
 
@@ -134,7 +134,7 @@ All of them live under `TENANCY` in `tenshi-config.json`. They apply only in `mu
 | `SIGNUP_CREATES_ORGANIZATION` | `false` (the installer sets `true` for team shapes) | Hint for the web: ask for the first company after sign-up. |
 | `SEATS` | `true` | The plan limit `members` counts members plus pending invitations. Needs `billing`. |
 | `ORG_CUSTOM_ROLES` | `false` | Each company edits its role templates and makes roles of its own. |
-| `ORG_BRANDING` | `"off"` | Reserved: nothing reads it yet. |
+| `ORG_BRANDING` | `"off"` | `off`, `basic` (logo, color, display name) or `white_label` (also hides "powered by", a slug, the sender name). [Multi-tenant 3.6](modules/multi-tenant.md#36-branding-and-white-label-21l1). |
 | `SUB_ACCOUNTS` | `false` | Reserved: nothing reads it yet. |
 
 The full table, with the type and whether each key is live, is in [Configuration](CONFIGURATION.md#tenancy). A switch turned off never deletes data: turn it on again and everything is back.

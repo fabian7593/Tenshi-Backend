@@ -36,6 +36,7 @@ Every ADR has the same format: **Status**, **Context**, **Decision**, **Alternat
 | [0026](0026-card-on-file-and-the-two-ways-to-renew.md) | Tenshi charges the card on file for providers with no subscriptions, and a recurring plan renews by itself or is paid by hand | Billing |
 | [0027](0027-pause-and-end-subscriptions-at-the-provider.md) | A subscription the provider renews is paused, re-priced or ended at the provider, and a failure there never blocks the company | Billing |
 | [0028](0028-one-next-charge-and-the-paid-next-period.md) | One function says what the next period costs, and a period paid ahead keeps its plan until the old end | Billing |
+| [0029](0029-company-branding-slug-and-contrast.md) | Company branding: the plan decides the level, the slug is stable and held after it is given up, and the color must pass a contrast check | Multi-tenant |
 
 ## How to write a new ADR
 

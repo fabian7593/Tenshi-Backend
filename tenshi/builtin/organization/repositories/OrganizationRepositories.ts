@@ -6,6 +6,10 @@ import { OrganizationSupportVisit, SupportMode } from "@TenshiJS/entity/Organiza
 import { SelectQueryBuilder } from "typeorm";
 import { ListQuery, applyListQuery, ensureListJoin } from "@TenshiJS/generics/ListQuery";
 import { MEMBER_LIST } from "@TenshiJS/generics/CoreListSpecs";
+import { quoteIdentifier } from "@TenshiJS/persistance/MigrationHelpers";
+
+/** The branding columns saveBranding may write: the only names that reach its SQL. */
+const BRANDING_COLUMNS = ["slug", "display_name", "accent_color", "hide_powered_by", "logo_storage_key", "logo_content_type", "logo_width", "logo_height"] as const;
 
 /*
     The repositories of the module organizations (multi-tenant). Every method runs inside
@@ -46,6 +50,57 @@ export class OrganizationRepository extends GenericRepository {
             "SELECT id FROM organizations WHERE status IN ('active', 'suspended') AND is_deleted = 0 AND closing_at IS NOT NULL AND closing_at <= ? ORDER BY closing_at LIMIT ?",
             [now, limit]);
         return rows.map(row => row.id);
+    }
+
+    /** 2.1l.1: the row of the organization [id] with its branding columns, or null (it never says whether a closed one exists: the callers decide). */
+    async findBranding(id: string): Promise<Organization | null> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query("SELECT * FROM organizations WHERE id = ? AND is_deleted = 0 LIMIT 1", [id]);
+        return rows.length > 0 ? Object.assign(new Organization(), { ...rows[0], hide_powered_by: Number(rows[0].hide_powered_by) === 1 }) : null;
+    }
+
+    /** 2.1l.1: the organization that has [slug], or null. */
+    async findBySlug(slug: string): Promise<Organization | null> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query("SELECT * FROM organizations WHERE slug = ? AND is_deleted = 0 LIMIT 1", [slug]);
+        return rows.length > 0 ? Object.assign(new Organization(), { ...rows[0], hide_powered_by: Number(rows[0].hide_powered_by) === 1 }) : null;
+    }
+
+    /** 2.1l.1: writes the branding columns in [fields] (null is a value: it clears the column). */
+    async saveBranding(id: string, fields: Partial<Pick<Organization, "slug" | "display_name" | "accent_color" | "hide_powered_by" | "logo_storage_key" | "logo_content_type" | "logo_width" | "logo_height">>): Promise<void> {
+        // The column names come from this fixed list, never from the keys of [fields]: only the values go as parameters
+        const names = BRANDING_COLUMNS.filter(name => Object.prototype.hasOwnProperty.call(fields, name));
+        if (names.length === 0) return;
+        const manager = await this.getEntityManager();
+        const values = names.map(name => {
+            const value = (fields as Record<string, unknown>)[name];
+            return typeof value === "boolean" ? (value ? 1 : 0) : value;
+        });
+        const assignments = names.map(name => `${quoteIdentifier(name)} = ?`).join(", ");
+        await manager.query(`UPDATE organizations SET ${assignments} WHERE id = ?`, [...values, id]);
+    }
+
+    /** 2.1l.1: every slug in use or retired since [since] (so a new company never takes one that waits). */
+    async unavailableSlugs(since: Date): Promise<Set<string>> {
+        const manager = await this.getEntityManager();
+        const used: Array<{ slug: string }> = await manager.query("SELECT slug FROM organizations WHERE slug IS NOT NULL");
+        const waiting: Array<{ slug: string }> = await manager.query("SELECT DISTINCT slug FROM organization_retired_slugs WHERE retired_at > ?", [since]);
+        return new Set([...used, ...waiting].map(row => String(row.slug)));
+    }
+
+    /** 2.1l.1: when [slug] stops waiting for another company than [organizationId] (null: nothing holds it back). */
+    async slugWaitsUntil(slug: string, organizationId: string, since: Date, waitDays: number): Promise<Date | null> {
+        const manager = await this.getEntityManager();
+        const rows: Array<{ retired_at: Date }> = await manager.query(
+            "SELECT MAX(retired_at) AS retired_at FROM organization_retired_slugs WHERE slug = ? AND organization_id <> ? AND retired_at > ?", [slug, organizationId, since]);
+        const last = rows[0]?.retired_at;
+        return last ? new Date(new Date(last).getTime() + waitDays * 86_400_000) : null;
+    }
+
+    /** 2.1l.1: [organizationId] gave up [slug] now (another company waits before it takes it). */
+    async retireSlug(slug: string, organizationId: string, now: Date): Promise<void> {
+        const manager = await this.getEntityManager();
+        await manager.query("INSERT INTO organization_retired_slugs (slug, organization_id, retired_at) VALUES (?, ?, ?)", [slug, organizationId, now]);
     }
 
     /** B7: how many active members the organization has (they lose access when it closes). */

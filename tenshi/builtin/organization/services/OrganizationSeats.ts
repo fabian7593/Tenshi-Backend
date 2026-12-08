@@ -46,7 +46,7 @@ export function seatsEnforced(): boolean {
 }
 
 /** The plan of [organizationId]: the one of its current subscription (when it still exists), else the default plan. */
-async function planOf(organizationId: string): Promise<string | null> {
+export async function planOf(organizationId: string): Promise<string | null> {
     const current = await new SubscriptionRepository().currentOf(organizationId);
     return current && (await getPlan(current.plan_code)) ? current.plan_code : defaultPlanCode();
 }

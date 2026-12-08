@@ -15,6 +15,8 @@ export type OrganizationStatus = "active" | "suspended" | "closed";
 @Entity("organizations")
 @Index("IDX_organizations_status", ["status"])
 @Index("IDX_organizations_closing_at", ["status", "closing_at"])
+@Index("UQ_organizations_slug", ["slug"], { unique: true })
+@Index("IDX_organizations_logo", ["logo_storage_key"])
 export class Organization {
   /** A random UUID (the claim "org" of the tokens) */
   @PrimaryColumn({ type: "varchar", length: 36 })
@@ -59,6 +61,43 @@ export class Organization {
   /** B7: the subscription whose cancel at the end of the period the closing set (so undoing it can resume it); null = none */
   @Column({ type: "int", unsigned: true, nullable: true, default: null })
   closing_subscription_id: number | null;
+
+  /**
+   * 2.1l.1, branding (TENANCY.ORG_BRANDING): what the company shows. It is always kept; whether it is applied depends on the
+   * switch and the plan (a lower plan stops applying it and never erases it).
+   * The slug is the address of its sign-in page (white_label); unique; made for every company, a retired one waits
+   * (table organization_retired_slugs) before another company may take it.
+   */
+  @Column({ type: "varchar", length: 40, nullable: true, default: null })
+  slug: string | null;
+
+  /** The name the company shows when it differs from its name; null: the name */
+  @Column({ type: "varchar", length: 150, nullable: true, default: null })
+  display_name: string | null;
+
+  /** The accent color as "#rrggbb" (it passed the contrast check when it was saved); null: the one of the SaaS */
+  @Column({ type: "varchar", length: 7, nullable: true, default: null })
+  accent_color: string | null;
+
+  /** white_label: hide the "powered by" of the SaaS */
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
+  hide_powered_by: boolean;
+
+  /**
+   * The logo: the key of the file in the storage ("organization-logos/<24 hex>.<ext>": a copy made from a finished upload; the
+   * random part is the public address of the logo, so it never shows the id of the company), its type and size; null: no logo
+   */
+  @Column({ type: "varchar", length: 200, nullable: true, default: null })
+  logo_storage_key: string | null;
+
+  @Column({ type: "varchar", length: 50, nullable: true, default: null })
+  logo_content_type: string | null;
+
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  logo_width: number | null;
+
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  logo_height: number | null;
 
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;

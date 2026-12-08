@@ -6,6 +6,8 @@ import { Organization } from "@TenshiJS/entity/Organization";
 import { OrganizationMember } from "@TenshiJS/entity/OrganizationMember";
 import { OrganizationInvitation } from "@TenshiJS/entity/OrganizationInvitation";
 import { OrganizationSupportVisit } from "@TenshiJS/entity/OrganizationSupportVisit";
+import { OrganizationRetiredSlug } from "@TenshiJS/entity/OrganizationRetiredSlug";
+import OrganizationBrandingRoutes from "@TenshiJS/builtin/organization/routers/OrganizationBrandingRoutes";
 import OrganizationRoutes from "@TenshiJS/builtin/organization/routers/OrganizationRoutes";
 import OrganizationConsoleRoutes from "@TenshiJS/builtin/organization/routers/OrganizationConsoleRoutes";
 import OrganizationMemberRoutes from "@TenshiJS/builtin/organization/routers/OrganizationMemberRoutes";
@@ -32,8 +34,8 @@ export const organizationsModule = defineModule({
     enabledByDefault: true,
     activeWhen: () => isMultiTenant(),
     disabledMessage: ConstMessagesJson.ORGANIZATIONS_SINGLE_MODE,
-    routes: () => [new OrganizationRoutes(), new OrganizationConsoleRoutes(), new OrganizationMemberRoutes(), new OrganizationInvitationRoutes(), new OrganizationRoleRoutes()],
-    entities: [Organization, OrganizationMember, OrganizationInvitation, OrganizationSupportVisit],
+    routes: () => [new OrganizationRoutes(), new OrganizationConsoleRoutes(), new OrganizationMemberRoutes(), new OrganizationInvitationRoutes(), new OrganizationRoleRoutes(), new OrganizationBrandingRoutes()],
+    entities: [Organization, OrganizationMember, OrganizationInvitation, OrganizationSupportVisit, OrganizationRetiredSlug],
     migrations: [coreModuleMigrationsDir("organization")],
     tenantEntities: [
         { entity: OrganizationMember, column: "organization_id" },
@@ -63,8 +65,8 @@ export const organizationsModule = defineModule({
         {
             key: ORGANIZATION_PERMISSIONS.UPDATE, description: "Rename the active organization", grantTo: ["admin", "owner"],
             texts: {
-                en: { name: "Edit the organization", description: "Change the name of the organization." },
-                es: { name: "Editar la organización", description: "Cambiar el nombre de la organización." },
+                en: { name: "Edit the organization", description: "Change the name of the organization and, when branding is on, its logo, color, display name and sign-in address." },
+                es: { name: "Editar la organización", description: "Cambiar el nombre de la organización y, si la marca está activa, su logo, color, nombre para mostrar y dirección de entrada." },
             },
         },
         {

@@ -3,6 +3,7 @@ import { RuleAnswer, RuleTable, dataOf, textOf } from "@TenshiJS/errors/answerRu
 import { TenantRequiredError } from "@TenshiJS/tenancy/TenantContext";
 import { ROLE_RULES } from "@TenshiJS/builtin/role/utils/RoleErrorRules";
 import { SeatsInfo, SeatsLimitError } from "@TenshiJS/builtin/organization/services/OrganizationSeats";
+import { BrandingContrastError, BrandingPlanError, SlugWaitError } from "@TenshiJS/builtin/organization/services/OrganizationBranding";
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
 /*
@@ -39,6 +40,22 @@ export const ORGANIZATION_RULES: RuleTable[] = [
             // The plan limit of members: 402 like the other limits, with the numbers the screen shows
             seats_limit: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, textOf(error, httpExec),
                 { reason: 'seats_limit', metric: 'members', ...seatsData((error as SeatsLimitError).seats) }),
+            // 2.1l.1, branding: the switch is off (404), the plan lacks the feature (402), the accent fails the contrast (400, per theme)
+            branding_off: withReason(ConstStatusJson.NOT_FOUND),
+            white_label_off: withReason(ConstStatusJson.NOT_FOUND),
+            uploads_off: withReason(ConstStatusJson.NOT_FOUND),
+            feature_not_in_plan: (error, httpExec) => {
+                const plan = error as BrandingPlanError;
+                return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, textOf(error, httpExec),
+                    { reason: "feature_not_in_plan", feature: plan.feature, plan: plan.plan, upgrade_available: plan.upgradeAvailable });
+            },
+            low_contrast: (error, httpExec) => {
+                const { contrast } = error as BrandingContrastError;
+                return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.VALIDATIONS, textOf(error, httpExec),
+                    dataOf(error, { reason: "low_contrast", field: "accent_color", details: contrast.themes.map(theme => ({ theme: theme.theme, ok: theme.ok, reason: theme.reason, ratio: theme.ratio, required: theme.required, background: theme.background })), on_accent: contrast.on_accent }));
+            },
+            slug_retired: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.CONFLICT, textOf(error, httpExec),
+                dataOf(error, { reason: "slug_retired", available_at: (error as SlugWaitError).availableAt.toISOString() })),
         },
         otherwise: withReason(ConstStatusJson.CONFLICT),
     },

@@ -315,6 +315,8 @@ sequenceDiagram
 
 **Rutas y permisos.** `upload.create | get_all | get_by_id | update | delete` (módulo `UPLOAD`, los clientes con alcance «own» (solo lo propio), los administradores ven todo dentro de su organización). Las rutas están listadas en el comentario de `tenshi/builtin/uploads/routers/UploadRoutes.ts`. Las rutas de tus son rutas de protocolo marcadas con `noProbe()` y descritas con `describe()` para que aparezcan en OpenAPI ([OpenAPI y el generador](openapi-and-generator.md)).
 
+**El logo de una empresa (2.1l.1).** `POST /organization/branding/logo` recibe el `upload_id` de una subida terminada de la persona en la empresa activa, lee el tipo real de sus bytes (PNG, JPEG o WebP; no SVG), comprueba 512 KB y de 64 a 2048 píxeles por lado, y la **copia** a `organization-logos/<al-azar>.<ext>` en el mismo almacenamiento. Después la subida se puede borrar. Mira [Multi-tenant 3.6](multi-tenant.md#36-marca-y-marca-blanca-21l1).
+
 ### El SDK de S3 y los checksums
 
 El almacenamiento S3 usa el AWS SDK para JavaScript v3. Desde la versión 3.729 el SDK agrega un checksum CRC a cada petición por defecto, y muchos servicios compatibles con S3 (MinIO, Ceph, R2 y otros) no lo aceptan. Cuando `FILE_STORAGE.AWS.ENDPOINT` tiene valor, Tenshi crea el cliente con `requestChecksumCalculation` y `responseChecksumValidation` en `WHEN_REQUIRED`; en AWS mismo se quedan los valores por defecto del SDK.

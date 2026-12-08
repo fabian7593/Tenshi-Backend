@@ -50,7 +50,7 @@ const maybeText = () => ({ type: ["string", "null"] });
 /** The "data" of GET /me/context. */
 const CONTEXT_SCHEMA = namedSchema("SessionContext", {
     type: "object",
-    required: ["user", "role", "organization", "support", "can_create_organization", "create_organization_denied", "pending_invitations", "permissions", "ui", "modules", "tenancy", "preferences", "sessions", "plan_intent", "consents_missing"],
+    required: ["user", "role", "organization", "branding", "support", "can_create_organization", "create_organization_denied", "pending_invitations", "permissions", "ui", "modules", "tenancy", "preferences", "sessions", "plan_intent", "consents_missing"],
     properties: {
         can_create_organization: {
             type: "boolean",
@@ -77,6 +77,16 @@ const CONTEXT_SCHEMA = namedSchema("SessionContext", {
                     type: ["string", "null"], format: "date-time",
                     description: "When its closing is scheduled (DELETE /organization/delete with a paid period left): the moment it closes. Every member may be told; null when nothing is scheduled.",
                 },
+            },
+        },
+        branding: {
+            type: ["object", "null"], required: ["display_name", "logo_url", "accent_color", "hide_powered_by"],
+            description: "The branding of the active company that applies now (TENANCY.ORG_BRANDING basic or white_label and a plan that includes it): the web paints the shell with it. null in single mode, with no company, with the switch off, or when the plan does not include the feature (what the company saved is kept, not applied).",
+            properties: {
+                display_name: text("The name the company shows: its display name, or its name"),
+                logo_url: { type: ["string", "null"], description: "The address of the logo, relative to the API (GET it with no token); null: no logo" },
+                accent_color: { type: ["string", "null"], description: "#rrggbb; null: the color of the SaaS" },
+                hide_powered_by: { type: "boolean", description: "true: hide the brand of the SaaS (white label only)" },
             },
         },
         support: {
@@ -117,6 +127,7 @@ const CONTEXT_EXAMPLE = {
     user: { id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", email: "ana@example.com", name: "Ana Ejemplo" },
     role: { code: "admin", name: "Administrator", level: 60, system_key: "admin" },
     organization: { id: "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70", name: "Example Inc.", role: "admin", closes_at: null },
+    branding: null,
     support: null,
     can_create_organization: true,
     create_organization_denied: null,

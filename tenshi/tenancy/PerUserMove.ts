@@ -3,6 +3,7 @@ import { DataSource, EntityManager } from "typeorm";
 import type { ModuleRegistry } from "tenshi/modules/ModuleRegistry";
 import { quoteIdentifier } from "tenshi/persistance/MigrationHelpers";
 import { billingOwnedTables } from "tenshi/tenancy/BillingOwnerMove";
+import { fillMissingSlugs } from "tenshi/tenancy/OrgSlugFill";
 
 /*
     The part of `npm run tenancy:to-multi --strategy=per-user` that is about rows (the command is in
@@ -248,6 +249,8 @@ export async function runPerUser(manager: EntityManager, infosList: TenantTableI
         organizationsCreated += batch.length;
         membershipsCreated += Number(inserted?.affectedRows ?? batch.length);
     }
+    // 2.1l.1: every company has a slug (the address of its sign-in page)
+    if (organizationsCreated > 0) await fillMissingSlugs(manager);
 
     const rowsFilled: Array<{ table: string; rows: number }> = [];
     const leftOut: LeftOutRows[] = [];

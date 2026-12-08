@@ -290,6 +290,8 @@ Un módulo que tiene que avisarle algo a la gente llama a `noticeUsers(userIds, 
 
 Las rutas de invitaciones **ahora sí envían el correo** (`organizationInvitationEmail`): `POST /organization_invitation/add` y `.../:id/resend` aceptan `send_email` (por defecto `true`; `false` solo devuelve el enlace).
 
+**El nombre del remitente de una empresa (2.1l.1).** Con `TENANCY.ORG_BRANDING` encendido, el correo de invitación nombra a la empresa con su nombre para mostrar, y cuando la empresa tiene el nivel `white_label` el correo además llega de ese nombre: `sendAccountEmail` y `sendTemplatedEmail` reciben un `fromName` opcional, que pasa por la misma limpieza de cualquier nombre de remitente (se quitan saltos de línea, comillas y paréntesis angulares). La **dirección** nunca cambia: es la de `EMAIL.EMAIL_FROM`, porque enviar desde una dirección que la app no controla falla en SPF y DKIM. Solo las invitaciones lo usan; los recibos, los correos de seguridad y los avisos de la plataforma conservan el nombre de la plataforma. Mira [Multi-tenant 3.6](multi-tenant.md#36-marca-y-marca-blanca-21l1).
+
 ## 4. Por qué se hizo así
 
 - **Decisión:** el proveedor de correo es una interfaz más una fábrica, y un proveedor al que le falta configuración baja a `log`. Mira el [ADR 0008](../adr/0008-modules-as-single-source-of-truth.md): cada módulo declara sus rutas y permisos en un solo lugar (`defineModule`), y el proveedor de correo sigue la misma forma Adapter + Factory que los adaptadores de base de datos.
