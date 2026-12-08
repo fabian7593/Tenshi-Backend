@@ -119,4 +119,13 @@ export class OrganizationSuspensionService {
     }
 }
 
-export const organizationSuspensionService = new OrganizationSuspensionService();
+let shared: OrganizationSuspensionService | null = null;
+
+/**
+ * The shared instance, made on its first use. Made at import time it would open the database as a side effect of an
+ * import (the installer loads every module to read the catalog): see test/unit/ImportWithoutDatabase.test.ts.
+ */
+export function organizationSuspensionService(): OrganizationSuspensionService {
+    shared ??= new OrganizationSuspensionService();
+    return shared;
+}

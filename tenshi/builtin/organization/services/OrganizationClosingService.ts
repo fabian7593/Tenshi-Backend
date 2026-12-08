@@ -268,4 +268,13 @@ export class OrganizationClosingService {
     }
 }
 
-export const organizationClosingService = new OrganizationClosingService();
+let shared: OrganizationClosingService | null = null;
+
+/**
+ * The shared instance, made on its first use. Made at import time it would open the database as a side effect of an
+ * import (the installer loads every module to read the catalog): see test/unit/ImportWithoutDatabase.test.ts.
+ */
+export function organizationClosingService(): OrganizationClosingService {
+    shared ??= new OrganizationClosingService();
+    return shared;
+}

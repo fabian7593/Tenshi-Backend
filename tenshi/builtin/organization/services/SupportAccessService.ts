@@ -175,4 +175,13 @@ export class SupportAccessService {
     }
 }
 
-export const supportAccessService = new SupportAccessService();
+let shared: SupportAccessService | null = null;
+
+/**
+ * The shared instance, made on its first use. Made at import time it would open the database as a side effect of an
+ * import (the installer loads every module to read the catalog): see test/unit/ImportWithoutDatabase.test.ts.
+ */
+export function supportAccessService(): SupportAccessService {
+    shared ??= new SupportAccessService();
+    return shared;
+}

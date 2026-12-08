@@ -394,7 +394,7 @@ export class AuthService {
         // A support visit keeps its claim, and ends at its time: the refresh after it is refused
         const support = supportOfToken(verify);
         if (support !== null) {
-            if (await supportAccessService.openVisit(support) === null) {
+            if (await supportAccessService().openVisit(support) === null) {
                 throw new AuthRuleError("support_visit_ended", "The support visit ended");
             }
             claims.sup = support;

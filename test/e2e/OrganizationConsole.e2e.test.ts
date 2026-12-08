@@ -365,9 +365,9 @@ describeWithDb('e2e: the platform console of the companies', () => {
         const ctx = systemContext();
         await ds.query('UPDATE subscriptions SET current_period_start = ?, current_period_end = ?, status = ?, paused_at = NULL WHERE id = ?',
             [new Date('2026-12-01T00:00:00Z'), new Date('2026-12-31T00:00:00Z'), 'active', subscription.id]);
-        const suspended = await organizationSuspensionService.suspend(ids.root, orgs.A, 'Dated example', ctx, new Date('2026-12-10T00:00:00Z'));
+        const suspended = await organizationSuspensionService().suspend(ids.root, orgs.A, 'Dated example', ctx, new Date('2026-12-10T00:00:00Z'));
         expect(suspended.billing_paused).toBe(true);
-        const back = await organizationSuspensionService.reactivate(orgs.A, ctx, new Date('2026-12-15T00:00:00Z'));
+        const back = await organizationSuspensionService().reactivate(orgs.A, ctx, new Date('2026-12-15T00:00:00Z'));
         expect(back).toEqual({ id: orgs.A, status: 'active', billing_resumed: true, days_given_back: 5 });
         const resumed = await subscriptionOf('A');
         expect(new Date(resumed.current_period_end).toISOString()).toBe('2027-01-05T00:00:00.000Z');
@@ -377,8 +377,8 @@ describeWithDb('e2e: the platform console of the companies', () => {
         // A failed charge stays failed: it is still past_due, and the clock of its dunning does not run while suspended
         await ds.query('UPDATE subscriptions SET status = ?, past_due_since = ?, current_period_end = ? WHERE id = ?',
             ['past_due', new Date('2026-12-08T00:00:00Z'), new Date('2026-12-09T00:00:00Z'), subscription.id]);
-        await organizationSuspensionService.suspend(ids.root, orgs.A, 'Past due example', ctx, new Date('2026-12-10T00:00:00Z'));
-        await organizationSuspensionService.reactivate(orgs.A, ctx, new Date('2026-12-15T00:00:00Z'));
+        await organizationSuspensionService().suspend(ids.root, orgs.A, 'Past due example', ctx, new Date('2026-12-10T00:00:00Z'));
+        await organizationSuspensionService().reactivate(orgs.A, ctx, new Date('2026-12-15T00:00:00Z'));
         const late = await subscriptionOf('A');
         expect(late.status).toBe('past_due');
         expect(new Date(late.past_due_since as Date).toISOString()).toBe('2026-12-13T00:00:00.000Z');
@@ -400,7 +400,7 @@ describeWithDb('e2e: the platform console of the companies', () => {
         expect(new Date((await organizationRow('A')).closing_at).getTime()).toBe(new Date(closesAt).getTime());
         // Its day comes while it is suspended: the job closes it (nothing stops a closing)
         await ds.query('UPDATE organizations SET closing_at = ? WHERE id = ?', [new Date(Date.now() - 60_000), orgs.A]);
-        expect(await organizationClosingService.runDueClosings()).toBeGreaterThanOrEqual(1);
+        expect(await organizationClosingService().runDueClosings()).toBeGreaterThanOrEqual(1);
         expect(await organizationRow('A')).toEqual(expect.objectContaining({ status: 'closed', suspended_at: null, suspended_reason: null }));
         const suspendClosed = await api().post('/organization/suspend').query({ id: orgs.A }).set(as('root')).send({ reason: 'Too late' });
         expect(suspendClosed.status).toBe(409);

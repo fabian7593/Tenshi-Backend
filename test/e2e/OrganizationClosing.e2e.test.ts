@@ -208,7 +208,7 @@ describeWithDb('e2e B7: closing an organization on the last paid day', () => {
 
     it('a job run that read its list before the undo does not close it (checked again under the row lock)', async () => {
         // The undo above already cleared closing_at; the job's close step still gets the id it read before
-        const late = await (organizationClosingService as any).closeNow(orgs.A, null, systemContext(), true);
+        const late = await (organizationClosingService() as any).closeNow(orgs.A, null, systemContext(), true);
         expect(late).toBeNull();
         expect((await organizationRow('A')).status).toBe('active');
         expect((await subscriptionOf('A')).status).toBe('active');
@@ -218,7 +218,7 @@ describeWithDb('e2e B7: closing an organization on the last paid day', () => {
         expect((await api().delete('/organization/delete').query({ id: orgs.A }).set(as('ownerA'))).status).toBe(200);
         const ds = await Database.getInstance();
         // Before the day the job does nothing
-        expect(await organizationClosingService.runDueClosings()).toBe(0);
+        expect(await organizationClosingService().runDueClosings()).toBe(0);
         expect((await organizationRow('A')).status).toBe('active');
         // The paid period ends and the billing job (hourly by default) runs BEFORE the closing job: it ends the subscription
         // (cancel at period end) and the closing that follows still works (every action is by due date)
@@ -228,9 +228,9 @@ describeWithDb('e2e B7: closing an organization on the last paid day', () => {
         expect((await organizationRow('A')).status).toBe('active');
         // The day comes (due-date based: any later run closes it)
         await ds.query('UPDATE organizations SET closing_at = ? WHERE id = ?', [new Date(Date.now() - 60_000), orgs.A]);
-        expect(await organizationClosingService.runDueClosings()).toBeGreaterThanOrEqual(1);
+        expect(await organizationClosingService().runDueClosings()).toBeGreaterThanOrEqual(1);
         // Running it again changes nothing
-        expect(await organizationClosingService.runDueClosings()).toBe(0);
+        expect(await organizationClosingService().runDueClosings()).toBe(0);
 
         const row = await organizationRow('A');
         expect(row).toEqual(expect.objectContaining({ status: 'closed', closing_at: null, closed_by: ids.ownerA }));

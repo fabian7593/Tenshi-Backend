@@ -42,7 +42,7 @@ export const organizationsModule = defineModule({
     privacy: [organizationPrivacyHandler],
     jobs: [
         // B7: closes the organizations whose scheduled closing day (the last paid day) has come; due-date based, so running late is harmless
-        { name: "tenshi:organization-closings", cron: "*/10 * * * *", handler: async () => { await organizationClosingService.runDueClosings(); } },
+        { name: "tenshi:organization-closings", cron: "*/10 * * * *", handler: async () => { await organizationClosingService().runDueClosings(); } },
     ],
     permissions: [
         {

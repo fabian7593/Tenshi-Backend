@@ -150,7 +150,7 @@ describeWithDb('e2e 2.1n: the provider that renews a subscription by itself, sus
 
     it('suspending pauses the provider, and reactivating resumes it with the new end of the period as the next charge', async () => {
         const before = await row('A');
-        const suspended = await organizationSuspensionService.suspend('root', orgs.A, 'Chargeback under review', systemContext());
+        const suspended = await organizationSuspensionService().suspend('root', orgs.A, 'Chargeback under review', systemContext());
         expect(suspended.billing_paused).toBe(true);
         expect(stripe.calls).toContainEqual(['pause', `sub_${run}_A`]);
         const paused = await row('A');
@@ -161,7 +161,7 @@ describeWithDb('e2e 2.1n: the provider that renews a subscription by itself, sus
         // Suspended for three days: the period moves forward three days, and that is the date the provider is told
         const pausedAt = new Date(Date.now() - 3 * DAY);
         await (await Database.getInstance()).query('UPDATE subscriptions SET paused_at = ? WHERE id = ?', [pausedAt, before.id]);
-        const reactivated = await organizationSuspensionService.reactivate(orgs.A, systemContext());
+        const reactivated = await organizationSuspensionService().reactivate(orgs.A, systemContext());
         expect(reactivated.billing_resumed).toBe(true);
         const resumed = await row('A');
         expect(resumed.paused_at).toBeNull();
@@ -174,9 +174,9 @@ describeWithDb('e2e 2.1n: the provider that renews a subscription by itself, sus
     });
 
     it('a provider that cannot move its date (PayPal) ends its subscription on reactivation: nobody pays for days they did not have', async () => {
-        await organizationSuspensionService.suspend('root', orgs.B, 'Review', systemContext());
+        await organizationSuspensionService().suspend('root', orgs.B, 'Review', systemContext());
         expect(paypal.calls).toContainEqual(['pause', `I-${run}-B`]);
-        await organizationSuspensionService.reactivate(orgs.B, systemContext());
+        await organizationSuspensionService().reactivate(orgs.B, systemContext());
         const after = await row('B');
         expect(after.provider_subscription_id).toBeNull();
         expect(after.provider_paused_at).toBeNull();
@@ -187,7 +187,7 @@ describeWithDb('e2e 2.1n: the provider that renews a subscription by itself, sus
     it('a provider that fails never stops the suspension: it is logged and the job finishes the pause', async () => {
         const flaky = double('stripe', { failPause: 1 });
         PaymentProviderFactory.useProvider('stripe', flaky.provider);
-        const suspended = await organizationSuspensionService.suspend('root', orgs.C, 'Review', systemContext());
+        const suspended = await organizationSuspensionService().suspend('root', orgs.C, 'Review', systemContext());
         expect(suspended.billing_paused).toBe(true);
         const stuck = await row('C');
         expect(stuck.paused_at).not.toBeNull();
@@ -205,7 +205,7 @@ describeWithDb('e2e 2.1n: the provider that renews a subscription by itself, sus
         const down = double('stripe');
         down.provider.resumeRecurring = jest.fn(async () => { throw new Error('the provider is down'); });
         PaymentProviderFactory.useProvider('stripe', down.provider);
-        const reactivated = await organizationSuspensionService.reactivate(orgs.C, systemContext());
+        const reactivated = await organizationSuspensionService().reactivate(orgs.C, systemContext());
         expect(reactivated.billing_resumed).toBe(true);
         expect((await row('C')).provider_paused_at).not.toBeNull();
         PaymentProviderFactory.useProvider('stripe', stripe.provider);
@@ -217,11 +217,11 @@ describeWithDb('e2e 2.1n: the provider that renews a subscription by itself, sus
     it('closing at once ends the subscription at the provider (a past_due one closes at once); a scheduled closing stops its charges', async () => {
         const ds = await Database.getInstance();
         await ds.query("UPDATE subscriptions SET status = 'past_due', past_due_since = NOW() WHERE tenant_id = ?", [orgs.D]);
-        const closed = await organizationClosingService.close({ userId: 'root', isSuperAdmin: true } as any, orgs.D, null, systemContext());
+        const closed = await organizationClosingService().close({ userId: 'root', isSuperAdmin: true } as any, orgs.D, null, systemContext());
         expect(closed.status).toBe('closed');
         expect(stripe.calls).toContainEqual(['cancel', `sub_${run}_D`]);
 
-        const scheduled = await organizationClosingService.close({ userId: 'root', isSuperAdmin: true } as any, orgs.E, null, systemContext());
+        const scheduled = await organizationClosingService().close({ userId: 'root', isSuperAdmin: true } as any, orgs.E, null, systemContext());
         expect(scheduled.status).toBe('closing_scheduled');
         expect(stripe.calls).toContainEqual(['cancel_at_period_end', `sub_${run}_E`]);
     });
@@ -229,9 +229,9 @@ describeWithDb('e2e 2.1n: the provider that renews a subscription by itself, sus
     it('a suspended company that closes at once is ended at the provider too (a paused subscription would otherwise stay there)', async () => {
         const ds = await Database.getInstance();
         await ds.query("UPDATE subscriptions SET status = 'past_due', past_due_since = NOW() WHERE tenant_id = ?", [orgs.A]);
-        await organizationSuspensionService.suspend('root', orgs.A, 'Review again', systemContext());
+        await organizationSuspensionService().suspend('root', orgs.A, 'Review again', systemContext());
         expect(stripe.calls.filter(item => item[0] === 'pause' && item[1] === `sub_${run}_A`).length).toBeGreaterThanOrEqual(2);
-        await organizationClosingService.close({ userId: 'root', isSuperAdmin: true } as any, orgs.A, null, systemContext());
+        await organizationClosingService().close({ userId: 'root', isSuperAdmin: true } as any, orgs.A, null, systemContext());
         expect(stripe.calls).toContainEqual(['cancel', `sub_${run}_A`]);
     });
 
@@ -241,7 +241,7 @@ describeWithDb('e2e 2.1n: the provider that renews a subscription by itself, sus
         const ds = await Database.getInstance();
         // The subscription of E is scheduled to close: use a fresh row of the same owner
         await ds.query("UPDATE subscriptions SET provider_paused_at = NULL, paused_at = NULL WHERE tenant_id = ?", [orgs.E]);
-        const result = await organizationSuspensionService.suspend('root', orgs.E, 'Review', systemContext());
+        const result = await organizationSuspensionService().suspend('root', orgs.E, 'Review', systemContext());
         expect(result.billing_paused).toBe(true);
         expect(mute.calls).toContainEqual(['cancel', `sub_${run}_E`]);
         expect((await row('E')).provider_subscription_id).toBeNull();

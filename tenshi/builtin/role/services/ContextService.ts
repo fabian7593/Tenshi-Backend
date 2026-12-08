@@ -91,7 +91,7 @@ export class ContextService {
         const pending = isMultiTenant() && account ? await pendingInvitationCount({ ...account, id: userId }) : 0;
 
         const claim = supportOfToken(jwt);
-        const support = claim !== null && organizationId !== null ? await supportAccessService.contextOf(claim, organizationId) : null;
+        const support = claim !== null && organizationId !== null ? await supportAccessService().contextOf(claim, organizationId) : null;
 
         return {
             user: {
