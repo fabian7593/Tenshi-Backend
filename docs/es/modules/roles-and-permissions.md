@@ -200,7 +200,7 @@ flowchart TD
 | `POST /roles`, `PUT /roles/:code`, `DELETE /roles/:code`, `PUT /roles/:code/permissions` | `role.manage` |
 | `PUT /users/:id/role` | `role.assign` |
 
-El viejo `GET /role/get_all` de Tenshi 1.x sigue funcionando y lee los mismos roles.
+**Quién ve qué rol (2.1n.3).** `GET /roles` lista solo los roles globales de un nivel **menor que el de quien pide**, y `GET /roles/:code` de un rol del nivel de quien pide o más alto responde `404`, como si no existiera (el super admin ve todos). El dueño de una empresa (nivel 70) no ve `super_admin`, el rol admin ni su propio rol; el admin de plataforma ve los roles bajo su nivel. Es la misma regla que la de los roles de una empresa (`organization_role`) y la que decide quién gestiona un rol. Un front end que pone nombre a los roles con esta lista muestra el **código** de un rol que no sale. El viejo `GET /role/get_all` de Tenshi 1.x sigue funcionando y sigue la misma regla.
 
 **Config.** `ROLES.ADMIN_ROLE` (`admin`), `ROLES.CLIENT_ROLE` (`client`; el archivo de ejemplo usa `CUSTOMER`) y `ROLES.CACHE_CHECK_SECONDS` (`1`); todas en vivo. Define `ROLES.CLIENT_ROLE` **antes del primer arranque** si ya tienes un rol público. Ver [la referencia de configuración](../CONFIGURATION.md).
 

@@ -1032,7 +1032,7 @@ Provider names are upper-cased (`stripe` becomes `STRIPE`).
 | `PAYMENTS.WEBHOOK_RATE_LIMIT.WINDOW_SECONDS` | number | `60` | live | — | Window in seconds. |
 | `PAYMENTS.PROVIDERS.FAKE.ENABLED` | boolean | `false` | live | — | The fake provider: charges nothing, has the four flows. Development and tests only (refused in production). |
 | `PAYMENTS.PROVIDERS.FAKE.WEBHOOK_SECRET` | string (secret) | — | live | `TENSHI_PAYMENTS_FAKE_WEBHOOK_SECRET` | Signs its webhooks (`Fake-Signature`). |
-| `PAYMENTS.PROVIDERS.FAKE.CHECKOUT_URL` | string (URL) | `"https://checkout.fake.invalid/pay"` | live | — | Address of its pretend checkout. |
+| `PAYMENTS.PROVIDERS.FAKE.CHECKOUT_URL` | string (URL) | `""` | live | — | Address of its test checkout pages. Empty = the pages this backend serves (`COMPANY.BACKEND_HOST` + `/payments/fake/checkout`, with `/embedded` and `/3ds`). Set it only to send the customer to a page of your own. |
 | `PAYMENTS.PROVIDERS.STRIPE.ENABLED` | boolean | `false` | live | — | Stripe: direct (with 3-D Secure), Checkout (redirect) and Payment Element (embedded). |
 | `PAYMENTS.PROVIDERS.STRIPE.SECRET_KEY` | string (secret) | — | live | `TENSHI_PAYMENTS_STRIPE_SECRET_KEY` | Secret key of your account. |
 | `PAYMENTS.PROVIDERS.STRIPE.PUBLISHABLE_KEY` | string | `""` | live | `TENSHI_PAYMENTS_STRIPE_PUBLISHABLE_KEY` | Publishable key, sent to the front end in the embedded flow and in `public_config` of `GET /plans` (it is public by design). |

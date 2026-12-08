@@ -1,9 +1,10 @@
-import { PaymentProviderConfig } from "tenshi/config/ConfigManager";
+import ConfigManager, { PaymentProviderConfig } from "tenshi/config/ConfigManager";
 import { PaymentError } from "tenshi/payments/PaymentErrors";
 import { headerValue, parseJsonBody } from "tenshi/payments/PaymentHttp";
 import { formatAmount } from "tenshi/payments/Money";
 import { randomToken } from "tenshi/security/randomTokens";
 import { signatureHeader, timestampedSignatureProblem } from "tenshi/security/HmacSignature";
+import { fakeCheckoutUrl } from "tenshi/payments/providers/FakeCheckout";
 import { IPaymentProvider, PaymentProviderOptions } from "tenshi/payments/providers/IPaymentProvider";
 import {
     CreatePaymentInput, NextAction, PaymentCapabilities, PaymentLookup, PaymentStatus, ProviderPaymentLookup, ProviderPaymentResult,
@@ -25,7 +26,8 @@ import {
         fake_tok_timeout: PAID, but the answer is lost (a timeout): the payment stays "unknown"
                                until the reconciliation finds it paid
         fake_tok_unreachable: the request never arrives (a network error): nothing is charged
-    Redirect / embedded: pending until a webhook arrives. Manual: fake transfer instructions.
+    Redirect / embedded: pending until a webhook arrives, which the checkout pages of this same backend send when a button is pressed
+    (GET /payments/fake/checkout, /embedded and /3ds: see FakeCheckout.ts). Manual: fake transfer instructions.
     Saving a method without charging (a payment of purpose "trial_setup", amount 0): the same tokens; a success also saves the
     method (visa 4242). By redirect, the webhook payment.succeeded may carry data.payment_method_ref, card_brand and card_last4.
     Refunds, by the reason: "fake_fail" is refused; "fake_timeout" is REFUNDED but the answer is lost;
@@ -62,21 +64,24 @@ const EVENT_STATUS: Record<string, PaymentStatus> = {
 
 /** The error a real provider gives when its answer never arrives. */
 function lostAnswer(): PaymentError {
-    return new PaymentError("provider_unavailable", "Fake at checkout.fake.invalid failed: no answer in time (simulated timeout)");
+    return new PaymentError("provider_unavailable", "The fake provider failed: no answer in time (simulated timeout)");
 }
 
 function unreachable(): PaymentError {
-    return new PaymentError("provider_unavailable", "Fake at checkout.fake.invalid failed: it cannot be reached (simulated)");
+    return new PaymentError("provider_unavailable", "The fake provider failed: it cannot be reached (simulated)");
 }
 
 export class FakeProvider implements IPaymentProvider {
     readonly name = "fake";
-    private readonly checkoutUrl: string;
     private readonly now: () => number;
 
     constructor(private readonly settings: PaymentProviderConfig, options: PaymentProviderOptions) {
-        this.checkoutUrl = String(settings.CHECKOUT_URL || "https://checkout.fake.invalid/pay").replace(/\/+$/, "");
         this.now = options.now ?? Date.now;
+    }
+
+    /** Where the pages of its checkout are: CHECKOUT_URL, or the ones this same backend serves (see FakeCheckout.ts). */
+    private get checkoutUrl(): string {
+        return fakeCheckoutUrl(this.settings, ConfigManager.getInstance().getConfig().COMPANY?.BACKEND_HOST);
     }
 
     capabilities(): PaymentCapabilities {

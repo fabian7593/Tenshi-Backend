@@ -1034,7 +1034,7 @@ Los nombres de los proveedores van en mayúsculas (`stripe` se convierte en `STR
 | `PAYMENTS.WEBHOOK_RATE_LIMIT.WINDOW_SECONDS` | número | `60` | live | — | Ventana en segundos. |
 | `PAYMENTS.PROVIDERS.FAKE.ENABLED` | booleano | `false` | live | — | El proveedor falso: no cobra nada y tiene los cuatro flujos. Solo para desarrollo y pruebas (se rechaza en producción). |
 | `PAYMENTS.PROVIDERS.FAKE.WEBHOOK_SECRET` | texto (secreto) | — | live | `TENSHI_PAYMENTS_FAKE_WEBHOOK_SECRET` | Firma sus webhooks (`Fake-Signature`). |
-| `PAYMENTS.PROVIDERS.FAKE.CHECKOUT_URL` | texto (URL) | `"https://checkout.fake.invalid/pay"` | live | — | Dirección de su checkout de mentira. |
+| `PAYMENTS.PROVIDERS.FAKE.CHECKOUT_URL` | texto (URL) | `""` | live | — | Dirección de las páginas de su checkout de prueba. Vacío = las páginas que sirve este mismo backend (`COMPANY.BACKEND_HOST` + `/payments/fake/checkout`, con `/embedded` y `/3ds`). Ponla solo para mandar al cliente a una página tuya. |
 | `PAYMENTS.PROVIDERS.STRIPE.ENABLED` | booleano | `false` | live | — | Stripe: directo (con 3-D Secure), Checkout (redirección) y Payment Element (incrustado). |
 | `PAYMENTS.PROVIDERS.STRIPE.SECRET_KEY` | texto (secreto) | — | live | `TENSHI_PAYMENTS_STRIPE_SECRET_KEY` | Llave secreta de tu cuenta. |
 | `PAYMENTS.PROVIDERS.STRIPE.PUBLISHABLE_KEY` | texto | `""` | live | `TENSHI_PAYMENTS_STRIPE_PUBLISHABLE_KEY` | Llave publicable, que se envía al front end en el flujo incrustado. |

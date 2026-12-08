@@ -2155,8 +2155,15 @@ export function normalizePrivacyConfig(raw: unknown): PrivacyConfig {
  * Public routes of billing: the plans are shown before a login; the webhooks of the payment
  * providers arrive without JWT nor API key (they prove who they are with their signature).
  */
-export const BILLING_ROUTES_WITHOUT_JWT: ReadonlyArray<string> = Object.freeze(["/plans", "/payments/webhooks/:provider"]);
-export const BILLING_ROUTES_WITHOUT_API_KEY: ReadonlyArray<string> = Object.freeze(["/payments/webhooks/:provider"]);
+export const BILLING_ROUTES_WITHOUT_JWT: ReadonlyArray<string> = Object.freeze([
+    "/plans", "/payments/webhooks/:provider",
+    // The checkout pages of the fake provider (a browser opens them; they answer 404 while the fake provider is off)
+    "/payments/fake/checkout", "/payments/fake/checkout/embedded", "/payments/fake/checkout/3ds", "/payments/fake/checkout/:payment/:result",
+]);
+export const BILLING_ROUTES_WITHOUT_API_KEY: ReadonlyArray<string> = Object.freeze([
+    "/payments/webhooks/:provider",
+    "/payments/fake/checkout", "/payments/fake/checkout/embedded", "/payments/fake/checkout/3ds", "/payments/fake/checkout/:payment/:result",
+]);
 
 /** The download with a signed address is its own proof (an HMAC with an expiry): no JWT and no API key, so a browser or a player can open it. */
 export const FILE_ROUTES_WITHOUT_JWT: ReadonlyArray<string> = Object.freeze(['/document/signed/:token']);

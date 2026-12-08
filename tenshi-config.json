@@ -442,7 +442,7 @@
             "FAKE": {
                 "ENABLED": true,
                 "WEBHOOK_SECRET": "dev-only-fake-webhook-c6b1edf27a3099d5c09fb66a14e00806ba52a3583d4ba2d7",
-                "CHECKOUT_URL": "https://checkout.fake.invalid/pay"
+                "CHECKOUT_URL": ""
             },
             "STRIPE": {
                 "ENABLED": false,

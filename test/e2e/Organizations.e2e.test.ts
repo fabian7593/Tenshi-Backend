@@ -170,6 +170,34 @@ describeWithDb('e2e: multi-tenant organizations, isolation of the tenant rows, m
         expect((await api().post('/me/organization').set(as('ownerB')).send({ organization_id: 'nope' })).status).toBe(400);
     });
 
+    it('the list of global roles: the owner of a company (level 70) sees the roles below it, not super_admin nor its own role; the super admin and the platform admin see what their level allows', async () => {
+        const seen = await api().get('/roles').set(as('ownerA'));
+        expect(seen.status).toBe(200);
+        const codes = seen.body.data.map((role: any) => role.code);
+        expect(codes).not.toContain(SUPER);
+        expect(codes).not.toContain(OWNER);
+        expect(codes).not.toContain(ADMIN);
+        expect(seen.body.data.every((role: any) => role.level < 70)).toBe(true);
+        expect(codes).toContain(CLIENT);
+        // The detail of its own role, and of a higher one, is a 404 (as if they did not exist); a lower one answers
+        expect((await api().get(`/roles/${OWNER}`).set(as('ownerA'))).status).toBe(404);
+        expect((await api().get(`/roles/${SUPER}`).set(as('ownerA'))).status).toBe(404);
+        expect((await api().get(`/roles/${CLIENT}`).set(as('ownerA'))).status).toBe(200);
+
+        // The platform admin (level above the owner) sees the owner role and below, never its own level or the super admin
+        const adminCodes = (await api().get('/roles').set(as('platformAdmin'))).body.data.map((role: any) => role.code);
+        expect(adminCodes).toEqual(expect.arrayContaining([OWNER, CLIENT]));
+        expect(adminCodes).not.toContain(SUPER);
+        expect(adminCodes).not.toContain(ADMIN);
+        expect((await api().get(`/roles/${OWNER}`).set(as('platformAdmin'))).status).toBe(200);
+        expect((await api().get(`/roles/${ADMIN}`).set(as('platformAdmin'))).status).toBe(404);
+
+        // The super admin sees all of them
+        const rootCodes = (await api().get('/roles').set(as('root'))).body.data.map((role: any) => role.code);
+        expect(rootCodes).toEqual(expect.arrayContaining([SUPER, ADMIN, OWNER, CLIENT]));
+        expect((await api().get(`/roles/${SUPER}`).set(as('root'))).status).toBe(200);
+    });
+
     it('the refresh keeps the organization of the session; the login enters the organization used last', async () => {
         const refreshed = await api().post('/auth/refresh_token').set('x-api-key', apiKey).send({ refresh_token: refresh.ownerA });
         expect(refreshed.status).toBe(200);

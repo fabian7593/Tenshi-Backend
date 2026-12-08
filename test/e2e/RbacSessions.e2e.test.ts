@@ -106,10 +106,39 @@ describeWithDb('e2e: roles and permissions in the database, sessions and the man
         expect((await api().get('/me/permissions').set('x-api-key', apiKey)).status).not.toBe(200);
     });
 
+    it('the list of roles respects the levels: the platform admin sees the roles below its level, the super admin sees all; the detail of a role at its level or above is 404', async () => {
+        const level = async (who: string) => (await api().get('/me/permissions').set(as(who))).body.data.role.level as number;
+        const adminLevel = await level('admin');
+        const everything = (await api().get('/roles').set(as('root'))).body.data as any[];
+        expect(everything.map(role => role.code)).toEqual(expect.arrayContaining([SUPER, ADMIN, 'CUSTOMER']));
+
+        const seen = (await api().get('/roles').set(as('admin'))).body.data as any[];
+        expect(seen.map(role => role.code)).toEqual(everything.filter(role => role.level < adminLevel).map(role => role.code));
+        expect(seen.every(role => role.level < adminLevel)).toBe(true);
+        expect(seen.map(role => role.code)).toContain('CUSTOMER');
+        expect(seen.map(role => role.code)).not.toContain(SUPER);
+        expect(seen.map(role => role.code)).not.toContain(ADMIN);
+        expect((await api().get('/roles').set(as('admin'))).body.pagination.total).toBe(seen.length);
+
+        // The detail: the same 404 as a role that does not exist, for the role of its own level and for the ones above
+        expect((await api().get(`/roles/${SUPER}`).set(as('admin'))).status).toBe(404);
+        expect((await api().get(`/roles/${ADMIN}`).set(as('admin'))).status).toBe(404);
+        expect((await api().get('/roles/NOPE').set(as('admin'))).body.info).toBe((await api().get(`/roles/${SUPER}`).set(as('admin'))).body.info);
+        expect((await api().get('/roles/CUSTOMER').set(as('admin'))).status).toBe(200);
+        // The super admin reads every one, its own and the others of its level
+        for (const code of [SUPER, ADMIN, 'CUSTOMER']) expect((await api().get(`/roles/${code}`).set(as('root'))).status).toBe(200);
+        // The route of 1.x follows the same rule
+        const legacy = (await api().get('/role/get_all').set(as('admin'))).body.data.map((role: any) => role.code);
+        expect(legacy).toEqual(seen.map(role => role.code));
+        expect((await api().get('/role/get_all').set(as('root'))).body.data.map((role: any) => role.code)).toEqual(expect.arrayContaining([SUPER, ADMIN]));
+    });
+
     it('the roles and the catalog: the admin reads them, a client gets 403, an unknown role 404', async () => {
         const roles = await api().get('/roles').set(as('admin'));
         expect(roles.status).toBe(200);
-        expect(roles.body.data.map((role: any) => role.code)).toEqual(expect.arrayContaining([SUPER, ADMIN, 'CUSTOMER']));
+        // Nobody sees the roles of their level or higher: the admin does not see the super admin nor its own role
+        expect(roles.body.data.map((role: any) => role.code)).toEqual(expect.arrayContaining(['CUSTOMER']));
+        expect(roles.body.data.map((role: any) => role.code)).not.toEqual(expect.arrayContaining([SUPER]));
         const customer = await api().get('/roles/CUSTOMER').set(as('admin'));
         expect(customer.body.data).toEqual(expect.objectContaining({ code: 'CUSTOMER', is_default: true, permissions: expect.any(Array) }));
         expect((await api().get('/roles/NOPE').set(as('admin'))).status).toBe(404);

@@ -186,7 +186,7 @@ describeWithDb('e2e: payments with the fake provider (4 flows, webhooks once, su
     it('flow 2, redirect: next_action redirect, the webhook confirms it and the subscription starts', async () => {
         const answer = await subscribe('redirect', { flow: 'redirect' });
         expect(answer.body.data.payment.status).toBe('pending');
-        expect(answer.body.data.next_action).toEqual({ type: 'redirect', url: expect.stringMatching(/^https:\/\/checkout\.fake\.invalid\/pay\?payment=fake_pay_/) });
+        expect(answer.body.data.next_action).toEqual({ type: 'redirect', url: expect.stringMatching(/\/payments\/fake\/checkout\?payment=fake_pay_/) });
         expect((await mySubscription('redirect')).subscription).toBeNull();
         // Coming back before the webhook: confirm reads the provider (still pending)
         const confirm = await api().post(`/me/payments/${answer.body.data.payment.id}/confirm`).set(as('redirect'));

@@ -26,7 +26,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | webhooks | optional | queue | 10 | 2 |
 | preferences | optional, on by default | - | 3 | 1 |
 | billing | optional, on by default | - | 37 | 15 |
-| payments | optional | billing, queue | 19 | 6 |
+| payments | optional | billing, queue | 23 | 6 |
 | credits | optional | billing | 16 | 6 |
 | vector | optional | - | 0 | 1 |
 | embeddings | optional | vector, queue | 2 | 2 |
@@ -507,7 +507,7 @@ Payments with Stripe, PayPal, Tilopay, a fake provider and manual payments
 - folder: `tenshi/builtin/payments`
 - module: PaymentsModule.ts
 - routers: PaymentRoutes.ts
-- controllers: PaymentController.ts, ReceiptController.ts
+- controllers: FakeCheckoutController.ts, PaymentController.ts, ReceiptController.ts
 - tests: test/unit/PaymentBasics.test.ts, test/e2e/Payments.e2e.test.ts
 - events: payment.failed, payment.manual_approved, payment.manual_rejected, payment.refunded, payment.succeeded, receipt.issued
 - tables: payment_events, payment_proofs, payments, receipt_counters, receipts, refunds
@@ -530,6 +530,10 @@ Payments with Stripe, PayPal, Tilopay, a fake provider and manual payments
   - POST /payments/{id}/refund [role:PAYMENT]
   - POST /payments/{id}/refunds/{refundId}/resolve [role:PAYMENT]
   - POST /payments/{id}/reject [role:PAYMENT]
+  - GET /payments/fake/checkout [public]
+  - POST /payments/fake/checkout/{payment}/{result} [public]
+  - GET /payments/fake/checkout/3ds [public]
+  - GET /payments/fake/checkout/embedded [public]
   - POST /payments/webhooks/{provider} [public]
 
 ## credits

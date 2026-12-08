@@ -9,7 +9,7 @@ import { bumpStamp } from "@TenshiJS/cache/VersionStamps";
 import { closeSessionsSignedBefore, markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
 import { PermissionService, RoleInfo, getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import {
-    PermissionGrant, RoleActor, RoleRuleError, assertCanAssignRole, assertCanGrant, assertCanManageLevel,
+    PermissionGrant, RoleActor, RoleRuleError, assertCanAssignRole, assertCanGrant, assertCanManageLevel, canManageLevel,
     assertKeepsAnActiveSuperAdmin, permissionsHeldBy,
 } from "@TenshiJS/rbac/RoleGuard";
 import { holdClientPermissions } from "@TenshiJS/rbac/RbacSeeder";
@@ -49,6 +49,21 @@ export class RoleService {
     async getRole(code: string): Promise<RoleInfo> {
         const role = await this.permissions.roleOf(code);
         if (role === null) throw notFound();
+        return role;
+    }
+
+    /**
+     * The roles [actor] may see: the ones of a level lower than its own (nobody sees the roles of its level or higher; the super admin sees
+     * all). The same level rule that decides who manages a role.
+     */
+    async visibleRoles(actor: RoleActor): Promise<RoleInfo[]> {
+        return (await this.permissions.roles()).filter(role => canManageLevel(actor, role.level));
+    }
+
+    /** The role [code] for [actor]: one of its level or higher is 404, like a role that does not exist (it does not even say it is there). */
+    async visibleRole(actor: RoleActor, code: string): Promise<RoleInfo> {
+        const role = await this.getRole(code);
+        if (!canManageLevel(actor, role.level)) throw notFound();
         return role;
     }
 

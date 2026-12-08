@@ -2031,6 +2031,26 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/payments/{id}/reject", options);
     }
 
+    /** Checkout page of the fake provider (redirect flow, test mode) */
+    getPaymentsFakeCheckout(options: { query: { payment: string; reference?: string } }): Promise<ApiEnvelope<string>> {
+        return this.request<ApiEnvelope<string>>("GET", "/payments/fake/checkout", options);
+    }
+
+    /** A button of the fake checkout: sends the signed webhook and goes back to the application */
+    postPaymentsFakeCheckoutByPaymentByResult(options: { params: { payment: string; result: string }; body: Blob | ArrayBuffer | Uint8Array | string }): Promise<ApiEnvelope<string>> {
+        return this.request<ApiEnvelope<string>>("POST", "/payments/fake/checkout/{payment}/{result}", options, "application/x-www-form-urlencoded");
+    }
+
+    /** The bank screen of the fake provider (3-D Secure, test mode) */
+    getPaymentsFakeCheckout3ds(options: { query: { payment: string } }): Promise<ApiEnvelope<string>> {
+        return this.request<ApiEnvelope<string>>("GET", "/payments/fake/checkout/3ds", options);
+    }
+
+    /** Checkout page of the fake provider for an iframe (embedded flow, test mode) */
+    getPaymentsFakeCheckoutEmbedded(options: { query: { payment: string } }): Promise<ApiEnvelope<string>> {
+        return this.request<ApiEnvelope<string>>("GET", "/payments/fake/checkout/embedded", options);
+    }
+
     /** POST /payments/webhooks/{provider} */
     postPaymentsWebhooksByProvider(options: { params: { provider: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/payments/webhooks/{provider}", options);
@@ -2246,7 +2266,7 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/role/get_all", options);
     }
 
-    /** Every role */
+    /** The global roles of a level lower than the caller's */
     getRoles(options?: { query?: { sort?: string; order?: string; q?: string; level?: number; is_public?: boolean; is_default?: boolean; system_key?: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/roles", options);
     }

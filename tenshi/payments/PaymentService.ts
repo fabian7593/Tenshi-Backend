@@ -146,7 +146,7 @@ export function paymentEvent(payment: Payment, context: EventContext = systemCon
 }
 
 /** [url] with ?payment=<reference> (the front end knows which payment came back). */
-function withReference(url: string, reference: string): string {
+export function withReference(url: string, reference: string): string {
     if (!url) return "";
     try {
         const parsed = new URL(url);

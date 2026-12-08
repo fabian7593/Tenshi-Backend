@@ -137,8 +137,8 @@ const CONTEXT_EXAMPLE = {
  *
  *   GET    /me/permissions                 the role, its permissions and its "ui.*" keys   (any JWT)
  *   GET    /me/context                     user, role, organization, permissions, modules, tenancy, preferences (any JWT)
- *   GET    /roles                          every role                                      (role.get_all)
- *   GET    /roles/:code                    one role with its permissions                   (role.get_all)
+ *   GET    /roles                          the global roles of a level lower than yours     (role.get_all)
+ *   GET    /roles/:code                    one of them with its permissions; 404 at your level or higher   (role.get_all)
  *   GET    /permissions                    the catalog of permissions                      (role.get_all)
  *   POST   /roles                          { code, name, level, description?, is_public?, is_default? }   (role.manage)
  *   PUT    /roles/:code                    { name?, description?, level?, is_public?, is_default? }       (role.manage)
@@ -163,7 +163,11 @@ class RbacRoutes extends GenericRoutes {
 
         this.router.get(`/me/permissions`, (req: Request, res: Response) => controller().myPermissions(this.handler(req, res, "myPermissions")));
         this.router.get(`/me/context`, (req: Request, res: Response) => controller().myContext(this.handler(req, res, "myContext")));
-        this.describe("get", base, { summary: "Every role", list: ROLE_LIST });
+        this.describe("get", base, {
+            summary: "The global roles of a level lower than the caller's",
+            description: "Nobody sees the roles of their own level or higher (the super admin sees all). GET /roles/:code of one of those answers 404, as if it did not exist.",
+            list: ROLE_LIST,
+        });
         this.describe("get", `/permissions`, {
             summary: "The catalog of permissions, with a name and description for people in English and Spanish",
             description: "name and description come in the language of Accept-Language (es or en); texts has both. A permission without texts has name null: show its key.",

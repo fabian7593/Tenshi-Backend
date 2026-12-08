@@ -14,6 +14,9 @@ import { StripeProvider } from '@TenshiJS/payments/providers/StripeProvider';
 import { PayPalProvider } from '@TenshiJS/payments/providers/PayPalProvider';
 import { TilopayProvider } from '@TenshiJS/payments/providers/TilopayProvider';
 import { CreatePaymentInput } from '@TenshiJS/payments/PaymentTypes';
+import {
+    CHECKOUT_RESULTS, checkoutEvent, checkoutPage, checkoutToken, checkoutTokenMatches, closedPage, fakeCheckoutUrl, outcomeOf, payableStatus, sentPage,
+} from '@TenshiJS/payments/providers/FakeCheckout';
 
 /*
     The shared pieces of the payments: money in minor units, the timestamped HMAC signatures, which
@@ -275,6 +278,8 @@ describe('PaymentHttp: calls to the providers', () => {
 describe('FakeProvider: the four flows and signed webhooks, without network', () => {
     const SECRET = 'dev-only-fake-secret-for-tests';
     const NOW = 1_767_225_600_000;
+    /** COMPANY.BACKEND_HOST without its trailing slash: where the default checkout pages are */
+    const BACKEND = String(ConfigManager.getInstance().getConfig().COMPANY.BACKEND_HOST).replace(/\/+$/, '');
     const fake = (settings: Record<string, unknown> = {}) => new FakeProvider({ ENABLED: true, WEBHOOK_SECRET: SECRET, ...settings }, { timeoutMs: 1, now: () => NOW });
 
     beforeEach(() => FakeProvider.resetStates());
@@ -292,7 +297,8 @@ describe('FakeProvider: the four flows and signed webhooks, without network', ()
         expect(paid.providerPaymentId).toMatch(/^fake_pay_/);
         const threeDs = await provider.createPayment(input({ paymentMethodToken: FAKE_TOKENS.THREE_DS }));
         expect(threeDs).toMatchObject({ status: 'requires_action', nextAction: { type: 'authenticate', provider: 'fake', client_secret: `${threeDs.providerPaymentId}_secret_fake` } });
-        expect((threeDs.nextAction as any).url).toBe(`https://checkout.fake.invalid/pay/3ds?payment=${threeDs.providerPaymentId}`);
+        // Without CHECKOUT_URL the page is the one this backend serves
+        expect((threeDs.nextAction as any).url).toBe(`${BACKEND}/payments/fake/checkout/3ds?payment=${threeDs.providerPaymentId}`);
         expect(await provider.createPayment(input({ paymentMethodToken: FAKE_TOKENS.DECLINE }))).toMatchObject({ status: 'failed', failureReason: 'card_declined' });
         expect((await errorOf(provider.createPayment(input({ paymentMethodToken: 'tok_other' })))).message).toContain(FAKE_TOKENS.SUCCESS);
         expect((await errorOf(provider.createPayment(input({ paymentMethodToken: undefined })))).code).toBe('invalid_request');
@@ -371,7 +377,7 @@ describe('FakeProvider: the four flows and signed webhooks, without network', ()
         const provider = new FakeProvider({ ENABLED: true }, { timeoutMs: 1 });
         const { body, headers } = FakeProvider.signedWebhook(SECRET, { id: 'evt_1', type: 'payment.succeeded', data: {} });
         expect((await errorOf(provider.parseWebhook({ rawBody: Buffer.from(body), headers }))).message).toContain('no secret');
-        expect(((await provider.createPayment(input({ flow: 'redirect' }))).nextAction as any).url).toMatch(/^https:\/\/checkout\.fake\.invalid\/pay\?payment=/);
+        expect(((await provider.createPayment(input({ flow: 'redirect' }))).nextAction as any).url.startsWith(`${BACKEND}/payments/fake/checkout?payment=`)).toBe(true);
     });
 });
 
@@ -522,5 +528,69 @@ describe('"to reconcile": the state unknown and the lookups of the providers', (
         expect(await tilopay.findPayment(lookup)).toEqual({ found: false });
         expect(await tilopay.findPayment(lookup)).toEqual({ found: true, providerPaymentId: 'PAY-1', status: 'succeeded', amount: 700, currency: 'USD' });
         expect((await errorOf(tilopay.findRefund(refundLookup() as any))).message).toContain('Tilopay panel');
+    });
+});
+
+describe('FakeCheckout: the address, the token of the buttons and the events', () => {
+    const SECRET = 'dev-only-fake-secret-for-tests';
+    const payment = { providerPaymentId: 'fake_pay_abc', reference: 'PAY-1', amount: 700, currency: 'USD' };
+
+    it('uses CHECKOUT_URL when it is set, and the routes of the backend when it is empty', () => {
+        expect(fakeCheckoutUrl({}, 'http://localhost:3000/')).toBe('http://localhost:3000/payments/fake/checkout');
+        expect(fakeCheckoutUrl({ CHECKOUT_URL: '' }, 'https://api.example.com')).toBe('https://api.example.com/payments/fake/checkout');
+        expect(fakeCheckoutUrl({ CHECKOUT_URL: '  ' }, 'https://api.example.com//')).toBe('https://api.example.com/payments/fake/checkout');
+        expect(fakeCheckoutUrl({ CHECKOUT_URL: 'https://checkout.fake.invalid/pay/' }, 'https://api.example.com')).toBe('https://checkout.fake.invalid/pay');
+    });
+
+    it('the token belongs to one payment and one secret', () => {
+        const token = checkoutToken(SECRET, 'fake_pay_abc');
+        expect(token).toMatch(/^[0-9a-f]{64}$/);
+        expect(checkoutTokenMatches(SECRET, 'fake_pay_abc', token)).toBe(true);
+        expect(checkoutTokenMatches(SECRET, 'fake_pay_other', token)).toBe(false);
+        expect(checkoutTokenMatches('another secret', 'fake_pay_abc', token)).toBe(false);
+        for (const bad of [undefined, null, '', 'abc', 5, token.slice(1), `${token}0`]) expect(checkoutTokenMatches(SECRET, 'fake_pay_abc', bad)).toBe(false);
+    });
+
+    it('each button sends the event of its result (one event id per payment; cancel sends nothing)', () => {
+        const save = checkoutEvent('pay_save', payment)!;
+        expect(save).toEqual({ id: 'fake-checkout:fake_pay_abc', type: 'payment.succeeded', data: expect.objectContaining({
+            payment_id: 'fake_pay_abc', reference: 'PAY-1', amount: 700, currency: 'USD', payment_method_ref: FAKE_TOKENS.SUCCESS, card_brand: 'visa', card_last4: '4242' }) });
+        const once = checkoutEvent('pay_once', payment)!;
+        expect(once.type).toBe('payment.succeeded');
+        expect(once.data).not.toHaveProperty('payment_method_ref');
+        expect(checkoutEvent('approve', payment)!.data).toHaveProperty('payment_method_ref', FAKE_TOKENS.SUCCESS);
+        expect(checkoutEvent('decline', payment)).toMatchObject({ type: 'payment.failed', data: { reason: 'card_declined' } });
+        expect(checkoutEvent('fail', payment)).toMatchObject({ type: 'payment.failed', data: { reason: 'authentication_failed' } });
+        expect(checkoutEvent('cancel', payment)).toBeNull();
+        expect(['pay_save', 'pay_once', 'approve', 'decline', 'fail', 'cancel'].map(result => outcomeOf(result as any)))
+            .toEqual(['succeeded', 'succeeded', 'succeeded', 'failed', 'failed', 'canceled']);
+    });
+
+    it('a payment that is not waiting is not payable twice: the page has no buttons', () => {
+        expect(payableStatus('checkout')).toBe('pending');
+        expect(payableStatus('embedded')).toBe('pending');
+        expect(payableStatus('3ds')).toBe('requires_action');
+        const data = { ...payment, planName: 'Pro <b>' };
+        const open = checkoutPage('checkout', data, 'tok');
+        expect(open).toContain('Test provider: no real money moves.');
+        expect(open).toContain('7.00 USD');
+        expect(open).toContain('PAY-1');
+        expect(open).toContain('Pro &lt;b&gt;');
+        expect((open.match(/<button /g) ?? []).length).toBe(CHECKOUT_RESULTS.checkout.length);
+        for (const label of ['Pay and save the card', 'Pay once', 'Decline', 'Cancel']) expect(open).toContain(`>${label}</button>`);
+        expect(checkoutPage('3ds', data, 'tok')).toContain('>Approve</button>');
+        const closed = closedPage(data, 'succeeded');
+        expect(closed).not.toContain('<button');
+        expect(closed).not.toContain('<form');
+        expect(closed).toContain('succeeded');
+    });
+
+    it('the message to the page that opened the iframe goes only to its origin, never to *', () => {
+        const page = sentPage({ ...payment, planName: null }, 'pay_once', 'http://localhost:4200', 'n0nce');
+        expect(page).toContain('nonce="n0nce"');
+        expect(page).toContain('"tenshi:fake-payment"');
+        expect(page).toContain('"http://localhost:4200"');
+        expect(page).not.toContain('"*"');
+        expect(sentPage({ ...payment, planName: null }, 'pay_once', null, 'n0nce')).not.toContain('<script');
     });
 });

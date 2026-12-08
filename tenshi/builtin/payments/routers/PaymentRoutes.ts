@@ -1,5 +1,5 @@
 import multer from "multer";
-import { NextFunction } from "express";
+import express, { NextFunction } from "express";
 import { config } from "@TenshiJS/index";
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
 import { routeRateLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
@@ -7,6 +7,8 @@ import PaymentController from "@TenshiJS/builtin/payments/controllers/PaymentCon
 import { IDEMPOTENCY_KEY_HEADERS } from "@TenshiJS/openapi/RouteRegistry";
 import { PAYMENT_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import ReceiptController from "@TenshiJS/builtin/payments/controllers/ReceiptController";
+import FakeCheckoutController from "@TenshiJS/builtin/payments/controllers/FakeCheckoutController";
+import { noProbe } from "@TenshiJS/openapi/RouteProbe";
 import { PAYMENT, PAYMENTS, PAYMENT_ADMIN_DETAIL, PAYMENT_DETAIL, PAYMENT_PROOF, RECEIPT, RECEIPTS_LIST, REFUND_RESULT } from "@TenshiJS/builtin/payments/PaymentSchemas";
 
 /** Permission module of the admin routes of the payments. */
@@ -68,9 +70,13 @@ const proofUpload = (req: Request, res: Response, next: NextFunction) =>
  *     POST /payments/:id/approve { note? } / reject { reason }    manual payments           (UPDATE)
  *   The providers (no JWT, no API key; the raw body is kept for the signature; PAYMENTS.WEBHOOK_RATE_LIMIT):
  *     POST /payments/webhooks/:provider        fake, stripe, paypal, tilopay
+ *   The checkout of the fake provider (browser pages, HTML, public; 404 while the provider is off; see FakeCheckoutController):
+ *     GET  /payments/fake/checkout, /payments/fake/checkout/embedded, /payments/fake/checkout/3ds
+ *     POST /payments/fake/checkout/:payment/:result
  */
 class PaymentRoutes extends GenericRoutes {
     private readonly receiptController = new ReceiptController();
+    private readonly fakeCheckout = new FakeCheckoutController();
 
     constructor() {
         super(new PaymentController(), "/payments");
@@ -89,6 +95,44 @@ class PaymentRoutes extends GenericRoutes {
         // The webhooks first: "/payments/webhooks/x" must never be read as a payment id
         this.router.post(`${base}/webhooks/:provider`, routeRateLimit("payment-webhooks", () => config.PAYMENTS.WEBHOOK_RATE_LIMIT),
             (req: Request, res: Response) => controller().webhook(this.handler(req, res, "paymentWebhook")));
+
+        // The pages of the checkout of the fake provider (HTML for a browser, not part of the JSON API). They go before "/payments/:id"
+        // and are marked noProbe(): they answer HTML and never build a RequestHandler
+        const fakePath = `${base}/fake/checkout`;
+        const fakeLimit = routeRateLimit("fake-checkout", () => config.PAYMENTS.WEBHOOK_RATE_LIMIT);
+        const fakePage = (view: "checkout" | "embedded" | "3ds") => noProbe((req: Request, res: Response, next: NextFunction) =>
+            this.fakeCheckout.page(req, res, view).catch(next));
+        this.router.get(fakePath, fakeLimit, fakePage("checkout"));
+        this.router.get(`${fakePath}/embedded`, fakeLimit, fakePage("embedded"));
+        this.router.get(`${fakePath}/3ds`, fakeLimit, fakePage("3ds"));
+        this.router.post(`${fakePath}/:payment/:result`, fakeLimit, express.urlencoded({ extended: false, limit: "10kb" }),
+            noProbe((req: Request, res: Response, next: NextFunction) => this.fakeCheckout.press(req, res).catch(next)));
+        const fakeNote = "A page for a browser (HTML), not part of the JSON API. Public: the id of a pending payment of the fake provider is the key, and the buttons carry a token of the page. " +
+            "404 while PAYMENTS.PROVIDERS.FAKE.ENABLED is false (the production guard refuses the fake provider).";
+        this.describe("get", fakePath, {
+            summary: "Checkout page of the fake provider (redirect flow, test mode)", description: `${fakeNote} Shows the amount and the reference; its buttons send a signed webhook as a real provider would.`,
+            query: { payment: { type: "string", description: "The provider_payment_id of the payment (fake_pay_...)" }, reference: { type: "string", description: "The reference of the payment (shown only)" } },
+            queryRequired: ["payment"], response: { type: "string" },
+        });
+        this.describe("get", `${fakePath}/embedded`, {
+            summary: "Checkout page of the fake provider for an iframe (embedded flow, test mode)",
+            description: `${fakeNote} The only page that may be framed, and only by SERVER.CORS.ALLOWED_ORIGINS (frame-ancestors). After a button it tells the parent with postMessage { type: "tenshi:fake-payment", payment, status } to COMPANY.FRONT_END_HOST.`,
+            query: { payment: { type: "string", description: "The provider_payment_id of the payment (fake_pay_...)" } }, queryRequired: ["payment"], response: { type: "string" },
+        });
+        this.describe("get", `${fakePath}/3ds`, {
+            summary: "The bank screen of the fake provider (3-D Secure, test mode)", description: `${fakeNote} Approve or Fail.`,
+            query: { payment: { type: "string", description: "The provider_payment_id of the payment (fake_pay_...)" } }, queryRequired: ["payment"], response: { type: "string" },
+        });
+        this.describe("post", `${fakePath}/:payment/:result`, {
+            summary: "A button of the fake checkout: sends the signed webhook and goes back to the application",
+            description: `${fakeNote} result: pay_save (pays and saves the card), pay_once (pays, no saved method), decline, cancel (sends nothing) on the checkout pages; approve, fail on the 3-D Secure screen. ` +
+                "The event goes through POST /payments/webhooks/fake's own path (signature, stored once, queue). 303 to PAYMENTS.RETURN_URL (CANCEL_URL for cancel); the embedded page answers HTML. " +
+                "403 without the token of the page, 409 when the payment is no longer waiting.",
+            contentType: "application/x-www-form-urlencoded",
+            body: { type: "object", required: ["token"], properties: { token: { type: "string", description: "The token of the page (hidden field)" },
+                                                                      view: { type: "string", enum: ["checkout", "embedded", "3ds"], description: "The page the button is on" } } },
+            example: { token: "{{checkout_token}}", view: "checkout" }, response: { type: "string" },
+        });
 
         this.router.get("/me/payments", (req: Request, res: Response) => controller().myPayments(this.handler(req, res, "listMyPayments")));
         this.router.get("/me/payments/:id", (req: Request, res: Response) => controller().myPayment(this.handler(req, res, "getMyPayment")));

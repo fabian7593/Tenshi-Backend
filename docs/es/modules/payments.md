@@ -303,7 +303,7 @@ stateDiagram-v2
 
 **Configuración** (`PAYMENTS`, todo se aplica en vivo; tabla completa en [la referencia de configuración](../CONFIGURATION.md)): `DEFAULT_PROVIDER`, `DEFAULT_CURRENCY` (`USD`), `RETURN_URL`, `CANCEL_URL`, `TIMEOUT_MS` (15000), `RECONCILE_AFTER_MINUTES` (30), `PENDING_EXPIRE_HOURS` (72), `PROOF_MAX_MB` (5), `WEBHOOK_RATE_LIMIT`, `RECEIPTS` (`EMAIL`, `PREFIX` y los datos del `SELLER`) y `PROVIDERS.<NAME>.*`. Los secretos vienen de variables de entorno, `TENSHI_PAYMENTS_<NAME>_<KEY>`.
 
-**Rutas.** Cliente, con un JWT: `GET /me/payments`, `GET /me/payments/:id`, `POST /me/payments/:id/confirm`, `/cancel`, `/proof`, `GET /me/payments/:id/proofs/:proofId/file`, `GET /me/receipts`, `/me/receipts/get?id=`, `/me/receipts/pdf?id=`. Admin, con `payment.get_all`, `payment.get_by_id`, `payment.update`: `GET /payments`, `GET /payments/:id`, `/payments/:id/receipt`, `/payments/:id/receipt/pdf`, `POST /payments/:id/refund`, `/approve`, `/reject`, `/refunds/:refundId/resolve`. Públicas: `POST /payments/webhooks/:provider`. El pago de otro usuario responde `404`.
+**Rutas.** Cliente, con un JWT: `GET /me/payments`, `GET /me/payments/:id`, `POST /me/payments/:id/confirm`, `/cancel`, `/proof`, `GET /me/payments/:id/proofs/:proofId/file`, `GET /me/receipts`, `/me/receipts/get?id=`, `/me/receipts/pdf?id=`. Admin, con `payment.get_all`, `payment.get_by_id`, `payment.update`: `GET /payments`, `GET /payments/:id`, `/payments/:id/receipt`, `/payments/:id/receipt/pdf`, `POST /payments/:id/refund`, `/approve`, `/reject`, `/refunds/:refundId/resolve`. Públicas: `POST /payments/webhooks/:provider` y (solo con el proveedor falso encendido) las páginas del checkout `GET /payments/fake/checkout`, `/embedded`, `/3ds` y `POST /payments/fake/checkout/:payment/:result`. El pago de otro usuario responde `404`.
 
 ### Las APIs de los proveedores que sigue este código
 
@@ -444,6 +444,39 @@ Cuando un proveedor no tiene valor público, `public_config` es `null`. El contr
 - **El ciclo de prueba del plan de PayPal debe durar lo mismo que `trial_days` del precio.** PayPal cobra cuando termina su propio ciclo, así que un plan con otra duración cobra en otra fecha. El adaptador lee el plan (`GET /v1/billing/plans/{id}`) al crear una suscripción con prueba y responde `400` con el código `plan_trial_mismatch` en vez de crearla, y `npm run tenshi config check -- --online` lee cada plan de un precio con prueba y lista los que difieren (necesita las llaves y la base de datos).
 - **Tilopay: un token no se puede comprobar sin cobrar.** El OpenAPI público de Tilopay (leído el 2026-12-07) tiene `processTokenize` y `user/card-remove` para las tarjetas guardadas, `processRecurrentPayment` para cobrar y `consult` para leer un pedido; ninguno lee un token sin cobrar. Por eso la prueba con tarjeta al inicio (`PLANS.TRIAL_PAYMENT_METHOD = "start"`) sigue confiando en el regreso del navegador; `config check` ahora **avisa** cuando Tilopay está habilitado y el modo es `"start"`. Qué preguntar al soporte de Tilopay: si un token se puede validar sin cobrar, el algoritmo de `OrderHash`, qué significa un HTTP `300` en `processRecurrentPayment` y si la validación de USD 0.10 se puede apagar.
 
+#### Probar los pagos sin llaves (el checkout del proveedor falso)
+
+El proveedor falso (`PAYMENTS.PROVIDERS.FAKE.ENABLED`, solo desarrollo y pruebas) tiene su propia página de pago, servida por el mismo backend, como la tienen el modo de prueba de Stripe y el sandbox de PayPal. Con ella ves los flujos `redirect`, `embedded` y 3-D Secure de punta a punta, sin cuenta ni llave. Cada página dice **Test provider: no real money moves** y muestra el monto y la referencia (sin datos personales).
+
+| Flujo | Página (`CHECKOUT_URL` vacío = `COMPANY.BACKEND_HOST` + `/payments/fake/checkout`) | Botones |
+|-------|------|---------|
+| `redirect` | `GET /payments/fake/checkout?payment=<id>&reference=<ref>` (la `next_action.url`) | Pagar y guardar la tarjeta, Pagar una vez, Rechazar, Cancelar |
+| `embedded` | `GET /payments/fake/checkout/embedded?payment=<id>` (la `iframe_url`) | los mismos cuatro |
+| directo con 3-D Secure (`fake_tok_3ds`) | `GET /payments/fake/checkout/3ds?payment=<id>` (la `next_action.url`) | Aprobar, Fallar |
+| `manual` | sin página: un admin aprueba el comprobante | |
+
+(Los botones salen en inglés en la página: «Pay and save the card», «Pay once», «Decline», «Cancel», «Approve», «Fail».)
+
+Qué deja cada botón:
+
+- **Pay and save the card:** el webhook `payment.succeeded` con `payment_method_ref`, `card_brand` y `card_last4`. El pago queda pagado y la suscripción empieza **con tarjeta guardada** (visa 4242): las renovaciones las cobra solo.
+- **Pay once:** el mismo webhook sin método. La suscripción empieza **sin método guardado** y se paga a mano cada periodo: `GET /me/subscription` dice `has_saved_payment_method: false` y `renews_automatically: false`, y la web ofrece «Pagar el próximo periodo» (`POST /me/subscription/renew`), que vuelve a abrir esta misma página.
+- **Decline** (y **Fail** en la pantalla de 3-D Secure): `payment.failed`, con `card_declined` (`authentication_failed`). No empieza ninguna suscripción.
+- **Approve** (3-D Secure): como «Pay and save the card».
+- **Cancel:** no envía nada (un checkout real tampoco avisa) y va a `PAYMENTS.CANCEL_URL`; el pago sigue `pending` hasta que vence.
+
+Cómo funciona: un botón es un `POST /payments/fake/checkout/<id>/<result>` (`pay_save`, `pay_once`, `decline`, `cancel`, `approve`, `fail`). El servidor arma el evento, **lo firma con `PAYMENTS.PROVIDERS.FAKE.WEBHOOK_SECRET`** y lo entrega al mismo código que `POST /payments/webhooks/fake` (firma, evento guardado una vez, cola, suscripción): no hay atajo, así que lo que ves es lo que hace un webhook real. El id del evento es uno por pago, así que un segundo clic es un duplicado y un pago que ya no espera se muestra como cerrado (el botón responde `409`). Tras `redirect` y 3-D Secure el navegador va a `PAYMENTS.RETURN_URL?payment=<referencia>` (`303`); la página `embedded` muestra «Payment sent» y avisa a la página que la enmarcó con `postMessage({ type: "tenshi:fake-payment", payment, status })`, **solo al origen de `COMPANY.FRONT_END_HOST`**, nunca a `*`.
+
+Seguridad: las páginas son públicas (las abre un navegador) pero solo existen con el proveedor falso encendido (`404` si no; la guardia de producción lo rechaza); el id de un pago pendiente del proveedor falso es la única llave; los botones llevan un token de la página (un HMAC del pago con el secreto del webhook) y un `POST` sin él, o con el token de otro pago, da `403`. Solo la página `embedded` se puede enmarcar, y solo desde `SERVER.CORS.ALLOWED_ORIGINS` (`frame-ancestors`); las otras conservan las cabeceras de Helmet. Son páginas para un navegador, no API: salen en el contrato con respuesta `string`, como `/docs`.
+
+**¿Cuál elijo?**
+
+| Quieres... | Usa |
+|------------|-----|
+| probar tus pantallas, la página de regreso y «Pagar el próximo periodo» sin configurar nada, o correr las pruebas en un CI | el **proveedor falso** y su checkout |
+| ver la página real del proveedor, su desafío real de 3-D Secure, sus webhooks reales y sus comisiones | el **sandbox** de Stripe, PayPal o Tilopay (abajo) |
+| asegurarte de que las llaves, el secreto del webhook y la URL pública del servidor de producción funcionan | primero el sandbox, luego un pago real pequeño |
+
 #### Probarlo contra los proveedores reales
 
 Las pruebas unitarias usan dobles de `fetch`. Para correr el sandbox real de un proveedor con tus propias llaves de prueba (apagado por defecto): [Probar los proveedores de pago contra su sandbox](../PAYMENTS-SANDBOX.md) (`npm run test:sandbox -- --provider=stripe`).
@@ -455,6 +488,7 @@ Fuentes, leídas el 2026-12-07: Stripe [pausar el cobro](https://docs.stripe.com
 | `test/unit/ProviderRecurring.test.ts` | la pausa y la reanudación de Stripe, el cambio de precio de Stripe (mismo intervalo) o su fin (otro intervalo, sin precio), suspender y terminar de PayPal, la tarjeta y la billetera, los valores públicos, el ciclo de prueba |
 | `test/e2e/ProviderRecurring.e2e.test.ts` | suspender, reactivar y cerrar una empresa con una suscripción que renueva el proveedor (dobles), un proveedor que falla, un proveedor sin pausa |
 | `test/e2e/ProviderChange.e2e.test.ts` | el cambio de plan con Tilopay (tarjeta guardada, una tarjeta rechazada) y PayPal (subida y bajada), la tarjeta de Stripe y la billetera de PayPal en `GET /me/subscription`, y ningún secreto en `GET /plans` |
+| `test/e2e/FakeCheckout.e2e.test.ts` | el checkout del proveedor falso: los cuatro botones de `redirect`, «Pay once» y luego «Pagar el próximo periodo», 3-D Secure, el token, un pago que ya no espera, el proveedor apagado, `frame-ancestors` |
 | `test/sandbox/Provider.sandbox.test.ts` | el sandbox real de un proveedor (apagado por defecto) |
 
 ## 4. Por qué se hizo así

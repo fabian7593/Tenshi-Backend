@@ -6307,7 +6307,7 @@
           "response": []
         },
         {
-          "name": "Every role",
+          "name": "The global roles of a level lower than the caller's",
           "request": {
             "method": "GET",
             "header": [
@@ -6367,7 +6367,8 @@
                   "disabled": true
                 }
               ]
-            }
+            },
+            "description": "Nobody sees the roles of their own level or higher (the super admin sees all). GET /roles/:code of one of those answers 404, as if it did not exist."
           },
           "response": []
         },
@@ -9720,6 +9721,113 @@
           "response": []
         },
         {
+          "name": "Checkout page of the fake provider (redirect flow, test mode)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{host}}/payments/fake/checkout?payment={{payment}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "payments",
+                "fake",
+                "checkout"
+              ],
+              "query": [
+                {
+                  "key": "payment",
+                  "value": "{{payment}}"
+                },
+                {
+                  "key": "reference",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "A page for a browser (HTML), not part of the JSON API. Public: the id of a pending payment of the fake provider is the key, and the buttons carry a token of the page. 404 while PAYMENTS.PROVIDERS.FAKE.ENABLED is false (the production guard refuses the fake provider). Shows the amount and the reference; its buttons send a signed webhook as a real provider would."
+          },
+          "response": []
+        },
+        {
+          "name": "A button of the fake checkout: sends the signed webhook and goes back to the application",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{host}}/payments/fake/checkout/{{payment}}/{{result}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "payments",
+                "fake",
+                "checkout",
+                "{{payment}}",
+                "{{result}}"
+              ]
+            },
+            "description": "A page for a browser (HTML), not part of the JSON API. Public: the id of a pending payment of the fake provider is the key, and the buttons carry a token of the page. 404 while PAYMENTS.PROVIDERS.FAKE.ENABLED is false (the production guard refuses the fake provider). result: pay_save (pays and saves the card), pay_once (pays, no saved method), decline, cancel (sends nothing) on the checkout pages; approve, fail on the 3-D Secure screen. The event goes through POST /payments/webhooks/fake's own path (signature, stored once, queue). 303 to PAYMENTS.RETURN_URL (CANCEL_URL for cancel); the embedded page answers HTML. 403 without the token of the page, 409 when the payment is no longer waiting."
+          },
+          "response": []
+        },
+        {
+          "name": "The bank screen of the fake provider (3-D Secure, test mode)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{host}}/payments/fake/checkout/3ds?payment={{payment}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "payments",
+                "fake",
+                "checkout",
+                "3ds"
+              ],
+              "query": [
+                {
+                  "key": "payment",
+                  "value": "{{payment}}"
+                }
+              ]
+            },
+            "description": "A page for a browser (HTML), not part of the JSON API. Public: the id of a pending payment of the fake provider is the key, and the buttons carry a token of the page. 404 while PAYMENTS.PROVIDERS.FAKE.ENABLED is false (the production guard refuses the fake provider). Approve or Fail."
+          },
+          "response": []
+        },
+        {
+          "name": "Checkout page of the fake provider for an iframe (embedded flow, test mode)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{host}}/payments/fake/checkout/embedded?payment={{payment}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "payments",
+                "fake",
+                "checkout",
+                "embedded"
+              ],
+              "query": [
+                {
+                  "key": "payment",
+                  "value": "{{payment}}"
+                }
+              ]
+            },
+            "description": "A page for a browser (HTML), not part of the JSON API. Public: the id of a pending payment of the fake provider is the key, and the buttons carry a token of the page. 404 while PAYMENTS.PROVIDERS.FAKE.ENABLED is false (the production guard refuses the fake provider). The only page that may be framed, and only by SERVER.CORS.ALLOWED_ORIGINS (frame-ancestors). After a button it tells the parent with postMessage { type: \"tenshi:fake-payment\", payment, status } to COMPANY.FRONT_END_HOST."
+          },
+          "response": []
+        },
+        {
           "name": "POST /payments/webhooks/{provider}",
           "request": {
             "method": "POST",
@@ -12631,6 +12739,10 @@
       "value": ""
     },
     {
+      "key": "payment",
+      "value": ""
+    },
+    {
       "key": "payment_id",
       "value": ""
     },
@@ -12664,6 +12776,10 @@
     },
     {
       "key": "register_token",
+      "value": ""
+    },
+    {
+      "key": "result",
       "value": ""
     },
     {

@@ -199,7 +199,7 @@ flowchart TD
 | `POST /roles`, `PUT /roles/:code`, `DELETE /roles/:code`, `PUT /roles/:code/permissions` | `role.manage` |
 | `PUT /users/:id/role` | `role.assign` |
 
-The old `GET /role/get_all` of Tenshi 1.x still works and reads the same roles.
+**Who sees which role (2.1n.3).** `GET /roles` lists only the global roles of a level **lower than the caller's**, and `GET /roles/:code` of a role at the caller's level or higher is `404`, as if it did not exist (the super admin sees all). A company owner (level 70) does not see `super_admin`, the admin role or its own role; the platform admin sees the roles below its level. It is the same rule as the roles of a company (`organization_role`) and as the one that decides who manages a role. A front end that names roles with this list shows the **code** for a role that is not listed. The old `GET /role/get_all` of Tenshi 1.x still works and follows the same rule.
 
 **Config.** `ROLES.ADMIN_ROLE` (`admin`), `ROLES.CLIENT_ROLE` (`client`; the sample file uses `CUSTOMER`) and `ROLES.CACHE_CHECK_SECONDS` (`1`); all live. Set `ROLES.CLIENT_ROLE` **before the first start** if you already have a public role. See [the configuration reference](../CONFIGURATION.md).
 

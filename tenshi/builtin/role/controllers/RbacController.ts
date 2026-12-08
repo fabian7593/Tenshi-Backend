@@ -48,18 +48,19 @@ export default class RbacController extends ActionController {
             httpExec.successAction(await this.context.contextOf(jwt), ConstMessagesJson.MY_CONTEXT));
     }
 
-    /** GET /roles */
+    /** GET /roles: the global roles of a level lower than the caller's (the super admin sees all) */
     async listRoles(reqHandler: RequestHandler): Promise<any> {
-        return this.run(reqHandler, null, async ({ httpExec }) => {
-            const { rows, pagination } = memoryListOf(reqHandler.getRequest(), (await getPermissionService().roles()).map(role => roleToResponse(role)), ROLE_LIST);
+        return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
+            const visible = await this.roles.visibleRoles(await actorOf(jwt));
+            const { rows, pagination } = memoryListOf(reqHandler.getRequest(), visible.map(role => roleToResponse(role)), ROLE_LIST);
             return httpExec.successAction(rows, ConstHTTPRequest.GET_ALL_SUCCESS, pagination);
         });
     }
 
-    /** GET /roles/:code (with its permissions) */
+    /** GET /roles/:code (with its permissions): 404 for a role of the caller's level or higher */
     async getRole(reqHandler: RequestHandler): Promise<any> {
-        return this.run(reqHandler, null, async ({ httpExec }) =>
-            httpExec.successAction(roleToResponse(await this.roles.getRole(this.codeParam(reqHandler)), true), ConstHTTPRequest.GET_BY_ID_SUCCESS));
+        return this.run(reqHandler, null, async ({ jwt, httpExec }) =>
+            httpExec.successAction(roleToResponse(await this.roles.visibleRole(await actorOf(jwt), this.codeParam(reqHandler)), true), ConstHTTPRequest.GET_BY_ID_SUCCESS));
     }
 
     /** GET /permissions: the catalog, with the name and description for people (en, es) of the permissions that declare them */

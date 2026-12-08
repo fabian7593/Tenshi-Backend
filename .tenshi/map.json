@@ -1819,6 +1819,7 @@
           "tenshi/builtin/payments/routers/PaymentRoutes.ts"
         ],
         "controllers": [
+          "tenshi/builtin/payments/controllers/FakeCheckoutController.ts",
           "tenshi/builtin/payments/controllers/PaymentController.ts",
           "tenshi/builtin/payments/controllers/ReceiptController.ts"
         ]
@@ -1913,6 +1914,26 @@
           "method": "POST",
           "path": "/payments/{id}/reject",
           "access": "role:PAYMENT"
+        },
+        {
+          "method": "GET",
+          "path": "/payments/fake/checkout",
+          "access": "public"
+        },
+        {
+          "method": "POST",
+          "path": "/payments/fake/checkout/{payment}/{result}",
+          "access": "public"
+        },
+        {
+          "method": "GET",
+          "path": "/payments/fake/checkout/3ds",
+          "access": "public"
+        },
+        {
+          "method": "GET",
+          "path": "/payments/fake/checkout/embedded",
+          "access": "public"
         },
         {
           "method": "POST",
