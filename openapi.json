@@ -39880,10 +39880,9 @@
                     "day",
                     "week",
                     "month",
-                    "year",
-                    "total",
                     "lifetime"
-                  ]
+                  ],
+                  "description": "From the end of the metric name: _per_day, _per_week, _per_month; any other name is lifetime (never resets)"
                 },
                 "limit": {
                   "type": [
@@ -41783,10 +41782,9 @@
                     "day",
                     "week",
                     "month",
-                    "year",
-                    "total",
                     "lifetime"
-                  ]
+                  ],
+                  "description": "From the end of the metric name: _per_day, _per_week, _per_month; any other name is lifetime (never resets)"
                 }
               }
             }
@@ -42465,10 +42463,9 @@
                     "day",
                     "week",
                     "month",
-                    "year",
-                    "total",
                     "lifetime"
-                  ]
+                  ],
+                  "description": "From the end of the metric name: _per_day, _per_week, _per_month; any other name is lifetime (never resets)"
                 }
               }
             }

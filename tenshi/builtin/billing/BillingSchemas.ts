@@ -19,6 +19,8 @@ const nullable = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
 
 const PRICE_TYPES = ["recurring", "prepaid", "lifetime"];
 const INTERVALS = ["day", "week", "month", "year"];
+/** The period of a plan limit: it comes from the end of the metric name ("_per_day"...; else lifetime), tenshi/billing/Periods.ts. */
+const QUOTA_PERIOD = { type: "string", enum: ["day", "week", "month", "lifetime"], description: "From the end of the metric name: _per_day, _per_week, _per_month; any other name is lifetime (never resets)" };
 
 const PRICE_FIELDS = {
     id: integer(),
@@ -54,7 +56,7 @@ const PLAN_FIELDS = {
     interval: { type: ["string", "null"], enum: [...INTERVALS, null] },
     trial_days: integer(),
     features: { type: "array", items: text(), description: "The feature flags of the plan" },
-    limits: { type: "array", items: { type: "object", required: ["metric", "limit", "period"], properties: { metric: text(), limit: integer(), period: { type: "string", enum: ["day", "week", "month", "year", "total", "lifetime"] } } } },
+    limits: { type: "array", items: { type: "object", required: ["metric", "limit", "period"], properties: { metric: text(), limit: integer(), period: QUOTA_PERIOD } } },
     credits: { type: "array", items: { type: "object", required: ["type", "credits"], properties: { type: text(), credits: integer() } }, description: "Credits the plan gives at the start of each period" },
     is_default: { type: "boolean", description: "The plan of whoever has no subscription" },
 };
@@ -509,7 +511,7 @@ export const USAGE = namedSchema("Usage", {
             items: {
                 type: "object", required: ["metric", "period", "limit", "used", "remaining", "resets_at"],
                 properties: {
-                    metric: text(), period: { type: "string", enum: ["day", "week", "month", "year", "total", "lifetime"] },
+                    metric: text(), period: QUOTA_PERIOD,
                     limit: { type: ["integer", "null"], description: "null: unlimited" }, used: integer(), remaining: { type: ["integer", "null"] }, resets_at: maybeDate(),
                 },
             },
