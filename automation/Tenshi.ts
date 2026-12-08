@@ -24,6 +24,8 @@ import { createApiKey, listApiKeys, revokeApiKey } from './ApiKeys';
         roles:import        the roles and permissions of a 1.x project
         tenancy             status, to-multi, to-single
         embeddings:download the local embedding model
+        rag                 rebuild-fulltext: repairs the FULLTEXT index of the RAG
+        doctor              reads the database and says what is damaged, with the command that repairs it
         config check        the configuration of an environment, for CI/CD (names only, never values)
         email preview       every email with sample data, light and dark, in a folder with an index.html
         apikey              create, list, revoke: one API key for the web and one for each mobile app
@@ -55,7 +57,8 @@ export const COMMANDS: ReadonlyArray<{ usage: string; text: string }> = [
     { usage: 'email preview [--out=<folder>] [--lang=en,es]', text: 'Write every email with sample data, in every language, light and dark, with an index.html (default folder ./.tenshi/email-preview). No database, no network' },
     { usage: 'apikey create --name=<name> [--id=<id>] | list | revoke <id>', text: 'The API keys of SERVER.API_KEYS: create prints the key ONCE on your terminal and saves only its hash; revoke turns one off without touching the others' },
     { usage: 'map [--check]', text: 'Write .tenshi/map.md and .tenshi/map.json: the modules, routes with their permission, events, tables and tests (an LLM reads it instead of the code). --check only compares' },
-    { usage: 'rag rebuild-fulltext', text: 'Rebuild the FULLTEXT index of the RAG (after an abrupt shutdown of MariaDB), without losing rows' },
+    { usage: 'rag rebuild-fulltext', text: 'Rebuild the FULLTEXT index of the RAG (after an abrupt shutdown of MariaDB), without losing rows. It works with the module ai off' },
+    { usage: 'doctor', text: 'Read the database and say what is damaged (today: the FULLTEXT index of the RAG) with the exact command that repairs it. It only reads; it exits with 1 on a problem' },
 ];
 
 export const HELP = [
@@ -171,6 +174,7 @@ export async function run(argv: string[], io: CliIO): Promise<number> {
                 return io.npmRun(io.root, 'map', rest);
             case 'roles:import':
             case 'embeddings:download':
+            case 'doctor':
                 return io.npmRun(io.root, command, rest);
             default: {
                 const delegated = DELEGATED[command];

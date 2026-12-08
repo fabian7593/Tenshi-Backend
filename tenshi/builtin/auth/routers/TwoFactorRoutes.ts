@@ -54,6 +54,35 @@ class TwoFactorRoutes extends GenericRoutes {
 
         this.router.post(`${base}/enroll/confirm`, limit, (req: Request, res: Response) =>
             controller().enrollConfirm(this.handler(req, res, "twoFactorEnrollConfirm")));
+
+        const challenge = { type: "string", minLength: 1, description: "The one-time challenge that the login answered (it expires and works once)" };
+        const code = { type: "string", minLength: 1, description: "The 6 digits of the authenticator app" };
+        this.describe("post", `${base}/setup`, { noBody: true, summary: "Start the second factor: the secret and the otpauth address for the QR" });
+        this.describe("post", `${base}/confirm`, {
+            summary: "Turn the second factor on with the first code of the app; the answer holds the recovery codes once",
+            body: { type: "object", required: ["code"], properties: { code } }, example: { code: "123456" },
+        });
+        this.describe("post", `${base}/disable`, {
+            summary: "Turn the second factor off (not allowed for a role that requires it)",
+            body: {
+                type: "object", required: ["code"],
+                properties: { password: { type: "string", description: "The password of the account (required when the account has one)" }, code: { type: "string", minLength: 1, description: "A code of the app or a recovery code" } },
+            },
+            example: { password: "Valid#Pass1", code: "123456" },
+        });
+        this.describe("post", `${base}/verify`, {
+            summary: "Finish a login that asked for the second factor",
+            body: { type: "object", required: ["challenge", "code"], properties: { challenge, code: { type: "string", minLength: 1, description: "A code of the app or a recovery code" } } },
+            example: { challenge: "{{two_factor_challenge}}", code: "123456" },
+        });
+        this.describe("post", `${base}/enroll`, {
+            summary: "Start the second factor for a role that requires it, with the challenge of the login",
+            body: { type: "object", required: ["challenge"], properties: { challenge } }, example: { challenge: "{{two_factor_challenge}}" },
+        });
+        this.describe("post", `${base}/enroll/confirm`, {
+            summary: "Turn the second factor on with the challenge of the login and the first code; the answer holds the tokens",
+            body: { type: "object", required: ["challenge", "code"], properties: { challenge, code } }, example: { challenge: "{{two_factor_challenge}}", code: "123456" },
+        });
     }
 }
 

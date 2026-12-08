@@ -4,7 +4,7 @@ import {
     AppConfig, ENV_OVERRIDES, ENVIRONMENT_NAME, activeEnvironment, applyEnvOverrides, defaultSearchDirs, environmentConfigFile,
     normalizeConfig, notificationTypesProblems, removedConfigKeysIn, resolveConfigPath, DEV_CONFIG_FILE, PASSWORD_POLICY_LIMITS,
 } from "tenshi/config/ConfigManager";
-import { loadEnvFile } from "tenshi/config/EnvFile";
+import { loadEnvFile, loadNamedEnvFile } from "tenshi/config/EnvFile";
 import { OPTIONAL_SECRETS, REQUIRED_SECRETS, findProductionConfigProblems, readDevelopmentConfig } from "tenshi/config/StartupGuard";
 import { moduleRegistry } from "tenshi/modules/ModuleRegistry";
 import { credentialRule, superAdminProblems } from "tenshi/helpers/CredentialRules";
@@ -290,6 +290,8 @@ export function checkConfig(options: ConfigCheckOptions = {}): ConfigCheckResult
 
     // What the server reads: the .env next to the file, the TENSHI_* variables, the defaults
     const readEnvFile = options.loadDotEnv !== false;
+    const fromNamedFile = readEnvFile ? loadNamedEnvFile(env) : [];
+    if (fromNamedFile.length > 0) result.notes.push(`${fromNamedFile.length} variable(s) were read from the file of TENSHI_ENV_FILE`);
     const fromDotEnv = readEnvFile ? loadEnvFile(path.dirname(configPath), env) : [];
     if (fromDotEnv.length > 0) result.notes.push(`${fromDotEnv.length} variable(s) were read from .env`);
     let config: AppConfig;

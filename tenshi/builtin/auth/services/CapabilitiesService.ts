@@ -7,6 +7,7 @@ import EmailService from "@TenshiJS/services/EmailServices/EmailService";
 import { availableEmailLanguages, availableHtmlTemplates } from "@TenshiJS/utils/htmlTemplateUtils";
 import { allEmailDefinitions } from "@TenshiJS/services/EmailServices/EmailCatalog";
 import { TwoFactorService } from "@TenshiJS/builtin/auth/services/TwoFactorService";
+import { PROOF_CONTENT_TYPES } from "@TenshiJS/payments/ProofTypes";
 
 /*
     What the backend really offers, for a front end that has not signed in yet (GET /app/capabilities): it shows only the
@@ -60,9 +61,16 @@ export interface Capabilities {
      * PLANS.TRIAL_PAYMENT_METHOD, "end" (the trial starts with no card) or "start" (the checkout saves a card first); renewal_notice_days is
      * PLANS.RENEWAL_NOTICE_DAYS (0 = no notice to pay the next period); paypal_renewal is PAYMENTS.PROVIDERS.PAYPAL.RENEWAL ("manual" or
      * "automatic") while PayPal is on, null when it is not; cancel_reasons are the reasons POST /me/subscription/cancel accepts (CANCEL_REASONS), in the
-     * order the cancel form shows them: the one list, there is no other source.
+     * order the cancel form shows them: the one list, there is no other source; proof_max_bytes and proof_types are the limit and the kinds of
+ * the receipt of a manual payment (PAYMENTS.PROOF_MAX_MB, live), so the web checks the file before it uploads it.
      */
-    billing: { trial_payment_method: "end" | "start"; renewal_notice_days: number; paypal_renewal: "manual" | "automatic" | null; cancel_reasons: string[] } | null;
+    billing: {
+        trial_payment_method: "end" | "start"; renewal_notice_days: number; paypal_renewal: "manual" | "automatic" | null; cancel_reasons: string[];
+        /** The largest receipt of a manual payment, in bytes (PAYMENTS.PROOF_MAX_MB * 1 MiB): the web checks the file before it uploads it */
+        proof_max_bytes: number;
+        /** The content types a receipt may have (png, jpeg, webp and pdf) */
+        proof_types: string[];
+    } | null;
     /** PRIVACY.REQUIRED_CONSENTS: the consents the sign-up form asks, each at the version in force ([] = none) */
     required_consents: Array<{ type: string; version: string }>;
     /** The policy of the open sessions (AUTH.SESSIONS) */
@@ -121,6 +129,8 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
             renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS,
             paypal_renewal: isModuleActive("payments") && config.PAYMENTS.PROVIDERS.PAYPAL?.ENABLED === true ? (config.PAYMENTS.PROVIDERS.PAYPAL.RENEWAL === "automatic" ? "automatic" : "manual") : null,
             cancel_reasons: [...CANCEL_REASONS],
+            proof_max_bytes: Math.round(config.PAYMENTS.PROOF_MAX_MB * 1024 * 1024),
+            proof_types: [...PROOF_CONTENT_TYPES],
         } : null,
         required_consents: config.PRIVACY.REQUIRED_CONSENTS.map(item => ({ type: item.type, version: item.version })),
         sessions: { max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT },

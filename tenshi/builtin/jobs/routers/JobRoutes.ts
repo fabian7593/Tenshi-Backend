@@ -33,6 +33,8 @@ class JobRoutes extends GenericRoutes {
         this.router.get(`${base}/:id`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getJob")));
         this.router.post(`${base}/:id/retry`, (req: Request, res: Response) => controller().retry(this.handler(req, res, "retryJob")));
         this.router.post(`${base}/:id/cancel`, (req: Request, res: Response) => controller().cancel(this.handler(req, res, "cancelJob")));
+        this.describe("post", `${base}/:id/retry`, { noBody: true, summary: "Put a failed or dead job back in the queue" });
+        this.describe("post", `${base}/:id/cancel`, { noBody: true, summary: "Cancel a job that has not started" });
     }
 }
 

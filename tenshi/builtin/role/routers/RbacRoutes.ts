@@ -217,6 +217,51 @@ class RbacRoutes extends GenericRoutes {
             controller().listPermissions(this.handler(req, res, "listPermissions", ROLE_PERMISSIONS.READ)));
         this.router.put(`/users/:id/role`, (req: Request, res: Response) =>
             controller().assignRole(this.handler(req, res, "assignRole", ROLE_PERMISSIONS.ASSIGN)));
+
+        // The bodies (RbacValidations checks them: the same limits)
+        const roleFields = {
+            name: { type: "string", minLength: 1, maxLength: 150, description: "The name people see" },
+            description: { type: ["string", "null"], maxLength: 500 },
+            level: { type: "integer", minimum: 1, maximum: 99, description: "Nobody manages a role or a user of their level or higher; 100 is the super admin and cannot be given" },
+            is_public: { type: "boolean", description: "Whether the role may be chosen when an account is made" },
+            is_default: { type: "boolean", description: "The role a new account gets" },
+            is_org_assignable: { type: "boolean", description: "Whether the admin of a company may give it (multi-tenant)" },
+            org_editable: { type: "boolean", description: "Whether the admin of a company may edit it (multi-tenant)" },
+        };
+        this.describe("post", `${base}`, {
+            summary: "Create a role",
+            body: {
+                type: "object", required: ["code", "name", "level"],
+                properties: { code: { type: "string", pattern: "^[A-Za-z0-9_.:-]{1,100}$", description: "Letters, digits or _ . : - (at most 100); it never changes" }, ...roleFields },
+            },
+            example: { code: "support", name: "Support", level: 30, description: "Reads the accounts" },
+        });
+        this.describe("put", `${base}/:code`, {
+            summary: "Edit a role (send at least one field; the code never changes)", body: { type: "object", minProperties: 1, properties: roleFields }, example: { name: "Support team" },
+        });
+        this.describe("put", `${base}/:code/permissions`, {
+            summary: "Replace the permissions of a role with this list",
+            body: {
+                type: "object", required: ["permissions"],
+                properties: {
+                    permissions: {
+                        type: "array", maxItems: 500, description: "A key is the scope \"all\"; { key, scope } may say \"own\" (only the rows of the user)",
+                        items: {
+                            oneOf: [
+                                { type: "string", pattern: "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+){1,4}$", description: "A permission key such as document.update" },
+                                { type: "object", required: ["key"], properties: { key: { type: "string", pattern: "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+){1,4}$" }, scope: { type: "string", enum: ["own", "all"], default: "all" } } },
+                            ],
+                        },
+                    },
+                },
+            },
+            example: { permissions: ["document.get_all", { key: "document.update", scope: "own" }] },
+        });
+        this.describe("put", `/users/:id/role`, {
+            summary: "Give a user a role (never one of the level of the caller or higher)",
+            body: { type: "object", required: ["role_code"], properties: { role_code: { type: "string", pattern: "^[A-Za-z0-9_.:-]{1,100}$", description: "The code of a role of GET /roles" } } },
+            example: { role_code: "support" },
+        });
     }
 }
 

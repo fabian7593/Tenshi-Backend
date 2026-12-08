@@ -13,6 +13,7 @@ Tenshi has three levels of tests, one command for each, and a few "convention te
 - [Coverage](#coverage)
 - [Typecheck and lint](#typecheck-and-lint)
 - [The convention tests](#the-convention-tests)
+- [Who may call what, and who reaches what](#who-may-call-what-and-who-reaches-what)
 - [Write a test for a generated module](#write-a-test-for-a-generated-module)
 - [Read the test names in the module guides](#read-the-test-names-in-the-module-guides)
 - [Journeys](#journeys)
@@ -170,6 +171,41 @@ Some tests do not test a feature: they test a **rule of the repository**, so a n
 | SQL injection guard | `test/unit/SqlInjectionGuard.test.ts` | reads the source of `src` and `tenshi`: SQL text may contain only constants, quoted identifiers or reviewed expressions. A new `${value}` or `"..." + value` inside a query fails the test: pass the value as a parameter (`?`). It also checks that the scanner itself still sees the code. |
 
 These are the cheapest tests to run and the ones that teach the most about the rules. Read them.
+
+## Who may call what, and who reaches what
+
+Two e2e tests (2.1m) audit the access of the whole application. They need the test database; run them with `npx jest test/e2e/RouteAccess.e2e.test.ts test/e2e/TenancyIsolation.e2e.test.ts --runInBand --selectProjects e2e`.
+
+**`RouteAccess.e2e.test.ts` walks every route** (the OpenAPI document with every module on, the same source as `.tenshi/map.json`). Each route must be one of these four things, and the test fails with the route's name when it is none:
+
+- guarded by a permission (`x-permission`, shown in the map as `plan.create`);
+- guarded by a role module (`isValidateRole("PLAN")`, shown as `role:PLAN`; the module must have permissions in the catalog);
+- public, listed in `PUBLIC_ROUTES` **with its reason** (a health probe, a link of an email whose token is the proof, a provider webhook checked by its signature);
+- login only (any signed-in person), listed in `LOGIN_ONLY` with its reason, or under `/me/` (always the data of the person of the token).
+
+The same file checks the **scope** of the permissions: a platform action (plans, coupons, subscriptions, credit packs, users, payments, webhooks, jobs, audit...) can never have the scope `organization`, because then the admin of one company could give itself a plan (the hole of 2.1k.3); and every permission with the scope `organization` must be in `ORGANIZATION_KEYS` or belong to a module of `ORGANIZATION_ROLE_MODULES`, with the reason.
+
+**To add a public route:** add `'METHOD /path/{param}': 'why nobody needs to sign in'` to `PUBLIC_ROUTES`. The key is the one the test prints (the method in capitals and the path as in `openapi.json`). If you cannot write a reason of one honest sentence, the route should not be public. A signed-in route that is not under `/me/` goes to `LOGIN_ONLY` the same way. The test also fails when an entry no longer matches a route, so the lists do not rot.
+
+**`TenancyIsolation.e2e.test.ts` runs one table of resources** against every case of the isolation: company B against the rows of company A (read, change, delete, and the lists); an agency person **without a rule** for the workspace C; the same person **with a rule**, which reaches C with only what its role there allows; C **after the hand over** (also with a session that was open: its access token and its refresh are refused); and a workspace of **another agency**, with its agency rows (assignments, transfer, rules). Every refusal must be a 403 or a 404 (a 401 for a session that was ended on purpose), and the answer must not hold the text of the rows.
+
+**To add a resource** (a module with `tenantEntities` that has routes by id) add one entry to `RESOURCES` in that file, nothing else:
+
+```ts
+{
+    name: 'invoice', needs: 'invoices',            // the module that must be on
+    list: '/invoice/get_all',                      // its list route: the id must never show to another company
+    table: 'invoices', owner: 'tenant_id',         // the table and the column of the company (the rows must survive a hand over)
+    memberDenied: ['update', 'delete'],            // what the role "member" of a workspace is refused with 403
+    create: async (who) => { /* make one row with the token of who */ return { id: '42' }; },
+    calls: ({ id }) => [                           // read, change and delete it by id
+        { kind: 'read', method: 'get', path: `/invoice/get?id=${id}` },
+        { kind: 'delete', method: 'delete', path: `/invoice/delete?id=${id}` },
+    ],
+}
+```
+
+The new entry gets all the cases for free. Remove what the test makes in `afterAll` (the rows of your module made by the people of the run).
 
 ## Write a test for a generated module
 

@@ -17,6 +17,7 @@ import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { ConstGeneral } from '@TenshiJS/consts/Const';
 import { debuggingMessage } from '@TenshiJS/utils/logsUtils';
 import { startJobs, stopJobs } from '@TenshiJS/jobs/JobScheduler';
+import { warnIfRagFulltextDamaged } from '@TenshiJS/ai/rag/RagMaintenance';
 import EmailService from '@TenshiJS/services/EmailServices/EmailService';
 import { aiConfigurationWarnings } from '@TenshiJS/ai/AI';
 import { embeddingsWarnings } from '@TenshiJS/embeddings/EmbeddingsSettings';
@@ -280,6 +281,9 @@ export const TenshiMain = async(options: TenshiAppOptions = {}): Promise<http.Se
 
     // The worker of the durable queue: one per process (every process of a cluster takes jobs)
     startQueueWorker();
+
+    // A damaged FULLTEXT index of the RAG (after an abrupt shutdown of MariaDB) is told once, with its command; the start goes on
+    void warnIfRagFulltextDamaged();
 
     // The configuration file is applied without a restart (each process of a cluster watches it on its own)
     startHotReload(options.hotReloadIntervalMs);

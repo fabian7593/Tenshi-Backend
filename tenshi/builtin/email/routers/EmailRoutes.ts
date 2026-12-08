@@ -55,11 +55,13 @@ class EmailRoutes extends GenericRoutes {
             response: state, responseExample: stateExample,
         });
         this.describe("post", `${this.getRouterName()}/unsubscribe/:token`, {
+            noBody: true,
             summary: "Unsubscribe from the news emails in one click (RFC 8058)",
             description: "Public. What a mail client sends for the header List-Unsubscribe-Post: List-Unsubscribe=One-Click. \"ok\" becomes \"unsubscribed\"; \"bounced\" and \"complained\" are facts of the email provider and stay. A client that sends JSON gets JSON; a browser gets a page. The transactional emails (account and security) keep coming.",
             response: state, responseExample: stateExample,
         });
         this.describe("post", `${this.getRouterName()}/resubscribe/:token`, {
+            noBody: true,
             summary: "Subscribe to the news emails again",
             description: "Public (the signed token is the proof). \"unsubscribed\" becomes \"ok\"; \"bounced\" and \"complained\" stay.",
             response: state, responseExample: { email_status: "ok", subscribed: true, language: "en" },
@@ -110,6 +112,19 @@ class EmailRoutes extends GenericRoutes {
                 .build();
 
             (this.getController() as EmailController).sendMailByFilters(requestHandler);
+        });
+
+        const subject = { type: "string", minLength: 1, description: "The subject line" };
+        const bodyMessage = { type: "string", minLength: 1, description: "The text of the message" };
+        this.describe("post", `${this.getRouterName()}/send_email`, {
+            summary: "Send an email to the user with that address",
+            body: { type: "object", required: ["email", "subject", "body_message"], properties: { email: { type: "string", format: "email" }, subject, body_message: bodyMessage } },
+            example: { email: "ana@example.com", subject: "Welcome", body_message: "Thanks for joining." },
+        });
+        this.describe("post", `${this.getRouterName()}/send_email_all_users`, {
+            summary: "Send an email to every active user that matches the filters of the query (gender, country_code, role, first_name, last_name)",
+            body: { type: "object", required: ["subject", "body_message"], properties: { subject, body_message: bodyMessage } },
+            example: { subject: "News", body_message: "We have a new plan." },
         });
     }
 

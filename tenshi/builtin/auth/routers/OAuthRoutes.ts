@@ -78,6 +78,7 @@ class OAuthRoutes extends GenericRoutes {
             example: { code: "<code>", client_state: "<client-state>" },
         });
         this.describe("post", `${base}/:provider/link`, {
+            noBody: true,
             summary: "Start linking a provider to the account",
             description: "JWT. Answers { authorization_url }: the browser opens it. Linking is tied to this session: the callback gives a code (?mode=link) and POST /auth/oauth/link/confirm, called with this same session, links it.",
             response: { type: "object", properties: { authorization_url: { type: "string" } } },

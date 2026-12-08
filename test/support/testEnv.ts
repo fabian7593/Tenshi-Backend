@@ -95,6 +95,32 @@ function useMigrations(): void {
     process.env.TENSHI_MIGRATIONS_DIRS = TEST_MIGRATIONS_DIR;
 }
 
+/** The test database of a level (never printed, never written to the environment here). */
+export interface TestDatabaseSettings {
+    type: string;
+    host: string;
+    port: string;
+    user: string;
+    password: string;
+    name: string;
+}
+
+/**
+ * The settings of the test database of the integration or the e2e level, from the file in TENSHI_ENV_FILE, .env.test or the
+ * TENSHI_TEST_DB_* variables; null when none is configured. It changes nothing (the global setup of jest uses it).
+ */
+export function testDatabaseSettings(level: 'integration' | 'e2e'): TestDatabaseSettings | null {
+    const file = readEnvFile();
+    const pick = (key: string): string | undefined => file[key] ?? process.env[`TENSHI_TEST_${key}`];
+    const host = pick('DB_HOST');
+    const name = level === 'e2e' ? (pick('DB_NAME_E2E') ?? undefined) : pick('DB_NAME');
+    if (!host || !name) return null;
+    return {
+        type: pick('DB_TYPE') ?? 'mariadb', host, port: pick('DB_PORT') ?? '3306',
+        user: pick('DB_USER') ?? 'root', password: pick('DB_PASSWORD') ?? '', name,
+    };
+}
+
 /**
  * Prepares the environment of a test level. For integration and e2e it returns whether a
  * database is configured; the database suites are skipped when it is not (and fail when
@@ -113,24 +139,20 @@ export function prepareTestEnv(level: TestLevel): boolean {
         return false;
     }
 
-    const file = readEnvFile();
-    const pick = (key: string): string | undefined => file[key] ?? process.env[`TENSHI_TEST_${key}`];
-
-    const host = pick('DB_HOST');
-    const name = level === 'e2e' ? (pick('DB_NAME_E2E') ?? undefined) : pick('DB_NAME');
-    if (!host || !name) {
+    const settings = testDatabaseSettings(level);
+    if (settings === null) {
         if (process.env.TENSHI_REQUIRE_DB_TESTS === '1') {
             throw new Error(`No test database configured for the ${level} tests (set TENSHI_ENV_FILE or TENSHI_TEST_DB_*)`);
         }
         return false;
     }
 
-    process.env.TENSHI_DB_TYPE = pick('DB_TYPE') ?? 'mariadb';
-    process.env.TENSHI_DB_HOST = host;
-    process.env.TENSHI_DB_PORT = pick('DB_PORT') ?? '3306';
-    process.env.TENSHI_DB_USER = pick('DB_USER') ?? 'root';
-    process.env.TENSHI_DB_PASSWORD = pick('DB_PASSWORD') ?? '';
-    process.env.TENSHI_DB_NAME = name;
+    process.env.TENSHI_DB_TYPE = settings.type;
+    process.env.TENSHI_DB_HOST = settings.host;
+    process.env.TENSHI_DB_PORT = settings.port;
+    process.env.TENSHI_DB_USER = settings.user;
+    process.env.TENSHI_DB_PASSWORD = settings.password;
+    process.env.TENSHI_DB_NAME = settings.name;
     process.env.TENSHI_TEST_DB_AVAILABLE = '1';
     useMigrations();
     return true;

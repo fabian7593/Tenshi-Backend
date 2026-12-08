@@ -42,6 +42,11 @@ export interface RouteDescription {
     deprecated?: boolean;
     /** The media type of the body (default "application/json"; "multipart/form-data" for a file) */
     contentType?: string;
+    /**
+     * true = the route reads no body at all (a POST that acts on the id of the path, such as a cancel): the operation has no requestBody.
+     * Without it a POST, PUT or PATCH that says nothing about its body is documented with a generic object, which the contract test refuses.
+     */
+    noBody?: boolean;
     /** Headers the route reads besides the security ones ("Idempotency-Key"). Required unless it says false */
     headers?: Record<string, HeaderDescription>;
 }

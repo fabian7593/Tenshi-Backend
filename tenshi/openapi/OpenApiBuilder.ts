@@ -182,6 +182,7 @@ function entityInputSchema(route: DocumentedRoute, context: BuildContext): JsonS
 function requestBodyOf(route: DocumentedRoute, context: BuildContext): Record<string, any> | null {
     if (!["post", "put", "patch"].includes(route.method)) return null;
     const description = route.description;
+    if (description?.noBody === true) return null;
     let schema: JsonSchema;
     if (description?.body) {
         schema = description.body;

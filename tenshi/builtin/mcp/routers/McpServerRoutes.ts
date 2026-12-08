@@ -69,6 +69,7 @@ class McpServerRoutes extends GenericRoutes {
         });
         this.describe("delete", `${base}/:id`, { summary: "Takes an external MCP server out of the allowlist: Tenshi stops calling it at once" });
         this.describe("post", `${base}/:id/sync`, {
+            noBody: true,
             summary: "Reads the tools of the server and keeps the checked definitions of the allowed ones",
             description: "A tool whose description has instructions for the model is refused. The answer lists every tool of the server.",
         });

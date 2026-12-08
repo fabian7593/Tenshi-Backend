@@ -149,6 +149,7 @@ class BillingRoutes extends GenericRoutes {
 
         this.router.post("/examples/quota/match", requireQuota("matches_per_week", 1), (req: Request, res: Response) =>
             controller().quotaExample(this.handler(req, res, "quotaExample")));
+        this.describe("post", "/examples/quota/match", { noBody: true, summary: "A sample route that spends 1 of the quota matches_per_week (402 when the plan has no more)" });
 
         // What the controller reads from the body, and the header that stops a second charge
         const text = { type: "string" };
@@ -228,6 +229,7 @@ class BillingRoutes extends GenericRoutes {
             example: { reason: "too_expensive", comment: "I only needed it for a month" },
         });
         this.describe("post", "/me/subscription/change/cancel", {
+            noBody: true,
             summary: "Undo the downgrade that waits for the end of the period; the plan and the price stay as they are",
             description: "A downgrade waits for the end of the period (PLANS.DOWNGRADE_AT_PERIOD_END): GET /me/subscription shows it in subscription.scheduled_change. This route undoes it: the subscription " +
                 "keeps its price and the renewal charges that price. No payment is made and there is no body. 409 no_scheduled_change when none waits (a retry after a timeout answers that, harmlessly). " +
@@ -237,6 +239,7 @@ class BillingRoutes extends GenericRoutes {
             responseExample: { ...CURRENT_SUBSCRIPTION_EXAMPLE, scheduled_change: null },
         });
         this.describe("post", "/me/subscription/resume", {
+            noBody: true,
             response: RESUME_RESULT,
             responseExample: { ...SUBSCRIPTION_EXAMPLE, resumed: true },
             summary: "Undo the scheduled cancel of the subscription (while its period has not ended); no payment is made",

@@ -6,7 +6,7 @@ import { allowedIntervalMinutes } from "tenshi/jobs/JobInterval";
 import fs from 'fs';
 import path from 'path';
 import { applyInPlace, changedKeys, parseCandidate, restartKeysOf } from 'tenshi/config/ConfigReload';
-import { loadEnvFile } from 'tenshi/config/EnvFile';
+import { loadEnvironment } from 'tenshi/config/EnvFile';
 
 type DBType = "mysql" | "mariadb" | "postgres" | "mssql" ;
 
@@ -1430,8 +1430,8 @@ export function applyEnvOverrides(config: any, env: NodeJS.ProcessEnv = process.
  */
 export const CORE_DEFAULTS: Readonly<Record<string, Record<string, any>>> = Object.freeze({
     COMPANY: {
-        NAME: "My App", LOGO: "", BACKEND_HOST: "http://localhost:3000/", FRONT_END_HOST: "http://localhost:3000/",
-        LOGIN_URL: "http://localhost:3000/", RESET_PASSWORD_URL: "password_reset/", MAIN_COLOR: "#0DA5FF",
+        NAME: "My App", LOGO: "", BACKEND_HOST: "http://localhost:3000/", FRONT_END_HOST: "http://localhost:3001/",
+        LOGIN_URL: "http://localhost:3001/", RESET_PASSWORD_URL: "password_reset/", MAIN_COLOR: "#0DA5FF",
         BACKGROUND_COLOR: "#FFFFFF", LANDING_PAGE: "",
     },
     SERVER: {
@@ -2549,9 +2549,10 @@ class ConfigManager {
         this.configPath = configPath;
         const loaded = this.loadConfig(configPath);
         this.fileContent = jsonCopy(loaded);
-        // The .env next to the file (npm run tenshi init writes the secrets there); the tests never read it
+        // The file of TENSHI_ENV_FILE and the .env next to the file (npm run tenshi init writes the secrets there); the tests never read
+        // them (they take their database from TENSHI_ENV_FILE in test/support/testEnv.ts)
         if (process.env.NODE_ENV !== "test") {
-            loadEnvFile(path.dirname(configPath));
+            loadEnvironment(path.dirname(configPath));
         }
         this.appliedOverrides = applyEnvOverrides(loaded);
         this.config = normalizeConfig(loaded);

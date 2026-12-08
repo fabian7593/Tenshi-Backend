@@ -236,7 +236,7 @@ this.describe("post", "/me/credits/packs/:id/purchase", {
 });
 ```
 
-`describe(method, path, { summary, description, body, query, response, example, contentType, headers })` completa lo que el builder no puede saber.
+`describe(method, path, { summary, description, body, noBody, query, response, example, contentType, headers })` completa lo que el builder no puede saber.
 
 **La sonda nunca corre en producción.** Con `SERVER.IS_DEBUGGING` apagado, `GET /openapi.json` sirve el **archivo** hecho por `npm run openapi` (`OPENAPI.FILE`), filtrado a los módulos que están montados y activos. Sin el archivo la respuesta es 404 con `OPENAPI_FILE_MISSING`, que dice cómo hacerlo. El Dockerfile copia `openapi.json` dentro de la imagen. Como defensa en profundidad, mientras corre una sonda `assertNotProbing()` hace que las puertas hacia el exterior fallen con `ProbeBlockedError`: abrir la base de datos, transacciones, llamadas a proveedores de pago, peticiones de OAuth, llamadas HTTP de IA, enviar correo y entregar «webhooks».
 
@@ -269,6 +269,12 @@ this.describe("post", "/me/credits/packs/:id/purchase", {
 `describe(method, path, { query, queryRequired })` documenta los parámetros de consulta de una ruta: `query` da el esquema de cada uno y `queryRequired` lista los nombres obligatorios (los demás son opcionales); `openapi.json` los marca `required: true`. Ejemplo: `GET /auth/oauth/:provider/start` exige `client_state`.
 
 `describe(method, path, { response, responseExample })` dice qué es `data`. Para una respuesta que comparten varias rutas, regístrala una vez: `const MEMBER = namedSchema("OrganizationMember", { type: "object", required: [...], properties: {...} })` (`tenshi/openapi/NamedSchemas.ts`) y usa el `$ref` que devuelve donde va el schema. El documento deja en `components.schemas` solo los schemas a los que apunta alguna ruta (así un módulo apagado no deja nada), y registrar un nombre dos veces con otra definición detiene el arranque. Un cliente generado recibe tipos reales en vez de `unknown`. Los schemas de las organizaciones están en `tenshi/builtin/organization/OrganizationSchemas.ts` y los de la facturación en `tenshi/builtin/billing/BillingSchemas.ts`; `test/e2e/ContractResponsesOrganizations.e2e.test.ts` y `test/e2e/ContractResponsesBilling.e2e.test.ts` comparan respuestas reales con ellos (`test/support/schemaCheck.ts`). El dinero es un entero en unidades menores con un texto `..._display`; una fecha es un texto ISO 8601 o `null`.
+
+### 3.2 El body de cada ruta (2.1m)
+
+Una ruta que lee un body dice qué es, en su router: `describe("post", path, { body, example })` con los campos, su `type`, la lista `required`, `enum`, `minimum` / `maxLength` y el resto de los límites, y un `example`. Un texto opcional que puede venir vacío es `type: ["string", "null"]` (OpenAPI 3.1; `nullable` no existe ahí). Un POST, PUT o PATCH que **no** lee body (un `cancel`, un `archive`, la acción de un id en la ruta) dice `noBody: true` y la operación no tiene `requestBody`: sin eso el builder documentaría «cualquier objeto» y un cliente generado dejaría enviar cualquier cosa.
+
+`test/e2e/ContractRequestBodies.e2e.test.ts` recorre el documento y falla cuando una ruta deja su body como «cualquier objeto» (sin propiedades ni referencia), cuando una propiedad de un body no dice su tipo, cuando aparece `nullable` o cuando un body no tiene ejemplo. Los únicos bodies que quedan libres están en `GENERIC_ALLOWED` de esa prueba, cada uno con su motivo: las preferencias (`PUT /me/preferences`: las claves son las definiciones del proyecto) y el webhook de un proveedor de pagos (la forma es la del proveedor). Los bodies de las rutas de facturación, créditos y organizaciones viven junto a sus respuestas en `BillingSchemas.ts`, `CreditSchemas.ts` y `OrganizationSchemas.ts`.
 
 ## 4. Por qué se hizo así
 

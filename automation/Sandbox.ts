@@ -36,9 +36,10 @@ function main(): number {
             + 'In PowerShell with npm.ps1 the flag is lost: use npm.cmd run test:sandbox -- --provider=stripe, or set TENSHI_SANDBOX_PROVIDER.');
         return 1;
     }
-    const file = process.env.TENSHI_SANDBOX_ENV_FILE;
+    // The file of the test keys: TENSHI_SANDBOX_ENV_FILE, or TENSHI_ENV_FILE (the file every command of Tenshi reads) when it is not set
+    const file = process.env.TENSHI_SANDBOX_ENV_FILE || process.env.TENSHI_ENV_FILE;
     if (!file || !fs.existsSync(file)) {
-        console.error('Set TENSHI_SANDBOX_ENV_FILE to the file with the test keys (KEY=VALUE lines, outside the repository).');
+        console.error('Set TENSHI_SANDBOX_ENV_FILE (or TENSHI_ENV_FILE) to the file with the test keys (KEY=VALUE lines, outside the repository).');
         return 1;
     }
     const present = namesInFile(file);
@@ -51,7 +52,7 @@ function main(): number {
     const jest = path.resolve(__dirname, '..', 'node_modules', 'jest', 'bin', 'jest.js');
     const result = spawnSync(process.execPath, [jest, '--selectProjects', 'sandbox', '--runInBand', '--coverage=false', '--testTimeout=1200000'], {
         stdio: 'inherit', cwd: path.resolve(__dirname, '..'),
-        env: { ...process.env, TENSHI_SANDBOX: '1', TENSHI_SANDBOX_PROVIDER: name },
+        env: { ...process.env, TENSHI_SANDBOX: '1', TENSHI_SANDBOX_PROVIDER: name, TENSHI_SANDBOX_ENV_FILE: file },
     });
     return result.status ?? 1;
 }

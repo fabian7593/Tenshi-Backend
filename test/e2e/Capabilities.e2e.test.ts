@@ -8,6 +8,7 @@ import EmailService from '@TenshiJS/services/EmailServices/EmailService';
 import { LogTransporter } from '@TenshiJS/services/EmailServices/Transporters/LogTransporter';
 import { resetCapabilitiesCacheForTests } from '@TenshiJS/builtin/auth/services/CapabilitiesService';
 import * as ModuleRegistry from '@TenshiJS/modules/ModuleRegistry';
+import { PROOF_CONTENT_TYPES } from '@TenshiJS/payments/ProofTypes';
 import { getPermissionService } from '@TenshiJS/rbac/PermissionService';
 import { User } from '@TenshiJS/entity/User';
 import { Log } from '@TenshiJS/entity/Log';
@@ -99,7 +100,10 @@ describeWithDb('e2e: GET /app/capabilities', () => {
     it('billing says when the card of a free trial is asked (live), and is null when the module billing is off', async () => {
         const saved = config.PLANS.TRIAL_PAYMENT_METHOD;
         try {
-            expect((await get()).body.data.billing).toEqual({ trial_payment_method: 'end', renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null, cancel_reasons: ['too_expensive', 'missing_features', 'not_using', 'switching', 'other'] });
+            expect((await get()).body.data.billing).toEqual({
+                trial_payment_method: 'end', renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null, cancel_reasons: ['too_expensive', 'missing_features', 'not_using', 'switching', 'other'],
+                proof_max_bytes: config.PAYMENTS.PROOF_MAX_MB * 1024 * 1024, proof_types: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'],
+            });
             config.PLANS.TRIAL_PAYMENT_METHOD = 'start';
             resetCapabilitiesCacheForTests();
             expect((await get()).body.data.billing).toEqual(expect.objectContaining({ trial_payment_method: 'start' }));
@@ -111,6 +115,23 @@ describeWithDb('e2e: GET /app/capabilities', () => {
             expect(off.billing).toBeNull();
         } finally {
             config.PLANS.TRIAL_PAYMENT_METHOD = saved;
+            resetCapabilitiesCacheForTests();
+        }
+    });
+
+    it('billing gives the limit and the kinds of the receipt of a manual payment (PAYMENTS.PROOF_MAX_MB, live), the same ones the upload checks', async () => {
+        const saved = config.PAYMENTS.PROOF_MAX_MB;
+        try {
+            config.PAYMENTS.PROOF_MAX_MB = 2;
+            resetCapabilitiesCacheForTests();
+            const billing = (await get()).body.data.billing;
+            expect(billing.proof_max_bytes).toBe(2 * 1024 * 1024);
+            expect(billing.proof_types).toEqual([...PROOF_CONTENT_TYPES]);
+            config.PAYMENTS.PROOF_MAX_MB = 12;
+            resetCapabilitiesCacheForTests();
+            expect((await get()).body.data.billing.proof_max_bytes).toBe(12 * 1024 * 1024);
+        } finally {
+            config.PAYMENTS.PROOF_MAX_MB = saved;
             resetCapabilitiesCacheForTests();
         }
     });

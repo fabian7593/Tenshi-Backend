@@ -68,3 +68,43 @@ export const CREDIT_PURCHASE = namedSchema("CreditPurchaseResult", {
 export const CREDIT_ADJUSTMENT = namedSchema("CreditAdjustmentResult", {
     type: "object", required: ["entry", "credits"], properties: { entry: CREDIT_ENTRY, credits: CREDIT_BALANCE },
 });
+
+//*************************************** */
+//   The bodies of the admin routes
+//*************************************** */
+
+const PACK_FIELDS = {
+    name: { type: "string", minLength: 1, maxLength: 150, description: "The name people see" },
+    credits: { type: "integer", minimum: 1, description: "How many credits the pack gives" },
+    price: { type: "integer", minimum: 1, description: "Minor units of the currency (700 = 7.00), never a decimal number" },
+    currency: { type: "string", pattern: "^[A-Za-z]{3}$", description: "ISO 4217 such as USD (any case; kept upper case)" },
+    is_active: { type: "boolean", default: true, description: "false takes it off sale without deleting it" },
+    sort_order: { type: "integer", description: "Smaller numbers show first" },
+};
+
+/** POST /credit_pack/add (admin). */
+export const CREDIT_PACK_CREATE_BODY = { type: "object", required: ["name", "credits", "price", "currency"], properties: PACK_FIELDS };
+
+/** PUT /credit_pack/edit (admin): what it sells (credits, price, currency) never changes: a pack may be sold already. */
+export const CREDIT_PACK_EDIT_BODY = {
+    type: "object", properties: { name: PACK_FIELDS.name, is_active: PACK_FIELDS.is_active, sort_order: PACK_FIELDS.sort_order },
+};
+
+const RATE_FIELDS = {
+    provider: { type: "string", minLength: 1, maxLength: 50, description: "The AI provider (\"*\" = any provider)" },
+    model: { type: "string", minLength: 1, maxLength: 150, description: "The model (\"*\" = any model)" },
+    input_per_million: { type: "integer", minimum: 0, description: "Credits per million input tokens" },
+    output_per_million: { type: "integer", minimum: 0, description: "Credits per million output tokens" },
+    cached_input_per_million: { type: ["integer", "null"], minimum: 0, description: "Credits per million cached input tokens; null = cached input costs as input" },
+};
+
+/** POST /ai_credit_rate/add (admin). */
+export const AI_CREDIT_RATE_CREATE_BODY = {
+    type: "object", required: ["provider", "model", "input_per_million", "output_per_million"], properties: RATE_FIELDS,
+};
+
+/** PUT /ai_credit_rate/edit (admin): only the rates change; the provider and the model never do. */
+export const AI_CREDIT_RATE_EDIT_BODY = {
+    type: "object",
+    properties: { input_per_million: RATE_FIELDS.input_per_million, output_per_million: RATE_FIELDS.output_per_million, cached_input_per_million: RATE_FIELDS.cached_input_per_million },
+};

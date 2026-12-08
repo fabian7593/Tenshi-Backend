@@ -49,12 +49,12 @@
                 "capabilities"
               ]
             },
-            "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\", renewal_notice_days, paypal_renewal and cancel_reasons), required_consents (PRIVACY.REQUIRED_CONSENTS), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5)."
+            "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\", renewal_notice_days, paypal_renewal, cancel_reasons, proof_max_bytes and proof_types: the limit and the kinds of the receipt of a manual payment), required_consents (PRIVACY.REQUIRED_CONSENTS), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5)."
           },
           "response": []
         },
         {
-          "name": "POST /auth/2fa/confirm",
+          "name": "Turn the second factor on with the first code of the app; the answer holds the recovery codes once",
           "request": {
             "method": "POST",
             "header": [
@@ -82,7 +82,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"code\": \"123456\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -93,7 +93,7 @@
           "response": []
         },
         {
-          "name": "POST /auth/2fa/disable",
+          "name": "Turn the second factor off (not allowed for a role that requires it)",
           "request": {
             "method": "POST",
             "header": [
@@ -121,7 +121,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"password\": \"Valid#Pass1\",\n    \"code\": \"123456\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -132,7 +132,7 @@
           "response": []
         },
         {
-          "name": "POST /auth/2fa/enroll",
+          "name": "Start the second factor for a role that requires it, with the challenge of the login",
           "request": {
             "method": "POST",
             "header": [
@@ -155,7 +155,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"challenge\": \"{{two_factor_challenge}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -166,7 +166,7 @@
           "response": []
         },
         {
-          "name": "POST /auth/2fa/enroll/confirm",
+          "name": "Turn the second factor on with the challenge of the login and the first code; the answer holds the tokens",
           "request": {
             "method": "POST",
             "header": [
@@ -190,7 +190,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"challenge\": \"{{two_factor_challenge}}\",\n    \"code\": \"123456\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -201,7 +201,7 @@
           "response": []
         },
         {
-          "name": "POST /auth/2fa/setup",
+          "name": "Start the second factor: the secret and the otpauth address for the QR",
           "request": {
             "method": "POST",
             "header": [
@@ -226,15 +226,6 @@
                 "2fa",
                 "setup"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
@@ -270,7 +261,7 @@
           "response": []
         },
         {
-          "name": "POST /auth/2fa/verify",
+          "name": "Finish a login that asked for the second factor",
           "request": {
             "method": "POST",
             "header": [
@@ -293,7 +284,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"challenge\": \"{{two_factor_challenge}}\",\n    \"code\": \"123456\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -395,7 +386,7 @@
           "response": []
         },
         {
-          "name": "POST /auth/logout_all",
+          "name": "Close every session of the account in every process",
           "request": {
             "method": "POST",
             "header": [
@@ -422,7 +413,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"refresh_token\": \"{{refresh_token}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -922,7 +913,7 @@
       "description": "AI credits: wallets, ledger, credits of the plans, packs and rates of the models",
       "item": [
         {
-          "name": "POST /ai_credit_rate/add",
+          "name": "Set what a model costs in credits (per million tokens)",
           "request": {
             "method": "POST",
             "header": [
@@ -949,7 +940,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"provider\": \"openai\",\n    \"model\": \"gpt-4o-mini\",\n    \"input_per_million\": 150,\n    \"output_per_million\": 600,\n    \"cached_input_per_million\": 75\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -989,7 +980,7 @@
           "response": []
         },
         {
-          "name": "PUT /ai_credit_rate/edit",
+          "name": "Change the rates of a model (its provider and model never change)",
           "request": {
             "method": "PUT",
             "header": [
@@ -1022,7 +1013,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"input_per_million\": 200,\n    \"output_per_million\": 800\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1091,7 +1082,7 @@
           "response": []
         },
         {
-          "name": "POST /credit_pack/add",
+          "name": "Create a pack of credits for sale",
           "request": {
             "method": "POST",
             "header": [
@@ -1118,7 +1109,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"name\": \"500 credits\",\n    \"credits\": 500,\n    \"price\": 1500,\n    \"currency\": \"USD\",\n    \"is_active\": true,\n    \"sort_order\": 1\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1158,7 +1149,7 @@
           "response": []
         },
         {
-          "name": "PUT /credit_pack/edit",
+          "name": "Edit a pack (its credits, price and currency never change: deactivate it and create another)",
           "request": {
             "method": "PUT",
             "header": [
@@ -1191,7 +1182,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"is_active\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1612,7 +1603,7 @@
           "response": []
         },
         {
-          "name": "POST /ai/embed",
+          "name": "The embeddings of a list of texts",
           "request": {
             "method": "POST",
             "header": [
@@ -1639,7 +1630,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"texts\": null\n}",
+              "raw": "{\n    \"texts\": [\n        \"refund policy\",\n        \"shipping times\"\n    ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1803,15 +1794,6 @@
                 "{{run_id}}",
                 "cancel"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
@@ -1843,15 +1825,6 @@
                 "{{run_id}}",
                 "close"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
@@ -1937,7 +1910,7 @@
           "response": []
         },
         {
-          "name": "POST /ai/structured",
+          "name": "A task as validated JSON",
           "request": {
             "method": "POST",
             "header": [
@@ -1964,7 +1937,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"text\": null\n}",
+              "raw": "{\n    \"text\": \"Call Ana tomorrow at 10 about the invoice\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2209,15 +2182,6 @@
                 "{{provider}}",
                 "link"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             },
             "description": "JWT. Answers { authorization_url }: the browser opens it. Linking is tied to this session: the callback gives a code (?mode=link) and POST /auth/oauth/link/confirm, called with this same session, links it."
           },
@@ -2499,7 +2463,7 @@
           "response": []
         },
         {
-          "name": "POST /coupon/archive",
+          "name": "Stop redeeming a coupon (the redemptions it has stay)",
           "request": {
             "method": "POST",
             "header": [
@@ -2523,15 +2487,6 @@
                 "coupon",
                 "archive"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
@@ -2705,7 +2660,7 @@
           "response": []
         },
         {
-          "name": "POST /examples/quota/match",
+          "name": "A sample route that spends 1 of the quota matches_per_week (402 when the plan has no more)",
           "request": {
             "method": "POST",
             "header": [
@@ -2730,15 +2685,6 @@
                 "quota",
                 "match"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
@@ -3190,15 +3136,6 @@
                 "cancel"
               ]
             },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
             "description": "A downgrade waits for the end of the period (PLANS.DOWNGRADE_AT_PERIOD_END): GET /me/subscription shows it in subscription.scheduled_change. This route undoes it: the subscription keeps its price and the renewal charges that price. No payment is made and there is no body. 409 no_scheduled_change when none waits (a retry after a timeout answers that, harmlessly). 409 next_period_paid when the owner already paid the next period at the price of the downgrade (the new plan starts when that period does: it cannot be undone). The answer is the subscription as GET /me/subscription shows it (scheduled_change null). Audited as subscription.change_canceled. Multi-tenant: needs organization.billing."
           },
           "response": []
@@ -3314,15 +3251,6 @@
                 "resume"
               ]
             },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
             "description": "The subscription renews as before. 409 when there is nothing to resume (no current subscription, or its period already ended) or the organization has a closing scheduled. A subscription that is not set to end answers 200 with resumed false (safe to retry). Multi-tenant: needs organization.billing."
           },
           "response": []
@@ -3419,15 +3347,6 @@
                 "plan_price",
                 "archive"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
@@ -3562,15 +3481,6 @@
                 "plan",
                 "archive"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
@@ -4416,21 +4326,12 @@
                 "{{token}}"
               ]
             },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
             "description": "Public (the signed token is the proof). \"unsubscribed\" becomes \"ok\"; \"bounced\" and \"complained\" stay."
           },
           "response": []
         },
         {
-          "name": "POST /email/send_email",
+          "name": "Send an email to the user with that address",
           "request": {
             "method": "POST",
             "header": [
@@ -4457,7 +4358,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"email\": null,\n    \"subject\": null,\n    \"body_message\": null\n}",
+              "raw": "{\n    \"email\": \"ana@example.com\",\n    \"subject\": \"Welcome\",\n    \"body_message\": \"Thanks for joining.\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4468,7 +4369,7 @@
           "response": []
         },
         {
-          "name": "POST /email/send_email_all_users",
+          "name": "Send an email to every active user that matches the filters of the query (gender, country_code, role, first_name, last_name)",
           "request": {
             "method": "POST",
             "header": [
@@ -4522,7 +4423,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"subject\": null,\n    \"body_message\": null\n}",
+              "raw": "{\n    \"subject\": \"News\",\n    \"body_message\": \"We have a new plan.\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4567,15 +4468,6 @@
                 "unsubscribe",
                 "{{token}}"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             },
             "description": "Public. What a mail client sends for the header List-Unsubscribe-Post: List-Unsubscribe=One-Click. \"ok\" becomes \"unsubscribed\"; \"bounced\" and \"complained\" are facts of the email provider and stay. A client that sends JSON gets JSON; a browser gets a page. The transactional emails (account and security) keep coming."
           },
@@ -4658,15 +4550,6 @@
                 "reindex"
               ]
             },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
             "description": "409 while a re-indexing runs. A change of the model in EMBEDDINGS starts one by itself."
           },
           "response": []
@@ -4736,7 +4619,7 @@
           "response": []
         },
         {
-          "name": "POST /extractions",
+          "name": "Extract the text of a finished upload (PDF, DOCX, plain text)",
           "request": {
             "method": "POST",
             "header": [
@@ -4762,7 +4645,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"upload_id\": 12\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4830,7 +4713,7 @@
           "response": []
         },
         {
-          "name": "POST /imports",
+          "name": "Import the rows of a finished CSV upload with a registered importer",
           "request": {
             "method": "POST",
             "header": [
@@ -4856,7 +4739,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"importer\": \"products\",\n    \"upload_id\": 12\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -4982,7 +4865,7 @@
           "response": []
         },
         {
-          "name": "POST /uploads/{id}/cancel",
+          "name": "Cancel an upload (the id of GET /uploads, not the one of tus)",
           "request": {
             "method": "POST",
             "header": [
@@ -5007,21 +4890,12 @@
                 "{{upload_id}}",
                 "cancel"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
         },
         {
-          "name": "POST /uploads/{id}/pause",
+          "name": "Pause an upload (the id of GET /uploads, not the one of tus)",
           "request": {
             "method": "POST",
             "header": [
@@ -5046,21 +4920,12 @@
                 "{{upload_id}}",
                 "pause"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
         },
         {
-          "name": "POST /uploads/{id}/resume",
+          "name": "Resume an upload (the id of GET /uploads, not the one of tus)",
           "request": {
             "method": "POST",
             "header": [
@@ -5085,15 +4950,6 @@
                 "{{upload_id}}",
                 "resume"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
@@ -5138,15 +4994,6 @@
                 "uploads",
                 "files"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
@@ -5567,7 +5414,7 @@
           "response": []
         },
         {
-          "name": "POST /jobs/{id}/cancel",
+          "name": "Cancel a job that has not started",
           "request": {
             "method": "POST",
             "header": [
@@ -5592,21 +5439,12 @@
                 "{{job_id}}",
                 "cancel"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
         },
         {
-          "name": "POST /jobs/{id}/retry",
+          "name": "Put a failed or dead job back in the queue",
           "request": {
             "method": "POST",
             "header": [
@@ -5631,15 +5469,6 @@
                 "{{job_id}}",
                 "retry"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
@@ -6014,15 +5843,6 @@
                 "sync"
               ]
             },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
             "description": "A tool whose description has instructions for the model is refused. The answer lists every tool of the server."
           },
           "response": []
@@ -6349,15 +6169,6 @@
                 }
               ]
             },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"email\": null,\n    \"role_code\": null,\n    \"send_email\": null\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            },
             "description": "The invitation must be for your proven email: any other answers 404 (reason not_found). Expired, used or canceled answer 409 (invitation_expired, invitation_used, invitation_revoked); a company at its seat limit answers 402 (seats_limit)."
           },
           "response": []
@@ -6628,7 +6439,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"email\": null,\n    \"role_code\": null,\n    \"send_email\": null\n}",
+              "raw": "{\n    \"token\": \"inv_7f3c9a1e5b\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7094,7 +6905,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"user_id\": null,\n    \"email\": null,\n    \"role_code\": null\n}",
+              "raw": "{\n    \"email\": \"ana@example.com\",\n    \"role_code\": \"member\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7246,7 +7057,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"role_code\": null,\n    \"status\": null\n}",
+              "raw": "{\n    \"status\": \"suspended\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -9123,7 +8934,7 @@
           "response": []
         },
         {
-          "name": "POST /roles",
+          "name": "Create a role",
           "request": {
             "method": "POST",
             "header": [
@@ -9149,7 +8960,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"code\": \"support\",\n    \"name\": \"Support\",\n    \"level\": 30,\n    \"description\": \"Reads the accounts\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -9189,7 +9000,7 @@
           "response": []
         },
         {
-          "name": "PUT /roles/{code}",
+          "name": "Edit a role (send at least one field; the code never changes)",
           "request": {
             "method": "PUT",
             "header": [
@@ -9216,7 +9027,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"name\": \"Support team\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -9256,7 +9067,7 @@
           "response": []
         },
         {
-          "name": "PUT /roles/{code}/permissions",
+          "name": "Replace the permissions of a role with this list",
           "request": {
             "method": "PUT",
             "header": [
@@ -9284,7 +9095,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"permissions\": [\n        \"document.get_all\",\n        {\n            \"key\": \"document.update\",\n            \"scope\": \"own\"\n        }\n    ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -9295,7 +9106,7 @@
           "response": []
         },
         {
-          "name": "PUT /users/{id}/role",
+          "name": "Give a user a role (never one of the level of the caller or higher)",
           "request": {
             "method": "PUT",
             "header": [
@@ -9323,7 +9134,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"role_code\": \"support\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -9914,15 +9725,6 @@
                 "{{payment_id}}",
                 "cancel"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
@@ -10948,7 +10750,7 @@
           "response": []
         },
         {
-          "name": "POST /usernotification/add",
+          "name": "Send a notification to a user",
           "request": {
             "method": "POST",
             "header": [
@@ -10975,7 +10777,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"user_receive_id\": null,\n    \"notification_code\": null,\n    \"user_send_id\": null,\n    \"is_read\": null,\n    \"subject\": null,\n    \"payload\": null,\n    \"another_message\": null,\n    \"email_message\": null,\n    \"notification_message\": null\n}",
+              "raw": "{\n    \"user_receive_id\": \"{{user_id}}\",\n    \"notification_code\": \"WELCOME\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -11127,7 +10929,7 @@
           "response": []
         },
         {
-          "name": "PUT /usernotification/is_read",
+          "name": "Edit a notification (?id=); the same fields as when it is sent",
           "request": {
             "method": "PUT",
             "header": [
@@ -11160,7 +10962,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"user_send_id\": null,\n    \"user_receive_id\": null,\n    \"notification_code\": null,\n    \"is_read\": null,\n    \"subject\": null,\n    \"payload\": null,\n    \"another_message\": null,\n    \"email_message\": null,\n    \"notification_message\": null\n}",
+              "raw": "{\n    \"is_read\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -11171,7 +10973,7 @@
           "response": []
         },
         {
-          "name": "PUT /usernotification/mark_read",
+          "name": "Mark one of my notifications as read (?id=)",
           "request": {
             "method": "PUT",
             "header": [
@@ -11195,15 +10997,6 @@
                 "usernotification",
                 "mark_read"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"user_send_id\": null,\n    \"user_receive_id\": null,\n    \"notification_code\": null,\n    \"is_read\": null,\n    \"subject\": null,\n    \"payload\": null,\n    \"another_message\": null,\n    \"email_message\": null,\n    \"notification_message\": null\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
@@ -11238,7 +11031,7 @@
           "response": []
         },
         {
-          "name": "PUT /usernotification/read_all",
+          "name": "Mark all my notifications as read",
           "request": {
             "method": "PUT",
             "header": [
@@ -11262,15 +11055,6 @@
                 "usernotification",
                 "read_all"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"user_send_id\": null,\n    \"user_receive_id\": null,\n    \"notification_code\": null,\n    \"is_read\": null,\n    \"subject\": null,\n    \"payload\": null,\n    \"another_message\": null,\n    \"email_message\": null,\n    \"notification_message\": null\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
@@ -11844,15 +11628,6 @@
                 "{{key}}",
                 "rollback"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
@@ -11977,15 +11752,6 @@
                 "{{version}}",
                 "archive"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
@@ -12795,7 +12561,7 @@
       "description": "Outgoing webhooks signed with HMAC, with retries",
       "item": [
         {
-          "name": "POST /webhooks/deliveries/{id}/redeliver",
+          "name": "Send a delivery again with the same event id (the receiver can skip repeats)",
           "request": {
             "method": "POST",
             "header": [
@@ -12821,15 +12587,6 @@
                 "{{deliverie_id}}",
                 "redeliver"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
@@ -12891,7 +12648,7 @@
           "response": []
         },
         {
-          "name": "POST /webhooks/endpoints",
+          "name": "Create an endpoint; the answer holds its signing secret once",
           "request": {
             "method": "POST",
             "header": [
@@ -12918,7 +12675,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"url\": \"https://example.com/hooks/tenshi\",\n    \"events\": [\n        \"payment.paid\"\n    ],\n    \"description\": \"Billing system\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -12959,7 +12716,7 @@
           "response": []
         },
         {
-          "name": "PUT /webhooks/endpoints/{id}",
+          "name": "Edit an endpoint (every field is optional)",
           "request": {
             "method": "PUT",
             "header": [
@@ -12993,7 +12750,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{}",
+              "raw": "{\n    \"is_active\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -13065,7 +12822,7 @@
           "response": []
         },
         {
-          "name": "POST /webhooks/endpoints/{id}/ping",
+          "name": "Send a test event to the endpoint through the queue",
           "request": {
             "method": "POST",
             "header": [
@@ -13091,21 +12848,12 @@
                 "{{endpoint_id}}",
                 "ping"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
         },
         {
-          "name": "POST /webhooks/endpoints/{id}/rotate_secret",
+          "name": "A new signing secret: the old one stops working at once, and the answer holds the new one once",
           "request": {
             "method": "POST",
             "header": [
@@ -13131,15 +12879,6 @@
                 "{{endpoint_id}}",
                 "rotate_secret"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []

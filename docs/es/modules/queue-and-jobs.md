@@ -186,6 +186,7 @@ flowchart LR
 - una ejecución nunca se solapa con la anterior del mismo job (se salta y se registra);
 - un error nunca detiene al programador, y cada ejecución se registra con su duración;
 - en un clúster de PM2 solo el primer proceso (instancia 0) ejecuta los cron jobs, a menos que el job diga `everyInstance: true`;
+- **entre máquinas**, cada corrida de un job que no es `everyInstance` toma primero un candado en la base de datos (`GET_LOCK('tenshi_job_<nombre>:<base>', 0)`, mira la sección 3.2): si otra máquina lo tiene, la corrida se salta (una línea en debug) y no se pierde nada, porque la otra máquina lo está corriendo;
 - un módulo declara los suyos con `jobs: [{ name, cron, handler }]` en `defineModule`, y solo corren mientras el módulo está activado. Ejemplos: `tenshi:purge-jobs` (diario 03:50, borra los jobs terminados viejos), `tenshi:credits` (cada 5 minutos).
 
 Regla práctica: **cron** dice *cuándo*; la **cola** dice *haz esto y no lo pierdas*. Un cron job muchas veces solo encola jobs.
@@ -210,6 +211,18 @@ Regla práctica: **cron** dice *cuándo*; la **cola** dice *haz esto y no lo pie
 
 El `cron` de un job (`registerJob`, `ModuleJob`) puede ser una **función** que responde la expresión. El planificador la llama al programar el job y otra vez cada vez que se recarga la configuración (`config.changed`): si la expresión cambió, reemplaza la tarea, sin reiniciar y sin cortar una corrida en curso; una expresión inválida deja la que estaba. `cronEveryMinutes(n)` (`tenshi/jobs/JobInterval.ts`) convierte "cada n minutos" en una expresión; solo existen los ritmos que dividen una hora o un día en partes iguales (1, 2, 3, 5, 10, 15, 20, 30 minutos; 1, 2, 3, 4, 6, 8, 12, 24 horas) y otro número se redondea hacia abajo. `tenshi:subscriptions` lo usa con `PLANS.MAINTENANCE_INTERVAL_MINUTES` (60 por defecto). `JOBS.ENABLED` y `JOBS.TIMEZONE` siguen necesitando reinicio. Un job cuyo ritmo puede cambiar debe trabajar **por fecha de vencimiento** (comparar fechas guardadas con `ahora`, reclamar el trabajo con un `UPDATE`), nunca por "cuándo corrí la última vez".
 
+### 3.2 Dos máquinas, una sola corrida (2.1m)
+
+Cada máquina de un despliegue programa los cron jobs (en cada una, el primer proceso de su clúster de PM2). Sin más, dos máquinas correrían las renovaciones de las suscripciones al mismo tiempo. `tenshi/jobs/JobLock.ts` lo evita:
+
+- antes del handler, la corrida toma `GET_LOCK('tenshi_job_<nombre>:<base>', 0)` (el nombre se acorta con un hash cuando no cabe en los 64 caracteres que aceptan MySQL y MariaDB; la base va en el nombre para que dos proyectos en un mismo servidor nunca se bloqueen). El mismo mecanismo ya protege las migraciones y las semillas de los roles;
+- espera 0: si otra máquina tiene el candado, esta corrida se **salta** al instante (nunca se encola ni espera) y el motivo queda en debug;
+- el candado pertenece a su conexión, así que se toma y se suelta en la misma (una conexión que se guarda durante la corrida). Se suelta siempre, también cuando el job falla, y el servidor lo suelta solo si la conexión muere;
+- los jobs `everyInstance: true` no toman candado (están hechos para correr en cada proceso, por ejemplo para refrescar una caché local);
+- **otros motores.** PostgreSQL, SQLite, SQL Server y Oracle no tienen `GET_LOCK`: ahí el job corre sin candado, como antes de la 2.1m; corre los cron jobs en una sola máquina (pon `JOBS.ENABLED=false` en las demás). Lo mismo pasa mientras la base no está conectada (pruebas unitarias): no se toma candado.
+
+Un candado es una protección, no la regla que hace seguro a un job: el job debe seguir trabajando **por fecha de vencimiento** y reclamar su trabajo con un `UPDATE` (mira 3.1), porque una conexión que muere en medio de una corrida suelta su candado y otra máquina puede empezar el mismo job. La prueba de integración `JobLock` corre el job de suscripciones en dos máquinas (dos conexiones a una base) sobre una renovación vencida: un cobro, un periodo nuevo, un evento `subscription.renewed`.
+
 ## 4. Por qué se hizo así
 
 **Decisión: la cola es una tabla en la misma base de datos.** Sin infraestructura nueva, los jobs sobreviven a los reinicios, todos los procesos de un clúster los comparten, y un job se puede escribir en la **misma transacción** que los datos a los que pertenece (así nunca encolas un correo para un pedido que se revirtió).
@@ -223,7 +236,7 @@ El `cron` de un job (`registerJob`, `ModuleJob`) puede ser una **función** que 
 
 **Decisión: un estado `dead` visible con reintento manual**, en vez de descartar los fallos: una persona puede arreglar la causa y presionar reintentar; el motivo queda en `last_error` y en los logs.
 
-**Decisión: el programador de cron es aparte y solo corre en la instancia 0.** Si no, cada proceso de PM2 ejecutaría el mismo job nocturno. El costo es que, si la instancia 0 está caída, los cron jobs se pausan hasta que vuelva.
+**Decisión: el programador de cron es aparte, solo corre en la instancia 0 de cada máquina y usa un candado en la base entre máquinas.** Si no, cada proceso de PM2 ejecutaría el mismo job nocturno y dos máquinas la misma renovación. El costo es que, si la instancia 0 está caída, los cron jobs se pausan hasta que vuelva (la otra máquina sí los corre), y el candado necesita un motor con `GET_LOCK` (MySQL y MariaDB).
 
 ## 5. Qué protege
 

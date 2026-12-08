@@ -185,6 +185,7 @@ flowchart LR
 - a run never overlaps the previous run of the same job (it is skipped and logged);
 - an error never stops the scheduler, and every run is logged with its duration;
 - in a PM2 cluster only the first process (instance 0) runs the cron jobs, unless the job says `everyInstance: true`;
+- **between machines** each run of a job that is not `everyInstance` takes a lock in the database first (`GET_LOCK('tenshi_job_<name>:<database>', 0)`, see section 3.2): when another machine holds it, the run is skipped (a line in debug) and nothing is lost, because the other machine is running it;
 - a module declares its own with `jobs: [{ name, cron, handler }]` in `defineModule`, and they only run while the module is on. Examples: `tenshi:purge-jobs` (daily 03:50, deletes old finished jobs), `tenshi:credits` (every 5 minutes).
 
 Rule of thumb: **cron** says *when*; the **queue** says *do this, and do not lose it*. A cron job often just enqueues jobs.
@@ -209,6 +210,18 @@ Rule of thumb: **cron** says *when*; the **queue** says *do this, and do not los
 
 The `cron` of a job (`registerJob`, `ModuleJob`) can be a **function** that answers the expression. The scheduler calls it when it schedules the job and again every time the configuration is reloaded (`config.changed`): if the expression changed it replaces the task, without a restart and without cutting a run in course; an invalid expression keeps the one in use. `cronEveryMinutes(n)` (`tenshi/jobs/JobInterval.ts`) turns "every n minutes" into an expression; only the paces that split an hour or a day evenly exist (1, 2, 3, 5, 10, 15, 20, 30 minutes; 1, 2, 3, 4, 6, 8, 12, 24 hours) and another number is rounded down. `tenshi:subscriptions` uses it with `PLANS.MAINTENANCE_INTERVAL_MINUTES` (default 60). `JOBS.ENABLED` and `JOBS.TIMEZONE` still need a restart. A job whose pace can change must work **by due date** (compare stored dates with `now`, claim the work with an `UPDATE`), never by "when did I run last".
 
+### 3.2 Two machines, one run (2.1m)
+
+Every machine of a deployment schedules the cron jobs (in each one, the first process of its PM2 cluster). Without more, two machines would run the renewals of the subscriptions at the same time. `tenshi/jobs/JobLock.ts` prevents it:
+
+- before the handler, a run takes `GET_LOCK('tenshi_job_<name>:<database>', 0)` (the name is shortened with a hash when it would not fit in the 64 characters MySQL and MariaDB allow; the database is in the name so two projects on one server never block each other). The same mechanism already protects the migrations and the seeds of the roles;
+- timeout 0: if another machine has the lock, this run is **skipped** at once (never queued, never waiting) and the reason is logged in debug;
+- the lock belongs to its connection, so it is taken and released on the same one (a connection kept for the run). It is released always, also when the job fails, and the server drops it by itself if the connection dies;
+- `everyInstance: true` jobs take no lock (they are meant to run in every process, for example to refresh a local cache);
+- **other engines.** PostgreSQL, SQLite, SQL Server and Oracle have no `GET_LOCK`: there the job runs without a lock, as before 2.1m, so run the cron jobs in one machine only (set `JOBS.ENABLED=false` in the others). The same applies while the database is not connected (unit tests): no lock is taken.
+
+A lock is a protection, not the rule that makes a job safe: the job must still work **by due date** and claim its work with an `UPDATE` (see 3.1), because a connection that dies in the middle of a run frees its lock and another machine can start the same job. The integration test `JobLock` runs the subscriptions job on two machines (two connections to one database) over a due renewal: one charge, one new period, one `subscription.renewed` event.
+
 ## 4. Why it was built this way
 
 **Decision: the queue is a table in the same database.** No new infrastructure, jobs survive restarts, every process of a cluster shares them, and a job can be written in the **same transaction** as the data it belongs to (so you never enqueue an email for an order that rolled back).
@@ -222,7 +235,7 @@ The `cron` of a job (`registerJob`, `ModuleJob`) can be a **function** that answ
 
 **Decision: a visible `dead` state with a manual retry**, instead of dropping failures: a human can fix the cause and press retry; the reason is in `last_error` and in the logs.
 
-**Decision: the cron scheduler is separate and only runs in instance 0.** Otherwise each PM2 process would run the same nightly job. The cost is that if instance 0 is down, cron jobs pause until it returns.
+**Decision: the cron scheduler is separate and only runs in instance 0 of each machine, with a database lock between machines.** Otherwise each PM2 process would run the same nightly job, and two machines the same renewal. The cost is that if instance 0 is down, cron jobs pause until it returns (the other machine still runs them), and a lock needs an engine with `GET_LOCK` (MySQL and MariaDB).
 
 ## 5. What it protects
 

@@ -51,7 +51,7 @@ class PlanPriceRoutes extends GenericRoutes {
                                                response: PLAN_PRICE_ADMIN, responseExample: PRICE });
         this.describe("put", `${base}/edit`, { summary: "Edit a price nobody used yet (409 otherwise: archive it and create another)", body: PRICE_EDIT_BODY,
                                               example: { type: "recurring", amount: 800, currency: "USD", interval: "month" }, response: PLAN_PRICE_ADMIN, responseExample: PRICE });
-        this.describe("post", `${base}/archive`, { summary: "Stop selling a price (its subscriptions keep it)", response: PLAN_PRICE_ADMIN, responseExample: { ...PRICE, status: "archived" } });
+        this.describe("post", `${base}/archive`, { noBody: true, summary: "Stop selling a price (its subscriptions keep it)", response: PLAN_PRICE_ADMIN, responseExample: { ...PRICE, status: "archived" } });
         this.describe("delete", `${base}/delete`, { summary: "Delete a price nobody used (409 otherwise: archive it)", response: DELETED, responseExample: { id: 12, deleted: true } });
     }
 }

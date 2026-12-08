@@ -1,6 +1,7 @@
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
 import CreditPackDTO from "@TenshiJS/builtin/credits/dtos/CreditPackDTO";
 import CreditPackController from "@TenshiJS/builtin/credits/controllers/CreditPackController";
+import { CREDIT_PACK_CREATE_BODY, CREDIT_PACK_EDIT_BODY } from "@TenshiJS/builtin/credits/CreditSchemas";
 
 /** Permission module of the admin routes of the packs: credit_pack.get_all, credit_pack.create... */
 export const CREDIT_PACK_MODULE = "CREDIT_PACK";
@@ -35,6 +36,11 @@ class CreditPackRoutes extends GenericRoutes {
         this.router.get(`${base}/get`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getCreditPackById")));
         this.router.post(`${base}/add`, (req: Request, res: Response) => controller().create(this.handler(req, res, "insertCreditPack")));
         this.router.put(`${base}/edit`, (req: Request, res: Response) => controller().update(this.handler(req, res, "updateCreditPack")));
+        this.describe("post", `${base}/add`, {
+            summary: "Create a pack of credits for sale", body: CREDIT_PACK_CREATE_BODY,
+            example: { name: "500 credits", credits: 500, price: 1500, currency: "USD", is_active: true, sort_order: 1 },
+        });
+        this.describe("put", `${base}/edit`, { summary: "Edit a pack (its credits, price and currency never change: deactivate it and create another)", body: CREDIT_PACK_EDIT_BODY, example: { is_active: false } });
         this.router.delete(`${base}/delete`, (req: Request, res: Response) => controller().remove(this.handler(req, res, "deleteCreditPack")));
     }
 }

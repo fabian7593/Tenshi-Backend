@@ -220,19 +220,62 @@
     "/ai_credit_rate/add": {
       "post": {
         "operationId": "postAiCreditRateAdd",
-        "summary": "POST /ai_credit_rate/add",
+        "summary": "Set what a model costs in credits (per million tokens)",
         "tags": [
           "credits"
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "required": [
+                  "provider",
+                  "model",
+                  "input_per_million",
+                  "output_per_million"
+                ],
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 50,
+                    "description": "The AI provider (\"*\" = any provider)"
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 150,
+                    "description": "The model (\"*\" = any model)"
+                  },
+                  "input_per_million": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Credits per million input tokens"
+                  },
+                  "output_per_million": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Credits per million output tokens"
+                  },
+                  "cached_input_per_million": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "Credits per million cached input tokens; null = cached input costs as input"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "provider": "openai",
+                "model": "gpt-4o-mini",
+                "input_per_million": 150,
+                "output_per_million": 600,
+                "cached_input_per_million": 75
+              }
             }
           }
         },
@@ -284,7 +327,7 @@
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z"
                   },
-                  "info": "POST /ai_credit_rate/add"
+                  "info": "Set what a model costs in credits (per million tokens)"
                 }
               }
             }
@@ -387,7 +430,7 @@
     "/ai_credit_rate/edit": {
       "put": {
         "operationId": "putAiCreditRateEdit",
-        "summary": "PUT /ai_credit_rate/edit",
+        "summary": "Change the rates of a model (its provider and model never change)",
         "tags": [
           "credits"
         ],
@@ -405,14 +448,36 @@
           }
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "properties": {
+                  "input_per_million": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Credits per million input tokens"
+                  },
+                  "output_per_million": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Credits per million output tokens"
+                  },
+                  "cached_input_per_million": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "Credits per million cached input tokens; null = cached input costs as input"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "input_per_million": 200,
+                "output_per_million": 800
+              }
             }
           }
         },
@@ -464,7 +529,7 @@
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z"
                   },
-                  "info": "PUT /ai_credit_rate/edit"
+                  "info": "Change the rates of a model (its provider and model never change)"
                 }
               }
             }
@@ -828,7 +893,7 @@
     "/ai/embed": {
       "post": {
         "operationId": "postAiEmbed",
-        "summary": "POST /ai/embed",
+        "summary": "The embeddings of a list of texts",
         "tags": [
           "ai"
         ],
@@ -838,15 +903,26 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "texts": {}
-                },
                 "required": [
                   "texts"
-                ]
+                ],
+                "properties": {
+                  "texts": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "description": "At most AI.LIMITS.MAX_EMBED_TEXTS texts, each of at most AI.LIMITS.MAX_INPUT_CHARS characters"
+                  }
+                }
               },
               "example": {
-                "texts": null
+                "texts": [
+                  "refund policy",
+                  "shipping times"
+                ]
               }
             }
           }
@@ -888,7 +964,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /ai/embed"
+                  "info": "The embeddings of a list of texts"
                 }
               }
             }
@@ -1215,18 +1291,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -1308,18 +1372,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -1580,7 +1632,7 @@
     "/ai/structured": {
       "post": {
         "operationId": "postAiStructured",
-        "summary": "POST /ai/structured",
+        "summary": "A task as validated JSON",
         "tags": [
           "ai"
         ],
@@ -1590,15 +1642,19 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "text": {}
-                },
                 "required": [
                   "text"
-                ]
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The text to read (AI.LIMITS.MAX_INPUT_CHARS characters at most)"
+                  }
+                }
               },
               "example": {
-                "text": null
+                "text": "Call Ana tomorrow at 10 about the invoice"
               }
             }
           }
@@ -1640,7 +1696,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /ai/structured"
+                  "info": "A task as validated JSON"
                 }
               }
             }
@@ -1736,7 +1792,7 @@
         "tags": [
           "auth"
         ],
-        "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\", renewal_notice_days, paypal_renewal and cancel_reasons), required_consents (PRIVACY.REQUIRED_CONSENTS), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5).",
+        "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\", renewal_notice_days, paypal_renewal, cancel_reasons, proof_max_bytes and proof_types: the limit and the kinds of the receipt of a manual payment), required_consents (PRIVACY.REQUIRED_CONSENTS), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5).",
         "security": [
           {
             "apiKeyAuth": []
@@ -1900,6 +1956,24 @@
                               ],
                               "description": "manual, automatic, or null when PayPal is off"
                             },
+                            "proof_max_bytes": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "description": "The largest receipt POST /me/payments/{id}/proof accepts, in bytes: PAYMENTS.PROOF_MAX_MB times 1 MiB (live). The web checks the file against it before it uploads it"
+                            },
+                            "proof_types": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "image/png",
+                                  "image/jpeg",
+                                  "image/webp",
+                                  "application/pdf"
+                                ]
+                              },
+                              "description": "The content types a receipt may have"
+                            },
                             "cancel_reasons": {
                               "type": "array",
                               "items": {
@@ -2030,6 +2104,13 @@
                         "not_using",
                         "switching",
                         "other"
+                      ],
+                      "proof_max_bytes": 5242880,
+                      "proof_types": [
+                        "image/png",
+                        "image/jpeg",
+                        "image/webp",
+                        "application/pdf"
                       ]
                     },
                     "required_consents": [
@@ -2331,19 +2412,30 @@
     "/auth/2fa/confirm": {
       "post": {
         "operationId": "postAuth2faConfirm",
-        "summary": "POST /auth/2fa/confirm",
+        "summary": "Turn the second factor on with the first code of the app; the answer holds the recovery codes once",
         "tags": [
           "auth"
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The 6 digits of the authenticator app"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "code": "123456"
+              }
             }
           }
         },
@@ -2384,7 +2476,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /auth/2fa/confirm"
+                  "info": "Turn the second factor on with the first code of the app; the answer holds the recovery codes once"
                 }
               }
             }
@@ -2407,19 +2499,35 @@
     "/auth/2fa/disable": {
       "post": {
         "operationId": "postAuth2faDisable",
-        "summary": "POST /auth/2fa/disable",
+        "summary": "Turn the second factor off (not allowed for a role that requires it)",
         "tags": [
           "auth"
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "description": "The password of the account (required when the account has one)"
+                  },
+                  "code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A code of the app or a recovery code"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "password": "Valid#Pass1",
+                "code": "123456"
+              }
             }
           }
         },
@@ -2460,7 +2568,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /auth/2fa/disable"
+                  "info": "Turn the second factor off (not allowed for a role that requires it)"
                 }
               }
             }
@@ -2483,19 +2591,30 @@
     "/auth/2fa/enroll": {
       "post": {
         "operationId": "postAuth2faEnroll",
-        "summary": "POST /auth/2fa/enroll",
+        "summary": "Start the second factor for a role that requires it, with the challenge of the login",
         "tags": [
           "auth"
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "required": [
+                  "challenge"
+                ],
+                "properties": {
+                  "challenge": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The one-time challenge that the login answered (it expires and works once)"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "challenge": "{{two_factor_challenge}}"
+              }
             }
           }
         },
@@ -2535,7 +2654,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /auth/2fa/enroll"
+                  "info": "Start the second factor for a role that requires it, with the challenge of the login"
                 }
               }
             }
@@ -2558,19 +2677,37 @@
     "/auth/2fa/enroll/confirm": {
       "post": {
         "operationId": "postAuth2faEnrollConfirm",
-        "summary": "POST /auth/2fa/enroll/confirm",
+        "summary": "Turn the second factor on with the challenge of the login and the first code; the answer holds the tokens",
         "tags": [
           "auth"
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "required": [
+                  "challenge",
+                  "code"
+                ],
+                "properties": {
+                  "challenge": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The one-time challenge that the login answered (it expires and works once)"
+                  },
+                  "code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The 6 digits of the authenticator app"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "challenge": "{{two_factor_challenge}}",
+                "code": "123456"
+              }
             }
           }
         },
@@ -2610,7 +2747,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /auth/2fa/enroll/confirm"
+                  "info": "Turn the second factor on with the challenge of the login and the first code; the answer holds the tokens"
                 }
               }
             }
@@ -2633,22 +2770,10 @@
     "/auth/2fa/setup": {
       "post": {
         "operationId": "postAuth2faSetup",
-        "summary": "POST /auth/2fa/setup",
+        "summary": "Start the second factor: the secret and the otpauth address for the QR",
         "tags": [
           "auth"
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -2686,13 +2811,10 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /auth/2fa/setup"
+                  "info": "Start the second factor: the secret and the otpauth address for the QR"
                 }
               }
             }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -2770,19 +2892,37 @@
     "/auth/2fa/verify": {
       "post": {
         "operationId": "postAuth2faVerify",
-        "summary": "POST /auth/2fa/verify",
+        "summary": "Finish a login that asked for the second factor",
         "tags": [
           "auth"
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "required": [
+                  "challenge",
+                  "code"
+                ],
+                "properties": {
+                  "challenge": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The one-time challenge that the login answered (it expires and works once)"
+                  },
+                  "code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A code of the app or a recovery code"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "challenge": "{{two_factor_challenge}}",
+                "code": "123456"
+              }
             }
           }
         },
@@ -2822,7 +2962,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /auth/2fa/verify"
+                  "info": "Finish a login that asked for the second factor"
                 }
               }
             }
@@ -3036,19 +3176,26 @@
     "/auth/logout_all": {
       "post": {
         "operationId": "postAuthLogoutAll",
-        "summary": "POST /auth/logout_all",
+        "summary": "Close every session of the account in every process",
         "tags": [
           "auth"
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "properties": {
+                  "refresh_token": {
+                    "type": "string",
+                    "description": "The refresh token of this session, so it is blocked too"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "refresh_token": "{{refresh_token}}"
+              }
             }
           }
         },
@@ -3089,7 +3236,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /auth/logout_all"
+                  "info": "Close every session of the account in every process"
                 }
               }
             }
@@ -3275,18 +3422,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -4785,22 +4920,10 @@
     "/coupon/archive": {
       "post": {
         "operationId": "postCouponArchive",
-        "summary": "POST /coupon/archive",
+        "summary": "Stop redeeming a coupon (the redemptions it has stay)",
         "tags": [
           "billing"
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -4859,13 +4982,10 @@
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z"
                   },
-                  "info": "POST /coupon/archive"
+                  "info": "Stop redeeming a coupon (the redemptions it has stay)"
                 }
               }
             }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -5404,19 +5524,63 @@
     "/credit_pack/add": {
       "post": {
         "operationId": "postCreditPackAdd",
-        "summary": "POST /credit_pack/add",
+        "summary": "Create a pack of credits for sale",
         "tags": [
           "credits"
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "required": [
+                  "name",
+                  "credits",
+                  "price",
+                  "currency"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 150,
+                    "description": "The name people see"
+                  },
+                  "credits": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "How many credits the pack gives"
+                  },
+                  "price": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Minor units of the currency (700 = 7.00), never a decimal number"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z]{3}$",
+                    "description": "ISO 4217 such as USD (any case; kept upper case)"
+                  },
+                  "is_active": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "false takes it off sale without deleting it"
+                  },
+                  "sort_order": {
+                    "type": "integer",
+                    "description": "Smaller numbers show first"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "name": "500 credits",
+                "credits": 500,
+                "price": 1500,
+                "currency": "USD",
+                "is_active": true,
+                "sort_order": 1
+              }
             }
           }
         },
@@ -5469,7 +5633,7 @@
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z"
                   },
-                  "info": "POST /credit_pack/add"
+                  "info": "Create a pack of credits for sale"
                 }
               }
             }
@@ -5573,7 +5737,7 @@
     "/credit_pack/edit": {
       "put": {
         "operationId": "putCreditPackEdit",
-        "summary": "PUT /credit_pack/edit",
+        "summary": "Edit a pack (its credits, price and currency never change: deactivate it and create another)",
         "tags": [
           "credits"
         ],
@@ -5591,14 +5755,32 @@
           }
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 150,
+                    "description": "The name people see"
+                  },
+                  "is_active": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "false takes it off sale without deleting it"
+                  },
+                  "sort_order": {
+                    "type": "integer",
+                    "description": "Smaller numbers show first"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "is_active": false
+              }
             }
           }
         },
@@ -5651,7 +5833,7 @@
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z"
                   },
-                  "info": "PUT /credit_pack/edit"
+                  "info": "Edit a pack (its credits, price and currency never change: deactivate it and create another)"
                 }
               }
             }
@@ -7379,18 +7561,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [],
         "responses": {
           "200": {
@@ -7472,7 +7642,7 @@
     "/email/send_email": {
       "post": {
         "operationId": "postEmailSendEmail",
-        "summary": "POST /email/send_email",
+        "summary": "Send an email to the user with that address",
         "tags": [
           "email"
         ],
@@ -7482,21 +7652,32 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "email": {},
-                  "subject": {},
-                  "body_message": {}
-                },
                 "required": [
                   "email",
                   "subject",
                   "body_message"
-                ]
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "subject": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The subject line"
+                  },
+                  "body_message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The text of the message"
+                  }
+                }
               },
               "example": {
-                "email": null,
-                "subject": null,
-                "body_message": null
+                "email": "ana@example.com",
+                "subject": "Welcome",
+                "body_message": "Thanks for joining."
               }
             }
           }
@@ -7538,7 +7719,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /email/send_email"
+                  "info": "Send an email to the user with that address"
                 }
               }
             }
@@ -7565,7 +7746,7 @@
     "/email/send_email_all_users": {
       "post": {
         "operationId": "postEmailSendEmailAllUsers",
-        "summary": "POST /email/send_email_all_users",
+        "summary": "Send an email to every active user that matches the filters of the query (gender, country_code, role, first_name, last_name)",
         "tags": [
           "email"
         ],
@@ -7617,18 +7798,26 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "subject": {},
-                  "body_message": {}
-                },
                 "required": [
                   "subject",
                   "body_message"
-                ]
+                ],
+                "properties": {
+                  "subject": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The subject line"
+                  },
+                  "body_message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The text of the message"
+                  }
+                }
               },
               "example": {
-                "subject": null,
-                "body_message": null
+                "subject": "News",
+                "body_message": "We have a new plan."
               }
             }
           }
@@ -7670,7 +7859,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /email/send_email_all_users"
+                  "info": "Send an email to every active user that matches the filters of the query (gender, country_code, role, first_name, last_name)"
                 }
               }
             }
@@ -7806,18 +7995,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [],
         "responses": {
           "200": {
@@ -8046,18 +8223,6 @@
           "embeddings"
         ],
         "description": "409 while a re-indexing runs. A change of the model in EMBEDDINGS starts one by itself.",
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -8099,9 +8264,6 @@
                 }
               }
             }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -8188,22 +8350,10 @@
     "/examples/quota/match": {
       "post": {
         "operationId": "postExamplesQuotaMatch",
-        "summary": "POST /examples/quota/match",
+        "summary": "A sample route that spends 1 of the quota matches_per_week (402 when the plan has no more)",
         "tags": [
           "billing"
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -8241,13 +8391,10 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /examples/quota/match"
+                  "info": "A sample route that spends 1 of the quota matches_per_week (402 when the plan has no more)"
                 }
               }
             }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -8327,19 +8474,30 @@
       },
       "post": {
         "operationId": "postExtractions",
-        "summary": "POST /extractions",
+        "summary": "Extract the text of a finished upload (PDF, DOCX, plain text)",
         "tags": [
           "uploads"
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "required": [
+                  "upload_id"
+                ],
+                "properties": {
+                  "upload_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The id of a finished upload of the user (GET /uploads)"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "upload_id": 12
+              }
             }
           }
         },
@@ -8380,7 +8538,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /extractions"
+                  "info": "Extract the text of a finished upload (PDF, DOCX, plain text)"
                 }
               }
             }
@@ -8795,19 +8953,36 @@
       },
       "post": {
         "operationId": "postImports",
-        "summary": "POST /imports",
+        "summary": "Import the rows of a finished CSV upload with a registered importer",
         "tags": [
           "uploads"
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "required": [
+                  "importer",
+                  "upload_id"
+                ],
+                "properties": {
+                  "importer": {
+                    "type": "string",
+                    "description": "The name of a registered importer (GET /imports/importers)"
+                  },
+                  "upload_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "The id of a finished upload of the user (GET /uploads)"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "importer": "products",
+                "upload_id": 12
+              }
             }
           }
         },
@@ -8848,7 +9023,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /imports"
+                  "info": "Import the rows of a finished CSV upload with a registered importer"
                 }
               }
             }
@@ -9267,7 +9442,7 @@
     "/jobs/{id}/cancel": {
       "post": {
         "operationId": "postJobsByIdCancel",
-        "summary": "POST /jobs/{id}/cancel",
+        "summary": "Cancel a job that has not started",
         "tags": [
           "queue"
         ],
@@ -9281,18 +9456,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -9330,7 +9493,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /jobs/{id}/cancel"
+                  "info": "Cancel a job that has not started"
                 }
               }
             }
@@ -9360,7 +9523,7 @@
     "/jobs/{id}/retry": {
       "post": {
         "operationId": "postJobsByIdRetry",
-        "summary": "POST /jobs/{id}/retry",
+        "summary": "Put a failed or dead job back in the queue",
         "tags": [
           "queue"
         ],
@@ -9374,18 +9537,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -9423,7 +9574,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /jobs/{id}/retry"
+                  "info": "Put a failed or dead job back in the queue"
                 }
               }
             }
@@ -10445,18 +10596,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -12573,26 +12712,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "email": {},
-                  "role_code": {},
-                  "send_email": {}
-                }
-              },
-              "example": {
-                "email": null,
-                "role_code": null,
-                "send_email": null
-              }
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -13325,18 +13444,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -15487,18 +15594,6 @@
           "billing"
         ],
         "description": "A downgrade waits for the end of the period (PLANS.DOWNGRADE_AT_PERIOD_END): GET /me/subscription shows it in subscription.scheduled_change. This route undoes it: the subscription keeps its price and the renewal charges that price. No payment is made and there is no body. 409 no_scheduled_change when none waits (a retry after a timeout answers that, harmlessly). 409 next_period_paid when the owner already paid the next period at the price of the downgrade (the new plan starts when that period does: it cannot be undone). The answer is the subscription as GET /me/subscription shows it (scheduled_change null). Audited as subscription.change_canceled. Multi-tenant: needs organization.billing.",
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -15589,9 +15684,6 @@
                 }
               }
             }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -15870,18 +15962,6 @@
           "billing"
         ],
         "description": "The subscription renews as before. 409 when there is nothing to resume (no current subscription, or its period already ended) or the organization has a closing scheduled. A subscription that is not set to end answers 200 with resumed false (safe to retry). Multi-tenant: needs organization.billing.",
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -15946,9 +16026,6 @@
                 }
               }
             }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -17246,16 +17323,19 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "required": [
+                  "token"
+                ],
                 "properties": {
-                  "email": {},
-                  "role_code": {},
-                  "send_email": {}
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The token of the invitation (the link of the email carries it)"
+                  }
                 }
               },
               "example": {
-                "email": null,
-                "role_code": null,
-                "send_email": null
+                "token": "inv_7f3c9a1e5b"
               }
             }
           }
@@ -18412,16 +18492,29 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "required": [
+                  "role_code"
+                ],
+                "description": "The account is named by user_id or by email (one of them)",
                 "properties": {
-                  "user_id": {},
-                  "email": {},
-                  "role_code": {}
+                  "user_id": {
+                    "type": "string",
+                    "description": "The id of an existing account"
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email",
+                    "description": "The email of an existing account"
+                  },
+                  "role_code": {
+                    "type": "string",
+                    "description": "A role the caller may give (below its own level; GET /organization_role/get_all)"
+                  }
                 }
               },
               "example": {
-                "user_id": null,
-                "email": null,
-                "role_code": null
+                "email": "ana@example.com",
+                "role_code": "member"
               }
             }
           }
@@ -18792,14 +18885,24 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "minProperties": 1,
                 "properties": {
-                  "role_code": {},
-                  "status": {}
+                  "role_code": {
+                    "type": "string",
+                    "description": "A role the caller may give (below its own level)"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "suspended"
+                    ],
+                    "description": "suspended keeps the row but ends the access; removing is DELETE /organization_member/delete"
+                  }
                 }
               },
               "example": {
-                "role_code": null,
-                "status": null
+                "status": "suspended"
               }
             }
           }
@@ -25161,18 +25264,6 @@
         "tags": [
           "billing"
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -25232,9 +25323,6 @@
                 }
               }
             }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -25707,18 +25795,6 @@
         "tags": [
           "billing"
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -25811,9 +25887,6 @@
                 }
               }
             }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -27870,18 +27943,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -28217,18 +28278,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -29635,19 +29684,70 @@
       },
       "post": {
         "operationId": "postRoles",
-        "summary": "POST /roles",
+        "summary": "Create a role",
         "tags": [
           "roles"
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "required": [
+                  "code",
+                  "name",
+                  "level"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.:-]{1,100}$",
+                    "description": "Letters, digits or _ . : - (at most 100); it never changes"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 150,
+                    "description": "The name people see"
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 500
+                  },
+                  "level": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 99,
+                    "description": "Nobody manages a role or a user of their level or higher; 100 is the super admin and cannot be given"
+                  },
+                  "is_public": {
+                    "type": "boolean",
+                    "description": "Whether the role may be chosen when an account is made"
+                  },
+                  "is_default": {
+                    "type": "boolean",
+                    "description": "The role a new account gets"
+                  },
+                  "is_org_assignable": {
+                    "type": "boolean",
+                    "description": "Whether the admin of a company may give it (multi-tenant)"
+                  },
+                  "org_editable": {
+                    "type": "boolean",
+                    "description": "Whether the admin of a company may edit it (multi-tenant)"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "code": "support",
+                "name": "Support",
+                "level": 30,
+                "description": "Reads the accounts"
+              }
             }
           }
         },
@@ -29688,7 +29788,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /roles"
+                  "info": "Create a role"
                 }
               }
             }
@@ -29794,7 +29894,7 @@
       },
       "put": {
         "operationId": "putRolesByCode",
-        "summary": "PUT /roles/{code}",
+        "summary": "Edit a role (send at least one field; the code never changes)",
         "tags": [
           "roles"
         ],
@@ -29809,14 +29909,53 @@
           }
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "minProperties": 1,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 150,
+                    "description": "The name people see"
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 500
+                  },
+                  "level": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 99,
+                    "description": "Nobody manages a role or a user of their level or higher; 100 is the super admin and cannot be given"
+                  },
+                  "is_public": {
+                    "type": "boolean",
+                    "description": "Whether the role may be chosen when an account is made"
+                  },
+                  "is_default": {
+                    "type": "boolean",
+                    "description": "The role a new account gets"
+                  },
+                  "is_org_assignable": {
+                    "type": "boolean",
+                    "description": "Whether the admin of a company may give it (multi-tenant)"
+                  },
+                  "org_editable": {
+                    "type": "boolean",
+                    "description": "Whether the admin of a company may edit it (multi-tenant)"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "name": "Support team"
+              }
             }
           }
         },
@@ -29857,7 +29996,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "PUT /roles/{code}"
+                  "info": "Edit a role (send at least one field; the code never changes)"
                 }
               }
             }
@@ -29966,7 +30105,7 @@
     "/roles/{code}/permissions": {
       "put": {
         "operationId": "putRolesByCodePermissions",
-        "summary": "PUT /roles/{code}/permissions",
+        "summary": "Replace the permissions of a role with this list",
         "tags": [
           "roles"
         ],
@@ -29981,14 +30120,60 @@
           }
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "required": [
+                  "permissions"
+                ],
+                "properties": {
+                  "permissions": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "description": "A key is the scope \"all\"; { key, scope } may say \"own\" (only the rows of the user)",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+){1,4}$",
+                          "description": "A permission key such as document.update"
+                        },
+                        {
+                          "type": "object",
+                          "required": [
+                            "key"
+                          ],
+                          "properties": {
+                            "key": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+){1,4}$"
+                            },
+                            "scope": {
+                              "type": "string",
+                              "enum": [
+                                "own",
+                                "all"
+                              ],
+                              "default": "all"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "permissions": [
+                  "document.get_all",
+                  {
+                    "key": "document.update",
+                    "scope": "own"
+                  }
+                ]
+              }
             }
           }
         },
@@ -30029,7 +30214,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "PUT /roles/{code}/permissions"
+                  "info": "Replace the permissions of a role with this list"
                 }
               }
             }
@@ -32299,7 +32484,7 @@
     "/uploads/{id}/cancel": {
       "post": {
         "operationId": "postUploadsByIdCancel",
-        "summary": "POST /uploads/{id}/cancel",
+        "summary": "Cancel an upload (the id of GET /uploads, not the one of tus)",
         "tags": [
           "uploads"
         ],
@@ -32313,18 +32498,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -32362,7 +32535,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /uploads/{id}/cancel"
+                  "info": "Cancel an upload (the id of GET /uploads, not the one of tus)"
                 }
               }
             }
@@ -32392,7 +32565,7 @@
     "/uploads/{id}/pause": {
       "post": {
         "operationId": "postUploadsByIdPause",
-        "summary": "POST /uploads/{id}/pause",
+        "summary": "Pause an upload (the id of GET /uploads, not the one of tus)",
         "tags": [
           "uploads"
         ],
@@ -32406,18 +32579,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -32455,7 +32616,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /uploads/{id}/pause"
+                  "info": "Pause an upload (the id of GET /uploads, not the one of tus)"
                 }
               }
             }
@@ -32485,7 +32646,7 @@
     "/uploads/{id}/resume": {
       "post": {
         "operationId": "postUploadsByIdResume",
-        "summary": "POST /uploads/{id}/resume",
+        "summary": "Resume an upload (the id of GET /uploads, not the one of tus)",
         "tags": [
           "uploads"
         ],
@@ -32499,18 +32660,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -32548,7 +32697,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /uploads/{id}/resume"
+                  "info": "Resume an upload (the id of GET /uploads, not the one of tus)"
                 }
               }
             }
@@ -32617,18 +32766,6 @@
             "example": "filename {{upload_filename_b64}}"
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -33757,7 +33894,7 @@
     "/usernotification/add": {
       "post": {
         "operationId": "postUsernotificationAdd",
-        "summary": "POST /usernotification/add",
+        "summary": "Send a notification to a user",
         "tags": [
           "notification"
         ],
@@ -33767,32 +33904,60 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "user_receive_id": {},
-                  "notification_code": {},
-                  "user_send_id": {},
-                  "is_read": {},
-                  "subject": {},
-                  "payload": {},
-                  "another_message": {},
-                  "email_message": {},
-                  "notification_message": {}
-                },
                 "required": [
                   "user_receive_id",
                   "notification_code"
-                ]
+                ],
+                "properties": {
+                  "user_send_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The id of the user that sends it (null: the system)"
+                  },
+                  "user_receive_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The id of the user that receives it"
+                  },
+                  "notification_code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The code of the notification (a template of GET /Notification/get_by_code)"
+                  },
+                  "is_read": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "subject": {
+                    "type": "string",
+                    "description": "Replaces the subject of the notification"
+                  },
+                  "payload": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": true,
+                    "description": "Data for the screen that opens the notification"
+                  },
+                  "another_message": {
+                    "type": "string"
+                  },
+                  "email_message": {
+                    "type": "string",
+                    "description": "Replaces the text of the email"
+                  },
+                  "notification_message": {
+                    "type": "string",
+                    "description": "Replaces the text of the notification"
+                  }
+                }
               },
               "example": {
-                "user_receive_id": null,
-                "notification_code": null,
-                "user_send_id": null,
-                "is_read": null,
-                "subject": null,
-                "payload": null,
-                "another_message": null,
-                "email_message": null,
-                "notification_message": null
+                "user_receive_id": "{{user_id}}",
+                "notification_code": "WELCOME"
               }
             }
           }
@@ -33834,7 +33999,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /usernotification/add"
+                  "info": "Send a notification to a user"
                 }
               }
             }
@@ -34200,7 +34365,7 @@
     "/usernotification/is_read": {
       "put": {
         "operationId": "putUsernotificationIsRead",
-        "summary": "PUT /usernotification/is_read",
+        "summary": "Edit a notification (?id=); the same fields as when it is sent",
         "tags": [
           "notification"
         ],
@@ -34224,27 +34389,54 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "user_send_id": {},
-                  "user_receive_id": {},
-                  "notification_code": {},
-                  "is_read": {},
-                  "subject": {},
-                  "payload": {},
-                  "another_message": {},
-                  "email_message": {},
-                  "notification_message": {}
+                  "user_send_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The id of the user that sends it (null: the system)"
+                  },
+                  "user_receive_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The id of the user that receives it"
+                  },
+                  "notification_code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The code of the notification (a template of GET /Notification/get_by_code)"
+                  },
+                  "is_read": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "subject": {
+                    "type": "string",
+                    "description": "Replaces the subject of the notification"
+                  },
+                  "payload": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": true,
+                    "description": "Data for the screen that opens the notification"
+                  },
+                  "another_message": {
+                    "type": "string"
+                  },
+                  "email_message": {
+                    "type": "string",
+                    "description": "Replaces the text of the email"
+                  },
+                  "notification_message": {
+                    "type": "string",
+                    "description": "Replaces the text of the notification"
+                  }
                 }
               },
               "example": {
-                "user_send_id": null,
-                "user_receive_id": null,
-                "notification_code": null,
-                "is_read": null,
-                "subject": null,
-                "payload": null,
-                "another_message": null,
-                "email_message": null,
-                "notification_message": null
+                "is_read": true
               }
             }
           }
@@ -34286,7 +34478,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "PUT /usernotification/is_read"
+                  "info": "Edit a notification (?id=); the same fields as when it is sent"
                 }
               }
             }
@@ -34317,42 +34509,10 @@
     "/usernotification/mark_read": {
       "put": {
         "operationId": "putUsernotificationMarkRead",
-        "summary": "PUT /usernotification/mark_read",
+        "summary": "Mark one of my notifications as read (?id=)",
         "tags": [
           "notification"
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "user_send_id": {},
-                  "user_receive_id": {},
-                  "notification_code": {},
-                  "is_read": {},
-                  "subject": {},
-                  "payload": {},
-                  "another_message": {},
-                  "email_message": {},
-                  "notification_message": {}
-                }
-              },
-              "example": {
-                "user_send_id": null,
-                "user_receive_id": null,
-                "notification_code": null,
-                "is_read": null,
-                "subject": null,
-                "payload": null,
-                "another_message": null,
-                "email_message": null,
-                "notification_message": null
-              }
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -34390,13 +34550,10 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "PUT /usernotification/mark_read"
+                  "info": "Mark one of my notifications as read (?id=)"
                 }
               }
             }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -34482,42 +34639,10 @@
     "/usernotification/read_all": {
       "put": {
         "operationId": "putUsernotificationReadAll",
-        "summary": "PUT /usernotification/read_all",
+        "summary": "Mark all my notifications as read",
         "tags": [
           "notification"
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "user_send_id": {},
-                  "user_receive_id": {},
-                  "notification_code": {},
-                  "is_read": {},
-                  "subject": {},
-                  "payload": {},
-                  "another_message": {},
-                  "email_message": {},
-                  "notification_message": {}
-                }
-              },
-              "example": {
-                "user_send_id": null,
-                "user_receive_id": null,
-                "notification_code": null,
-                "is_read": null,
-                "subject": null,
-                "payload": null,
-                "another_message": null,
-                "email_message": null,
-                "notification_message": null
-              }
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -34555,13 +34680,10 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "PUT /usernotification/read_all"
+                  "info": "Mark all my notifications as read"
                 }
               }
             }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -34647,7 +34769,7 @@
     "/users/{id}/role": {
       "put": {
         "operationId": "putUsersByIdRole",
-        "summary": "PUT /users/{id}/role",
+        "summary": "Give a user a role (never one of the level of the caller or higher)",
         "tags": [
           "roles"
         ],
@@ -34662,14 +34784,25 @@
           }
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "required": [
+                  "role_code"
+                ],
+                "properties": {
+                  "role_code": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.:-]{1,100}$",
+                    "description": "The code of a role of GET /roles"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "role_code": "support"
+              }
             }
           }
         },
@@ -34710,7 +34843,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "PUT /users/{id}/role"
+                  "info": "Give a user a role (never one of the level of the caller or higher)"
                 }
               }
             }
@@ -35082,7 +35215,7 @@
     "/webhooks/deliveries/{id}/redeliver": {
       "post": {
         "operationId": "postWebhooksDeliveriesByIdRedeliver",
-        "summary": "POST /webhooks/deliveries/{id}/redeliver",
+        "summary": "Send a delivery again with the same event id (the receiver can skip repeats)",
         "tags": [
           "webhooks"
         ],
@@ -35096,18 +35229,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -35145,7 +35266,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /webhooks/deliveries/{id}/redeliver"
+                  "info": "Send a delivery again with the same event id (the receiver can skip repeats)"
                 }
               }
             }
@@ -35305,19 +35426,56 @@
       },
       "post": {
         "operationId": "postWebhooksEndpoints",
-        "summary": "POST /webhooks/endpoints",
+        "summary": "Create an endpoint; the answer holds its signing secret once",
         "tags": [
           "webhooks"
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "required": [
+                  "url",
+                  "events"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Where the events are sent: https in production, never a private address (the SSRF guard refuses it)"
+                  },
+                  "events": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Event names from GET /webhooks/events, or [\"*\"] for all of them"
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 250,
+                    "description": "A note for people"
+                  },
+                  "is_active": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "false pauses the endpoint without deleting it"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "url": "https://example.com/hooks/tenshi",
+                "events": [
+                  "payment.paid"
+                ],
+                "description": "Billing system"
+              }
             }
           }
         },
@@ -35358,7 +35516,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /webhooks/endpoints"
+                  "info": "Create an endpoint; the answer holds its signing secret once"
                 }
               }
             }
@@ -35464,7 +35622,7 @@
       },
       "put": {
         "operationId": "putWebhooksEndpointsById",
-        "summary": "PUT /webhooks/endpoints/{id}",
+        "summary": "Edit an endpoint (every field is optional)",
         "tags": [
           "webhooks"
         ],
@@ -35490,14 +35648,43 @@
           }
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Where the events are sent: https in production, never a private address (the SSRF guard refuses it)"
+                  },
+                  "events": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Event names from GET /webhooks/events, or [\"*\"] for all of them"
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 250,
+                    "description": "A note for people"
+                  },
+                  "is_active": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "false pauses the endpoint without deleting it"
+                  }
+                }
               },
-              "example": {}
+              "example": {
+                "is_active": false
+              }
             }
           }
         },
@@ -35538,7 +35725,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "PUT /webhooks/endpoints/{id}"
+                  "info": "Edit an endpoint (every field is optional)"
                 }
               }
             }
@@ -35729,7 +35916,7 @@
     "/webhooks/endpoints/{id}/ping": {
       "post": {
         "operationId": "postWebhooksEndpointsByIdPing",
-        "summary": "POST /webhooks/endpoints/{id}/ping",
+        "summary": "Send a test event to the endpoint through the queue",
         "tags": [
           "webhooks"
         ],
@@ -35743,18 +35930,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -35792,7 +35967,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /webhooks/endpoints/{id}/ping"
+                  "info": "Send a test event to the endpoint through the queue"
                 }
               }
             }
@@ -35822,7 +35997,7 @@
     "/webhooks/endpoints/{id}/rotate_secret": {
       "post": {
         "operationId": "postWebhooksEndpointsByIdRotateSecret",
-        "summary": "POST /webhooks/endpoints/{id}/rotate_secret",
+        "summary": "A new signing secret: the old one stops working at once, and the answer holds the new one once",
         "tags": [
           "webhooks"
         ],
@@ -35836,18 +36011,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              },
-              "example": {}
-            }
-          }
-        },
         "security": [
           {
             "bearerAuth": [],
@@ -35885,7 +36048,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "POST /webhooks/endpoints/{id}/rotate_secret"
+                  "info": "A new signing secret: the old one stops working at once, and the answer holds the new one once"
                 }
               }
             }

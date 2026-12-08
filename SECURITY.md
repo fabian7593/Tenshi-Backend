@@ -70,6 +70,16 @@ These are not vulnerabilities of Tenshi itself (although we are happy to improve
 - Vulnerabilities in the code of an application built on Tenshi (`src/`), unless they come from a flaw in the framework.
 - Social engineering, physical access, and automated scanner reports without a working proof.
 
+## Known `npm audit` alerts
+
+`npm audit --omit=dev` (what ships to production, and what the CI runs) reports **0** vulnerabilities. The full `npm audit` (with the development tools) reports the following one, for which there is no fixed version yet (checked on 2026-12-08, after `npm audit fix`):
+
+| Advisory | Package | Why it does not apply to Tenshi |
+|---|---|---|
+| GHSA-c6wh-w8c3-cv3g (moderate): an absolute `ignore` pattern of `glob` is bypassed when the `cwd` or `root` path contains braces. It also shows as the packages that depend on it: `rimraf` and `ts-node-dev`. | `glob` (`<= 14.0.5`), through `rimraf`, through `ts-node-dev` | `ts-node-dev` is a development dependency used only by `npm run dev` (it restarts the server when a file changes). It is not in the build, the Docker image, nor `npm ci --omit=dev`. Tenshi passes no user input to it, and the pattern bypass needs a project path with braces. Production runs `node build/src/server.js`. The test runner already uses a fixed `glob` (14.0.7) through an override. It will be updated when `ts-node-dev` or `rimraf` publishes a version that depends on the fixed `glob`. |
+
+The advisory of `minimatch` (GHSA-3924-r96c-gp9w, a cache-key weighting bypass) had a compatible fix and was applied with `npm audit fix` (only `package-lock.json` changed).
+
 ## Hardening checklist for operators
 
 Run through this before you go live. The [deployment guide](docs/en/DEPLOYMENT.md) has the details.

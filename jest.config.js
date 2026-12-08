@@ -59,12 +59,15 @@ module.exports = {
       displayName: 'integration',
       testMatch: ['<rootDir>/test/integration/**/*.test.ts'],
       setupFiles: ['<rootDir>/test/support/setupIntegration.ts'],
+      // Repairs the FULLTEXT index of rag_chunks of the TEST database when an abrupt shutdown damaged it (only that one)
+      globalSetup: '<rootDir>/test/support/globalSetupDb.ts',
     },
     {
       ...base,
       displayName: 'e2e',
       testMatch: ['<rootDir>/test/e2e/**/*.test.ts'],
       setupFiles: ['<rootDir>/test/support/setupE2e.ts'],
+      globalSetup: '<rootDir>/test/support/globalSetupDb.ts',
     },
     // The real sandbox of a payment provider: off unless npm run test:sandbox turns it on (automation/Sandbox.ts)
     ...(process.env.TENSHI_SANDBOX === '1' ? [{

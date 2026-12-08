@@ -1,9 +1,11 @@
 import cron from "node-cron";
 import ConfigManager from "tenshi/config/ConfigManager";
-import { insertLogBackend } from "tenshi/utils/logsUtils";
+import { debuggingMessage, insertLogBackend } from "tenshi/utils/logsUtils";
 import { ConstLogs, ConstStatusJson } from "tenshi/consts/Const";
 import { maskSecretsForLog } from "tenshi/utils/httpUtils";
 import { eventBus } from "tenshi/events/EventBus";
+import type { DataSource } from "typeorm";
+import { acquireJobLock } from "tenshi/jobs/JobLock";
 
 /*
     Scheduled jobs (node-cron), generic: the application registers its own jobs.
@@ -14,6 +16,8 @@ import { eventBus } from "tenshi/events/EventBus";
      - each run is logged with its duration (logs table, type JOB); an error never stops the scheduler;
      - in a PM2 cluster only the first process (NODE_APP_INSTANCE 0) runs the jobs, unless the job
        says everyInstance: true;
+     - between machines: each run of a job that is not everyInstance takes a lock in the database (GET_LOCK, see JobLock.ts);
+       when another machine holds it, the run is skipped (logged in debug), and the lock is always released;
      - JOBS.ENABLED=false turns every job off; JOBS.TIMEZONE is the time zone of the expressions;
      - stopJobs() is called by the graceful shutdown and waits for the runs in course;
      - a job whose cron is a FUNCTION (its pace is a setting, e.g. cronEveryMinutes(config...)) is rescheduled when the
@@ -88,12 +92,56 @@ export async function runJob(name: string): Promise<"done" | "failed" | "skipped
     }
 
     // Kept while it runs: a second run of the same job is skipped (above) and stopJobs() waits for it
-    const execution = executeJob(job);
+    const execution = runWithLock(job);
     job.running = execution.then(() => undefined);
     try {
         return await execution;
     } finally {
         job.running = null;
+    }
+}
+
+/** Where the lock of a run is taken: the connection of the process (tests point it to another one). */
+function processDataSource(): DataSource | null {
+    // Loaded when needed: the connection reaches the module registry, which reaches this file
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    return require("tenshi/persistance/TypeORMConnection").Database.current();
+}
+let lockSource: () => DataSource | null = processDataSource;
+
+/** Tests only: the data source the locks are taken on (null = the connection of the process). */
+export function setJobLockSourceForTests(source: (() => DataSource | null) | null): void {
+    lockSource = source ?? processDataSource;
+}
+
+/**
+ * A run of a job that is not everyInstance holds the lock of its name while it runs (JobLock.ts): when another machine has it the run
+ * is skipped. The lock is released always, also when the job fails. Never throws.
+ */
+async function runWithLock(job: RegisteredJob): Promise<"done" | "failed" | "skipped"> {
+    const name = job.definition.name;
+    if (job.definition.everyInstance) {
+        return executeJob(job);
+    }
+    let lock: Awaited<ReturnType<typeof acquireJobLock>>;
+    try {
+        lock = await acquireJobLock(lockSource(), name);
+    } catch (error: any) {
+        const reason = maskSecretsForLog(String(error?.message ?? error));
+        await insertLogBackend("runJob", "JobScheduler", `Job ${name} not run: its lock could not be taken: ${reason}`,
+            500, ConstStatusJson.ERROR, null, null).catch(() => undefined);
+        return "failed";
+    }
+    if (lock === "busy") {
+        debuggingMessage(`Job ${name} skipped: another machine is running it (lock tenshi_job_${name})`);
+        return "skipped";
+    }
+    try {
+        return await executeJob(job);
+    } finally {
+        if (lock !== "none") {
+            await lock.release().catch(() => undefined);
+        }
     }
 }
 
@@ -199,4 +247,5 @@ export function listJobs(): Array<{ name: string; cron: string; scheduled: boole
 export async function resetJobsForTests(): Promise<void> {
     await stopJobs(0);
     jobs.clear();
+    lockSource = processDataSource;
 }

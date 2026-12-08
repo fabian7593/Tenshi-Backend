@@ -320,7 +320,7 @@ Se usa en los emails y en los enlaces.
 | `COMPANY.NAME` | texto | — | live | — | Nombre que se muestra en los emails y como emisor del 2FA cuando `TWO_FACTOR.ISSUER` está vacío. |
 | `COMPANY.LOGO` | texto (URL) | — | live | — | Logo de las plantillas de email. |
 | `COMPANY.BACKEND_HOST` | texto (URL) | — | live | — | Dirección pública de esta API, con `/` al final. Los enlaces de activación y de recuperación empiezan con ella. |
-| `COMPANY.FRONT_END_HOST` | texto (URL) | — | live | — | Dirección de tu front end, con `/` al final (el enlace para restablecer la contraseña). |
+| `COMPANY.FRONT_END_HOST` | texto (URL) | `"http://localhost:3001/"` | live | — | Dirección de tu front end, con `/` al final (los botones de los correos). La web de Tenshi corre en el puerto **3001** en desarrollo y el backend en el 3000. |
 | `COMPANY.LOGIN_URL` | texto (URL) | — | live | — | Página de inicio de sesión del front end (emails, página de activación). |
 | `COMPANY.RESET_PASSWORD_URL` | texto | — | live | — | Ruta de la página para restablecer la contraseña, que se agrega a `FRONT_END_HOST` (`password_reset/`). |
 | `COMPANY.MAIN_COLOR` | texto | — | live | — | Color principal de los emails (`#0DA5FF`). |
@@ -358,7 +358,7 @@ Se usa en los emails y en los enlaces.
 | `SERVER.API_KEYS` | lista | `[]` | live | — | Las API keys de los clientes: `[{ "id": "web", "name": "Web", "hash": "<sha256 de la llave>", "enabled": true }]`. Una llave para la web y una para cada app móvil, así una llave filtrada se apaga sola (`enabled: false`). Solo se guarda el SHA-256: `npm run tenshi apikey create -- --name="Web"` imprime la llave una vez. `SERVER.SECRET_API_KEY` sigue funcionando como una llave más. Los logs y la auditoría guardan el id de la llave (`api_key_id`), nunca su valor. `config check` valida la forma. |
 | `SERVER.SCOPED_API_KEYS` | lista | `[]` | live | — | API keys extra limitadas a algunas rutas: `[{ "NAME": "partner-web", "KEY": "<secret>", "ROUTES": ["/plans", "/public/*"] }]`. |
 | `SERVER.CORS.MODE` | `"enforce"` o `"observe"` | `"enforce"` | live | — | `enforce` = solo los `ALLOWED_ORIGINS` reciben encabezados CORS. `observe` responde a todos los orígenes y registra los desconocidos (una ayuda para migrar, nunca para producción). |
-| `SERVER.CORS.ALLOWED_ORIGINS` | lista de textos | `[]` | live | — | Orígenes exactos: esquema + host + puerto, sin ruta (`"http://localhost:4200"`). |
+| `SERVER.CORS.ALLOWED_ORIGINS` | lista de textos | `[]` | live | — | Orígenes exactos: esquema + host + puerto, sin ruta (`"http://localhost:3001"`, la web en desarrollo). |
 | `SERVER.CORS.ALLOW_CREDENTIALS` | booleano | `true` | live | — | Envía `Access-Control-Allow-Credentials`. |
 
 Valores por defecto de los grupos: si falta todo el objeto `SERVER.RATE_LIMIT`, Tenshi usa
@@ -1018,12 +1018,12 @@ Los nombres de los proveedores van en mayúsculas (`stripe` se convierte en `STR
 |-------|------|-------------|----------|----------|----------|
 | `PAYMENTS.DEFAULT_CURRENCY` | texto (ISO 4217) | `"USD"` | live | — | Moneda de los montos que no dicen una (en mayúsculas). |
 | `PAYMENTS.DEFAULT_PROVIDER` | texto | `""` | live | — | Proveedor que se usa cuando una petición no nombra ninguno (`fake`, `stripe`, `paypal`, `tilopay`, `manual`; en minúsculas). |
-| `PAYMENTS.RETURN_URL` | texto (URL) | `""` | live | — | Página de tu front end a la que un checkout alojado devuelve al cliente (se agrega `?payment=<reference>`). https en producción. |
-| `PAYMENTS.CANCEL_URL` | texto (URL) | `""` | live | — | Página para un checkout cancelado. |
+| `PAYMENTS.RETURN_URL` | texto (URL) | `""` | live | — | Página de tu front end a la que un checkout alojado devuelve al cliente (se agrega `?payment=<reference>`). https en producción. El valor de `tenshi-config.json` es `http://localhost:3001/billing/return`, la ruta de Tenshi Web en desarrollo. |
+| `PAYMENTS.CANCEL_URL` | texto (URL) | `""` | live | — | Página para un checkout cancelado (`tenshi-config.json` trae `http://localhost:3001/billing/plans?canceled=1`: la página de planes de Tenshi Web, que muestra el aviso). |
 | `PAYMENTS.TIMEOUT_MS` | número | `15000` | live | — | Lo máximo que puede tardar una llamada a un proveedor. |
 | `PAYMENTS.RECONCILE_AFTER_MINUTES` | número | `30` | live | — | Los pagos pendientes más viejos que esto se consultan a su proveedor con el trabajo de conciliación. |
 | `PAYMENTS.PENDING_EXPIRE_HOURS` | número | `72` | live | — | Los pagos pendientes más viejos que esto se cancelan (los manuales con un comprobante se conservan). |
-| `PAYMENTS.PROOF_MAX_MB` | número | `5` | live | — | El comprobante más grande de un pago manual. |
+| `PAYMENTS.PROOF_MAX_MB` | número | `5` | live | — | El comprobante más grande de un pago manual. La web lo lee de `GET /app/capabilities` (`billing.proof_max_bytes`, en bytes, y `billing.proof_types`): nunca guarda su propia copia. |
 | `PAYMENTS.RECEIPTS.EMAIL` | booleano | `true` | live | — | Envía `paymentReceiptEmail` con el recibo en PDF a quien pagó (y al correo de facturación del dueño, cuando es otra dirección) después de cada pago exitoso. `false` = sin correo; el recibo igual se emite y se puede descargar. Un correo que falla nunca hace fallar el pago. |
 | `PAYMENTS.RECEIPTS.PREFIX` | texto | `"R-"` | live | — | Inicio del número del recibo: `<PREFIJO><AÑO>-<6 dígitos>` (`R-2026-000123`). La cuenta empieza de nuevo cada año y por cada prefijo; los números ya emitidos nunca cambian. |
 | `PAYMENTS.RECEIPTS.SELLER.LEGAL_NAME` | texto | `""` | live | — | Quién vende, como lo muestran los recibos. Vacío = el recibo no tiene bloque de vendedor (llénalo antes de cobrar de verdad). |
@@ -1110,7 +1110,7 @@ Estas no son claves del archivo; cambian cómo arranca el proceso.
 | `TENSHI_CLUSTER_SCRIPT` | El script que ejecuta cada «worker» (por defecto `build/src/server.js`). |
 | `TENSHI_PM2_NAME`, `TENSHI_MAX_MEMORY`, `PM2_HOME` | Nombre de la aplicación en PM2 (por defecto `tenshi`), límite de memoria antes de un reinicio (por defecto `512M`), carpeta de PM2 (por defecto `.pm2/` en el proyecto). |
 | `TENSHI_MCP_URL`, `TENSHI_MCP_TOKEN` | Para `npm run mcp:stdio` (el puente stdio para clientes MCP). `TENSHI_MCP_TOKEN` es el token MCP de `POST /mcp/tokens` (nunca un argumento); `TENSHI_MCP_URL` es dónde corre Tenshi (por defecto `http://localhost:<SERVER.PORT>/mcp`). |
-| `TENSHI_ENV_FILE` | **Solo pruebas.** Ruta de un archivo `KEY=VALUE` con los datos de la base de datos de pruebas (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_NAME_E2E`). El servidor no lo lee. |
+| `TENSHI_ENV_FILE` | Ruta de un archivo `CLAVE=VALOR` fuera del repositorio. El servidor y **todos los comandos** (`setup`, `migration:*`, `tenancy:*`, `rag:*`, `doctor`, `config check`, `test:sandbox`) aplican sus variables `TENSHI_*` antes del `.env` del proyecto (una variable ya puesta en el proceso gana); una ruta que no existe los detiene. Los nombres cortos `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` del archivo de las pruebas valen por `TENSHI_DB_*`. Las pruebas (`NODE_ENV=test`) solo toman la base de datos de él (`DB_*`, y `DB_NAME_E2E` para e2e). Mira [Despliegue](DEPLOYMENT.md#los-comandos-el-archivo-de-entorno-y-powershell). |
 | `TENSHI_TEST_DB_HOST`, `TENSHI_TEST_DB_PORT`, `TENSHI_TEST_DB_USER`, `TENSHI_TEST_DB_PASSWORD`, `TENSHI_TEST_DB_NAME`, `TENSHI_TEST_DB_NAME_E2E`, `TENSHI_REQUIRE_DB_TESTS` | Datos de la base de datos de pruebas para CI, y «falla en lugar de omitir cuando no hay base de datos». Mira [TESTING](TESTING.md). |
 | `TENSHI_AI_OLLAMA_TESTS`, `TENSHI_OLLAMA_TEST_URL`, `TENSHI_OLLAMA_TEST_MODEL` | La prueba opcional contra un Ollama real. Mira [TESTING](TESTING.md). |
 

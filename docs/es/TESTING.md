@@ -15,6 +15,7 @@ Tenshi tiene tres niveles de pruebas, un comando para cada uno, y unas cuantas "
 - [Cobertura](#cobertura)
 - [Typecheck y lint](#typecheck-y-lint)
 - [Las pruebas de convenciones](#las-pruebas-de-convenciones)
+- [Quién puede llamar qué y quién llega a qué](#quién-puede-llamar-qué-y-quién-llega-a-qué)
 - [Escribe una prueba para un módulo generado](#escribe-una-prueba-para-un-módulo-generado)
 - [Lee los nombres de las pruebas en las guías de los módulos](#lee-los-nombres-de-las-pruebas-en-las-guías-de-los-módulos)
 - [Recorridos](#recorridos)
@@ -172,6 +173,41 @@ Algunas pruebas no prueban una función: prueban una **regla del repositorio**, 
 | Guardia contra inyección SQL | `test/unit/SqlInjectionGuard.test.ts` | lee el código fuente de `src` y `tenshi`: el texto SQL solo puede contener constantes, identificadores entre comillas o expresiones revisadas. Un `${value}` o un `"..." + value` nuevo dentro de una consulta hace fallar la prueba: pasa el valor como parámetro (`?`). También comprueba que el propio escáner todavía ve el código. |
 
 Son las pruebas más baratas de ejecutar y las que más enseñan sobre las reglas. Léelas.
+
+## Quién puede llamar qué y quién llega a qué
+
+Dos pruebas e2e (2.1m) auditan el acceso de toda la aplicación. Necesitan la base de datos de pruebas; ejecútalas con `npx jest test/e2e/RouteAccess.e2e.test.ts test/e2e/TenancyIsolation.e2e.test.ts --runInBand --selectProjects e2e`.
+
+**`RouteAccess.e2e.test.ts` recorre todas las rutas** (el documento OpenAPI con todos los módulos encendidos, la misma fuente que `.tenshi/map.json`). Cada ruta debe ser una de estas cuatro cosas, y la prueba falla con el nombre de la ruta cuando no es ninguna:
+
+- protegida por un permiso (`x-permission`, en el mapa aparece como `plan.create`);
+- protegida por un módulo de rol (`isValidateRole("PLAN")`, aparece como `role:PLAN`; el módulo debe tener permisos en el catálogo);
+- pública, listada en `PUBLIC_ROUTES` **con su motivo** (una sonda de salud, el enlace de un correo cuyo token es la prueba, un webhook de un proveedor que se comprueba por su firma);
+- solo con sesión (cualquier persona que entró), listada en `LOGIN_ONLY` con su motivo, o bajo `/me/` (siempre los datos de la persona del token).
+
+El mismo archivo comprueba el **alcance** de los permisos: una acción de plataforma (planes, cupones, suscripciones, paquetes de créditos, usuarios, pagos, webhooks, trabajos, auditoría...) nunca puede tener el alcance `organization`, porque entonces el administrador de una empresa podría darse un plan a sí mismo (el hueco de la 2.1k.3); y cada permiso con alcance `organization` debe estar en `ORGANIZATION_KEYS` o pertenecer a un módulo de `ORGANIZATION_ROLE_MODULES`, con su motivo.
+
+**Para sumar una ruta pública:** agrega `'METHOD /ruta/{param}': 'por qué nadie necesita entrar'` a `PUBLIC_ROUTES`. La clave es la que imprime la prueba (el método en mayúsculas y la ruta como en `openapi.json`). Si no puedes escribir un motivo de una frase honesta, la ruta no debería ser pública. Una ruta con sesión que no está bajo `/me/` va a `LOGIN_ONLY` de la misma forma. La prueba también falla cuando una entrada ya no corresponde a una ruta, así las listas no se pudren.
+
+**`TenancyIsolation.e2e.test.ts` corre una tabla de recursos** contra cada caso del aislamiento: la empresa B contra las filas de la empresa A (leer, cambiar, borrar y las listas); una persona de la agencia **sin regla** para el espacio C; la misma persona **con regla**, que llega a C solo con lo que su rol allí permite; C **después del traspaso** (también con una sesión que ya estaba abierta: su token de acceso y su refresh se rechazan); y un espacio de **otra agencia**, con sus filas de agencia (asignaciones, traspaso, reglas). Cada rechazo debe ser 403 o 404 (un 401 para una sesión que se cerró a propósito), y la respuesta no debe contener el texto de las filas.
+
+**Para sumar un recurso** (un módulo con `tenantEntities` que tiene rutas por id) agrega una entrada a `RESOURCES` en ese archivo, nada más:
+
+```ts
+{
+    name: 'invoice', needs: 'invoices',            // el módulo que debe estar encendido
+    list: '/invoice/get_all',                      // su ruta de lista: el id nunca debe verlo otra empresa
+    table: 'invoices', owner: 'tenant_id',         // la tabla y la columna de la empresa (las filas deben sobrevivir un traspaso)
+    memberDenied: ['update', 'delete'],            // lo que el rol "member" de un espacio recibe con 403
+    create: async (who) => { /* crea una fila con el token de who */ return { id: '42' }; },
+    calls: ({ id }) => [                           // leerla, cambiarla y borrarla por id
+        { kind: 'read', method: 'get', path: `/invoice/get?id=${id}` },
+        { kind: 'delete', method: 'delete', path: `/invoice/delete?id=${id}` },
+    ],
+}
+```
+
+La entrada nueva recibe todos los casos sin más trabajo. Borra en `afterAll` lo que la prueba crea (las filas de tu módulo hechas por las personas de la corrida).
 
 ## Escribe una prueba para un módulo generado
 

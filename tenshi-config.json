@@ -3,8 +3,8 @@
         "NAME": "Tenshi",
         "LOGO": "https://raw.githubusercontent.com/fabian7593/Tenshi/main/00_external_information/imgs/tenshi_background_2.png",
         "BACKEND_HOST": "http://localhost:3000/",
-        "FRONT_END_HOST": "http://localhost:3000/",
-        "LOGIN_URL": "http://localhost:3000/",
+        "FRONT_END_HOST": "http://localhost:3001/",
+        "LOGIN_URL": "http://localhost:3001/",
         "RESET_PASSWORD_URL": "password_reset/",
         "MAIN_COLOR": "#0DA5FF",
         "BACKGROUND_COLOR": "#FFFFFF",
@@ -44,8 +44,8 @@
         "CORS": {
             "MODE": "enforce",
             "ALLOWED_ORIGINS": [
+                "http://localhost:3001",
                 "http://localhost:3000",
-                "http://localhost:4200",
                 "http://localhost:5173",
                 "http://localhost:8080"
             ],
@@ -266,7 +266,7 @@
         "TIMEZONE": "UTC"
     },
     "OAUTH": {
-        "FRONTEND_REDIRECT_URL": "http://localhost:4200/oauth/callback",
+        "FRONTEND_REDIRECT_URL": "http://localhost:3001/oauth/callback",
         "DEFAULT_ROLE": "CUSTOMER",
         "ALLOW_SIGNUP": true,
         "STATE_TTL_SECONDS": 600,
@@ -427,8 +427,8 @@
     "PAYMENTS": {
         "DEFAULT_CURRENCY": "USD",
         "DEFAULT_PROVIDER": "fake",
-        "RETURN_URL": "http://localhost:4200/billing/return",
-        "CANCEL_URL": "http://localhost:4200/billing/cancel",
+        "RETURN_URL": "http://localhost:3001/billing/return",
+        "CANCEL_URL": "http://localhost:3001/billing/plans?canceled=1",
         "TIMEOUT_MS": 15000,
         "RECONCILE_AFTER_MINUTES": 30,
         "PENDING_EXPIRE_HOURS": 72,

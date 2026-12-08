@@ -47,6 +47,8 @@
         "embeddings:download:prod": "node build/tenshi/cli/embeddings.js download",
         "rag:rebuild-fulltext": "ts-node --transpile-only -r tsconfig-paths/register tenshi/cli/rag.ts rebuild-fulltext",
         "rag:rebuild-fulltext:prod": "node build/tenshi/cli/rag.js rebuild-fulltext",
+        "doctor": "ts-node --transpile-only -r tsconfig-paths/register tenshi/cli/doctor.ts",
+        "doctor:prod": "node build/tenshi/cli/doctor.js",
         "evals": "ts-node --transpile-only -r tsconfig-paths/register tenshi/cli/evals.ts",
         "evals:prod": "node build/tenshi/cli/evals.js",
         "mcp:stdio": "ts-node --transpile-only -r tsconfig-paths/register tenshi/cli/mcp.ts",

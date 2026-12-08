@@ -34,6 +34,7 @@ class EmbeddingsRoutes extends GenericRoutes {
             description: "sends_text_outside is true with the provider \"ai\" (every text goes to that provider and spends tokens).",
         });
         this.describe("post", `${base}/reindex`, {
+            noBody: true,
             summary: "Embed again everything that has no vector of the active model (a job of the queue)",
             description: "409 while a re-indexing runs. A change of the model in EMBEDDINGS starts one by itself.",
         });

@@ -45,6 +45,7 @@ class UploadRoutes extends GenericRoutes {
         const tusVersion = { "Tus-Resumable": { description: "The version of the tus protocol", schema: { type: "string", enum: ["1.0.0"] }, example: "1.0.0" } };
         this.describe("post", TUS_PATH, {
             summary: "tus: create an upload",
+            noBody: true,
             headers: {
                 ...tusVersion,
                 "Upload-Length": { description: "Size of the file in bytes", schema: { type: "integer" }, example: "{{upload_size_bytes}}" },
@@ -67,14 +68,34 @@ class UploadRoutes extends GenericRoutes {
         this.router.get(`${base}/:id`, (req: Request, res: Response) => controller().get(this.handler(req, res, "getUpload")));
         for (const what of ["pause", "resume", "cancel"] as const) {
             this.router.post(`${base}/:id/${what}`, (req: Request, res: Response) => controller().change(this.handler(req, res, `${what}Upload`), what));
+            this.describe("post", `${base}/:id/${what}`, { noBody: true, summary: `${what[0].toUpperCase()}${what.slice(1)} an upload (the id of GET /uploads, not the one of tus)` });
         }
 
         this.router.get("/imports/importers", (req: Request, res: Response) => controller().importers(this.handler(req, res, "getCsvImporters")));
         this.router.post("/imports", (req: Request, res: Response) => controller().createImport(this.handler(req, res, "createCsvImport")));
+        this.describe("post", "/imports", {
+            summary: "Import the rows of a finished CSV upload with a registered importer",
+            body: {
+                type: "object", required: ["importer", "upload_id"],
+                properties: {
+                    importer: { type: "string", description: "The name of a registered importer (GET /imports/importers)" },
+                    upload_id: { type: "integer", minimum: 1, description: "The id of a finished upload of the user (GET /uploads)" },
+                },
+            },
+            example: { importer: "products", upload_id: 12 },
+        });
         this.router.get("/imports", (req: Request, res: Response) => controller().listImports(this.handler(req, res, "getCsvImports")));
         this.router.get("/imports/:id", (req: Request, res: Response) => controller().getImport(this.handler(req, res, "getCsvImport")));
 
         this.router.post("/extractions", (req: Request, res: Response) => controller().createExtraction(this.handler(req, res, "createTextExtraction")));
+        this.describe("post", "/extractions", {
+            summary: "Extract the text of a finished upload (PDF, DOCX, plain text)",
+            body: {
+                type: "object", required: ["upload_id"],
+                properties: { upload_id: { type: "integer", minimum: 1, description: "The id of a finished upload of the user (GET /uploads)" } },
+            },
+            example: { upload_id: 12 },
+        });
         this.router.get("/extractions", (req: Request, res: Response) => controller().listExtractions(this.handler(req, res, "getTextExtractions")));
         this.router.get("/extractions/:id", (req: Request, res: Response) => controller().getExtraction(this.handler(req, res, "getTextExtraction")));
     }

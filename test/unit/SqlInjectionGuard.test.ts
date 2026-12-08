@@ -140,8 +140,8 @@ const REVIEWED: Record<string, Record<string, string>> = {
         "`UPDATE ${quoted(info.table)} t${path.joins} INNER JOIN users u ON u.id = ${path.user} AND ${owner.sql} `": "a fragment written by this file: table and column names come from the entity metadata through quoteIdentifier, the conditions are fixed text with ? and the values go as parameters",
         "`SET ${set.join(\", \")} WHERE ${where}`": "a fragment written by this file: table and column names come from the entity metadata through quoteIdentifier, the conditions are fixed text with ? and the values go as parameters",
     },
-    'tenshi/ai/rag/RagMaintenance.ts': {
-        'table': 'the table name of the entity RagChunk (metadata of the code), never data of a request',
+    'tenshi/ai/rag/RagFulltextIndex.ts': {
+        'table': 'the constant RAG_CHUNKS_TABLE of the same file (the table of the entity RagChunk), never data of a request',
     },
     'tenshi/builtin/organization/services/OrganizationRoleService.ts': {
         'rows.map(() => "(?, ?, ?)").join(", ")': 'one fixed group of placeholders per row: the values go as parameters',

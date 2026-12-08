@@ -10,6 +10,7 @@ import { FileDownload, safeFileName } from "tenshi/services/FileStorage/IFileSto
 import { PaymentError } from "tenshi/payments/PaymentErrors";
 import { PaymentProofRepository } from "tenshi/payments/PaymentRecordsRepository";
 import { PaymentService, PaymentViewer } from "tenshi/payments/PaymentService";
+import { PROOF_CONTENT_TYPES } from "tenshi/payments/ProofTypes";
 
 /*
     The manual payments (SINPE Movil, bank transfer): the customer uploads the receipt and an admin
@@ -24,7 +25,7 @@ import { PaymentService, PaymentViewer } from "tenshi/payments/PaymentService";
 */
 
 /** The kinds of receipt accepted. */
-export const PROOF_CONTENT_TYPES: ReadonlyArray<string> = Object.freeze(["image/png", "image/jpeg", "image/webp", "application/pdf"]);
+export { PROOF_CONTENT_TYPES };
 
 /** An uploaded file (what multer gives). */
 export interface UploadedProof {

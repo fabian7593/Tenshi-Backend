@@ -1140,8 +1140,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<User>>("GET", "/active_user/{registerToken}", options);
     }
 
-    /** POST /ai_credit_rate/add */
-    postAiCreditRateAdd(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<AiCreditRate>> {
+    /** Set what a model costs in credits (per million tokens) */
+    postAiCreditRateAdd(options: { body: { provider: string; model: string; input_per_million: number; output_per_million: number; cached_input_per_million: number | null } }): Promise<ApiEnvelope<AiCreditRate>> {
         return this.request<ApiEnvelope<AiCreditRate>>("POST", "/ai_credit_rate/add", options);
     }
 
@@ -1150,8 +1150,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<AiCreditRate>>("DELETE", "/ai_credit_rate/delete");
     }
 
-    /** PUT /ai_credit_rate/edit */
-    putAiCreditRateEdit(options: { query: { id: string | number }; body?: Record<string, unknown> }): Promise<ApiEnvelope<AiCreditRate>> {
+    /** Change the rates of a model (its provider and model never change) */
+    putAiCreditRateEdit(options: { query: { id: string | number }; body: { input_per_million: number; output_per_million: number; cached_input_per_million: number | null } }): Promise<ApiEnvelope<AiCreditRate>> {
         return this.request<ApiEnvelope<AiCreditRate>>("PUT", "/ai_credit_rate/edit", options);
     }
 
@@ -1175,8 +1175,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/conversations/{id}", options);
     }
 
-    /** POST /ai/embed */
-    postAiEmbed(options: { body: { texts: unknown } }): Promise<ApiEnvelope<unknown>> {
+    /** The embeddings of a list of texts */
+    postAiEmbed(options: { body: { texts: Array<string> } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/embed", options);
     }
 
@@ -1196,12 +1196,12 @@ export class TenshiClient {
     }
 
     /** The run ends with its partial result (a running one at its next step) */
-    postAiRunsByIdCancel(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    postAiRunsByIdCancel(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/runs/{id}/cancel", options);
     }
 
     /** A paused run ends with its partial result as its answer */
-    postAiRunsByIdClose(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    postAiRunsByIdClose(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/runs/{id}/close", options);
     }
 
@@ -1215,8 +1215,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/runs/{id}/events", options);
     }
 
-    /** POST /ai/structured */
-    postAiStructured(options: { body: { text: unknown } }): Promise<ApiEnvelope<unknown>> {
+    /** A task as validated JSON */
+    postAiStructured(options: { body: { text: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/structured", options);
     }
 
@@ -1226,8 +1226,8 @@ export class TenshiClient {
     }
 
     /** What the backend offers (before the sign-in) */
-    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean; sub_account_billing: string }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
-        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean; sub_account_billing: string }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
+    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean; sub_account_billing: string }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
+        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean; sub_account_billing: string }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
     }
 
     /** GET /audit */
@@ -1235,29 +1235,29 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/audit", options);
     }
 
-    /** POST /auth/2fa/confirm */
-    postAuth2faConfirm(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Turn the second factor on with the first code of the app; the answer holds the recovery codes once */
+    postAuth2faConfirm(options: { body: { code: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/auth/2fa/confirm", options);
     }
 
-    /** POST /auth/2fa/disable */
-    postAuth2faDisable(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Turn the second factor off (not allowed for a role that requires it) */
+    postAuth2faDisable(options: { body: { password: string; code: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/auth/2fa/disable", options);
     }
 
-    /** POST /auth/2fa/enroll */
-    postAuth2faEnroll(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Start the second factor for a role that requires it, with the challenge of the login */
+    postAuth2faEnroll(options: { body: { challenge: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/auth/2fa/enroll", options);
     }
 
-    /** POST /auth/2fa/enroll/confirm */
-    postAuth2faEnrollConfirm(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Turn the second factor on with the challenge of the login and the first code; the answer holds the tokens */
+    postAuth2faEnrollConfirm(options: { body: { challenge: string; code: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/auth/2fa/enroll/confirm", options);
     }
 
-    /** POST /auth/2fa/setup */
-    postAuth2faSetup(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/auth/2fa/setup", options);
+    /** Start the second factor: the secret and the otpauth address for the QR */
+    postAuth2faSetup(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/auth/2fa/setup");
     }
 
     /** GET /auth/2fa/status */
@@ -1265,8 +1265,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/auth/2fa/status");
     }
 
-    /** POST /auth/2fa/verify */
-    postAuth2faVerify(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Finish a login that asked for the second factor */
+    postAuth2faVerify(options: { body: { challenge: string; code: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/auth/2fa/verify", options);
     }
 
@@ -1280,8 +1280,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/auth/logout", options);
     }
 
-    /** POST /auth/logout_all */
-    postAuthLogoutAll(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Close every session of the account in every process */
+    postAuthLogoutAll(options: { body: { refresh_token: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/auth/logout_all", options);
     }
 
@@ -1296,7 +1296,7 @@ export class TenshiClient {
     }
 
     /** Start linking a provider to the account */
-    postAuthOauthByProviderLink(options: { params: { provider: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<{ authorization_url: string }>> {
+    postAuthOauthByProviderLink(options: { params: { provider: string } }): Promise<ApiEnvelope<{ authorization_url: string }>> {
         return this.request<ApiEnvelope<{ authorization_url: string }>>("POST", "/auth/oauth/{provider}/link", options);
     }
 
@@ -1370,9 +1370,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<Coupon>>("POST", "/coupon/add", options);
     }
 
-    /** POST /coupon/archive */
-    postCouponArchive(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<Coupon>> {
-        return this.request<ApiEnvelope<Coupon>>("POST", "/coupon/archive", options);
+    /** Stop redeeming a coupon (the redemptions it has stay) */
+    postCouponArchive(): Promise<ApiEnvelope<Coupon>> {
+        return this.request<ApiEnvelope<Coupon>>("POST", "/coupon/archive");
     }
 
     /** DELETE /coupon/delete */
@@ -1395,8 +1395,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<Coupon>>("GET", "/coupon/get_all", options);
     }
 
-    /** POST /credit_pack/add */
-    postCreditPackAdd(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<CreditPack>> {
+    /** Create a pack of credits for sale */
+    postCreditPackAdd(options: { body: { name: string; credits: number; price: number; currency: string; is_active: boolean; sort_order: number } }): Promise<ApiEnvelope<CreditPack>> {
         return this.request<ApiEnvelope<CreditPack>>("POST", "/credit_pack/add", options);
     }
 
@@ -1405,8 +1405,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<CreditPack>>("DELETE", "/credit_pack/delete");
     }
 
-    /** PUT /credit_pack/edit */
-    putCreditPackEdit(options: { query: { id: string | number }; body?: Record<string, unknown> }): Promise<ApiEnvelope<CreditPack>> {
+    /** Edit a pack (its credits, price and currency never change: deactivate it and create another) */
+    putCreditPackEdit(options: { query: { id: string | number }; body: { name: string; is_active: boolean; sort_order: number } }): Promise<ApiEnvelope<CreditPack>> {
         return this.request<ApiEnvelope<CreditPack>>("PUT", "/credit_pack/edit", options);
     }
 
@@ -1486,17 +1486,17 @@ export class TenshiClient {
     }
 
     /** Subscribe to the news emails again */
-    postEmailResubscribeByToken(options: { params: { token: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string | null }>> {
+    postEmailResubscribeByToken(options: { params: { token: string } }): Promise<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string | null }>> {
         return this.request<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string | null }>>("POST", "/email/resubscribe/{token}", options);
     }
 
-    /** POST /email/send_email */
-    postEmailSendEmail(options: { body: { email: unknown; subject: unknown; body_message: unknown } }): Promise<ApiEnvelope<unknown>> {
+    /** Send an email to the user with that address */
+    postEmailSendEmail(options: { body: { email: string; subject: string; body_message: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/email/send_email", options);
     }
 
-    /** POST /email/send_email_all_users */
-    postEmailSendEmailAllUsers(options: { query?: { gender?: string; country_code?: string; role?: string; first_name?: string; last_name?: string }; body: { subject: unknown; body_message: unknown } }): Promise<ApiEnvelope<unknown>> {
+    /** Send an email to every active user that matches the filters of the query (gender, country_code, role, first_name, last_name) */
+    postEmailSendEmailAllUsers(options: { query?: { gender?: string; country_code?: string; role?: string; first_name?: string; last_name?: string }; body: { subject: string; body_message: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/email/send_email_all_users", options);
     }
 
@@ -1506,7 +1506,7 @@ export class TenshiClient {
     }
 
     /** Unsubscribe from the news emails in one click (RFC 8058) */
-    postEmailUnsubscribeByToken(options: { params: { token: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string | null }>> {
+    postEmailUnsubscribeByToken(options: { params: { token: string } }): Promise<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string | null }>> {
         return this.request<ApiEnvelope<{ email_status: string; subscribed: boolean; language: string | null }>>("POST", "/email/unsubscribe/{token}", options);
     }
 
@@ -1516,8 +1516,8 @@ export class TenshiClient {
     }
 
     /** Embed again everything that has no vector of the active model (a job of the queue) */
-    postEmbeddingsReindex(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/embeddings/reindex", options);
+    postEmbeddingsReindex(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/embeddings/reindex");
     }
 
     /** The active model of the embeddings and the progress of its re-indexing */
@@ -1525,9 +1525,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/embeddings/status");
     }
 
-    /** POST /examples/quota/match */
-    postExamplesQuotaMatch(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/examples/quota/match", options);
+    /** A sample route that spends 1 of the quota matches_per_week (402 when the plan has no more) */
+    postExamplesQuotaMatch(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/examples/quota/match");
     }
 
     /** GET /extractions */
@@ -1535,8 +1535,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/extractions");
     }
 
-    /** POST /extractions */
-    postExtractions(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Extract the text of a finished upload (PDF, DOCX, plain text) */
+    postExtractions(options: { body: { upload_id: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/extractions", options);
     }
 
@@ -1565,8 +1565,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/imports");
     }
 
-    /** POST /imports */
-    postImports(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Import the rows of a finished CSV upload with a registered importer */
+    postImports(options: { body: { importer: string; upload_id: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/imports", options);
     }
 
@@ -1590,13 +1590,13 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/jobs/{id}", options);
     }
 
-    /** POST /jobs/{id}/cancel */
-    postJobsByIdCancel(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Cancel a job that has not started */
+    postJobsByIdCancel(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/jobs/{id}/cancel", options);
     }
 
-    /** POST /jobs/{id}/retry */
-    postJobsByIdRetry(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Put a failed or dead job back in the queue */
+    postJobsByIdRetry(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/jobs/{id}/retry", options);
     }
 
@@ -1651,7 +1651,7 @@ export class TenshiClient {
     }
 
     /** Reads the tools of the server and keeps the checked definitions of the allowed ones */
-    postMcpServersByIdSync(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    postMcpServersByIdSync(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/mcp/servers/{id}/sync", options);
     }
 
@@ -1751,7 +1751,7 @@ export class TenshiClient {
     }
 
     /** Join a company with one invitation of GET /me/invitations (then enter it with POST /me/organization) */
-    postMeInvitationsByIdAccept(options: { params: { id: string }; query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string }; body: { email: unknown; role_code: unknown; send_email: unknown } }): Promise<ApiEnvelope<OrganizationInvitationAccepted>> {
+    postMeInvitationsByIdAccept(options: { params: { id: string }; query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<OrganizationInvitationAccepted>> {
         return this.request<ApiEnvelope<OrganizationInvitationAccepted>>("POST", "/me/invitations/{id}/accept", options);
     }
 
@@ -1786,7 +1786,7 @@ export class TenshiClient {
     }
 
     /** Cancel a payment that was not finished */
-    postMePaymentsByIdCancel(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<BillingPayment>> {
+    postMePaymentsByIdCancel(options: { params: { id: string } }): Promise<ApiEnvelope<BillingPayment>> {
         return this.request<ApiEnvelope<BillingPayment>>("POST", "/me/payments/{id}/cancel", options);
     }
 
@@ -1886,8 +1886,8 @@ export class TenshiClient {
     }
 
     /** Undo the downgrade that waits for the end of the period; the plan and the price stay as they are */
-    postMeSubscriptionChangeCancel(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<CurrentSubscription>> {
-        return this.request<ApiEnvelope<CurrentSubscription>>("POST", "/me/subscription/change/cancel", options);
+    postMeSubscriptionChangeCancel(): Promise<ApiEnvelope<CurrentSubscription>> {
+        return this.request<ApiEnvelope<CurrentSubscription>>("POST", "/me/subscription/change/cancel");
     }
 
     /** What a change of plan would do (up or down, what is charged now, the credit, the dates), changing nothing */
@@ -1901,8 +1901,8 @@ export class TenshiClient {
     }
 
     /** Undo the scheduled cancel of the subscription (while its period has not ended); no payment is made */
-    postMeSubscriptionResume(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<ResumeResult>> {
-        return this.request<ApiEnvelope<ResumeResult>>("POST", "/me/subscription/resume", options);
+    postMeSubscriptionResume(): Promise<ApiEnvelope<ResumeResult>> {
+        return this.request<ApiEnvelope<ResumeResult>>("POST", "/me/subscription/resume");
     }
 
     /** The quotas of the plan: the limit, what is used, what is left and when it resets */
@@ -1956,7 +1956,7 @@ export class TenshiClient {
     }
 
     /** The invited user joins the organization (then enter it with POST /me/organization) */
-    postOrganizationInvitationAccept(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string }; body: { email: unknown; role_code: unknown; send_email: unknown } }): Promise<ApiEnvelope<OrganizationInvitationAccepted>> {
+    postOrganizationInvitationAccept(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; created_date_from?: string; created_date_to?: string }; body: { token: string } }): Promise<ApiEnvelope<OrganizationInvitationAccepted>> {
         return this.request<ApiEnvelope<OrganizationInvitationAccepted>>("POST", "/organization_invitation/accept", options);
     }
 
@@ -1986,7 +1986,7 @@ export class TenshiClient {
     }
 
     /** Add an existing account (by user_id or email) as a member with a role, without an invitation (off by default) */
-    postOrganizationMemberAdd(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { user_id: unknown; email: unknown; role_code: unknown } }): Promise<ApiEnvelope<OrganizationMember>> {
+    postOrganizationMemberAdd(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { user_id: string; email: string; role_code: string } }): Promise<ApiEnvelope<OrganizationMember>> {
         return this.request<ApiEnvelope<OrganizationMember>>("POST", "/organization_member/add", options);
     }
 
@@ -1996,7 +1996,7 @@ export class TenshiClient {
     }
 
     /** Change the role or the state of a member (its sessions in the organization end) */
-    putOrganizationMemberEdit(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { role_code: unknown; status: unknown } }): Promise<ApiEnvelope<OrganizationMember>> {
+    putOrganizationMemberEdit(options: { query?: { sort?: string; order?: string; q?: string; role_code?: string; status?: string; user_id?: string; created_date_from?: string; created_date_to?: string }; body: { role_code: string; status: string } }): Promise<ApiEnvelope<OrganizationMember>> {
         return this.request<ApiEnvelope<OrganizationMember>>("PUT", "/organization_member/edit", options);
     }
 
@@ -2281,8 +2281,8 @@ export class TenshiClient {
     }
 
     /** Stop selling a price (its subscriptions keep it) */
-    postPlanPriceArchive(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<PlanPriceAdmin>> {
-        return this.request<ApiEnvelope<PlanPriceAdmin>>("POST", "/plan_price/archive", options);
+    postPlanPriceArchive(): Promise<ApiEnvelope<PlanPriceAdmin>> {
+        return this.request<ApiEnvelope<PlanPriceAdmin>>("POST", "/plan_price/archive");
     }
 
     /** Delete a price nobody used (409 otherwise: archive it) */
@@ -2301,8 +2301,8 @@ export class TenshiClient {
     }
 
     /** Stop selling a plan (its subscriptions keep it) */
-    postPlanArchive(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<PlanAdmin>> {
-        return this.request<ApiEnvelope<PlanAdmin>>("POST", "/plan/archive", options);
+    postPlanArchive(): Promise<ApiEnvelope<PlanAdmin>> {
+        return this.request<ApiEnvelope<PlanAdmin>>("POST", "/plan/archive");
     }
 
     /** Delete a plan nobody used (409 otherwise: archive it) */
@@ -2401,7 +2401,7 @@ export class TenshiClient {
     }
 
     /** Goes back to the previous version in one step (it ends an A/B test) */
-    postPromptsByKeyRollback(options: { params: { key: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    postPromptsByKeyRollback(options: { params: { key: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/prompts/{key}/rollback", options);
     }
 
@@ -2416,7 +2416,7 @@ export class TenshiClient {
     }
 
     /** Archives a published version that is not in use */
-    postPromptsByKeyVersionsByVersionArchive(options: { params: { key: string; version: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    postPromptsByKeyVersionsByVersionArchive(options: { params: { key: string; version: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/prompts/{key}/versions/{version}/archive", options);
     }
 
@@ -2485,8 +2485,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/roles", options);
     }
 
-    /** POST /roles */
-    postRoles(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Create a role */
+    postRoles(options: { body: { code: string; name: string; description: string | null; level: number; is_public: boolean; is_default: boolean; is_org_assignable: boolean; org_editable: boolean } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/roles", options);
     }
 
@@ -2495,8 +2495,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/roles/{code}", options);
     }
 
-    /** PUT /roles/{code} */
-    putRolesByCode(options: { params: { code: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Edit a role (send at least one field; the code never changes) */
+    putRolesByCode(options: { params: { code: string }; body: { name: string; description: string | null; level: number; is_public: boolean; is_default: boolean; is_org_assignable: boolean; org_editable: boolean } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("PUT", "/roles/{code}", options);
     }
 
@@ -2505,8 +2505,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("DELETE", "/roles/{code}", options);
     }
 
-    /** PUT /roles/{code}/permissions */
-    putRolesByCodePermissions(options: { params: { code: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Replace the permissions of a role with this list */
+    putRolesByCodePermissions(options: { params: { code: string }; body: { permissions: Array<unknown> } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("PUT", "/roles/{code}/permissions", options);
     }
 
@@ -2605,23 +2605,23 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/uploads/{id}", options);
     }
 
-    /** POST /uploads/{id}/cancel */
-    postUploadsByIdCancel(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Cancel an upload (the id of GET /uploads, not the one of tus) */
+    postUploadsByIdCancel(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/uploads/{id}/cancel", options);
     }
 
-    /** POST /uploads/{id}/pause */
-    postUploadsByIdPause(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Pause an upload (the id of GET /uploads, not the one of tus) */
+    postUploadsByIdPause(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/uploads/{id}/pause", options);
     }
 
-    /** POST /uploads/{id}/resume */
-    postUploadsByIdResume(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Resume an upload (the id of GET /uploads, not the one of tus) */
+    postUploadsByIdResume(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/uploads/{id}/resume", options);
     }
 
     /** tus: create an upload */
-    postUploadsFiles(options: { headers: { "Tus-Resumable": string; "Upload-Length": number; "Upload-Metadata": string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    postUploadsFiles(options: { headers: { "Tus-Resumable": string; "Upload-Length": number; "Upload-Metadata": string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/uploads/files", options);
     }
 
@@ -2670,8 +2670,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<Array<User>>>("GET", "/User/get_all", options);
     }
 
-    /** POST /usernotification/add */
-    postUsernotificationAdd(options: { body: { user_receive_id: unknown; notification_code: unknown; user_send_id: unknown; is_read: unknown; subject: unknown; payload: unknown; another_message: unknown; email_message: unknown; notification_message: unknown } }): Promise<ApiEnvelope<unknown>> {
+    /** Send a notification to a user */
+    postUsernotificationAdd(options: { body: { user_send_id: string | null; user_receive_id: string; notification_code: string; is_read: boolean; subject: string; payload: Record<string, unknown> | null; another_message: string; email_message: string; notification_message: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/usernotification/add", options);
     }
 
@@ -2690,14 +2690,14 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/usernotification/get_all", options);
     }
 
-    /** PUT /usernotification/is_read */
-    putUsernotificationIsRead(options: { query: { id: string | number }; body: { user_send_id: unknown; user_receive_id: unknown; notification_code: unknown; is_read: unknown; subject: unknown; payload: unknown; another_message: unknown; email_message: unknown; notification_message: unknown } }): Promise<ApiEnvelope<unknown>> {
+    /** Edit a notification (?id=); the same fields as when it is sent */
+    putUsernotificationIsRead(options: { query: { id: string | number }; body: { user_send_id: string | null; user_receive_id: string; notification_code: string; is_read: boolean; subject: string; payload: Record<string, unknown> | null; another_message: string; email_message: string; notification_message: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("PUT", "/usernotification/is_read", options);
     }
 
-    /** PUT /usernotification/mark_read */
-    putUsernotificationMarkRead(options: { body: { user_send_id: unknown; user_receive_id: unknown; notification_code: unknown; is_read: unknown; subject: unknown; payload: unknown; another_message: unknown; email_message: unknown; notification_message: unknown } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("PUT", "/usernotification/mark_read", options);
+    /** Mark one of my notifications as read (?id=) */
+    putUsernotificationMarkRead(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/usernotification/mark_read");
     }
 
     /** GET /usernotification/mine */
@@ -2705,9 +2705,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/usernotification/mine");
     }
 
-    /** PUT /usernotification/read_all */
-    putUsernotificationReadAll(options: { body: { user_send_id: unknown; user_receive_id: unknown; notification_code: unknown; is_read: unknown; subject: unknown; payload: unknown; another_message: unknown; email_message: unknown; notification_message: unknown } }): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("PUT", "/usernotification/read_all", options);
+    /** Mark all my notifications as read */
+    putUsernotificationReadAll(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/usernotification/read_all");
     }
 
     /** GET /usernotification/unread_count */
@@ -2715,8 +2715,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/usernotification/unread_count");
     }
 
-    /** PUT /users/{id}/role */
-    putUsersByIdRole(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Give a user a role (never one of the level of the caller or higher) */
+    putUsersByIdRole(options: { params: { id: string }; body: { role_code: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("PUT", "/users/{id}/role", options);
     }
 
@@ -2740,8 +2740,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<User>>("GET", "/verify_forgot_password/{forgotPassToken}", options);
     }
 
-    /** POST /webhooks/deliveries/{id}/redeliver */
-    postWebhooksDeliveriesByIdRedeliver(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Send a delivery again with the same event id (the receiver can skip repeats) */
+    postWebhooksDeliveriesByIdRedeliver(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/webhooks/deliveries/{id}/redeliver", options);
     }
 
@@ -2750,8 +2750,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/webhooks/endpoints", options);
     }
 
-    /** POST /webhooks/endpoints */
-    postWebhooksEndpoints(options?: { body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Create an endpoint; the answer holds its signing secret once */
+    postWebhooksEndpoints(options: { body: { url: string; events: Array<string>; description: string | null; is_active: boolean } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/webhooks/endpoints", options);
     }
 
@@ -2760,8 +2760,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/webhooks/endpoints/{id}", options);
     }
 
-    /** PUT /webhooks/endpoints/{id} */
-    putWebhooksEndpointsById(options: { params: { id: string }; query: { id: string | number }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Edit an endpoint (every field is optional) */
+    putWebhooksEndpointsById(options: { params: { id: string }; query: { id: string | number }; body: { url: string; events: Array<string>; description: string | null; is_active: boolean } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("PUT", "/webhooks/endpoints/{id}", options);
     }
 
@@ -2775,13 +2775,13 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/webhooks/endpoints/{id}/deliveries", options);
     }
 
-    /** POST /webhooks/endpoints/{id}/ping */
-    postWebhooksEndpointsByIdPing(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** Send a test event to the endpoint through the queue */
+    postWebhooksEndpointsByIdPing(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/webhooks/endpoints/{id}/ping", options);
     }
 
-    /** POST /webhooks/endpoints/{id}/rotate_secret */
-    postWebhooksEndpointsByIdRotateSecret(options: { params: { id: string }; body?: Record<string, unknown> }): Promise<ApiEnvelope<unknown>> {
+    /** A new signing secret: the old one stops working at once, and the answer holds the new one once */
+    postWebhooksEndpointsByIdRotateSecret(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/webhooks/endpoints/{id}/rotate_secret", options);
     }
 

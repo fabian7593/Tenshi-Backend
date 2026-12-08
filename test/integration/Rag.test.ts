@@ -144,10 +144,13 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
         };
         const spy = jest.spyOn(Database, 'getInstance');
         try {
-            spy.mockResolvedValueOnce(fake([[{ total: 3 }], [{ Msg_type: 'error', Msg_text: 'disk full' }]]));
+            // The first answer is the one of the check that the table exists
+            spy.mockResolvedValueOnce(fake([[{ total: 1 }], [{ total: 3 }], [{ Msg_type: 'error', Msg_text: 'disk full' }]]));
             await expect(rebuildRagFulltext()).rejects.toThrow('OPTIMIZE TABLE rag_chunks failed: disk full');
-            spy.mockResolvedValueOnce(fake([[{ total: 3 }], [{ Msg_type: 'status', Msg_text: 'OK' }], [{ total: 2 }]]));
+            spy.mockResolvedValueOnce(fake([[{ total: 1 }], [{ total: 3 }], [{ Msg_type: 'status', Msg_text: 'OK' }], [{ total: 2 }]]));
             await expect(rebuildRagFulltext()).rejects.toThrow('rag_chunks had 3 rows and now has 2');
+            spy.mockResolvedValueOnce(fake([[{ total: 0 }]]));
+            await expect(rebuildRagFulltext()).rejects.toThrow('module ai was never installed');
         } finally {
             spy.mockRestore();
         }

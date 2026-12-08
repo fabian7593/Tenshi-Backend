@@ -205,7 +205,7 @@ The three steps below are real, run against a fake provider that the tests start
 **2. Callback.** The provider sends the browser to Tenshi with `code` and `state`. Tenshi answers a `302` to your front end:
 
 ```text
-http://localhost:4200/oauth/callback?code=<exchange-code>&provider=google
+http://localhost:3001/oauth/callback?code=<exchange-code>&provider=google
 ```
 
 If something fails (unknown or reused `state`, the person pressed "cancel"), the redirect carries `?error=invalid_state&provider=google` instead of a code.
@@ -550,6 +550,16 @@ flowchart TD
 ```
 
 The session keeps only the SHA-256 of the refresh token it holds (`user_sessions.refresh_token_hash`), never the token. Using an old token again means someone kept a copy: the **whole session is closed** (`end_reason: refresh_token_reused`, a `session.revoked` security event) and the answer is `401`. Two instances of a web may refresh the same token at the same moment, so for `JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS` (default 10, at most 60, `0` = strict) the token that was just replaced answers the **same successor** again (with a new access token); the successor is kept encrypted for that window, never as text, and after it a reuse closes the session. The session also slides: each rotation moves its end to `JWT.REFRESH_TOKEN.EXPIRE` from now. `config check` warns when `ROTATE` is off. Turn it off only while you update an app that comes from 1.x and does not save the new token ([UPGRADING](../UPGRADING.md), section 8).
+
+### Several copies of the web or of the backend
+
+Two tabs, two copies of the web behind a load balancer or two backend machines can send the **same** refresh token at the same moment. You do **not** need Redis (nor any shared memory) for this:
+
+- the state lives in the database, in the row of the session (`user_sessions`: the hash of the token it holds, the hash of the previous one and, for `JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS`, the successor kept encrypted). Every machine reads the same row, and the rotation is decided by an update of that row, so only one request rotates and the others receive the same successor;
+- inside the window (default 10 seconds, at most 60) both requests answer `200` with the **same** `refresh_token`, and the session goes on with it; after the window a reuse closes the whole session (`401`, `refresh_token_reused`);
+- `REUSE_GRACE_SECONDS=0` makes it strict (the second request is a reuse).
+
+This is the standard answer of the industry: Auth0 calls it the *Rotation Overlap Period* (`leeway` in its API, "to avoid concurrency issues", only the previous token may be reused inside it; page [Configure Refresh Token Rotation](https://auth0.com/docs/secure/tokens/refresh-tokens/configure-refresh-token-rotation), read on 2026-12-08) and Okta calls it the *Grace period for token rotation* (0 to 60 seconds, default 30, the previous token stays valid for that time; page [Refresh access tokens and rotate refresh tokens](https://developer.okta.com/docs/guides/refresh-tokens/main/), read on 2026-12-08). Tests: `test/e2e/RefreshRotation.e2e.test.ts` (two refreshes with `Promise.all`: same successor and the session goes on; after the window the reuse closes the session) and `test/integration/RefreshRotation.test.ts`.
 
 **A session with no hash is not valid.** Every login writes the hash of its refresh token. A session that has none (the column accepts `null`, but nothing writes it so) cannot say which token is the right one: its refresh answers `401`, the session is closed (the row stays, closing is an update) and the person logs in again.
 

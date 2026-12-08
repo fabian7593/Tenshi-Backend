@@ -58,7 +58,7 @@ class PlanRoutes extends GenericRoutes {
                                                response: PLAN_ADMIN, responseExample: PLAN });
         this.describe("put", `${base}/edit`, { summary: "Edit a plan (its code never changes)", body: PLAN_EDIT_BODY, example: { name: "Pro", is_public: true },
                                               response: PLAN_ADMIN, responseExample: PLAN });
-        this.describe("post", `${base}/archive`, { summary: "Stop selling a plan (its subscriptions keep it)", response: PLAN_ADMIN, responseExample: { ...PLAN, status: "archived" } });
+        this.describe("post", `${base}/archive`, { noBody: true, summary: "Stop selling a plan (its subscriptions keep it)", response: PLAN_ADMIN, responseExample: { ...PLAN, status: "archived" } });
         this.describe("delete", `${base}/delete`, { summary: "Delete a plan nobody used (409 otherwise: archive it)", response: DELETED, responseExample: { id: 3, deleted: true } });
         this.router.post(`${base}/add`, (req: Request, res: Response) => controller().create(this.handler(req, res, "insertPlan")));
         this.router.put(`${base}/edit`, (req: Request, res: Response) => controller().update(this.handler(req, res, "updatePlan")));

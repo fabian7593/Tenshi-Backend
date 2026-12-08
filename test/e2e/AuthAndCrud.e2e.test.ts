@@ -555,8 +555,9 @@ describeWithDb('e2e: register, activate, login, CRUD, refresh, logout and securi
     });
 
     it('answers CORS only to the configured origins', async () => {
-        const allowed = await api().get('/health').set('Origin', 'http://localhost:4200');
-        expect(allowed.headers['access-control-allow-origin']).toBe('http://localhost:4200');
+        // The development web (port 3001) is in the allowed origins of tenshi-config.json
+        const allowed = await api().get('/health').set('Origin', 'http://localhost:3001');
+        expect(allowed.headers['access-control-allow-origin']).toBe('http://localhost:3001');
         const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
         const denied = await api().get('/health').set('Origin', 'https://evil.example.net');
         warn.mockRestore();

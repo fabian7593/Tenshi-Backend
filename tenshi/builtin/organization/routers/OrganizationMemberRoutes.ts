@@ -80,8 +80,28 @@ class OrganizationMemberRoutes extends GenericRoutes {
                 "as follows. Needs organization.member_manage; the role must be one the caller can give, below its own level; a removed member comes back; " +
                 "the seats of the plan apply (402 seats_limit); the audit event carries via \"direct\". An unknown user_id or email answers 404 not_found. " +
                 "GET /app/capabilities tells it in saas.members_direct_add.",
+            body: {
+                type: "object", required: ["role_code"],
+                description: "The account is named by user_id or by email (one of them)",
+                properties: {
+                    user_id: { type: "string", description: "The id of an existing account" },
+                    email: { type: "string", format: "email", description: "The email of an existing account" },
+                    role_code: { type: "string", description: "A role the caller may give (below its own level; GET /organization_role/get_all)" },
+                },
+            },
+            example: { email: "ana@example.com", role_code: "member" },
             response: ORGANIZATION_MEMBER, responseExample: memberExample });
-        this.describe("put", `${base}/edit`, { summary: "Change the role or the state of a member (its sessions in the organization end)", response: ORGANIZATION_MEMBER, responseExample: memberExample });
+        this.describe("put", `${base}/edit`, {
+            summary: "Change the role or the state of a member (its sessions in the organization end)",
+            body: {
+                type: "object", minProperties: 1,
+                properties: {
+                    role_code: { type: "string", description: "A role the caller may give (below its own level)" },
+                    status: { type: "string", enum: ["active", "suspended"], description: "suspended keeps the row but ends the access; removing is DELETE /organization_member/delete" },
+                },
+            },
+            example: { status: "suspended" },
+            response: ORGANIZATION_MEMBER, responseExample: memberExample });
         this.describe("delete", `${base}/delete`, { summary: "Remove a member (the row stays as removed)", response: ORGANIZATION_MEMBER, responseExample: { ...memberExample, status: "removed" } });
         this.router.delete(`${base}/delete`, (req: Request, res: Response) =>
             controller().removeMember(this.handler(req, res, "deleteOrganizationMember", MEMBER_MANAGE)));

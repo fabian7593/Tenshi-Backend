@@ -206,7 +206,7 @@ Los tres pasos de abajo son reales, ejecutados contra un proveedor falso que las
 **2. Callback.** El proveedor envía el navegador a Tenshi con `code` y `state`. Tenshi responde un `302` hacia tu front end:
 
 ```text
-http://localhost:4200/oauth/callback?code=<exchange-code>&provider=google
+http://localhost:3001/oauth/callback?code=<exchange-code>&provider=google
 ```
 
 Si algo falla (un `state` desconocido o ya usado, la persona presionó «cancelar»), la redirección trae `?error=invalid_state&provider=google` en lugar de un código.
@@ -551,6 +551,16 @@ flowchart TD
 ```
 
 La sesión guarda solo el SHA-256 del refresh token que tiene (`user_sessions.refresh_token_hash`), nunca el token. Usar de nuevo un token viejo significa que alguien guardó una copia: se **cierra la sesión completa** (`end_reason: refresh_token_reused`, un evento de seguridad `session.revoked`) y la respuesta es `401`. Dos instancias de una web pueden refrescar el mismo token en el mismo instante, así que durante `JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS` (10 por defecto, máximo 60, `0` = estricto) el token recién reemplazado responde **el mismo sucesor** otra vez (con un access token nuevo); el sucesor se guarda cifrado durante esa ventana, nunca como texto, y pasada la ventana un reuso cierra la sesión. La sesión además se desliza: cada rotación mueve su fin a `JWT.REFRESH_TOKEN.EXPIRE` desde ahora. `config check` avisa cuando `ROTATE` está apagado. Apágalo solo mientras actualizas una app que viene de 1.x y no guarda el token nuevo ([UPGRADING](../UPGRADING.md), sección 8).
+
+### Varias copias de la web o del backend
+
+Dos pestañas, dos copias de la web detrás de un balanceador o dos máquinas del backend pueden mandar el **mismo** refresh token en el mismo instante. Para esto **no** hace falta Redis (ni memoria compartida):
+
+- el estado vive en la base de datos, en la fila de la sesión (`user_sessions`: el hash del token que tiene, el del anterior y, durante `JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS`, el sucesor guardado cifrado). Todas las máquinas leen la misma fila y la rotación se decide con un update de esa fila, así que solo una petición rota y las demás reciben el mismo sucesor;
+- dentro del plazo (10 segundos por defecto, máximo 60) las dos peticiones responden `200` con el **mismo** `refresh_token` y la sesión sigue con él; pasado el plazo, un reuso cierra toda la sesión (`401`, `refresh_token_reused`);
+- `REUSE_GRACE_SECONDS=0` lo vuelve estricto (la segunda petición es un reuso).
+
+Es la respuesta estándar de la industria: Auth0 la llama *Rotation Overlap Period* (`leeway` en su API, «para evitar problemas de concurrencia»; dentro del plazo solo se puede reusar el token anterior; página [Configure Refresh Token Rotation](https://auth0.com/docs/secure/tokens/refresh-tokens/configure-refresh-token-rotation), leída el 8-dic-2026) y Okta la llama *Grace period for token rotation* (de 0 a 60 segundos, 30 por defecto; el token anterior sigue válido ese tiempo; página [Refresh access tokens and rotate refresh tokens](https://developer.okta.com/docs/guides/refresh-tokens/main/), leída el 8-dic-2026). Pruebas: `test/e2e/RefreshRotation.e2e.test.ts` (dos refrescos con `Promise.all`: mismo sucesor y la sesión sigue; pasado el plazo el reuso cierra la sesión) y `test/integration/RefreshRotation.test.ts`.
 
 **Una sesión sin hash no sirve.** Cada inicio de sesión escribe el hash de su refresh token. Una sesión que no lo tiene (la columna acepta `null`, pero nada la escribe así) no puede decir cuál token es el correcto: su refresco responde `401`, la sesión se cierra (la fila queda, cerrar es actualizar) y la persona vuelve a iniciar sesión.
 

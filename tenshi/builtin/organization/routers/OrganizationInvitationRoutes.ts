@@ -90,6 +90,8 @@ class OrganizationInvitationRoutes extends GenericRoutes {
         this.describe("delete", `${base}/delete`, { summary: "Cancel a pending invitation",
             response: ORGANIZATION_INVITATION, responseExample: { ...namedExample, status: "canceled", can_resend: false, revoked_date: "2026-01-16T10:30:00.000Z" } });
         this.describe("post", `${base}/accept`, { summary: "The invited user joins the organization (then enter it with POST /me/organization)",
+            body: { type: "object", required: ["token"], properties: { token: { type: "string", minLength: 1, description: "The token of the invitation (the link of the email carries it)" } } },
+            example: { token: "inv_7f3c9a1e5b" },
             response: INVITATION_ACCEPTED, responseExample: { organization_id: invitationExample.organization_id, role_code: "member" } });
         this.describe("get", `/me/invitations`, {
             summary: "The invitations waiting for you in any company (pending, not expired, of a company you are not in)",
@@ -102,6 +104,7 @@ class OrganizationInvitationRoutes extends GenericRoutes {
             }],
         });
         this.describe("post", `/me/invitations/:id/accept`, {
+            noBody: true,
             summary: "Join a company with one invitation of GET /me/invitations (then enter it with POST /me/organization)",
             description: "The invitation must be for your proven email: any other answers 404 (reason not_found). Expired, used or canceled " +
                 "answer 409 (invitation_expired, invitation_used, invitation_revoked); a company at its seat limit answers 402 (seats_limit).",

@@ -177,7 +177,8 @@ describeWithDb('e2e: the checkout of the fake provider (redirect, embedded, 3-D 
         const canceled = await start('cancel', 'redirect');
         const left = await press(canceled.path, canceled.row, 'cancel');
         expect(left.status).toBe(303);
-        expect(left.headers.location).toBe(`${CANCEL}?payment=${canceled.row.reference}`);
+        // The default CANCEL_URL already has a query (?canceled=1): the reference joins it with "&"
+        expect(left.headers.location).toBe(`${CANCEL}${CANCEL.includes('?') ? '&' : '?'}payment=${canceled.row.reference}`);
         await worker.runUntilIdle();
         expect(await eventsOf(canceled.row.provider_payment_id!)).toEqual([]);
         expect((await paymentRow(canceled.row.id)).status).toBe('pending');

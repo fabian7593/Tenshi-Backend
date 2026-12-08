@@ -63,8 +63,21 @@ class AIRoutes extends GenericRoutes {
         this.router.post(`${base}/structured`, limit, (req: Request, res: Response) =>
             controller().structured(this.handler(req, res, "aiStructured", [req.body?.text])));
 
+        this.describe("post", `${base}/structured`, {
+            summary: "A task as validated JSON",
+            body: { type: "object", required: ["text"], properties: { text: { type: "string", minLength: 1, description: "The text to read (AI.LIMITS.MAX_INPUT_CHARS characters at most)" } } },
+            example: { text: "Call Ana tomorrow at 10 about the invoice" },
+        });
         this.router.post(`${base}/embed`, limit, (req: Request, res: Response) =>
             controller().embed(this.handler(req, res, "aiEmbed", [req.body?.texts])));
+        this.describe("post", `${base}/embed`, {
+            summary: "The embeddings of a list of texts",
+            body: {
+                type: "object", required: ["texts"],
+                properties: { texts: { type: "array", minItems: 1, items: { type: "string", minLength: 1 }, description: "At most AI.LIMITS.MAX_EMBED_TEXTS texts, each of at most AI.LIMITS.MAX_INPUT_CHARS characters" } },
+            },
+            example: { texts: ["refund policy", "shipping times"] },
+        });
 
         // The runs of agents (jobs of the durable queue, a checkpoint per step)
         this.router.post(`${base}/runs`, limit, (req: Request, res: Response) =>
@@ -113,8 +126,8 @@ class AIRoutes extends GenericRoutes {
             body: { type: "object", properties: { approve: { type: "boolean" }, answer: { type: "string" } } },
             example: { approve: true },
         });
-        this.describe("post", `${base}/runs/:id/close`, { summary: "A paused run ends with its partial result as its answer" });
-        this.describe("post", `${base}/runs/:id/cancel`, { summary: "The run ends with its partial result (a running one at its next step)" });
+        this.describe("post", `${base}/runs/:id/close`, { noBody: true, summary: "A paused run ends with its partial result as its answer" });
+        this.describe("post", `${base}/runs/:id/cancel`, { noBody: true, summary: "The run ends with its partial result (a running one at its next step)" });
 
         this.router.get(`${base}/conversations/:id`, limit, (req: Request, res: Response) =>
             controller().getConversation(this.handler(req, res, "aiGetConversation")));

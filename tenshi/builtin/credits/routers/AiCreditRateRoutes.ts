@@ -1,6 +1,7 @@
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
 import AiCreditRateDTO from "@TenshiJS/builtin/credits/dtos/AiCreditRateDTO";
 import AiCreditRateController from "@TenshiJS/builtin/credits/controllers/AiCreditRateController";
+import { AI_CREDIT_RATE_CREATE_BODY, AI_CREDIT_RATE_EDIT_BODY } from "@TenshiJS/builtin/credits/CreditSchemas";
 
 /** Permission module of the admin routes of the rates: ai_credit_rate.get_all, ai_credit_rate.create... */
 export const AI_CREDIT_RATE_MODULE = "AI_CREDIT_RATE";
@@ -34,6 +35,11 @@ class AiCreditRateRoutes extends GenericRoutes {
         this.router.get(`${base}/get`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getAiCreditRateById")));
         this.router.post(`${base}/add`, (req: Request, res: Response) => controller().create(this.handler(req, res, "insertAiCreditRate")));
         this.router.put(`${base}/edit`, (req: Request, res: Response) => controller().update(this.handler(req, res, "updateAiCreditRate")));
+        this.describe("post", `${base}/add`, {
+            summary: "Set what a model costs in credits (per million tokens)", body: AI_CREDIT_RATE_CREATE_BODY,
+            example: { provider: "openai", model: "gpt-4o-mini", input_per_million: 150, output_per_million: 600, cached_input_per_million: 75 },
+        });
+        this.describe("put", `${base}/edit`, { summary: "Change the rates of a model (its provider and model never change)", body: AI_CREDIT_RATE_EDIT_BODY, example: { input_per_million: 200, output_per_million: 800 } });
         this.router.delete(`${base}/delete`, (req: Request, res: Response) => controller().remove(this.handler(req, res, "deleteAiCreditRate")));
     }
 }

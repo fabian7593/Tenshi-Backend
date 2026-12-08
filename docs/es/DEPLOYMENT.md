@@ -14,6 +14,7 @@ Cómo poner Tenshi en producción: elegir una de dos formas de correrlo (Docker,
 - [Configuración de producción y secretos](#configuración-de-producción-y-secretos)
 - [Varios procesos: clúster nativo o pm2](#varios-procesos-clúster-nativo-o-pm2)
 - [Migraciones en producción](#migraciones-en-producción)
+- [Los comandos, el archivo de entorno y PowerShell](#los-comandos-el-archivo-de-entorno-y-powershell)
 - [`openapi.json` debe desplegarse](#openapijson-debe-desplegarse)
 - [HTTPS y un proxy inverso](#https-y-un-proxy-inverso)
 - [Health, ready y apagado ordenado](#health-ready-y-apagado-ordenado)
@@ -352,6 +353,19 @@ docker exec tenshi-backend-app npm run migration:run:prod
 
 La alternativa es `DB.MIGRATIONS_RUN=true`: cada proceso ejecuta las migraciones pendientes al arrancar, de una en una, con un bloqueo. Es cómodo para proyectos pequeños; en los más grandes un paso separado es más fácil de razonar, y una migración que falla detiene el despliegue en lugar de dejar a la mitad de los procesos. Haz una copia de seguridad de la base de datos antes de una versión que tenga migraciones. Las migraciones solo agregan; Tenshi nunca borra datos por ti.
 
+### Los comandos, el archivo de entorno y PowerShell
+
+Todos los comandos (`setup`, `migration:*`, `module:*`, `tenancy:*`, `rag:*`, `doctor`, `config check`, `test:sandbox`) leen su configuración igual que el servidor: `tenshi-config.json` (o el de `TENSHI_ENV`), luego las variables `TENSHI_*` del proceso, luego el `.env` junto al archivo. Desde la 2.1m también leen **`TENSHI_ENV_FILE`**: la ruta de un archivo `CLAVE=VALOR` (guardado fuera del repositorio) cuyas variables `TENSHI_*` se aplican antes que todo, salvo las que ya estén puestas en el proceso. Los nombres cortos `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` y `DB_NAME` del archivo que usan las pruebas valen por `TENSHI_DB_*`, así que el mismo archivo sirve para las pruebas y para los comandos que trabajan sobre una base de pruebas. Una ruta que no existe detiene el comando (nunca cae a la base del archivo de configuración). `test:sandbox` también lo lee cuando `TENSHI_SANDBOX_ENV_FILE` no está puesta.
+
+```powershell
+$env:TENSHI_ENV_FILE = '..\secretos\staging.env'     # PowerShell
+npm.cmd run migration:status
+```
+
+> **Nota de PowerShell.** Cuando `npm` es `npm.ps1`, PowerShell se come el `--` de `npm run rag:rebuild-fulltext -- --flag` y el flag le llega a npm en vez de al comando. En Windows usa **`npm.cmd run x -- --flag`**, o llama a `node` directo (`node build/tenshi/cli/rag.js rebuild-fulltext`, o `npx.cmd ts-node ... tenshi/cli/rag.ts` desde las fuentes).
+
+**`npm run doctor`** lee la base de datos y dice qué está dañado, con el comando exacto que lo repara. Hoy revisa el índice FULLTEXT del RAG (`rag_chunks`): después de un apagado brusco de MariaDB la búsqueda por palabras puede no encontrar nada aunque las filas estén ahí; `doctor` lo dice y nombra `npm run rag:rebuild-fulltext`, que funciona con el módulo `ai` apagado. El servidor también escribe ese aviso al arrancar (nunca detiene el arranque). `doctor` solo lee y sale con 1 si hay un problema, así que un CI puede usarlo.
+
 ## `openapi.json` debe desplegarse
 
 En producción Tenshi **nunca construye** el documento de la API: sirve el archivo que crea `npm run openapi` (o `npm run contract`). Súbelo al repositorio y asegúrate de que tu despliegue lo lleve junto a la aplicación. El `Dockerfile` lo copia. Con pm2 o con una copia manual, debes copiarlo tú. Sin él, `GET /openapi.json` responde 404 con una pista.
@@ -403,6 +417,12 @@ Cada proceso tiene su propia memoria. Todo lo que deba ser **igual para todos lo
 | Cambios de configuración | `SERVER.CONFIG_HOT_RELOAD` | `true` | cada proceso recarga el archivo por sí mismo (las claves que necesitan reinicio están en la lista de [Configuración](CONFIGURATION.md#recarga-en-caliente)). |
 
 Mira [Caché](modules/cache.md) para Redis y [Cola y trabajos](modules/queue-and-jobs.md) para los trabajos.
+
+### Varias copias de la web o del backend
+
+- **Refresh tokens.** No hace falta Redis. La sesión vive en la base de datos, así que dos copias de la web (o dos máquinas) que refrescan el mismo token a la vez reciben el mismo sucesor durante `JWT.REFRESH_TOKEN.REUSE_GRACE_SECONDS` (10 por defecto); después, un reuso cierra la sesión. Es la misma idea del *Rotation Overlap Period* de Auth0 y del *Grace period for token rotation* de Okta ([Autenticación](modules/auth.md#varias-copias-de-la-web-o-del-backend)). Deja `JWT.REVOCATION_STORE` en `"database"`.
+- **Trabajos programados.** Cada máquina los programa; corre el primer proceso de cada una, y un candado en la base (`GET_LOCK`) deja que solo una máquina corra un job a la vez (MySQL y MariaDB). Con otro motor, corre los jobs en una sola máquina ([Cola y trabajos](modules/queue-and-jobs.md#32-dos-máquinas-una-sola-corrida-21m)).
+- **Caché y límites de peticiones.** Redis para la caché y `"database"` para los límites, como en la tabla de arriba.
 
 ## El CI de GitHub
 

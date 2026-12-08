@@ -87,7 +87,7 @@ class PromptRoutes extends GenericRoutes {
             body: { type: "object", properties: versionBody },
             example: { notes: "Reviewed" },
         });
-        this.describe("post", `${base}/:key/versions/:version/archive`, { summary: "Archives a published version that is not in use" });
+        this.describe("post", `${base}/:key/versions/:version/archive`, { noBody: true, summary: "Archives a published version that is not in use" });
         this.describe("post", `${base}/:key/versions/:version/publish`, {
             summary: "Publishes a draft; by default it becomes the active version (the active one stays as the previous)",
             body: { type: "object", properties: { activate: { type: "boolean", description: "false: publish it without using it yet (for an A/B test)" } } },
@@ -98,7 +98,7 @@ class PromptRoutes extends GenericRoutes {
             body: { type: "object", required: ["version"], properties: { version: { type: "integer" } } },
             example: { version: 1 },
         });
-        this.describe("post", `${base}/:key/rollback`, { summary: "Goes back to the previous version in one step (it ends an A/B test)" });
+        this.describe("post", `${base}/:key/rollback`, { noBody: true, summary: "Goes back to the previous version in one step (it ends an A/B test)" });
         this.describe("put", `${base}/:key/experiment`, {
             summary: "Starts an A/B test: a published version B for a percent of the users, or for the users of a feature flag",
             description: "The same user always gets the same version (a hash of the key and the user, like the feature flags).",

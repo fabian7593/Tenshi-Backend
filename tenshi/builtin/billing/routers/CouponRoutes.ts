@@ -44,6 +44,7 @@ class CouponRoutes extends GenericRoutes {
         this.router.post(`${base}/add`, (req: Request, res: Response) => controller().create(this.handler(req, res, "insertCoupon")));
         this.router.put(`${base}/edit`, (req: Request, res: Response) => controller().update(this.handler(req, res, "updateCoupon")));
         this.router.post(`${base}/archive`, (req: Request, res: Response) => controller().archive(this.handler(req, res, "archiveCoupon")));
+        this.describe("post", `${base}/archive`, { noBody: true, summary: "Stop redeeming a coupon (the redemptions it has stay)" });
         this.router.delete(`${base}/delete`, (req: Request, res: Response) => controller().remove(this.handler(req, res, "deleteCoupon")));
     }
 }

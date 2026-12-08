@@ -286,6 +286,11 @@ protected initializeRoutes() {
        body: { type: "object", properties: { refresh_token: { type: "string" } } },
        example: { refresh_token: "{{refresh_token}}" },
    });
+   this.describe("post", `${this.getRouterName()}/logout_all`, {
+       summary: "Close every session of the account in every process",
+       body: { type: "object", properties: { refresh_token: { type: "string", description: "The refresh token of this session, so it is blocked too" } } },
+       example: { refresh_token: "{{refresh_token}}" },
+   });
 }
 }
 

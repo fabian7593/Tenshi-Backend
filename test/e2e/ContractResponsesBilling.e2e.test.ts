@@ -21,6 +21,7 @@ import { resetAI } from '@TenshiJS/ai/AI';
 import { FakeProvider as FakeAI } from '@TenshiJS/ai/providers/FakeProvider';
 import { resetCapabilitiesCacheForTests } from '@TenshiJS/builtin/auth/services/CapabilitiesService';
 import { FAKE_TOKENS } from '@TenshiJS/payments/providers/FakeProvider';
+import { PROOF_CONTENT_TYPES } from '@TenshiJS/payments/ProofTypes';
 import { CANCEL_REASONS } from 'tenshi/events/TenshiEvents';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
@@ -252,7 +253,8 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
                 config.PLANS.TRIAL_PAYMENT_METHOD = mode;
                 resetCapabilitiesCacheForTests();
                 const caps = await api().get('/app/capabilities').set('x-api-key', apiKey);
-                expect(caps.body.data.billing).toEqual({ trial_payment_method: mode, renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null, cancel_reasons: [...CANCEL_REASONS] });
+                expect(caps.body.data.billing).toEqual({ trial_payment_method: mode, renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null, cancel_reasons: [...CANCEL_REASONS],
+                    proof_max_bytes: Math.round(config.PAYMENTS.PROOF_MAX_MB * 1024 * 1024), proof_types: [...PROOF_CONTENT_TYPES] });
                 fits(caps.body, '/app/capabilities', 'get');
                 const who = mode === 'end' ? 'trialend' : 'trialstart';
                 const trial = await api().post('/me/subscription').set(as(who)).set('Idempotency-Key', newKey())

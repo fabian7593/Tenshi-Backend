@@ -47,6 +47,24 @@ class WebhookRoutes extends GenericRoutes {
             controller().deliveries(this.handler(req, res, "listWebhookDeliveries")));
         this.router.post(`${base}/deliveries/:id/redeliver`, (req: Request, res: Response) =>
             controller().redeliver(this.handler(req, res, "redeliverWebhook")));
+
+        // The body of an endpoint: url and events when it is made, every field optional when it is edited (WebhookService checks them)
+        const fields = {
+            url: { type: "string", format: "uri", description: "Where the events are sent: https in production, never a private address (the SSRF guard refuses it)" },
+            events: { type: "array", minItems: 1, items: { type: "string" }, description: "Event names from GET /webhooks/events, or [\"*\"] for all of them" },
+            description: { type: ["string", "null"], maxLength: 250, description: "A note for people" },
+            is_active: { type: "boolean", default: true, description: "false pauses the endpoint without deleting it" },
+        };
+        this.describe("post", `${base}/endpoints`, {
+            summary: "Create an endpoint; the answer holds its signing secret once", body: { type: "object", required: ["url", "events"], properties: fields },
+            example: { url: "https://example.com/hooks/tenshi", events: ["payment.paid"], description: "Billing system" },
+        });
+        this.describe("put", `${base}/endpoints/:id`, {
+            summary: "Edit an endpoint (every field is optional)", body: { type: "object", properties: fields }, example: { is_active: false },
+        });
+        this.describe("post", `${base}/endpoints/:id/rotate_secret`, { noBody: true, summary: "A new signing secret: the old one stops working at once, and the answer holds the new one once" });
+        this.describe("post", `${base}/endpoints/:id/ping`, { noBody: true, summary: "Send a test event to the endpoint through the queue" });
+        this.describe("post", `${base}/deliveries/:id/redeliver`, { noBody: true, summary: "Send a delivery again with the same event id (the receiver can skip repeats)" });
     }
 }
 

@@ -144,6 +144,28 @@ class UserNotificationRoutes extends GenericRoutes {
 
             this.getController().delete(requestHandler);
         });
+
+        // The bodies: the fields of UserNotificationDTO (the relations are written as ids and codes; the texts left out come from the notification)
+        const fields = {
+            user_send_id: { type: ["string", "null"], description: "The id of the user that sends it (null: the system)" },
+            user_receive_id: { type: "string", minLength: 1, description: "The id of the user that receives it" },
+            notification_code: { type: "string", minLength: 1, description: "The code of the notification (a template of GET /Notification/get_by_code)" },
+            is_read: { type: "boolean", default: false },
+            subject: { type: "string", description: "Replaces the subject of the notification" },
+            payload: { type: ["object", "null"], additionalProperties: true, description: "Data for the screen that opens the notification" },
+            another_message: { type: "string" },
+            email_message: { type: "string", description: "Replaces the text of the email" },
+            notification_message: { type: "string", description: "Replaces the text of the notification" },
+        };
+        this.describe("post", `${this.getRouterName()}/add`, {
+            summary: "Send a notification to a user", body: { type: "object", required: ["user_receive_id", "notification_code"], properties: fields },
+            example: { user_receive_id: "{{user_id}}", notification_code: "WELCOME" },
+        });
+        this.describe("put", `${this.getRouterName()}/is_read`, {
+            summary: "Edit a notification (?id=); the same fields as when it is sent", body: { type: "object", properties: fields }, example: { is_read: true },
+        });
+        this.describe("put", `${this.getRouterName()}/mark_read`, { noBody: true, summary: "Mark one of my notifications as read (?id=)" });
+        this.describe("put", `${this.getRouterName()}/read_all`, { noBody: true, summary: "Mark all my notifications as read" });
     }
 }
 
