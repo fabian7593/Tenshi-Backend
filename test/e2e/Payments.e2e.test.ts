@@ -24,7 +24,8 @@ import { FakeProvider, FAKE_TOKENS } from '@TenshiJS/payments/providers/FakeProv
 import { eventBus } from '@TenshiJS/events/EventBus';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
-import { deleteBillingRecordsOf, deleteNoticesOf } from '../support/billing';
+import { deleteBillingRecordsOf, deleteNoticesOf, useSamplePlanQuota } from '../support/billing';
+import { getPlanCatalog } from '@TenshiJS/billing/PlanCatalog';
 
 /*
     Payments end to end with the fake provider: the four flows (direct with and without 3-D Secure,
@@ -53,6 +54,7 @@ describeWithDb('e2e: payments with the fake provider (4 flows, webhooks once, su
     const as = (who: string) => ({ authorization: `Bearer ${tokens[who]}`, 'x-api-key': apiKey });
     const worker = new JobWorker({ settings: () => ({ ...config.QUEUE, CONCURRENCY: 4, BACKOFF_BASE_MS: 10, BACKOFF_MAX_MS: 20 }) });
     const published: Array<{ name: string; payload: any }> = [];
+    let undoSampleQuota: (() => Promise<void>) | null = null;
 
     beforeAll(async () => {
         config.FILE_STORAGE.PROVIDER = 'local';
@@ -64,6 +66,8 @@ describeWithDb('e2e: payments with the fake provider (4 flows, webhooks once, su
             eventBus.on(name, (payload: any) => { if (Object.values(ids).includes(payload.userId)) published.push({ name, payload }); }, { name: `test:${name}` });
         }
         const ds = await Database.getInstance();
+        undoSampleQuota = await useSamplePlanQuota(ds);
+        getPlanCatalog().invalidate();
         for (const who of ['direct', 'tds', 'redirect', 'embedded', 'manual', 'free', 'other', 'parallel', 'lost']) {
             const user = await ds.getRepository(User).save(Object.assign(new User(), {
                 email: emailOf(who), first_name: 'Ana', last_name: `Ejemplo ${who}`, password: await hashPassword(PASSWORD),
@@ -100,6 +104,8 @@ describeWithDb('e2e: payments with the fake provider (4 flows, webhooks once, su
         await deleteNoticesOf(ds, run, startedAt, config.SUPER_ADMIN.USER_EMAIL);
         await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
         await ds.getRepository(User).delete({ email: config.SUPER_ADMIN.USER_EMAIL, created_date: MoreThanOrEqual(startedAt) });
+        await undoSampleQuota?.();
+        getPlanCatalog().invalidate();
         for (const name of ['payment.succeeded', 'payment.failed', 'payment.refunded', 'subscription.activated', 'subscription.canceled'] as const) {
             eventBus.off(name, `test:${name}`);
         }
@@ -151,7 +157,7 @@ describeWithDb('e2e: payments with the fake provider (4 flows, webhooks once, su
         expect(answer.body.data.subscription).toEqual(expect.objectContaining({ plan_code: 'pro', status: 'active', has_saved_payment_method: true }));
         expect((await mySubscription('direct')).plan.code).toBe('pro');
         const usage = await api().get('/me/usage').set(as('direct'));
-        expect(usage.body.data).toEqual({ plan: 'pro', metrics: [expect.objectContaining({ metric: 'matches_per_week', limit: 50, used: 0 })] });
+        expect(usage.body.data).toEqual({ plan: 'pro', metrics: expect.arrayContaining([expect.objectContaining({ metric: 'exports_per_month', limit: 100, used: 0 })]) });
         expect(published.map(event => event.name)).toEqual(expect.arrayContaining(['payment.succeeded', 'subscription.activated']));
         // The amount always comes from the plan: an amount in the body changes nothing
         const ignored = await subscribe('other', { flow: 'direct', payment_method_token: FAKE_TOKENS.DECLINE, amount: 1 });
@@ -438,21 +444,22 @@ describeWithDb('e2e: payments with the fake provider (4 flows, webhooks once, su
         expect((await api().post('/subscriptions').set(as('direct')).send({ user_id: ids.direct, plan_code: 'pro' })).status).toBe(403);
     });
 
-    it('a quota of the plan: the free plan allows 2 per week, then 402 with the headers; the user cancels its plan', async () => {
-        const call = () => api().post('/examples/quota/match').set(as('free'));
+    it('a quota of the plan: the free plan allows 5 exports a month, then 402 with the headers; the user cancels its plan', async () => {
+        const call = () => api().post('/examples/quota/export').set(as('free'));
         const first = await call();
         expect(first.status).toBe(200);
-        expect(first.headers['x-quota-limit']).toBe('2');
-        expect(first.headers['x-quota-remaining']).toBe('1');
-        expect(new Date(first.headers['x-quota-reset']).getUTCDay()).toBe(1);
-        expect((await call()).headers['x-quota-remaining']).toBe('0');
+        expect(first.headers['x-quota-limit']).toBe('5');
+        expect(first.headers['x-quota-remaining']).toBe('4');
+        expect(new Date(first.headers['x-quota-reset']).getUTCDate()).toBe(1);
+        for (let left = 3; left >= 0; left--) expect((await call()).headers['x-quota-remaining']).toBe(String(left));
         const refused = await call();
         expect(refused.status).toBe(402);
         expect(refused.body.info).toMatch(/upgrade your plan/);
-        expect(refused.body.data).toEqual({ reason: 'quota_exceeded', metric: 'matches_per_week', limit: 2, resets_at: first.headers['x-quota-reset'] });
-        expect((await api().get('/me/usage').set(as('free'))).body.data.metrics[0]).toEqual(expect.objectContaining({ used: 2, remaining: 0 }));
-        // A pro user has room (50)
-        expect((await api().post('/examples/quota/match').set(as('redirect'))).headers['x-quota-limit']).toBe('50');
+        expect(refused.body.data).toEqual({ reason: 'quota_exceeded', metric: 'exports_per_month', limit: 5, resets_at: first.headers['x-quota-reset'] });
+        const exports = (await api().get('/me/usage').set(as('free'))).body.data.metrics.find((metric: any) => metric.metric === 'exports_per_month');
+        expect(exports).toEqual(expect.objectContaining({ used: 5, remaining: 0 }));
+        // A pro user has room (100)
+        expect((await api().post('/examples/quota/export').set(as('redirect'))).headers['x-quota-limit']).toBe('100');
 
         const canceled = await api().post('/me/subscription/cancel').set(as('redirect'));
         expect(canceled.body.data).toEqual(expect.objectContaining({ cancel_at_period_end: true, status: 'active' }));

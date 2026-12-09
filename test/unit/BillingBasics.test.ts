@@ -8,7 +8,7 @@ import { findProductionConfigProblems, paymentTestModeFindings, productionConfig
 import { addDays, addInterval, isoWeek, metricPeriod, periodKey, periodResetsAt } from '@TenshiJS/billing/Periods';
 import { defaultPlanCode, getPlan, getPrice, hasBetterPlan, isPurchasable, limitOf, listPublicPlans, purchasePrice } from '@TenshiJS/billing/Plans';
 import { buildSnapshot, parseProviderPriceIds, PlanCatalog, setPlanCatalogForTests } from '@TenshiJS/billing/PlanCatalog';
-import { problemsOfLegacyPlan, SAMPLE_PLANS } from '@TenshiJS/billing/PlanSeeder';
+import { problemsOfLegacyPlan, samplePlans } from '@TenshiJS/billing/PlanSeeder';
 import { QuotaService } from '@TenshiJS/billing/QuotaService';
 import { requireQuota } from '@TenshiJS/billing/QuotaMiddleware';
 import { liveCounterOf, registerLiveUsage } from '@TenshiJS/billing/LiveUsage';
@@ -25,7 +25,7 @@ import { fakeRequest, fakeResponse } from '../support/http';
 
 describe('the calendar (UTC)', () => {
     it('reads the period from the end of the metric name', () => {
-        expect(metricPeriod('matches_per_week')).toBe('week');
+        expect(metricPeriod('reports_per_week')).toBe('week');
         expect(metricPeriod('emails_per_day')).toBe('day');
         expect(metricPeriod('exports_per_month')).toBe('month');
         expect(metricPeriod('projects')).toBe('lifetime');
@@ -60,15 +60,15 @@ describe('the calendar (UTC)', () => {
     });
 });
 
-/** The plans of the development seed (Free and Pro), in memory: the unit tests never reach a database. */
+/** Two plans like the sample ones (Free and Pro), in memory: the unit tests never reach a database. */
 function sampleSnapshot() {
     return buildSnapshot(
         [{ id: 1, code: 'free', name: 'Free', is_public: 1, is_default: 1, sort_order: 0, status: 'active' },
          { id: 2, code: 'pro', name: 'Pro', is_public: 1, is_default: 0, sort_order: 1, status: 'active' }],
         [{ id: 10, plan_id: 2, type: 'recurring', amount: 700, currency: 'USD', interval: 'month', interval_count: 1, trial_days: 0,
            provider_price_ids: '{"stripe":"price_x","PAYPAL":""}', status: 'active', sort_order: 0 }],
-        [{ plan_id: 1, metric: 'matches_per_week', limit_value: 2 }, { plan_id: 2, metric: 'matches_per_week', limit_value: 50 }],
-        [{ plan_id: 2, feature: 'priority_matching' }],
+        [{ plan_id: 1, metric: 'exports_per_month', limit_value: 2 }, { plan_id: 2, metric: 'exports_per_month', limit_value: 50 }],
+        [{ plan_id: 2, feature: 'branding' }],
         [{ plan_id: 2, credit_type: 'ai', credits: 1000 }]);
 }
 let snapshot = sampleSnapshot();
@@ -83,19 +83,19 @@ describe('plans of the database (B1, through the catalog)', () => {
         expect((await getPlan('pro'))?.prices[0]).toEqual(expect.objectContaining({ amount: 700, currency: 'USD', interval: 'month', intervalCount: 1 }));
         expect((await getPlan('pro'))?.prices[0].providerPriceIds).toEqual({ STRIPE: 'price_x' });
         expect(await defaultPlanCode()).toBe('free');
-        expect(await limitOf('free', 'matches_per_week')).toBe(2);
+        expect(await limitOf('free', 'exports_per_month')).toBe(2);
         expect(await limitOf('free', 'unknown_metric')).toBeNull();
-        expect(await limitOf('nope', 'matches_per_week')).toBeNull();
+        expect(await limitOf('nope', 'exports_per_month')).toBeNull();
         expect(isPurchasable(await getPlan('pro'))).toBe(true);
         expect(isPurchasable(await getPlan('free'))).toBe(false);
         expect(isPurchasable(null)).toBe(false);
-        expect(await hasBetterPlan('free', 'matches_per_week')).toBe(true);
-        expect(await hasBetterPlan('pro', 'matches_per_week')).toBe(false);
+        expect(await hasBetterPlan('free', 'exports_per_month')).toBe(true);
+        expect(await hasBetterPlan('pro', 'exports_per_month')).toBe(false);
         expect(await hasBetterPlan('free', 'unknown_metric')).toBe(false);
         const listed = await listPublicPlans();
         expect(listed.map(plan => plan.code)).toEqual(['free', 'pro']);
         expect(listed[1]).toEqual(expect.objectContaining({ price: 700, price_display: '7.00', is_default: false, interval: 'month',
-            limits: [{ metric: 'matches_per_week', limit: 50, period: 'week' }], credits: [{ type: 'ai', credits: 1000 }] }));
+            limits: [{ metric: 'exports_per_month', limit: 50, period: 'month' }], credits: [{ type: 'ai', credits: 1000 }] }));
         expect(listed[0]).toEqual(expect.objectContaining({ price: 0, currency: 'USD', interval: null, prices: [], is_default: true }));
         expect(JSON.stringify(listed)).not.toMatch(/price_x|providerPriceIds|provider_price_ids/);
         expect(await getPlan(null)).toBeNull();
@@ -110,9 +110,9 @@ describe('plans of the database (B1, through the catalog)', () => {
         const unlimited = { ...snapshot.byCode.get('pro')!, id: 3, code: 'unlimited', limits: {} };
         snapshot.plans.push(unlimited);
         snapshot.byCode.set('unlimited', unlimited);
-        expect(await hasBetterPlan('pro', 'matches_per_week')).toBe(true);
+        expect(await hasBetterPlan('pro', 'exports_per_month')).toBe(true);
         unlimited.isPublic = false;
-        expect(await hasBetterPlan('pro', 'matches_per_week')).toBe(false);
+        expect(await hasBetterPlan('pro', 'exports_per_month')).toBe(false);
         expect((await listPublicPlans()).map(plan => plan.code)).not.toContain('unlimited');
         unlimited.isPublic = true;
         unlimited.status = 'archived';
@@ -136,7 +136,22 @@ describe('plans of the database (B1, through the catalog)', () => {
 
     it('an old PLANS.CATALOG: names every mistake of a plan before importing it', () => {
         expect(problemsOfLegacyPlan('Bad Code', { PRICE: 6.99, CURRENCY: 'dollars', INTERVAL: 'week', TRIAL_DAYS: -1, LIMITS: { a: 1.5 } })).toHaveLength(6);
-        expect(problemsOfLegacyPlan('pro', SAMPLE_PLANS.pro)).toEqual([]);
+        for (const [code, plan] of Object.entries(samplePlans({ multiTenant: true, subAccounts: true }))) expect(problemsOfLegacyPlan(code, plan)).toEqual([]);
+    });
+
+    it('the sample plans: neutral metrics, seats only in multi-tenant mode and the plan agency only with the agency shape', () => {
+        const single = samplePlans({ multiTenant: false, subAccounts: false });
+        expect(Object.keys(single)).toEqual(['free', 'pro']);
+        expect(single.free.LIMITS).toEqual({ exports_per_month: 5 });
+        expect(single.pro).toEqual(expect.objectContaining({ PRICE: 700, CURRENCY: 'USD', INTERVAL: 'month', FEATURES: ['branding'], LIMITS: { exports_per_month: 100 } }));
+        const multi = samplePlans({ multiTenant: true, subAccounts: false });
+        expect(Object.keys(multi)).toEqual(['free', 'pro']);
+        expect(multi.free.LIMITS).toEqual({ members: 2, exports_per_month: 5 });
+        expect(multi.pro.LIMITS).toEqual({ members: 10, exports_per_month: 100 });
+        const agency = samplePlans({ multiTenant: true, subAccounts: true }).agency;
+        expect(agency).toEqual(expect.objectContaining({ PRICE: 2900, FEATURES: ['branding', 'white_label'],
+            LIMITS: { members: 10, client_workspaces: 3, exports_per_month: 500 } }));
+        expect(JSON.stringify(samplePlans({ multiTenant: true, subAccounts: true }))).not.toMatch(/matches|priority_matching/);
     });
 });
 describe('the payment state machine (one place for every transition)', () => {
@@ -199,22 +214,22 @@ describe('quotas: the service and requireQuota', () => {
 
     it('consumes within the limit of the plan, refuses over it, gives back and reports the usage', async () => {
         const { quotas } = service('free');
-        expect(await quotas.consumeQuota('u1', 'matches_per_week')).toEqual(expect.objectContaining({ allowed: true, limit: 2, used: 1, remaining: 1, period: 'week' }));
-        expect((await quotas.consumeQuota('u1', 'matches_per_week')).remaining).toBe(0);
-        const refused = await quotas.consumeQuota('u1', 'matches_per_week');
+        expect(await quotas.consumeQuota('u1', 'exports_per_month')).toEqual(expect.objectContaining({ allowed: true, limit: 2, used: 1, remaining: 1, period: 'month' }));
+        expect((await quotas.consumeQuota('u1', 'exports_per_month')).remaining).toBe(0);
+        const refused = await quotas.consumeQuota('u1', 'exports_per_month');
         expect(refused).toEqual(expect.objectContaining({ allowed: false, used: 2, remaining: 0, upgradeAvailable: true }));
         expect(refused.resetsAt).toBeInstanceOf(Date);
-        await quotas.releaseQuota('u1', 'matches_per_week');
-        expect((await quotas.consumeQuota('u1', 'matches_per_week')).allowed).toBe(true);
+        await quotas.releaseQuota('u1', 'exports_per_month');
+        expect((await quotas.consumeQuota('u1', 'exports_per_month')).allowed).toBe(true);
         expect(await quotas.consumeQuota('u1', 'not_limited')).toEqual(expect.objectContaining({ allowed: true, limit: null, remaining: null }));
-        await expect(quotas.consumeQuota('u1', 'matches_per_week', 0)).rejects.toThrow(/whole number/);
+        await expect(quotas.consumeQuota('u1', 'exports_per_month', 0)).rejects.toThrow(/whole number/);
         const usage = await quotas.usageOf('u1');
-        expect(usage).toEqual({ plan: 'free', metrics: [expect.objectContaining({ metric: 'matches_per_week', limit: 2, used: 2, remaining: 0 })] });
+        expect(usage).toEqual({ plan: 'free', metrics: [expect.objectContaining({ metric: 'exports_per_month', limit: 2, used: 2, remaining: 0 })] });
         expect((await new QuotaService(new MemoryCounters() as any, async () => null).usageOf('x')).metrics).toEqual([]);
     });
 
     it('requireQuota answers 402 when a better plan exists, 429 when not, and sets the quota headers', async () => {
-        const run = async (quotas: QuotaService, jwtData: any, metric: string = 'matches_per_week') => {
+        const run = async (quotas: QuotaService, jwtData: any, metric: string = 'exports_per_month') => {
             const res: any = fakeResponse();
             res.locals.jwtData = jwtData;
             const next = jest.fn();
@@ -230,13 +245,13 @@ describe('quotas: the service and requireQuota', () => {
         expect(upgrade.res.statusCode).toBe(402);
         expect(upgrade.res.body.info).toMatch(/upgrade your plan/);
         // The screen decides by the reason and the numbers, never by the text
-        expect(upgrade.res.body.data).toEqual({ reason: 'quota_exceeded', metric: 'matches_per_week', limit: 2, resets_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
+        expect(upgrade.res.body.data).toEqual({ reason: 'quota_exceeded', metric: 'exports_per_month', limit: 2, resets_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
         const pro = service('pro');
-        pro.counters.counts.set(`u2|matches_per_week|${periodKey('week')}`, 50);
+        pro.counters.counts.set(`u2|exports_per_month|${periodKey('month')}`, 50);
         const wait = await run(pro.quotas, { id: 'u2' });
         expect(wait.res.statusCode).toBe(429);
         expect(Number(wait.res.headers['retry-after'])).toBeGreaterThan(0);
-        expect(wait.res.body.data).toEqual({ reason: 'quota_exceeded', metric: 'matches_per_week', limit: 50, resets_at: wait.res.headers['x-quota-reset'] });
+        expect(wait.res.body.data).toEqual({ reason: 'quota_exceeded', metric: 'exports_per_month', limit: 50, resets_at: wait.res.headers['x-quota-reset'] });
         expect((await run(free, null)).res.statusCode).toBe(401);
         const lifetime = service('free');
         snapshot.byCode.get('free')!.limits.projects = 0;
@@ -259,7 +274,7 @@ describe('quotas: the service and requireQuota', () => {
             const inside = await runWithTenant('org-1', () => quotas.usageOf('u1'));
             expect(inside.metrics).toContainEqual(expect.objectContaining({ metric: 'live_seats_test', limit: 5, used: 3, remaining: 2 }));
             // A metric without a counter still comes from the consumption counters
-            expect(inside.metrics).toContainEqual(expect.objectContaining({ metric: 'matches_per_week', used: 0 }));
+            expect(inside.metrics).toContainEqual(expect.objectContaining({ metric: 'exports_per_month', used: 0 }));
             setTenancyModeForTests('single');
             // Single mode has no organization: the counter of the user, as before
             expect((await quotas.usageOf('org-1')).metrics).toContainEqual(expect.objectContaining({ metric: 'live_seats_test', used: 99 }));

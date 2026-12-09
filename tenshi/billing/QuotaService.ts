@@ -8,12 +8,12 @@ import { liveCounterOf } from "tenshi/billing/LiveUsage";
 /*
     How much a user may do of something per period, from the limits of its plan:
 
-        const result = await quotas.consumeQuota(userId, "matches_per_week");      // 1 by default
+        const result = await quotas.consumeQuota(userId, "exports_per_month");     // 1 by default
         if (!result.allowed) ... // 402 (a better plan exists) or 429 (wait for result.resetsAt)
 
     Or in a route, before the handler (see tenshi/billing/QuotaMiddleware.ts):
 
-        router.post("/matches", requireQuota("matches_per_week", 1), handler);
+        router.post("/exports", requireQuota("exports_per_month", 1), handler);
 
     The plan is the one of the current subscription (or the default plan), and its limit is read from
     plan_limits of the database (B1; through the cache of tenshi/billing/PlanCatalog.ts, so a change of

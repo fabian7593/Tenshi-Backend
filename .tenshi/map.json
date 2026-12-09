@@ -609,12 +609,14 @@
           "tenshi/builtin/organization/services/MemberService.ts",
           "tenshi/builtin/organization/services/OrganizationBranding.ts",
           "tenshi/builtin/organization/services/OrganizationClosingService.ts",
+          "tenshi/builtin/organization/services/OrganizationConsoleList.ts",
           "tenshi/builtin/organization/services/OrganizationCreation.ts",
           "tenshi/builtin/organization/services/OrganizationRoleService.ts",
           "tenshi/builtin/organization/services/OrganizationSeats.ts",
           "tenshi/builtin/organization/services/OrganizationService.ts",
           "tenshi/builtin/organization/services/OrganizationSuspensionService.ts",
           "tenshi/builtin/organization/services/PendingInvitations.ts",
+          "tenshi/builtin/organization/services/PlanFitEnforcement.ts",
           "tenshi/builtin/organization/services/SupportAccessService.ts"
         ],
         "repositories": [
@@ -839,6 +841,16 @@
         },
         {
           "method": "POST",
+          "path": "/organization/clients/{id}/pause",
+          "access": "organization.client_manage"
+        },
+        {
+          "method": "POST",
+          "path": "/organization/clients/{id}/resume",
+          "access": "organization.client_manage"
+        },
+        {
+          "method": "POST",
           "path": "/organization/clients/{id}/transfer",
           "access": "organization.client_transfer"
         },
@@ -856,6 +868,11 @@
           "method": "POST",
           "path": "/organization/close_undo",
           "access": "organization.close"
+        },
+        {
+          "method": "GET",
+          "path": "/organization/console/{id}/members",
+          "access": "organization.get_all"
         },
         {
           "method": "DELETE",
@@ -909,6 +926,8 @@
         "organization.client_assignment_changed",
         "organization.client_created",
         "organization.client_entered",
+        "organization.client_paused",
+        "organization.client_resumed",
         "organization.client_transferred",
         "organization.closed",
         "organization.closing_canceled",
@@ -922,6 +941,7 @@
         "organization.member_changed",
         "organization.member_removed",
         "organization.ownership_transferred",
+        "organization.plan_fit_enforced",
         "organization.reactivated",
         "organization.role_created",
         "organization.role_deleted",
@@ -931,7 +951,13 @@
         "organization.support_started",
         "organization.suspended",
         "organization.switched",
-        "organization.updated"
+        "organization.updated",
+        "subscription.activated",
+        "subscription.canceled",
+        "subscription.changed",
+        "subscription.expired",
+        "subscription.renewed",
+        "subscription.updated"
       ],
       "tables": [
         "organization_agency_rules",
@@ -1135,6 +1161,7 @@
         "organization.closed",
         "organization.closing_canceled",
         "organization.closing_scheduled",
+        "organization.plan_fit_enforced",
         "organization.reactivated",
         "organization.suspended",
         "subscription.renewal_due",
@@ -1715,7 +1742,7 @@
         },
         {
           "method": "POST",
-          "path": "/examples/quota/match",
+          "path": "/examples/quota/export",
           "access": "login"
         },
         {
@@ -1781,6 +1808,11 @@
         {
           "method": "GET",
           "path": "/me/subscription/change/quote",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/subscription/fit",
           "access": "login"
         },
         {

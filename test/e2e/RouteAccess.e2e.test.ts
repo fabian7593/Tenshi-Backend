@@ -84,7 +84,7 @@ const LOGIN_ONLY: Record<string, string> = {
     'POST /privacy/consents/batch': 'the own consents',
     'GET /privacy/export': 'the export of the own data',
     'GET /features': 'the features of the plan of the person',
-    'POST /examples/quota/match': 'the sample route of the quotas (the plan limit is the guard)',
+    'POST /examples/quota/export':'the sample route of the quotas (the plan limit is the guard)',
     'POST /uploads/files': 'the resumable upload (tus): the rows belong to the user and the company of the token',
     'PATCH /uploads/files/{id}': 'the resumable upload (tus): the rows belong to the user and the company of the token',
     'HEAD /uploads/files/{id}': 'the resumable upload (tus): the rows belong to the user and the company of the token',

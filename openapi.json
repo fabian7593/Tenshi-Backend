@@ -8347,10 +8347,10 @@
         "x-permission": "embeddings.read"
       }
     },
-    "/examples/quota/match": {
+    "/examples/quota/export": {
       "post": {
-        "operationId": "postExamplesQuotaMatch",
-        "summary": "A sample route that spends 1 of the quota matches_per_week (402 when the plan has no more)",
+        "operationId": "postExamplesQuotaExport",
+        "summary": "A sample route that spends 1 of the quota exports_per_month (402 when the plan has no more)",
         "tags": [
           "billing"
         ],
@@ -8391,7 +8391,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "A sample route that spends 1 of the quota matches_per_week (402 when the plan has no more)"
+                  "info": "A sample route that spends 1 of the quota exports_per_month (402 when the plan has no more)"
                 }
               }
             }
@@ -11220,7 +11220,7 @@
         "tags": [
           "organizations"
         ],
-        "description": "Any JWT. Only what the rules of the agencies reach (scope all, or assigned and the person is assigned), and, after a transfer, only the workspaces whose client kept the agency. Enter one with POST /me/organization { organization_id }: the entry is audited. 404 sub_accounts_off with the switch off.",
+        "description": "Any JWT. Only what the rules of the agencies reach (scope all, or assigned and the person is assigned), and, after a transfer, only the workspaces whose client kept the agency. Enter one with POST /me/organization { organization_id }: the entry is audited. A paused one is listed with paused true (entering it answers 409 workspace_paused). 404 sub_accounts_off with the switch off.",
         "parameters": [
           {
             "name": "page",
@@ -11288,7 +11288,8 @@
                       "agency_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
                       "agency_name": "Example Agency",
                       "agency_role": "member",
-                      "client_role": "member"
+                      "client_role": "member",
+                      "paused": false
                     }
                   ],
                   "info": "The client workspaces the person may enter through the agencies they belong to"
@@ -12963,7 +12964,7 @@
         "tags": [
           "organizations"
         ],
-        "description": "A company the platform suspended is listed with status suspended (switching into it answers 403 organization_suspended); suspended_reason is told to its owner only.",
+        "description": "A company the platform suspended is listed with status suspended (switching into it answers 403 organization_suspended); suspended_reason is told to its owner only. kind (agency, client or standard) and agency say what kind of company it is for this person; when any is agency the web also calls GET /me/client_workspaces. paused: a paused client workspace (switching into it answers 409 workspace_paused).",
         "security": [
           {
             "bearerAuth": [],
@@ -13014,7 +13015,10 @@
                       "last_used_at": "2026-12-01T09:00:00.000Z",
                       "current": true,
                       "status": "active",
-                      "suspended_reason": null
+                      "suspended_reason": null,
+                      "kind": "agency",
+                      "agency": null,
+                      "paused": false
                     }
                   ],
                   "info": "The organizations where the user is an active member"
@@ -15018,13 +15022,18 @@
                         }
                       ],
                       "features": [
-                        "export"
+                        "branding"
                       ],
                       "limits": [
                         {
-                          "metric": "matches_per_week",
-                          "limit": 50,
-                          "period": "week"
+                          "metric": "members",
+                          "limit": 10,
+                          "period": "lifetime"
+                        },
+                        {
+                          "metric": "exports_per_month",
+                          "limit": 100,
+                          "period": "month"
                         }
                       ],
                       "credits": [
@@ -15116,7 +15125,7 @@
         "tags": [
           "billing"
         ],
-        "description": "A plan with a free trial starts it for the owner (once per user, or once per owner account when PLANS.TRIAL_PER_OWNER_ACCOUNT is on). With PLANS.TRIAL_PAYMENT_METHOD \"end\" (GET /app/capabilities billing.trial_payment_method) the trial starts with no payment method and the answer has payment null. With \"start\" the answer has a payment of purpose trial_setup (amount 0): the client follows payment.next_action to save a payment method, nothing is charged, and the subscription becomes trialing only when the method is saved (until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing. Send trial: true when the person only asked for the free trial: if the owner cannot have it (it was used, even a second ago in another tab, or the price has none) the answer is 409 with data { reason: \"trial_not_available\" } and NO payment is made and no coupon is redeemed; without trial (or false) a plan whose trial is not available is paid. The same Idempotency-Key repeated after the trial started answers the trial again (200). While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it).",
+        "description": "A plan with a free trial starts it for the owner (once per user, or once per owner account when PLANS.TRIAL_PER_OWNER_ACCOUNT is on). With PLANS.TRIAL_PAYMENT_METHOD \"end\" (GET /app/capabilities billing.trial_payment_method) the trial starts with no payment method and the answer has payment null. With \"start\" the answer has a payment of purpose trial_setup (amount 0): the client follows payment.next_action to save a payment method, nothing is charged, and the subscription becomes trialing only when the method is saved (until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing. Send trial: true when the person only asked for the free trial: if the owner cannot have it (it was used, even a second ago in another tab, or the price has none) the answer is 409 with data { reason: \"trial_not_available\" } and NO payment is made and no coupon is redeemed; without trial (or false) a plan whose trial is not available is paid. A plan the company does not fit (its members and invitations, its client workspaces: GET /me/subscription/fit) answers 409 with data { reason: \"plan_over_limit\", over } and nothing is charged. The same Idempotency-Key repeated after the trial started answers the trial again (200). While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it).",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -15414,7 +15423,7 @@
         "tags": [
           "billing"
         ],
-        "description": "An upgrade with a charge answers a payment and its next_action; a downgrade waits for the end of the period (change.status \"scheduled\"). When the owner already paid the next period (before the end), a change now credits what was paid and not used: the unused part of the period in course plus the paid period. When that cannot be known exactly, or a downgrade would replace a paid one, it answers 409 with data { reason: \"next_period_paid\" } and the change can be made when the paid period starts. While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it).",
+        "description": "An upgrade with a charge answers a payment and its next_action; a downgrade waits for the end of the period (change.status \"scheduled\"). When the owner already paid the next period (before the end), a change now credits what was paid and not used: the unused part of the period in course plus the paid period. When that cannot be known exactly, or a downgrade would replace a paid one, it answers 409 with data { reason: \"next_period_paid\" } and the change can be made when the paid period starts. When what the company has active does not fit the new plan (GET /me/subscription/fit), it answers 409 with data { reason: \"plan_over_limit\", over } and nothing changes; a downgrade for the end of the period is checked when it is scheduled. While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it).",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -15772,9 +15781,105 @@
                     "credit_display": "2.33",
                     "effective_at": "2026-12-01T09:00:00.000Z",
                     "new_period_start": "2026-12-01T09:00:00.000Z",
-                    "new_period_end": "2027-01-01T09:00:00.000Z"
+                    "new_period_end": "2027-01-01T09:00:00.000Z",
+                    "over": []
                   },
                   "info": "What a change of plan would do (up or down, what is charged now, the credit, the dates), changing nothing"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/subscription/fit": {
+      "get": {
+        "operationId": "getMeSubscriptionFit",
+        "summary": "Whether what the company has active fits a plan (its members and pending invitations, its client workspaces), changing nothing",
+        "tags": [
+          "billing"
+        ],
+        "description": "Query plan_code is the plan. Only the limits that count what exists now are read: members (with TENANCY.SEATS: active members plus pending invitations) and client_workspaces (with TENANCY.SUB_ACCOUNTS: the workspaces the agency owns, not paused, handed over nor closed); the quotas of a period never count. When fits is false, POST /me/subscription and POST /me/subscription/change to that plan answer 409 plan_over_limit with the same data.over: adjust first (remove or suspend people, cancel invitations, pause, hand over or close workspaces). Multi-tenant: needs organization.billing. Single mode: it always fits.",
+        "parameters": [
+          {
+            "name": "plan_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "The code of the plan (GET /plans)"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PlanFit"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "plan_code": "free",
+                    "fits": false,
+                    "over": [
+                      {
+                        "metric": "members",
+                        "limit": 2,
+                        "used": 3,
+                        "members": 3,
+                        "invitations": 0
+                      },
+                      {
+                        "metric": "client_workspaces",
+                        "limit": 0,
+                        "used": 2
+                      }
+                    ]
+                  },
+                  "info": "Whether what the company has active fits a plan (its members and pending invitations, its client workspaces), changing nothing"
                 }
               }
             }
@@ -16089,11 +16194,11 @@
                     "plan": "pro",
                     "metrics": [
                       {
-                        "metric": "matches_per_week",
-                        "period": "week",
-                        "limit": 50,
+                        "metric": "exports_per_month",
+                        "period": "month",
+                        "limit": 100,
                         "used": 12,
-                        "remaining": 38,
+                        "remaining": 88,
                         "resets_at": "2027-01-01T09:00:00.000Z"
                       }
                     ]
@@ -18350,6 +18455,7 @@
                     "email": "<email>",
                     "role_code": "<role_code>",
                     "status": "<status>",
+                    "suspended_reason": "<suspended_reason>",
                     "added_by": "<added_by>",
                     "last_used_at": "2026-01-01T00:00:00.000Z",
                     "created_date": "2026-01-01T00:00:00.000Z",
@@ -18567,6 +18673,7 @@
                     "email": "ana.rojas@example.com",
                     "role_code": "member",
                     "status": "active",
+                    "suspended_reason": null,
                     "added_by": null,
                     "last_used_at": null,
                     "created_date": "2026-01-15T10:30:00.000Z",
@@ -18747,6 +18854,7 @@
                     "email": "ana.rojas@example.com",
                     "role_code": "member",
                     "status": "removed",
+                    "suspended_reason": null,
                     "added_by": null,
                     "last_used_at": null,
                     "created_date": "2026-01-15T10:30:00.000Z",
@@ -18898,7 +19006,7 @@
                       "active",
                       "suspended"
                     ],
-                    "description": "suspended keeps the row but ends the access; removing is DELETE /organization_member/delete"
+                    "description": "suspended keeps the row but ends the access; removing is DELETE /organization_member/delete. A state set here clears suspended_reason: the plan never brings that member back by itself"
                   }
                 }
               },
@@ -18955,6 +19063,7 @@
                     "email": "ana.rojas@example.com",
                     "role_code": "member",
                     "status": "active",
+                    "suspended_reason": null,
                     "added_by": null,
                     "last_used_at": null,
                     "created_date": "2026-01-15T10:30:00.000Z",
@@ -19146,6 +19255,7 @@
                     "email": "ana.rojas@example.com",
                     "role_code": "member",
                     "status": "active",
+                    "suspended_reason": null,
                     "added_by": null,
                     "last_used_at": null,
                     "created_date": "2026-01-15T10:30:00.000Z",
@@ -19191,7 +19301,7 @@
         "tags": [
           "organizations"
         ],
-        "description": "Each row has first_name, last_name and email of the account (null when it no longer exists). ?q searches first_name, last_name and email (each one on its own). ?sort= takes id, user_id, role_code, status, last_used_at, created_date, name (first name, then last name) or email. Without ?status= only the active and suspended members are listed (the total and the pages count only them); ?status=removed lists the removed ones (the history). Needs organization.member_read.",
+        "description": "Each row has first_name, last_name and email of the account (null when it no longer exists). ?q searches first_name, last_name and email (each one on its own). ?sort= takes id, user_id, role_code, status, last_used_at, created_date, name (first name, then last name) or email. Without ?status= only the active and suspended members are listed (the total and the pages count only them); ?status=removed lists the removed ones (the history). A suspended member carries suspended_reason: plan_limit when the plan of the company shrank (it comes back by itself when the plan grows, the last suspended first), null when a person suspended it. Needs organization.member_read.",
         "parameters": [
           {
             "name": "page",
@@ -19358,6 +19468,7 @@
                       "email": "ana.rojas@example.com",
                       "role_code": "member",
                       "status": "active",
+                      "suspended_reason": null,
                       "added_by": null,
                       "last_used_at": null,
                       "created_date": "2026-01-15T10:30:00.000Z",
@@ -21437,7 +21548,7 @@
         "tags": [
           "organizations"
         ],
-        "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_read. The workspaces that were handed over show transferred true and the role the client left to the agency.",
+        "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_read. The workspaces that were handed over show transferred true and the role the client left to the agency. A paused one shows paused true and paused_reason (plan_limit: the plan of the agency shrank and it comes back by itself when the plan grows; manual: a person paused it).",
         "parameters": [
           {
             "name": "page",
@@ -21505,6 +21616,8 @@
                       "slug": "acme-bakery-5a7c",
                       "transferred": false,
                       "collaborator_role": null,
+                      "paused": false,
+                      "paused_reason": null,
                       "created_date": "2026-01-15T10:30:00.000Z"
                     }
                   ],
@@ -21537,7 +21650,7 @@
         "tags": [
           "organizations"
         ],
-        "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_manage. The workspace starts with NO members and no owner: the rules of the agency (PUT /organization/agency_rules) decide who of the team enters, and the agency owner needs a rule for the owner role to enter. While the agency pays for its workspaces (TENANCY.SUB_ACCOUNT_BILLING = parent, billing on) the plan limit client_workspaces caps them: a plan without that limit allows none, and the refusal is 402 reason client_workspaces_limit with limit, used, plan and upgrade_available. With billing each there is no agency cap.",
+        "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_manage. The workspace starts with NO members and no owner: the rules of the agency (PUT /organization/agency_rules) decide who of the team enters. With the first workspace of an agency that has no rule, the system writes the rule of the owner role (owner -> the admin role, every workspace; audited with via system_default) unless TENANCY.AGENCY_OWNER_ACCESS is \"none\". With billing on, the plan limit client_workspaces caps them (paused ones do not count): a plan without that limit allows none, and the refusal is 402 reason client_workspaces_limit with limit, used, plan and upgrade_available. Without billing, TENANCY.MAX_CLIENT_WORKSPACES does.",
         "requestBody": {
           "required": true,
           "content": {
@@ -21606,6 +21719,8 @@
                     "slug": "acme-bakery-5a7c",
                     "transferred": false,
                     "collaborator_role": null,
+                    "paused": false,
+                    "paused_reason": null,
                     "created_date": "2026-01-15T10:30:00.000Z"
                   },
                   "info": "Create a client workspace: a company of its own that belongs to the agency"
@@ -21974,6 +22089,214 @@
         "x-permission": "organization.client_manage"
       }
     },
+    "/organization/clients/{id}/pause": {
+      "post": {
+        "operationId": "postOrganizationClientsByIdPause",
+        "summary": "Pause a client workspace: nobody enters it, it does not count against client_workspaces, and nothing is deleted",
+        "tags": [
+          "organizations"
+        ],
+        "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_manage and being able to enter the workspace (the owner of the agency, or a rule that reaches it; else 404). Every session inside ends (its members and the agency team; a refresh answers 401 workspace_paused) and switching into it answers 409 workspace_paused. paused_reason is manual: it never comes back by itself. The agency can still hand it over (that resumes it) or close it (DELETE /organization/delete?id=). 409 workspace_paused when it is paused already, client_already_transferred when it was handed over, organization_closed when it is closed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The id of the client workspace (a company whose agency is the active one)"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ClientWorkspace"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": "5a7c9e11-2b3d-4f60-8a1b-c2d3e4f50617",
+                    "name": "Acme Bakery",
+                    "status": "active",
+                    "slug": "acme-bakery-5a7c",
+                    "transferred": false,
+                    "collaborator_role": null,
+                    "paused": true,
+                    "paused_reason": "manual",
+                    "created_date": "2026-01-15T10:30:00.000Z"
+                  },
+                  "info": "Pause a client workspace: nobody enters it, it does not count against client_workspaces, and nothing is deleted"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.client_manage"
+      }
+    },
+    "/organization/clients/{id}/resume": {
+      "post": {
+        "operationId": "postOrganizationClientsByIdResume",
+        "summary": "Resume a paused client workspace (paused by hand or by the plan)",
+        "tags": [
+          "organizations"
+        ],
+        "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_manage and being able to enter the workspace. It needs a free client workspace in the plan of the agency: 402 client_workspaces_limit otherwise (pause another one first, or move to a plan with more). Its members are then fitted to the plan like any company. 409 workspace_not_paused when it is not paused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The id of the client workspace (a company whose agency is the active one)"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ClientWorkspace"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": "5a7c9e11-2b3d-4f60-8a1b-c2d3e4f50617",
+                    "name": "Acme Bakery",
+                    "status": "active",
+                    "slug": "acme-bakery-5a7c",
+                    "transferred": false,
+                    "collaborator_role": null,
+                    "paused": false,
+                    "paused_reason": null,
+                    "created_date": "2026-01-15T10:30:00.000Z"
+                  },
+                  "info": "Resume a paused client workspace (paused by hand or by the plan)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.client_manage"
+      }
+    },
     "/organization/clients/{id}/transfer": {
       "post": {
         "operationId": "postOrganizationClientsByIdTransfer",
@@ -21981,7 +22304,7 @@
         "tags": [
           "organizations"
         ],
-        "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_transfer (the owner of the agency). confirm must be the exact name of the workspace (written confirmation, 400 otherwise). The new owner is named by email or user_id (as in POST /organization_member/add) and must already be an ACTIVE MEMBER of the workspace, with a direct membership (invite them first): else 400 reason not_a_member, the same answer for a person who is not a member and for an email that has no account (it never tells which accounts exist); a person of the agency answers 400 reason agency_member. Their membership becomes the owner's; 409 organization_limit when they own TENANCY.MAX_OWNED_ORGANIZATIONS companies already. Nothing is deleted. The agency has NO access until the new owner decides (PUT or DELETE /organization/agency_access): its team's sessions in the workspace end now. From then on the workspace is not covered by the subscription of the agency (it uses its own plan, or the default), does not count against client_workspaces and no longer inherits the brand of the agency.",
+        "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_transfer (the owner of the agency). confirm must be the exact name of the workspace (written confirmation, 400 otherwise). The new owner is named by email or user_id (as in POST /organization_member/add) and must already be an ACTIVE MEMBER of the workspace, with a direct membership (invite them first): else 400 reason not_a_member, the same answer for a person who is not a member and for an email that has no account (it never tells which accounts exist); a person of the agency answers 400 reason agency_member. Their membership becomes the owner's; 409 organization_limit when they own TENANCY.MAX_OWNED_ORGANIZATIONS companies already. Nothing is deleted. The agency has NO access until the new owner decides (PUT or DELETE /organization/agency_access): its team's sessions in the workspace end now. From then on the workspace is not covered by the subscription of the agency (it uses its own plan, or the default), does not count against client_workspaces and no longer inherits the brand of the agency. A paused workspace can be handed over: the transfer resumes it.",
         "parameters": [
           {
             "name": "id",
@@ -22080,6 +22403,8 @@
                     "slug": "acme-bakery-5a7c",
                     "transferred": true,
                     "collaborator_role": null,
+                    "paused": false,
+                    "paused_reason": null,
                     "created_date": "2026-01-15T10:30:00.000Z"
                   },
                   "info": "Hand a client workspace over to its client: a person of the client becomes its owner"
@@ -22179,6 +22504,7 @@
                       "by_status": {
                         "active": 1
                       },
+                      "paused": 0,
                       "members": 3,
                       "by_plan": [
                         {
@@ -22204,6 +22530,8 @@
                           "name": "Agency"
                         },
                         "subscription_status": null,
+                        "paused": false,
+                        "paused_reason": null,
                         "created_date": "2026-01-15T10:30:00.000Z"
                       }
                     ]
@@ -22400,6 +22728,153 @@
         "x-permission": "organization.close"
       }
     },
+    "/organization/console/{id}/members": {
+      "get": {
+        "operationId": "getOrganizationConsoleByIdMembers",
+        "summary": "The members of any company, for the platform console (name, email, role, state and its motive, when they joined)",
+        "tags": [
+          "organizations"
+        ],
+        "description": "Only the platform (organization.get_all); anyone else gets 403. An id that does not exist answers 404 not_found. Without ?status= the active and suspended members (?status=removed lists the removed ones); ?q= searches the first name, the last name and the email. The oldest first, paged. suspended_reason plan_limit: the plan of the company shrank (2.1p). The platform sees every member, the people of an agency inside its workspaces too.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "The id of the organization"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "suspended",
+                "removed"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ConsoleMember"
+                      }
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": [
+                    {
+                      "id": 7,
+                      "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                      "first_name": "Ana",
+                      "last_name": "Rojas",
+                      "email": "ana.rojas@example.com",
+                      "role_code": "org_owner",
+                      "role_name": "Organization owner",
+                      "status": "active",
+                      "suspended_reason": null,
+                      "joined_at": "2026-01-15T10:30:00.000Z"
+                    }
+                  ],
+                  "info": "The members of any company, for the platform console (name, email, role, state and its motive, when they joined)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.get_all"
+      }
+    },
     "/organization/delete": {
       "delete": {
         "operationId": "deleteOrganizationDelete",
@@ -22407,7 +22882,7 @@
         "tags": [
           "organizations"
         ],
-        "description": "With a paid period left the answer has status closing_scheduled and closes_at: the recurring charges stop now, everyone keeps working until that day and the owner can undo it (POST /organization/close_undo). Without one (trial, free plan, past_due, lifetime) it closes at once (status closed, the sessions end, the credits left are lost). Nothing is ever deleted. Look first at GET /organization/close_preview.",
+        "description": "With a paid period left the answer has status closing_scheduled and closes_at: the recurring charges stop now, everyone keeps working until that day and the owner can undo it (POST /organization/close_undo). Without one (trial, free plan, past_due, lifetime) it closes at once (status closed, the sessions end, the credits left are lost). Nothing is ever deleted. Look first at GET /organization/close_preview. With ?id= of a PAUSED client workspace its agency still owns, the agency (its active company) closes it from outside (2.1p: nobody can enter a paused workspace); any other company of someone else answers 404.",
         "security": [
           {
             "bearerAuth": [],
@@ -22654,7 +23129,16 @@
                     "plan_code": "pro",
                     "plan_name": "Pro",
                     "subscription_status": "active",
-                    "credit_balance": 120
+                    "credit_balance": 120,
+                    "owner": {
+                      "id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                      "name": "Ana Rojas",
+                      "email": "ana.rojas@example.com"
+                    },
+                    "owners_count": 1,
+                    "kind": "standard",
+                    "agency": null,
+                    "paused": false
                   },
                   "info": "One organization, with the same row as get_all (members, plan, subscription state, credits, closing and suspension)"
                 }
@@ -22679,31 +23163,24 @@
     "/organization/get_all": {
       "get": {
         "operationId": "getOrganizationGetAll",
-        "summary": "Every organization of the platform, with its members, plan, subscription state and credit balance",
+        "summary": "Every organization of the platform, with its members, plan, subscription state, credit balance, owner and kind",
         "tags": [
           "organizations"
         ],
-        "description": "The numbers are read with grouped queries for the page (never one per row). credit_balance is only present when the credits module is on. ?status= takes active, suspended or closed; suspended_at and suspended_reason say when and why the platform suspended a company.",
+        "description": "The numbers are read with grouped queries for the page (never one per row). credit_balance is only present when the credits module is on. ?status= takes active, suspended or closed; suspended_at and suspended_reason say when and why the platform suspended a company. 2.1p: owner is the oldest active owner (null when it has none) and owners_count how many it has; kind is what the company really is (agency, client or standard), with its agency and paused. ?kind= filters by kind (an unknown value is ignored, with a Warning header); ?q= searches the name and the email of its active owners. Without ?sort= the newest first. The members of one company: GET /organization/console/:id/members.",
         "parameters": [
           {
-            "name": "page",
+            "name": "kind",
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "default": 1
-            }
-          },
-          {
-            "name": "size",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 50
+              "type": "string",
+              "enum": [
+                "standard",
+                "agency",
+                "client"
+              ],
+              "description": "Only the companies of this kind"
             }
           },
           {
@@ -22805,9 +23282,6 @@
                         "string",
                         "null"
                       ]
-                    },
-                    "pagination": {
-                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -22833,10 +23307,19 @@
                       "plan_code": "pro",
                       "plan_name": "Pro",
                       "subscription_status": "active",
-                      "credit_balance": 120
+                      "credit_balance": 120,
+                      "owner": {
+                        "id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                        "name": "Ana Rojas",
+                        "email": "ana.rojas@example.com"
+                      },
+                      "owners_count": 1,
+                      "kind": "standard",
+                      "agency": null,
+                      "paused": false
                     }
                   ],
-                  "info": "Every organization of the platform, with its members, plan, subscription state and credit balance",
+                  "info": "Every organization of the platform, with its members, plan, subscription state, credit balance, owner and kind",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -25641,7 +26124,7 @@
                       "minimum": 0,
                       "maximum": 4294967295
                     },
-                    "description": "metric -> limit, for example { \"matches_per_week\": 2 }; when sent it replaces every limit of the plan"
+                    "description": "metric -> limit, for example { \"members\": 2, \"exports_per_month\": 5 }; when sent it replaces every limit of the plan"
                   },
                   "features": {
                     "type": "array",
@@ -25666,10 +26149,11 @@
                 "description": "For small teams",
                 "is_public": true,
                 "limits": {
-                  "matches_per_week": 50
+                  "members": 10,
+                  "exports_per_month": 100
                 },
                 "features": [
-                  "export"
+                  "branding"
                 ],
                 "credits": {
                   "ai": 100
@@ -25746,13 +26230,18 @@
                       }
                     ],
                     "features": [
-                      "export"
+                      "branding"
                     ],
                     "limits": [
                       {
-                        "metric": "matches_per_week",
-                        "limit": 50,
-                        "period": "week"
+                        "metric": "members",
+                        "limit": 10,
+                        "period": "lifetime"
+                      },
+                      {
+                        "metric": "exports_per_month",
+                        "limit": 100,
+                        "period": "month"
                       }
                     ],
                     "credits": [
@@ -25865,13 +26354,18 @@
                       }
                     ],
                     "features": [
-                      "export"
+                      "branding"
                     ],
                     "limits": [
                       {
-                        "metric": "matches_per_week",
-                        "limit": 50,
-                        "period": "week"
+                        "metric": "members",
+                        "limit": 10,
+                        "period": "lifetime"
+                      },
+                      {
+                        "metric": "exports_per_month",
+                        "limit": 100,
+                        "period": "month"
                       }
                     ],
                     "credits": [
@@ -26036,7 +26530,7 @@
                       "minimum": 0,
                       "maximum": 4294967295
                     },
-                    "description": "metric -> limit, for example { \"matches_per_week\": 2 }; when sent it replaces every limit of the plan"
+                    "description": "metric -> limit, for example { \"members\": 2, \"exports_per_month\": 5 }; when sent it replaces every limit of the plan"
                   },
                   "features": {
                     "type": "array",
@@ -26130,13 +26624,18 @@
                       }
                     ],
                     "features": [
-                      "export"
+                      "branding"
                     ],
                     "limits": [
                       {
-                        "metric": "matches_per_week",
-                        "limit": 50,
-                        "period": "week"
+                        "metric": "members",
+                        "limit": 10,
+                        "period": "lifetime"
+                      },
+                      {
+                        "metric": "exports_per_month",
+                        "limit": 100,
+                        "period": "month"
                       }
                     ],
                     "credits": [
@@ -26253,13 +26752,18 @@
                       }
                     ],
                     "features": [
-                      "export"
+                      "branding"
                     ],
                     "limits": [
                       {
-                        "metric": "matches_per_week",
-                        "limit": 50,
-                        "period": "week"
+                        "metric": "members",
+                        "limit": 10,
+                        "period": "lifetime"
+                      },
+                      {
+                        "metric": "exports_per_month",
+                        "limit": 100,
+                        "period": "month"
                       }
                     ],
                     "credits": [
@@ -26434,13 +26938,18 @@
                         }
                       ],
                       "features": [
-                        "export"
+                        "branding"
                       ],
                       "limits": [
                         {
-                          "metric": "matches_per_week",
-                          "limit": 50,
-                          "period": "week"
+                          "metric": "members",
+                          "limit": 10,
+                          "period": "lifetime"
+                        },
+                        {
+                          "metric": "exports_per_month",
+                          "limit": 100,
+                          "period": "month"
                         }
                       ],
                       "credits": [
@@ -26558,13 +27067,18 @@
                           }
                         ],
                         "features": [
-                          "export"
+                          "branding"
                         ],
                         "limits": [
                           {
-                            "metric": "matches_per_week",
-                            "limit": 50,
-                            "period": "week"
+                            "metric": "members",
+                            "limit": 10,
+                            "period": "lifetime"
+                          },
+                          {
+                            "metric": "exports_per_month",
+                            "limit": 100,
+                            "period": "month"
                           }
                         ],
                         "credits": [
@@ -37616,7 +38130,8 @@
           "agency_id",
           "agency_name",
           "agency_role",
-          "client_role"
+          "client_role",
+          "paused"
         ],
         "properties": {
           "id": {
@@ -37646,6 +38161,10 @@
           "client_role": {
             "type": "string",
             "description": "The role the rule of the agency gives them inside the workspace"
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "2.1p: true: the workspace is paused; it is listed, but entering it answers 409 workspace_paused"
           }
         }
       },
@@ -37781,7 +38300,7 @@
                   "agency",
                   "client"
                 ],
-                "description": "agency: the company has client workspaces (TENANCY.SUB_ACCOUNTS); client: the person entered a client workspace through its agency (see agency_access); standard: everything else. The people of a client workspace always see standard."
+                "description": "The same kind GET /me/organizations shows (one source). agency: the company owns a client workspace (not handed over nor closed) or its plan allows them (TENANCY.SUB_ACCOUNTS): the web calls GET /me/client_workspaces; client: the person entered a client workspace its agency still owns, through the agency (see agency_access); standard: everything else (a workspace that was handed over too). The people of a client workspace always see standard."
               },
               "closes_at": {
                 "type": [
@@ -38396,7 +38915,10 @@
           "last_used_at",
           "current",
           "status",
-          "suspended_reason"
+          "suspended_reason",
+          "kind",
+          "agency",
+          "paused"
         ],
         "properties": {
           "organization_id": {
@@ -38441,6 +38963,38 @@
           "current": {
             "type": "boolean",
             "description": "true: the organization of the token"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "agency",
+              "client"
+            ],
+            "description": "2.1p, the same kind GET /me/context shows. agency: it owns a client workspace (not handed over nor closed) or its plan allows them: the web then calls GET /me/client_workspaces; client: a workspace its agency still owns, for a person who enters it through the agency; standard: everything else (a workspace that was handed over, and a workspace for its own people: they never learn there is an agency)"
+          },
+          "agency": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "description": "The agency of a client workspace (only with kind client); null otherwise"
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "2.1p: a paused client workspace: it is listed, but switching into it answers 409 workspace_paused"
           }
         }
       },
@@ -39643,9 +40197,17 @@
           "credit_display",
           "effective_at",
           "new_period_start",
-          "new_period_end"
+          "new_period_end",
+          "over"
         ],
         "properties": {
+          "over": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanFitOver"
+            },
+            "description": "2.1p: what the company has active over the limits of the new plan (the same as GET /me/subscription/fit); empty: it fits. Not empty: the change answers 409 plan_over_limit"
+          },
           "kind": {
             "type": "string",
             "enum": [
@@ -39714,6 +40276,30 @@
           "new_period_end": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "PlanFit": {
+        "type": "object",
+        "required": [
+          "plan_code",
+          "fits",
+          "over"
+        ],
+        "properties": {
+          "plan_code": {
+            "type": "string"
+          },
+          "fits": {
+            "type": "boolean",
+            "description": "false: a move to this plan answers 409 plan_over_limit until what is over is adjusted"
+          },
+          "over": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanFitOver"
+            },
+            "description": "Empty when it fits. The quotas of a period (*_per_month) never count"
           }
         }
       },
@@ -40138,6 +40724,7 @@
           "email",
           "role_code",
           "status",
+          "suspended_reason",
           "added_by",
           "last_used_at",
           "created_date",
@@ -40184,6 +40771,17 @@
               "suspended",
               "removed"
             ]
+          },
+          "suspended_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "plan_limit",
+              null
+            ],
+            "description": "2.1p: plan_limit = the plan of the company shrank (it comes back by itself when the plan grows); null = a person suspended it, or it is not suspended"
           },
           "added_by": {
             "type": [
@@ -40740,6 +41338,8 @@
           "slug",
           "transferred",
           "collaborator_role",
+          "paused",
+          "paused_reason",
           "created_date"
         ],
         "properties": {
@@ -40775,6 +41375,22 @@
               "null"
             ],
             "description": "The role the client left to the agency after the transfer; null: none"
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "true: paused (nobody enters it, it does not count against client_workspaces, its data stays). Resume it, hand it over or close it"
+          },
+          "paused_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "plan_limit",
+              "manual",
+              null
+            ],
+            "description": "plan_limit: the plan of the agency shrank (it comes back by itself when the plan grows, the last paused first); manual: a person paused it; null: not paused"
           },
           "created_date": {
             "type": "string",
@@ -40839,6 +41455,7 @@
             "required": [
               "clients",
               "by_status",
+              "paused",
               "members",
               "by_plan"
             ],
@@ -40853,6 +41470,10 @@
                   "type": "integer"
                 },
                 "description": "Workspaces per state (active, suspended, closed)"
+              },
+              "paused": {
+                "type": "integer",
+                "description": "2.1p: how many workspaces are paused"
               },
               "members": {
                 "type": "integer",
@@ -41003,6 +41624,85 @@
           }
         }
       },
+      "ConsoleMember": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "first_name",
+          "last_name",
+          "email",
+          "role_code",
+          "role_name",
+          "status",
+          "suspended_reason",
+          "joined_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "The id of the membership"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "first_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the account; null when it no longer exists"
+          },
+          "last_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the account; null when it no longer exists"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the account; null when it no longer exists"
+          },
+          "role_code": {
+            "type": "string"
+          },
+          "role_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the role as that company sees it; null when the role no longer exists"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "suspended",
+              "removed"
+            ]
+          },
+          "suspended_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "plan_limit",
+              null
+            ],
+            "description": "plan_limit: the plan of the company shrank; null: a person suspended it, or it is not suspended"
+          },
+          "joined_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the membership was made"
+          }
+        }
+      },
       "OrganizationCloseResult": {
         "type": "object",
         "required": [
@@ -41055,7 +41755,12 @@
           "members_count",
           "plan_code",
           "plan_name",
-          "subscription_status"
+          "subscription_status",
+          "owner",
+          "owners_count",
+          "kind",
+          "agency",
+          "paused"
         ],
         "properties": {
           "id": {
@@ -41155,6 +41860,66 @@
               "null"
             ],
             "description": "Credits left; only present when the credits module is on (null: it never had a wallet)"
+          },
+          "owner": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "id",
+              "name",
+              "email"
+            ],
+            "description": "2.1p: the oldest active owner (null: none, like a client workspace its agency still owns)",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "description": "First and last name of the account (empty when it has none)"
+              },
+              "email": {
+                "type": "string"
+              }
+            }
+          },
+          "owners_count": {
+            "type": "integer",
+            "description": "2.1p: its active owners"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "agency",
+              "client"
+            ],
+            "description": "2.1p: agency (owns client workspaces or its plan allows them), client (a workspace its agency still owns), standard. GET /organization/get answers the platform what it really is and anybody else what they see in GET /me/organizations"
+          },
+          "agency": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "description": "2.1p: the agency of a client workspace (kind client); null otherwise"
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "2.1p: a paused client workspace (nobody enters it)"
           }
         }
       },
@@ -42605,6 +43370,8 @@
           "members",
           "plan",
           "subscription_status",
+          "paused",
+          "paused_reason",
           "created_date"
         ],
         "properties": {
@@ -42682,9 +43449,55 @@
             ],
             "description": "The own subscription of the workspace; null when the agency covers it or it has none"
           },
+          "paused": {
+            "type": "boolean",
+            "description": "true: paused (nobody enters it, it does not count against client_workspaces, its data stays). Resume it, hand it over or close it"
+          },
+          "paused_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "plan_limit",
+              "manual",
+              null
+            ],
+            "description": "plan_limit: the plan of the agency shrank (it comes back by itself when the plan grows, the last paused first); manual: a person paused it; null: not paused"
+          },
           "created_date": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "PlanFitOver": {
+        "type": "object",
+        "required": [
+          "metric",
+          "limit",
+          "used"
+        ],
+        "properties": {
+          "metric": {
+            "type": "string",
+            "description": "members (with TENANCY.SEATS: active members plus pending invitations) or client_workspaces (with TENANCY.SUB_ACCOUNTS: the workspaces the agency owns, not paused, handed over nor closed)"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "The limit of the plan"
+          },
+          "used": {
+            "type": "integer",
+            "description": "What is active now"
+          },
+          "members": {
+            "type": "integer",
+            "description": "Only for members: the active members in used"
+          },
+          "invitations": {
+            "type": "integer",
+            "description": "Only for members: the pending invitations in used"
           }
         }
       },

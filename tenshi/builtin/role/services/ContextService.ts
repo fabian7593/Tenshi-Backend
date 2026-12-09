@@ -5,7 +5,8 @@ import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { organizationSummaryOf } from "@TenshiJS/tenancy/Memberships";
-import { agencyContextOf } from "@TenshiJS/tenancy/AgencyAccess";
+import { agencyEnabled, agencyTeamAccessOf } from "@TenshiJS/tenancy/AgencyAccess";
+import { kindOf } from "@TenshiJS/builtin/organization/utils/OrganizationKinds";
 import { supportOfToken } from "@TenshiJS/tenancy/PlatformGuard";
 import { PreferenceService } from "@TenshiJS/preferences/PreferenceService";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
@@ -94,13 +95,16 @@ export class ContextService {
         const account: any = await this.users.findById(userId, true);
 
         const summary = organizationId === null ? null : await organizationSummaryOf(organizationId);
-        const agency = organizationId === null ? null : await agencyContextOf(String(jwt.id), organizationId);
+        // 2.1p: the kind comes from the one place every route uses (OrganizationKinds); the agency access only for its team inside a workspace
+        // (with the agency shape off every company is standard: no query, like before 2.1p)
+        const kind = organizationId === null || !agencyEnabled() ? null : await kindOf(String(jwt.id), organizationId);
+        const agencyAccess = organizationId === null ? null : await agencyTeamAccessOf(String(jwt.id), organizationId);
         const organization = organizationId === null ? null : {
             id: organizationId,
             name: summary?.name ?? null,
             role: String(jwt.org_role ?? roleCode),
             closes_at: summary?.closesAt ? summary.closesAt.toISOString() : null,
-            kind: agency?.kind ?? "standard",
+            kind: kind?.kind ?? "standard",
         };
         // Single mode has no companies: no rule is asked
         const denied = isMultiTenant() ? await creationDeniedFor(userId, String(jwt.platform_role ?? jwt.role ?? "")) : "not_allowed";
@@ -117,7 +121,7 @@ export class ContextService {
             },
             role: { code: roleCode, name: role?.name ?? null, level: await permissions.levelOf(roleCode, organizationId), system_key: role?.systemKey ?? null },
             organization,
-            agency_access: agency?.access ?? null,
+            agency_access: agencyAccess,
             branding: organizationId === null ? null : await this.branding.appliedOf(organizationId),
             support,
             can_create_organization: denied === null,

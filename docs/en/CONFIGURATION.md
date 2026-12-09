@@ -530,6 +530,7 @@ Single or multi-tenant. See [Multi-tenant](modules/multi-tenant.md). `npm run se
 | `TENANCY.ORG_BRANDING` | string | `"off"` | live | — | The branding of a company (`multi` mode only): `off` nothing, `basic` logo, accent color, display name and its name in the invitation emails, `white_label` also hides "powered by", gives a slug and a public read, and the sender name of its emails. A plan needs the feature `branding` / `white_label` when billing is on. See [Multi-tenant 3.6](modules/multi-tenant.md#36-branding-and-white-label-21l1). |
 | `TENANCY.SUB_ACCOUNTS` | boolean | `false` | live | — | The agency shape (`multi` only): a company has client workspaces, and its team enters them through rules. Off: nothing exists and the routes answer `404 sub_accounts_off`. [Multi-tenant 3.7](modules/multi-tenant.md#37-agencies-client-workspaces-21l2). |
 | `TENANCY.MAX_CLIENT_WORKSPACES` | number (0 to 10000) | `25` | live | — | The most client workspaces one agency may have when the billing module is **off** (with billing on, the plan limit `client_workspaces` decides, in both billing modes). `0` = no limit. Over it: `402 client_workspaces_limit`. Only read with `SUB_ACCOUNTS` on. |
+| `TENANCY.AGENCY_OWNER_ACCESS` | `"all"` \| `"none"` | `"all"` | live | — | What the owners of an agency get when it creates its **first** client workspace and has no access rule yet. `"all"`: one rule "the owner role enters every client workspace as the admin role" (`ROLES.ADMIN_ROLE`), written by the system (`via: "system_default"` in the audit), so the agency can work in the workspace at once; it is a normal rule that the agency may edit or delete. `"none"`: no rule, nobody of the agency enters until someone writes one. An agency that already has rules (or had them) is never touched. Any other value stops the start. The industry standard (GoHighLevel, Zernio): the agency owner reaches every sub-account by default. Only read with `SUB_ACCOUNTS` on. |
 | `TENANCY.SUB_ACCOUNT_BILLING` | text | `"parent"` | live | — | Who pays for a new client workspace: `parent` (the agency's subscription covers it, with the plan limit `client_workspaces`) or `each` (the workspace pays for itself). It is stored in each workspace when it is created: changing it only applies to the next ones. Anything else is refused at start. [Billing 3.9](modules/billing.md#39-what-phase-21l2-added-to-billing-agencies). |
 
 ### FILE_STORAGE
@@ -864,9 +865,11 @@ One entry per flag; the name is yours. A flag written as `true` or `false` inste
 "FEATURE_FLAGS": {
   "new_dashboard": { "ENABLED": true, "ROLES": [], "USERS": [], "PERCENTAGE": 50, "DESCRIPTION": "Half of the users see it" },
   "beta_reports": { "ENABLED": false },
-  "priority_matching": { "ENABLED": true, "PERCENTAGE": 0, "DESCRIPTION": "Only for the plans that include it" }
+  "branding": { "ENABLED": true, "PERCENTAGE": 0, "DESCRIPTION": "Only for the plans that include it" }
 }
 ```
+
+`branding` is a feature of the sample plans Pro and Agency: with `PERCENTAGE: 0` only the plans that include it get it, and `ENABLED: false` turns it off for every plan at once (a kill switch).
 
 | Key | Type | Default | Applied | Env var | What it does |
 |-----|------|---------|---------|---------|--------------|

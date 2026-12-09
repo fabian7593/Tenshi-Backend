@@ -119,7 +119,7 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
 
     it('the admin routes of plans and prices fit the contract', async () => {
         basicCode = `cbasic-${run}`;
-        const basic = await admin('post', '/plan/add', { code: basicCode, name: 'Basic', limits: { matches_per_week: 10 }, features: ['exports'], credits: { ai: 300 } });
+        const basic = await admin('post', '/plan/add', { code: basicCode, name: 'Basic', limits: { exports_per_month: 10 }, features: ['exports'], credits: { ai: 300 } });
         expect(basic.status).toBe(200);
         fits(basic.body, '/plan/add', 'post');
         basicId = basic.body.data.id;

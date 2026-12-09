@@ -133,7 +133,9 @@ export class MemberService {
             if (member.status !== "active" && (input.status ?? member.status) === "active") await assertSeatFree(manager, organizationId, 1);
             await assertKeepsAnActiveOwner(manager, organizationId, member.user_id,
                 { roleCode: input.roleCode ?? undefined, active: (input.status ?? member.status) === "active" });
-            await this.members.update(member.id, { role_code: input.roleCode ?? member.role_code, status: input.status ?? member.status }, false);
+            // 2.1p: a state set by a person is never one of the plan: the motive "plan_limit" goes (so the plan never brings it back by itself)
+            const stateOfPerson = changes.status ? { suspended_reason: null, suspended_at: changes.status.to === "suspended" ? new Date() : null } : {};
+            await this.members.update(member.id, { role_code: input.roleCode ?? member.role_code, status: input.status ?? member.status, ...stateOfPerson }, false);
             const reason = changes.status ? "organization_removed" : "organization_role_changed";
             const sessions = [
                 ...await this.sessions.endInOrganization(organizationId, member.user_id, reason, actor.userId),

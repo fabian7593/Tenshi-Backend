@@ -5,7 +5,7 @@ import { IDEMPOTENCY_KEY_HEADERS } from "@TenshiJS/openapi/RouteRegistry";
 import { routeRateLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
 import {
     ASSIGN_SUBSCRIPTION_BODY, BILLING_DETAILS, CANCEL_SUBSCRIPTION_BODY, CHANGE_QUOTE, CHANGE_RESULT, COUPON_QUOTE, COUPON_REDEMPTION, CURRENT_SUBSCRIPTION, MY_COUPONS,
-    MY_SUBSCRIPTION, PLAN_INTENT, PLAN_INTENT_BODY, PLANS_LIST, RESUME_RESULT, SUBSCRIBE_BODY, SUBSCRIBE_RESULT, SUBSCRIPTION, SUBSCRIPTION_METRICS, SUBSCRIPTION_ROW, UPDATE_SUBSCRIPTION_BODY, USAGE,
+    MY_SUBSCRIPTION, PLAN_FIT, PLAN_INTENT, PLAN_INTENT_BODY, PLANS_LIST, RESUME_RESULT, SUBSCRIBE_BODY, SUBSCRIBE_RESULT, SUBSCRIPTION, SUBSCRIPTION_METRICS, SUBSCRIPTION_ROW, UPDATE_SUBSCRIPTION_BODY, USAGE,
 } from "@TenshiJS/builtin/billing/BillingSchemas";
 /*
     The examples of the answers (the mock servers and the contract tests of a client use them).
@@ -16,7 +16,7 @@ const NEXT_MONTH = "2027-01-01T09:00:00.000Z";
 const PRICE_EXAMPLE = { id: 12, type: "recurring", amount: 700, amount_display: "7.00", currency: "USD", interval: "month", interval_count: 1, period_count: null, trial_days: 7, status: "active" };
 const PLAN_EXAMPLE = {
     id: 3, code: "pro", name: "Pro", description: "For small teams", price: 700, price_display: "7.00", currency: "USD", interval: "month", trial_days: 7,
-    prices: [PRICE_EXAMPLE], features: ["export"], limits: [{ metric: "matches_per_week", limit: 50, period: "week" }], credits: [{ type: "ai", credits: 100 }], is_default: false,
+    prices: [PRICE_EXAMPLE], features: ["branding"], limits: [{ metric: "members", limit: 10, period: "lifetime" }, { metric: "exports_per_month", limit: 100, period: "month" }], credits: [{ type: "ai", credits: 100 }], is_default: false,
 };
 const SUBSCRIPTION_EXAMPLE = {
     id: 41, user_id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", plan_code: "pro", status: "active", current_period_start: DATE, current_period_end: NEXT_MONTH,
@@ -84,7 +84,8 @@ const METRICS_EXAMPLE = {
  *   POST /me/subscription/change/cancel  undoes the downgrade that waits for the end of the period; no payment; 409 if none waits
  *   POST /me/subscription/renew { provider?, flow?, ... }   (Idempotency-Key) pays the next charge (subscription.next_charge) of the current subscription, from its current end
  *   POST /me/subscription/resume       (B2) undoes that cancel while the period has not ended; no payment; 409 if there is nothing to resume
- *   GET  /me/subscription/change/quote?price_id=   (B1) what a change would do, with no side effect (same code as the change)
+ *   GET  /me/subscription/change/quote?price_id=   (B1) what a change would do, with no side effect (same code as the change); over: what does not fit
+ *   GET  /me/subscription/fit?plan_code=   (2.1p) whether the members, invitations and client workspaces fit the plan (no side effect)
  *   POST /me/subscription/change { price_id, provider?, flow?, payment_method_token?, manual_method? }   (Idempotency-Key, B1)
  *                                       upgrade now with the prorated charge; downgrade at the end of the period
  *   POST /me/coupons/redeem { code }    (Idempotency-Key, B1) the next charges are discounted
@@ -103,8 +104,8 @@ const METRICS_EXAMPLE = {
  *   (multi-tenant: these routes are of the platform: the super admin, or a platform role acting outside every company, reaches the
  *   subscriptions of every company; anyone acting inside a company, its admin included, gets a 403)
  *
- *   POST /examples/quota/match          a SAMPLE of requireQuota("matches_per_week", 1): replace it with
- *                                       your own routes (free plan: 2 per week in the development config)
+ *   POST /examples/quota/export         a SAMPLE of requireQuota("exports_per_month", 1): replace it with
+ *                                       your own routes (the sample plan Free: 5 a month)
  */
 class BillingRoutes extends GenericRoutes {
     constructor() {
@@ -130,6 +131,7 @@ class BillingRoutes extends GenericRoutes {
         this.router.post("/me/subscription/resume", (req: Request, res: Response) => controller().resume(this.handler(req, res, "resumeSubscription")));
         this.router.post("/me/subscription/change/cancel", (req: Request, res: Response) => controller().cancelScheduledChange(this.handler(req, res, "cancelScheduledChange")));
         this.router.get("/me/subscription/change/quote", (req: Request, res: Response) => controller().quoteChange(this.handler(req, res, "quoteSubscriptionChange")));
+        this.router.get("/me/subscription/fit", (req: Request, res: Response) => controller().fit(this.handler(req, res, "getSubscriptionFit")));
         this.router.post("/me/subscription/change", (req: Request, res: Response) => controller().change(this.handler(req, res, "changeSubscription")));
         // The routes that take a coupon code share one budget per user: a code cannot be guessed by trying many of them
         const codeLimit = routeRateLimit("coupon-codes", () => ({ ENABLED: true, MAX_REQUESTS: 30, WINDOW_SECONDS: 60 }));
@@ -147,9 +149,9 @@ class BillingRoutes extends GenericRoutes {
         this.router.post(admin, (req: Request, res: Response) => controller().assign(this.handler(req, res, "assignSubscription", SUBSCRIPTION_MODULE)));
         this.router.put(`${admin}/:id`, (req: Request, res: Response) => controller().update(this.handler(req, res, "updateSubscription", SUBSCRIPTION_MODULE)));
 
-        this.router.post("/examples/quota/match", requireQuota("matches_per_week", 1), (req: Request, res: Response) =>
+        this.router.post("/examples/quota/export", requireQuota("exports_per_month", 1), (req: Request, res: Response) =>
             controller().quotaExample(this.handler(req, res, "quotaExample")));
-        this.describe("post", "/examples/quota/match", { noBody: true, summary: "A sample route that spends 1 of the quota matches_per_week (402 when the plan has no more)" });
+        this.describe("post", "/examples/quota/export", { noBody: true, summary: "A sample route that spends 1 of the quota exports_per_month (402 when the plan has no more)" });
 
         // What the controller reads from the body, and the header that stops a second charge
         const text = { type: "string" };
@@ -186,6 +188,7 @@ class BillingRoutes extends GenericRoutes {
                 "(until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing. " +
                 "Send trial: true when the person only asked for the free trial: if the owner cannot have it (it was used, even a second ago in another tab, or the price has none) the answer is 409 with data " +
                 "{ reason: \"trial_not_available\" } and NO payment is made and no coupon is redeemed; without trial (or false) a plan whose trial is not available is paid. " +
+                "A plan the company does not fit (its members and invitations, its client workspaces: GET /me/subscription/fit) answers 409 with data { reason: \"plan_over_limit\", over } and nothing is charged. " +
                 "The same Idempotency-Key repeated after the trial started answers the trial again (200). " + BEING_VERIFIED,
             response: SUBSCRIBE_RESULT,
             responseExample: { payment: PAYMENT_EXAMPLE, next_action: { type: "none" }, subscription: SUBSCRIPTION_EXAMPLE },
@@ -256,14 +259,26 @@ class BillingRoutes extends GenericRoutes {
             responseExample: {
                 kind: "upgrade", applies: "now", in_trial: false, from_price_id: 12, to_price_id: 13, to_plan_code: "business", currency: "USD", current_amount: 700,
                 new_amount: 2000, credit: 233, charge_now: 1767, leftover_credit: 0, charge_now_display: "17.67", credit_display: "2.33",
-                effective_at: DATE, new_period_start: DATE, new_period_end: NEXT_MONTH,
+                effective_at: DATE, new_period_start: DATE, new_period_end: NEXT_MONTH, over: [],
             },
+        });
+        this.describe("get", "/me/subscription/fit", {
+            summary: "Whether what the company has active fits a plan (its members and pending invitations, its client workspaces), changing nothing",
+            description: "Query plan_code is the plan. Only the limits that count what exists now are read: members (with TENANCY.SEATS: active members plus " +
+                "pending invitations) and client_workspaces (with TENANCY.SUB_ACCOUNTS: the workspaces the agency owns, not paused, handed over nor closed); " +
+                "the quotas of a period never count. When fits is false, POST /me/subscription and POST /me/subscription/change to that plan answer " +
+                "409 plan_over_limit with the same data.over: adjust first (remove or suspend people, cancel invitations, pause, hand over or close workspaces). " +
+                "Multi-tenant: needs organization.billing. Single mode: it always fits.",
+            query: { plan_code: { type: "string", description: "The code of the plan (GET /plans)" } },
+            response: PLAN_FIT,
+            responseExample: { plan_code: "free", fits: false, over: [{ metric: "members", limit: 2, used: 3, members: 3, invitations: 0 }, { metric: "client_workspaces", limit: 0, used: 2 }] },
         });
         this.describe("post", "/me/subscription/change", {
             summary: "Change the plan: upgrade now (prorated charge) or downgrade at the end of the period",
             description: "An upgrade with a charge answers a payment and its next_action; a downgrade waits for the end of the period (change.status \"scheduled\"). " +
                 "When the owner already paid the next period (before the end), a change now credits what was paid and not used: the unused part of the period in course plus the paid period. " +
-                "When that cannot be known exactly, or a downgrade would replace a paid one, it answers 409 with data { reason: \"next_period_paid\" } and the change can be made when the paid period starts. " + BEING_VERIFIED,
+                "When that cannot be known exactly, or a downgrade would replace a paid one, it answers 409 with data { reason: \"next_period_paid\" } and the change can be made when the paid period starts. " +
+                "When what the company has active does not fit the new plan (GET /me/subscription/fit), it answers 409 with data { reason: \"plan_over_limit\", over } and nothing changes; a downgrade for the end of the period is checked when it is scheduled. " + BEING_VERIFIED,
             headers: IDEMPOTENCY_KEY_HEADERS,
             response: CHANGE_RESULT,
             responseExample: { change: CHANGE_EXAMPLE, subscription: { ...SUBSCRIPTION_EXAMPLE, plan_code: "business" }, payment: { ...PAYMENT_EXAMPLE, purpose: "change", amount: 1767, amount_display: "17.67" }, next_action: { type: "none" } },
@@ -282,7 +297,7 @@ class BillingRoutes extends GenericRoutes {
         this.describe("get", "/me/usage", {
             summary: "The quotas of the plan: the limit, what is used, what is left and when it resets",
             response: USAGE,
-            responseExample: { plan: "pro", metrics: [{ metric: "matches_per_week", period: "week", limit: 50, used: 12, remaining: 38, resets_at: NEXT_MONTH }] },
+            responseExample: { plan: "pro", metrics: [{ metric: "exports_per_month", period: "month", limit: 100, used: 12, remaining: 88, resets_at: NEXT_MONTH }] },
         });
         this.describe("get", admin, {
             summary: "Every subscription (admin), filtered by user_id, status, plan_code, organization_id or a text",

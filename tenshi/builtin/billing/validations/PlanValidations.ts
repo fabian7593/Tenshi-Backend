@@ -65,7 +65,7 @@ export interface PlanInput {
 /** A map of whole numbers (limits, credits) with keys of [KEY]. */
 function numberMap(value: unknown, name: string, max: number): Record<string, number> | undefined {
     if (value === undefined || value === null) return undefined;
-    if (typeof value !== "object" || Array.isArray(value)) throw invalid(name, "invalid", `${name} must be an object such as { "matches_per_week": 2 }`);
+    if (typeof value !== "object" || Array.isArray(value)) throw invalid(name, "invalid", `${name} must be an object such as { "exports_per_month": 5 }`);
     const result: Record<string, number> = {};
     for (const [key, amount] of Object.entries(value as Record<string, unknown>)) {
         if (!KEY.test(key)) throw invalid(name, "format", `${name}: "${key.slice(0, 100)}" must be letters, digits, "_" or "."`);

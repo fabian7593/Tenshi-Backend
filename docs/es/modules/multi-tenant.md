@@ -440,7 +440,8 @@ Después del traspaso el espacio ya no lo cubre la suscripción de la agencia, n
 | `GET`, `PUT`, `DELETE /organization/agency_rules` | lectura / `client_manage` | Las reglas. `PUT { agency_role, client_role, scope? }` (`assigned` por defecto); `DELETE ?agency_role=`. |
 | `GET`, `POST`, `DELETE /organization/clients/{id}/assignments` | lectura / `client_manage` | Quién está asignado a un espacio. `POST { user_id }`; `DELETE ?user_id=`. |
 | `POST /organization/clients/{id}/transfer` | `organization.client_transfer` | `{ email \| user_id, confirm }`: entrega el espacio a uno de sus miembros (arriba). |
-| `GET /me/client_workspaces` | ninguno (lo propio de cada persona) | Los espacios a los que la persona puede entrar, con el rol que recibiría. |
+| `POST /organization/clients/{id}/pause`, `/resume` | `organization.client_manage` | 2.1p: pausar o reanudar un espacio (sección 3.8). |
+| `GET /me/client_workspaces` | ninguno (lo propio de cada persona) | Los espacios a los que la persona puede entrar, con el rol que recibiría (y `paused`). |
 | `GET`, `PUT`, `DELETE /organization/agency_access` | `organization.transfer` | El cliente decide sobre la agencia (arriba). |
 
 El admin y el dueño reciben `client_read` y `client_manage`; solo el dueño recibe `client_transfer`. Los errores: `404 sub_accounts_off`, `404 not_found`, `402 client_workspaces_limit` (`data: { limit, used, plan, upgrade_available, metric }`), `409 agency_member` (aceptar una invitación), `409 client_already_transferred`, `409 client_not_transferred`, `409 covered_by_agency`, `403 forbidden_level`, `403 not_member`. El traspaso agrega `400 not_a_member` (el nuevo dueño no es miembro activo, o el email no tiene cuenta: una sola respuesta para ambos), `400 agency_member` (el nuevo dueño es de la agencia) y `409 organization_limit` (el nuevo dueño ya posee `MAX_OWNED_ORGANIZATIONS`):
@@ -474,13 +475,50 @@ Panadero PUT /organization/agency_access { "role_code": "member" }   -> la agenc
 |---|---|---|
 | Quién paga | La agencia, una sola suscripción | Cada espacio, la suya |
 | Los límites del plan | Por espacio (miembros, cuotas), tomados del plan de la agencia | Por espacio, de su propio plan |
-| Cuántos espacios | El límite de plan `client_workspaces` | Sin tope por este límite |
+| Cuántos espacios | El límite de plan `client_workspaces` de la agencia | El mismo límite del plan de la agencia: cuenta los espacios que la agencia tiene, pague quien pague |
 | Sirve para | Agencias que revenden y pagan una sola factura | Marketplaces y plataformas donde el cliente es el comprador |
 | Traspaso | El espacio sale del plan de la agencia | El cobro no cambia |
 
 Es un modelo **estándar**: así funcionan las herramientas SaaS conocidas con espacios de clientes (una cuenta madre que paga muchos espacios hijos, o cada uno con su suscripción). El modo **queda fijo al crear el espacio** (`organizations.billing_mode`): cambiar el interruptor solo aplica a los espacios que se creen después. Si dudas, toma `parent`: es el valor por defecto, y la agencia siempre puede entregar un espacio a un cliente que luego lo paga.
 
 Por qué se hizo así: [ADR 0030](../adr/0030-agency-access-is-resolved-not-copied.md). Pruebas: `test/e2e/OrganizationAgency.e2e.test.ts` (una prueba por caso de aislamiento), `test/integration/OrganizationAgency.test.ts` (migración) y `test/unit/AgencyAccess.test.ts` (la resolución del rol).
+
+### 3.8 Lo que agregó la 2.1p: ajuste al plan, espacios en pausa, el tipo de empresa y la consola
+
+**Cuando el plan se achica.** Un cambio voluntario a un plan que no cabe responde `409 plan_over_limit`; una cancelación, un vencimiento o un cambio de la plataforma nunca falla, y lo que no cabe queda en pausa (invitaciones canceladas, los últimos miembros que entraron suspendidos, los espacios de clientes más nuevos en pausa). Las reglas, el orden y las rutas `GET /me/subscription/fit` y `quote.over` están en [billing 3.10](billing.md#310-cuando-lo-que-tienes-no-cabe-en-el-plan-21p); la decisión es el [ADR 0031](../adr/0031-plan-fit-block-voluntary-downgrade-pause-on-cancel.md).
+
+**Por qué un miembro está suspendido.** La fila de un miembro tiene `suspended_reason`: `"plan_limit"` cuando el plan de la empresa se achicó (vuelve solo cuando el plan crece), `null` cuando lo suspendió una persona o no está suspendido. Cambiar el estado a mano (`PUT /organization_member/edit`) lo borra: desde ahí el plan nunca devuelve a ese miembro por su cuenta.
+
+**Un espacio de cliente en pausa.** `paused: true` con `paused_reason` `"plan_limit"` (se achicó el plan de la agencia) o `"manual"` (alguien de la agencia lo pausó). Mientras está en pausa:
+
+- nadie entra: cambiar a él responde `409 workspace_paused` (igual para el equipo de la agencia y para la gente del cliente), el login nunca cae en él y toda sesión que estaba adentro termina (un refresh responde `401 workspace_paused`);
+- no cuenta contra `client_workspaces`, y sus datos, miembros y reglas quedan como estaban;
+- la agencia todavía lo puede entregar (eso lo reanuda: el cliente recibe una empresa activa) o cerrarlo desde la agencia con `DELETE /organization/delete?id=` (el único espacio sin dueño que la agencia puede cerrar desde fuera, para que uno en pausa no quede para siempre);
+- `GET /organization/clients`, el resumen (`totals.paused`) y `GET /me/client_workspaces` muestran `paused`.
+
+`POST /organization/clients/{id}/pause` y `/resume` (`organization.client_manage`, y una regla o la propiedad que alcance el espacio) son la forma en que una agencia elige cuáles quedan. Reanudar necesita espacio en el plan: si no, `402 client_workspaces_limit`. Una pausa manual nunca vuelve sola. La auditoría escribe `organization.client_paused` y `organization.client_resumed` con `via`.
+
+**La regla por defecto de los dueños (`TENANCY.AGENCY_OWNER_ACCESS`).** Antes de la 2.1p una agencia nacía sin reglas, así que ni su dueña entraba a su primer espacio hasta que alguien escribiera una. Ahora, con `"all"` (el valor por defecto), el **primer** espacio de una agencia sin reglas agrega una: *el rol dueño entra a todos los espacios con el rol admin* (`ROLES.ADMIN_ROLE`), escrita por el sistema (`via: "system_default"` en la auditoría). Es una regla normal: la agencia la edita o la borra. Una agencia que tiene (o tuvo) reglas, y todos los espacios siguientes, nunca se tocan. `"none"` deja el comportamiento anterior. ¿Es el estándar? Sí: GoHighLevel y Zernio dejan que el dueño de la agencia llegue a todas las subcuentas por defecto. Mira [CONFIGURATION](../CONFIGURATION.md).
+
+**El tipo de cada empresa.** `GET /me/organizations` suma `kind`, `agency` y `paused` a cada empresa, calculados en un solo lugar (`OrganizationKinds.ts`) que también usan `GET /me/context` (`organization.kind`) y la consola:
+
+| `kind` | Cuándo | `agency` |
+|---|---|---|
+| `agency` | Una empresa dueña de un espacio de cliente (no entregado ni cerrado; uno en pausa cuenta) o cuyo plan permite espacios de clientes | `null` |
+| `client` | Un espacio que su agencia todavía posee, **para una persona que entra a través de la agencia** | `{ id, name }` de la agencia |
+| `standard` | Todo lo demás, incluido un espacio entregado y un espacio de la agencia **para la gente del propio cliente** (nunca se entera de que hay una agencia, ADR 0030) | `null` |
+
+`agency_access` de `GET /me/context` es la otra mitad: el rol de la persona en la agencia cuando entró a través de ella (`null` si no). Con el interruptor apagado todo es `standard`. **Para la web:** si alguna empresa de la persona es `kind: "agency"`, llama a `GET /me/client_workspaces` y muestra los espacios de clientes a los que la persona puede entrar desde cualquier empresa; entrar a uno es `POST /me/organization`.
+
+**La consola de plataforma de las empresas.** `GET /organization/get_all` (`organization.get_all`, solo la plataforma) ahora corre su propia consulta y suma a cada fila:
+
+- `owner` (`{ id, name, email }` del **dueño activo más antiguo**, `null` cuando no hay, como un espacio que su agencia todavía posee) y `owners_count`;
+- `kind`, `agency` y `paused`, como los ve la plataforma (lo que cada empresa es de verdad);
+- el filtro `?kind=agency|client|standard` (un valor desconocido se ignora, con un encabezado `Warning`) y `?q=`, que ahora busca en el nombre **y en el correo de los dueños activos**. Sin `?sort=`, las más nuevas primero.
+
+`GET /organization/get?id=` trae los mismos campos (una persona que lee su propia empresa ve el tipo que ve en `/me/organizations`). **Los miembros de cualquier empresa:** `GET /organization/console/{id}/members?q=&status=&page=&size=` (`organization.get_all`): nombre, correo, rol (`role_code` y el `role_name` que ve esa empresa), `status`, `suspended_reason` y `joined_at`, los más antiguos primero; sin `status`, los activos y suspendidos; `q` busca en el nombre, el apellido y el correo; `404` para un id que no existe. Nadie dentro de una empresa llega a estas rutas (`403`), ni siquiera el dueño de una agencia. `GET /subscriptions?organization_id=` (sección 3.5) da la suscripción de cualquier empresa.
+
+Pruebas: `test/e2e/PlanFit.e2e.test.ts` (la pausa y sus puertas, el intercambio, el traspaso de un espacio en pausa, el tipo para la agencia y para el cliente, la regla por defecto con `"all"` y `"none"`, la consola y su aislamiento) y `test/unit/PlanFit.test.ts`.
 
 ## 4. Por qué se hizo así
 

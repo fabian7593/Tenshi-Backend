@@ -22,7 +22,7 @@ import { PlanLimit } from '@TenshiJS/entity/PlanLimit';
 import { getPlanCatalog } from '@TenshiJS/billing/PlanCatalog';
 import { applicationEntities } from '@TenshiJS/app/Entities';
 import { describeWithDb, newRunId } from '../support/testEnv';
-import { deleteBillingRecordsOf } from '../support/billing';
+import { deleteBillingRecordsOf, useSamplePlanQuota } from '../support/billing';
 
 const config = ConfigManager.getInstance().getConfig();
 const run = newRunId();
@@ -39,6 +39,7 @@ describeWithDb('billing against MariaDB: atomic quotas, subscriptions moved by p
     let renewalsQueued: number[] = [];
     let subscriptions: SubscriptionService;
     let payments: PaymentService;
+    let undoSampleQuota: (() => Promise<void>) | null = null;
 
     beforeAll(async () => {
         await Database.getInstance(applicationEntities(config));
@@ -47,7 +48,8 @@ describeWithDb('billing against MariaDB: atomic quotas, subscriptions moved by p
         const plan = await ds.getRepository(Plan).save(Object.assign(new Plan(), { code: PLUS, name: 'Plus', is_public: true, sort_order: 9 }));
         await ds.getRepository(PlanPrice).save(Object.assign(new PlanPrice(), { plan_id: plan.id, type: 'recurring', amount: 1500, currency: 'USD',
                                                                                  interval: 'month', interval_count: 1, trial_days: 7 }));
-        await ds.getRepository(PlanLimit).save(Object.assign(new PlanLimit(), { plan_id: plan.id, metric: 'matches_per_week', limit_value: 50 }));
+        await ds.getRepository(PlanLimit).save(Object.assign(new PlanLimit(), { plan_id: plan.id, metric: 'exports_per_month', limit_value: 50 }));
+        undoSampleQuota = await useSamplePlanQuota(ds);
         getPlanCatalog().invalidate();
         subscriptions = new SubscriptionService(new SubscriptionRepository(), (provider) => provider === 'fake',
             async (subscription) => { renewalsQueued.push(subscription.id); });
@@ -66,6 +68,7 @@ describeWithDb('billing against MariaDB: atomic quotas, subscriptions moved by p
             await ds.getRepository(PlanPrice).delete({ plan_id: plusPlan.id });
             await ds.getRepository(Plan).delete({ id: plusPlan.id });
         }
+        await undoSampleQuota?.();
         getPlanCatalog().invalidate();
         const ids = (await ds.getRepository(Payment).find({ where: { user_id: Like(`${run}-%`) }, select: ['id'] })).map(p => p.id);
         if (ids.length > 0) await ds.getRepository(Refund).delete({ payment_id: In(ids) });
@@ -95,9 +98,10 @@ describeWithDb('billing against MariaDB: atomic quotas, subscriptions moved by p
         expect(await repository.countOf(user('quota'), 'actions_per_day', '2026-11-24')).toBe(0);
 
         const quotas = new QuotaService(repository, (userId) => subscriptions.planCodeOf(userId));
-        const twice = await Promise.all(Array.from({ length: 6 }, () => quotas.consumeQuota(user('quota'), 'matches_per_week')));
-        expect(twice.filter(result => result.allowed)).toHaveLength(2);
-        expect((await quotas.usageOf(user('quota'))).metrics[0]).toEqual(expect.objectContaining({ used: 2, remaining: 0, limit: 2 }));
+        const twice = await Promise.all(Array.from({ length: 12 }, () => quotas.consumeQuota(user('quota'), 'exports_per_month')));
+        expect(twice.filter(result => result.allowed)).toHaveLength(5);
+        const exports = (await quotas.usageOf(user('quota'))).metrics.find(metric => metric.metric === 'exports_per_month');
+        expect(exports).toEqual(expect.objectContaining({ used: 5, remaining: 0, limit: 5 }));
     });
 
     it('a direct payment that succeeds activates the plan; paying it again renews from the end; another plan replaces it', async () => {

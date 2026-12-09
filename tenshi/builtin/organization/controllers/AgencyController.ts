@@ -123,6 +123,24 @@ export default class AgencyController extends ActionController {
         });
     }
 
+    /** POST /organization/clients/:id/pause (2.1p) */
+    async pause(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
+            const client = await this.agency.pause(await actorOf(jwt), activeOrganizationOf(jwt, "Organization"), clientIdParam(reqHandler.getRequest()),
+                eventContextOf(reqHandler.getResponse()));
+            return httpExec.successAction(client, ConstMessagesJson.AGENCY_CLIENT_PAUSED);
+        });
+    }
+
+    /** POST /organization/clients/:id/resume (2.1p) */
+    async resume(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
+            const client = await this.agency.resume(await actorOf(jwt), activeOrganizationOf(jwt, "Organization"), clientIdParam(reqHandler.getRequest()),
+                eventContextOf(reqHandler.getResponse()));
+            return httpExec.successAction(client, ConstMessagesJson.AGENCY_CLIENT_RESUMED);
+        });
+    }
+
     /** GET /me/client_workspaces?page=&size= */
     async myClients(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ viewer, httpExec }) => {

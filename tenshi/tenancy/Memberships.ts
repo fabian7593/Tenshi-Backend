@@ -13,6 +13,8 @@ import type { OrganizationClaim } from "tenshi/tenancy/TenantClaims";
 export interface ActiveMembership extends OrganizationClaim {
     name: string;
     lastUsedAt: Date | null;
+    /** 2.1p: the company is a client workspace on pause (nobody enters it until it is resumed; the person may still leave it) */
+    paused?: boolean;
 }
 
 /** One active membership in a company that is active or suspended (the list "my companies" shows both). */
@@ -23,12 +25,13 @@ export interface MyMembership extends ActiveMembership {
 }
 
 const ACTIVE_MEMBERSHIPS =
-    "SELECT m.organization_id, m.role_code, m.last_used_at, o.name FROM organization_members m " +
+    "SELECT m.organization_id, m.role_code, m.last_used_at, o.name, o.paused_at FROM organization_members m " +
     "INNER JOIN organizations o ON o.id = m.organization_id AND o.status = 'active' AND o.is_deleted = 0 " +
     "WHERE m.user_id = ? AND m.status = 'active' AND m.is_deleted = 0";
 
 function toMembership(row: any): ActiveMembership {
-    return { id: String(row.organization_id), roleCode: String(row.role_code), name: String(row.name), lastUsedAt: row.last_used_at ?? null };
+    return { id: String(row.organization_id), roleCode: String(row.role_code), name: String(row.name), lastUsedAt: row.last_used_at ?? null,
+             paused: row.paused_at !== null && row.paused_at !== undefined };
 }
 
 async function managerOf(manager: EntityManager | null): Promise<EntityManager> {
@@ -38,7 +41,7 @@ async function managerOf(manager: EntityManager | null): Promise<EntityManager> 
 /** The memberships of [userId] in companies that are active or suspended, the one used last first (then the oldest). */
 export async function myMembershipsOf(userId: string, manager: EntityManager | null = null): Promise<MyMembership[]> {
     const rows = await (await managerOf(manager)).query(
-        "SELECT m.organization_id, m.role_code, m.last_used_at, o.name, o.status, o.suspended_reason FROM organization_members m " +
+        "SELECT m.organization_id, m.role_code, m.last_used_at, o.name, o.status, o.suspended_reason, o.paused_at FROM organization_members m " +
         "INNER JOIN organizations o ON o.id = m.organization_id AND o.status IN ('active', 'suspended') AND o.is_deleted = 0 " +
         "WHERE m.user_id = ? AND m.status = 'active' AND m.is_deleted = 0 " +
         "ORDER BY m.last_used_at IS NULL, m.last_used_at DESC, m.created_date ASC, m.id ASC LIMIT 500", [userId]);

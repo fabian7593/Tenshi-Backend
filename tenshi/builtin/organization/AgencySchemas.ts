@@ -8,11 +8,15 @@ import { namedSchema } from "@TenshiJS/openapi/NamedSchemas";
 const text = (description?: string) => ({ type: "string", ...(description ? { description } : {}) });
 const maybeText = (description?: string) => ({ type: ["string", "null"], ...(description ? { description } : {}) });
 const date = (description?: string) => ({ type: "string", format: "date-time", ...(description ? { description } : {}) });
+// 2.1p: a paused workspace and why
+const paused = { type: "boolean", description: "true: paused (nobody enters it, it does not count against client_workspaces, its data stays). Resume it, hand it over or close it" };
+const pausedReason = { type: ["string", "null"], enum: ["plan_limit", "manual", null],
+                       description: "plan_limit: the plan of the agency shrank (it comes back by itself when the plan grows, the last paused first); manual: a person paused it; null: not paused" };
 
 /** A client workspace of an agency. */
 export const CLIENT_WORKSPACE = namedSchema("ClientWorkspace", {
     type: "object",
-    required: ["id", "name", "status", "slug", "transferred", "collaborator_role", "created_date"],
+    required: ["id", "name", "status", "slug", "transferred", "collaborator_role", "paused", "paused_reason", "created_date"],
     properties: {
         id: text("The id of the workspace: it is a company of its own"),
         name: text(),
@@ -20,6 +24,7 @@ export const CLIENT_WORKSPACE = namedSchema("ClientWorkspace", {
         slug: maybeText("The address of its sign-in page when white label is on"),
         transferred: { type: "boolean", description: "true: the agency handed the workspace over to its client; the agency has no access until the client decides" },
         collaborator_role: maybeText("The role the client left to the agency after the transfer; null: none"),
+        paused, paused_reason: pausedReason,
         created_date: date(),
     },
 });
@@ -50,7 +55,7 @@ export const CLIENT_ASSIGNMENT = namedSchema("ClientAssignment", {
 /** A row of the overview: one client workspace with its grouped numbers. */
 export const OVERVIEW_ITEM = namedSchema("ClientOverviewItem", {
     type: "object",
-    required: ["id", "name", "status", "transferred", "covered_by_agency", "members", "plan", "subscription_status", "created_date"],
+    required: ["id", "name", "status", "transferred", "covered_by_agency", "members", "plan", "subscription_status", "paused", "paused_reason", "created_date"],
     properties: {
         id: text(), name: text(), status: { type: "string", enum: ["active", "suspended", "closed"] },
         transferred: { type: "boolean" },
@@ -62,6 +67,7 @@ export const OVERVIEW_ITEM = namedSchema("ClientOverviewItem", {
         },
         plan: { type: "object", required: ["code", "name"], properties: { code: maybeText(), name: maybeText() } },
         subscription_status: { type: ["string", "null"], enum: ["trialing", "active", "past_due", null], description: "The own subscription of the workspace; null when the agency covers it or it has none" },
+        paused, paused_reason: pausedReason,
         created_date: date(),
     },
 });
@@ -72,11 +78,12 @@ export const CLIENT_OVERVIEW = namedSchema("ClientOverview", {
     required: ["totals", "items"],
     properties: {
         totals: {
-            type: "object", required: ["clients", "by_status", "members", "by_plan"],
+            type: "object", required: ["clients", "by_status", "paused", "members", "by_plan"],
             description: "Over every workspace of the agency, not only the page",
             properties: {
                 clients: { type: "integer" },
                 by_status: { type: "object", additionalProperties: { type: "integer" }, description: "Workspaces per state (active, suspended, closed)" },
+                paused: { type: "integer", description: "2.1p: how many workspaces are paused" },
                 members: { type: "integer", description: "Active members of all the workspaces together" },
                 by_plan: { type: "array", items: { type: "object", required: ["plan_code", "plan_name", "count"], properties: { plan_code: maybeText(), plan_name: maybeText("The name of the plan (null without a plan or when it no longer exists): show this, never the code"), count: { type: "integer" } } } },
             },
@@ -88,12 +95,13 @@ export const CLIENT_OVERVIEW = namedSchema("ClientOverview", {
 /** A workspace the person may enter through their agency (GET /me/client_workspaces). */
 export const ENTERABLE_CLIENT = namedSchema("EnterableClientWorkspace", {
     type: "object",
-    required: ["id", "name", "status", "agency_id", "agency_name", "agency_role", "client_role"],
+    required: ["id", "name", "status", "agency_id", "agency_name", "agency_role", "client_role", "paused"],
     properties: {
         id: text("Enter it with POST /me/organization { organization_id }"), name: text(), status: { type: "string", enum: ["active", "suspended"] },
         agency_id: text(), agency_name: text(),
         agency_role: text("The role of the person in the agency"),
         client_role: text("The role the rule of the agency gives them inside the workspace"),
+        paused: { type: "boolean", description: "2.1p: true: the workspace is paused; it is listed, but entering it answers 409 workspace_paused" },
     },
 });
 

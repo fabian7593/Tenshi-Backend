@@ -101,6 +101,8 @@ export interface AgencyAccess {
     clientId: string;
     clientName: string;
     clientStatus: "active" | "suspended";
+    /** 2.1p: the workspace is paused (nobody enters it until it is resumed) */
+    clientPaused: boolean;
 }
 
 async function managerOf(manager: EntityManager | null): Promise<EntityManager> {
@@ -115,7 +117,7 @@ async function managerOf(manager: EntityManager | null): Promise<EntityManager> 
 export async function agencyAccessOf(userId: string, clientId: string, manager: EntityManager | null = null): Promise<AgencyAccess | null> {
     if (!agencyEnabled()) return null;
     const rows: any[] = await (await managerOf(manager)).query(
-        "SELECT c.id, c.name, c.status, c.parent_id, c.transferred_at, c.collaborator_role, m.role_code AS agency_role, r.client_role_code, r.scope, " +
+        "SELECT c.id, c.name, c.status, c.parent_id, c.transferred_at, c.collaborator_role, c.paused_at, m.role_code AS agency_role, r.client_role_code, r.scope, " +
         "EXISTS (SELECT 1 FROM organization_client_assignments x WHERE x.client_id = c.id AND x.user_id = ? AND x.is_deleted = 0) AS assigned " +
         "FROM organizations c " +
         "INNER JOIN organizations a ON a.id = c.parent_id AND a.status = 'active' AND a.is_deleted = 0 AND a.parent_id IS NULL " +
@@ -147,6 +149,7 @@ export async function agencyAccessOf(userId: string, clientId: string, manager: 
     return {
         agencyId: String(row.parent_id), agencyRole: String(row.agency_role), roleCode,
         clientId: String(row.id), clientName: String(row.name), clientStatus: row.status === "suspended" ? "suspended" : "active",
+        clientPaused: row.paused_at !== null && row.paused_at !== undefined,
     };
 }
 
@@ -161,13 +164,14 @@ export interface EffectiveMembership extends ActiveMembership {
  * agency while the agency still owns the workspace (isAgencyTeamOf): their direct row, if one exists, is hidden from the client and is
  * ignored here, so they only ever enter through the rule. After the transfer every direct row counts (it is a decision of the client:
  * the transfer removed the rows of the agency people), and what the agency team gets is only what the client left them.
+ * A paused client workspace (2.1p) gives null to everyone: nobody enters it, and a token of it gets no new one.
  */
 export async function effectiveMembershipIn(userId: string, organizationId: string, manager: EntityManager | null = null): Promise<EffectiveMembership | null> {
     const direct = await activeMembershipIn(userId, organizationId, manager);
-    if (direct !== null && !(await isAgencyTeamOf(userId, organizationId, manager))) return { ...direct, viaAgency: null };
+    if (direct !== null && !(await isAgencyTeamOf(userId, organizationId, manager))) return direct.paused ? null : { ...direct, viaAgency: null };
     const access = await agencyAccessOf(userId, organizationId, manager);
-    if (access === null || access.clientStatus !== "active") return null;
-    return { id: access.clientId, roleCode: access.roleCode, name: access.clientName, lastUsedAt: null, viaAgency: access };
+    if (access === null || access.clientStatus !== "active" || access.clientPaused) return null;
+    return { id: access.clientId, roleCode: access.roleCode, name: access.clientName, lastUsedAt: null, paused: false, viaAgency: access };
 }
 
 /**
@@ -202,7 +206,8 @@ export async function lockAccessFacts(manager: EntityManager, userId: string, or
  */
 export async function loginOrganizationOf(userId: string): Promise<OrganizationClaim | null> {
     for (const membership of await activeMembershipsOf(userId)) {
-        if (!(await isAgencyTeamOf(userId, membership.id))) return { id: membership.id, roleCode: membership.roleCode };
+        // 2.1p: a paused client workspace is never the company of a login
+        if (!membership.paused && !(await isAgencyTeamOf(userId, membership.id))) return { id: membership.id, roleCode: membership.roleCode };
     }
     return null;
 }
@@ -266,34 +271,29 @@ export function hiddenAgencyPeopleSql(alias: string): string {
         `AND hm.status <> 'removed' AND hm.is_deleted = 0 WHERE hc.id = ${alias}.organization_id AND hc.parent_id IS NOT NULL AND hc.transferred_at IS NULL)`;
 }
 
-/** How the active company looks to the person in GET /me/context (the client people always see "standard": nothing of the agency). */
-export interface AgencyContext {
-    kind: "standard" | "agency" | "client";
-    /** Only for the people of an agency inside one of its workspaces */
-    access: { agency_id: string; agency_name: string; agency_role: string } | null;
+/** What a person of an agency sees of it inside one of its workspaces (GET /me/context agency_access). */
+export interface AgencyTeamAccess {
+    agency_id: string;
+    agency_name: string;
+    agency_role: string;
 }
 
 /**
- * The agency view of [organizationId] for [userId]: "agency" when the company has client workspaces; "client" only for a person who entered
- * it through its agency (with the agency and the role they have there); "standard" for everybody else, so the people of a client learn
- * nothing about the agency. With the shape off it is always standard.
+ * The agency access of [userId] inside the client workspace [organizationId]: only for a person who entered it through its agency (the
+ * agency and the role they have there); null for everybody else, so the people of a client learn nothing about the agency. With the shape
+ * off it is null. The KIND of a company is worked out in one place for every route (builtin/organization/utils/OrganizationKinds.ts).
  */
-export async function agencyContextOf(userId: string, organizationId: string, manager: EntityManager | null = null): Promise<AgencyContext> {
-    const standard: AgencyContext = { kind: "standard", access: null };
-    if (!agencyEnabled()) return standard;
+export async function agencyTeamAccessOf(userId: string, organizationId: string, manager: EntityManager | null = null): Promise<AgencyTeamAccess | null> {
+    if (!agencyEnabled()) return null;
     const em = await managerOf(manager);
     const rows: Array<{ parent_id: string | null }> = await em.query("SELECT parent_id FROM organizations WHERE id = ? AND is_deleted = 0 LIMIT 1", [organizationId]);
-    if (rows.length === 0) return standard;
-    if (rows[0].parent_id === null) {
-        const children: Array<{ n: unknown }> = await em.query("SELECT COUNT(*) AS n FROM organizations WHERE parent_id = ? AND is_deleted = 0", [organizationId]);
-        return Number(children[0]?.n ?? 0) > 0 ? { kind: "agency", access: null } : standard;
-    }
+    if (rows.length === 0 || rows[0].parent_id === null) return null;
     const direct = await activeMembershipIn(userId, organizationId, em);
-    if (direct !== null && !(await isAgencyTeamOf(userId, organizationId, em))) return standard;
+    if (direct !== null && !(await isAgencyTeamOf(userId, organizationId, em))) return null;
     const via = await agencyAccessOf(userId, organizationId, em);
-    if (via === null) return standard;
+    if (via === null) return null;
     const agency: Array<{ name: string }> = await em.query("SELECT name FROM organizations WHERE id = ? LIMIT 1", [via.agencyId]);
-    return { kind: "client", access: { agency_id: via.agencyId, agency_name: String(agency[0]?.name ?? ""), agency_role: via.agencyRole } };
+    return { agency_id: via.agencyId, agency_name: String(agency[0]?.name ?? ""), agency_role: via.agencyRole };
 }
 
 /** The FROM and WHERE of enterableClientsOf (fixed text; the person is the only parameter). */
@@ -316,6 +316,8 @@ export interface EnterableClient {
     /** The role of the person in the agency, and the role the rule gives them in the workspace (before a collaborator role narrows it) */
     agency_role: string;
     client_role: string;
+    /** 2.1p: the workspace is paused (listed so the person knows it exists, but switching into it answers 409 workspace_paused) */
+    paused: boolean;
 }
 
 /**
@@ -327,13 +329,13 @@ export async function enterableClientsOf(userId: string, page: number, size: num
     const em = await managerOf(manager);
     const [count] = await em.query("SELECT COUNT(*) AS n " + ENTERABLE_FROM, [userId]);
     const rows: any[] = await em.query(
-        "SELECT c.id, c.name, c.status, a.id AS agency_id, a.name AS agency_name, m.role_code AS agency_role, r.client_role_code " + ENTERABLE_FROM +
+        "SELECT c.id, c.name, c.status, c.paused_at, a.id AS agency_id, a.name AS agency_name, m.role_code AS agency_role, r.client_role_code " + ENTERABLE_FROM +
         " ORDER BY c.name, c.id LIMIT ? OFFSET ?", [userId, size, (page - 1) * size]);
     return {
         total: Number(count?.n ?? 0),
         rows: rows.map(row => ({
             id: String(row.id), name: String(row.name), status: String(row.status), agency_id: String(row.agency_id), agency_name: String(row.agency_name),
-            agency_role: String(row.agency_role), client_role: String(row.client_role_code),
+            agency_role: String(row.agency_role), client_role: String(row.client_role_code), paused: row.paused_at !== null && row.paused_at !== undefined,
         })),
     };
 }

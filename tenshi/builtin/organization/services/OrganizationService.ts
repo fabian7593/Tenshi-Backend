@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { EntityManager } from "typeorm";
 import { config } from "@TenshiJS/index";
 import { Organization } from "@TenshiJS/entity/Organization";
 import { User } from "@TenshiJS/entity/User";
@@ -13,7 +14,7 @@ import { assertKeepsAnActiveOwner, ownerRoleCode } from "@TenshiJS/rbac/RoleGuar
 import { isSuperAdminRole } from "@TenshiJS/rbac/SuperAdmin";
 import { runWithTenant } from "@TenshiJS/tenancy/TenantContext";
 import { MyMembership, activeMembershipIn, myMembershipsOf, touchMembership } from "@TenshiJS/tenancy/Memberships";
-import { AgencyAccess, agencyAccessOf, effectiveMembershipIn, lockAccessFacts } from "@TenshiJS/tenancy/AgencyAccess";
+import { AgencyAccess, agencyAccessOf, effectiveMembershipIn, isAgencyTeamOf, lockAccessFacts } from "@TenshiJS/tenancy/AgencyAccess";
 import { endAgencyTeamSessions } from "@TenshiJS/builtin/organization/services/AgencySessions";
 import { OrganizationClaim } from "@TenshiJS/tenancy/TenantClaims";
 import { markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
@@ -27,6 +28,7 @@ import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/Organiz
 import { OrganizationBrandingService } from "@TenshiJS/builtin/organization/services/OrganizationBranding";
 import { assertCanOwnAnother } from "@TenshiJS/builtin/organization/services/OrganizationCreation";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
+import { OrganizationKind } from "@TenshiJS/builtin/organization/utils/OrganizationKinds";
 
 /*
     The organizations (multi-tenant): create one (its creator is its first owner), rename
@@ -162,6 +164,9 @@ export class OrganizationService {
                 if (membership !== null) {
                     organization = { id: target, roleCode: membership.roleCode };
                     viaAgency = membership.viaAgency;
+                } else if (await this.pausedFor(userId, target, platformAdmin, manager)) {
+                    // 2.1p: nobody enters a paused client workspace, the platform super admin neither (its data stays as it was)
+                    throw organizationRule("workspace_paused", ConstMessagesJson.WORKSPACE_PAUSED);
                 } else if (platformAdmin) {
                     // A suspended company is entered as support (POST /organization/support_session), never by switching
                     await this.activeOrganization(target);
@@ -202,6 +207,21 @@ export class OrganizationService {
     }
 
     /**
+     * 2.1p: whether [target] is a paused client workspace that [userId] would enter if it were not paused (a direct active member, a person
+     * of the agency whose rule reaches it, or the platform super admin). Anybody else gets the usual not_member: the pause tells nothing.
+     */
+    private async pausedFor(userId: string, target: string, platformAdmin: boolean, manager: EntityManager): Promise<boolean> {
+        const rows: Array<{ paused_at: unknown }> = await manager.query(
+            "SELECT paused_at FROM organizations WHERE id = ? AND status = 'active' AND is_deleted = 0 LIMIT 1", [target]);
+        if (rows.length === 0 || rows[0].paused_at === null || rows[0].paused_at === undefined) return false;
+        if (platformAdmin) return true;
+        const direct = await activeMembershipIn(userId, target, manager);
+        if (direct !== null && !(await isAgencyTeamOf(userId, target, manager))) return true;
+        const access = await agencyAccessOf(userId, target, manager);
+        return access !== null && access.clientStatus === "active";
+    }
+
+    /**
      * POST /me/organization/leave: the member [userId] leaves [organizationId] on their own (the row stays as removed; nothing
      * else is deleted). The last active owner cannot leave (409 last_owner: hand the ownership over first). The sessions of
      * the person in that organization end.
@@ -226,14 +246,19 @@ export class OrganizationService {
         return { organization_id: organizationId, left: true };
     }
 
-    /** The answer of GET /me/organizations ([current] marks the organization of the token; [roleName] is the name of its role there). */
-    static toResponse(membership: MyMembership, current: string | null, roleName: string | null): any {
+    /**
+     * The answer of GET /me/organizations ([current] marks the organization of the token; [roleName] is the name of its role there;
+     * [kind] what kind of company it is for this person, 2.1p: OrganizationKinds).
+     */
+    static toResponse(membership: MyMembership, current: string | null, roleName: string | null,
+                      kind: OrganizationKind = { kind: "standard", agency: null, paused: membership.paused === true }): any {
         return {
             organization_id: membership.id, name: membership.name, role_code: membership.roleCode, role_name: roleName,
             last_used_at: membership.lastUsedAt, current: membership.id === current,
             status: membership.status,
             // Only the owner of a suspended company is told why
             suspended_reason: membership.status === "suspended" && membership.roleCode === ownerRoleCode() ? membership.suspendedReason : null,
+            kind: kind.kind, agency: kind.agency, paused: kind.paused,
         };
     }
 

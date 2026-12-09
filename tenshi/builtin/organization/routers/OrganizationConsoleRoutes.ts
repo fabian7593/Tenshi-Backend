@@ -2,7 +2,7 @@ import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes
 import OrganizationDTO from "@TenshiJS/builtin/organization/dtos/OrganizationDTO";
 import OrganizationConsoleController from "@TenshiJS/builtin/organization/controllers/OrganizationConsoleController";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
-import { ORGANIZATION_LIST_ROW, REACTIVATE_RESULT, SUPPORT_SESSION, SUPPORT_VISIT, SUSPEND_RESULT } from "@TenshiJS/builtin/organization/OrganizationSchemas";
+import { CONSOLE_MEMBER, ORGANIZATION_LIST_ROW, REACTIVATE_RESULT, SUPPORT_SESSION, SUPPORT_VISIT, SUSPEND_RESULT } from "@TenshiJS/builtin/organization/OrganizationSchemas";
 
 /**
  * The platform console of the companies (multi-tenant): the super admin reads one company, suspends and reactivates it and
@@ -14,6 +14,7 @@ import { ORGANIZATION_LIST_ROW, REACTIVATE_RESULT, SUPPORT_SESSION, SUPPORT_VISI
  *   POST /organization/support_session?id=      { reason }: enter it as support          (organization.support_access; 404 while TENANCY.SUPPORT_ACCESS is off)
  *   POST /organization/support_session/end      end the visit                            (any JWT of a visit)
  *   GET  /organization/support_visits           who entered the active company as support (organization.update)
+ *   GET  /organization/console/:id/members      (2.1p) the members of any company        (organization.get_all, the platform)
  *
  * TENANCY.SUPPORT_ACCESS and TENANCY.SUPPORT_SESSION_MINUTES are deployment config, never a screen.
  */
@@ -32,7 +33,7 @@ class OrganizationConsoleRoutes extends GenericRoutes {
     protected initializeRoutes() {
         const base = this.getRouterName();
         const controller = () => this.getController() as OrganizationConsoleController;
-        const { SUSPEND, SUPPORT_ACCESS, UPDATE } = ORGANIZATION_PERMISSIONS;
+        const { LIST, SUSPEND, SUPPORT_ACCESS, UPDATE } = ORGANIZATION_PERMISSIONS;
 
         // The route reads the id itself: the platform reads any company, everyone else only the active one (404 otherwise)
         this.router.get(`${base}/get`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getOrganization")));
@@ -42,6 +43,7 @@ class OrganizationConsoleRoutes extends GenericRoutes {
             controller().startSupport(this.handler(req, res, "startSupportSession", SUPPORT_ACCESS)));
         this.router.post(`${base}/support_session/end`, (req: Request, res: Response) => controller().endSupport(this.handler(req, res, "endSupportSession")));
         this.router.get(`${base}/support_visits`, (req: Request, res: Response) => controller().visits(this.handler(req, res, "listSupportVisits", UPDATE)));
+        this.router.get(`${base}/console/:id/members`, (req: Request, res: Response) => controller().members(this.handler(req, res, "listConsoleMembers", LIST)));
 
         const id = "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70";
         const idQuery = { id: { type: "string", format: "uuid", description: "The id of the organization" } };
@@ -56,7 +58,20 @@ class OrganizationConsoleRoutes extends GenericRoutes {
                 id, name: "Example Inc.", status: "suspended", created_by: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", closed_date: null, closing_at: null,
                 suspended_at: "2026-12-10T08:00:00.000Z", suspended_reason: "Chargeback under review", created_date: "2026-01-15T10:30:00.000Z", updated_date: "2026-12-10T08:00:00.000Z",
                 members_count: 4, plan_code: "pro", plan_name: "Pro", subscription_status: "active", credit_balance: 120,
+                owner: { id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", name: "Ana Rojas", email: "ana.rojas@example.com" }, owners_count: 1, kind: "standard", agency: null, paused: false,
             },
+        });
+        this.describe("get", `${base}/console/:id/members`, {
+            summary: "The members of any company, for the platform console (name, email, role, state and its motive, when they joined)",
+            description: "Only the platform (organization.get_all); anyone else gets 403. An id that does not exist answers 404 not_found. Without ?status= the active and suspended members " +
+                "(?status=removed lists the removed ones); ?q= searches the first name, the last name and the email. The oldest first, paged. suspended_reason plan_limit: the plan of the " +
+                "company shrank (2.1p). The platform sees every member, the people of an agency inside its workspaces too.",
+            query: { id: { type: "string", format: "uuid", description: "The id of the organization" }, q: { type: "string" },
+                     status: { type: "string", enum: ["active", "suspended", "removed"] }, page: { type: "integer" }, size: { type: "integer" } },
+            queryRequired: ["id"],
+            response: { type: "array", items: CONSOLE_MEMBER },
+            responseExample: [{ id: 7, user_id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", first_name: "Ana", last_name: "Rojas", email: "ana.rojas@example.com",
+                                role_code: "org_owner", role_name: "Organization owner", status: "active", suspended_reason: null, joined_at: "2026-01-15T10:30:00.000Z" }],
         });
         this.describe("post", `${base}/suspend`, {
             summary: "Suspend a company (the platform super admin)",

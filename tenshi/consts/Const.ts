@@ -245,6 +245,9 @@ export class ConstMessagesJson {
     public static readonly AGENCY_ASSIGNMENT_ADDED: string = "AGENCY_ASSIGNMENT_ADDED";
     public static readonly AGENCY_ASSIGNMENT_REMOVED: string = "AGENCY_ASSIGNMENT_REMOVED";
     public static readonly AGENCY_CLIENT_TRANSFERRED: string = "AGENCY_CLIENT_TRANSFERRED";
+    public static readonly AGENCY_CLIENT_PAUSED: string = "AGENCY_CLIENT_PAUSED";
+    public static readonly ORGANIZATION_CONSOLE_MEMBERS: string = "ORGANIZATION_CONSOLE_MEMBERS";
+    public static readonly AGENCY_CLIENT_RESUMED: string = "AGENCY_CLIENT_RESUMED";
     public static readonly AGENCY_ACCESS: string = "AGENCY_ACCESS";
     public static readonly AGENCY_ACCESS_UPDATED: string = "AGENCY_ACCESS_UPDATED";
     public static readonly AGENCY_ACCESS_REMOVED: string = "AGENCY_ACCESS_REMOVED";
@@ -295,6 +298,9 @@ export class ConstMessagesJson {
     public static readonly SUPPORT_VISIT_ENDED: string = "SUPPORT_VISIT_ENDED";
     public static readonly SESSION_ORGANIZATION_SUSPENDED: string = "SESSION_ORGANIZATION_SUSPENDED";
     public static readonly SESSION_ORGANIZATION_CLOSED: string = "SESSION_ORGANIZATION_CLOSED";
+    public static readonly SESSION_WORKSPACE_PAUSED: string = "SESSION_WORKSPACE_PAUSED";
+    public static readonly WORKSPACE_PAUSED: string = "WORKSPACE_PAUSED";
+    public static readonly WORKSPACE_NOT_PAUSED: string = "WORKSPACE_NOT_PAUSED";
     public static readonly ACCOUNT_NOT_CONFIRMED: string = "ACCOUNT_NOT_CONFIRMED";
     public static readonly ACCOUNT_SUSPENDED: string = "ACCOUNT_SUSPENDED";
     public static readonly CAPABILITIES_SUCCESS: string = "CAPABILITIES_SUCCESS";

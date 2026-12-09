@@ -308,6 +308,7 @@ export interface EnterableClientWorkspace {
     agency_name: string;
     agency_role: string;
     client_role: string;
+    paused: boolean;
 }
 
 export interface SessionContext {
@@ -410,6 +411,9 @@ export interface MyOrganization {
     role_name: string | null;
     last_used_at: string | null;
     current: boolean;
+    kind: string;
+    agency: { id: string; name: string } | null;
+    paused: boolean;
 }
 
 export interface PaymentsList {
@@ -569,6 +573,7 @@ export interface CurrentSubscription {
 }
 
 export interface ChangeQuote {
+    over: Array<PlanFitOver>;
     kind: string;
     applies: string;
     in_trial: boolean;
@@ -586,6 +591,12 @@ export interface ChangeQuote {
     effective_at: string;
     new_period_start: string;
     new_period_end: string;
+}
+
+export interface PlanFit {
+    plan_code: string;
+    fits: boolean;
+    over: Array<PlanFitOver>;
 }
 
 export interface ResumeResult {
@@ -663,6 +674,7 @@ export interface OrganizationMember {
     email: string | null;
     role_code: string;
     status: string;
+    suspended_reason: string | null;
     added_by: string | null;
     last_used_at: string | null;
     created_date: string;
@@ -751,6 +763,8 @@ export interface ClientWorkspace {
     slug: string | null;
     transferred: boolean;
     collaborator_role: string | null;
+    paused: boolean;
+    paused_reason: string | null;
     created_date: string;
 }
 
@@ -764,7 +778,7 @@ export interface ClientAssignment {
 }
 
 export interface ClientOverview {
-    totals: { clients: number; by_status: Record<string, unknown>; members: number; by_plan: Array<{ plan_code: string | null; plan_name: string | null; count: number }> };
+    totals: { clients: number; by_status: Record<string, unknown>; paused: number; members: number; by_plan: Array<{ plan_code: string | null; plan_name: string | null; count: number }> };
     items: Array<ClientOverviewItem>;
 }
 
@@ -786,6 +800,19 @@ export interface OrganizationCloseUndo {
     id: string;
     status: string;
     subscription_resumed: boolean;
+}
+
+export interface ConsoleMember {
+    id: number;
+    user_id: string;
+    first_name: string | null;
+    last_name: string | null;
+    email: string | null;
+    role_code: string;
+    role_name: string | null;
+    status: string;
+    suspended_reason: string | null;
+    joined_at: string;
 }
 
 export interface OrganizationCloseResult {
@@ -812,6 +839,11 @@ export interface OrganizationListRow {
     plan_name: string | null;
     subscription_status: string | null;
     credit_balance: number | null;
+    owner: { id: string; name: string; email: string } | null;
+    owners_count: number;
+    kind: string;
+    agency: { id: string; name: string } | null;
+    paused: boolean;
 }
 
 export interface OrganizationReactivateResult {
@@ -1013,7 +1045,17 @@ export interface ClientOverviewItem {
     members: { used: number; limit: number | null };
     plan: { code: string | null; name: string | null };
     subscription_status: string | null;
+    paused: boolean;
+    paused_reason: string | null;
     created_date: string;
+}
+
+export interface PlanFitOver {
+    metric: string;
+    limit: number;
+    used: number;
+    members: number;
+    invitations: number;
 }
 
 export interface SubscriptionChange {
@@ -1529,9 +1571,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/embeddings/status");
     }
 
-    /** A sample route that spends 1 of the quota matches_per_week (402 when the plan has no more) */
-    postExamplesQuotaMatch(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("POST", "/examples/quota/match");
+    /** A sample route that spends 1 of the quota exports_per_month (402 when the plan has no more) */
+    postExamplesQuotaExport(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/examples/quota/export");
     }
 
     /** GET /extractions */
@@ -1899,6 +1941,11 @@ export class TenshiClient {
         return this.request<ApiEnvelope<ChangeQuote>>("GET", "/me/subscription/change/quote", options);
     }
 
+    /** Whether what the company has active fits a plan (its members and pending invitations, its client workspaces), changing nothing */
+    getMeSubscriptionFit(options?: { query?: { plan_code?: string } }): Promise<ApiEnvelope<PlanFit>> {
+        return this.request<ApiEnvelope<PlanFit>>("GET", "/me/subscription/fit", options);
+    }
+
     /** Pay one more period of the current subscription (the notice "pay your next period" leads here) */
     postMeSubscriptionRenew(options: { headers: { "Idempotency-Key": string }; body: { provider: string; flow: string; payment_method_token: string; manual_method: string; coupon_code: string } }): Promise<ApiEnvelope<SubscribeResult>> {
         return this.request<ApiEnvelope<SubscribeResult>>("POST", "/me/subscription/renew", options);
@@ -2139,6 +2186,16 @@ export class TenshiClient {
         return this.request<ApiEnvelope<Array<ClientAssignment>>>("DELETE", "/organization/clients/{id}/assignments", options);
     }
 
+    /** Pause a client workspace: nobody enters it, it does not count against client_workspaces, and nothing is deleted */
+    postOrganizationClientsByIdPause(options: { params: { id: string }; query: { id: string } }): Promise<ApiEnvelope<ClientWorkspace>> {
+        return this.request<ApiEnvelope<ClientWorkspace>>("POST", "/organization/clients/{id}/pause", options);
+    }
+
+    /** Resume a paused client workspace (paused by hand or by the plan) */
+    postOrganizationClientsByIdResume(options: { params: { id: string }; query: { id: string } }): Promise<ApiEnvelope<ClientWorkspace>> {
+        return this.request<ApiEnvelope<ClientWorkspace>>("POST", "/organization/clients/{id}/resume", options);
+    }
+
     /** Hand a client workspace over to its client: a person of the client becomes its owner */
     postOrganizationClientsByIdTransfer(options: { params: { id: string }; query: { id: string }; body: { email: string; user_id: string; confirm: string } }): Promise<ApiEnvelope<ClientWorkspace>> {
         return this.request<ApiEnvelope<ClientWorkspace>>("POST", "/organization/clients/{id}/transfer", options);
@@ -2159,6 +2216,11 @@ export class TenshiClient {
         return this.request<ApiEnvelope<OrganizationCloseUndo>>("POST", "/organization/close_undo", options);
     }
 
+    /** The members of any company, for the platform console (name, email, role, state and its motive, when they joined) */
+    getOrganizationConsoleByIdMembers(options: { params: { id: string }; query: { id: string; q?: string; status?: string; page?: number; size?: number } }): Promise<ApiEnvelope<Array<ConsoleMember>>> {
+        return this.request<ApiEnvelope<Array<ConsoleMember>>>("GET", "/organization/console/{id}/members", options);
+    }
+
     /** Close the organization: on the last paid day when a period is paid ahead, at once otherwise */
     deleteOrganizationDelete(): Promise<ApiEnvelope<OrganizationCloseResult>> {
         return this.request<ApiEnvelope<OrganizationCloseResult>>("DELETE", "/organization/delete");
@@ -2174,8 +2236,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<OrganizationListRow>>("GET", "/organization/get", options);
     }
 
-    /** Every organization of the platform, with its members, plan, subscription state and credit balance */
-    getOrganizationGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<OrganizationListRow>>> {
+    /** Every organization of the platform, with its members, plan, subscription state, credit balance, owner and kind */
+    getOrganizationGetAll(options?: { query?: { kind?: string; sort?: string; order?: string; q?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<OrganizationListRow>>> {
         return this.request<ApiEnvelope<Array<OrganizationListRow>>>("GET", "/organization/get_all", options);
     }
 

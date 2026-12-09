@@ -18,7 +18,9 @@ export type SessionEndReason =
   // in it, or the organization was closed
   | "organization_switched" | "organization_removed" | "organization_role_changed" | "organization_closed"
   // The platform console: the organization was suspended, or a support visit ended (by itself, by the super admin or by a new visit)
-  | "organization_suspended" | "support_ended";
+  | "organization_suspended" | "support_ended"
+  // 2.1p: the client workspace of the session was paused (the plan of its agency shrank, or the agency paused it)
+  | "workspace_paused";
 
 /**
  * One session of a user (table user_sessions): from a login until its logout, its revocation or

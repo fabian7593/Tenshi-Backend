@@ -8,6 +8,7 @@ import { registerWelcomeNotification } from "@TenshiJS/builtin/notification/subs
 import { registerOrganizationClosingNotices } from "@TenshiJS/builtin/notification/subscribers/OrganizationClosingNotices";
 import { registerOrganizationSuspensionNotices } from "@TenshiJS/builtin/notification/subscribers/OrganizationSuspensionNotices";
 import { registerBillingNotices } from "@TenshiJS/builtin/notification/subscribers/BillingNotices";
+import { registerPlanFitNotices } from "@TenshiJS/builtin/notification/subscribers/PlanFitNotices";
 import { notificationPrivacyHandler } from "@TenshiJS/builtin/notification/privacy/NotificationPrivacy";
 
 /** Sample module notification: the notifications and what each user received (with the welcome one). */
@@ -26,6 +27,7 @@ export const notificationModule = defineModule({
         registerOrganizationClosingNotices(bus);
         registerOrganizationSuspensionNotices(bus);
         registerBillingNotices(bus);
+        registerPlanFitNotices(bus);
     },
     privacy: [notificationPrivacyHandler],
     permissions: [

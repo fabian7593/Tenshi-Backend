@@ -2660,7 +2660,7 @@
           "response": []
         },
         {
-          "name": "A sample route that spends 1 of the quota matches_per_week (402 when the plan has no more)",
+          "name": "A sample route that spends 1 of the quota exports_per_month (402 when the plan has no more)",
           "request": {
             "method": "POST",
             "header": [
@@ -2676,14 +2676,14 @@
               }
             ],
             "url": {
-              "raw": "{{host}}/examples/quota/match",
+              "raw": "{{host}}/examples/quota/export",
               "host": [
                 "{{host}}"
               ],
               "path": [
                 "examples",
                 "quota",
-                "match"
+                "export"
               ]
             }
           },
@@ -3019,7 +3019,7 @@
                 }
               }
             },
-            "description": "A plan with a free trial starts it for the owner (once per user, or once per owner account when PLANS.TRIAL_PER_OWNER_ACCOUNT is on). With PLANS.TRIAL_PAYMENT_METHOD \"end\" (GET /app/capabilities billing.trial_payment_method) the trial starts with no payment method and the answer has payment null. With \"start\" the answer has a payment of purpose trial_setup (amount 0): the client follows payment.next_action to save a payment method, nothing is charged, and the subscription becomes trialing only when the method is saved (until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing. Send trial: true when the person only asked for the free trial: if the owner cannot have it (it was used, even a second ago in another tab, or the price has none) the answer is 409 with data { reason: \"trial_not_available\" } and NO payment is made and no coupon is redeemed; without trial (or false) a plan whose trial is not available is paid. The same Idempotency-Key repeated after the trial started answers the trial again (200). While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it)."
+            "description": "A plan with a free trial starts it for the owner (once per user, or once per owner account when PLANS.TRIAL_PER_OWNER_ACCOUNT is on). With PLANS.TRIAL_PAYMENT_METHOD \"end\" (GET /app/capabilities billing.trial_payment_method) the trial starts with no payment method and the answer has payment null. With \"start\" the answer has a payment of purpose trial_setup (amount 0): the client follows payment.next_action to save a payment method, nothing is charged, and the subscription becomes trialing only when the method is saved (until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing. Send trial: true when the person only asked for the free trial: if the owner cannot have it (it was used, even a second ago in another tab, or the price has none) the answer is 409 with data { reason: \"trial_not_available\" } and NO payment is made and no coupon is redeemed; without trial (or false) a plan whose trial is not available is paid. A plan the company does not fit (its members and invitations, its client workspaces: GET /me/subscription/fit) answers 409 with data { reason: \"plan_over_limit\", over } and nothing is charged. The same Idempotency-Key repeated after the trial started answers the trial again (200). While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it)."
           },
           "response": []
         },
@@ -3104,7 +3104,7 @@
                 }
               }
             },
-            "description": "An upgrade with a charge answers a payment and its next_action; a downgrade waits for the end of the period (change.status \"scheduled\"). When the owner already paid the next period (before the end), a change now credits what was paid and not used: the unused part of the period in course plus the paid period. When that cannot be known exactly, or a downgrade would replace a paid one, it answers 409 with data { reason: \"next_period_paid\" } and the change can be made when the paid period starts. While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it)."
+            "description": "An upgrade with a charge answers a payment and its next_action; a downgrade waits for the end of the period (change.status \"scheduled\"). When the owner already paid the next period (before the end), a change now credits what was paid and not used: the unused part of the period in course plus the paid period. When that cannot be known exactly, or a downgrade would replace a paid one, it answers 409 with data { reason: \"next_period_paid\" } and the change can be made when the paid period starts. When what the company has active does not fit the new plan (GET /me/subscription/fit), it answers 409 with data { reason: \"plan_over_limit\", over } and nothing changes; a downgrade for the end of the period is checked when it is scheduled. While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it)."
           },
           "response": []
         },
@@ -3176,6 +3176,44 @@
               ]
             },
             "description": "Query price_id is the new price. It uses the same code as POST /me/subscription/change, so charge_now is what the change charges. applies is now (an upgrade, or a downgrade when PLANS.DOWNGRADE_AT_PERIOD_END is false) or period_end (a downgrade waits for the end of the period)."
+          },
+          "response": []
+        },
+        {
+          "name": "Whether what the company has active fits a plan (its members and pending invitations, its client workspaces), changing nothing",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/subscription/fit",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "subscription",
+                "fit"
+              ],
+              "query": [
+                {
+                  "key": "plan_code",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Query plan_code is the plan. Only the limits that count what exists now are read: members (with TENANCY.SEATS: active members plus pending invitations) and client_workspaces (with TENANCY.SUB_ACCOUNTS: the workspaces the agency owns, not paused, handed over nor closed); the quotas of a period never count. When fits is false, POST /me/subscription and POST /me/subscription/change to that plan answer 409 plan_over_limit with the same data.over: adjust first (remove or suspend people, cancel invitations, pause, hand over or close workspaces). Multi-tenant: needs organization.billing. Single mode: it always fits."
           },
           "response": []
         },
@@ -3446,7 +3484,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"code\": \"pro\",\n    \"name\": \"Pro\",\n    \"description\": \"For small teams\",\n    \"is_public\": true,\n    \"limits\": {\n        \"matches_per_week\": 50\n    },\n    \"features\": [\n        \"export\"\n    ],\n    \"credits\": {\n        \"ai\": 100\n    }\n}",
+              "raw": "{\n    \"code\": \"pro\",\n    \"name\": \"Pro\",\n    \"description\": \"For small teams\",\n    \"is_public\": true,\n    \"limits\": {\n        \"members\": 10,\n        \"exports_per_month\": 100\n    },\n    \"features\": [\n        \"branding\"\n    ],\n    \"credits\": {\n        \"ai\": 100\n    }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6033,7 +6071,7 @@
                 }
               ]
             },
-            "description": "Any JWT. Only what the rules of the agencies reach (scope all, or assigned and the person is assigned), and, after a transfer, only the workspaces whose client kept the agency. Enter one with POST /me/organization { organization_id }: the entry is audited. 404 sub_accounts_off with the switch off."
+            "description": "Any JWT. Only what the rules of the agencies reach (scope all, or assigned and the person is assigned), and, after a transfer, only the workspaces whose client kept the agency. Enter one with POST /me/organization { organization_id }: the entry is audited. A paused one is listed with paused true (entering it answers 409 workspace_paused). 404 sub_accounts_off with the switch off."
           },
           "response": []
         },
@@ -6293,7 +6331,7 @@
                 "organizations"
               ]
             },
-            "description": "A company the platform suspended is listed with status suspended (switching into it answers 403 organization_suspended); suspended_reason is told to its owner only."
+            "description": "A company the platform suspended is listed with status suspended (switching into it answers 403 organization_suspended); suspended_reason is told to its owner only. kind (agency, client or standard) and agency say what kind of company it is for this person; when any is agency the web also calls GET /me/client_workspaces. paused: a paused client workspace (switching into it answers 409 workspace_paused)."
           },
           "response": []
         },
@@ -7220,7 +7258,7 @@
                 }
               ]
             },
-            "description": "Each row has first_name, last_name and email of the account (null when it no longer exists). ?q searches first_name, last_name and email (each one on its own). ?sort= takes id, user_id, role_code, status, last_used_at, created_date, name (first name, then last name) or email. Without ?status= only the active and suspended members are listed (the total and the pages count only them); ?status=removed lists the removed ones (the history). Needs organization.member_read."
+            "description": "Each row has first_name, last_name and email of the account (null when it no longer exists). ?q searches first_name, last_name and email (each one on its own). ?sort= takes id, user_id, role_code, status, last_used_at, created_date, name (first name, then last name) or email. Without ?status= only the active and suspended members are listed (the total and the pages count only them); ?status=removed lists the removed ones (the history). A suspended member carries suspended_reason: plan_limit when the plan of the company shrank (it comes back by itself when the plan grows, the last suspended first), null when a person suspended it. Needs organization.member_read."
           },
           "response": []
         },
@@ -7947,7 +7985,7 @@
                 }
               ]
             },
-            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_read. The workspaces that were handed over show transferred true and the role the client left to the agency."
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_read. The workspaces that were handed over show transferred true and the role the client left to the agency. A paused one shows paused true and paused_reason (plan_limit: the plan of the agency shrank and it comes back by itself when the plan grows; manual: a person paused it)."
           },
           "response": []
         },
@@ -7986,7 +8024,7 @@
                 }
               }
             },
-            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_manage. The workspace starts with NO members and no owner: the rules of the agency (PUT /organization/agency_rules) decide who of the team enters, and the agency owner needs a rule for the owner role to enter. While the agency pays for its workspaces (TENANCY.SUB_ACCOUNT_BILLING = parent, billing on) the plan limit client_workspaces caps them: a plan without that limit allows none, and the refusal is 402 reason client_workspaces_limit with limit, used, plan and upgrade_available. With billing each there is no agency cap."
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_manage. The workspace starts with NO members and no owner: the rules of the agency (PUT /organization/agency_rules) decide who of the team enters. With the first workspace of an agency that has no rule, the system writes the rule of the owner role (owner -> the admin role, every workspace; audited with via system_default) unless TENANCY.AGENCY_OWNER_ACCESS is \"none\". With billing on, the plan limit client_workspaces caps them (paused ones do not count): a plan without that limit allows none, and the refusal is 402 reason client_workspaces_limit with limit, used, plan and upgrade_available. Without billing, TENANCY.MAX_CLIENT_WORKSPACES does."
           },
           "response": []
         },
@@ -8124,6 +8162,82 @@
           "response": []
         },
         {
+          "name": "Pause a client workspace: nobody enters it, it does not count against client_workspaces, and nothing is deleted",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/clients/{{client_id}}/pause?id={{organization_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "clients",
+                "{{client_id}}",
+                "pause"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{organization_id}}"
+                }
+              ]
+            },
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_manage and being able to enter the workspace (the owner of the agency, or a rule that reaches it; else 404). Every session inside ends (its members and the agency team; a refresh answers 401 workspace_paused) and switching into it answers 409 workspace_paused. paused_reason is manual: it never comes back by itself. The agency can still hand it over (that resumes it) or close it (DELETE /organization/delete?id=). 409 workspace_paused when it is paused already, client_already_transferred when it was handed over, organization_closed when it is closed."
+          },
+          "response": []
+        },
+        {
+          "name": "Resume a paused client workspace (paused by hand or by the plan)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/clients/{{client_id}}/resume?id={{organization_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "clients",
+                "{{client_id}}",
+                "resume"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{organization_id}}"
+                }
+              ]
+            },
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_manage and being able to enter the workspace. It needs a free client workspace in the plan of the agency: 402 client_workspaces_limit otherwise (pause another one first, or move to a plan with more). Its members are then fitted to the plan like any company. 409 workspace_not_paused when it is not paused."
+          },
+          "response": []
+        },
+        {
           "name": "Hand a client workspace over to its client: a person of the client becomes its owner",
           "request": {
             "method": "POST",
@@ -8166,7 +8280,7 @@
                 }
               }
             },
-            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_transfer (the owner of the agency). confirm must be the exact name of the workspace (written confirmation, 400 otherwise). The new owner is named by email or user_id (as in POST /organization_member/add) and must already be an ACTIVE MEMBER of the workspace, with a direct membership (invite them first): else 400 reason not_a_member, the same answer for a person who is not a member and for an email that has no account (it never tells which accounts exist); a person of the agency answers 400 reason agency_member. Their membership becomes the owner's; 409 organization_limit when they own TENANCY.MAX_OWNED_ORGANIZATIONS companies already. Nothing is deleted. The agency has NO access until the new owner decides (PUT or DELETE /organization/agency_access): its team's sessions in the workspace end now. From then on the workspace is not covered by the subscription of the agency (it uses its own plan, or the default), does not count against client_workspaces and no longer inherits the brand of the agency."
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_transfer (the owner of the agency). confirm must be the exact name of the workspace (written confirmation, 400 otherwise). The new owner is named by email or user_id (as in POST /organization_member/add) and must already be an ACTIVE MEMBER of the workspace, with a direct membership (invite them first): else 400 reason not_a_member, the same answer for a person who is not a member and for an email that has no account (it never tells which accounts exist); a person of the agency answers 400 reason agency_member. Their membership becomes the owner's; 409 organization_limit when they own TENANCY.MAX_OWNED_ORGANIZATIONS companies already. Nothing is deleted. The agency has NO access until the new owner decides (PUT or DELETE /organization/agency_access): its team's sessions in the workspace end now. From then on the workspace is not covered by the subscription of the agency (it uses its own plan, or the default), does not count against client_workspaces and no longer inherits the brand of the agency. A paused workspace can be handed over: the transfer resumes it."
           },
           "response": []
         },
@@ -8283,6 +8397,64 @@
           "response": []
         },
         {
+          "name": "The members of any company, for the platform console (name, email, role, state and its motive, when they joined)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/console/{{console_id}}/members?id={{organization_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "console",
+                "{{console_id}}",
+                "members"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{organization_id}}"
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Only the platform (organization.get_all); anyone else gets 403. An id that does not exist answers 404 not_found. Without ?status= the active and suspended members (?status=removed lists the removed ones); ?q= searches the first name, the last name and the email. The oldest first, paged. suspended_reason plan_limit: the plan of the company shrank (2.1p). The platform sees every member, the people of an agency inside its workspaces too."
+          },
+          "response": []
+        },
+        {
           "name": "Close the organization: on the last paid day when a period is paid ahead, at once otherwise",
           "request": {
             "method": "DELETE",
@@ -8308,7 +8480,7 @@
                 "delete"
               ]
             },
-            "description": "With a paid period left the answer has status closing_scheduled and closes_at: the recurring charges stop now, everyone keeps working until that day and the owner can undo it (POST /organization/close_undo). Without one (trial, free plan, past_due, lifetime) it closes at once (status closed, the sessions end, the credits left are lost). Nothing is ever deleted. Look first at GET /organization/close_preview."
+            "description": "With a paid period left the answer has status closing_scheduled and closes_at: the recurring charges stop now, everyone keeps working until that day and the owner can undo it (POST /organization/close_undo). Without one (trial, free plan, past_due, lifetime) it closes at once (status closed, the sessions end, the credits left are lost). Nothing is ever deleted. Look first at GET /organization/close_preview. With ?id= of a PAUSED client workspace its agency still owns, the agency (its active company) closes it from outside (2.1p: nobody can enter a paused workspace); any other company of someone else answers 404."
           },
           "response": []
         },
@@ -8395,7 +8567,7 @@
           "response": []
         },
         {
-          "name": "Every organization of the platform, with its members, plan, subscription state and credit balance",
+          "name": "Every organization of the platform, with its members, plan, subscription state, credit balance, owner and kind",
           "request": {
             "method": "GET",
             "header": [
@@ -8421,12 +8593,7 @@
               ],
               "query": [
                 {
-                  "key": "page",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "size",
+                  "key": "kind",
                   "value": "",
                   "disabled": true
                 },
@@ -8462,7 +8629,7 @@
                 }
               ]
             },
-            "description": "The numbers are read with grouped queries for the page (never one per row). credit_balance is only present when the credits module is on. ?status= takes active, suspended or closed; suspended_at and suspended_reason say when and why the platform suspended a company."
+            "description": "The numbers are read with grouped queries for the page (never one per row). credit_balance is only present when the credits module is on. ?status= takes active, suspended or closed; suspended_at and suspended_reason say when and why the platform suspended a company. 2.1p: owner is the oldest active owner (null when it has none) and owners_count how many it has; kind is what the company really is (agency, client or standard), with its agency and paused. ?kind= filters by kind (an unknown value is ignored, with a Warning header); ?q= searches the name and the email of its active owners. Without ?sort= the newest first. The members of one company: GET /organization/console/:id/members."
           },
           "response": []
         },
@@ -13135,6 +13302,10 @@
     },
     {
       "key": "code",
+      "value": ""
+    },
+    {
+      "key": "console_id",
       "value": ""
     },
     {

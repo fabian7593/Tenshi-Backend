@@ -49,6 +49,8 @@ export type OrganizationRuleCode =
     | "agency_member"         // 409: the person belongs to the agency that owns this workspace: they enter through it, never as a member of it
     | "client_not_transferred" // 409: the workspace was not handed over, so the client has nothing to decide
     | "client_already_transferred" // 409: the workspace was handed over already
+    | "workspace_paused"      // 409 (2.1p): the client workspace is paused: nobody enters it until it is resumed (or it is paused already)
+    | "workspace_not_paused"  // 409 (2.1p): the client workspace is not paused, so there is nothing to resume
 
 /** A rule of the organizations that refuses the request. The message is safe to show. */
 export class OrganizationRuleError extends RuleError<OrganizationRuleCode> {}

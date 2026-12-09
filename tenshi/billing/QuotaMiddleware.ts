@@ -8,7 +8,7 @@ import { quotaExceededData } from "tenshi/errors/RefusalReasons";
     A route that spends a quota of the plan of the user (put it after the JWT check: every route of
     the app has it unless it is public):
 
-        this.router.post("/matches", requireQuota("matches_per_week", 1), handler);
+        this.router.post("/exports", requireQuota("exports_per_month", 1), handler);
 
     Allowed: the request goes on, with the headers
         X-Quota-Limit, X-Quota-Remaining, X-Quota-Reset (ISO date of the next period; absent when it never resets)

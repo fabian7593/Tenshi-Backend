@@ -58,6 +58,7 @@ export type AuthRuleCode =
     | "support_visit_ended"   // the refresh token is of a support visit that ended (by its time, by hand, or the company was suspended or closed)
     | "organization_suspended" // the refresh token is of a session that ended because the platform suspended its company
     | "organization_closed"    // the refresh token is of a session that ended because its company was closed
+    | "workspace_paused"       // 2.1p: the refresh token is of a session that ended because its client workspace was paused
     | "required_fields"        // the body misses what the route needs
     | "consent_type_unknown"   // a consent of the register body is of an unknown type
     | "consents_required"      // the register body lacks a consent of PRIVACY.REQUIRED_CONSENTS at its current version
@@ -456,6 +457,7 @@ export class AuthService {
         const reason = await this.userSessions.endReasonOf(sessionId, userId);
         if (reason === "organization_suspended") return new AuthRuleError("organization_suspended", "The organization of the session is suspended");
         if (reason === "organization_closed") return new AuthRuleError("organization_closed", "The organization of the session is closed");
+        if (reason === "workspace_paused") return new AuthRuleError("workspace_paused", "The client workspace of the session is paused");
         return new AuthRuleError("invalid_token", "The session of the refresh token is closed");
     }
 

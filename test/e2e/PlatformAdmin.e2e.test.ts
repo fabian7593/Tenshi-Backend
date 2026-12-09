@@ -21,7 +21,8 @@ import { JobWorker } from '@TenshiJS/queue/JobWorker';
 import { FAKE_TOKENS } from '@TenshiJS/payments/providers/FakeProvider';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
-import { deleteBillingRecordsOf } from '../support/billing';
+import { deleteBillingRecordsOf, useSamplePlanQuota } from '../support/billing';
+import { getPlanCatalog } from '@TenshiJS/billing/PlanCatalog';
 
 /*
     The other pieces of 2c-2 end to end: the admin routes of the queue, the preferences of each user,
@@ -44,11 +45,14 @@ describeWithDb('e2e: queue admin, preferences, feature flags, and the privacy of
     const tokens: Record<string, string> = {};
     const ids: Record<string, string> = {};
     const as = (who: string) => ({ authorization: `Bearer ${tokens[who]}`, 'x-api-key': apiKey });
+    let undoSampleQuota: (() => Promise<void>) | null = null;
 
     beforeAll(async () => {
         jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async () => true);
         app = await createApp();
         const ds = await Database.getInstance();
+        undoSampleQuota = await useSamplePlanQuota(ds);
+        getPlanCatalog().invalidate();
         for (const who of ['customer', 'leaving']) {
             const user = await ds.getRepository(User).save(Object.assign(new User(), {
                 email: emailOf(who), first_name: 'Ana', last_name: `Ejemplo ${who}`, password: await hashPassword(PASSWORD),
@@ -89,6 +93,8 @@ describeWithDb('e2e: queue admin, preferences, feature flags, and the privacy of
         await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
         await ds.getRepository(User).delete({ id: In(Object.values(ids)) });
         await ds.getRepository(User).delete({ email: config.SUPER_ADMIN.USER_EMAIL, created_date: MoreThanOrEqual(startedAt) });
+        await undoSampleQuota?.();
+        getPlanCatalog().invalidate();
         await Database.closeConnection();
         jest.restoreAllMocks();
     });
@@ -151,21 +157,25 @@ describeWithDb('e2e: queue admin, preferences, feature flags, and the privacy of
             for_me: { ENABLED: true, ROLES: [], USERS: [ids.customer], PERCENTAGE: null },
             everybody: { ENABLED: true, ROLES: [], USERS: [], PERCENTAGE: null },
             nobody: { ENABLED: false, ROLES: [], USERS: [], PERCENTAGE: null },
-            priority_matching: { ENABLED: true, ROLES: [], USERS: [], PERCENTAGE: 0 },
+            branding: { ENABLED: true, ROLES: [], USERS: [], PERCENTAGE: 0 },
         } as any;
         expect((await api().get('/features').set(as('customer'))).body.data).toEqual({ features: ['everybody', 'for_me'], plan: 'free' });
         expect((await api().get('/features').set(as('admin'))).body.data.features).toEqual(['everybody', 'for_admins']);
-        // The plan pro includes priority_matching
+        // The sample plan pro includes branding
         await api().post('/me/subscription').set(as('customer')).set('Idempotency-Key', `${run}-customer-pro`)
             .send({ plan_code: 'pro', provider: 'fake', flow: 'direct', payment_method_token: FAKE_TOKENS.SUCCESS });
-        expect((await api().get('/features').set(as('customer'))).body.data).toEqual({ features: ['everybody', 'for_me', 'priority_matching'], plan: 'pro' });
+        const withPro = (await api().get('/features').set(as('customer'))).body.data;
+        expect(withPro.plan).toBe('pro');
+        expect(withPro.features).toEqual(expect.arrayContaining(['branding', 'everybody', 'for_me']));
+        expect(withPro.features).not.toEqual(expect.arrayContaining(['nobody']));
+        expect(withPro.features).not.toEqual(expect.arrayContaining(['for_admins']));
     });
 
     it('privacy: the export has the preferences and the billing; the deletion erases them and keeps the payments anonymized', async () => {
         await api().put('/me/preferences').set(as('leaving')).send({ theme: 'dark' });
         await api().post('/me/subscription').set(as('leaving')).set('Idempotency-Key', `${run}-leaving-pro`)
             .send({ plan_code: 'pro', provider: 'fake', flow: 'direct', payment_method_token: FAKE_TOKENS.SUCCESS });
-        await api().post('/examples/quota/match').set(as('leaving'));
+        await api().post('/examples/quota/export').set(as('leaving'));
         const exported = await api().get('/privacy/export').set(as('leaving'));
         expect(exported.status).toBe(200);
         const data = exported.body.data;
@@ -174,7 +184,7 @@ describeWithDb('e2e: queue admin, preferences, feature flags, and the privacy of
         expect(section('billing').subscriptions[0]).toEqual(expect.objectContaining({ plan_code: 'pro', status: 'active' }));
         expect(section('billing').payments[0]).toEqual(expect.objectContaining({ amount: 700, status: 'succeeded' }));
         expect(section('billing').payments[0]).not.toHaveProperty('next_action');
-        expect(section('billing').usage[0]).toEqual(expect.objectContaining({ metric: 'matches_per_week', count: 1 }));
+        expect(section('billing').usage[0]).toEqual(expect.objectContaining({ metric: 'exports_per_month', count: 1 }));
         expect(section('webhooks')).toEqual([]);
 
         const deleted = await api().delete('/privacy/account').set(as('leaving')).send({ password: PASSWORD });

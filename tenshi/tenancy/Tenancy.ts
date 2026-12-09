@@ -17,6 +17,7 @@ export type TenancyMode = "single" | "multi";
 
 const MODES: ReadonlyArray<string> = ["single", "multi"];
 const SUB_ACCOUNT_BILLINGS: ReadonlyArray<string> = ["parent", "each"];
+const AGENCY_OWNER_ACCESS: ReadonlyArray<string> = ["all", "none"];
 
 // The mode of this process, fixed at start (null before: the configuration in use decides)
 let modeAtStart: TenancyMode | null = null;
@@ -64,6 +65,11 @@ export function tenancyProblems(config: AppConfig): string[] {
     const cap = (config as any)?.TENANCY?.MAX_CLIENT_WORKSPACES;
     if (cap !== undefined && !(typeof cap === "number" && Number.isInteger(cap) && cap >= 0 && cap <= 10_000)) {
         return [`TENANCY.MAX_CLIENT_WORKSPACES must be a whole number from 0 to 10000 (0 = no limit)`];
+    }
+    // 2.1p: the rule the owners of an agency get with its first workspace ("all") or none ("none"); a typo never chooses for you
+    const ownerAccess = String((config as any)?.TENANCY?.AGENCY_OWNER_ACCESS ?? "all");
+    if (!AGENCY_OWNER_ACCESS.includes(ownerAccess)) {
+        return [`TENANCY.AGENCY_OWNER_ACCESS "${ownerAccess.slice(0, 30)}" must be "all" or "none"`];
     }
     return [];
 }

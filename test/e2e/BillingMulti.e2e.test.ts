@@ -17,7 +17,8 @@ import { FAKE_TOKENS } from '@TenshiJS/payments/providers/FakeProvider';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
 import { useDirectAdd } from '../support/directAdd';
-import { deleteBillingRecordsOf } from '../support/billing';
+import { deleteBillingRecordsOf, useSamplePlanQuota } from '../support/billing';
+import { getPlanCatalog } from '@TenshiJS/billing/PlanCatalog';
 import { grantForTest } from '../support/rbac';
 
 /*
@@ -48,6 +49,7 @@ describeWithDb('e2e B1 multi-tenant: the plan, the counters and the coupons belo
     let trialPlanId = 0;
     let keySequence = 0;
     const newKey = () => `${run}-key-${++keySequence}`;
+    let undoSampleQuota: (() => Promise<void>) | null = null;
 
     async function switchTo(who: string, organizationId: string) {
         const res = await api().post('/me/organization').set(as(who)).send({ organization_id: organizationId });
@@ -59,6 +61,8 @@ describeWithDb('e2e B1 multi-tenant: the plan, the counters and the coupons belo
         jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async () => true);
         app = await createApp();
         const ds = await Database.getInstance();
+        undoSampleQuota = await useSamplePlanQuota(ds);
+        getPlanCatalog().invalidate();
         for (const who of ['ownerA', 'ownerB', 'ownerC', 'memberA', 'adminA']) {
             const user = await ds.getRepository(User).save(Object.assign(new User(), {
                 email: emailOf(who), first_name: 'Ana', last_name: `Ejemplo ${who}`, password: await hashPassword(PASSWORD),
@@ -111,6 +115,8 @@ describeWithDb('e2e B1 multi-tenant: the plan, the counters and the coupons belo
         await ds.query('DELETE FROM user_sessions WHERE created_date >= ?', [startedAt]);
         await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
         await ds.getRepository(User).delete({ email: config.SUPER_ADMIN.USER_EMAIL, created_date: MoreThanOrEqual(startedAt) });
+        await undoSampleQuota?.();
+        getPlanCatalog().invalidate();
         await Database.closeConnection();
         jest.restoreAllMocks();
     });
@@ -135,11 +141,12 @@ describeWithDb('e2e B1 multi-tenant: the plan, the counters and the coupons belo
     });
 
     it('the counters are of the organization: A spends its own quota, B starts from zero', async () => {
-        expect((await api().post('/examples/quota/match').set(as('memberA'))).headers['x-quota-limit']).toBe('50');
-        expect((await api().post('/examples/quota/match').set(as('ownerA'))).headers['x-quota-remaining']).toBe('48');
-        const usageB = (await api().get('/me/usage').set(as('ownerB'))).body.data;
-        expect(usageB).toEqual({ plan: 'free', metrics: [expect.objectContaining({ metric: 'matches_per_week', used: 0, limit: 2 })] });
-        expect((await api().get('/me/usage').set(as('ownerA'))).body.data.metrics[0].used).toBe(2);
+        expect((await api().post('/examples/quota/export').set(as('memberA'))).headers['x-quota-limit']).toBe('100');
+        expect((await api().post('/examples/quota/export').set(as('ownerA'))).headers['x-quota-remaining']).toBe('98');
+        const exportsOf = async (who: string) => (await api().get('/me/usage').set(as(who))).body.data.metrics.find((metric: any) => metric.metric === 'exports_per_month');
+        expect((await api().get('/me/usage').set(as('ownerB'))).body.data.plan).toBe('free');
+        expect(await exportsOf('ownerB')).toEqual(expect.objectContaining({ used: 0, limit: 5 }));
+        expect((await exportsOf('ownerA')).used).toBe(2);
     });
 
     it('the coupons redeemed are of the organization: A redeems it once for all its members, B does not see it', async () => {

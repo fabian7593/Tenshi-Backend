@@ -37,6 +37,7 @@ export default class OrganizationMemberDTO implements IAdapterFromBody {
             email: person?.email ?? null,
             role_code: entity.role_code,
             status: entity.status,
+            suspended_reason: entity.status === "suspended" ? (entity.suspended_reason ?? null) : null,
             added_by: entity.added_by,
             last_used_at: entity.last_used_at,
             created_date: entity.created_date,

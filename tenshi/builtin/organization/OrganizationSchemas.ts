@@ -35,7 +35,7 @@ export const ORGANIZATION = namedSchema("OrganizationDetail", {
 export const ORGANIZATION_LIST_ROW = namedSchema("OrganizationListRow", {
     type: "object",
     required: ["id", "name", "status", "created_by", "closed_date", "closing_at", "suspended_at", "suspended_reason", "created_date", "updated_date",
-               "members_count", "plan_code", "plan_name", "subscription_status"],
+               "members_count", "plan_code", "plan_name", "subscription_status", "owner", "owners_count", "kind", "agency", "paused"],
     properties: {
         ...ORGANIZATION_FIELDS,
         members_count: { type: "integer", description: "Active members" },
@@ -43,13 +43,42 @@ export const ORGANIZATION_LIST_ROW = namedSchema("OrganizationListRow", {
         plan_name: maybeText(),
         subscription_status: { type: ["string", "null"], enum: ["trialing", "active", "past_due", null], description: "null: no current subscription" },
         credit_balance: { type: ["integer", "null"], description: "Credits left; only present when the credits module is on (null: it never had a wallet)" },
+        owner: {
+            type: ["object", "null"], required: ["id", "name", "email"],
+            description: "2.1p: the oldest active owner (null: none, like a client workspace its agency still owns)",
+            properties: { id: text(), name: text("First and last name of the account (empty when it has none)"), email: text() },
+        },
+        owners_count: { type: "integer", description: "2.1p: its active owners" },
+        kind: { type: "string", enum: ["standard", "agency", "client"],
+                description: "2.1p: agency (owns client workspaces or its plan allows them), client (a workspace its agency still owns), standard. GET /organization/get " +
+                    "answers the platform what it really is and anybody else what they see in GET /me/organizations" },
+        agency: { type: ["object", "null"], required: ["id", "name"], properties: { id: text(), name: text() }, description: "2.1p: the agency of a client workspace (kind client); null otherwise" },
+        paused: { type: "boolean", description: "2.1p: a paused client workspace (nobody enters it)" },
+    },
+});
+
+/** A member of any company, for the platform console (GET /organization/console/:id/members). */
+export const CONSOLE_MEMBER = namedSchema("ConsoleMember", {
+    type: "object",
+    required: ["id", "user_id", "first_name", "last_name", "email", "role_code", "role_name", "status", "suspended_reason", "joined_at"],
+    properties: {
+        id: { type: "integer", description: "The id of the membership" },
+        user_id: text(),
+        first_name: maybeText("From the account; null when it no longer exists"),
+        last_name: maybeText("From the account; null when it no longer exists"),
+        email: maybeText("From the account; null when it no longer exists"),
+        role_code: text(),
+        role_name: maybeText("The name of the role as that company sees it; null when the role no longer exists"),
+        status: { type: "string", enum: ["active", "suspended", "removed"] },
+        suspended_reason: { type: ["string", "null"], enum: ["plan_limit", null], description: "plan_limit: the plan of the company shrank; null: a person suspended it, or it is not suspended" },
+        joined_at: date("When the membership was made"),
     },
 });
 
 /** A row of GET /me/organizations. */
 export const MY_ORGANIZATION = namedSchema("MyOrganization", {
     type: "object",
-    required: ["organization_id", "name", "role_code", "role_name", "last_used_at", "current", "status", "suspended_reason"],
+    required: ["organization_id", "name", "role_code", "role_name", "last_used_at", "current", "status", "suspended_reason", "kind", "agency", "paused"],
     properties: {
         organization_id: text(),
         status: { type: "string", enum: ["active", "suspended"], description: "suspended: the platform stopped the company; it is listed so the person knows why they cannot enter, but switching into it answers 403 organization_suspended" },
@@ -59,13 +88,20 @@ export const MY_ORGANIZATION = namedSchema("MyOrganization", {
         role_name: maybeText("The name of that role, as that organization sees it (its own roles included); null when the role no longer exists. Show this, never the code"),
         last_used_at: maybeDate(),
         current: { type: "boolean", description: "true: the organization of the token" },
+        kind: { type: "string", enum: ["standard", "agency", "client"],
+                description: "2.1p, the same kind GET /me/context shows. agency: it owns a client workspace (not handed over nor closed) or its plan allows them: " +
+                    "the web then calls GET /me/client_workspaces; client: a workspace its agency still owns, for a person who enters it through the agency; " +
+                    "standard: everything else (a workspace that was handed over, and a workspace for its own people: they never learn there is an agency)" },
+        agency: { type: ["object", "null"], required: ["id", "name"], properties: { id: text(), name: text() },
+                  description: "The agency of a client workspace (only with kind client); null otherwise" },
+        paused: { type: "boolean", description: "2.1p: a paused client workspace: it is listed, but switching into it answers 409 workspace_paused" },
     },
 });
 
 /** A member of the active organization. */
 export const ORGANIZATION_MEMBER = namedSchema("OrganizationMember", {
     type: "object",
-    required: ["id", "organization_id", "user_id", "first_name", "last_name", "email", "role_code", "status", "added_by", "last_used_at", "created_date", "updated_date"],
+    required: ["id", "organization_id", "user_id", "first_name", "last_name", "email", "role_code", "status", "suspended_reason", "added_by", "last_used_at", "created_date", "updated_date"],
     properties: {
         id: { type: "integer" },
         organization_id: text(),
@@ -75,6 +111,8 @@ export const ORGANIZATION_MEMBER = namedSchema("OrganizationMember", {
         email: maybeText("From the account (users); null when the account no longer exists"),
         role_code: text(),
         status: { type: "string", enum: ["active", "suspended", "removed"] },
+        suspended_reason: { type: ["string", "null"], enum: ["plan_limit", null],
+                            description: "2.1p: plan_limit = the plan of the company shrank (it comes back by itself when the plan grows); null = a person suspended it, or it is not suspended" },
         added_by: maybeText(),
         last_used_at: maybeDate(),
         created_date: date(),

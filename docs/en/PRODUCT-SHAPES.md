@@ -45,7 +45,7 @@ Not sure? Choose `personal`: you can move to `multi` later without losing data (
 - [2. Shape personal: a plain SaaS (`single`)](#2-shape-personal-a-plain-saas-single)
 - [3. Shape team: a SaaS with companies (`multi`)](#3-shape-team-a-saas-with-companies-multi)
 - [4. Shape team, solo plans](#4-shape-team-solo-plans)
-- [5. Shape agency (reserved)](#5-shape-agency-reserved)
+- [5. Shape agency](#5-shape-agency)
 - [6. The switches of a company, one by one](#6-the-switches-of-a-company-one-by-one)
 - [7. Decision table](#7-decision-table)
 - [8. Choose the shape when you start](#8-choose-the-shape-when-you-start)
@@ -114,9 +114,11 @@ The same as `team`, for a product that is bought by teams **and** by one person 
 
 **Example products.** A design tool with a "Solo" plan and a "Team" plan; a time tracker for freelancers and agencies; a podcast host.
 
-## 5. Shape agency (reserved)
+## 5. Shape agency
 
-The agency shape is a company that serves its own clients and gives each one a workspace under it. It is built since 2.1l.2: `TENANCY.SUB_ACCOUNTS` turns it on and `TENANCY.SUB_ACCOUNT_BILLING` says who pays (`parent`: the agency's subscription, `each`: every workspace). The team of the agency enters the workspaces by rules, never by copied memberships; the people of a client never see the agency; a workspace can be handed over to the client. Everything is in [Multi-tenant 3.7](modules/multi-tenant.md#37-agencies-client-workspaces-21l2). The company brand that an agency shows on its workspaces is [Multi-tenant 3.6](modules/multi-tenant.md#36-branding-and-white-label-21l1) (`white_label`).
+The agency shape is a company that serves its own clients and gives each one a workspace under it. It exists (it is no longer reserved) since 2.1l.2: `TENANCY.SUB_ACCOUNTS` turns it on and `TENANCY.SUB_ACCOUNT_BILLING` says who pays (`parent`: the agency's subscription, `each`: every workspace). The team of the agency enters the workspaces by rules, never by copied memberships; the people of a client never see the agency; a workspace can be handed over to the client. Everything is in [Multi-tenant 3.7](modules/multi-tenant.md#37-agencies-client-workspaces-21l2). The company brand that an agency shows on its workspaces is [Multi-tenant 3.6](modules/multi-tenant.md#36-branding-and-white-label-21l1) (`white_label`).
+
+What exists today (2.1p): the owner role of an agency enters every workspace from the first one (`TENANCY.AGENCY_OWNER_ACCESS`, `"all"` by default); a workspace that does not fit the plan of the agency is **paused**, never deleted, and the agency chooses which ones stay (pause and resume); every company says its `kind` (`agency`, `client` or `standard`) in `GET /me/organizations`, so the web shows the client workspaces from any company; and the platform console lists each company with its owner and its kind. See [Multi-tenant 3.8](modules/multi-tenant.md#38-what-21p-added-plan-fit-paused-workspaces-the-kind-of-a-company-and-the-console) and [Billing 3.10](modules/billing.md#310-when-what-you-have-does-not-fit-the-plan-21p).
 
 ## 6. The switches of a company, one by one
 
@@ -137,6 +139,7 @@ All of them live under `TENANCY` in `tenshi-config.json`. They apply only in `mu
 | `ORG_BRANDING` | `"off"` | `off`, `basic` (logo, color, display name) or `white_label` (also hides "powered by", a slug, the sender name). [Multi-tenant 3.6](modules/multi-tenant.md#36-branding-and-white-label-21l1). |
 | `SUB_ACCOUNTS` | `false` | The agency shape: client workspaces under a company. [Multi-tenant 3.7](modules/multi-tenant.md#37-agencies-client-workspaces-21l2). |
 | `SUB_ACCOUNT_BILLING` | `"parent"` | `parent` (the agency pays) or `each` (each workspace pays). Only read with `SUB_ACCOUNTS` on. |
+| `AGENCY_OWNER_ACCESS` | `"all"` | `all`: the first workspace gives the owner role of the agency the admin role in every workspace (an editable rule); `none`: no rule until someone writes one. Only read with `SUB_ACCOUNTS` on. |
 
 The full table, with the type and whether each key is live, is in [Configuration](CONFIGURATION.md#tenancy). A switch turned off never deletes data: turn it on again and everything is back.
 
@@ -151,7 +154,7 @@ The full table, with the type and whether each key is live, is in [Configuration
 | must be invite-only (no self-service company creation) | `team` with `USERS_CAN_CREATE_ORGANIZATIONS` = `false` | You create the companies; people only join. |
 | each customer needs its own roles | `team` with `ORG_CUSTOM_ROLES` = `true` | Each company edits its roles. |
 | charges per user of the team | `team` with `SEATS` = `true` and a plan with the limit `members` | Seats count members and pending invitations. |
-| will have client workspaces under an agency | `team` for now | `agency` is reserved. |
+| will have client workspaces under an agency | `agency` | Client workspaces, a team that enters them by rules, billing by the agency or by each client. |
 | you are not sure | `personal` | You can move to `multi` later without losing data ([section 9](#9-change-the-shape-later)). |
 
 ## 8. Choose the shape when you start

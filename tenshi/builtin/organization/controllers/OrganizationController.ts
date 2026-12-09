@@ -1,6 +1,6 @@
 import { RequestHandler } from "@TenshiJS/modules/index";
 import ActionController from "@TenshiJS/generics/Controller/ActionController";
-import { ConstMessagesJson } from "@TenshiJS/consts/Const";
+import { ConstHTTPRequest, ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { Organization } from "@TenshiJS/entity/Organization";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
 import JWTObject from "@TenshiJS/objects/JWTObject";
@@ -12,6 +12,12 @@ import { OrganizationService } from "@TenshiJS/builtin/organization/services/Org
 import { OrganizationClosingService } from "@TenshiJS/builtin/organization/services/OrganizationClosingService";
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 import { ORGANIZATION_RULES } from "@TenshiJS/builtin/organization/utils/OrganizationErrorRules";
+import { OrganizationKindCode, kindsOf } from "@TenshiJS/builtin/organization/utils/OrganizationKinds";
+import { organizationNumbers } from "@TenshiJS/builtin/organization/utils/OrganizationCounts";
+import { CONSOLE_KINDS, consoleExtrasOf, listConsoleOrganizations } from "@TenshiJS/builtin/organization/services/OrganizationConsoleList";
+import { ORGANIZATION_LIST } from "@TenshiJS/generics/CoreListSpecs";
+import { announceListWarnings, parseListQuery } from "@TenshiJS/generics/ListQuery";
+import { pageOf, paginationOf } from "@TenshiJS/helpers/RequestParams";
 import { organizationIdOf, parseLeaveTarget, parseOrganizationName, parseSwitchTarget } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
 /** The active organization of the token, or TenantRequiredError (403: choose one first). */
@@ -32,6 +38,29 @@ export default class OrganizationController extends ActionController {
     constructor(private readonly organizations: OrganizationService = new OrganizationService(),
                 private readonly closing: OrganizationClosingService = new OrganizationClosingService()) {
         super(Organization);
+    }
+
+    /**
+     * GET /organization/get_all: every company of the platform, with its numbers and (2.1p) its oldest active owner, owners_count, kind,
+     * agency and pause; ?kind= filters (an unknown kind is ignored, with a Warning header) and ?q= also searches the email of its owners
+     */
+    async listAll(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ httpExec }) => {
+            const request = reqHandler.getRequest();
+            const { page, size } = pageOf(request);
+            const list = parseListQuery(request.query as Record<string, unknown>, ORGANIZATION_LIST);
+            const asked = typeof request.query?.kind === "string" && request.query.kind.trim() !== "" ? request.query.kind.trim() : null;
+            const kind = asked !== null && (CONSOLE_KINDS as ReadonlyArray<string>).includes(asked) ? asked as OrganizationKindCode : null;
+            if (asked !== null && kind === null) list.warnings.push("invalid kind ignored");
+            announceListWarnings(reqHandler.getResponse(), list);
+            const { rows, total } = await listConsoleOrganizations(list, kind, page, size);
+            const ids = rows.map(row => String(row.id));
+            const numbers = await organizationNumbers(ids);
+            const extras = await consoleExtrasOf(ids, null);
+            const adapter = new OrganizationDTO(request);
+            const answer = rows.map(row => ({ ...adapter.entityToResponse(row), ...(numbers.get(String(row.id)) ?? {}), ...(extras.get(String(row.id)) ?? {}) }));
+            return httpExec.successAction(answer, ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
+        });
     }
 
     /** POST /organization/add { name }: the user creates an organization and is its first owner */
@@ -92,8 +121,7 @@ export default class OrganizationController extends ActionController {
     async closePreview(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
             const id = organizationIdOf(reqHandler.getRequest());
-            const actor = await actorOf(jwt);
-            if (!actor.isSuperAdmin && id !== (jwt.org ?? null)) throw new OrganizationRuleError("not_found", "The organization does not exist");
+            await this.closing.assertMayClose(await actorOf(jwt), id, jwt.org ?? null);
             return httpExec.successAction(await this.closing.preview(id), ConstMessagesJson.ORGANIZATION_CLOSE_PREVIEW);
         });
     }
@@ -115,7 +143,9 @@ export default class OrganizationController extends ActionController {
             // The name of each role as that company sees it (a role of its own included): the screens show it, never the code
             const roles = getPermissionService();
             const names = await Promise.all(memberships.map(async item => (await roles.roleOf(item.roleCode, item.id))?.name ?? null));
-            return httpExec.successAction(memberships.map((item, index) => OrganizationService.toResponse(item, jwt.org ?? null, names[index])),
+            // 2.1p: the kind of each company for this person (agency, client or standard), from the one place every route uses
+            const kinds = await kindsOf(viewer.userId, memberships.map(item => item.id));
+            return httpExec.successAction(memberships.map((item, index) => OrganizationService.toResponse(item, jwt.org ?? null, names[index], kinds.get(item.id))),
                 ConstMessagesJson.MY_ORGANIZATIONS);
         });
     }

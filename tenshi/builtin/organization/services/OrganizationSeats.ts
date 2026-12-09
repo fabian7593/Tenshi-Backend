@@ -6,6 +6,7 @@ import { defaultPlanCode, getPlan, hasBetterPlan, limitOf } from "@TenshiJS/bill
 import { coveringAgencyOf } from "@TenshiJS/tenancy/AgencyAccess";
 import { SubscriptionRepository } from "@TenshiJS/billing/SubscriptionRepository";
 import { registerLiveUsage } from "@TenshiJS/billing/LiveUsage";
+import { registerPlanFit } from "@TenshiJS/billing/PlanFit";
 import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
@@ -79,6 +80,16 @@ export async function seatsOf(manager: EntityManager, organizationId: string): P
 registerLiveUsage(SEATS_METRIC, async (organizationId) => {
     const { members, invitations } = await seatCount((await Database.getInstance()).manager, organizationId);
     return members + invitations;
+});
+
+// 2.1p: the plan fit reads the same count, while the seats are enforced (a plan without the limit "members" has no cap)
+registerPlanFit({
+    metric: SEATS_METRIC, missing: null,
+    count: async (organizationId) => {
+        if (!seatsEnforced()) return null;
+        const { members, invitations } = await seatCount((await Database.getInstance()).manager, organizationId);
+        return { used: members + invitations, members, invitations };
+    },
 });
 
 /**

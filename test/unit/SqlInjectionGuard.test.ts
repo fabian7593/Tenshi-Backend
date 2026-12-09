@@ -188,6 +188,10 @@ const REVIEWED: Record<string, Record<string, string>> = {
         'filter': 'one of two fixed conditions of the code (the dates and the user id go as parameters)',
         'day': 'a fixed SQL expression of the code (DATE_FORMAT of a column)',
     },
+    'tenshi/builtin/organization/services/OrganizationConsoleList.ts': {
+        'where': '2.1p: fixed conditions of this file with ? (the search, the kind, the state) plus the WHERE of listSql, whose column names come from the list spec; every value goes as a parameter',
+        'order': '2.1p: the ORDER BY of listSql (column names from the list spec, asc or desc) or a fixed order of this file',
+    },
     'tenshi/builtin/role/repositories/RoleDbRepository.ts': {
         'placeholders': 'only "(?, ?, ?)" groups, one per row (the values go as parameters)',
     },

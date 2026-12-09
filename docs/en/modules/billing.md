@@ -16,13 +16,13 @@
 
 ## 1. What it is and what it is for
 
-Billing answers "what did this customer buy, until when, and what may they do with it?". It has **plans** (Free, Pro...), **prices** of each plan, **subscriptions** of customers, **limits** (quotas) such as "50 matches per week", **trials** and **coupons**.
+Billing answers "what did this customer buy, until when, and what may they do with it?". It has **plans** (Free, Pro...), **prices** of each plan, **subscriptions** of customers, **limits** (quotas) such as "100 exports per month" or "10 members", **trials** and **coupons**.
 
 Billing does **not** move money. When a plan must be paid, billing asks the `payments` module ([payments guide](payments.md)), and a successful payment starts the subscription. Plans, prices, limits and coupons are **rows in the database**, so you change them with the admin API, not with a deploy.
 
 ## 2. A small, complete example
 
-**The public catalog.** `GET /plans` (API key only, no JWT) shows what can be bought. This is the plan Pro of a fresh database (the list also has `free`; shortened here):
+**The public catalog.** `GET /plans` (API key only, no JWT) shows what can be bought. This is the sample plan Pro of a fresh database in single mode (the list also has `free`; shortened here):
 
 ```bash
 curl http://localhost:3000/plans -H "x-api-key: {{api_key}}"
@@ -34,14 +34,14 @@ curl http://localhost:3000/plans -H "x-api-key: {{api_key}}"
   "data": {
     "plans": [
       {
-        "id": 2, "code": "pro", "name": "Pro", "description": "Everything, every week",
+        "id": 2, "code": "pro", "name": "Pro", "description": "For a growing team, with your brand",
         "price": 700, "price_display": "7.00", "currency": "USD", "interval": "month", "trial_days": 0,
         "prices": [
           { "id": 1, "type": "recurring", "amount": 700, "amount_display": "7.00", "currency": "USD",
             "interval": "month", "interval_count": 1, "period_count": null, "trial_days": 0, "status": "active" }
         ],
-        "features": ["priority_matching"],
-        "limits": [{ "metric": "matches_per_week", "limit": 50, "period": "week" }],
+        "features": ["branding"],
+        "limits": [{ "metric": "exports_per_month", "limit": 100, "period": "month" }],
         "credits": [],
         "is_default": false
       }
@@ -60,10 +60,22 @@ curl http://localhost:3000/plans -H "x-api-key: {{api_key}}"
 |-------|---------|
 | `price` | **Integer in minor units** (cents): `700` is US$7.00. Never a decimal number. `price_display` is only for showing. |
 | `prices[].type` | `recurring` (renews), `prepaid` (N periods paid at once) or `lifetime` (one payment). |
-| `limits[]` | Quotas. `metric` ends in the period: `matches_per_week`. |
+| `limits[]` | Quotas. `metric` ends in the period: `exports_per_month`. A metric without a period (`members`, `client_workspaces`) is a count of what exists now (`period: "lifetime"`). |
 | `features[]` | Feature flags the plan includes. |
 | `default_plan` | The plan of users without subscription. |
 | `payment_providers` | The providers that are on, with their flows. |
+
+**The sample plans.** When the table `plans` is empty at the first start, billing writes neutral samples for you to rename or replace
+from the admin API (`tenshi/billing/PlanSeeder.ts`):
+
+| Plan | Price | Limits | Features |
+|------|-------|--------|----------|
+| `free` (the default) | 0 | `exports_per_month` 5; in multi mode `members` 2 | — |
+| `pro` | US$7.00 a month | `exports_per_month` 100; in multi mode `members` 10 | `branding` |
+| `agency` (only with `TENANCY.SUB_ACCOUNTS`) | US$29.00 a month | `members` 10, `client_workspaces` 3, `exports_per_month` 500 | `branding`, `white_label` |
+
+`exports_per_month` is a sample quota (`POST /examples/quota/export` spends it). In single mode there are no seats, so no plan has
+a `members` limit.
 
 **A paid subscription.** The amount is **always** read from the price, never from the request. `Idempotency-Key` is mandatory (explained in the [payments guide](payments.md)).
 
@@ -103,8 +115,8 @@ The answer has the payment (`status: succeeded`, `amount: 700`, see the payments
   "data": {
     "plan": "pro",
     "metrics": [
-      { "metric": "matches_per_week", "period": "week", "limit": 50, "used": 0, "remaining": 50,
-        "resets_at": "2026-12-07T00:00:00.000Z" }
+      { "metric": "exports_per_month", "period": "month", "limit": 100, "used": 0, "remaining": 100,
+        "resets_at": "2027-01-01T00:00:00.000Z" }
     ]
   },
   "info": "Get Entry Successful"
@@ -123,7 +135,7 @@ counters. Single mode has no organization, so every metric is a counter there.
 ```bash
 curl -X POST http://localhost:3000/plan/add -H "Authorization: Bearer {{admin_token}}" -H "x-api-key: {{api_key}}" \
   -H "Content-Type: application/json" \
-  -d '{ "code": "starter", "name": "Starter", "limits": { "matches_per_week": 10 }, "features": ["exports"], "credits": { "ai": 300 } }'
+  -d '{ "code": "starter", "name": "Starter", "limits": { "exports_per_month": 10 }, "features": ["exports"], "credits": { "ai": 300 } }'
 ```
 
 ```json
@@ -133,7 +145,7 @@ curl -X POST http://localhost:3000/plan/add -H "Authorization: Bearer {{admin_to
     "id": 140, "code": "starter", "name": "Starter", "description": null,
     "price": 0, "price_display": "0.00", "currency": "USD", "interval": null, "trial_days": 0,
     "prices": [], "features": ["exports"],
-    "limits": [{ "metric": "matches_per_week", "limit": 10, "period": "week" }],
+    "limits": [{ "metric": "exports_per_month", "limit": 10, "period": "month" }],
     "credits": [{ "type": "ai", "credits": 300 }],
     "is_default": false, "is_public": true, "status": "active", "sort_order": 0
   },
@@ -272,7 +284,7 @@ Redeeming it again answers `409`: `"You already redeemed this coupon as many tim
 
 **The event `billing.period_started`** goes out **once** per period (unique row in `subscription_periods`), with `periodId`, plan, price, owner and organization. A listener, such as the AI credits module, uses `periodId` as its idempotency key.
 
-**Quotas.** A route protected with `requireQuota("matches_per_week", 1)` consumes the quota with one atomic `UPDATE` whose condition contains the limit, so 30 parallel requests never pass it. The answer has the headers `X-Quota-Limit`, `X-Quota-Remaining` and `X-Quota-Reset`. Over the limit it answers `402` ("upgrade your plan") when a better plan exists, or `429` when not (with `Retry-After`). Both carry `data: { reason: "quota_exceeded", metric, limit, resets_at }` (`resets_at` is an ISO date, `null` when the quota never resets).
+**Quotas.** A route protected with `requireQuota("exports_per_month", 1)` consumes the quota with one atomic `UPDATE` whose condition contains the limit, so 30 parallel requests never pass it. The answer has the headers `X-Quota-Limit`, `X-Quota-Remaining` and `X-Quota-Reset`. Over the limit it answers `402` ("upgrade your plan") when a better plan exists, or `429` when not (with `Retry-After`). Both carry `data: { reason: "quota_exceeded", metric, limit, resets_at }` (`resets_at` is an ISO date, `null` when the quota never resets).
 
 **Refused calls (402 and 429): the stable reason (2.1m.2).**
 
@@ -552,6 +564,36 @@ With `TENANCY.SUB_ACCOUNTS` on, a workspace of an agency can be covered by the *
 - **No free trial while the agency owns the workspace.** A workspace the agency created and has not handed over never gets the free trial (`trial_available: false`), in `parent` and in `each`: otherwise an agency could open workspaces to collect trials. The agency may give a coupon. After a transfer the new owner has the trial rules of any company. *Owner decision, recommended: keep.*
 - **A closed agency stops covering.** The coverage reads the state of the agency: from the moment the agency is closed, the workspaces it covered pay for themselves (the plan they get is the default one until their owner subscribes).
 - **On a transfer**, the workspace stops being covered at once: it no longer counts against `client_workspaces`, it uses its own plan (the default one until its owner subscribes) and it can use the trial of a new company. Nothing is deleted and no payment is moved; the agency's subscription is untouched.
+
+### 3.10 When what you have does not fit the plan (2.1p)
+
+Two limits count what **exists now** (not a quota of a period): `members` (the seats: active members **plus** pending invitations that have not expired, with `TENANCY.SEATS` on) and `client_workspaces` (the client workspaces an agency owns that are not paused, handed over or closed). When a company moves to a plan with less room, Tenshi tells apart **who chose** the move ([ADR 0031](../adr/0031-plan-fit-block-voluntary-downgrade-pause-on-cancel.md)):
+
+| How the plan shrinks | What happens |
+|---|---|
+| The owner chooses a smaller plan (`POST /me/subscription`, `POST /me/subscription/change`, a downgrade scheduled for the end of the period) | **Refused** with `409 plan_over_limit` and `data.over` (`[{ metric, limit, used, members?, invitations? }]`). The owner adjusts first: removes or suspends people, cancels invitations, pauses, hands over or closes client workspaces. |
+| A cancel, an expiry, a failed renewal that ends, the platform changing the plan, a scheduled downgrade that applies | **Never refused** (cancelling is never blocked). What does not fit is **paused**, never deleted. |
+
+**Ask before moving.** `GET /me/subscription/fit?plan_code=` (permission `organization.billing`) answers `{ plan_code, fits, over }`; `GET /me/subscription/change/quote` adds the same `over`, so the screen of plans can say "this plan allows 2 people and you have 3 plus 1 invitation" before the owner clicks. Both read the same counter (`tenshi/billing/PlanFit.ts`); the module that owns the rows registers how to count them (`registerPlanFit`), so billing never imports organizations.
+
+**What is paused, in this order** (`tenshi/builtin/organization/services/PlanFitEnforcement.ts`, one central run, idempotent, after every subscription event):
+
+1. the pending invitations, the newest first (they are canceled: an invitation is not data);
+2. the members, the last who joined first, **never an owner** (`status: suspended`, `suspended_reason: "plan_limit"`; their sessions in that company end);
+3. the client workspaces of an agency, the newest first (`paused: true`, `paused_reason: "plan_limit"`): nobody enters them (`409 workspace_paused`), they do not count against `client_workspaces`, and their data stays.
+
+An agency on `parent` billing also fits the seats of each workspace it pays for. When the plan grows again, what the plan paused comes back **by itself** (the last paused first, as many as fit). What a **person** suspended or paused (`suspended_reason: null`, `paused_reason: "manual"`) never comes back by itself. The people who pay (owners and admins) get the notice `PLAN_FIT_PAUSED` (what was paused and how to bring it back) and each suspended member `PLAN_FIT_MEMBER_PAUSED`, in their language, in the app and by email.
+
+**Choose yourself what stays.** An agency swaps which workspace is active with `POST /organization/clients/:id/pause` and `POST /organization/clients/:id/resume` (`organization.client_manage`; resume answers `402 client_workspaces_limit` when the plan is full). A paused workspace can still be handed over (that resumes it) or closed by the agency (`DELETE /organization/delete?id=`). A suspended member comes back with `PUT /organization_member/edit?id= { "status": "active" }` when there is a seat.
+
+**Is this the standard?** Yes. Vercel and Atlassian ask you to adjust (remove members, projects) before they let you move to a smaller plan. Buffer lets you choose which channels stay when your plan shrinks, and Zapier turns off what goes over the limit; neither deletes anything. Blocking a cancel until the customer cleans up is a dark pattern that several countries forbid, so a cancel always goes through.
+
+**Which one do I choose?** There is no switch: the rule is fixed because the alternatives lose. *Delete what is over?* An expired card would erase a customer's work. *Read only?* Every module would need a second mode, and the people over the limit would keep using the seats. *Block the cancel?* Not allowed in several countries and it angers the customer. A company that wants a different order changes it by hand before the change (pause or suspend whom it chooses): the run only touches what is still over.
+
+| File | What to look at |
+|------|-----------------|
+| `test/unit/PlanFit.test.ts` | the fit (equal is fine, a missing limit, the opt-in `client_workspaces`), the order of what is paused and of what comes back, the notices in English and Spanish |
+| `test/e2e/PlanFit.e2e.test.ts` | `409 plan_over_limit` with the same `over` as fit and quote; a cancel to the default plan with 3 members and 1 invitation; an agency with 3 workspaces moved to a plan with 1; the swap; entering a paused workspace; the transfer of a paused one; the kind; the default rule; the console |
 
 ## 4. Why it was built this way
 

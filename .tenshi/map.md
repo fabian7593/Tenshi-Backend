@@ -13,7 +13,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | oauth | optional | - | 7 | 1 |
 | users | core | - | 11 | 1 |
 | roles | core | - | 11 | 3 |
-| organizations | optional, on by default | - | 56 | 7 |
+| organizations | optional, on by default | - | 59 | 7 |
 | udc | optional, on by default | - | 10 | 1 |
 | notification | optional, on by default | - | 16 | 2 |
 | logs | core | - | 2 | 1 |
@@ -25,7 +25,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | queue | optional, on by default | - | 4 | 1 |
 | webhooks | optional | queue | 10 | 2 |
 | preferences | optional, on by default | - | 3 | 1 |
-| billing | optional, on by default | - | 38 | 15 |
+| billing | optional, on by default | - | 39 | 15 |
 | payments | optional | billing, queue | 23 | 6 |
 | credits | optional | billing | 16 | 6 |
 | vector | optional | - | 0 | 1 |
@@ -188,10 +188,10 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
 - module: OrganizationsModule.ts
 - routers: AgencyRoutes.ts, OrganizationBrandingRoutes.ts, OrganizationConsoleRoutes.ts, OrganizationInvitationRoutes.ts, OrganizationMemberRoutes.ts, OrganizationRoleRoutes.ts, OrganizationRoutes.ts
 - controllers: AgencyController.ts, OrganizationBrandingController.ts, OrganizationConsoleController.ts, OrganizationController.ts, OrganizationInvitationController.ts, OrganizationMemberController.ts, OrganizationRoleController.ts
-- services: AgencyPrivacy.ts, AgencyService.ts, AgencySessions.ts, InvitationService.ts, MemberService.ts, OrganizationBranding.ts, OrganizationClosingService.ts, OrganizationCreation.ts, OrganizationRoleService.ts, OrganizationSeats.ts, OrganizationService.ts, OrganizationSuspensionService.ts, PendingInvitations.ts, SupportAccessService.ts
+- services: AgencyPrivacy.ts, AgencyService.ts, AgencySessions.ts, InvitationService.ts, MemberService.ts, OrganizationBranding.ts, OrganizationClosingService.ts, OrganizationConsoleList.ts, OrganizationCreation.ts, OrganizationRoleService.ts, OrganizationSeats.ts, OrganizationService.ts, OrganizationSuspensionService.ts, PendingInvitations.ts, PlanFitEnforcement.ts, SupportAccessService.ts
 - repositories: OrganizationRepositories.ts
 - tests: test/unit/Tenancy.test.ts, test/e2e/Organizations.e2e.test.ts
-- events: organization.agency_access_changed, organization.agency_rule_changed, organization.client_assignment_changed, organization.client_created, organization.client_entered, organization.client_transferred, organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.created, organization.invitation_accepted, organization.invitation_created, organization.invitation_resent, organization.invitation_revoked, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.reactivated, organization.role_created, organization.role_deleted, organization.role_reset, organization.role_updated, organization.support_ended, organization.support_started, organization.suspended, organization.switched, organization.updated
+- events: organization.agency_access_changed, organization.agency_rule_changed, organization.client_assignment_changed, organization.client_created, organization.client_entered, organization.client_paused, organization.client_resumed, organization.client_transferred, organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.created, organization.invitation_accepted, organization.invitation_created, organization.invitation_resent, organization.invitation_revoked, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.plan_fit_enforced, organization.reactivated, organization.role_created, organization.role_deleted, organization.role_reset, organization.role_updated, organization.support_ended, organization.support_started, organization.suspended, organization.switched, organization.updated, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.renewed, subscription.updated
 - tables: organization_agency_rules, organization_client_assignments, organization_invitations, organization_members, organization_retired_slugs, organization_support_visits, organizations
 - routes (who may call them):
   - GET /me/client_workspaces [login]
@@ -237,10 +237,13 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
   - DELETE /organization/clients/{id}/assignments [organization.client_manage]
   - GET /organization/clients/{id}/assignments [organization.client_read]
   - POST /organization/clients/{id}/assignments [organization.client_manage]
+  - POST /organization/clients/{id}/pause [organization.client_manage]
+  - POST /organization/clients/{id}/resume [organization.client_manage]
   - POST /organization/clients/{id}/transfer [organization.client_transfer]
   - GET /organization/clients/overview [organization.client_read]
   - GET /organization/close_preview [organization.close]
   - POST /organization/close_undo [organization.close]
+  - GET /organization/console/{id}/members [organization.get_all]
   - DELETE /organization/delete [organization.close]
   - PUT /organization/edit [organization.update]
   - GET /organization/get [login]
@@ -284,7 +287,7 @@ Notifications and the notifications of each user
 - routers: NotificationRoutes.ts, UserNotificationRoutes.ts
 - controllers: NotificationController.ts, UserNotificationController.ts
 - tests: test/unit/NotificationUtils.test.ts, test/e2e/ModulesReview.e2e.test.ts
-- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.reactivated, organization.suspended, subscription.renewal_due, subscription.renewal_failed, subscription.trial_ending, user.registered
+- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.plan_fit_enforced, organization.reactivated, organization.suspended, subscription.renewal_due, subscription.renewal_failed, subscription.trial_ending, user.registered
 - tables: notifications, user_notifications
 - routes (who may call them):
   - POST /Notification/add [notification.create]
@@ -488,7 +491,7 @@ Plans, subscriptions and quotas
   - PUT /coupon/edit [coupon.update]
   - GET /coupon/get [role:COUPON]
   - GET /coupon/get_all [role:COUPON]
-  - POST /examples/quota/match [login]
+  - POST /examples/quota/export [login]
   - GET /me/billing_details [login]
   - PUT /me/billing_details [login]
   - GET /me/coupons [login]
@@ -502,6 +505,7 @@ Plans, subscriptions and quotas
   - POST /me/subscription/change [login]
   - POST /me/subscription/change/cancel [login]
   - GET /me/subscription/change/quote [login]
+  - GET /me/subscription/fit [login]
   - POST /me/subscription/renew [login]
   - POST /me/subscription/resume [login]
   - GET /me/usage [login]

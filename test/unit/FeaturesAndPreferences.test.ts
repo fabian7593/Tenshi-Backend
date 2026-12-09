@@ -16,7 +16,7 @@ afterEach(() => {
     setPlanResolver(async () => 'free');
 });
 // The features of the plans come from the database (plan_features), through the source billing sets
-const SAMPLE_FEATURES: Record<string, string[]> = { free: [], pro: ['priority_matching'] };
+const SAMPLE_FEATURES: Record<string, string[]> = { free: [], pro: ['branding'] };
 beforeEach(() => setPlanFeaturesSource((plan) => SAMPLE_FEATURES[plan] ?? []));
 
 const flag = (overrides: Record<string, unknown>) => ({ ENABLED: true, ROLES: [], USERS: [], PERCENTAGE: null, ...overrides });
@@ -38,7 +38,7 @@ describe('feature flags', () => {
             roles: flag({ ROLES: ['ADMIN'] }),
             none: flag({ PERCENTAGE: 0 }),
             all: flag({ PERCENTAGE: 100 }),
-            priority_matching: flag({ PERCENTAGE: 0 }),
+            branding: flag({ PERCENTAGE: 0 }),
         } as any;
         expect(isFeatureEnabled('everybody')).toBe(true);
         expect(isFeatureEnabled('off', { id: 'u1' })).toBe(false);
@@ -50,12 +50,12 @@ describe('feature flags', () => {
         expect(isFeatureEnabled('all', { id: 'u2' })).toBe(true);
         expect(isFeatureEnabled('all', null)).toBe(false);
         expect(isFeatureEnabled('unknown', { id: 'u1' })).toBe(false);
-        // The sample plan "pro" includes priority_matching
-        expect(isFeatureEnabled('priority_matching', { id: 'u2' }, 'pro')).toBe(true);
-        expect(isFeatureEnabled('priority_matching', { id: 'u2' }, 'free')).toBe(false);
-        delete (config.FEATURE_FLAGS as any).priority_matching;
-        expect(isFeatureEnabled('priority_matching', { id: 'u2' }, 'pro')).toBe(true);
-        expect(enabledFeatures({ id: 'u1', role: 'ADMIN' }, 'pro')).toEqual(['all', 'everybody', 'priority_matching', 'roles', 'users']);
+        // The sample plan "pro" includes branding
+        expect(isFeatureEnabled('branding', { id: 'u2' }, 'pro')).toBe(true);
+        expect(isFeatureEnabled('branding', { id: 'u2' }, 'free')).toBe(false);
+        delete (config.FEATURE_FLAGS as any).branding;
+        expect(isFeatureEnabled('branding', { id: 'u2' }, 'pro')).toBe(true);
+        expect(enabledFeatures({ id: 'u1', role: 'ADMIN' }, 'pro')).toEqual(['all', 'branding', 'everybody', 'roles', 'users']);
         expect(enabledFeatures(null)).toEqual(['everybody']);
     });
 
@@ -63,8 +63,8 @@ describe('feature flags', () => {
         expect(await planCodeOf(null)).toBeNull();
         expect(await planCodeOf({ id: 'u1' })).toBe('free');
         setPlanResolver(async (userId) => (userId === 'paying' ? 'pro' : 'free'));
-        expect(await isFeatureEnabledForUser('priority_matching', { id: 'paying' })).toBe(true);
-        expect(await isFeatureEnabledForUser('priority_matching', { id: 'other' })).toBe(false);
+        expect(await isFeatureEnabledForUser('branding', { id: 'paying' })).toBe(true);
+        expect(await isFeatureEnabledForUser('branding', { id: 'other' })).toBe(false);
     });
 
     it('requireFeature: a switch of the configuration, or a flag of the user; off = 404 with a message', async () => {

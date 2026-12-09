@@ -85,7 +85,7 @@ const PLAN_BODY_FIELDS = {
     is_public: { type: "boolean", description: "true: it is listed in GET /plans" },
     is_default: { type: "boolean", description: "true: the plan of whoever has no subscription (only one plan is)" },
     sort_order: { type: "integer", minimum: -1000000, maximum: 1000000 },
-    limits: { type: "object", additionalProperties: { type: "integer", minimum: 0, maximum: 4294967295 }, description: "metric -> limit, for example { \"matches_per_week\": 2 }; when sent it replaces every limit of the plan" },
+    limits: { type: "object", additionalProperties: { type: "integer", minimum: 0, maximum: 4294967295 }, description: "metric -> limit, for example { \"members\": 2, \"exports_per_month\": 5 }; when sent it replaces every limit of the plan" },
     features: { type: "array", items: text(), description: "The feature flags of the plan (letters, digits, \"_\" or \".\"); when sent it replaces them" },
     credits: { type: "object", additionalProperties: { type: "integer", minimum: 0 }, description: "credit type -> credits each period, for example { \"ai\": 100 }; when sent it replaces them" },
 };
@@ -362,11 +362,32 @@ export const CHANGE_RESULT = namedSchema("ChangeResult", {
 });
 
 /** GET /me/subscription/change/quote. */
+/** 2.1p: one metric over the limit of a plan (the plan fit). */
+export const PLAN_FIT_OVER = namedSchema("PlanFitOver", {
+    type: "object", required: ["metric", "limit", "used"],
+    properties: {
+        metric: { type: "string", description: "members (with TENANCY.SEATS: active members plus pending invitations) or client_workspaces (with TENANCY.SUB_ACCOUNTS: the workspaces the agency owns, not paused, handed over nor closed)" },
+        limit: integer("The limit of the plan"), used: integer("What is active now"),
+        members: integer("Only for members: the active members in used"), invitations: integer("Only for members: the pending invitations in used"),
+    },
+});
+
+/** GET /me/subscription/fit?plan_code= (2.1p): whether what the company has active fits the plan. */
+export const PLAN_FIT = namedSchema("PlanFit", {
+    type: "object", required: ["plan_code", "fits", "over"],
+    properties: {
+        plan_code: text(),
+        fits: { type: "boolean", description: "false: a move to this plan answers 409 plan_over_limit until what is over is adjusted" },
+        over: { type: "array", items: PLAN_FIT_OVER, description: "Empty when it fits. The quotas of a period (*_per_month) never count" },
+    },
+});
+
 export const CHANGE_QUOTE = namedSchema("ChangeQuote", {
     type: "object",
     required: ["kind", "applies", "in_trial", "from_price_id", "to_price_id", "to_plan_code", "currency", "current_amount", "new_amount", "credit", "charge_now",
-               "leftover_credit", "charge_now_display", "credit_display", "effective_at", "new_period_start", "new_period_end"],
+               "leftover_credit", "charge_now_display", "credit_display", "effective_at", "new_period_start", "new_period_end", "over"],
     properties: {
+        over: { type: "array", items: PLAN_FIT_OVER, description: "2.1p: what the company has active over the limits of the new plan (the same as GET /me/subscription/fit); empty: it fits. Not empty: the change answers 409 plan_over_limit" },
         kind: { type: "string", enum: ["upgrade", "downgrade"] },
         applies: { type: "string", enum: ["now", "period_end"], description: "now, or at the end of the current period (a downgrade)" },
         in_trial: { type: "boolean", description: "true: no credit and no charge, the trial keeps its end" },

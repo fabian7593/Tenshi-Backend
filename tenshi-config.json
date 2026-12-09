@@ -352,7 +352,8 @@
         "ORG_BRANDING": "off",
         "SUB_ACCOUNTS": false,
         "SUB_ACCOUNT_BILLING": "parent",
-        "MAX_CLIENT_WORKSPACES": 25
+        "MAX_CLIENT_WORKSPACES": 25,
+        "AGENCY_OWNER_ACCESS": "all"
     },
     "PRIVACY": {
         "CONSENT_TYPES": ["terms", "privacy", "marketing"],
@@ -404,7 +405,7 @@
     "FEATURE_FLAGS": {
         "new_dashboard": { "ENABLED": true, "ROLES": [], "USERS": [], "PERCENTAGE": 50, "DESCRIPTION": "Example: half of the users see it" },
         "beta_reports": { "ENABLED": false, "ROLES": [], "USERS": [], "PERCENTAGE": null, "DESCRIPTION": "Example: turned off" },
-        "priority_matching": { "ENABLED": true, "ROLES": [], "USERS": [], "PERCENTAGE": 0, "DESCRIPTION": "Example: only for the plans that include it" }
+        "branding": { "ENABLED": true, "ROLES": [], "USERS": [], "PERCENTAGE": 0, "DESCRIPTION": "Example: only for the plans that include it (a kill switch: ENABLED false turns it off for every plan)" }
     },
     "PREFERENCES": {
         "LANGUAGES": ["en", "es"],

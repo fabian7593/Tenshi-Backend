@@ -23,6 +23,7 @@ import { coveringAgencyOf } from "@TenshiJS/tenancy/AgencyAccess";
 import JWTObject from "@TenshiJS/objects/JWTObject";
 import { changeToResponse, currentSubscriptionToResponse, quoteToResponse, redemptionToResponse, subscriptionRowsToResponse } from "@TenshiJS/builtin/billing/dtos/BillingDTO";
 import { SubscriptionError } from "@TenshiJS/billing/SubscriptionService";
+import { assertPlanFits, planFitOf } from "@TenshiJS/billing/PlanFit";
 import { BusinessMetricsService, metricsRangeOf } from "@TenshiJS/billing/BusinessMetrics";
 import { BillingDetailsService } from "@TenshiJS/billing/BillingDetails";
 import { PlanIntentService } from "@TenshiJS/billing/PlanIntent";
@@ -152,6 +153,8 @@ export default class BillingController extends ActionController {
             const context = eventContextOf(reqHandler.getResponse());
             const key = textQuery(req.header("idempotency-key"), 100);
             const owner = billingOwnerOf(viewer.userId);
+            // 2.1p: what the company has active must fit the plan it buys (409 plan_over_limit with data.over)
+            await assertPlanFits(owner.tenantId, planCode);
             // What the client sent (never what the server derived): it is what the same key is compared with
             const fingerprint = {
                 plan_code: planCode, provider: body.provider ?? null, flow: body.flow ?? null,
@@ -377,6 +380,22 @@ export default class BillingController extends ActionController {
                     .withFields(fieldError("price_id", reqHandler.getRequest().query.price_id === undefined ? "required" : "invalid"));
             }
             return httpExec.successAction(quoteToResponse(await this.services.changes.quote(viewer.userId, priceId)), "SUBSCRIPTION_CHANGE_QUOTE");
+        });
+    }
+
+    /**
+     * GET /me/subscription/fit?plan_code= (2.1p): whether what the company has active (its members and pending invitations, its active client
+     * workspaces) fits the plan, and what is over. The same check refuses POST /me/subscription and the change of plan. Single mode: it always fits.
+     */
+    async fit(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            const planCode = textQuery(reqHandler.getRequest().query.plan_code, 100) ?? "";
+            if (planCode === "" || (await getPlan(planCode)) === null) {
+                throw new SubscriptionError("invalid_request", "plan_code is required: the code of a plan (GET /plans)")
+                    .withFields(fieldError("plan_code", planCode === "" ? "required" : "not_found"));
+            }
+            return httpExec.successAction(await planFitOf(billingOwnerOf(viewer.userId).tenantId, planCode), ConstHTTPRequest.GET_BY_ID_SUCCESS);
         });
     }
 
@@ -694,7 +713,7 @@ export default class BillingController extends ActionController {
         });
     }
 
-    /** POST /examples/quota/match: a sample route that spends 1 of the quota matches_per_week (see BillingRoutes). */
+    /** POST /examples/quota/export: a sample route that spends 1 of the quota exports_per_month (see BillingRoutes). */
     async quotaExample(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ httpExec }) =>
             httpExec.successAction({ done: true, quota: reqHandler.getResponse().locals.quota ?? null }, ConstHTTPRequest.INSERT_SUCCESS));

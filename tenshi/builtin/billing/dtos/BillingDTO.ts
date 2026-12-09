@@ -96,6 +96,7 @@ export function quoteToResponse(quote: ChangeQuote): Record<string, unknown> {
         charge_now_display: toDecimalString(decision.charge, currency), credit_display: toDecimalString(decision.credit, currency),
         effective_at: decision.effectiveAt.toISOString(),
         new_period_start: decision.newPeriodStart.toISOString(), new_period_end: decision.newPeriodEnd.toISOString(),
+        over: quote.over,
     };
 }
 

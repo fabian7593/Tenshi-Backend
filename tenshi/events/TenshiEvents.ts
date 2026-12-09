@@ -91,7 +91,8 @@ export interface TenshiEventMap {
     "organization.closing_canceled": { organizationId: string; subscriptionResumed: boolean; context: EventContext };
     "organization.member_added": { organizationId: string; userId: string; roleCode: string; via: "creator" | "direct" | "invitation" | "migration"; context: EventContext };
     "organization.ownership_transferred": { organizationId: string; fromUserId: string; toUserId: string; previousOwnerRole: string; context: EventContext };
-    "organization.member_changed": { organizationId: string; userId: string; changes: Record<string, { from: unknown; to: unknown }>; context: EventContext };
+    // [via] "plan_limit" (2.1p): the plan of the company shrank (the member was suspended) or grew (it came back), not a person
+    "organization.member_changed": { organizationId: string; userId: string; changes: Record<string, { from: unknown; to: unknown }>; via?: "plan_limit"; context: EventContext };
     "organization.member_removed": { organizationId: string; userId: string; via?: "leave" | "agency_transfer"; context: EventContext };
     "organization.invitation_created": { organizationId: string; invitationId: number; roleCode: string; expiresAt: string; sendEmail?: boolean; context: EventContext };
     // A new token (the old link stops working) and a new period; resendCount counts the times it was sent again
@@ -102,11 +103,21 @@ export interface TenshiEventMap {
     "organization.role_deleted": { organizationId: string; roleCode: string; context: EventContext };
     "organization.role_reset": { organizationId: string; roleCode: string; context: EventContext };
     "organization.invitation_accepted": { organizationId: string; invitationId: number; userId: string; context: EventContext };
-    "organization.invitation_revoked": { organizationId: string; invitationId: number; context: EventContext };
+    // [via] "plan_limit" (2.1p): canceled because the plan of the company shrank
+    "organization.invitation_revoked": { organizationId: string; invitationId: number; via?: "plan_limit"; context: EventContext };
     // 2.1l.2, the agency shape: a client workspace made by an agency; a person of the agency entered one (through a rule); a rule or an assignment changed
     "organization.client_created": { organizationId: string; agencyId: string; name: string; context: EventContext };
     "organization.client_entered": { organizationId: string; userId: string; agencyId: string; agencyRole: string; roleCode: string; context: EventContext };
-    "organization.agency_rule_changed": { organizationId: string; agencyRole: string; clientRole: string | null; scope: string | null; action: "set" | "removed"; context: EventContext };
+    // [via] "system_default" (2.1p): the rule of the owner role the system made with the first workspace (TENANCY.AGENCY_OWNER_ACCESS "all")
+    "organization.agency_rule_changed": { organizationId: string; agencyRole: string; clientRole: string | null; scope: string | null; action: "set" | "removed"; via?: "system_default"; context: EventContext };
+    // 2.1p: a client workspace paused (nobody enters it, it does not count against client_workspaces, its data stays) or resumed; [via]
+    // "plan_limit": the plan of the agency shrank or grew; "manual": a person of the agency chose it
+    "organization.client_paused": { organizationId: string; agencyId: string; via: "plan_limit" | "manual"; sessionsEnded: number; context: EventContext };
+    "organization.client_resumed": { organizationId: string; agencyId: string; via: "plan_limit" | "manual"; context: EventContext };
+    // 2.1p: the plan of [organizationId] (paid by [payerUserId]) shrank and what did not fit was paused: the notices tell the people who pay
+    // and each member suspended (in [organizationId] or in a client workspace the agency pays for)
+    "organization.plan_fit_enforced": { organizationId: string; payerUserId: string | null; planCode: string | null; invitationsCanceled: number;
+                                         workspacesPaused: number; suspended: Array<{ userId: string; organizationId: string; organizationName: string }>; context: EventContext };
     "organization.client_assignment_changed": { organizationId: string; clientId: string; userId: string; action: "assigned" | "unassigned"; context: EventContext };
     // The agency handed a workspace over to [toUserId]; later the client decides if the agency stays ("kept", with [collaboratorRole]) or leaves ("left")
     "organization.client_transferred": { organizationId: string; agencyId: string; toUserId: string; context: EventContext };

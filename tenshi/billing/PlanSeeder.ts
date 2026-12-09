@@ -9,6 +9,7 @@ import { bumpStamp } from "tenshi/cache/VersionStamps";
 import { isCurrencyCode, isMinorAmount } from "tenshi/payments/Money";
 import { getPlanCatalog } from "tenshi/billing/PlanCatalog";
 import { PLAN_CODE } from "tenshi/billing/Plans";
+import { isMultiTenant } from "tenshi/tenancy/Tenancy";
 
 /*
     The plans the database starts with (module billing). It runs at every start (and in
@@ -20,8 +21,10 @@ import { PLAN_CODE } from "tenshi/billing/Plans";
          (PLANS.DEFAULT_PLAN marks the default plan). A plan already there is never changed, so the
          import is idempotent and, after it, the database is what counts: the start warns that the
          keys are obsolete until they are removed from the file;
-      2. otherwise, when the table plans is empty, the sample plans: "Free" (the default, 2 sample
-         matches a week) and "Pro" (US$7.00 a month, 50 a week and the feature priority_matching).
+      2. otherwise, when the table plans is empty, the sample plans (see samplePlans): "Free" (the default, 5 exports a month),
+         "Pro" (US$7.00 a month, 100 exports and the feature branding) and, with TENANCY.SUB_ACCOUNTS on, "Agency" (US$29.00 a
+         month, 3 client workspaces, 500 exports, branding and white_label). In multi-tenant mode they also cap the members (the
+         seats): 2, 10 and 10; a single app has no seats, so its plans have no members limit.
 
     A named lock keeps two processes of a cluster from seeding at the same time.
 */
@@ -42,12 +45,36 @@ export interface PlanSeedResult {
     legacyKeys: boolean;
 }
 
-/** The sample plans of a new database. */
-export const SAMPLE_PLANS: Readonly<Record<string, LegacyPlan>> = Object.freeze({
-    free: { NAME: "Free", DESCRIPTION: "Try it for free", PRICE: 0, CURRENCY: "USD", INTERVAL: "month", LIMITS: { matches_per_week: 2 } },
-    pro: { NAME: "Pro", DESCRIPTION: "Everything, every week", PRICE: 700, CURRENCY: "USD", INTERVAL: "month",
-           FEATURES: ["priority_matching"], LIMITS: { matches_per_week: 50 } },
-});
+/** What decides the sample plans: the seats only exist in multi-tenant mode, the agency plan only with the agency shape. */
+export interface SamplePlanOptions {
+    multiTenant: boolean;
+    subAccounts: boolean;
+}
+
+/**
+ * The sample plans of a new database: neutral examples a project renames or replaces (exports_per_month is a sample quota, see
+ * POST /examples/quota/export). The members limit (the seats) only in multi-tenant mode; the plan "agency" only with the agency shape.
+ */
+export function samplePlans(options: SamplePlanOptions): Record<string, LegacyPlan> {
+    const seats = (members: number): Record<string, number> => (options.multiTenant ? { members } : {});
+    const plans: Record<string, LegacyPlan> = {
+        free: { NAME: "Free", DESCRIPTION: "Try it for free", PRICE: 0, CURRENCY: "USD", INTERVAL: "month",
+                LIMITS: { ...seats(2), exports_per_month: 5 } },
+        pro: { NAME: "Pro", DESCRIPTION: "For a growing team, with your brand", PRICE: 700, CURRENCY: "USD", INTERVAL: "month",
+               FEATURES: ["branding"], LIMITS: { ...seats(10), exports_per_month: 100 } },
+    };
+    if (options.multiTenant && options.subAccounts) {
+        plans.agency = { NAME: "Agency", DESCRIPTION: "Client workspaces under your own brand", PRICE: 2900, CURRENCY: "USD", INTERVAL: "month",
+                         FEATURES: ["branding", "white_label"], LIMITS: { members: 10, client_workspaces: 3, exports_per_month: 500 } };
+    }
+    return plans;
+}
+
+/** The sample plans for the configuration that runs now. */
+function samplePlansNow(): Record<string, LegacyPlan> {
+    const multiTenant = isMultiTenant();
+    return samplePlans({ multiTenant, subAccounts: multiTenant && ConfigManager.getInstance().getConfig().TENANCY.SUB_ACCOUNTS === true });
+}
 
 /** What is wrong with one plan of an old PLANS.CATALOG (empty = it can be imported). */
 export function problemsOfLegacyPlan(code: string, plan: LegacyPlan): string[] {
@@ -133,7 +160,7 @@ export async function seedPlans(dataSource: DataSource, rawConfig: any = readCon
                     result.imported.push(code);
                 }
             } else if (existing.size === 0) {
-                for (const [code, plan] of Object.entries(SAMPLE_PLANS)) {
+                for (const [code, plan] of Object.entries(samplePlansNow())) {
                     await insertPlan(runner.manager, code, plan, code === "free", order++);
                     result.sample.push(code);
                 }

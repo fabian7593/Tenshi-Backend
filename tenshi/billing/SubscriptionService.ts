@@ -52,7 +52,7 @@ import { scheduledChangePaid } from "tenshi/billing/PaidAhead";
 
 /** Why a subscription operation was refused. */
 export class SubscriptionError extends RuleError<"not_found" | "invalid_plan" | "already_canceled" | "invalid_request" | "idempotency_key_reused" | "nothing_to_resume" | "closing_scheduled"
-    | "no_scheduled_change" | "organization_closed" | "trial_not_available" | "next_period_paid" | "covered_by_agency"> {}
+    | "no_scheduled_change" | "organization_closed" | "trial_not_available" | "next_period_paid" | "covered_by_agency" | "plan_over_limit"> {}
 
 /** The Idempotency-Key of a charge of 0 (see applyFreeCharge): the key as it is stored, the hash of what the client asked, and who asked (null for the job). */
 export interface FreeChargeRequest {

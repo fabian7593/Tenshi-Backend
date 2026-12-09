@@ -439,7 +439,8 @@ After a transfer the workspace is no longer covered by the agency's subscription
 | `GET`, `PUT`, `DELETE /organization/agency_rules` | read / `client_manage` | The rules. `PUT { agency_role, client_role, scope? }` (`assigned` by default); `DELETE ?agency_role=`. |
 | `GET`, `POST`, `DELETE /organization/clients/{id}/assignments` | read / `client_manage` | Who is assigned to a workspace. `POST { user_id }`; `DELETE ?user_id=`. |
 | `POST /organization/clients/{id}/transfer` | `organization.client_transfer` | `{ email \| user_id, confirm }`: hands the workspace over to one of its members (above). |
-| `GET /me/client_workspaces` | none (each person's own) | The workspaces the person may enter, with the role they would get. |
+| `POST /organization/clients/{id}/pause`, `/resume` | `organization.client_manage` | 2.1p: pause or resume a workspace (section 3.8). |
+| `GET /me/client_workspaces` | none (each person's own) | The workspaces the person may enter, with the role they would get (and `paused`). |
 | `GET`, `PUT`, `DELETE /organization/agency_access` | `organization.transfer` | The client decides about the agency (above). |
 
 The admin and the owner get `client_read` and `client_manage`; only the owner gets `client_transfer`. The errors: `404 sub_accounts_off`, `404 not_found`, `402 client_workspaces_limit` (`data: { limit, used, plan, upgrade_available, metric }`), `409 agency_member` (accepting an invitation), `409 client_already_transferred`, `409 client_not_transferred`, `409 covered_by_agency`, `403 forbidden_level`, `403 not_member`. The transfer adds `400 not_a_member` (the new owner is not an active member, or the email has no account: one answer for both), `400 agency_member` (the new owner is of the agency) and `409 organization_limit` (the new owner owns `MAX_OWNED_ORGANIZATIONS` already):
@@ -473,13 +474,50 @@ Baker PUT /organization/agency_access { "role_code": "member" }      -> the agen
 |---|---|---|
 | Who pays | The agency, one subscription | Each workspace, its own |
 | The plan limits | Per workspace (members, quotas), taken from the agency's plan | Per workspace, from its own plan |
-| How many workspaces | The plan limit `client_workspaces` | No cap by this limit |
+| How many workspaces | The plan limit `client_workspaces` of the agency | The same limit of the agency's plan: it counts the workspaces the agency owns, whoever pays for them |
 | Good for | Agencies that resell and pay one bill | Marketplaces and platforms where the client is the customer |
 | Transfer | The workspace leaves the agency's plan | Nothing changes in the billing |
 
 It is a **standard** model: it is how the main SaaS tools with client workspaces work (one parent account that pays for many child workspaces, or each one with its own subscription). The mode is **fixed when a workspace is created** (`organizations.billing_mode`): changing the switch applies only to the workspaces made afterwards. If you do not know which one, take `parent`: it is the default, and the agency can always hand a workspace over to a client who then pays for it.
 
 Why it was built this way: [ADR 0030](../adr/0030-agency-access-is-resolved-not-copied.md). Tests: `test/e2e/OrganizationAgency.e2e.test.ts` (one test per isolation case), `test/integration/OrganizationAgency.test.ts` (migration) and `test/unit/AgencyAccess.test.ts` (the role resolution).
+
+### 3.8 What 2.1p added: plan fit, paused workspaces, the kind of a company and the console
+
+**When the plan shrinks.** A voluntary move to a plan that does not fit answers `409 plan_over_limit`; a cancel, an expiry or a change by the platform never fails, and what does not fit is paused (invitations canceled, the last members who joined suspended, the newest client workspaces paused). The rules, the order and the routes `GET /me/subscription/fit` and `quote.over` are in [billing 3.10](billing.md#310-when-what-you-have-does-not-fit-the-plan-21p); the decision is [ADR 0031](../adr/0031-plan-fit-block-voluntary-downgrade-pause-on-cancel.md).
+
+**Why a member is suspended.** A member row has `suspended_reason`: `"plan_limit"` when the plan of the company shrank (it comes back by itself when the plan grows), `null` when a person suspended them or they are not suspended. Changing the state by hand (`PUT /organization_member/edit`) clears it: from then on the plan never brings that member back by itself.
+
+**A paused client workspace.** `paused: true` with `paused_reason` `"plan_limit"` (the plan of the agency shrank) or `"manual"` (someone of the agency paused it). While paused:
+
+- nobody enters: switching into it answers `409 workspace_paused` (the agency team and the people of the client alike), the login never lands in it, and every session that was inside ends (a refresh answers `401 workspace_paused`);
+- it does not count against `client_workspaces`, and its data, members and rules stay as they were;
+- the agency can still hand it over (that resumes it: the client gets an active company) or close it from the agency with `DELETE /organization/delete?id=` (the only workspace without an owner that the agency may close from outside, so a paused one does not stay forever);
+- `GET /organization/clients`, the overview (`totals.paused`) and `GET /me/client_workspaces` show `paused`.
+
+`POST /organization/clients/{id}/pause` and `/resume` (`organization.client_manage`, and a rule or the ownership that reaches the workspace) are how an agency chooses which ones stay. Resume needs room in the plan: `402 client_workspaces_limit` otherwise. A manual pause never comes back by itself. The audit writes `organization.client_paused` and `organization.client_resumed` with `via`.
+
+**The default rule of the owners (`TENANCY.AGENCY_OWNER_ACCESS`).** Before 2.1p an agency was born with no rules, so not even its owner entered its first workspace until someone wrote one. Now, with `"all"` (the default), the **first** workspace of an agency that has no rules adds one: *the owner role enters every workspace as the admin role* (`ROLES.ADMIN_ROLE`), written by the system (`via: "system_default"` in the audit). It is a normal rule: the agency edits or deletes it. An agency that has (or had) rules, and every later workspace, are never touched. `"none"` keeps the old behavior. Is it the standard? Yes: GoHighLevel and Zernio let the agency owner reach every sub-account by default. See [CONFIGURATION](../CONFIGURATION.md).
+
+**The kind of each company.** `GET /me/organizations` adds `kind`, `agency` and `paused` to each company, worked out in one place (`OrganizationKinds.ts`) that `GET /me/context` (`organization.kind`) and the console use too:
+
+| `kind` | When | `agency` |
+|---|---|---|
+| `agency` | A company that owns a client workspace (not handed over, not closed; a paused one counts) or whose plan allows client workspaces | `null` |
+| `client` | A workspace its agency still owns, **for a person who enters it through the agency** | `{ id, name }` of the agency |
+| `standard` | Everything else, including a handed-over workspace and a workspace the agency owns **for the client's own people** (they never learn there is an agency, ADR 0030) | `null` |
+
+`agency_access` of `GET /me/context` is the other half: the role of the person in the agency when they entered through it (`null` otherwise). With the switch off everything is `standard`. **For the web:** if any company of the person is `kind: "agency"`, call `GET /me/client_workspaces` and show the client workspaces the person can enter from any company; switching into one is `POST /me/organization`.
+
+**The platform console of the companies.** `GET /organization/get_all` (`organization.get_all`, the platform only) now runs its own query and adds to each row:
+
+- `owner` (`{ id, name, email }` of the **oldest active owner**, `null` when there is none, like a client workspace its agency still owns) and `owners_count`;
+- `kind`, `agency` and `paused`, as the platform sees them (what each company really is);
+- the filter `?kind=agency|client|standard` (an unknown value is ignored, with a `Warning` header) and `?q=`, which now searches the name **and the email of the active owners**. Without `?sort=` the newest first.
+
+`GET /organization/get?id=` has the same fields (a person who reads their own company sees the kind they see in `/me/organizations`). **The members of any company:** `GET /organization/console/{id}/members?q=&status=&page=&size=` (`organization.get_all`): name, email, role (`role_code` and the `role_name` that company sees), `status`, `suspended_reason` and `joined_at`, the oldest first; without `status` the active and suspended ones, `q` searches the first name, the last name and the email; `404` for an id that does not exist. Nobody inside a company reaches these routes (`403`), not even the owner of an agency. `GET /subscriptions?organization_id=` (section 3.5) gives the subscription of any company.
+
+Tests: `test/e2e/PlanFit.e2e.test.ts` (the pause and its doors, the swap, the transfer of a paused workspace, the kind for the agency and for the client, the default rule with `"all"` and `"none"`, the console and its isolation) and `test/unit/PlanFit.test.ts`.
 
 ## 4. Why it was built this way
 

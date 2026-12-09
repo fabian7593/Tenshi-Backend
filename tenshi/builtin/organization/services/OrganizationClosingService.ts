@@ -96,6 +96,22 @@ export class OrganizationClosingService {
         return moduleRegistry.isActive("credits");
     }
 
+    /**
+     * Who may close [id] (or see what closing it would do): the super admin any company; anybody else the company of their token, or
+     * (2.1p) a PAUSED client workspace that the agency of their token still owns: nobody can enter it to close it from inside. Anything
+     * else is 404: it never says whether another company exists.
+     */
+    async assertMayClose(actor: RoleActor, id: string, activeOrganizationId: string | null): Promise<void> {
+        if (actor.isSuperAdmin || id === activeOrganizationId) return;
+        if (activeOrganizationId !== null) {
+            const organization = await this.organizations.findOrganization(id);
+            const handedOver = organization?.transferred_at !== null && organization?.transferred_at !== undefined;
+            const paused = organization?.paused_at !== null && organization?.paused_at !== undefined;
+            if (organization !== null && organization.parent_id === activeOrganizationId && !handedOver && paused) return;
+        }
+        throw new OrganizationRuleError("not_found", "The organization does not exist");
+    }
+
     /** The organization [id] while it is not closed: active or suspended (a missing one is a 404 rule; a closed one is a 409 rule). */
     private async activeOrganization(id: string): Promise<Organization> {
         const organization = await this.organizations.findOrganization(id);
@@ -143,10 +159,7 @@ export class OrganizationClosingService {
      * on the last paid day when a period is paid ahead, at once otherwise (see the top).
      */
     async close(actor: RoleActor, id: string, activeOrganizationId: string | null, context: EventContext, now: Date = new Date()): Promise<ClosingResult> {
-        if (!actor.isSuperAdmin && id !== activeOrganizationId) {
-            // Never says whether another organization exists
-            throw new OrganizationRuleError("not_found", "The organization does not exist");
-        }
+        await this.assertMayClose(actor, id, activeOrganizationId);
         const organization = await this.activeOrganization(id);
         if (organization.closing_at !== null && organization.closing_at !== undefined) {
             throw organizationRule("closing_scheduled", ConstMessagesJson.ORGANIZATION_CLOSING_ALREADY);

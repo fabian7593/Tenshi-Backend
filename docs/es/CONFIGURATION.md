@@ -532,6 +532,7 @@ Una organización o varias (single o multi-tenant). Mira [Multi-tenant](modules/
 | `TENANCY.ORG_BRANDING` | texto | `"off"` | live | — | La marca de una empresa (solo modo `multi`): `off` nada, `basic` logo, color de acento, nombre para mostrar y su nombre en los correos de invitación, `white_label` además oculta «powered by», da un slug y una lectura pública, y el nombre del remitente de sus correos. Con facturación encendida el plan necesita la característica `branding` / `white_label`. Mira [Multi-tenant 3.6](modules/multi-tenant.md#36-marca-y-marca-blanca-21l1). |
 | `TENANCY.SUB_ACCOUNTS` | booleano | `false` | live | — | La forma agencia (solo `multi`): una empresa tiene espacios de trabajo de clientes y su equipo entra a ellos con reglas. Apagado: no existe nada y las rutas responden `404 sub_accounts_off`. [Multi-tenant 3.7](modules/multi-tenant.md#37-agencias-espacios-de-trabajo-de-clientes-21l2). |
 | `TENANCY.MAX_CLIENT_WORKSPACES` | número (0 a 10000) | `25` | live | — | Los espacios de clientes que una agencia puede tener cuando el módulo billing está **apagado** (con billing encendido decide el límite de plan `client_workspaces`, en los dos modos de cobro). `0` = sin límite. Pasarse: `402 client_workspaces_limit`. Solo se lee con `SUB_ACCOUNTS` encendido. |
+| `TENANCY.AGENCY_OWNER_ACCESS` | `"all"` \| `"none"` | `"all"` | live | — | Lo que reciben los dueños de una agencia cuando crea su **primer** espacio de cliente y todavía no tiene reglas de acceso. `"all"`: una regla «el rol dueño entra a todos los espacios de clientes con el rol admin» (`ROLES.ADMIN_ROLE`), escrita por el sistema (`via: "system_default"` en la auditoría), para que la agencia pueda trabajar en el espacio de una vez; es una regla normal que la agencia puede editar o borrar. `"none"`: ninguna regla; nadie de la agencia entra hasta que alguien escriba una. Una agencia que ya tiene reglas (o las tuvo) nunca se toca. Cualquier otro valor detiene el arranque. Estándar de la industria (GoHighLevel, Zernio): el dueño de la agencia llega a todas las subcuentas por defecto. Solo se lee con `SUB_ACCOUNTS` encendido. |
 | `TENANCY.SUB_ACCOUNT_BILLING` | texto | `"parent"` | live | — | Quién paga un espacio de cliente nuevo: `parent` (lo cubre la suscripción de la agencia, con el límite de plan `client_workspaces`) o `each` (el espacio paga lo suyo). Se guarda en cada espacio al crearlo: cambiarlo solo aplica a los siguientes. Cualquier otro valor se rechaza al arrancar. [Billing 3.9](modules/billing.md#39-lo-que-la-fase-21l2-agregó-a-la-facturación-agencias). |
 
 ### FILE_STORAGE
@@ -866,9 +867,11 @@ Una entrada por «feature flag» (interruptor de función); el nombre lo eliges 
 "FEATURE_FLAGS": {
   "new_dashboard": { "ENABLED": true, "ROLES": [], "USERS": [], "PERCENTAGE": 50, "DESCRIPTION": "Half of the users see it" },
   "beta_reports": { "ENABLED": false },
-  "priority_matching": { "ENABLED": true, "PERCENTAGE": 0, "DESCRIPTION": "Only for the plans that include it" }
+  "branding": { "ENABLED": true, "PERCENTAGE": 0, "DESCRIPTION": "Only for the plans that include it" }
 }
 ```
+
+`branding` es una función de los planes de ejemplo Pro y Agency: con `PERCENTAGE: 0` solo la reciben los planes que la incluyen, y `ENABLED: false` la apaga para todos los planes a la vez (un interruptor de emergencia).
 
 | Clave | Tipo | Por defecto | Aplicado | Variable | Qué hace |
 |-------|------|-------------|----------|----------|----------|

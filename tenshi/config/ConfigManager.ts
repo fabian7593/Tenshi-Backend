@@ -1083,6 +1083,12 @@ export interface TenancyConfig {
      * client_workspaces decides, in both billing modes. Only read with SUB_ACCOUNTS.
      */
     MAX_CLIENT_WORKSPACES: number;
+    /**
+     * 2.1p: what the owners of an agency get when it makes its first client workspace and has no rule yet: "all" (default) = the system
+     * writes the rule "owner role -> ROLES.ADMIN_ROLE in every workspace" (audited with via "system_default"); "none" = no rule, the agency
+     * writes its own. Only read with SUB_ACCOUNTS; an agency that has rules already is never touched.
+     */
+    AGENCY_OWNER_ACCESS: "all" | "none";
 }
 
 /** Consents, data export and account deletion (see tenshi/privacy). */
@@ -2149,6 +2155,9 @@ export function normalizeTenancyConfig(raw: unknown, roles: RolesConfig): Tenanc
         SUB_ACCOUNT_BILLING: (typeof tenancy.SUB_ACCOUNT_BILLING === "string" && tenancy.SUB_ACCOUNT_BILLING.trim() !== ""
             ? tenancy.SUB_ACCOUNT_BILLING.trim().toLowerCase() : "parent") as TenancyConfig["SUB_ACCOUNT_BILLING"],
         MAX_CLIENT_WORKSPACES: Math.min(10_000, Math.floor(nonNegativeNumber(tenancy.MAX_CLIENT_WORKSPACES, 25))),
+        // Like SUB_ACCOUNT_BILLING, an unknown value stays as written (lower case) and the start refuses it (tenancyProblems)
+        AGENCY_OWNER_ACCESS: (typeof tenancy.AGENCY_OWNER_ACCESS === "string" && tenancy.AGENCY_OWNER_ACCESS.trim() !== ""
+            ? tenancy.AGENCY_OWNER_ACCESS.trim().toLowerCase() : "all") as TenancyConfig["AGENCY_OWNER_ACCESS"],
     };
 }
 

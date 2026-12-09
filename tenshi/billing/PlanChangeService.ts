@@ -11,6 +11,7 @@ import { billingOwnerOf } from "tenshi/billing/BillingOwner";
 import { PendingEvents, subscriptionEvent } from "tenshi/billing/BillingEvents";
 import { SubscriptionError, SubscriptionService, periodEndOf } from "tenshi/billing/SubscriptionService";
 import { PaidAhead, paidAheadOf } from "tenshi/billing/PaidAhead";
+import { FitOver, assertPlanFits, planFitOf } from "tenshi/billing/PlanFit";
 
 /*
     A change of plan (POST /me/subscription/change). The money rule is in Proration.ts:
@@ -71,6 +72,8 @@ export interface ChangeQuote {
     toPrice: CatalogPrice;
     toPlanCode: string;
     subscription: Subscription;
+    /** 2.1p: what the company has active over the limits of the new plan (empty: it fits) */
+    over: FitOver[];
 }
 
 export class PlanChangeService {
@@ -88,6 +91,9 @@ export class PlanChangeService {
         if (!target || !targetPlan || target.status !== "active" || targetPlan.status !== "active" || target.type !== "recurring") {
             throw new SubscriptionError("invalid_plan", "price_id must be an active recurring price of an active plan (GET /plans)");
         }
+        // 2.1p: what the company has active must fit the new plan (a downgrade scheduled for the end of the period too, checked now; what
+        // grows after it is scheduled is paused when it applies)
+        await assertPlanFits(owner.tenantId, targetPlan.code);
 
         const events = new PendingEvents();
         let decided: { change: SubscriptionChange; subscription: Subscription; again?: boolean };
@@ -190,7 +196,9 @@ export class PlanChangeService {
         const paidAhead = await paidAheadOf(current, now, this.subscriptions.records);
         const decision = decideChange(current, fromPrice, target, now, ConfigManager.getInstance().getConfig().PLANS.DOWNGRADE_AT_PERIOD_END, paidAhead);
         assertNotOverPaidChange(decision, paidAhead);
-        return { decision, fromPrice, toPrice: target, toPlanCode: targetPlan.code, subscription: current };
+        // 2.1p: the same fit the change checks (empty: it fits; otherwise the change answers 409 plan_over_limit)
+        const { over } = await planFitOf(owner.tenantId, targetPlan.code);
+        return { decision, fromPrice, toPrice: target, toPlanCode: targetPlan.code, subscription: current, over };
     }
 
     /** The same Idempotency-Key again: the same change (another body with it: 422). */

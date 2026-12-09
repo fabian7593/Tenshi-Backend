@@ -9,8 +9,8 @@ import { CatalogPlan, CatalogPrice, CatalogSnapshot, getPlanCatalog } from "tens
 
         await getPlan("pro")                         the plan (active or archived), or null
         purchasePrice(plan, priceId)                 the active price to sell (null: it cannot be bought)
-        await limitOf("free", "matches_per_week")    2 (null = no limit)
-        await hasBetterPlan("free", "matches_per_week")   another plan for sale allows more (402 "upgrade")
+        await limitOf("free", "exports_per_month")   5 (null = no limit)
+        await hasBetterPlan("free", "exports_per_month")  another plan for sale allows more (402 "upgrade")
 */
 
 /** A plan code: lower case letters, digits, "_" or "-" (at most 50). */

@@ -2,6 +2,7 @@ import { ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
 import { RuleAnswer, RuleTable } from "@TenshiJS/errors/answerRuleError";
 import { PaymentError } from "@TenshiJS/payments/PaymentErrors";
 import { SubscriptionError } from "@TenshiJS/billing/SubscriptionService";
+import { PlanOverLimitError } from "@TenshiJS/billing/PlanFit";
 import { CouponError } from "@TenshiJS/billing/CouponService";
 import { BillingDetailsError } from "@TenshiJS/billing/BillingDetails";
 import { PlanIntentError } from "@TenshiJS/billing/PlanIntent";
@@ -19,6 +20,7 @@ import { PlanIntentError } from "@TenshiJS/billing/PlanIntent";
       covered_by_agency 409 with data { reason } (a client workspace whose agency pays: it has nothing to buy)
       trial_not_available 409 with data { reason } (POST /me/subscription with trial: true and no trial to give: nothing is charged)
       next_period_paid 409 with data { reason: "next_period_paid" } (the next period is already paid with the new plan: undoing the downgrade, or a change of plan now that cannot be priced exactly)
+      plan_over_limit 409 with data { reason: "plan_over_limit", over: [{ metric, limit, used, members?, invitations? }] } (what is active does not fit the plan: adjust first)
       payment_being_verified 409 with data { reason: "payment_being_verified" } (a payment of the user is "unknown": do not pay again)
       not_configured                              503  (which key is missing goes only to the log)
       provider_error / provider_unavailable       502  (the details of the provider only to the log)
@@ -48,6 +50,9 @@ export const PAYMENT_RULES: RuleTable[] = [
             trial_not_available: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_TRIAL_NOT_AVAILABLE", reason: "trial_not_available" },
             // The message of the error says what is blocked (the change of plan, or undoing the downgrade): both are the same refusal
             next_period_paid: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.CONFLICT, (error as SubscriptionError).message, { reason: "next_period_paid" }),
+            // 2.1p: what the company has active does not fit the plan: the message says what is over, data.over the numbers of each metric
+            plan_over_limit: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.CONFLICT, (error as SubscriptionError).message,
+                { reason: "plan_over_limit", over: error instanceof PlanOverLimitError ? error.fit.over : [] }),
             idempotency_key_reused: KEY_REUSED,
         },
         otherwise: ConstStatusJson.VALIDATIONS,

@@ -17,8 +17,51 @@ export async function deleteBillingRecordsOf(ds: DataSource, users: string[] | s
     await ds.query(`DELETE FROM coupon_redemptions WHERE ${byUser.sql}`, byUser.params);
 }
 
+/** What the sample plans of a fresh database carry and the billing tests read (tenshi/billing/PlanSeeder.ts). */
+const SAMPLE_QUOTA: ReadonlyArray<{ plan: string; metric: string; limit: number }> = [
+    { plan: 'free', metric: 'exports_per_month', limit: 5 },
+    { plan: 'pro', metric: 'exports_per_month', limit: 100 },
+];
+const SAMPLE_FEATURES: ReadonlyArray<{ plan: string; feature: string }> = [{ plan: 'pro', feature: 'branding' }];
+
+/**
+ * Makes the plans free and pro of the test database carry the sample quota exports_per_month (5 and 100) and pro the feature
+ * branding, as a fresh database seeds them (a database seeded by an older version may lack them). Returns the undo: it puts back
+ * only what this call added or changed. Call getPlanCatalog().invalidate() after both.
+ */
+export async function useSamplePlanQuota(ds: DataSource): Promise<() => Promise<void>> {
+    const undo: Array<() => Promise<unknown>> = [];
+    const planId = async (code: string): Promise<number> => (await ds.query('SELECT id FROM plans WHERE code = ?', [code]))[0].id;
+    for (const sample of SAMPLE_QUOTA) {
+        const id = await planId(sample.plan);
+        const [row] = await ds.query('SELECT id, limit_value FROM plan_limits WHERE plan_id = ? AND metric = ?', [id, sample.metric]);
+        if (!row) {
+            const inserted = await ds.query('INSERT INTO plan_limits (plan_id, metric, limit_value) VALUES (?, ?, ?)', [id, sample.metric, sample.limit]);
+            undo.push(() => ds.query('DELETE FROM plan_limits WHERE id = ?', [inserted.insertId]));
+        } else if (Number(row.limit_value) !== sample.limit) {
+            await ds.query('UPDATE plan_limits SET limit_value = ? WHERE id = ?', [sample.limit, row.id]);
+            undo.push(() => ds.query('UPDATE plan_limits SET limit_value = ? WHERE id = ?', [row.limit_value, row.id]));
+        }
+    }
+    for (const sample of SAMPLE_FEATURES) {
+        const id = await planId(sample.plan);
+        const [row] = await ds.query('SELECT id, is_deleted FROM plan_features WHERE plan_id = ? AND feature = ?', [id, sample.feature]);
+        if (!row) {
+            const inserted = await ds.query('INSERT INTO plan_features (plan_id, feature) VALUES (?, ?)', [id, sample.feature]);
+            undo.push(() => ds.query('DELETE FROM plan_features WHERE id = ?', [inserted.insertId]));
+        } else if (Number(row.is_deleted) !== 0) {
+            await ds.query('UPDATE plan_features SET is_deleted = 0 WHERE id = ?', [row.id]);
+            undo.push(() => ds.query('UPDATE plan_features SET is_deleted = 1 WHERE id = ?', [row.id]));
+        }
+    }
+    return async () => {
+        for (const step of undo.reverse()) await step();
+    };
+}
+
 /** The notice codes the framework creates on first use (SystemNotice): the definitions a test run creates are removed with it. */
-const SYSTEM_NOTICE_CODES = ['ORGANIZATION_CLOSING_SCHEDULED', 'ORGANIZATION_CLOSING_CANCELED', 'ORGANIZATION_CLOSED', 'SUBSCRIPTION_TRIAL_ENDING', 'SUBSCRIPTION_PAYMENT_FAILED', 'SUBSCRIPTION_RENEWAL_DUE'];
+const SYSTEM_NOTICE_CODES = ['ORGANIZATION_CLOSING_SCHEDULED', 'ORGANIZATION_CLOSING_CANCELED', 'ORGANIZATION_CLOSED', 'SUBSCRIPTION_TRIAL_ENDING', 'SUBSCRIPTION_PAYMENT_FAILED', 'SUBSCRIPTION_RENEWAL_DUE',
+                           'PLAN_FIT_PAUSED', 'PLAN_FIT_MEMBER_PAUSED'];
 
 /**
  * Removes the notices (user_notifications, written in the background by noticeUsers) of the users of a test whose email starts with

@@ -3,6 +3,7 @@ import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { EventBus, eventBus } from "@TenshiJS/events/EventBus";
 import { TenshiEventMap } from "@TenshiJS/events/TenshiEvents";
 import { formatAmount } from "@TenshiJS/payments/Money";
+import { ownerRoleCode } from "@TenshiJS/rbac/RoleGuard";
 import { emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
 import { SystemNotice, noticeDate, noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
 
@@ -23,13 +24,23 @@ export const BILLING_NOTICES = Object.freeze({
     RENEWAL_DUE: "SUBSCRIPTION_RENEWAL_DUE",
 });
 
-/** Who is told about the billing of a subscription. */
-export async function billingRecipients(userId: string, organizationId: string | null): Promise<string[]> {
-    if (!organizationId) return [userId];
+/**
+ * The active owners and admins of [organizationId]: the roles that have organization.billing by default. The codes come from the
+ * configuration (TENANCY.OWNER_ROLE, ROLES.ADMIN_ROLE), never written here: the owner role is "org_owner" by default, not "owner".
+ */
+export async function billingMembersOf(organizationId: string): Promise<string[]> {
     const dataSource = await Database.getInstance();
     const rows: Array<{ user_id: string }> = await dataSource.query(
-        "SELECT user_id FROM organization_members WHERE organization_id = ? AND status = 'active' AND is_deleted = 0 AND role_code IN ('owner', 'admin')", [organizationId]);
-    return rows.length > 0 ? rows.map(row => row.user_id) : [userId];
+        "SELECT user_id FROM organization_members WHERE organization_id = ? AND status = 'active' AND is_deleted = 0 AND role_code IN (?, ?)",
+        [organizationId, ownerRoleCode(), ConfigManager.getInstance().getConfig().ROLES.ADMIN_ROLE]);
+    return rows.map(row => String(row.user_id));
+}
+
+/** Who is told about the billing of a subscription: the owners and admins of its organization, or the payer when there is none. */
+export async function billingRecipients(userId: string, organizationId: string | null): Promise<string[]> {
+    if (!organizationId) return [userId];
+    const members = await billingMembersOf(organizationId);
+    return members.length > 0 ? members : [userId];
 }
 
 /** What the notice of the end of a trial needs besides its date: the mode the trial started with and, in "start", what is charged and to which card. */

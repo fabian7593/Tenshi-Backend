@@ -109,7 +109,7 @@ describeWithDb('e2e: plans, prices and coupons in the database; trials, changes 
     it('the admin creates plans and prices (a customer gets 403); every change is audited; a used price answers 409', async () => {
         expect((await post('/plan/add', 'buyer', { code: `starter-${run}`, name: 'Starter' })).status).toBe(403);
         expect((await api().get('/plan/get_all').set(as('buyer'))).status).toBe(403);
-        const plan = await post('/plan/add', 'admin', { code: `starter-${run}`, name: 'Starter', limits: { matches_per_week: 10 }, features: ['exports'], credits: { ai: 300 } });
+        const plan = await post('/plan/add', 'admin', { code: `starter-${run}`, name: 'Starter', limits: { exports_per_month: 10 }, features: ['exports'], credits: { ai: 300 } });
         expect(plan.status).toBe(200);
         starter = plan.body.data;
         created.plans.push(starter.id);

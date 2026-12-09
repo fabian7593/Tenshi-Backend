@@ -1,6 +1,5 @@
 import { Organization } from "@TenshiJS/entity/Organization";
 import { Request, IAdapterFromBody } from "@TenshiJS/modules/index";
-import { organizationNumbers } from "@TenshiJS/builtin/organization/utils/OrganizationCounts";
 
 /**
  * The body of the routes of Organization as an entity, and the entity as the answer (made with the
@@ -47,12 +46,6 @@ export default class OrganizationDTO implements IAdapterFromBody {
             created_date: entity.created_date,
             updated_date: entity.updated_date,
         };
-    }
-
-    /** B5: members, plan, subscription state and credit balance of the organizations of the page (grouped queries) */
-    async enrichPage(rows: any[], entities: Organization[]): Promise<any[]> {
-        const numbers = await organizationNumbers(entities.map(entity => entity.id));
-        return rows.map((row, index) => ({ ...row, ...(numbers.get(entities[index].id) ?? {}) }));
     }
 
     entitiesToResponse(entities: Organization[] | null): any[] {

@@ -17,13 +17,13 @@
 
 ## 1. Qué es y para qué sirve
 
-Billing responde a "¿qué compró este cliente, hasta cuándo y qué puede hacer con eso?". Tiene **planes** (Free, Pro...), **precios** de cada plan, **suscripciones** de los clientes, **límites** (cuotas) como "50 matches por semana", **pruebas gratis** (trials) y **cupones**.
+Billing responde a "¿qué compró este cliente, hasta cuándo y qué puede hacer con eso?". Tiene **planes** (Free, Pro...), **precios** de cada plan, **suscripciones** de los clientes, **límites** (cuotas) como "100 exportaciones al mes" o "10 miembros", **pruebas gratis** (trials) y **cupones**.
 
 Billing **no** mueve dinero. Cuando hay que pagar un plan, billing se lo pide al módulo `payments` ([guía de pagos](payments.md)), y un pago exitoso inicia la suscripción. Los planes, precios, límites y cupones son **filas de la base de datos**, así que los cambias con la API de admin, no con un despliegue.
 
 ## 2. Un ejemplo pequeño y completo
 
-**El catálogo público.** `GET /plans` (solo con API key, sin JWT) muestra lo que se puede comprar. Este es el plan Pro de una base de datos nueva (la lista también tiene `free`; aquí está abreviada):
+**El catálogo público.** `GET /plans` (solo con API key, sin JWT) muestra lo que se puede comprar. Este es el plan de ejemplo Pro de una base de datos nueva en modo single (la lista también tiene `free`; aquí está abreviada):
 
 ```bash
 curl http://localhost:3000/plans -H "x-api-key: {{api_key}}"
@@ -35,14 +35,14 @@ curl http://localhost:3000/plans -H "x-api-key: {{api_key}}"
   "data": {
     "plans": [
       {
-        "id": 2, "code": "pro", "name": "Pro", "description": "Everything, every week",
+        "id": 2, "code": "pro", "name": "Pro", "description": "For a growing team, with your brand",
         "price": 700, "price_display": "7.00", "currency": "USD", "interval": "month", "trial_days": 0,
         "prices": [
           { "id": 1, "type": "recurring", "amount": 700, "amount_display": "7.00", "currency": "USD",
             "interval": "month", "interval_count": 1, "period_count": null, "trial_days": 0, "status": "active" }
         ],
-        "features": ["priority_matching"],
-        "limits": [{ "metric": "matches_per_week", "limit": 50, "period": "week" }],
+        "features": ["branding"],
+        "limits": [{ "metric": "exports_per_month", "limit": 100, "period": "month" }],
         "credits": [],
         "is_default": false
       }
@@ -61,10 +61,22 @@ curl http://localhost:3000/plans -H "x-api-key: {{api_key}}"
 |-------|-------------|
 | `price` | **Entero en unidades menores** (centavos): `700` es US$7.00. Nunca un número decimal. `price_display` es solo para mostrar. |
 | `prices[].type` | `recurring` (se renueva), `prepaid` (N períodos pagados de una vez) o `lifetime` (un solo pago). |
-| `limits[]` | Cuotas. `metric` termina con el período: `matches_per_week`. |
+| `limits[]` | Cuotas. `metric` termina con el período: `exports_per_month`. Una métrica sin período (`members`, `client_workspaces`) es un conteo de lo que existe ahora (`period: "lifetime"`). |
 | `features[]` | «Feature flags» (interruptores de función) que incluye el plan. |
 | `default_plan` | El plan de los usuarios sin suscripción. |
 | `payment_providers` | Los proveedores activos, con sus flujos. |
+
+**Los planes de ejemplo.** Cuando la tabla `plans` está vacía en el primer arranque, billing escribe ejemplos neutros para que los
+renombres o los reemplaces desde la API de admin (`tenshi/billing/PlanSeeder.ts`):
+
+| Plan | Precio | Límites | Funciones |
+|------|--------|---------|-----------|
+| `free` (el de defecto) | 0 | `exports_per_month` 5; en modo multi, `members` 2 | — |
+| `pro` | US$7.00 al mes | `exports_per_month` 100; en modo multi, `members` 10 | `branding` |
+| `agency` (solo con `TENANCY.SUB_ACCOUNTS`) | US$29.00 al mes | `members` 10, `client_workspaces` 3, `exports_per_month` 500 | `branding`, `white_label` |
+
+`exports_per_month` es una cuota de ejemplo (`POST /examples/quota/export` la gasta). En modo single no hay asientos, así que ningún
+plan tiene límite de `members`.
 
 **Una suscripción de pago.** El monto se lee **siempre** del precio, nunca de la petición. `Idempotency-Key` es obligatoria (se explica en la [guía de pagos](payments.md)).
 
@@ -104,8 +116,8 @@ La respuesta trae el pago (`status: succeeded`, `amount: 700`, mira la guía de 
   "data": {
     "plan": "pro",
     "metrics": [
-      { "metric": "matches_per_week", "period": "week", "limit": 50, "used": 0, "remaining": 50,
-        "resets_at": "2026-12-07T00:00:00.000Z" }
+      { "metric": "exports_per_month", "period": "month", "limit": 100, "used": 0, "remaining": 100,
+        "resets_at": "2027-01-01T00:00:00.000Z" }
     ]
   },
   "info": "Get Entry Successful"
@@ -125,7 +137,7 @@ es un contador.
 ```bash
 curl -X POST http://localhost:3000/plan/add -H "Authorization: Bearer {{admin_token}}" -H "x-api-key: {{api_key}}" \
   -H "Content-Type: application/json" \
-  -d '{ "code": "starter", "name": "Starter", "limits": { "matches_per_week": 10 }, "features": ["exports"], "credits": { "ai": 300 } }'
+  -d '{ "code": "starter", "name": "Starter", "limits": { "exports_per_month": 10 }, "features": ["exports"], "credits": { "ai": 300 } }'
 ```
 
 ```json
@@ -135,7 +147,7 @@ curl -X POST http://localhost:3000/plan/add -H "Authorization: Bearer {{admin_to
     "id": 140, "code": "starter", "name": "Starter", "description": null,
     "price": 0, "price_display": "0.00", "currency": "USD", "interval": null, "trial_days": 0,
     "prices": [], "features": ["exports"],
-    "limits": [{ "metric": "matches_per_week", "limit": 10, "period": "week" }],
+    "limits": [{ "metric": "exports_per_month", "limit": 10, "period": "month" }],
     "credits": [{ "type": "ai", "credits": 300 }],
     "is_default": false, "is_public": true, "status": "active", "sort_order": 0
   },
@@ -274,7 +286,7 @@ Canjearlo otra vez responde `409`: `"You already redeemed this coupon as many ti
 
 **El evento `billing.period_started`** sale **una sola vez** por período (fila única en `subscription_periods`), con `periodId`, plan, precio, dueño y organización. Un oyente, como el módulo de créditos de IA, usa `periodId` como su idempotency key.
 
-**Cuotas.** Una ruta protegida con `requireQuota("matches_per_week", 1)` consume la cuota con un único `UPDATE` atómico cuya condición contiene el límite, así que 30 peticiones en paralelo nunca lo pasan. La respuesta trae los encabezados `X-Quota-Limit`, `X-Quota-Remaining` y `X-Quota-Reset`. Al pasarse del límite responde `402` ("mejora tu plan") cuando existe un plan mejor, o `429` cuando no (con `Retry-After`). Ambos traen `data: { reason: "quota_exceeded", metric, limit, resets_at }` (`resets_at` es una fecha ISO, `null` cuando la cuota nunca se reinicia).
+**Cuotas.** Una ruta protegida con `requireQuota("exports_per_month", 1)` consume la cuota con un único `UPDATE` atómico cuya condición contiene el límite, así que 30 peticiones en paralelo nunca lo pasan. La respuesta trae los encabezados `X-Quota-Limit`, `X-Quota-Remaining` y `X-Quota-Reset`. Al pasarse del límite responde `402` ("mejora tu plan") cuando existe un plan mejor, o `429` cuando no (con `Retry-After`). Ambos traen `data: { reason: "quota_exceeded", metric, limit, resets_at }` (`resets_at` es una fecha ISO, `null` cuando la cuota nunca se reinicia).
 
 **Llamadas rechazadas (402 y 429): la razón estable (2.1m.2).**
 
@@ -554,6 +566,36 @@ Con `TENANCY.SUB_ACCOUNTS` encendido, un espacio de una agencia puede estar cubi
 - **Sin prueba gratis mientras la agencia es dueña.** Un espacio que la agencia creó y no ha entregado nunca recibe la prueba gratis (`trial_available: false`), en `parent` y en `each`: si no, una agencia podría abrir espacios para juntar pruebas. La agencia puede dar un cupón. Tras el traspaso el dueño nuevo tiene las reglas de prueba de cualquier empresa. *Decisión del dueño, recomendado: mantener.*
 - **Una agencia cerrada deja de cubrir.** La cobertura lee el estado de la agencia: desde que la agencia se cierra, los espacios que cubría pagan lo suyo (usan el plan predeterminado hasta que su dueño se suscriba).
 - **En un traspaso**, el espacio deja de estar cubierto al instante: ya no cuenta contra `client_workspaces`, usa su propio plan (el predeterminado hasta que su dueño se suscriba) y puede usar la prueba de una empresa nueva. No se borra nada ni se mueve ningún pago; la suscripción de la agencia no se toca.
+
+### 3.10 Cuando lo que tienes no cabe en el plan (2.1p)
+
+Dos límites cuentan lo que **existe ahora** (no una cuota de un periodo): `members` (los asientos: miembros activos **más** invitaciones pendientes sin vencer, con `TENANCY.SEATS` encendido) y `client_workspaces` (los espacios de clientes de una agencia que no están en pausa, entregados ni cerrados). Cuando una empresa pasa a un plan con menos espacio, Tenshi distingue **quién eligió** el cambio ([ADR 0031](../adr/0031-plan-fit-block-voluntary-downgrade-pause-on-cancel.md)):
+
+| Cómo se achica el plan | Qué pasa |
+|---|---|
+| El dueño elige un plan más chico (`POST /me/subscription`, `POST /me/subscription/change`, una bajada programada para el fin del periodo) | **Se rechaza** con `409 plan_over_limit` y `data.over` (`[{ metric, limit, used, members?, invitations? }]`). El dueño ajusta antes: quita o suspende personas, cancela invitaciones, pausa, entrega o cierra espacios de clientes. |
+| Una cancelación, un vencimiento, una renovación fallida que termina, la plataforma que cambia el plan, una bajada programada que se aplica | **Nunca se rechaza** (cancelar nunca se bloquea). Lo que no cabe **queda en pausa**, nunca se borra. |
+
+**Pregunta antes de cambiar.** `GET /me/subscription/fit?plan_code=` (permiso `organization.billing`) responde `{ plan_code, fits, over }`; `GET /me/subscription/change/quote` suma el mismo `over`, así la pantalla de planes puede decir «este plan permite 2 personas y tienes 3 más 1 invitación» antes del clic. Las dos leen el mismo contador (`tenshi/billing/PlanFit.ts`); el módulo dueño de las filas registra cómo contarlas (`registerPlanFit`), así billing nunca importa organizations.
+
+**Qué se pausa, en este orden** (`tenshi/builtin/organization/services/PlanFitEnforcement.ts`, una sola pasada central, idempotente, después de cada evento de suscripción):
+
+1. las invitaciones pendientes, la más nueva primero (se cancelan: una invitación no es un dato);
+2. los miembros, el último que entró primero, **nunca un dueño** (`status: suspended`, `suspended_reason: "plan_limit"`; sus sesiones en esa empresa terminan);
+3. los espacios de clientes de una agencia, el más nuevo primero (`paused: true`, `paused_reason: "plan_limit"`): nadie entra (`409 workspace_paused`), no cuentan contra `client_workspaces` y sus datos quedan.
+
+Una agencia con cobro `parent` también ajusta los asientos de cada espacio que paga. Cuando el plan vuelve a crecer, lo que pausó el plan vuelve **solo** (lo último pausado primero, hasta donde quepa). Lo que suspendió o pausó **una persona** (`suspended_reason: null`, `paused_reason: "manual"`) nunca vuelve solo. Quienes pagan (dueños y admins) reciben el aviso `PLAN_FIT_PAUSED` (qué quedó en pausa y cómo recuperarlo) y cada miembro suspendido `PLAN_FIT_MEMBER_PAUSED`, en su idioma, en la app y por correo.
+
+**Elige tú qué queda.** Una agencia cambia cuál espacio queda activo con `POST /organization/clients/:id/pause` y `POST /organization/clients/:id/resume` (`organization.client_manage`; reanudar responde `402 client_workspaces_limit` si el plan está lleno). Un espacio en pausa todavía se puede entregar (eso lo reactiva) o la agencia lo puede cerrar (`DELETE /organization/delete?id=`). Un miembro suspendido vuelve con `PUT /organization_member/edit?id= { "status": "active" }` cuando hay asiento.
+
+**¿Es el estándar?** Sí. Vercel y Atlassian piden ajustar (quitar miembros, proyectos) antes de dejarte pasar a un plan más chico. Buffer te deja elegir qué canales quedan cuando tu plan se achica y Zapier apaga lo que pasa del límite; ninguno borra nada. Bloquear una cancelación hasta que el cliente limpie es un patrón oscuro que varios países prohíben, así que cancelar siempre pasa.
+
+**¿Cuál elijo?** No hay interruptor: la regla es fija porque las alternativas pierden. *¿Borrar lo que sobra?* Una tarjeta vencida borraría el trabajo de un cliente. *¿Solo lectura?* Cada módulo necesitaría un segundo modo y la gente de más seguiría usando los asientos. *¿Bloquear la cancelación?* No se permite en varios países y enoja al cliente. Una empresa que quiera otro orden lo cambia a mano antes del cambio (pausa o suspende a quien elija): la pasada solo toca lo que todavía sobra.
+
+| Archivo | Qué mirar |
+|------|-----------------|
+| `test/unit/PlanFit.test.ts` | el ajuste (igual cabe, un límite que falta, el `client_workspaces` opt-in), el orden de lo que se pausa y de lo que vuelve, los avisos en inglés y español |
+| `test/e2e/PlanFit.e2e.test.ts` | `409 plan_over_limit` con el mismo `over` que fit y quote; una cancelación al plan predeterminado con 3 miembros y 1 invitación; una agencia con 3 espacios que pasa a un plan con 1; el intercambio; entrar a un espacio en pausa; el traspaso de uno en pausa; el tipo; la regla por defecto; la consola |
 
 ## 4. Por qué se hizo así
 

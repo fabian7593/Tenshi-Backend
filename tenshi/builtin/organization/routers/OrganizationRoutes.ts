@@ -34,6 +34,7 @@ class OrganizationRoutes extends GenericRoutes {
         const base = this.getRouterName();
         const controller = () => this.getController() as OrganizationController;
 
+        // 2.1p: its own query (the kind, the owners and their email are not columns of the table); the spec still names its sort, q and filters
         this.router.get(`${base}/get_all`, async (req: Request, res: Response) => {
             const requestHandler: RequestHandler =
                 new RequestHandlerBuilder(res, req)
@@ -43,7 +44,7 @@ class OrganizationRoutes extends GenericRoutes {
                     .requirePermission(ORGANIZATION_PERMISSIONS.LIST)
                     .isLogicalDelete()
                     .build();
-            controller().getAll(requestHandler);
+            controller().listAll(requestHandler);
         });
 
         this.router.post(`${base}/add`, (req: Request, res: Response) =>
@@ -62,10 +63,15 @@ class OrganizationRoutes extends GenericRoutes {
         const orgExample = { id: "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70", name: "Example Inc.", status: "active", created_by: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
                              closed_date: null, closing_at: null, suspended_at: null, suspended_reason: null, created_date: "2026-01-15T10:30:00.000Z", updated_date: "2026-01-15T10:30:00.000Z" };
         this.describe("get", `${base}/get_all`, {
-            summary: "Every organization of the platform, with its members, plan, subscription state and credit balance",
-            description: "The numbers are read with grouped queries for the page (never one per row). credit_balance is only present when the credits module is on. ?status= takes active, suspended or closed; suspended_at and suspended_reason say when and why the platform suspended a company.",
+            summary: "Every organization of the platform, with its members, plan, subscription state, credit balance, owner and kind",
+            description: "The numbers are read with grouped queries for the page (never one per row). credit_balance is only present when the credits module is on. ?status= takes active, suspended or closed; suspended_at and suspended_reason say when and why the platform suspended a company. " +
+                "2.1p: owner is the oldest active owner (null when it has none) and owners_count how many it has; kind is what the company really is (agency, client or standard), with its agency and paused. " +
+                "?kind= filters by kind (an unknown value is ignored, with a Warning header); ?q= searches the name and the email of its active owners. Without ?sort= the newest first. " +
+                "The members of one company: GET /organization/console/:id/members.",
+            query: { kind: { type: "string", enum: ["standard", "agency", "client"], description: "Only the companies of this kind" } },
             response: { type: "array", items: ORGANIZATION_LIST_ROW },
-            responseExample: [{ ...orgExample, members_count: 4, plan_code: "pro", plan_name: "Pro", subscription_status: "active", credit_balance: 120 }],
+            responseExample: [{ ...orgExample, members_count: 4, plan_code: "pro", plan_name: "Pro", subscription_status: "active", credit_balance: 120,
+                                owner: { id: orgExample.created_by, name: "Ana Rojas", email: "ana.rojas@example.com" }, owners_count: 1, kind: "standard", agency: null, paused: false }],
         });
         this.describe("post", `${base}/add`, { summary: "Create an organization (its creator becomes its owner)", response: ORGANIZATION, responseExample: orgExample });
         this.describe("put", `${base}/edit`, {
@@ -76,16 +82,20 @@ class OrganizationRoutes extends GenericRoutes {
         });
         this.describe("get", `/me/organizations`, {
             summary: "The organizations where the user is an active member",
-            description: "A company the platform suspended is listed with status suspended (switching into it answers 403 organization_suspended); suspended_reason is told to its owner only.",
+            description: "A company the platform suspended is listed with status suspended (switching into it answers 403 organization_suspended); suspended_reason is told to its owner only. " +
+                "kind (agency, client or standard) and agency say what kind of company it is for this person; when any is agency the web also calls GET /me/client_workspaces. " +
+                "paused: a paused client workspace (switching into it answers 409 workspace_paused).",
             response: { type: "array", items: MY_ORGANIZATION },
-            responseExample: [{ organization_id: orgExample.id, name: "Example Inc.", role_code: "owner", role_name: "Owner", last_used_at: "2026-12-01T09:00:00.000Z", current: true, status: "active", suspended_reason: null }],
+            responseExample: [{ organization_id: orgExample.id, name: "Example Inc.", role_code: "owner", role_name: "Owner", last_used_at: "2026-12-01T09:00:00.000Z", current: true,
+                                status: "active", suspended_reason: null, kind: "agency", agency: null, paused: false }],
         });
         this.describe("delete", `${base}/delete`, {
             summary: "Close the organization: on the last paid day when a period is paid ahead, at once otherwise",
             description: "With a paid period left the answer has status closing_scheduled and closes_at: the recurring charges stop now, " +
                 "everyone keeps working until that day and the owner can undo it (POST /organization/close_undo). Without one (trial, free plan, " +
                 "past_due, lifetime) it closes at once (status closed, the sessions end, the credits left are lost). Nothing is ever deleted. " +
-                "Look first at GET /organization/close_preview.",
+                "Look first at GET /organization/close_preview. With ?id= of a PAUSED client workspace its agency still owns, the agency (its active " +
+                "company) closes it from outside (2.1p: nobody can enter a paused workspace); any other company of someone else answers 404.",
             response: CLOSE_RESULT,
             responseExample: { id: orgExample.id, status: "closing_scheduled", closes_at: "2026-12-31T23:59:59.000Z", sessions_ended: 0, credits_lost: 0 },
         });

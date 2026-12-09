@@ -15,7 +15,7 @@ export class PlanLimit {
   @Column({ type: "int", unsigned: true })
   plan_id: number;
 
-  /** e.g. matches_per_week */
+  /** e.g. exports_per_month (a quota per period) or members (a count of what exists now) */
   @Column({ type: "varchar", length: 100 })
   metric: string;
 

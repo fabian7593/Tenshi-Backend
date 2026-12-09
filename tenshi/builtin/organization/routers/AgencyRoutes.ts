@@ -20,6 +20,8 @@ import {
  *   POST   /organization/clients/:id/assignments      { user_id }                                                    (organization.client_manage)
  *   DELETE /organization/clients/:id/assignments?user_id=                                                            (organization.client_manage)
  *   POST   /organization/clients/:id/transfer         { email | user_id, confirm }: hand it over to a member of it     (organization.client_transfer)
+ *   POST   /organization/clients/:id/pause            (2.1p) nobody enters it, it does not count against the plan      (organization.client_manage)
+ *   POST   /organization/clients/:id/resume           (2.1p) active again, when the plan has room (402 otherwise)      (organization.client_manage)
  *   GET    /me/client_workspaces                      the workspaces the person may enter through their agency        (any JWT)
  *   GET    /organization/agency_access                what the agency may do here after a transfer (the client)       (organization.transfer)
  *   PUT    /organization/agency_access                { role_code }: the agency stays as a collaborator               (organization.transfer)
@@ -52,6 +54,8 @@ class AgencyRoutes extends GenericRoutes {
         this.router.post(`${base}/clients/:id/assignments`, (req: Request, res: Response) => controller().assign(this.handler(req, res, "assignClientWorkspace", CLIENT_MANAGE)));
         this.router.delete(`${base}/clients/:id/assignments`, (req: Request, res: Response) => controller().unassign(this.handler(req, res, "unassignClientWorkspace", CLIENT_MANAGE)));
         this.router.post(`${base}/clients/:id/transfer`, (req: Request, res: Response) => controller().transfer(this.handler(req, res, "transferClientWorkspace", CLIENT_TRANSFER)));
+        this.router.post(`${base}/clients/:id/pause`, (req: Request, res: Response) => controller().pause(this.handler(req, res, "pauseClientWorkspace", CLIENT_MANAGE)));
+        this.router.post(`${base}/clients/:id/resume`, (req: Request, res: Response) => controller().resume(this.handler(req, res, "resumeClientWorkspace", CLIENT_MANAGE)));
         this.router.get(`/me/client_workspaces`, (req: Request, res: Response) => controller().myClients(this.handler(req, res, "listMyClientWorkspaces", null)));
         this.router.get(`${base}/agency_access`, (req: Request, res: Response) => controller().accessOf(this.handler(req, res, "getAgencyAccess", TRANSFER)));
         this.router.put(`${base}/agency_access`, (req: Request, res: Response) => controller().keepAgency(this.handler(req, res, "keepAgencyAccess", TRANSFER)));
@@ -63,21 +67,25 @@ class AgencyRoutes extends GenericRoutes {
         const page = { page: { type: "integer" }, size: { type: "integer" } };
         const pathId = { type: "string", format: "uuid", description: "The id of the client workspace (a company whose agency is the active one)" };
         const off = "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. ";
-        const workspace = { id: clientId, name: "Acme Bakery", status: "active", slug: "acme-bakery-5a7c", transferred: false, collaborator_role: null, created_date: "2026-01-15T10:30:00.000Z" };
+        const workspace = { id: clientId, name: "Acme Bakery", status: "active", slug: "acme-bakery-5a7c", transferred: false, collaborator_role: null,
+                            paused: false, paused_reason: null, created_date: "2026-01-15T10:30:00.000Z" };
         const rule = { agency_role: "member", client_role: "member", scope: "assigned", updated_by: userId, updated_date: "2026-01-15T10:30:00.000Z" };
         const assignment = { user_id: userId, first_name: "Ana", last_name: "Rojas", email: "ana.rojas@example.com", assigned_by: userId, created_date: "2026-01-15T10:30:00.000Z" };
         const access = { agency_name: "Example Agency", state: "collaborator", collaborator_role: "member", transferred_at: "2026-02-01T09:00:00.000Z" };
 
         this.describe("get", `${base}/clients`, {
             summary: "The client workspaces of the active company (an agency), by name, paged",
-            description: off + "Needs organization.client_read. The workspaces that were handed over show transferred true and the role the client left to the agency.",
+            description: off + "Needs organization.client_read. The workspaces that were handed over show transferred true and the role the client left to the agency. " +
+                "A paused one shows paused true and paused_reason (plan_limit: the plan of the agency shrank and it comes back by itself when the plan grows; manual: a person paused it).",
             query: page, response: { type: "array", items: CLIENT_WORKSPACE }, responseExample: [workspace],
         });
         this.describe("post", `${base}/clients`, {
             summary: "Create a client workspace: a company of its own that belongs to the agency",
-            description: off + "Needs organization.client_manage. The workspace starts with NO members and no owner: the rules of the agency (PUT /organization/agency_rules) decide who of the team enters, " +
-                "and the agency owner needs a rule for the owner role to enter. While the agency pays for its workspaces (TENANCY.SUB_ACCOUNT_BILLING = parent, billing on) the plan limit client_workspaces " +
-                "caps them: a plan without that limit allows none, and the refusal is 402 reason client_workspaces_limit with limit, used, plan and upgrade_available. With billing each there is no agency cap.",
+            description: off + "Needs organization.client_manage. The workspace starts with NO members and no owner: the rules of the agency (PUT /organization/agency_rules) decide who of the team enters. " +
+                "With the first workspace of an agency that has no rule, the system writes the rule of the owner role (owner -> the admin role, every workspace; audited with via system_default) " +
+                "unless TENANCY.AGENCY_OWNER_ACCESS is \"none\". With billing on, the plan limit client_workspaces " +
+                "caps them (paused ones do not count): a plan without that limit allows none, and the refusal is 402 reason client_workspaces_limit with limit, used, plan and upgrade_available. " +
+                "Without billing, TENANCY.MAX_CLIENT_WORKSPACES does.",
             body: { type: "object", required: ["name"], properties: { name: { type: "string", minLength: 1, maxLength: 150 } } },
             example: { name: "Acme Bakery" }, response: CLIENT_WORKSPACE, responseExample: workspace,
         });
@@ -87,9 +95,9 @@ class AgencyRoutes extends GenericRoutes {
                 "(the limits of the plan are per workspace). With billing parent the plan shown is the one of the agency and covered_by_agency is true.",
             query: page, response: CLIENT_OVERVIEW,
             responseExample: {
-                totals: { clients: 1, by_status: { active: 1 }, members: 3, by_plan: [{ plan_code: "agency", plan_name: "Agency", count: 1 }] },
+                totals: { clients: 1, by_status: { active: 1 }, paused: 0, members: 3, by_plan: [{ plan_code: "agency", plan_name: "Agency", count: 1 }] },
                 items: [{ id: clientId, name: "Acme Bakery", status: "active", transferred: false, covered_by_agency: true, members: { used: 3, limit: 10 },
-                          plan: { code: "agency", name: "Agency" }, subscription_status: null, created_date: "2026-01-15T10:30:00.000Z" }],
+                          plan: { code: "agency", name: "Agency" }, subscription_status: null, paused: false, paused_reason: null, created_date: "2026-01-15T10:30:00.000Z" }],
             },
         });
         this.describe("get", `${base}/agency_rules`, {
@@ -138,7 +146,8 @@ class AgencyRoutes extends GenericRoutes {
                 "reason not_a_member, the same answer for a person who is not a member and for an email that has no account (it never tells which accounts exist); " +
                 "a person of the agency answers 400 reason agency_member. Their membership becomes the owner's; 409 organization_limit when they own " +
                 "TENANCY.MAX_OWNED_ORGANIZATIONS companies already. Nothing is deleted. The agency has NO access until the new owner decides (PUT or DELETE /organization/agency_access): its team's sessions in the workspace end now. " +
-                "From then on the workspace is not covered by the subscription of the agency (it uses its own plan, or the default), does not count against client_workspaces and no longer inherits the brand of the agency.",
+                "From then on the workspace is not covered by the subscription of the agency (it uses its own plan, or the default), does not count against client_workspaces and no longer inherits the brand of the agency. " +
+                "A paused workspace can be handed over: the transfer resumes it.",
             query: { id: pathId }, queryRequired: ["id"],
             body: {
                 type: "object", required: ["confirm"], properties: {
@@ -149,12 +158,30 @@ class AgencyRoutes extends GenericRoutes {
             },
             example: { email: "carla.mora@example.com", confirm: "Acme Bakery" }, response: CLIENT_WORKSPACE, responseExample: { ...workspace, transferred: true },
         });
+        this.describe("post", `${base}/clients/:id/pause`, {
+            summary: "Pause a client workspace: nobody enters it, it does not count against client_workspaces, and nothing is deleted",
+            description: off + "Needs organization.client_manage and being able to enter the workspace (the owner of the agency, or a rule that reaches it; else 404). " +
+                "Every session inside ends (its members and the agency team; a refresh answers 401 workspace_paused) and switching into it answers 409 workspace_paused. " +
+                "paused_reason is manual: it never comes back by itself. The agency can still hand it over (that resumes it) or close it (DELETE /organization/delete?id=). " +
+                "409 workspace_paused when it is paused already, client_already_transferred when it was handed over, organization_closed when it is closed.",
+            noBody: true, query: { id: pathId }, queryRequired: ["id"],
+            response: CLIENT_WORKSPACE, responseExample: { ...workspace, paused: true, paused_reason: "manual" },
+        });
+        this.describe("post", `${base}/clients/:id/resume`, {
+            summary: "Resume a paused client workspace (paused by hand or by the plan)",
+            description: off + "Needs organization.client_manage and being able to enter the workspace. It needs a free client workspace in the plan of the agency: " +
+                "402 client_workspaces_limit otherwise (pause another one first, or move to a plan with more). Its members are then fitted to the plan like any company. " +
+                "409 workspace_not_paused when it is not paused.",
+            noBody: true, query: { id: pathId }, queryRequired: ["id"],
+            response: CLIENT_WORKSPACE, responseExample: workspace,
+        });
         this.describe("get", `/me/client_workspaces`, {
             summary: "The client workspaces the person may enter through the agencies they belong to",
             description: "Any JWT. Only what the rules of the agencies reach (scope all, or assigned and the person is assigned), and, after a transfer, only the workspaces whose client kept the agency. " +
-                "Enter one with POST /me/organization { organization_id }: the entry is audited. 404 sub_accounts_off with the switch off.",
+                "Enter one with POST /me/organization { organization_id }: the entry is audited. A paused one is listed with paused true (entering it answers 409 workspace_paused). " +
+                "404 sub_accounts_off with the switch off.",
             query: page, response: { type: "array", items: ENTERABLE_CLIENT },
-            responseExample: [{ id: clientId, name: "Acme Bakery", status: "active", agency_id: agencyId, agency_name: "Example Agency", agency_role: "member", client_role: "member" }],
+            responseExample: [{ id: clientId, name: "Acme Bakery", status: "active", agency_id: agencyId, agency_name: "Example Agency", agency_role: "member", client_role: "member", paused: false }],
         });
         this.describe("get", `${base}/agency_access`, {
             summary: "Client side: what the agency that handed this workspace over may do in it",

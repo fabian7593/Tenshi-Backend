@@ -16,8 +16,8 @@ describe('the data of a refusal', () => {
         expect(insufficientCreditsData({ available: 0 })).toEqual({ reason: 'insufficient_credits', available: 0 });
         expect(rateLimitedData()).toEqual({ reason: 'rate_limited' });
         const resetsAt = new Date('2026-12-14T00:00:00.000Z');
-        expect(quotaExceededData({ metric: 'matches_per_week', limit: 2, resetsAt })).toEqual({
-            reason: 'quota_exceeded', metric: 'matches_per_week', limit: 2, resets_at: '2026-12-14T00:00:00.000Z',
+        expect(quotaExceededData({ metric: 'exports_per_month', limit: 5, resetsAt })).toEqual({
+            reason: 'quota_exceeded', metric: 'exports_per_month', limit: 5, resets_at: '2026-12-14T00:00:00.000Z',
         });
         expect(quotaExceededData({ metric: 'projects', limit: 0, resetsAt: null }).resets_at).toBeNull();
     });

@@ -31,6 +31,17 @@ export class OrganizationMember {
   @Column({ type: "enum", enum: ["active", "suspended", "removed"], default: "active" })
   status: MemberStatus;
 
+  /**
+   * 2.1p: why a suspended member is suspended: "plan_limit" (the plan of the company shrank: it comes back by itself when the plan grows);
+   * null = by hand (only a person brings it back) or not suspended.
+   */
+  @Column({ type: "varchar", length: 30, nullable: true, default: null })
+  suspended_reason: string | null;
+
+  /** 2.1p: when it was suspended (the newest suspended by the plan come back first); null = not suspended */
+  @Column({ type: "datetime", nullable: true, default: null })
+  suspended_at: Date | null;
+
   /** Who added or invited the user */
   @Column({ type: "varchar", length: 100, nullable: true, default: null })
   added_by: string | null;

@@ -128,6 +128,17 @@ export class Organization {
   @Column({ type: "varchar", length: 10, nullable: true, default: null })
   billing_mode: string | null;
 
+  /**
+   * 2.1p: a client workspace PAUSED: nobody enters it (the agency team nor the client), it does not count against client_workspaces and
+   * its data stays. null = not paused. Only a client workspace of an agency is ever paused.
+   */
+  @Column({ type: "datetime", nullable: true, default: null })
+  paused_at: Date | null;
+
+  /** 2.1p: why it is paused: "plan_limit" (the plan shrank: it comes back by itself when the plan grows) or "manual" (only a person resumes it) */
+  @Column({ type: "varchar", length: 30, nullable: true, default: null })
+  paused_reason: string | null;
+
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 

@@ -84,7 +84,7 @@ describeWithDb('e2e: the agency shape (client workspaces, team access by rules, 
     const planIds: number[] = [];
     const original = {
         path: config.FILE_STORAGE.LOCAL.PATH, provider: config.FILE_STORAGE.PROVIDER, branding: config.TENANCY.ORG_BRANDING,
-        sub: config.TENANCY.SUB_ACCOUNTS, billing: config.TENANCY.SUB_ACCOUNT_BILLING,
+        sub: config.TENANCY.SUB_ACCOUNTS, billing: config.TENANCY.SUB_ACCOUNT_BILLING, ownerAccess: config.TENANCY.AGENCY_OWNER_ACCESS,
     };
     const as = (who: string) => ({ authorization: `Bearer ${tokens[who]}`, 'x-api-key': apiKey });
     const claimsOf = (token: string) => JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
@@ -158,6 +158,8 @@ describeWithDb('e2e: the agency shape (client workspaces, team access by rules, 
         jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async () => true);
         config.FILE_STORAGE.PROVIDER = 'local';
         config.FILE_STORAGE.LOCAL.PATH = STORAGE_DIR;
+        // These cases write every rule by hand: the default rule of the owners (2.1p, AgencyPlanFit.e2e) stays off here
+        config.TENANCY.AGENCY_OWNER_ACCESS = 'none';
         restoreAdminRole = await snapshotAdminRole();
         app = await createApp({ entities: [], routes: [] });
         const ds = await db();
@@ -197,6 +199,7 @@ describeWithDb('e2e: the agency shape (client workspaces, team access by rules, 
     afterAll(async () => {
         shape(original.sub, original.billing);
         brandMode(original.branding);
+        config.TENANCY.AGENCY_OWNER_ACCESS = original.ownerAccess;
         const ds = await db();
         const userIds = Object.values(ids);
         const organizations = Object.values(orgs);

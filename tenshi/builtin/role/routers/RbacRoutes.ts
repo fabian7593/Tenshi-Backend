@@ -75,7 +75,9 @@ const CONTEXT_SCHEMA = namedSchema("SessionContext", {
                 id: text(), name: maybeText(), role: text("The role in this organization"),
                 kind: {
                     type: "string", enum: ["standard", "agency", "client"],
-                    description: "agency: the company has client workspaces (TENANCY.SUB_ACCOUNTS); client: the person entered a client workspace through its agency (see agency_access); standard: everything else. The people of a client workspace always see standard.",
+                    description: "The same kind GET /me/organizations shows (one source). agency: the company owns a client workspace (not handed over nor closed) or its plan allows them " +
+                        "(TENANCY.SUB_ACCOUNTS): the web calls GET /me/client_workspaces; client: the person entered a client workspace its agency still owns, through the agency (see agency_access); " +
+                        "standard: everything else (a workspace that was handed over too). The people of a client workspace always see standard.",
                 },
                 closes_at: {
                     type: ["string", "null"], format: "date-time",

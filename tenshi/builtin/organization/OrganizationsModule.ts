@@ -19,6 +19,8 @@ import OrganizationRoleRoutes from "@TenshiJS/builtin/organization/routers/Organ
 import { organizationPrivacyHandler } from "@TenshiJS/builtin/organization/privacy/OrganizationPrivacy";
 import { organizationClosingService } from "@TenshiJS/builtin/organization/services/OrganizationClosingService";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
+import { PLAN_FIT_EVENTS, reconcilePlanFit } from "@TenshiJS/builtin/organization/services/PlanFitEnforcement";
+import { SubscriptionEventPayload } from "@TenshiJS/events/TenshiEvents";
 
 /**
  * Module organizations (multi-tenant): the organizations, their members (with a role in
@@ -45,6 +47,14 @@ export const organizationsModule = defineModule({
         { entity: OrganizationInvitation, column: "organization_id" },
     ],
     privacy: [organizationPrivacyHandler],
+    // 2.1p: after every change of a subscription, what the company has active is fitted to its plan (paused, never deleted; see
+    // PlanFitEnforcement.ts). Sync: the events arrive after the commit, and the answer of a cancel already shows what was paused
+    subscribers: (bus) => {
+        const fit = async (event: SubscriptionEventPayload): Promise<void> => {
+            if (event.organizationId) await reconcilePlanFit(event.organizationId, { context: event.context, payerUserId: event.userId });
+        };
+        for (const name of PLAN_FIT_EVENTS) bus.on(name, fit, { mode: "sync", name: `organizations:plan-fit:${name}` });
+    },
     jobs: [
         // B7: closes the organizations whose scheduled closing day (the last paid day) has come; due-date based, so running late is harmless
         { name: "tenshi:organization-closings", cron: "*/10 * * * *", handler: async () => { await organizationClosingService().runDueClosings(); } },
@@ -166,6 +176,7 @@ export const organizationsModule = defineModule({
         "organization.invitation_created", "organization.invitation_accepted", "organization.invitation_revoked", "organization.invitation_resent",
         "organization.switched", "organization.ownership_transferred",
         "organization.client_created", "organization.client_entered", "organization.agency_rule_changed", "organization.client_assignment_changed", "organization.client_transferred", "organization.agency_access_changed",
+        "organization.client_paused", "organization.client_resumed",
         "organization.role_created", "organization.role_updated", "organization.role_deleted", "organization.role_reset",
         "organization.suspended", "organization.reactivated", "organization.support_started", "organization.support_ended",
     ],

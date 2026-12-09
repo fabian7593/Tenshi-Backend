@@ -18,6 +18,8 @@ import { EnterableClient, agencyAccessOf, agencyEnabled, enterableClientsOf, isA
 import { markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
 import { getPlan, isPurchasable, planCatalog } from "@TenshiJS/billing/Plans";
 import { registerLiveUsage } from "@TenshiJS/billing/LiveUsage";
+import { registerPlanFit } from "@TenshiJS/billing/PlanFit";
+import { pauseWorkspace, reconcilePlanFit, resumeWorkspace } from "@TenshiJS/builtin/organization/services/PlanFitEnforcement";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
 import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionService";
 import { OrganizationMemberRepository, OrganizationRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
@@ -49,17 +51,23 @@ import { assertCanOwnAnother } from "@TenshiJS/builtin/organization/services/Org
 export const CLIENT_WORKSPACES_METRIC = "client_workspaces";
 
 /**
- * The client workspaces the agency [agencyId] still owns, whoever pays for them (a workspace that pays for itself is still
- * one more tenant): not handed over, not closed.
+ * The ACTIVE client workspaces the agency [agencyId] still owns, whoever pays for them (a workspace that pays for itself is still
+ * one more tenant): not handed over, not closed and, since 2.1p, not paused (a paused workspace does not count against the limit).
  */
 export async function clientWorkspacesOf(manager: EntityManager, agencyId: string): Promise<number> {
     const [row] = await manager.query(
-        "SELECT COUNT(*) AS n FROM organizations WHERE parent_id = ? AND transferred_at IS NULL AND status <> 'closed' AND is_deleted = 0", [agencyId]);
+        "SELECT COUNT(*) AS n FROM organizations WHERE parent_id = ? AND transferred_at IS NULL AND status <> 'closed' AND paused_at IS NULL AND is_deleted = 0", [agencyId]);
     return Number(row?.n ?? 0);
 }
 
 // GET /me/usage shows the workspaces as they are now: the same count the limit checks, not a counter of what was consumed
 registerLiveUsage(CLIENT_WORKSPACES_METRIC, async (agencyId) => clientWorkspacesOf((await Database.getInstance()).manager, agencyId));
+
+// 2.1p: the plan fit reads the same count while the agency shape is on (a plan without the limit allows none: it is opt-in)
+registerPlanFit({
+    metric: CLIENT_WORKSPACES_METRIC, missing: 0,
+    count: async (agencyId) => (agencyEnabled() ? { used: await clientWorkspacesOf((await Database.getInstance()).manager, agencyId) } : null),
+});
 
 /** The numbers of a refusal for the limit of client workspaces. */
 export interface ClientLimitInfo {
@@ -88,6 +96,10 @@ export interface ClientView {
     transferred: boolean;
     /** The role the client left to the agency after the transfer (null: none yet) */
     collaborator_role: string | null;
+    /** 2.1p: paused (nobody enters, it does not count against client_workspaces, its data stays) */
+    paused: boolean;
+    /** "plan_limit" (the plan of the agency shrank: it comes back by itself when the plan grows) or "manual"; null when not paused */
+    paused_reason: string | null;
     created_date: string;
 }
 
@@ -122,6 +134,9 @@ export interface OverviewItem {
     plan: { code: string | null; name: string | null };
     /** The own subscription of the workspace (null when the agency covers it or it has none) */
     subscription_status: string | null;
+    /** 2.1p: paused, and why ("plan_limit" or "manual") */
+    paused: boolean;
+    paused_reason: string | null;
     created_date: string;
 }
 
@@ -129,6 +144,8 @@ export interface OverviewItem {
 export interface OverviewTotals {
     clients: number;
     by_status: Record<string, number>;
+    /** 2.1p: how many of them are paused */
+    paused: number;
     members: number;
     by_plan: Array<{ plan_code: string | null; plan_name: string | null; count: number }>;
 }
@@ -179,7 +196,7 @@ export class AgencyService {
     /** The workspace [clientId] of the agency [agencyId] (never one of another agency, never a company that is not a workspace). */
     private async childRow(manager: EntityManager | null, agencyId: string, clientId: string): Promise<any> {
         const rows: any[] = await (manager ?? (await this.db())).query(
-            "SELECT id, name, status, slug, parent_id, transferred_at, collaborator_role, created_date FROM organizations WHERE id = ? AND parent_id = ? AND is_deleted = 0 LIMIT 1",
+            "SELECT id, name, status, slug, parent_id, transferred_at, collaborator_role, paused_at, paused_reason, created_date FROM organizations WHERE id = ? AND parent_id = ? AND is_deleted = 0 LIMIT 1",
             [clientId, agencyId]);
         if (rows.length === 0) throw notFound();
         return rows[0];
@@ -189,7 +206,9 @@ export class AgencyService {
         return {
             id: String(row.id), name: String(row.name), status: String(row.status), slug: row.slug ?? null,
             transferred: row.transferred_at !== null && row.transferred_at !== undefined,
-            collaborator_role: row.collaborator_role ?? null, created_date: isoOf(row.created_date),
+            collaborator_role: row.collaborator_role ?? null,
+            paused: row.paused_at !== null && row.paused_at !== undefined, paused_reason: row.paused_reason ?? null,
+            created_date: isoOf(row.created_date),
         };
     }
 
@@ -235,8 +254,32 @@ export class AgencyService {
             await this.assertClientWorkspaceFree(manager, agencyId);
             await this.organizations.add(Object.assign(new Organization(), { id, name, slug, status: "active", created_by: null, parent_id: agencyId, billing_mode: subAccountBilling() }));
             await eventBus.publish("organization.client_created", { organizationId: id, agencyId, name, context });
+            await this.addDefaultOwnerRule(manager, agencyId, id, context);
         });
         return this.viewOf(await this.childRow(null, agencyId, id));
+    }
+
+    /**
+     * A5 (2.1p): the first workspace of an agency with no rule gets the rule of the owner role, so the owners enter what they just made:
+     * owner role -> ROLES.ADMIN_ROLE (the admin of a company, when it may be given in companies) in every workspace. Only with
+     * TENANCY.AGENCY_OWNER_ACCESS "all"; "none" writes nothing. An agency that has (or had) any rule, or other workspaces, is never touched.
+     * The rule is the system's (updated_by null), audited with via "system_default". The standard of the agency platforms (GoHighLevel, Zernio).
+     */
+    private async addDefaultOwnerRule(manager: EntityManager, agencyId: string, clientId: string, context: EventContext): Promise<void> {
+        const config = ConfigManager.getInstance().getConfig();
+        if (config.TENANCY.AGENCY_OWNER_ACCESS !== "all") return;
+        const [others] = await manager.query("SELECT COUNT(*) AS n FROM organizations WHERE parent_id = ? AND id <> ?", [agencyId, clientId]);
+        const [rules] = await manager.query("SELECT COUNT(*) AS n FROM organization_agency_rules WHERE agency_id = ?", [agencyId]);
+        if (Number(others?.n ?? 0) > 0 || Number(rules?.n ?? 0) > 0) return;
+        const admin = await getPermissionService().roleOf(config.ROLES.ADMIN_ROLE, null);
+        if (admin === null || admin.isOrgAssignable !== true || admin.systemKey === "owner" || admin.systemKey === "super_admin") return;
+        const ownerRole = ownerRoleCode();
+        const now = new Date();
+        await manager.query(
+            "INSERT INTO organization_agency_rules (agency_id, agency_role_code, client_role_code, scope, updated_by, is_deleted, created_date, updated_date) VALUES (?, ?, ?, 'all', NULL, 0, ?, ?)",
+            [agencyId, ownerRole, admin.code, now, now]);
+        await eventBus.publish("organization.agency_rule_changed",
+            { organizationId: agencyId, agencyRole: ownerRole, clientRole: admin.code, scope: "all", action: "set", via: "system_default", context });
     }
 
     /** GET /organization/clients: the workspaces of the agency, by name. */
@@ -245,7 +288,7 @@ export class AgencyService {
         const manager = await this.db();
         const [count] = await manager.query("SELECT COUNT(*) AS n FROM organizations WHERE parent_id = ? AND is_deleted = 0", [agencyId]);
         const rows: any[] = await manager.query(
-            "SELECT id, name, status, slug, transferred_at, collaborator_role, created_date FROM organizations WHERE parent_id = ? AND is_deleted = 0 ORDER BY name, id LIMIT ? OFFSET ?",
+            "SELECT id, name, status, slug, transferred_at, collaborator_role, paused_at, paused_reason, created_date FROM organizations WHERE parent_id = ? AND is_deleted = 0 ORDER BY name, id LIMIT ? OFFSET ?",
             [agencyId, size, (page - 1) * size]);
         return { rows: rows.map(row => this.viewOf(row)), total: Number(count?.n ?? 0) };
     }
@@ -267,8 +310,8 @@ export class AgencyService {
         const [members] = await manager.query(
             "SELECT COUNT(*) AS n FROM organization_members m INNER JOIN organizations c ON c.id = m.organization_id " +
             "WHERE c.parent_id = ? AND c.is_deleted = 0 AND m.status = 'active' AND m.is_deleted = 0", [agencyId]);
-        const all: Array<{ id: string; transferred_at: unknown; billing_mode: string | null }> = await manager.query(
-            "SELECT id, transferred_at, billing_mode FROM organizations WHERE parent_id = ? AND is_deleted = 0 ORDER BY id", [agencyId]);
+        const all: Array<{ id: string; transferred_at: unknown; billing_mode: string | null; paused_at: unknown }> = await manager.query(
+            "SELECT id, transferred_at, billing_mode, paused_at FROM organizations WHERE parent_id = ? AND is_deleted = 0 ORDER BY id", [agencyId]);
 
         // The plan of each workspace: the one of the agency while it pays for it, else its own (grouped queries, 500 workspaces at a time)
         const plans = new Map<string | null, number>();
@@ -283,7 +326,7 @@ export class AgencyService {
         }
 
         const rows: any[] = await manager.query(
-            "SELECT id, name, status, transferred_at, billing_mode, created_date FROM organizations WHERE parent_id = ? AND is_deleted = 0 ORDER BY name, id LIMIT ? OFFSET ?",
+            "SELECT id, name, status, transferred_at, billing_mode, paused_at, paused_reason, created_date FROM organizations WHERE parent_id = ? AND is_deleted = 0 ORDER BY name, id LIMIT ? OFFSET ?",
             [agencyId, size, (page - 1) * size]);
         const numbers = await organizationNumbers(rows.map(row => String(row.id)));
         const items: OverviewItem[] = [];
@@ -298,6 +341,7 @@ export class AgencyService {
                 members: { used: own?.members_count ?? 0, limit: plan?.limits.members ?? null },
                 plan: { code, name: plan?.name ?? null },
                 subscription_status: covered ? null : (own?.subscription_status ?? null),
+                paused: row.paused_at !== null && row.paused_at !== undefined, paused_reason: row.paused_reason ?? null,
                 created_date: isoOf(row.created_date),
             });
         }
@@ -307,7 +351,8 @@ export class AgencyService {
         return {
             total: all.length, items,
             totals: {
-                clients: all.length, by_status: byStatus, members: Number(members?.n ?? 0),
+                clients: all.length, by_status: byStatus, paused: all.filter(row => row.paused_at !== null && row.paused_at !== undefined).length,
+                members: Number(members?.n ?? 0),
                 by_plan: byPlan.sort((a, b) => b.count - a.count),
             },
         };
@@ -489,6 +534,62 @@ export class AgencyService {
     }
 
     //*************************************** */
+    //   Pause and resume (2.1p)
+    //*************************************** */
+
+    /** The workspace [clientId] may be paused or resumed by the actor: the owner, the super admin, or someone a rule lets into it. */
+    private async assertCanReach(actor: RoleActor, clientId: string): Promise<void> {
+        if (!actor.isSuperAdmin && actor.roleCode !== ownerRoleCode() && (await agencyAccessOf(actor.userId, clientId)) === null) throw notFound();
+    }
+
+    /**
+     * POST /organization/clients/:id/pause: the agency pauses one of its workspaces by hand (paused_reason "manual"): nobody enters it,
+     * every session inside ends, it does not count against client_workspaces and its data stays. A manual pause never ends by itself.
+     * A workspace handed over or closed cannot be paused; one paused already answers 409 workspace_paused.
+     */
+    async pause(actor: RoleActor, agencyId: string, clientId: string, context: EventContext): Promise<ClientView> {
+        await this.agencyRow(null, agencyId, true);
+        await this.childRow(null, agencyId, clientId);
+        await this.assertCanReach(actor, clientId);
+        const ended = await withTransaction(async (manager) => {
+            const locked: any[] = await manager.query(
+                "SELECT id, status, transferred_at, paused_at FROM organizations WHERE id = ? AND parent_id = ? AND is_deleted = 0 LIMIT 1 FOR UPDATE", [clientId, agencyId]);
+            if (locked.length === 0) throw notFound();
+            if (locked[0].transferred_at !== null && locked[0].transferred_at !== undefined) {
+                throw new OrganizationRuleError("client_already_transferred", "This workspace was handed over already");
+            }
+            if (locked[0].status === "closed") throw organizationRule("organization_closed", ConstMessagesJson.ORGANIZATION_IS_CLOSED);
+            if (locked[0].paused_at !== null && locked[0].paused_at !== undefined) throw organizationRule("workspace_paused", ConstMessagesJson.WORKSPACE_PAUSED);
+            return pauseWorkspace(manager, this.sessions, agencyId, clientId, "manual", actor.userId, context);
+        });
+        await markSessionsEnded(ended);
+        return this.viewOf(await this.childRow(null, agencyId, clientId));
+    }
+
+    /**
+     * POST /organization/clients/:id/resume: a paused workspace (by hand or by the plan) is active again, when the plan of the agency has a
+     * free client workspace (402 client_workspaces_limit otherwise: pause another one first, or move to a bigger plan). Its members are then
+     * fitted to the plan like any company (reconcilePlanFit). One that is not paused answers 409 workspace_not_paused.
+     */
+    async resume(actor: RoleActor, agencyId: string, clientId: string, context: EventContext): Promise<ClientView> {
+        await this.agencyRow(null, agencyId, true);
+        await this.childRow(null, agencyId, clientId);
+        await this.assertCanReach(actor, clientId);
+        await withTransaction(async (manager) => {
+            // The agency first, like the creation of a workspace: the limit is read while nobody else adds or resumes one
+            await manager.query("SELECT id FROM organizations WHERE id = ? AND is_deleted = 0 FOR UPDATE", [agencyId]);
+            const locked: any[] = await manager.query(
+                "SELECT id, paused_at FROM organizations WHERE id = ? AND parent_id = ? AND is_deleted = 0 LIMIT 1 FOR UPDATE", [clientId, agencyId]);
+            if (locked.length === 0) throw notFound();
+            if (locked[0].paused_at === null || locked[0].paused_at === undefined) throw organizationRule("workspace_not_paused", ConstMessagesJson.WORKSPACE_NOT_PAUSED);
+            await this.assertClientWorkspaceFree(manager, agencyId);
+            await resumeWorkspace(manager, agencyId, clientId, "manual", context);
+        });
+        await reconcilePlanFit(clientId, { context });
+        return this.viewOf(await this.childRow(null, agencyId, clientId));
+    }
+
+    //*************************************** */
     //   Transfer and the decision of the client
     //*************************************** */
 
@@ -501,7 +602,7 @@ export class AgencyService {
      * The new owner counts one more company against TENANCY.MAX_OWNED_ORGANIZATIONS (409 organization_limit). Nothing is deleted. The agency
      * has no access until the new owner decides (PUT or DELETE /organization/agency_access): its team's sessions in the workspace end now.
      * From now the workspace pays for itself (the subscription of the agency no longer covers it), does not count against the plan limit and
-     * no longer inherits the brand.
+     * no longer inherits the brand. A paused workspace can be handed over: the transfer resumes it (2.1p).
      */
     async transfer(actor: RoleActor, agencyId: string, clientId: string, input: { userId: string | null; email: string | null; confirm: string }, context: EventContext): Promise<ClientView> {
         await this.agencyRow(null, agencyId, true);
@@ -553,7 +654,8 @@ export class AgencyService {
             if (rows.length === 0) throw notAMember();
             // The workspace has one more owner: the limit of the account applies (the super admin has none)
             await assertCanOwnAnother(manager, newOwnerId, superAdmin);
-            await manager.query("UPDATE organizations SET transferred_at = ?, collaborator_role = NULL WHERE id = ?", [new Date(), clientId]);
+            // 2.1p: a paused workspace can be handed over, and the transfer resumes it (it no longer counts against the plan of the agency)
+            await manager.query("UPDATE organizations SET transferred_at = ?, collaborator_role = NULL, paused_at = NULL, paused_reason = NULL WHERE id = ?", [new Date(), clientId]);
             await runWithTenant(clientId, () => this.members.update(rows[0].id, { role_code: ownerRole }, false));
             const sessions = [
                 ...directEnded,

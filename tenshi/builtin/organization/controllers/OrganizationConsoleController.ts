@@ -15,7 +15,8 @@ import { OrganizationRepository } from "@TenshiJS/builtin/organization/repositor
 import { organizationNumbers } from "@TenshiJS/builtin/organization/utils/OrganizationCounts";
 import { ORGANIZATION_RULES } from "@TenshiJS/builtin/organization/utils/OrganizationErrorRules";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
-import { OrganizationRuleError, organizationIdOf, parseReason } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
+import { OrganizationRuleError, UUID, organizationIdOf, parseReason } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
+import { consoleExtrasOf, listConsoleMembers } from "@TenshiJS/builtin/organization/services/OrganizationConsoleList";
 import { activeOrganizationOf } from "@TenshiJS/builtin/organization/controllers/OrganizationController";
 
 /*
@@ -47,10 +48,25 @@ export default class OrganizationConsoleController extends ActionController {
             const organization = await this.organizations.findOrganization(id);
             if (organization === null) throw notFound();
             const numbers = (await organizationNumbers([id])).get(id) ?? {};
-            const row: any = { ...new OrganizationDTO(reqHandler.getRequest()).entityToResponse(organization), ...numbers };
+            // 2.1p: the owner, the kind and the pause; the platform sees what the company really is, anybody else what they see in GET /me/organizations
+            const extras = (await consoleExtrasOf([id], platform ? null : String(jwt.id))).get(id) ?? {};
+            const row: any = { ...new OrganizationDTO(reqHandler.getRequest()).entityToResponse(organization), ...numbers, ...extras };
             // Why it is suspended is for the platform and for the owner of the company only
             if (!platform && String(jwt.role ?? "") !== ownerRoleCode()) row.suspended_reason = null;
             return httpExec.successAction(row, ConstMessagesJson.ORGANIZATION_DETAIL);
+        });
+    }
+
+    /** GET /organization/console/:id/members?q=&status=&page=&size= (2.1p): the members of any company, for the platform */
+    async members(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ httpExec }) => {
+            const request = reqHandler.getRequest();
+            const id = String(request.params?.id ?? "");
+            if (!UUID.test(id)) throw notFound();
+            const { page, size } = pageOf(request);
+            const text = (value: unknown): string | null => typeof value === "string" && value.trim() !== "" && value.trim().length <= 200 ? value.trim() : null;
+            const { rows, total } = await listConsoleMembers(id, text(request.query?.q), text(request.query?.status), page, size);
+            return httpExec.successAction(rows, ConstMessagesJson.ORGANIZATION_CONSOLE_MEMBERS, paginationOf(total, page, size));
         });
     }
 

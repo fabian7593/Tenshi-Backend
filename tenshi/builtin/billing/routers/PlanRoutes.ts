@@ -10,7 +10,7 @@ const PRICE = {
 };
 const PLAN = {
     id: 3, code: "pro", name: "Pro", description: "For small teams", price: 700, price_display: "7.00", currency: "USD", interval: "month", trial_days: 7,
-    prices: [PRICE], features: ["export"], limits: [{ metric: "matches_per_week", limit: 50, period: "week" }], credits: [{ type: "ai", credits: 100 }],
+    prices: [PRICE], features: ["branding"], limits: [{ metric: "members", limit: 10, period: "lifetime" }, { metric: "exports_per_month", limit: 100, period: "month" }], credits: [{ type: "ai", credits: 100 }],
     is_default: false, is_public: true, status: "active", sort_order: 1,
 };
 
@@ -54,7 +54,7 @@ class PlanRoutes extends GenericRoutes {
         });
         this.router.get(`${base}/get`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getPlanById")));
         this.describe("get", `${base}/get`, { summary: "One plan with every price", response: PLAN_ADMIN, responseExample: { ...PLAN, active_subscribers: 12, trial_subscribers: 3 } });
-        this.describe("post", `${base}/add`, { summary: "Create a plan", body: PLAN_CREATE_BODY, example: { code: "pro", name: "Pro", description: "For small teams", is_public: true, limits: { matches_per_week: 50 }, features: ["export"], credits: { ai: 100 } },
+        this.describe("post", `${base}/add`, { summary: "Create a plan", body: PLAN_CREATE_BODY, example: { code: "pro", name: "Pro", description: "For small teams", is_public: true, limits: { members: 10, exports_per_month: 100 }, features: ["branding"], credits: { ai: 100 } },
                                                response: PLAN_ADMIN, responseExample: PLAN });
         this.describe("put", `${base}/edit`, { summary: "Edit a plan (its code never changes)", body: PLAN_EDIT_BODY, example: { name: "Pro", is_public: true },
                                               response: PLAN_ADMIN, responseExample: PLAN });

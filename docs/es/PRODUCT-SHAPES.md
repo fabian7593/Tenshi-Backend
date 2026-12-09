@@ -45,7 +45,7 @@ No confundas las dos palabras:
 - [2. Forma personal: un SaaS normal (`single`)](#2-forma-personal-un-saas-normal-single)
 - [3. Forma equipo: un SaaS con empresas (`multi`)](#3-forma-equipo-un-saas-con-empresas-multi)
 - [4. Forma equipo, con planes individuales](#4-forma-equipo-con-planes-individuales)
-- [5. Forma agencia (reservada)](#5-forma-agencia-reservada)
+- [5. Forma agencia](#5-forma-agencia)
 - [6. Los interruptores de las empresas, uno por uno](#6-los-interruptores-de-las-empresas-uno-por-uno)
 - [7. Tabla de decisión](#7-tabla-de-decisión)
 - [8. Elegir la forma al empezar](#8-elegir-la-forma-al-empezar)
@@ -114,9 +114,11 @@ Igual que `team`, para un producto que compran equipos **y** una persona sola. L
 
 **Ejemplos de productos.** Una herramienta de diseño con un plan «Solo» y un plan «Equipo»; un control de horas para freelancers y agencias; un alojamiento de podcasts.
 
-## 5. Forma agencia (reservada)
+## 5. Forma agencia
 
-La forma agencia es una empresa que atiende a sus propios clientes y le da a cada uno un espacio de trabajo bajo ella. Está construida desde 2.1l.2: `TENANCY.SUB_ACCOUNTS` la enciende y `TENANCY.SUB_ACCOUNT_BILLING` dice quién paga (`parent`: la suscripción de la agencia, `each`: cada espacio). El equipo de la agencia entra a los espacios por reglas, nunca por membresías copiadas; la gente de un cliente no ve nunca la agencia; un espacio se puede entregar al cliente. Todo está en [Multi-tenant 3.7](modules/multi-tenant.md#37-agencias-espacios-de-trabajo-de-clientes-21l2). La marca que una agencia muestra en sus espacios es [Multi-tenant 3.6](modules/multi-tenant.md#36-marca-y-marca-blanca-21l1) (`white_label`).
+La forma agencia es una empresa que atiende a sus propios clientes y le da a cada uno un espacio de trabajo bajo ella. Existe (ya no está reservada) desde 2.1l.2: `TENANCY.SUB_ACCOUNTS` la enciende y `TENANCY.SUB_ACCOUNT_BILLING` dice quién paga (`parent`: la suscripción de la agencia, `each`: cada espacio). El equipo de la agencia entra a los espacios por reglas, nunca por membresías copiadas; la gente de un cliente no ve nunca la agencia; un espacio se puede entregar al cliente. Todo está en [Multi-tenant 3.7](modules/multi-tenant.md#37-agencias-espacios-de-trabajo-de-clientes-21l2). La marca que una agencia muestra en sus espacios es [Multi-tenant 3.6](modules/multi-tenant.md#36-marca-y-marca-blanca-21l1) (`white_label`).
+
+Lo que existe hoy (2.1p): el rol dueño de una agencia entra a todos los espacios desde el primero (`TENANCY.AGENCY_OWNER_ACCESS`, `"all"` por defecto); un espacio que no cabe en el plan de la agencia queda **en pausa**, nunca se borra, y la agencia elige cuáles quedan (pausar y reanudar); cada empresa dice su `kind` (`agency`, `client` o `standard`) en `GET /me/organizations`, así la web muestra los espacios de clientes desde cualquier empresa; y la consola de plataforma lista cada empresa con su dueño y su tipo. Mira [Multi-tenant 3.8](modules/multi-tenant.md#38-lo-que-agregó-la-21p-ajuste-al-plan-espacios-en-pausa-el-tipo-de-empresa-y-la-consola) y [Billing 3.10](modules/billing.md#310-cuando-lo-que-tienes-no-cabe-en-el-plan-21p).
 
 ## 6. Los interruptores de las empresas, uno por uno
 
@@ -137,6 +139,7 @@ Todos están bajo `TENANCY` en `tenshi-config.json`. Aplican solo en `multi` (`G
 | `ORG_BRANDING` | `"off"` | `off`, `basic` (logo, color, nombre para mostrar) o `white_label` (además oculta «powered by», un slug, el nombre del remitente). [Multi-tenant 3.6](modules/multi-tenant.md#36-marca-y-marca-blanca-21l1). |
 | `SUB_ACCOUNTS` | `false` | La forma agencia: espacios de clientes bajo una empresa. [Multi-tenant 3.7](modules/multi-tenant.md#37-agencias-espacios-de-trabajo-de-clientes-21l2). |
 | `SUB_ACCOUNT_BILLING` | `"parent"` | `parent` (paga la agencia) o `each` (paga cada espacio). Solo se lee con `SUB_ACCOUNTS` encendido. |
+| `AGENCY_OWNER_ACCESS` | `"all"` | `all`: el primer espacio le da al rol dueño de la agencia el rol admin en todos los espacios (una regla editable); `none`: ninguna regla hasta que alguien escriba una. Solo se lee con `SUB_ACCOUNTS` encendido. |
 
 La tabla completa, con el tipo y si cada clave es en vivo, está en [Configuración](CONFIGURATION.md#tenancy). Apagar un interruptor nunca borra datos: al encenderlo otra vez todo vuelve.
 
@@ -151,7 +154,7 @@ La tabla completa, con el tipo y si cada clave es en vivo, está en [Configuraci
 | debe ser solo por invitación (sin crear empresas por cuenta propia) | `team` con `USERS_CAN_CREATE_ORGANIZATIONS` = `false` | Tú creas las empresas; las personas solo se unen. |
 | cada cliente necesita sus propios roles | `team` con `ORG_CUSTOM_ROLES` = `true` | Cada empresa edita sus roles. |
 | cobra por usuario del equipo | `team` con `SEATS` = `true` y un plan con el límite `members` | Los asientos cuentan miembros e invitaciones pendientes. |
-| tendrá espacios de clientes bajo una agencia | `team` por ahora | `agency` está reservada. |
+| tendrá espacios de clientes bajo una agencia | `agency` | Espacios de clientes, un equipo que entra por reglas, cobro por la agencia o por cada cliente. |
 | no estás seguro | `personal` | Puedes pasar a `multi` después sin perder datos ([sección 9](#9-cambiar-la-forma-después)). |
 
 ## 8. Elegir la forma al empezar
