@@ -575,6 +575,12 @@ export interface NotificationsConfig {
     TEST_RATE_LIMIT: { ENABLED: boolean; MAX_REQUESTS: number; WINDOW_SECONDS: number };
     /** true (default) = every new user gets the notification WELCOME (when the row exists); false = nobody does */
     WELCOME_ENABLED: boolean;
+    /**
+     * 2.1p.2: true (default) = the people who pay are told, in the app and by email, when a plan becomes active, changes, is canceled
+     * at the end of the period, is resumed or ends, and when a payment is refunded. false = they are not (the payment provider sends
+     * its own, as the customer emails of Stripe Billing). The receipt, the trial and the dunning notices do not depend on it.
+     */
+    BILLING_UPDATES_ENABLED: boolean;
 }
 
 export interface CreditsConfig {
@@ -2420,6 +2426,7 @@ export function normalizeNotificationsConfig(raw: unknown): NotificationsConfig 
             WINDOW_SECONDS: Math.floor(positiveNumber(limit.WINDOW_SECONDS, 60)),
         },
         WELCOME_ENABLED: flag(section.WELCOME_ENABLED, true),
+        BILLING_UPDATES_ENABLED: flag(section.BILLING_UPDATES_ENABLED, true),
     };
 }
 

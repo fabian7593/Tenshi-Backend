@@ -20,6 +20,7 @@ export default interface IRequestHandlerBuilder {
     requirePermission(permission: string): IRequestHandlerBuilder;
     setOwnerField(field: string): IRequestHandlerBuilder;
     requireCredits(credits: number): IRequestHandlerBuilder;
+    spendCredits(code: string): IRequestHandlerBuilder;
     setListQuery(spec: ListSpec): IRequestHandlerBuilder;
     build(): RequestHandler;
 }

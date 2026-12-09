@@ -147,12 +147,14 @@ export interface TenshiEventMap {
 
     // Subscriptions (tenshi/billing)
     "subscription.activated": SubscriptionEventPayload;
-    "subscription.renewed": SubscriptionEventPayload;
+    // 2.1p.2: fromTrial is true when this renewal is the first paid period of a free trial (the trial was converted)
+    "subscription.renewed": SubscriptionEventPayload & { fromTrial?: boolean };
     "subscription.past_due": SubscriptionEventPayload;
     "subscription.canceled": SubscriptionEventPayload & { atPeriodEnd: boolean; reason?: CancelReason; comment?: string };
     "subscription.expired": SubscriptionEventPayload;
-    // B2: the scheduled cancel was undone while the period was not over (cancel_at_period_end is false again)
-    "subscription.resumed": SubscriptionEventPayload;
+    // B2: the scheduled cancel was undone while the period was not over (cancel_at_period_end is false again).
+    // 2.1p.2: closingCanceled is true when it was undone because the closing of the organization was canceled (that notice already says so)
+    "subscription.resumed": SubscriptionEventPayload & { closingCanceled?: boolean };
     // The scheduled downgrade was undone before the period ended (scheduled_price_id is null again; the plan stays as it is)
     // An admin changed the plan, the end of the period or the cancel at the period end by hand (the names of the fields, not their values)
     "subscription.updated": SubscriptionEventPayload & { fields: string[] };
@@ -163,8 +165,9 @@ export interface TenshiEventMap {
 
     // A change of plan (upgrade now, downgrade scheduled or applied), the notice before a prepaid
     // subscription ends, and one event per period that starts (gives the credits on it)
+    // 2.1p.2: fromSchedule is true when a downgrade scheduled before took effect at its date (its notice went when it was scheduled)
     "subscription.changed": SubscriptionEventPayload & { changeId: number; fromPriceId: number | null; toPriceId: number; kind: string;
-                                                          status: string; credit: number; charge: number; effectiveAt: string };
+                                                          status: string; credit: number; charge: number; effectiveAt: string; fromSchedule?: boolean };
     "subscription.expiring": SubscriptionEventPayload & { expiresAt: string };
     // B9: a renewal charge failed (the first one or a retry): when the next retry is (null = none left) and when it expires
     "subscription.renewal_failed": SubscriptionEventPayload & { attempt: number; nextRetryAt: string | null; graceEndsAt: string; canRetry: boolean;
@@ -208,6 +211,8 @@ export interface TenshiEventMap {
     "ai_credit_rate.created": CreditCatalogEventPayload;
     "ai_credit_rate.updated": CreditCatalogEventPayload;
     "ai_credit_rate.deleted": CreditCatalogEventPayload;
+    // 2.1p.2: the platform changed the price, the name or whether an action of spendCredits is active (id = the row, changes has its code)
+    "credit_action_price.updated": CreditCatalogEventPayload;
     "credits.adjusted": { id: number; walletId: number; owner: { type: string; id: string }; amount: number; reason: string; context: EventContext };
 
     // The runs of agents. What a user does with a run is always audited (started, continued,
@@ -231,7 +236,7 @@ export interface AgentRunEventPayload {
     context: EventContext;
 }
 
-/** What the admin events of a pack or a rate carry (id = the pack or the rate). */
+/** What the admin events of a pack, a rate or the price of an action carry (id = the pack, the rate or the price). */
 export interface CreditCatalogEventPayload {
     id: number;
     changes: Record<string, unknown>;
@@ -302,6 +307,8 @@ export interface SubscriptionEventPayload {
     periodEnd: string;
     /** "platform": the platform super admin acted on the subscription of a company (the audit says so) */
     via?: "platform";
+    /** 2.1p.2: present (true) only when the platform gave the plan: nothing is charged and no notice talks of payments */
+    complimentary?: boolean;
     context: EventContext;
 }
 

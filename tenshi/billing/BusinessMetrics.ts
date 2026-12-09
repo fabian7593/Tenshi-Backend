@@ -78,6 +78,8 @@ export interface BusinessMetrics {
     mrr: MoneyByCurrency;
     arr: MoneyByCurrency;
     counts: { active: number; trialing: number; past_due: number; cancel_scheduled: number; paused: number };
+    /** 2.1p.2: the current complimentary subscriptions (given by the platform), not paused: they are in no other count, mrr nor churn */
+    complimentary_active: number;
     plans: PlanMetrics[];
     new_subscriptions: number;
     trials_started: number;
@@ -191,8 +193,15 @@ const TRIAL_INFO =
 /** A subscription replaced by another one the owner bought (plan_replaced) is not a customer that left, and the one that replaces it is not a new customer. */
 const NOT_REPLACED = "(s.cancel_reason IS NULL OR s.cancel_reason <> 'plan_replaced')";
 
-/** A new paid subscription: it did not start as a free trial (those are trials_started / trials_converted) and it does not replace another one. */
-const NEW_PAID = "(s.replaces_subscription_id IS NULL AND NOT EXISTS (SELECT 1 FROM billing_trials bt WHERE bt.subscription_id = s.id))";
+/**
+ * A new paid subscription: it is not complimentary, it did not start as a free trial (those are trials_started / trials_converted) and it
+ * does not replace another one, unless the one it replaces was complimentary (2.1p.2: a gift that becomes a purchase is a new paying customer).
+ */
+const NEW_PAID = "(s.complimentary = 0 AND (s.replaces_subscription_id IS NULL OR EXISTS (SELECT 1 FROM subscriptions rs WHERE rs.id = s.replaces_subscription_id AND rs.complimentary = 1)) " +
+    "AND NOT EXISTS (SELECT 1 FROM billing_trials bt WHERE bt.subscription_id = s.id))";
+
+/** 2.1p.2: a plan the platform gave (complimentary) is never revenue, never a paying customer and never churn. */
+const PAID_ONLY = "s.complimentary = 0";
 
 /** A subscription that ended during its trial, never paid: it is a trial that was lost, not a customer that left. */
 const NEVER_PAID = "(tr.subscription_id IS NOT NULL AND tr.converted_at IS NULL)";
@@ -225,9 +234,10 @@ export class BusinessMetricsService {
 
     private async load(range: MetricsRange, mrrPastDue: MrrPastDue, now: Date): Promise<BusinessMetrics> {
         const query = await this.run();
-        const [counts, mrr, plans, period, series] = await Promise.all([
+        const [current, mrr, plans, period, series] = await Promise.all([
             this.counts(query), this.mrr(query, mrrPastDue, now), this.subscribersByPlan(query), this.period(query, range), this.series(query, now),
         ]);
+        const counts = current.counts;
         const arr: MoneyByCurrency = Object.fromEntries(Object.entries(mrr.total).map(([currency, value]) => [currency, value * 12]));
         const planRows: PlanMetrics[] = [];
         for (const [code, subscribers] of plans) {
@@ -239,24 +249,32 @@ export class BusinessMetricsService {
             counted_by: isMultiTenant() ? "organization" : "user",
             range: { from: range.from.toISOString(), to: range.to.toISOString() },
             mrr_past_due: mrrPastDue,
-            mrr: mrr.total, arr, counts, plans: planRows,
+            mrr: mrr.total, arr, counts, complimentary_active: current.complimentary, plans: planRows,
             ...period,
             series,
         };
     }
 
-    /** The current subscriptions by state. A paused one (the company is suspended) is only counted as paused. */
-    private async counts(query: Query): Promise<BusinessMetrics["counts"]> {
+    /**
+     * The current subscriptions by state. A paused one (the company is suspended) is only counted as paused. 2.1p.2: the complimentary
+     * ones are in none of them: they are complimentary_active (not paused).
+     */
+    private async counts(query: Query): Promise<{ counts: BusinessMetrics["counts"]; complimentary: number }> {
         const [row] = await query(
-            "SELECT COALESCE(SUM(status = 'active' AND paused_at IS NULL), 0) AS active, COALESCE(SUM(status = 'trialing' AND paused_at IS NULL), 0) AS trialing, " +
-            "COALESCE(SUM(status = 'past_due' AND paused_at IS NULL), 0) AS past_due, COALESCE(SUM(cancel_at_period_end = 1 AND paused_at IS NULL), 0) AS cancel_scheduled, " +
-            "COALESCE(SUM(paused_at IS NOT NULL), 0) AS paused FROM subscriptions WHERE current_owner IS NOT NULL");
-        return { active: Number(row.active), trialing: Number(row.trialing), past_due: Number(row.past_due), cancel_scheduled: Number(row.cancel_scheduled), paused: Number(row.paused) };
+            "SELECT COALESCE(SUM(status = 'active' AND paused_at IS NULL AND complimentary = 0), 0) AS active, COALESCE(SUM(status = 'trialing' AND paused_at IS NULL AND complimentary = 0), 0) AS trialing, " +
+            "COALESCE(SUM(status = 'past_due' AND paused_at IS NULL AND complimentary = 0), 0) AS past_due, " +
+            "COALESCE(SUM(cancel_at_period_end = 1 AND paused_at IS NULL AND complimentary = 0), 0) AS cancel_scheduled, " +
+            "COALESCE(SUM(paused_at IS NOT NULL AND complimentary = 0), 0) AS paused, COALESCE(SUM(paused_at IS NULL AND complimentary = 1), 0) AS complimentary " +
+            "FROM subscriptions WHERE current_owner IS NOT NULL");
+        return {
+            counts: { active: Number(row.active), trialing: Number(row.trialing), past_due: Number(row.past_due), cancel_scheduled: Number(row.cancel_scheduled), paused: Number(row.paused) },
+            complimentary: Number(row.complimentary),
+        };
     }
 
     private async subscribersByPlan(query: Query): Promise<Map<string, number>> {
         const rows = await query(
-            "SELECT plan_code, COUNT(*) AS n FROM subscriptions WHERE current_owner IS NOT NULL AND paused_at IS NULL AND status IN ('active', 'past_due') " +
+            "SELECT plan_code, COUNT(*) AS n FROM subscriptions WHERE current_owner IS NOT NULL AND paused_at IS NULL AND status IN ('active', 'past_due') AND complimentary = 0 " +
             "GROUP BY plan_code ORDER BY plan_code");
         return new Map(rows.map(row => [String(row.plan_code), Number(row.n)]));
     }
@@ -271,7 +289,7 @@ export class BusinessMetricsService {
         const graceStart = new Date(now.getTime() - ConfigManager.getInstance().getConfig().PLANS.GRACE_DAYS * 86_400_000);
         const states = mrrPastDue === "include" ? "(s.status = 'active' OR (s.status = 'past_due' AND (s.past_due_since IS NULL OR s.past_due_since > ?)))" : "s.status = 'active'";
         const stateParams = mrrPastDue === "include" ? [graceStart] : [];
-        const base = `FROM subscriptions s WHERE s.current_owner IS NOT NULL AND s.paused_at IS NULL AND ${states}`;
+        const base = `FROM subscriptions s WHERE s.current_owner IS NOT NULL AND s.paused_at IS NULL AND ${PAID_ONLY} AND ${states}`;
         const parts = new Map<string, Map<string, number>>();
         const add = (currency: string, plan: string, value: number) => {
             const plans = parts.get(currency) ?? new Map<string, number>();
@@ -320,7 +338,7 @@ export class BusinessMetricsService {
     }
 
     /** What happened between from and to. */
-    private async period(query: Query, range: MetricsRange): Promise<Omit<BusinessMetrics, "generated_at" | "tenancy" | "counted_by" | "range" | "mrr_past_due" | "mrr" | "arr" | "counts" | "plans" | "series">> {
+    private async period(query: Query, range: MetricsRange): Promise<Omit<BusinessMetrics, "generated_at" | "tenancy" | "counted_by" | "range" | "mrr_past_due" | "mrr" | "arr" | "counts" | "complimentary_active" | "plans" | "series">> {
         const { from, to } = range;
         const [created] = await query(
             `SELECT COUNT(*) AS n FROM subscriptions s WHERE s.created_date >= ? AND s.created_date < ? AND ${NEW_PAID}`, [from, to]);
@@ -329,7 +347,7 @@ export class BusinessMetricsService {
             `SELECT COUNT(*) AS n FROM ${TRIAL_INFO} c WHERE c.converted_at >= ? AND c.converted_at < ?`, [from, to]);
         const reasons = await query(
             `SELECT ${CHURN_REASON_SQL} AS reason, COUNT(*) AS n FROM subscriptions s LEFT JOIN ${TRIAL_INFO} tr ON tr.subscription_id = s.id ` +
-            `WHERE s.status IN ('canceled', 'expired') AND s.ended_at >= ? AND s.ended_at < ? AND NOT ${NEVER_PAID} AND ${NOT_REPLACED} GROUP BY reason`, [from, to]);
+            `WHERE s.status IN ('canceled', 'expired') AND s.ended_at >= ? AND s.ended_at < ? AND ${PAID_ONLY} AND NOT ${NEVER_PAID} AND ${NOT_REPLACED} GROUP BY reason`, [from, to]);
         const churnedByReason = Object.fromEntries(CHURN_REASON_KEYS.map(key => [key, 0])) as Record<ChurnReasonKey, number>;
         let churned = 0;
         for (const row of reasons) {
@@ -341,7 +359,7 @@ export class BusinessMetricsService {
         // trial starts at its own date, which may be later than the moment it was paid: a period paid ahead is not counted before it starts)
         const [atStart] = await query(
             `SELECT COUNT(*) AS n FROM subscriptions s LEFT JOIN ${TRIAL_INFO} tr ON tr.subscription_id = s.id ` +
-            "WHERE s.created_date < ? AND (s.ended_at IS NULL OR s.ended_at >= ?) AND (tr.subscription_id IS NULL OR (tr.converted_at IS NOT NULL AND tr.converted_at <= ?))", [from, from, from]);
+            `WHERE s.created_date < ? AND (s.ended_at IS NULL OR s.ended_at >= ?) AND ${PAID_ONLY} AND (tr.subscription_id IS NULL OR (tr.converted_at IS NOT NULL AND tr.converted_at <= ?))`, [from, from, from]);
         return {
             new_subscriptions: Number(created.n),
             trials_started: Number(started.n),
@@ -378,7 +396,7 @@ export class BusinessMetricsService {
         }
         for (const row of await query(
             `SELECT DATE_FORMAT(s.ended_at, '%Y-%m') AS month, COUNT(*) AS n FROM subscriptions s LEFT JOIN ${TRIAL_INFO} tr ON tr.subscription_id = s.id ` +
-            `WHERE s.status IN ('canceled', 'expired') AND s.ended_at >= ? AND NOT ${NEVER_PAID} AND ${NOT_REPLACED} GROUP BY month`, [start])) {
+            `WHERE s.status IN ('canceled', 'expired') AND s.ended_at >= ? AND ${PAID_ONLY} AND NOT ${NEVER_PAID} AND ${NOT_REPLACED} GROUP BY month`, [start])) {
             const found = at.get(String(row.month));
             if (found) found.churned = Number(row.n);
         }

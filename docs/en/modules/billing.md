@@ -530,6 +530,7 @@ Reasons and alternatives: [ADR 0028](../adr/0028-one-next-charge-and-the-paid-ne
 | `mrr` | Monthly recurring revenue **now**, by currency: the sum, over every `active` subscription (and every `past_due` one still inside `PLANS.GRACE_DAYS`, unless `mrr_past_due=exclude`), of the **price it is on now** minus the **recurring discount** of the coupon of its owner, **normalized to a month**: month / count; year / (12 x count); week x 52 / (12 x count); day x 365 / (12 x count). Never minus `credit_balance` (a balance used once, not income that repeats). A scheduled downgrade counts when it applies, not before. No trials, no paused companies, no lifetime or prepaid prices (they are not renewed). A coupon `once` is not a recurring discount: the MRR keeps the full price; `repeating` and `forever` are subtracted. A subscription set to end at the period end still pays until then, so it is in the MRR. It uses `nextChargeOf` (the next charge) with the scheduled price and the credit set aside. Each plan is rounded once and the total of a currency is the sum of its plans. |
 | `arr` | `mrr` x 12. |
 | `counts` | `active`, `trialing`, `past_due` (not paused), `cancel_scheduled` (`cancel_at_period_end`, also counted in its state) and `paused`. |
+| `complimentary_active` | The complimentary plans active now, not paused (2.1p.2, see [3.11](#311-complimentary-plans-and-the-billing-emails-21p2)). They are in no other metric: not in `counts`, `plans`, `mrr`, `new_subscriptions` or the churn. |
 | `plans` | By plan: `subscribers` (active and `past_due`, not paused) and their `mrr`. |
 | `new_subscriptions` | **New paid subscriptions** that started in the range: not one that started as a free trial (that is `trials_started`, and `trials_converted` when it pays) and not one that **replaces another** because its owner bought another plan (`replaces_subscription_id`). The **new customers that pay in the range** are `new_subscriptions + trials_converted`. |
 | `trials_started` | Free trials that started in the range. |
@@ -594,6 +595,45 @@ An agency on `parent` billing also fits the seats of each workspace it pays for.
 |------|-----------------|
 | `test/unit/PlanFit.test.ts` | the fit (equal is fine, a missing limit, the opt-in `client_workspaces`), the order of what is paused and of what comes back, the notices in English and Spanish |
 | `test/e2e/PlanFit.e2e.test.ts` | `409 plan_over_limit` with the same `over` as fit and quote; a cancel to the default plan with 3 members and 1 invitation; an agency with 3 workspaces moved to a plan with 1; the swap; entering a paused workspace; the transfer of a paused one; the kind; the default rule; the console |
+
+### 3.11 Complimentary plans and the billing emails (2.1p.2)
+
+**A complimentary plan** is a plan the platform gives without a payment: a partner, a reviewer, a customer you compensate. `POST /subscriptions` (permission `subscription.create`) always gives one, in three shapes:
+
+| Body | What the owner gets |
+|---|---|
+| `{ "user_id": "...", "plan_code": "pro", "forever": true }` | The plan renews itself, free, each period, until the platform ends it. |
+| `{ "user_id": "...", "plan_code": "pro", "current_period_end": "2027-06-30T00:00:00Z" }` | The plan until that day (it must be in the future). |
+| `{ "user_id": "...", "plan_code": "pro" }` | One period of the plan. |
+
+In multi-tenant mode the body names the company (`organization_id`) instead of the user. `forever` and `current_period_end` together, a date in the past or a `forever` that is not a boolean answer `400` with `data.errors` naming the field.
+
+- **It is never charged.** No renewal is queued, it never becomes `past_due`, and there is no renewal reminder: `next_charge` and `renewal_notice_at` are `null`. When it ends the platform publishes `subscription.expired`, the owner is on the default plan and the plan fit of 3.10 pauses what no longer fits.
+- **Nothing to renew or change.** `POST /me/subscription/renew`, `POST /me/subscription/change` and the quote answer `409` with `data.reason: "complimentary"`. **Buying a plan replaces it** (like Chargebee): the purchase is a new paid subscription and the gift ends with `cancel_reason: "plan_replaced"`.
+- **The web sees it.** Every subscription says `complimentary` and `ends_at` (the last day of a gift with an end, `null` when it renews itself or when it is paid); `GET /me/subscription` also says `complimentary` at the top, also inside a workspace covered by an agency that has a complimentary plan. The screen shows "Complimentary until {ends_at}" and hides the payment buttons.
+- **The metrics count it apart.** A complimentary plan is not in `counts`, `plans`, `mrr`, `new_subscriptions`, the churn or `active_at_start`: it is in `complimentary_active`. A purchase that replaces a gift counts as a new paid subscription.
+
+**The billing emails.** The customer emails of Stripe Billing are the model: each moment of the life of a plan sends **one** notice in the app and **one** email (the generic `notificationEmail`, in the language of each person, English or Spanish) to the people who pay (`billingRecipients`: the user in single mode, the owners and admins of the company in multi mode), with a button to the billing page. `tenshi/builtin/notification/subscribers/SubscriptionNotices.ts`:
+
+| Event | Notice | What it says |
+|---|---|---|
+| `subscription.activated` (a purchase), `subscription.renewed` with `fromTrial` (a trial that became paid) | `SUBSCRIPTION_ACTIVATED` | "Your plan {plan} is active" and the next payment (amount and date) when there is one. A complimentary plan: "You have the {plan} plan", until when, and never a word about payments. |
+| `subscription.changed` | `SUBSCRIPTION_CHANGED` | An upgrade applied: the new plan from today. A downgrade scheduled: "Your plan changes to {plan} on {date}" and how to undo it. |
+| `subscription.canceled` at the end of the period | `SUBSCRIPTION_CANCELED` | "You canceled {plan}; it stays active until {date}", the plan the account moves to, and how to resume it. |
+| `subscription.resumed` | `SUBSCRIPTION_RESUMED` | "Your plan is still active". |
+| `subscription.expired` | `SUBSCRIPTION_ENDED` | "Your plan {plan} ended; you are now on {default plan}". Nothing was deleted. |
+| `payment.refunded` | `PAYMENT_REFUNDED` | How much was refunded, all or part, and of which payment (its receipt number, else its reference). |
+
+**Never two emails for the same thing.** The receipt already says what was paid, so no notice repeats an amount paid. A free trial that starts sends nothing (the reminder before it ends already exists). A cancel that applies now sends only "ended". A plan that ends because another one replaced it, and the cancel and the end that the closing of a company makes, send nothing. A scheduled downgrade is announced when it is scheduled, not again when it applies (the event carries `fromSchedule: true`). The trial reminder, the renewal reminder, the failed payment and the paused seats keep their own notices (`BillingNotices.ts`, `PlanFitNotices.ts`).
+
+**Which one do I choose?** Keep `NOTIFICATIONS.BILLING_UPDATES_ENABLED` `true` (the default) when the payment provider sends no emails of its own about the plan (Tilopay, a manual transfer, the fake provider). Set it to `false` when the payment provider already sends these emails to your customers (Stripe Billing can, from its dashboard), so nobody gets two. It is live: no restart. `npm run tenshi email preview` shows every billing notice in English and Spanish, light and dark.
+
+| File | What to look at |
+|------|-----------------|
+| `test/integration/SubscriptionComplimentary.test.ts` | the three shapes, never charged, the end to the default plan, the agency case |
+| `test/e2e/SubscriptionComplimentary.e2e.test.ts` | the `400` of the body, `complimentary` and `ends_at` in every answer, the `409` to renew or change, buying replaces the gift, `complimentary_active` |
+| `test/unit/SubscriptionNotices.test.ts` | the texts in English and Spanish, a complimentary plan without a word about payments, the preview has every notice |
+| `test/e2e/SubscriptionNotices.e2e.test.ts` | each event sends one notice and one email, once: a purchase, a trial that becomes paid, an upgrade and a scheduled downgrade, a cancel and its resume, an end, a gift and the purchase over it, a refund, and nothing with the key off |
 
 ## 4. Why it was built this way
 

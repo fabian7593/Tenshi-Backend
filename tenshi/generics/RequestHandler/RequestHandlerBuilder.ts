@@ -45,6 +45,8 @@ private requiredPermission: string | null = null;
 private ownerField: string | null = null;
 //The AI credits the route needs available (module credits)
 private requiredCredits: number | null = null;
+//2.1p.2: the action whose price in credits the route charges (module credits)
+private creditAction: string | null = null;
 //What the list of the route allows (sort, order, q, filters)
 private listSpec: ListSpec | null = null;
 
@@ -141,6 +143,13 @@ requireCredits(credits: number): IRequestHandlerBuilder {
   return this;
 }
 
+//2.1p.2: the route charges the price of the action [code] (declareCreditAction): reserved after the permission (402 without
+//enough credits), charged when the answer is < 400, released otherwise. Free when the platform turned the action off
+spendCredits(code: string): IRequestHandlerBuilder {
+  this.creditAction = code;
+  return this;
+}
+
 
 
 //The list of the route answers ?sort=&order=&q= and the simple filters of [spec] (see tenshi/generics/ListQuery.ts):
@@ -170,6 +179,7 @@ build(): RequestHandler {
                             this.requiredCredits,
                             this.listSpec,
                             this.requiredFieldNames);
+  handler.setCreditAction(this.creditAction);
   stopProbe(handler);
   return handler;
 }

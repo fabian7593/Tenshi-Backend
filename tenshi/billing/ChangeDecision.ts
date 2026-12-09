@@ -21,6 +21,8 @@ export function periodMs(price: { interval: any; intervalCount: number }, from: 
 /** Throws the SubscriptionError that says why [current] cannot change from [from] to [target] (the rules of a change of plan). */
 export function assertChangeAllowed(current: Subscription | null, from: CatalogPrice | null, target: CatalogPrice): asserts current is Subscription {
     if (!current) throw new SubscriptionError("not_found", "There is no current subscription to change: subscribe first (POST /me/subscription)");
+    // 2.1p.2: a gift of the platform has no paid time to credit: buying a plan (POST /me/subscription) replaces it
+    if (current.complimentary) throw new SubscriptionError("complimentary", "This plan is complimentary: to pay for another plan, buy it (POST /me/subscription); it replaces the complimentary plan");
     if (!from || from.type !== "recurring") {
         throw new SubscriptionError("invalid_request", "Only a subscription on a recurring price changes plan (a prepaid or lifetime one is bought again when it ends)");
     }

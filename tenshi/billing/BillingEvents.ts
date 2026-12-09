@@ -46,6 +46,7 @@ export function subscriptionEvent(subscription: Subscription, context: EventCont
         organizationId: subscription.tenant_id ?? null,
         status: subscription.status,
         periodEnd: new Date(subscription.current_period_end).toISOString(),
+        ...(subscription.complimentary ? { complimentary: true } : {}),
         context,
     };
 }

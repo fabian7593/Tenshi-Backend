@@ -52,7 +52,7 @@ import { scheduledChangePaid } from "tenshi/billing/PaidAhead";
 
 /** Why a subscription operation was refused. */
 export class SubscriptionError extends RuleError<"not_found" | "invalid_plan" | "already_canceled" | "invalid_request" | "idempotency_key_reused" | "nothing_to_resume" | "closing_scheduled"
-    | "no_scheduled_change" | "organization_closed" | "trial_not_available" | "next_period_paid" | "covered_by_agency" | "plan_over_limit"> {}
+    | "no_scheduled_change" | "organization_closed" | "trial_not_available" | "next_period_paid" | "covered_by_agency" | "plan_over_limit" | "complimentary"> {}
 
 /** The Idempotency-Key of a charge of 0 (see applyFreeCharge): the key as it is stored, the hash of what the client asked, and who asked (null for the job). */
 export interface FreeChargeRequest {
@@ -102,6 +102,12 @@ export function periodEndOf(price: CatalogPrice | null, start: Date): Date {
 /** A prepaid price: the end of its period_count periods from [start] (counted from the same anchor). */
 export function prepaidEndOf(price: CatalogPrice, start: Date): Date {
     return addInterval(start, price.interval ?? "month", (price.interval ? price.intervalCount : 1) * (price.periodCount ?? 1), timeZone());
+}
+
+/** Phase 2.1p.2: a period of a complimentary subscription from [start]: one period of its price, never past [expiresAt] (null: no end). */
+export function complimentaryPeriodEnd(price: CatalogPrice | null, start: Date, expiresAt: Date | null): Date {
+    const end = periodEndOf(price, start);
+    return expiresAt && new Date(expiresAt) < end ? new Date(expiresAt) : end;
 }
 
 export class SubscriptionService {
@@ -246,6 +252,8 @@ export class SubscriptionService {
         let subscription: Subscription;
         let kind: "subscription.renewed" | "subscription.activated" | "subscription.changed";
         let periodStarted = true;
+        // 2.1p.2: the first paid period of a free trial (the notice "your plan is active" goes then)
+        const fromTrial = current?.status === "trialing";
         if (current && change && change.subscription_id === current.id) {
             // An upgrade paid now: the new price starts at the moment of the change, for one period
             const start = new Date(change.effective_at);
@@ -254,7 +262,7 @@ export class SubscriptionService {
             await this.repository.cancelScheduledChanges(current.id, manager);
             await this.repository.saveChange({ ...change, status: "applied", payment_id: payment.id || change.payment_id }, manager);
             kind = "subscription.changed";
-        } else if (current && (current.plan_code === payment.plan_code ||
+        } else if (current && !current.complimentary && (current.plan_code === payment.plan_code ||
                                (payment.purpose === "renewal" && payment.subscription_id !== null && payment.subscription_id !== undefined && Number(payment.subscription_id) === current.id))) {
             // The renewal of the current subscription, whatever plan the payment carries: the next period can be the one of a downgrade
             // that was waiting for the end of the period (the customer pays what the notice said), and that never starts a new subscription
@@ -298,6 +306,7 @@ export class SubscriptionService {
                                      provider: payment.provider ?? current.provider });
             if (!deferred) Object.assign(current, { plan_code: payment.plan_code, price_id: price?.id ?? current.price_id });
         } else {
+            // Phase 2.1p.2: a purchase replaces a complimentary plan (even of the same plan): the paid one starts now, like any other change
             if (current) await this.end(current, "canceled", manager, events, context, null, "plan_replaced");
             kind = "subscription.activated";
             subscription = this.newSubscription(owner, payment.plan_code, price, "active", now, periodEndOf(price, now), payment.provider);
@@ -320,6 +329,8 @@ export class SubscriptionService {
             events.add("subscription.changed", { ...subscriptionEvent(saved, context), changeId: change.id, fromPriceId: change.from_price_id,
                 toPriceId: change.to_price_id, kind: change.kind, status: "applied", credit: Number(change.credit), charge: Number(change.charge),
                 effectiveAt: new Date(change.effective_at).toISOString() });
+        } else if (kind === "subscription.renewed" && fromTrial) {
+            events.add(kind, { ...subscriptionEvent(saved, context), fromTrial: true });
         } else {
             events.add(kind, subscriptionEvent(saved, context));
         }
@@ -716,7 +727,9 @@ export class SubscriptionService {
             Object.assign(current, { cancel_at_period_end: false, canceled_at: null, cancel_reason: null, cancel_comment: null });
             return { subscription: await this.repository.saveSubscription(current, manager), resumable: true, resumed: true };
         });
-        if (result.subscription && result.resumed) events.add("subscription.resumed", subscriptionEvent(result.subscription, context));
+        if (result.subscription && result.resumed) {
+            events.add("subscription.resumed", { ...subscriptionEvent(result.subscription, context), ...(onlyId !== null ? { closingCanceled: true } : {}) });
+        }
         return { ...result, events };
     }
 
@@ -780,13 +793,16 @@ export class SubscriptionService {
     }
 
     /**
-     * An admin assigns [planCode] to the owner of [userId] (no payment): the current subscription
-     * ends and a new active one starts now, until [periodEnd] (default: one period of its price).
+     * An admin assigns [planCode] to the owner of [userId] (no payment): the current subscription ends and a new active one starts now.
+     * Phase 2.1p.2: it is COMPLIMENTARY (the comped plans of Chargebee and Recurly): never charged, never past_due, no notice to pay.
+     * [periodEnd]: it ends that day; [options.forever]: a free period starts by itself after each one until the platform ends it;
+     * neither: it ends at the end of one period of the plan. When it ends the owner is on the default plan.
      */
     async assign(userId: string, planCode: string, periodEnd: Date | null, context: EventContext = systemContext(),
-                 options: { owner?: BillingOwner; via?: "platform" } = {}): Promise<{ subscription: Subscription; events: PendingEvents }> {
+                 options: { owner?: BillingOwner; via?: "platform"; forever?: boolean } = {}): Promise<{ subscription: Subscription; events: PendingEvents }> {
         const plan = await getPlan(planCode);
         if (!plan) throw new SubscriptionError("invalid_plan", `Unknown plan "${String(planCode).slice(0, 50)}": use one of GET /plan/get_all`);
+        if (options.forever && periodEnd) throw new SubscriptionError("invalid_request", "Send forever or current_period_end, not both");
         const price = purchasePrice(plan);
         // The platform super admin gives the plan to the organization it chose, never to the one it is in
         const owner = options.owner ?? billingOwnerOf(userId);
@@ -795,8 +811,13 @@ export class SubscriptionService {
         const subscription = await withTransaction(async (manager) => {
             const current = await this.repository.currentOf(owner.ownerId, manager);
             if (current) await this.end(current, "canceled", manager, events, context, options.via ?? null, "admin");
-            const now = new Date();
-            const saved = await this.repository.saveSubscription(this.newSubscription(owner, planCode, price, "active", now, periodEnd ?? periodEndOf(price, now), null), manager);
+            // Whole seconds: the columns keep no milliseconds, and the end of a period is compared with expires_at
+            const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+            // expires_at is the end of the gift (null: forever); a period never goes past it
+            const expiresAt = options.forever ? null : new Date(Math.floor((periodEnd ?? periodEndOf(price, now)).getTime() / 1000) * 1000);
+            const fresh = this.newSubscription(owner, planCode, price, "active", now, complimentaryPeriodEnd(price, now, expiresAt), null);
+            Object.assign(fresh, { complimentary: true, expires_at: expiresAt });
+            const saved = await this.repository.saveSubscription(fresh, manager);
             await this.startPeriod(saved, manager, events, context);
             return saved;
         });
@@ -826,6 +847,8 @@ export class SubscriptionService {
                 const end = new Date(String(changes.current_period_end));
                 if (Number.isNaN(end.getTime())) throw new SubscriptionError("invalid_request", "current_period_end must be an ISO 8601 date");
                 found.current_period_end = end;
+                // A complimentary plan with an end date now ends there (one with no end keeps none: this is only when its next free period starts)
+                if (found.complimentary && found.expires_at) found.expires_at = end;
             }
             if (changes.cancel_at_period_end !== undefined) {
                 if (typeof changes.cancel_at_period_end !== "boolean") throw new SubscriptionError("invalid_request", "cancel_at_period_end must be true or false");
@@ -970,6 +993,14 @@ export class SubscriptionService {
             result.canceled++;
             return;
         }
+        if (due.complimentary) {
+            // Phase 2.1p.2: a gift of the platform is never charged nor set past_due. Before its end (or forever) the next free period
+            // starts by itself, with the credits of the plan; at its end it expires and the owner is on the default plan
+            const outcome = await this.complimentaryPeriodEnded(due.id, now, events);
+            if (outcome === "expired") result.expired++;
+            else result.periodsStarted += outcome;
+            return;
+        }
         if (due.status === "active" && (price?.type === "lifetime" || (price?.type === "prepaid" && due.expires_at && new Date(due.expires_at) > new Date(due.current_period_end)))) {
             // Paid in advance: the next periods start by themselves (until expires_at for a prepaid one)
             result.periodsStarted += await withTransaction(async (manager) => {
@@ -1010,6 +1041,31 @@ export class SubscriptionService {
             await withTransaction(manager => this.markPastDue(due, manager, events));
             result.pastDue++;
         }
+    }
+
+    /**
+     * Phase 2.1p.2: the period of the complimentary subscription [id] ended (its row is locked). Before expires_at (or with no end) the
+     * next free periods start, each with billing.period_started (the credits of the plan): answers how many. At expires_at it expires
+     * (subscription.expired: the plan fit of 2.1p runs and the owner is on the default plan): answers "expired".
+     */
+    private async complimentaryPeriodEnded(id: number, now: Date, events: PendingEvents): Promise<number | "expired"> {
+        return withTransaction(async (manager) => {
+            const locked = await this.repository.findSubscription(id, manager, true);
+            if (!locked || !isCurrent(locked) || new Date(locked.current_period_end) > now) return 0;
+            const price = await getPrice(locked.price_id);
+            let started = 0;
+            while (new Date(locked.current_period_end) <= now && started < 60) {
+                if (locked.expires_at && new Date(locked.current_period_end) >= new Date(locked.expires_at)) {
+                    await this.end(locked, "expired", manager, events);
+                    return "expired";
+                }
+                const start = new Date(locked.current_period_end);
+                Object.assign(locked, { current_period_start: start, current_period_end: complimentaryPeriodEnd(price, start, locked.expires_at) });
+                await this.repository.saveSubscription(locked, manager);
+                if (await this.startPeriod(locked, manager, events)) started++;
+            }
+            return started;
+        });
     }
 
     /** The scheduled downgrade of [subscription] takes the place of its price (its plan too). */
@@ -1067,7 +1123,8 @@ export class SubscriptionService {
         await this.repository.cancelScheduledChanges(saved.id, manager);
         await this.startPeriod(saved, manager, events, context);
         events.add("subscription.changed", { ...subscriptionEvent(saved, context), changeId: change.id, fromPriceId: change.from_price_id, toPriceId: change.to_price_id,
-            kind: change.kind, status: "applied", credit: Number(change.credit), charge: Number(change.charge), effectiveAt: new Date(change.effective_at).toISOString() });
+            kind: change.kind, status: "applied", credit: Number(change.credit), charge: Number(change.charge), effectiveAt: new Date(change.effective_at).toISOString(),
+            fromSchedule: true });
         return true;
     }
 
@@ -1091,11 +1148,12 @@ export class SubscriptionService {
             if (options.mayBeOpeningCharge && found.status === "active" && now.getTime() < halfway) return { subscription: found, events, openingCharge: true };
             const price = await getPrice(found.price_id);
             const start = new Date(Math.max(now.getTime(), new Date(found.current_period_end).getTime()));
+            const fromTrial = found.status === "trialing";
             Object.assign(found, { status: "active", current_period_start: start, past_due_since: null, current_period_end: periodEndOf(price, start) });
             const saved = await this.repository.saveSubscription(found, manager);
             // A renewal the provider reports before the end starts its period when its date comes (startDuePeriod), like a payment made before the end
             if (start.getTime() <= now.getTime()) await this.startPeriod(saved, manager, events);
-            events.add("subscription.renewed", subscriptionEvent(saved, systemContext()));
+            events.add("subscription.renewed", { ...subscriptionEvent(saved, systemContext()), ...(fromTrial ? { fromTrial: true } : {}) });
             return { subscription: saved, events, openingCharge: false };
         }
         if (kind === "failed") {
@@ -1134,7 +1192,7 @@ export class SubscriptionService {
         return Object.assign(new Subscription(), {
             user_id: owner.userId, plan_code: planCode, price_id: price?.id ?? null, expires_at: null, expiry_notified_at: null,
             scheduled_price_id: null, credit_balance: 0, status, current_owner: owner.ownerId, tenant_id: owner.tenantId,
-            current_period_start: start, current_period_end: end, cancel_at_period_end: false, canceled_at: null, cancel_reason: null, cancel_comment: null, replaces_subscription_id: null, past_due_since: null,
+            current_period_start: start, current_period_end: end, cancel_at_period_end: false, complimentary: false, canceled_at: null, cancel_reason: null, cancel_comment: null, replaces_subscription_id: null, past_due_since: null,
             ended_at: null, provider, provider_subscription_id: null, payment_method_ref: null, created_date: start, updated_date: start,
         });
     }

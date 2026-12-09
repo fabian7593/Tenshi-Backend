@@ -168,7 +168,8 @@ export const PLANS_LIST = namedSchema("PlansList", {
 
 /** A subscription: the plan of a user (single mode) or of an organization (multi-tenant mode), with its dates. */
 const SUBSCRIPTION_REQUIRED = ["id", "user_id", "plan_code", "status", "current_period_start", "current_period_end", "cancel_at_period_end", "canceled_at",
-               "trial_ends_at", "past_due_since", "next_retry_at", "grace_ends_at", "renewal_attempts", "ended_at", "provider", "has_saved_payment_method", "renews_automatically", "renewal_notice_at", "created_date"];
+               "trial_ends_at", "past_due_since", "next_retry_at", "grace_ends_at", "renewal_attempts", "ended_at", "provider", "has_saved_payment_method", "renews_automatically", "renewal_notice_at",
+               "complimentary", "ends_at", "created_date"];
 const SUBSCRIPTION_FIELDS = {
         id: integer(),
         user_id: text("The user that owns it (the payer)"),
@@ -187,7 +188,9 @@ const SUBSCRIPTION_FIELDS = {
         provider: maybeText("The payment provider that charges it; null for a plan an admin assigned"),
         has_saved_payment_method: { type: "boolean" },
         renews_automatically: { type: "boolean", description: "true: the next period is charged without the customer (the provider renews it, or Tenshi charges the saved method); false: the customer pays each period by hand" },
-        renewal_notice_at: maybeDate("When the owner is told to pay the next period (PLANS.RENEWAL_NOTICE_DAYS before the end); null when it renews by itself, ends at the period end, or has no notice"),
+        renewal_notice_at: maybeDate("When the owner is told to pay the next period (PLANS.RENEWAL_NOTICE_DAYS before the end); null when it renews by itself, ends at the period end, is complimentary, or has no notice"),
+        complimentary: { type: "boolean", description: "true: the platform gave this plan (POST /subscriptions): nothing is ever charged, it never becomes past_due and gets no notice to pay. Added in 2.1p.2" },
+        ends_at: maybeDate("When the plan ends by itself: the end of a complimentary plan (null when it has no end) or of a prepaid one, or current_period_end when it is set to end at the period end; null when it renews. Then the owner is on the default plan. Added in 2.1p.2"),
         created_date: date(),
 };
 
@@ -253,10 +256,11 @@ export const CURRENT_SUBSCRIPTION = namedSchema("CurrentSubscription", {
 
 /** GET /me/subscription. */
 export const MY_SUBSCRIPTION = namedSchema("MySubscription", {
-    type: "object", required: ["plan", "subscription", "trial_available"],
+    type: "object", required: ["plan", "subscription", "trial_available", "complimentary"],
     properties: {
         plan: nullable(PLAN), subscription: nullable(CURRENT_SUBSCRIPTION),
         trial_available: { type: "boolean", description: "true: the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription, so a plan with a trial starts it" },
+        complimentary: { type: "boolean", description: "true: the plan was given by the platform (subscription.complimentary; in a client workspace covered by its agency, the plan of the agency is). The web shows \"Complimentary plan\" and subscription.ends_at. Added in 2.1p.2" },
         covered_by_agency: { type: "boolean", description: "Only present (true) in a client workspace whose subscription is paid by its agency (TENANCY.SUB_ACCOUNT_BILLING = parent): plan is the plan of the agency, subscription is null and nothing can be bought here. It never shows anything of the payment of the agency" },
     },
 });
@@ -284,7 +288,8 @@ export const ASSIGN_SUBSCRIPTION_BODY = {
         plan_code: text("The code of the plan to give (GET /plans)"),
         organization_id: text("Multi-tenant mode (required there): the company that gets the plan, never the active company of the caller"),
         user_id: text("Single mode (required there): the user that gets the plan"),
-        current_period_end: date("Until when the plan lasts (default: one period of its price)"),
+        current_period_end: date("The day the complimentary plan ends (a future date). Not with forever. Without both: it ends at the end of one period of the plan"),
+        forever: { type: "boolean", description: "true: the complimentary plan has no end: a free period starts by itself after each one until the platform ends it (PUT /subscriptions/{id} status). Not with current_period_end. Added in 2.1p.2" },
     },
 };
 
@@ -414,7 +419,7 @@ const MONEY_BY_CURRENCY = (description: string) => ({
 /** GET /subscriptions/metrics (the platform). */
 export const SUBSCRIPTION_METRICS = namedSchema("SubscriptionMetrics", {
     type: "object",
-    required: ["generated_at", "tenancy", "counted_by", "range", "mrr_past_due", "mrr", "arr", "counts", "plans", "new_subscriptions", "trials_started", "trials_converted",
+    required: ["generated_at", "tenancy", "counted_by", "range", "mrr_past_due", "mrr", "arr", "counts", "complimentary_active", "plans", "new_subscriptions", "trials_started", "trials_converted",
                "conversion_rate", "churned", "churned_by_reason", "active_at_start", "churn_rate", "revenue", "series"],
     properties: {
         generated_at: date("When it was calculated (the answer is kept 60 seconds when the module cache is on)"),
@@ -426,26 +431,27 @@ export const SUBSCRIPTION_METRICS = namedSchema("SubscriptionMetrics", {
         arr: MONEY_BY_CURRENCY("Annual recurring revenue: mrr x 12."),
         counts: {
             type: "object", required: ["active", "trialing", "past_due", "cancel_scheduled", "paused"],
-            description: "The current subscriptions now. A paused one (the company is suspended) is only in paused; cancel_scheduled are the ones that end at the end of the period (they are also in active, trialing or past_due)",
+            description: "The current paid subscriptions now (never a complimentary one: those are complimentary_active). A paused one (the company is suspended) is only in paused; cancel_scheduled are the ones that end at the end of the period (they are also in active, trialing or past_due)",
             properties: { active: integer(), trialing: integer(), past_due: integer(), cancel_scheduled: integer(), paused: integer() },
         },
+        complimentary_active: integer("The current complimentary subscriptions now (plans the platform gave with POST /subscriptions), not paused. They are not in counts, plans, mrr, new_subscriptions nor churn. Added in 2.1p.2"),
         plans: {
             type: "array", description: "By plan: the subscribers (active and past_due, not paused) and their mrr",
             items: { type: "object", required: ["plan_code", "plan_name", "subscribers", "mrr"], properties: {
                 plan_code: text(), plan_name: maybeText("null when the plan no longer exists"), subscribers: integer(), mrr: MONEY_BY_CURRENCY("The mrr of the plan."),
             } },
         },
-        new_subscriptions: integer("New paid subscriptions in the range: not one that started as a free trial (those are trials_started and, when they pay, trials_converted) and not one that replaces another because the owner bought another plan. New customers that pay in the range = new_subscriptions + trials_converted"),
+        new_subscriptions: integer("New paid subscriptions in the range: not a complimentary one, not one that started as a free trial (those are trials_started and, when they pay, trials_converted) and not one that replaces another because the owner bought another plan (unless the one replaced was complimentary: then it is a new paying customer). New customers that pay in the range = new_subscriptions + trials_converted"),
         trials_started: integer("Free trials that started in the range"),
         trials_converted: integer("Free trials whose first paid period started in the range (a charge of 0, a coupon of 100 % or a credit, counts as paid)"),
         conversion_rate: { type: ["number", "null"], description: "trials_converted / trials_started of the range (0 to 1, 4 decimals); null when no trial started" },
-        churned: integer("Subscriptions that ended (canceled or expired) in the range. Not churn: a free trial that ended without ever paying, and a subscription that another plan bought by the same owner replaced (plan_replaced)"),
+        churned: integer("Subscriptions that ended (canceled or expired) in the range. Not churn: a free trial that ended without ever paying, a subscription that another plan bought by the same owner replaced (plan_replaced), and a complimentary one"),
         churned_by_reason: {
             type: "object", required: [...CHURN_REASON_KEYS], description: "churned by why: what the owner chose (too_expensive, missing_features, not_using, switching, other), what the platform did " +
                 "(organization_closed, admin, provider_canceled), unknown (canceled with no reason), expired_unpaid (the renewal never got paid) and expired (a prepaid or lifetime subscription whose periods ended). The values add up to churned",
             properties: Object.fromEntries(CHURN_REASON_KEYS.map(key => [key, integer()])),
         },
-        active_at_start: integer("The paying subscriptions on the first day of the range (started before, not ended, past their trial): the base of churn_rate"),
+        active_at_start: integer("The paying subscriptions on the first day of the range (started before, not ended, past their trial, not complimentary): the base of churn_rate"),
         churn_rate: { type: ["number", "null"], description: "churned / active_at_start (0 to 1, 4 decimals); null when there were none at the start" },
         revenue: MONEY_BY_CURRENCY("What was charged with success in the range minus what was refunded in it (payments of plans and of packs of credits; a charge of 0 has no payment and adds 0). It is empty when the module payments is off."),
         series: {

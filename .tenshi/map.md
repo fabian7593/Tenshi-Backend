@@ -27,7 +27,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | preferences | optional, on by default | - | 3 | 1 |
 | billing | optional, on by default | - | 39 | 15 |
 | payments | optional | billing, queue | 23 | 6 |
-| credits | optional | billing | 16 | 6 |
+| credits | optional | billing | 21 | 7 |
 | vector | optional | - | 0 | 1 |
 | embeddings | optional | vector, queue | 2 | 2 |
 | semantic | optional | vector | 3 | 1 |
@@ -287,7 +287,7 @@ Notifications and the notifications of each user
 - routers: NotificationRoutes.ts, UserNotificationRoutes.ts
 - controllers: NotificationController.ts, UserNotificationController.ts
 - tests: test/unit/NotificationUtils.test.ts, test/e2e/ModulesReview.e2e.test.ts
-- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.plan_fit_enforced, organization.reactivated, organization.suspended, subscription.renewal_due, subscription.renewal_failed, subscription.trial_ending, user.registered
+- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.plan_fit_enforced, organization.reactivated, organization.suspended, payment.refunded, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.renewal_due, subscription.renewal_failed, subscription.renewed, subscription.resumed, subscription.trial_ending, user.registered
 - tables: notifications, user_notifications
 - routes (who may call them):
   - POST /Notification/add [notification.create]
@@ -567,18 +567,21 @@ AI credits: wallets, ledger, credits of the plans, packs and rates of the models
 
 - folder: `tenshi/builtin/credits`
 - module: CreditsModule.ts
-- routers: AiCreditRateRoutes.ts, CreditPackRoutes.ts, CreditRoutes.ts
-- controllers: AiCreditRateController.ts, CreditController.ts, CreditPackController.ts
-- services: AiCreditRateAdminService.ts, CreditPackAdminService.ts
+- routers: AiCreditRateRoutes.ts, CreditActionPriceRoutes.ts, CreditPackRoutes.ts, CreditRoutes.ts
+- controllers: AiCreditRateController.ts, CreditActionPriceController.ts, CreditController.ts, CreditPackController.ts
+- services: AiCreditRateAdminService.ts, CreditActionPriceAdminService.ts, CreditPackAdminService.ts
 - tests: test/unit/Credits.test.ts, test/integration/Credits.test.ts
-- events: ai_credit_rate.created, ai_credit_rate.deleted, ai_credit_rate.updated, billing.period_started, credit_pack.created, credit_pack.deleted, credit_pack.updated, credits.adjusted
-- tables: ai_credit_rates, credit_ledger, credit_lots, credit_packs, credit_reservations, credit_wallets
+- events: ai_credit_rate.created, ai_credit_rate.deleted, ai_credit_rate.updated, billing.period_started, credit_action_price.updated, credit_pack.created, credit_pack.deleted, credit_pack.updated, credits.adjusted
+- tables: ai_credit_rates, credit_action_prices, credit_ledger, credit_lots, credit_packs, credit_reservations, credit_wallets
 - routes (who may call them):
   - POST /ai_credit_rate/add [role:AI_CREDIT_RATE]
   - DELETE /ai_credit_rate/delete [role:AI_CREDIT_RATE]
   - PUT /ai_credit_rate/edit [ai_credit_rate.update]
   - GET /ai_credit_rate/get [role:AI_CREDIT_RATE]
   - GET /ai_credit_rate/get_all [role:AI_CREDIT_RATE]
+  - PUT /credit_action_price/edit [credit_action_price.update]
+  - GET /credit_action_price/get [role:CREDIT_ACTION_PRICE]
+  - GET /credit_action_price/get_all [role:CREDIT_ACTION_PRICE]
   - POST /credit_pack/add [role:CREDIT_PACK]
   - DELETE /credit_pack/delete [role:CREDIT_PACK]
   - PUT /credit_pack/edit [credit_pack.update]
@@ -586,10 +589,12 @@ AI credits: wallets, ledger, credits of the plans, packs and rates of the models
   - GET /credit_pack/get_all [role:CREDIT_PACK]
   - GET /credits/wallets/{ownerType}/{ownerId} [credits.read]
   - POST /credits/wallets/{ownerType}/{ownerId}/adjust [credits.adjust]
+  - POST /examples/credits/export [login]
   - GET /me/credits [login]
   - GET /me/credits/history [login]
   - GET /me/credits/packs [login]
   - POST /me/credits/packs/{id}/purchase [login]
+  - GET /me/credits/prices [login]
 
 ## vector
 

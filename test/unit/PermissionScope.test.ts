@@ -55,7 +55,7 @@ describe('the scope of a permission', () => {
         loadAppModules();
         const scopes = new Map(permissionCatalog(moduleRegistry.permissions()).map(item => [item.key, item.scope]));
         for (const key of ['user.get_all', 'audit.get_all', 'role.manage', 'role.assign', 'organization.get_all', 'plan.create', 'plan.get_all', 'coupon.create',
-                           'subscription.create', 'subscription.update', 'subscription.get_all', 'credits.adjust', 'credits.read', 'credit_pack.create', 'cache.clear', 'job.get_all', 'webhook.create', 'embeddings.reindex', 'ui.audit', 'session.revoke']) {
+                           'subscription.create', 'subscription.update', 'subscription.get_all', 'credits.adjust', 'credits.read', 'credit_pack.create', 'credit_action_price.update', 'credit_action_price.get_all','cache.clear', 'job.get_all', 'webhook.create', 'embeddings.reindex', 'ui.audit', 'session.revoke']) {
             expect([key, scopes.get(key)]).toEqual([key, 'platform']);
         }
         for (const key of ['organization.update', 'organization.close', 'organization.transfer', 'organization.invite', 'organization.member_manage', 'organization.member_read',

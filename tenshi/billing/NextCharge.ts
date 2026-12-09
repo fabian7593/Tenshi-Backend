@@ -45,8 +45,9 @@ export async function nextPriceOf(subscription: Subscription): Promise<{ price: 
     return plan && price ? { price, plan } : null;
 }
 
-/** What the next period of [subscription] costs the owner (see the top); null when there is no price to charge. */
+/** What the next period of [subscription] costs the owner (see the top); null when there is no price to charge (a complimentary plan never has one). */
 export async function nextChargeOf(subscription: Subscription, coupons: Pick<CouponService, "discountFor"> = new CouponService()): Promise<NextCharge | null> {
+    if (subscription.complimentary) return null;
     const next = await nextPriceOf(subscription);
     if (!next) return null;
     const { price, plan } = next;

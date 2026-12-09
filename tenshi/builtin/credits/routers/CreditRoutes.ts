@@ -2,11 +2,21 @@ import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes
 import CreditController from "@TenshiJS/builtin/credits/controllers/CreditController";
 import { IDEMPOTENCY_KEY_HEADERS } from "@TenshiJS/openapi/RouteRegistry";
 import { CREDIT_LEDGER_LIST } from "@TenshiJS/generics/CoreListSpecs";
-import { CREDIT_ADJUSTMENT, CREDIT_BALANCE, CREDIT_HISTORY, CREDIT_PACKS, CREDIT_PURCHASE, CREDIT_WALLET } from "@TenshiJS/builtin/credits/CreditSchemas";
+import { CREDIT_ACTION_EXAMPLE, CREDIT_ACTION_PRICES_ON_SALE, CREDIT_ADJUSTMENT, CREDIT_BALANCE, CREDIT_HISTORY, CREDIT_PACKS, CREDIT_PURCHASE, CREDIT_WALLET } from "@TenshiJS/builtin/credits/CreditSchemas";
+import { declareCreditAction } from "@TenshiJS/credits/CreditActions";
 
 /** Who sees the wallet of any owner, and who adjusts it (the admin gets them). */
 export const CREDITS_READ_PERMISSION = "credits.read";
 export const CREDITS_ADJUST_PERMISSION = "credits.adjust";
+
+/**
+ * 2.1p.2: the action of the sample route POST /examples/credits/export. Declared here, at the top level, so it exists before the start
+ * seeds credit_action_prices; an application declares its own actions the same way in the routes file of its module.
+ */
+export const EXPORT_PDF_ACTION = declareCreditAction({
+    code: "export_pdf", credits: 5, name: "Export to PDF",
+    description: "The sample action of POST /examples/credits/export: replace it with the actions of your application",
+});
 
 const BALANCE_EXAMPLE = { owner: { type: "user", id: "42" }, balance: 1000, reserved: 0, available: 1000, expiring_soon: [] };
 const PACK_EXAMPLE = { id: 1, name: "Small", credits: 1000, price: 700, currency: "USD", is_active: true, sort_order: 0, created_date: "2026-01-01T00:00:00.000Z", updated_date: "2026-01-01T00:00:00.000Z" };
@@ -17,6 +27,9 @@ const PACK_EXAMPLE = { id: 1, name: "Small", credits: 1000, price: 700, currency
  *   GET  /me/credits                          { owner, balance, reserved, available, expiring_soon: [{ credits, expires_at }] }
  *   GET  /me/credits/history?page=&size=      the ledger, newest first
  *   GET  /me/credits/packs                    the packs on sale
+ *   GET  /me/credits/prices                   2.1p.2: what each active action costs [{ code, name, description, credits }]
+ *   POST /examples/credits/export             2.1p.2: a SAMPLE of spendCredits("export_pdf") (5 credits by default): replace it
+ *                                             with your own routes; 402 { reason: "insufficient_credits", action, credits } without enough
  *   POST /me/credits/packs/:id/purchase { provider?, flow?, payment_method_token?, manual_method? }   (Idempotency-Key)
  *                                             { payment, next_action }: the credits come when the payment succeeds
  *                                             (multi-tenant: organization.billing)
@@ -47,6 +60,23 @@ class CreditRoutes extends GenericRoutes {
         this.describe("get", "/me/credits", { summary: "My AI credits: balance, reserved, available and what expires soon", response: CREDIT_BALANCE, responseExample: BALANCE_EXAMPLE });
         this.describe("get", "/me/credits/history", { summary: "My AI credit ledger, the newest first", list: CREDIT_LEDGER_LIST, response: CREDIT_HISTORY });
         this.router.get("/me/credits/packs", (req: Request, res: Response) => controller().packsOnSale(this.handler(req, res, "getCreditPacksOnSale")));
+        this.router.get("/me/credits/prices", (req: Request, res: Response) => controller().actionPrices(this.handler(req, res, "getCreditActionPricesOnSale")));
+        this.describe("get", "/me/credits/prices", {
+            summary: "What each action costs in credits (only the active ones)",
+            description: "The actions the application charges with spendCredits (\"Export to PDF: 5 credits\"). An action the platform turned off is free and is not listed.",
+            response: CREDIT_ACTION_PRICES_ON_SALE,
+            responseExample: [{ code: "export_pdf", name: "Export to PDF", description: "A report as a PDF file", credits: 5 }],
+        });
+        this.router.post("/examples/credits/export", (req: Request, res: Response) =>
+            controller().actionExample(new RequestHandlerBuilder(res, req).setMethod("creditActionExample").spendCredits(EXPORT_PDF_ACTION.code).build()));
+        this.describe("post", "/examples/credits/export", {
+            noBody: true,
+            summary: "A sample route that charges the action export_pdf (402 without enough credits)",
+            description: "The price is reserved before the work and charged when the answer is < 400; a failure gives it back. " +
+                "Answers 402 with data { reason: \"insufficient_credits\", action, credits } when the owner has not enough.",
+            response: CREDIT_ACTION_EXAMPLE,
+            responseExample: { done: true, action: "export_pdf", credits: 5 },
+        });
         this.router.post("/me/credits/packs/:id/purchase", (req: Request, res: Response) => controller().purchase(this.handler(req, res, "purchaseCreditPack")));
 
         this.router.get(admin, (req: Request, res: Response) => controller().wallet(this.handler(req, res, "getCreditWallet", CREDITS_READ_PERMISSION)));

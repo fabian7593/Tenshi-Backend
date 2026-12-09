@@ -992,6 +992,7 @@ The types a notification may have, and the limit of the "send me a test" button 
 | `NOTIFICATIONS.TYPES` | list of texts | `["GENERAL", "SYSTEM", "SECURITY", "BILLING"]` | live | — | The values `type` accepts when a notification is created or edited (`400` with `data.reason: "invalid_type"` otherwise). Each name is UPPER_CASE with `_` (up to 40 characters); `config check` reports an empty list or a bad name. The list is also in the OpenAPI document (`enum`) and in `GET /app/capabilities` (`notifications.types`). |
 | `NOTIFICATIONS.TEST_RATE_LIMIT` | `{ ENABLED, MAX_REQUESTS, WINDOW_SECONDS }` | `{ true, 5, 60 }` | live | — | Limit per user of `POST /notification/send_test`. |
 | `NOTIFICATIONS.WELCOME_ENABLED` | boolean | `true` | live | `TENSHI__NOTIFICATIONS__WELCOME_ENABLED` | `false` = new users do not get the notification `WELCOME`. |
+| `NOTIFICATIONS.BILLING_UPDATES_ENABLED` | boolean | `true` | live | `TENSHI__NOTIFICATIONS__BILLING_UPDATES_ENABLED` | The notices of the life of a plan, in the app and by email to the people who pay: the plan is active, changed, canceled, resumed or ended, and a refund ([billing 3.11](modules/billing.md#311-complimentary-plans-and-the-billing-emails-21p2)). `false` when the payment provider already sends its own customer emails (Stripe Billing can), so nobody gets two. The receipts, the renewal reminders and the payment failures are not affected. |
 
 ### OPENAPI
 

@@ -1164,8 +1164,15 @@
         "organization.plan_fit_enforced",
         "organization.reactivated",
         "organization.suspended",
+        "payment.refunded",
+        "subscription.activated",
+        "subscription.canceled",
+        "subscription.changed",
+        "subscription.expired",
         "subscription.renewal_due",
         "subscription.renewal_failed",
+        "subscription.renewed",
+        "subscription.resumed",
         "subscription.trial_ending",
         "user.registered"
       ],
@@ -2131,16 +2138,19 @@
         ],
         "routers": [
           "tenshi/builtin/credits/routers/AiCreditRateRoutes.ts",
+          "tenshi/builtin/credits/routers/CreditActionPriceRoutes.ts",
           "tenshi/builtin/credits/routers/CreditPackRoutes.ts",
           "tenshi/builtin/credits/routers/CreditRoutes.ts"
         ],
         "controllers": [
           "tenshi/builtin/credits/controllers/AiCreditRateController.ts",
+          "tenshi/builtin/credits/controllers/CreditActionPriceController.ts",
           "tenshi/builtin/credits/controllers/CreditController.ts",
           "tenshi/builtin/credits/controllers/CreditPackController.ts"
         ],
         "services": [
           "tenshi/builtin/credits/services/AiCreditRateAdminService.ts",
+          "tenshi/builtin/credits/services/CreditActionPriceAdminService.ts",
           "tenshi/builtin/credits/services/CreditPackAdminService.ts"
         ]
       },
@@ -2169,6 +2179,21 @@
           "method": "GET",
           "path": "/ai_credit_rate/get_all",
           "access": "role:AI_CREDIT_RATE"
+        },
+        {
+          "method": "PUT",
+          "path": "/credit_action_price/edit",
+          "access": "credit_action_price.update"
+        },
+        {
+          "method": "GET",
+          "path": "/credit_action_price/get",
+          "access": "role:CREDIT_ACTION_PRICE"
+        },
+        {
+          "method": "GET",
+          "path": "/credit_action_price/get_all",
+          "access": "role:CREDIT_ACTION_PRICE"
         },
         {
           "method": "POST",
@@ -2206,6 +2231,11 @@
           "access": "credits.adjust"
         },
         {
+          "method": "POST",
+          "path": "/examples/credits/export",
+          "access": "login"
+        },
+        {
           "method": "GET",
           "path": "/me/credits",
           "access": "login"
@@ -2224,6 +2254,11 @@
           "method": "POST",
           "path": "/me/credits/packs/{id}/purchase",
           "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/credits/prices",
+          "access": "login"
         }
       ],
       "events": [
@@ -2231,6 +2266,7 @@
         "ai_credit_rate.deleted",
         "ai_credit_rate.updated",
         "billing.period_started",
+        "credit_action_price.updated",
         "credit_pack.created",
         "credit_pack.deleted",
         "credit_pack.updated",
@@ -2238,6 +2274,7 @@
       ],
       "tables": [
         "ai_credit_rates",
+        "credit_action_prices",
         "credit_ledger",
         "credit_lots",
         "credit_packs",

@@ -58,7 +58,11 @@ export function subscriptionToResponse(subscription: Subscription): Record<strin
     const canCharge = (provider: string) => PaymentProviderFactory.canChargeRecurring(provider);
     // The price comes from the cached catalog (the plans are read on every request already): a recurring one with an amount is paid each period
     const price = subscription.price_id ? getPlanCatalog().cached().pricesById.get(subscription.price_id) : undefined;
-    const recurringPaid = price?.type === "recurring" && price.amount > 0;
+    // 2.1p.2: a complimentary plan (given by the platform) is never paid, so it never has a notice to pay
+    const complimentary = Boolean(subscription.complimentary);
+    const recurringPaid = price?.type === "recurring" && price.amount > 0 && !complimentary;
+    const endsAt = subscription.cancel_at_period_end ? subscription.current_period_end
+        : (complimentary || price?.type === "prepaid" ? (subscription.expires_at ?? null) : null);
     return {
         id: subscription.id,
         user_id: subscription.user_id,
@@ -81,6 +85,10 @@ export function subscriptionToResponse(subscription: Subscription): Record<strin
         // false: the customer pays each period by hand and gets a notice (renewal_notice_at, PLANS.RENEWAL_NOTICE_DAYS before the end)
         renews_automatically: renewsAutomatically(subscription, canCharge),
         renewal_notice_at: renewalNoticeAt(subscription, recurringPaid, plans, canCharge),
+        // 2.1p.2: given by the platform (POST /subscriptions): nothing is ever charged
+        complimentary,
+        // 2.1p.2: when the plan ends by itself: the end of a complimentary plan (null: forever) or of a prepaid one, or the period end when it is set to end there
+        ends_at: endsAt,
         created_date: subscription.created_date,
     };
 }

@@ -26,10 +26,12 @@ export const CREDIT_BALANCE = namedSchema("CreditBalance", {
 
 /** One row of the ledger (never edited or deleted). */
 export const CREDIT_ENTRY = namedSchema("CreditLedgerEntry", {
-    type: "object", required: ["id", "type", "amount", "balance_after", "reserved_after", "available_after", "reason", "reference", "created_date"],
+    type: "object", required: ["id", "type", "amount", "balance_after", "reserved_after", "available_after", "reason", "reference", "action", "created_date"],
     properties: {
         id: integer(), type: text("grant, purchase, reserve, release, consume, expire, refund or adjust"), amount: integer(),
-        balance_after: integer(), reserved_after: integer(), available_after: integer(), reason: maybeText(), reference: maybeText(), created_date: date(),
+        balance_after: integer(), reserved_after: integer(), available_after: integer(), reason: maybeText(), reference: maybeText(),
+        action: maybeText("The action of spendCredits that held (reserve) or spent (consume) the credits, such as export_pdf; null for the rest (AI calls, plans, packs)"),
+        created_date: date(),
     },
 });
 
@@ -67,6 +69,38 @@ export const CREDIT_PURCHASE = namedSchema("CreditPurchaseResult", {
 /** POST /credits/wallets/:ownerType/:ownerId/adjust (admin): the new row and the balance. */
 export const CREDIT_ADJUSTMENT = namedSchema("CreditAdjustmentResult", {
     type: "object", required: ["entry", "credits"], properties: { entry: CREDIT_ENTRY, credits: CREDIT_BALANCE },
+});
+
+/** 2.1p.2: GET /me/credits/prices: what each active action costs ("Export to PDF: 5 credits"). */
+export const CREDIT_ACTION_PRICES_ON_SALE = namedSchema("CreditActionPricesList", {
+    type: "array",
+    items: {
+        type: "object", required: ["code", "name", "description", "credits"],
+        properties: { code: text("The action (export_pdf)"), name: text("What the screens show"), description: maybeText(), credits: integer("What one run costs") },
+    },
+});
+
+/** 2.1p.2: the price of an action as the admin routes answer it (GET /credit_action_price/get_all, get, PUT edit). */
+export const CREDIT_ACTION_PRICE = namedSchema("CreditActionPrice", {
+    type: "object", required: ["id", "code", "name", "description", "credits", "is_active", "declared", "created_date", "updated_date"],
+    properties: {
+        id: integer(), code: text("Declared in the code (declareCreditAction); it never changes"), name: text(), description: maybeText(),
+        credits: integer("What one run costs (0 = free)"), is_active: { type: "boolean", description: "false = the action is free: nothing is reserved nor charged" },
+        declared: { type: "boolean", description: "false = the code no longer declares the action: nothing charges it" },
+        created_date: date(), updated_date: date(),
+    },
+});
+
+/** 2.1p.2: GET /credit_action_price/get_all. */
+export const CREDIT_ACTION_PRICES = namedSchema("CreditActionPriceList", { type: "array", items: CREDIT_ACTION_PRICE });
+
+/** 2.1p.2: POST /examples/credits/export, the sample of spendCredits("export_pdf"). */
+export const CREDIT_ACTION_EXAMPLE = namedSchema("CreditActionExampleResult", {
+    type: "object", required: ["done", "action", "credits"],
+    properties: {
+        done: { type: "boolean" }, action: text("The action charged"),
+        credits: integer("What it costs (charged when the answer ends well; 0 when the action is free or the module credits is off)"),
+    },
 });
 
 //*************************************** */
@@ -107,4 +141,15 @@ export const AI_CREDIT_RATE_CREATE_BODY = {
 export const AI_CREDIT_RATE_EDIT_BODY = {
     type: "object",
     properties: { input_per_million: RATE_FIELDS.input_per_million, output_per_million: RATE_FIELDS.output_per_million, cached_input_per_million: RATE_FIELDS.cached_input_per_million },
+};
+
+/** 2.1p.2: PUT /credit_action_price/edit (admin): at least one field; the code never changes. */
+export const CREDIT_ACTION_PRICE_EDIT_BODY = {
+    type: "object", minProperties: 1,
+    properties: {
+        credits: { type: "integer", minimum: 0, description: "What one run costs from now on (0 = free)" },
+        name: { type: "string", minLength: 1, maxLength: 150, description: "What the screens show" },
+        description: { type: ["string", "null"], maxLength: 500 },
+        is_active: { type: "boolean", description: "false = the action is free (nothing is reserved nor charged)" },
+    },
 };

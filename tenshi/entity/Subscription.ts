@@ -105,6 +105,13 @@ export class Subscription {
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   cancel_at_period_end: boolean;
 
+  /**
+   * Phase 2.1p.2: true = the platform gave the plan (POST /subscriptions): it is never charged, never becomes past_due and never gets a
+   * notice to pay. expires_at is the day it ends (null: it renews by itself until the platform ends it); then the owner moves to the default plan.
+   */
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
+  complimentary: boolean;
+
   @Column({ type: "datetime", nullable: true, default: null })
   canceled_at: Date | null;
 

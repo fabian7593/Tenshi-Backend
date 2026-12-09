@@ -281,6 +281,7 @@
     "AI_CREDIT_RATE_CREATED": "Credit rate created",
     "AI_CREDIT_RATE_UPDATED": "Credit rate updated",
     "AI_CREDIT_RATE_DELETED": "Credit rate deleted",
+    "CREDIT_ACTION_PRICE_UPDATED": "Credit price of the action updated",
     "SUBSCRIPTION_CHANGED": "The plan changed now (with its prorated credit)",
     "SUBSCRIPTION_CHANGE_SCHEDULED": "The plan changes at the end of the current period",
     "SUBSCRIPTION_CHANGE_PAYMENT": "Pay the prorated charge (next_action): the plan changes when the payment succeeds",

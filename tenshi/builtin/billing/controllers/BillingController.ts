@@ -94,17 +94,21 @@ export default class BillingController extends ActionController {
     async mySubscription(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
             // 2.1l.2: a workspace the agency pays for says so and shows nothing of the payment of the agency (no subscription, no method)
-            if (typeof jwt.org === "string" && (await coveringAgencyOf(jwt.org)) !== null) {
+            const agency = typeof jwt.org === "string" ? await coveringAgencyOf(jwt.org) : null;
+            if (agency !== null) {
                 const covered = await getPlan(await this.services.subscriptions.planCodeOf(viewer.userId));
+                // 2.1p.2: a complimentary plan of the agency covers its workspaces too (the web says so; nothing of its dates or payment shows)
+                const agencyPlan = await this.services.subscriptions.records.currentOf(agency);
                 return httpExec.successAction({ plan: covered ? planToResponse(covered) : null, subscription: null, trial_available: false,
-                                                covered_by_agency: true }, ConstHTTPRequest.GET_BY_ID_SUCCESS);
+                                                complimentary: Boolean(agencyPlan?.complimentary), covered_by_agency: true }, ConstHTTPRequest.GET_BY_ID_SUCCESS);
             }
             const subscription = await this.services.subscriptions.current(viewer.userId);
             const plan = await getPlan(await this.services.subscriptions.planCodeOf(viewer.userId));
             const method = subscription ? await this.services.subscriptions.records.paymentMethodSummaryOf(subscription.id) : null;
             return httpExec.successAction({ plan: plan ? planToResponse(plan) : null,
                                             subscription: subscription ? await currentSubscriptionToResponse(subscription, method) : null,
-                                            trial_available: await this.services.subscriptions.trialAvailable(viewer.userId) }, ConstHTTPRequest.GET_BY_ID_SUCCESS);
+                                            trial_available: await this.services.subscriptions.trialAvailable(viewer.userId),
+                                            complimentary: Boolean(subscription?.complimentary) }, ConstHTTPRequest.GET_BY_ID_SUCCESS);
         });
     }
 
@@ -212,7 +216,8 @@ export default class BillingController extends ActionController {
             if (trialOnly) throw new SubscriptionError("trial_not_available", "The free trial is not available");
 
             const current = await this.services.subscriptions.current(viewer.userId);
-            const renewing = current !== null && current.plan_code === planCode;
+            // 2.1p.2: buying while on a complimentary plan (even the same plan) is a new paid subscription that replaces the gift, never its renewal
+            const renewing = current !== null && current.plan_code === planCode && !current.complimentary;
             const coupon = await this.services.coupons.discountFor(owner.ownerId, plan, price);
             const discount = coupon?.discount ?? 0;
             if (price.amount - discount <= 0) {
@@ -263,6 +268,7 @@ export default class BillingController extends ActionController {
     private async renewNextPeriod(reqHandler: RequestHandler, userId: string, httpExec: HttpAction): Promise<any> {
         const running = await this.services.subscriptions.current(userId);
         if (!running) throw new SubscriptionError("not_found", "There is no current subscription to renew");
+        if (running.complimentary) throw new SubscriptionError("complimentary", "This plan is complimentary: there is nothing to pay. To pay for a plan, buy one (it replaces the complimentary plan)");
         if (running.provider_subscription_id && !running.cancel_at_period_end) {
             throw new SubscriptionError("invalid_request", "The provider renews this subscription by itself: there is nothing to pay by hand");
         }
@@ -652,11 +658,20 @@ export default class BillingController extends ActionController {
             const body = reqHandler.getRequest().body ?? {};
             const end = dateQuery(body.current_period_end);
             const context = eventContextOf(reqHandler.getResponse());
+            // 2.1p.2: the plan is complimentary: forever (no end), until current_period_end (a future date), or one period; never both
+            const endErrors = [
+                ...(end === "invalid" ? [fieldError("current_period_end", "invalid")] : []),
+                ...(end instanceof Date && end.getTime() <= Date.now() ? [fieldError("current_period_end", "out_of_range")] : []),
+                ...(body.forever !== undefined && body.forever !== null && typeof body.forever !== "boolean" ? [fieldError("forever", "invalid")] : []),
+                ...(body.forever === true && end !== null ? [fieldError("forever", "invalid", { conflicts_with: "current_period_end" })] : []),
+            ];
+            const forever = body.forever === true;
+            const validEnd = end instanceof Date ? end : null;
             if (isMultiTenant()) {
-                if (typeof body.organization_id !== "string" || body.organization_id.trim() === "" || end === "invalid") {
-                    throw new SubscriptionError("invalid_request", "Send organization_id (the company that gets the plan), plan_code and optionally current_period_end (ISO 8601)")
+                if (typeof body.organization_id !== "string" || body.organization_id.trim() === "" || endErrors.length > 0) {
+                    throw new SubscriptionError("invalid_request", "Send organization_id (the company that gets the plan), plan_code and optionally current_period_end (a future ISO 8601 date) or forever: true (not both)")
                         .withFields(...(typeof body.organization_id !== "string" || body.organization_id.trim() === "" ? [fieldError("organization_id", body.organization_id === undefined ? "required" : "invalid")] : []),
-                                    ...(end === "invalid" ? [fieldError("current_period_end", "invalid")] : []));
+                                    ...endErrors);
                 }
                 const organizationId = body.organization_id.trim();
                 const active = typeof jwt.org === "string" && jwt.org !== "" ? jwt.org : null;
@@ -668,18 +683,19 @@ export default class BillingController extends ActionController {
                 const payer = await records.payerOfOrganization(organizationId);
                 if (!payer) throw new SubscriptionError("invalid_request", "The organization has no owner to record as the payer");
                 const via = organizationId !== active ? "platform" : undefined;
-                const assignTo = () => this.services.subscriptions.assign(payer, String(body.plan_code ?? ""), end, context, { owner: ownerOfOrganization(organizationId, payer), via });
+                const assignTo = () => this.services.subscriptions.assign(payer, String(body.plan_code ?? ""), validEnd, context, { owner: ownerOfOrganization(organizationId, payer), via, forever });
                 const { subscription, events } = everyCompany ? await this.everyCompany(assignTo) : await assignTo();
                 await events.publish();
                 return httpExec.successAction((await this.rowsOf([subscription]))[0], ConstHTTPRequest.INSERT_SUCCESS);
             }
-            if (typeof body.user_id !== "string" || body.user_id === "" || end === "invalid") {
-                throw new SubscriptionError("invalid_request", "Send user_id, plan_code and optionally current_period_end (ISO 8601)");
+            if (typeof body.user_id !== "string" || body.user_id === "" || endErrors.length > 0) {
+                throw new SubscriptionError("invalid_request", "Send user_id, plan_code and optionally current_period_end (a future ISO 8601 date) or forever: true (not both)")
+                    .withFields(...(typeof body.user_id !== "string" || body.user_id === "" ? [fieldError("user_id", body.user_id === undefined ? "required" : "invalid")] : []), ...endErrors);
             }
             if (!(await new GenericRepository(User).findById(body.user_id, true))) {
                 throw new SubscriptionError("invalid_request", "The user does not exist");
             }
-            const { subscription, events } = await this.services.subscriptions.assign(body.user_id, String(body.plan_code ?? ""), end, context);
+            const { subscription, events } = await this.services.subscriptions.assign(body.user_id, String(body.plan_code ?? ""), validEnd, context, { forever });
             await events.publish();
             return httpExec.successAction((await this.rowsOf([subscription]))[0], ConstHTTPRequest.INSERT_SUCCESS);
         });

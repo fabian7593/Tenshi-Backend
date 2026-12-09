@@ -35,6 +35,8 @@ private ownerField: string | null = null;
 private permissionScope: "own" | "all" | null = null;
 //The AI credits the route needs available (requireCredits)
 private requiredCredits: number | null = null;
+//2.1p.2: the action whose price in credits the route charges (spendCredits)
+private creditAction: string | null = null;
 //What the list of the route allows: sort, order, q and filters (setListQuery, see ListQuery.ts)
 private listSpec: ListSpec | null = null;
 
@@ -171,6 +173,16 @@ constructor(res: Response, req: Request,
     /** The AI credits of requireCredits(n), or null (the route needs none). */
     getRequiredCredits(): number | null {
         return this.requiredCredits;
+    }
+
+    /** 2.1p.2: the action of spendCredits(code) whose price the route charges, or null (it charges none). */
+    getCreditAction(): string | null {
+        return this.creditAction;
+    }
+
+    /** 2.1p.2: set by RequestHandlerBuilder.spendCredits(code). */
+    setCreditAction(code: string | null): void {
+        this.creditAction = code;
     }
 }
    

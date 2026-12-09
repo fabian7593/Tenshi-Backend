@@ -1082,6 +1082,109 @@
           "response": []
         },
         {
+          "name": "Change the price, the name or whether an action is active (its code never changes)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/credit_action_price/edit?id={{credit_action_price_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "credit_action_price",
+                "edit"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{credit_action_price_id}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"credits\": 8,\n    \"name\": \"Export to PDF\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "The next charge of the action uses the new price, in every process. is_active false makes the action free (nothing is reserved nor charged). A charge that is already reserved keeps the price it reserved."
+          },
+          "response": []
+        },
+        {
+          "name": "The price of one action (admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/credit_action_price/get",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "credit_action_price",
+                "get"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Every action that costs credits, with its price (admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/credit_action_price/get_all",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "credit_action_price",
+                "get_all"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Create a pack of credits for sale",
           "request": {
             "method": "POST",
@@ -1360,6 +1463,37 @@
           "response": []
         },
         {
+          "name": "A sample route that charges the action export_pdf (402 without enough credits)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/examples/credits/export",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "examples",
+                "credits",
+                "export"
+              ]
+            },
+            "description": "The price is reserved before the work and charged when the answer is < 400; a failure gives it back. Answers 402 with data { reason: \"insufficient_credits\", action, credits } when the owner has not enough."
+          },
+          "response": []
+        },
+        {
           "name": "My AI credits: balance, reserved, available and what expires soon",
           "request": {
             "method": "GET",
@@ -1524,6 +1658,37 @@
               }
             },
             "description": "A coupon the owner redeemed that is not limited to plans or prices takes something off the price of the pack: GET /me/coupons/quote?code=&pack_id= says how much. The credits are added when the payment succeeds (payment.status succeeded); next_action says what the client does for a payment that is not finished."
+          },
+          "response": []
+        },
+        {
+          "name": "What each action costs in credits (only the active ones)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/credits/prices",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "credits",
+                "prices"
+              ]
+            },
+            "description": "The actions the application charges with spendCredits (\"Export to PDF: 5 credits\"). An action the platform turned off is free and is not listed."
           },
           "response": []
         }
@@ -2975,7 +3140,7 @@
                 "subscription"
               ]
             },
-            "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). subscription.price is the price the subscription is on NOW ({ price_id, amount, amount_display, currency, type, interval, interval_count }); it can differ from \"plan\", which shows the first price the plan sells (a yearly subscription of a plan sold monthly first); null for a plan an admin assigned with no price. It is not what the next period charges: that is subscription.next_charge. subscription.next_charge is what paying the next period charges (POST /me/subscription/renew, and what the notice to pay says): { price_id, plan_code, amount, discount, credit, total, total_display, currency, interval, interval_count }, the price of the next period (the one of the downgrade that waits, when one does) minus the coupon and the credit of the owner. The web shows total as \"Pay the next period: X\". It is null when nobody asks the customer for it: the subscription ends at the period end, its price is lifetime or it has none, or the provider renews it by itself (Stripe, PayPal automatic: the provider charges and says how much). subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. When the owner pays the next period before the end, the plan and price stay as they are (price and scheduled_change keep showing the downgrade) until applies_at, when the maintenance job applies it with no charge. POST /me/subscription/change/cancel undoes it. subscription.payment_method is { type, brand, last4 } of how the subscription was paid last (type \"card\": brand and last 4 digits; type \"wallet\": the PayPal account, brand \"paypal\" and last4 null), only what the provider told (the fake provider, Tilopay, Stripe and PayPal say it); null is normal (a bank transfer, a provider that tells nothing). trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization. A client workspace that its agency pays for (TENANCY.SUB_ACCOUNT_BILLING = parent) answers covered_by_agency: true, the plan of the agency, subscription null and no payment data; buying, changing or canceling there answers 409 covered_by_agency."
+            "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). subscription.price is the price the subscription is on NOW ({ price_id, amount, amount_display, currency, type, interval, interval_count }); it can differ from \"plan\", which shows the first price the plan sells (a yearly subscription of a plan sold monthly first); null for a plan an admin assigned with no price. It is not what the next period charges: that is subscription.next_charge. subscription.next_charge is what paying the next period charges (POST /me/subscription/renew, and what the notice to pay says): { price_id, plan_code, amount, discount, credit, total, total_display, currency, interval, interval_count }, the price of the next period (the one of the downgrade that waits, when one does) minus the coupon and the credit of the owner. The web shows total as \"Pay the next period: X\". It is null when nobody asks the customer for it: the subscription ends at the period end, its price is lifetime or it has none, or the provider renews it by itself (Stripe, PayPal automatic: the provider charges and says how much). subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. When the owner pays the next period before the end, the plan and price stay as they are (price and scheduled_change keep showing the downgrade) until applies_at, when the maintenance job applies it with no charge. POST /me/subscription/change/cancel undoes it. subscription.payment_method is { type, brand, last4 } of how the subscription was paid last (type \"card\": brand and last 4 digits; type \"wallet\": the PayPal account, brand \"paypal\" and last4 null), only what the provider told (the fake provider, Tilopay, Stripe and PayPal say it); null is normal (a bank transfer, a provider that tells nothing). trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization. A client workspace that its agency pays for (TENANCY.SUB_ACCOUNT_BILLING = parent) answers covered_by_agency: true, the plan of the agency, subscription null and no payment data; buying, changing or canceling there answers 409 covered_by_agency. complimentary (2.1p.2) is true when the platform gave the plan (POST /subscriptions; in a covered workspace, when the plan of the agency is complimentary): nothing is charged, subscription.next_charge and renewal_notice_at are null and subscription.ends_at is the day it ends (null: no end). Renewing or changing it answers 409 complimentary; buying a plan (POST /me/subscription) replaces it with the paid one."
           },
           "response": []
         },
@@ -3761,7 +3926,7 @@
           "response": []
         },
         {
-          "name": "Assign a plan to a company (multi-tenant) or a user (single) without a payment (admin)",
+          "name": "Give a complimentary plan to a company (multi-tenant) or a user (single): no payment, ever (admin)",
           "request": {
             "method": "POST",
             "header": [
@@ -3787,14 +3952,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"organization_id\": \"{{organization_id}}\",\n    \"plan_code\": \"pro\"\n}",
+              "raw": "{\n    \"organization_id\": \"{{organization_id}}\",\n    \"plan_code\": \"pro\",\n    \"forever\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Multi-tenant mode: the body is { organization_id, plan_code, current_period_end? } and the plan goes to THAT company (its owner is recorded as the payer), never to the active company of the caller; without organization_id it is a 400. A route of the platform (the super admin, or a platform role outside every company, may name any company; anyone acting inside a company gets a 403). 404 when the company does not exist, 409 organization_closed when it is closed. The audit says via platform when the company is not the active one. Single mode: { user_id, plan_code, current_period_end? }."
+            "description": "Multi-tenant mode: the body is { organization_id, plan_code, current_period_end? | forever? } and the plan goes to THAT company (its owner is recorded as the payer), never to the active company of the caller; without organization_id it is a 400. A route of the platform (the super admin, or a platform role outside every company, may name any company; anyone acting inside a company gets a 403). 404 when the company does not exist, 409 organization_closed when it is closed. The audit says via platform when the company is not the active one. Single mode: { user_id, plan_code, current_period_end? | forever? }. 2.1p.2: the plan is COMPLIMENTARY (the comped plans of Chargebee and Recurly): complimentary true, never charged, never past_due, no notice to pay, out of the revenue metrics. forever: true renews it by itself, free, each period until the platform ends it; current_period_end (a future date) ends it that day; with neither it ends at the end of one period of the plan. Both together, a date in the past or a forever that is not a boolean answer 400 with data.errors. When it ends the owner is on the default plan (the plan fit pauses what no longer fits). Each free period gives the credits of the plan. The current subscription of the owner ends now (a paid one counts as churn with reason admin). An agency in parent billing covers its workspaces with it."
           },
           "response": []
         },
@@ -13318,6 +13483,10 @@
     },
     {
       "key": "coupon_id",
+      "value": ""
+    },
+    {
+      "key": "credit_action_price_id",
       "value": ""
     },
     {

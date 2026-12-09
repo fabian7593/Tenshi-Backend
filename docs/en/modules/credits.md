@@ -200,6 +200,45 @@ Step by step:
 
 **Guard a route.** `RequestHandlerBuilder.requireCredits(n)` (or the middleware `requireCredits(n)`) answers 402 before doing work if fewer than `n` credits are available. It only checks; the AI calls reserve and charge their own.
 
+**Charge credits for any action (2.1p.2).** Credits are not only for AI: any action of your application can have a price, like an export in Clay, a contact revealed in Apollo or an image in Midjourney. Three steps, end to end:
+
+1. **Declare the action** in the routes file of your module, at the top level (so it exists before the start seeds the prices). The code never changes; the price is only the starting one:
+
+```ts
+import { declareCreditAction } from "@TenshiJS/credits/CreditActions";
+
+export const EXPORT_REPORT = declareCreditAction({
+    code: "export_report", credits: 5, name: "Export a report",
+    description: "One PDF of the monthly report",
+});
+```
+
+2. **Charge it on the route** with the builder (checked after the permission) or with the middleware (after `StartMiddleware`):
+
+```ts
+this.router.post("/reports/export", (req: Request, res: Response) =>
+    controller().export(new RequestHandlerBuilder(res, req).setMethod("exportReport").spendCredits(EXPORT_REPORT.code).build()));
+// or: this.router.post("/reports/export", spendCredits("export_report"), handler);
+```
+
+3. **That is all.** Before the work the price is **reserved** (two requests at once never both pass with credits for one). An answer `< 400` **charges** it: a `consume` row of the ledger with the name of the action, and `GET /me/credits/history` says `action: "export_report"` on it. An answer `>= 400`, or a connection closed before the end, **releases** it: a failure never costs credits. Without enough credits the answer is `402` and the work never runs:
+
+```json
+{ "status": 402, "data": { "reason": "insufficient_credits", "action": "export_report", "credits": 5 } }
+```
+
+**The platform sets the price.** The start writes each declared action once in `credit_action_prices` and never overwrites it. The platform reads and edits prices with `GET /credit_action_price/get_all`, `GET /credit_action_price/get?id=` and `PUT /credit_action_price/edit?id=` `{ credits?, name?, description?, is_active? }` (permission `credit_action_price.*`, scope `platform`, audited `credit_action_price.updated`); the next request already uses the new price. An action turned off (`is_active: false`) or with price `0` is **free**. There is no add or delete: the code declares the actions. A code that was never declared answers `500` (it fails closed, it never gives the action away). The screens read what each action costs with `GET /me/credits/prices` (`[{ code, name, description, credits }]`, only active actions) to show "Export (5 credits)" before the click; the contract marks a charged route with `x-credit-action` and its `402`.
+
+**Which one do I choose?**
+
+| You want | Use | Example | Answer when it is not possible |
+|---|---|---|---|
+| A number of uses **per period, included in the plan** ("100 exports a month on Pro") | `requireQuota(metric, n)` ([billing](billing.md)) | Zapier tasks, Vercel builds | `402` (a better plan exists) or `429`, `reason: "quota_exceeded"` |
+| A **price in credits per run**, paid from the wallet (plan credits or packs) | `spendCredits(code)` | Clay, Apollo, Midjourney | `402`, `reason: "insufficient_credits"`, with `action` and `credits` |
+| Only to **check** there are `n` credits before work that charges by itself (an AI call charges its tokens) | `requireCredits(n)` | a long AI route | `402`, `reason: "insufficient_credits"` |
+
+They combine: a route may have a quota of the plan **and** a price in credits. Never put `spendCredits` on a route whose AI calls already charge their tokens, or the customer pays twice.
+
 **Configuration** (see [CONFIGURATION](../CONFIGURATION.md)):
 
 | Key | Default | Meaning |
@@ -246,6 +285,8 @@ Common mistakes it avoids: charging an AI call twice after a retry, losing a cre
 | `test/integration/Credits.test.ts` | `10 reservations at the same moment with credits for 3 give exactly 3`; `the same period twice gives its credits once`; `a refund of a pack takes back its share`; `two owners never share credits`. |
 | `test/e2e/Credits.e2e.test.ts` | `without credits the AI answers 402 and the model is never called`; `a pack confirmed by the answer, a webhook and the reconciliation gives its credits once`; `with MODULES.credits false the AI works as before`. |
 | `test/e2e/CreditsMulti.e2e.test.ts` | `A member of A spends the credits of A; B never sees nor spends them`. |
+| `test/integration/CreditActions.test.ts` | The price of an action (2.1p.2): the seed never overwrites a price; reserve then charge with the action in the ledger; released on a `500` and on a closed connection; turned off or `0` is free; two requests at once with credits for one: exactly one passes; an undeclared code fails closed. |
+| `test/e2e/CreditActions.e2e.test.ts` | `GET /me/credits/prices`, the `402` with `action` and `credits`, the charge in the history, and the platform editing a price that the next request already uses. |
 
 ## 7. For interviews
 

@@ -54,15 +54,31 @@ export default  class GenericValidation{
 
     /**
      * A route built with requireCredits(n) needs n available AI credits for the user (or its
-     * organization): 402 otherwise. Nothing is required while the module credits is off.
+     * organization): 402 otherwise. One built with spendCredits(code) reserves the price of the action
+     * (402 without enough). Nothing is required while the module credits is off.
      */
     private async validateCredits(reqHandler: RequestHandler, httpAction: HttpAction): Promise<any> {
         const credits = reqHandler.getRequiredCredits();
-        if (credits === null) return true;
-        // Loaded here: the credits reach the repositories, which load this file
-        const { hasCredits } = require("tenshi/credits/RequireCredits");
         const userId = String(reqHandler.getResponse().locals.jwtData?.id ?? "");
-        return (await hasCredits(userId, credits)) ? true : httpAction.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, httpAction.messageOf(ConstMessagesJson.CREDITS_INSUFFICIENT), insufficientCreditsData());
+        if (credits !== null) {
+            // Loaded here: the credits reach the repositories, which load this file
+            const { hasCredits } = require("tenshi/credits/RequireCredits");
+            if (!(await hasCredits(userId, credits))) {
+                return httpAction.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, httpAction.messageOf(ConstMessagesJson.CREDITS_INSUFFICIENT), insufficientCreditsData());
+            }
+        }
+        const action = reqHandler.getCreditAction();
+        if (action === null) return true;
+        // 2.1p.2: spendCredits(code): the price of the action is reserved now and charged (or released) when the answer ends
+        const { startCreditSpend, answerInsufficientCredits } = require("tenshi/credits/SpendCredits");
+        const { CreditError } = require("tenshi/credits/CreditErrors");
+        try {
+            await startCreditSpend(reqHandler.getResponse(), userId, action);
+            return true;
+        } catch (error) {
+            if (error instanceof CreditError && (error as { code?: string }).code === "insufficient_credits") return answerInsufficientCredits(httpAction, action);
+            throw error;
+        }
     }
 
     private async validatePermission(reqHandler: RequestHandler, role: string | null | undefined, action: string,  httpAction: HttpAction): Promise<any> {

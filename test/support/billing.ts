@@ -61,7 +61,9 @@ export async function useSamplePlanQuota(ds: DataSource): Promise<() => Promise<
 
 /** The notice codes the framework creates on first use (SystemNotice): the definitions a test run creates are removed with it. */
 const SYSTEM_NOTICE_CODES = ['ORGANIZATION_CLOSING_SCHEDULED', 'ORGANIZATION_CLOSING_CANCELED', 'ORGANIZATION_CLOSED', 'SUBSCRIPTION_TRIAL_ENDING', 'SUBSCRIPTION_PAYMENT_FAILED', 'SUBSCRIPTION_RENEWAL_DUE',
-                           'PLAN_FIT_PAUSED', 'PLAN_FIT_MEMBER_PAUSED'];
+                           'PLAN_FIT_PAUSED', 'PLAN_FIT_MEMBER_PAUSED',
+                           // 2.1p.2
+                           'SUBSCRIPTION_ACTIVATED', 'SUBSCRIPTION_CHANGED', 'SUBSCRIPTION_CANCELED', 'SUBSCRIPTION_RESUMED', 'SUBSCRIPTION_ENDED', 'PAYMENT_REFUNDED'];
 
 /**
  * Removes the notices (user_notifications, written in the background by noticeUsers) of the users of a test whose email starts with

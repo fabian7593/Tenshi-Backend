@@ -513,7 +513,8 @@
     "NOTIFICATIONS": {
         "TYPES": ["GENERAL", "SYSTEM", "SECURITY", "BILLING"],
         "TEST_RATE_LIMIT": { "ENABLED": true, "MAX_REQUESTS": 5, "WINDOW_SECONDS": 60 },
-        "WELCOME_ENABLED": true
+        "WELCOME_ENABLED": true,
+        "BILLING_UPDATES_ENABLED": true
     },
     "UPLOADS": {
         "CHUNK_SIZE_MB": 8,

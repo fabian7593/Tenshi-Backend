@@ -40,7 +40,8 @@ export interface ActionContext {
          permission instead. [action] null = the route is about the user's own data and needs no
          module (like the privacy routes). viewer.scope says whether the role has every row ("all")
          or only its own ("own"); a route built with requireCredits(n) needs n available AI
-         credits (402 otherwise);
+         credits (402 otherwise); one built with spendCredits(code) reserves the price of the action
+         (402 otherwise) and charges it when the answer is < 400;
       3. any error thrown by the work is answered by answerError() of the controller, which maps the
          errors of its module to the right status (and a general error for anything else);
       4. a route built with .transactional() runs all of it in one database transaction.
@@ -68,7 +69,8 @@ export default abstract class ActionController extends GenericController {
             if (!jwt || jwt.id === undefined || jwt.id === null) {
                 return httpExec.unauthorizedError(ConstMessagesJson.INVALID_TOKEN);
             }
-            if ((action !== null && reqHandler.getRoleValidation()) || reqHandler.getRequiredPermission() !== null || reqHandler.getRequiredCredits() !== null) {
+            if ((action !== null && reqHandler.getRoleValidation()) || reqHandler.getRequiredPermission() !== null || reqHandler.getRequiredCredits() !== null ||
+                reqHandler.getCreditAction() !== null) {
                 if ((await this.validateRole(reqHandler, jwt.role, action ?? "", httpExec)) !== true) return;
             }
             const viewer: RequestViewer = {

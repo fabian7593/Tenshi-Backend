@@ -21,6 +21,7 @@ import { PlanIntentError } from "@TenshiJS/billing/PlanIntent";
       trial_not_available 409 with data { reason } (POST /me/subscription with trial: true and no trial to give: nothing is charged)
       next_period_paid 409 with data { reason: "next_period_paid" } (the next period is already paid with the new plan: undoing the downgrade, or a change of plan now that cannot be priced exactly)
       plan_over_limit 409 with data { reason: "plan_over_limit", over: [{ metric, limit, used, members?, invitations? }] } (what is active does not fit the plan: adjust first)
+      complimentary 409 with data { reason: "complimentary" } (2.1p.2: renew or change a plan the platform gave: buy a plan instead, it replaces the gift)
       payment_being_verified 409 with data { reason: "payment_being_verified" } (a payment of the user is "unknown": do not pay again)
       not_configured                              503  (which key is missing goes only to the log)
       provider_error / provider_unavailable       502  (the details of the provider only to the log)
@@ -53,6 +54,8 @@ export const PAYMENT_RULES: RuleTable[] = [
             // 2.1p: what the company has active does not fit the plan: the message says what is over, data.over the numbers of each metric
             plan_over_limit: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.CONFLICT, (error as SubscriptionError).message,
                 { reason: "plan_over_limit", over: error instanceof PlanOverLimitError ? error.fit.over : [] }),
+            // 2.1p.2: a complimentary plan has nothing to renew nor to change with proration: the owner buys a plan (it replaces the gift)
+            complimentary: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.CONFLICT, (error as SubscriptionError).message, { reason: "complimentary" }),
             idempotency_key_reused: KEY_REUSED,
         },
         otherwise: ConstStatusJson.VALIDATIONS,

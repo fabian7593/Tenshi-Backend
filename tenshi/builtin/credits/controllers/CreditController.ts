@@ -12,6 +12,7 @@ import { creditService } from "@TenshiJS/credits/CreditService";
 import { CreditOwner, creditOwnerOf } from "@TenshiJS/credits/CreditOwner";
 import { CreditError } from "@TenshiJS/credits/CreditErrors";
 import { CREDIT_PACK_PURPOSE } from "@TenshiJS/credits/CreditPurchases";
+import { creditActionPrices, isDeclaredCreditAction } from "@TenshiJS/credits/CreditActions";
 import { paymentServices } from "@TenshiJS/payments";
 import { billingOwnerOf } from "@TenshiJS/billing/BillingOwner";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
@@ -72,6 +73,22 @@ export default class CreditController extends ActionController {
     async packsOnSale(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ httpExec }) =>
             httpExec.successAction(new CreditPackDTO(reqHandler.getRequest()).entitiesToResponse(await this.packs.list(true)), ConstHTTPRequest.GET_ALL_SUCCESS));
+    }
+
+    /** 2.1p.2: GET /me/credits/prices: the active actions the code charges, with their price. */
+    async actionPrices(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ httpExec }) => {
+            const rows = (await creditActionPrices().all()).filter(row => row.active && isDeclaredCreditAction(row.code));
+            return httpExec.successAction(rows.map(row => ({ code: row.code, name: row.name, description: row.description, credits: row.credits })), ConstHTTPRequest.GET_ALL_SUCCESS);
+        });
+    }
+
+    /** 2.1p.2: POST /examples/credits/export: the sample of spendCredits("export_pdf") (the charge is reserved before this runs). */
+    async actionExample(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ httpExec }) => {
+            const spend = reqHandler.getResponse().locals.creditSpend as { action: string; credits: number } | undefined;
+            return httpExec.successAction({ done: true, action: reqHandler.getCreditAction(), credits: spend?.credits ?? 0 }, ConstHTTPRequest.INSERT_SUCCESS);
+        });
     }
 
     /**

@@ -35,7 +35,7 @@ export interface SubscriptionContext {
 
 /** A subscription row of a query written by hand, with its numbers as numbers. */
 export function subscriptionOf(row: any): Subscription {
-    return Object.assign(new Subscription(), row, { credit_balance: Number(row.credit_balance ?? 0) });
+    return Object.assign(new Subscription(), row, { credit_balance: Number(row.credit_balance ?? 0), complimentary: Number(row.complimentary ?? 0) === 1 });
 }
 
 /**
@@ -150,12 +150,12 @@ export class SubscriptionRepository extends GenericRepository {
     /**
      * The active subscriptions whose period ends on or before [before] (and after [now]), that the owner pays by hand as far as the
      * database can tell (no provider subscription), that do not end at the period end, and whose notice (or last-day reminder) for this
-     * period end was not sent yet. The caller drops the ones whose saved method Tenshi can charge.
+     * period end was not sent yet. The caller drops the ones whose saved method Tenshi can charge. A complimentary one is never here (2.1p.2).
      */
     async renewalNoticeCandidates(before: Date, now: Date, limit: number = 500): Promise<Subscription[]> {
         const target = await this.target();
         const rows = await target.query(
-            "SELECT * FROM subscriptions WHERE status = 'active' AND current_owner IS NOT NULL AND provider_subscription_id IS NULL AND cancel_at_period_end = 0 " +
+            "SELECT * FROM subscriptions WHERE status = 'active' AND current_owner IS NOT NULL AND provider_subscription_id IS NULL AND cancel_at_period_end = 0 AND complimentary = 0 " +
             "AND current_period_end <= ? AND current_period_end > ? AND paused_at IS NULL " +
             "AND (renewal_reminded_for IS NULL OR renewal_reminded_for <> current_period_end) ORDER BY id LIMIT ?", [before, now, limit]);
         return rows.map(subscriptionOf);
@@ -175,12 +175,12 @@ export class SubscriptionRepository extends GenericRepository {
         return Number(result?.affectedRows ?? result?.changedRows ?? 0) === 1;
     }
 
-    /** The prepaid subscriptions that end before [before] and were not told yet (the notice before the end). */
+    /** The prepaid subscriptions that end before [before] and were not told yet (the notice before the end). Never a complimentary one: nothing to pay. */
     async expiringBefore(before: Date, limit: number = 500): Promise<Subscription[]> {
         const target = await this.target();
         const rows = await target.query(
             "SELECT * FROM subscriptions WHERE current_owner IS NOT NULL AND expires_at IS NOT NULL AND expires_at <= ? AND expiry_notified_at IS NULL " +
-            "AND paused_at IS NULL ORDER BY id LIMIT ?",
+            "AND paused_at IS NULL AND complimentary = 0 ORDER BY id LIMIT ?",
             [before, limit]);
         return rows.map(subscriptionOf);
     }

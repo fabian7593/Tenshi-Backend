@@ -3,18 +3,26 @@ import path from "path";
 import { allEmailDefinitions, renderEmail } from "tenshi/services/EmailServices/EmailCatalog";
 import { escapeHtml } from "tenshi/services/EmailServices/Layout/EmailLayout";
 import { availableEmailLanguages } from "tenshi/utils/htmlTemplateUtils";
+import { NoticePreview, noticePreviews } from "tenshi/builtin/notification/utils/NoticePreviews";
 
 /*
     The preview of every email (npm run tenshi email preview): each email of the catalog with its sample data, in
     every language, light and dark, written as HTML files plus an index.html that lists them. It needs no
     database and no network: the owner of the brand opens index.html in a browser and approves the look.
+    2.1p.2: also the billing notices (a plan active, changed, canceled, ended, a refund...): they go out in the generic
+    "notificationEmail" with their own text, written in English and Spanish, so they are shown in those two languages.
 */
+
+/** The languages the notices of the framework are written in (the rest of the people read them in English). */
+const NOTICE_LANGUAGES = ["en", "es"];
 
 export interface PreviewOptions {
     /** The folder to write (created when it does not exist; its previews are overwritten) */
     outDir: string;
     /** Languages to write; by default the ones of the emailMessages files */
     languages?: string[];
+    /** The notices to show besides the catalog (default: the billing notices of the framework, see NoticePreviews.ts) */
+    notices?: NoticePreview[];
 }
 
 export interface PreviewResult {
@@ -22,6 +30,8 @@ export interface PreviewResult {
     /** The files written (relative to outDir), index.html included */
     files: string[];
     emails: number;
+    /** How many notices were written (each in the languages of [languages] it is written in: en, es) */
+    notices: number;
     languages: string[];
 }
 
@@ -58,9 +68,41 @@ export function writeEmailPreview(options: PreviewOptions): PreviewResult {
         rows.push(`<tr><th>${escapeHtml(definition.id)}<br /><small>${escapeHtml(definition.group)} · ${escapeHtml(definition.category)}</small></th>${cells.join("")}</tr>`);
     }
 
+    // The notices: the generic email with the text of each one, in the languages it is written in
+    const notices = options.notices ?? noticePreviews();
+    const noticeLanguages = languages.filter(language => NOTICE_LANGUAGES.includes(language));
+    if (noticeLanguages.length > 0) {
+        for (const { id, notice } of notices) {
+            const cells: string[] = [];
+            for (const language of noticeLanguages) {
+                const text = notice.texts[language as "en" | "es"];
+                const variables: Record<string, string> = {
+                    userName: "Alex Rivera", emailSubject: text.subject, emailContent: text.message,
+                    ...(notice.button ? { buttonLabel: notice.button.label[language as "en" | "es"], buttonUrl: notice.button.url } : {}),
+                };
+                const links: string[] = [];
+                for (const scheme of SCHEMES) {
+                    const rendered = renderEmail("notificationEmail", language, variables, { scheme });
+                    const base = `${id}.${language}.${scheme}`;
+                    fs.writeFileSync(path.join(options.outDir, `${base}.html`), rendered.html, "utf8");
+                    files.push(`${base}.html`);
+                    links.push(`<a href="${base}.html">${scheme}</a>`);
+                    if (scheme === "light") {
+                        fs.writeFileSync(path.join(options.outDir, `${id}.${language}.txt`), rendered.text, "utf8");
+                        files.push(`${id}.${language}.txt`);
+                        links.push(`<a href="${id}.${language}.txt">text</a>`);
+                    }
+                }
+                cells.push(`<td><b>${escapeHtml(language)}</b> ${escapeHtml(text.subject)}<br />${links.join(" · ")}`
+                    + `<br /><iframe class="thumb" src="${id}.${language}.light.html" title="${escapeHtml(id)} ${escapeHtml(language)}" loading="lazy"></iframe></td>`);
+            }
+            rows.push(`<tr><th>${escapeHtml(id)}<br /><small>notice ${escapeHtml(notice.code)} · ${escapeHtml(notice.type.toLowerCase())}</small></th>${cells.join("")}</tr>`);
+        }
+    }
+
     fs.writeFileSync(path.join(options.outDir, "index.html"), indexPage(languages, rows), "utf8");
     files.push("index.html");
-    return { outDir: options.outDir, files, emails: allEmailDefinitions().length, languages };
+    return { outDir: options.outDir, files, emails: allEmailDefinitions().length, notices: noticeLanguages.length > 0 ? notices.length : 0, languages };
 }
 
 function indexPage(languages: string[], rows: string[]): string {

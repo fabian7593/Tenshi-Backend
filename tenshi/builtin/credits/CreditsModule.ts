@@ -12,6 +12,9 @@ import { runBudgetCheck } from "@TenshiJS/credits/CreditBudget";
 import { DatabaseCreditMeter } from "@TenshiJS/credits/DatabaseCreditMeter";
 import { registerCreditPurchases } from "@TenshiJS/credits/CreditPurchases";
 import { seedCreditRates } from "@TenshiJS/credits/CreditSeeder";
+import { seedCreditActions } from "@TenshiJS/credits/CreditActions";
+import { CreditActionPrice } from "@TenshiJS/entity/CreditActionPrice";
+import CreditActionPriceRoutes, { CREDIT_ACTION_PRICE_MODULE } from "@TenshiJS/builtin/credits/routers/CreditActionPriceRoutes";
 import CreditRoutes, { CREDITS_ADJUST_PERMISSION, CREDITS_READ_PERMISSION } from "@TenshiJS/builtin/credits/routers/CreditRoutes";
 import CreditPackRoutes, { CREDIT_PACK_MODULE } from "@TenshiJS/builtin/credits/routers/CreditPackRoutes";
 import AiCreditRateRoutes, { AI_CREDIT_RATE_MODULE } from "@TenshiJS/builtin/credits/routers/AiCreditRateRoutes";
@@ -27,17 +30,18 @@ function grantPeriod(event: BillingPeriodEventPayload): Promise<boolean> {
  * multi-tenant mode) in a wallet with an insert-only ledger; the credits of the plan for each
  * period, packs bought with the payments, a rate in credits for each model, and a reservation
  * around every call to a model (tenshi/credits). Off: the AI works as before and needs no credits;
- * the data stays.
+ * the data stays. 2.1p.2: any action of the application may cost credits too (declareCreditAction + spendCredits, priced by the
+ * platform in credit_action_prices).
  */
 export const creditsModule = defineModule({
     name: "credits",
     version: "2.0.0",
     description: "AI credits: wallets, ledger, credits of the plans, packs and rates of the models",
     dependsOn: ["billing"],
-    routes: () => [new CreditRoutes(), new CreditPackRoutes(), new AiCreditRateRoutes()],
+    routes: () => [new CreditRoutes(), new CreditPackRoutes(), new AiCreditRateRoutes(), new CreditActionPriceRoutes()],
     disabledMessage: ConstMessagesJson.CREDITS_DISABLED,
-    entities: [CreditWallet, CreditLedgerEntry, CreditReservation, CreditLot, CreditPack, AiCreditRate],
-    // Multi-tenant: the wallet and its rows are of the organization (packs and rates are of the platform)
+    entities: [CreditWallet, CreditLedgerEntry, CreditReservation, CreditLot, CreditPack, AiCreditRate, CreditActionPrice],
+    // Multi-tenant: the wallet and its rows are of the organization (packs, rates and the prices of the actions are of the platform)
     tenantEntities: [CreditWallet, CreditLedgerEntry, CreditReservation, CreditLot],
     migrations: [coreModuleMigrationsDir("credits")],
     jobs: [
@@ -59,18 +63,24 @@ export const creditsModule = defineModule({
         registerCreditPurchases(creditService());
         setReservationCheck(runBudgetCheck(creditService().repository));
     },
-    // The default rate of the models without a rate of their own
-    seed: (dataSource) => seedCreditRates(dataSource),
+    // The default rate of the models without a rate of their own, and (2.1p.2) the actions the code declared that have no price
+    // yet (declareCreditAction; a price that exists is never overwritten: the platform may have changed it)
+    seed: async (dataSource) => {
+        await seedCreditRates(dataSource);
+        await seedCreditActions(dataSource);
+    },
     privacy: [creditPrivacyHandler],
     permissions: [
         { module: CREDIT_PACK_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the packs of AI credits", scoped: false, scope: "platform" },
         { module: AI_CREDIT_RATE_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the AI credit rates of the models", scoped: false, scope: "platform" },
+        { module: CREDIT_ACTION_PRICE_MODULE, actions: ["UPDATE", "GET_BY_ID", "GET_ALL"], description: "Manage what each action costs in credits", scoped: false, scope: "platform" },
         { key: CREDITS_READ_PERMISSION, description: "See the AI credit wallet and ledger of any user or organization", scope: "platform" },
         { key: CREDITS_ADJUST_PERMISSION, description: "Add or take AI credits of a wallet (an adjustment, always audited)", scope: "platform" },
     ],
     auditedActions: [
         "credit_pack.created", "credit_pack.updated", "credit_pack.deleted",
         "ai_credit_rate.created", "ai_credit_rate.updated", "ai_credit_rate.deleted",
+        "credit_action_price.updated",
         "credits.adjusted",
     ],
 });

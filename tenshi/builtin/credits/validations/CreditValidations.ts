@@ -89,6 +89,32 @@ export function parseRateBody(body: unknown, creating: boolean): RateInput {
     });
 }
 
+/** What PUT /credit_action_price/edit may set (2.1p.2; the code of the action never changes). */
+export interface ActionPriceInput {
+    credits?: number;
+    name?: string;
+    description?: string | null;
+    is_active?: boolean;
+}
+
+/**
+ * The body of the price of an action: credits (0 or more), name, description (or null) and is_active. The code never changes: it is
+ * the one the code charges (spendCredits). At least one field.
+ */
+export function parseActionPriceBody(body: unknown): ActionPriceInput {
+    const source = bodyOf(body);
+    if (source.code !== undefined) throw new CreditError("invalid", "The code of an action never changes: it is the one the code charges (spendCredits)");
+    const input = sent<ActionPriceInput>({
+        credits: field(source, "credits", isWhole, "a whole number of credits (0 or more; 0 = free)", false),
+        name: field(source, "name", isText(150), "a text of 1 to 150 characters", false),
+        description: field(source, "description", (value) => value === null || (typeof value === "string" && value.length <= 500), "a text of at most 500 characters, or null", false),
+        is_active: field(source, "is_active", (value) => typeof value === "boolean", "true or false (false = the action is free)", false),
+    });
+    if (Object.keys(input).length === 0) throw new CreditError("invalid", "Send at least one of credits, name, description or is_active");
+    if (typeof input.name === "string") input.name = input.name.trim();
+    return input;
+}
+
 /** POST /credits/wallets/:ownerType/:ownerId/adjust { amount, reason }: amount is not 0 (negative takes credits). */
 export function parseAdjustBody(body: unknown): { amount: number; reason: string } {
     const source = bodyOf(body);

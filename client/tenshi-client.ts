@@ -273,6 +273,22 @@ export interface UserInput {
     fail_login_number?: number;
 }
 
+export interface CreditActionPrice {
+    id: number;
+    code: string;
+    name: string;
+    description: string | null;
+    credits: number;
+    is_active: boolean;
+    declared: boolean;
+    created_date: string;
+    updated_date: string;
+}
+
+export interface CreditActionPriceList {
+
+}
+
 export interface CreditWallet {
     owner: { type: string; id: string };
     balance: number;
@@ -285,6 +301,12 @@ export interface CreditWallet {
 export interface CreditAdjustmentResult {
     entry: CreditLedgerEntry;
     credits: CreditBalance;
+}
+
+export interface CreditActionExampleResult {
+    done: boolean;
+    action: string;
+    credits: number;
 }
 
 export interface BillingDetails {
@@ -380,6 +402,10 @@ export interface CreditPurchaseResult {
     payment: BillingPayment;
     next_action: Record<string, unknown> | null;
     credits: CreditBalance;
+}
+
+export interface CreditActionPricesList {
+
 }
 
 export interface MyInvitation {
@@ -508,6 +534,7 @@ export interface MySubscription {
     plan: Plan | null;
     subscription: CurrentSubscription | null;
     trial_available: boolean;
+    complimentary: boolean;
     covered_by_agency: boolean;
 }
 
@@ -536,6 +563,8 @@ export interface Subscription {
     has_saved_payment_method: boolean;
     renews_automatically: boolean;
     renewal_notice_at: string | null;
+    complimentary: boolean;
+    ends_at: string | null;
     created_date: string;
 }
 
@@ -565,6 +594,8 @@ export interface CurrentSubscription {
     has_saved_payment_method: boolean;
     renews_automatically: boolean;
     renewal_notice_at: string | null;
+    complimentary: boolean;
+    ends_at: string | null;
     created_date: string;
     price: { price_id: number; amount: number; amount_display: string; currency: string; type: string; interval: string | null; interval_count: number } | null;
     next_charge: { price_id: number; plan_code: string; amount: number; discount: number; credit: number; total: number; total_display: string; currency: string; interval: string | null; interval_count: number } | null;
@@ -618,6 +649,8 @@ export interface ResumeResult {
     has_saved_payment_method: boolean;
     renews_automatically: boolean;
     renewal_notice_at: string | null;
+    complimentary: boolean;
+    ends_at: string | null;
     created_date: string;
     resumed: boolean;
 }
@@ -977,6 +1010,8 @@ export interface SubscriptionRow {
     has_saved_payment_method: boolean;
     renews_automatically: boolean;
     renewal_notice_at: string | null;
+    complimentary: boolean;
+    ends_at: string | null;
     created_date: string;
     organization_id: string | null;
     organization_name: string | null;
@@ -993,6 +1028,7 @@ export interface SubscriptionMetrics {
     mrr: Record<string, unknown>;
     arr: Record<string, unknown>;
     counts: { active: number; trialing: number; past_due: number; cancel_scheduled: number; paused: number };
+    complimentary_active: number;
     plans: Array<{ plan_code: string; plan_name: string | null; subscribers: number; mrr: Record<string, unknown> }>;
     new_subscriptions: number;
     trials_started: number;
@@ -1105,6 +1141,7 @@ export interface CreditLedgerEntry {
     available_after: number;
     reason: string | null;
     reference: string | null;
+    action: string | null;
     created_date: string;
 }
 
@@ -1441,6 +1478,21 @@ export class TenshiClient {
         return this.request<ApiEnvelope<Coupon>>("GET", "/coupon/get_all", options);
     }
 
+    /** Change the price, the name or whether an action is active (its code never changes) */
+    putCreditActionPriceEdit(options: { query: { id: string | number }; body: { credits: number; name: string; description: string | null; is_active: boolean } }): Promise<ApiEnvelope<CreditActionPrice>> {
+        return this.request<ApiEnvelope<CreditActionPrice>>("PUT", "/credit_action_price/edit", options);
+    }
+
+    /** The price of one action (admin) */
+    getCreditActionPriceGet(): Promise<ApiEnvelope<CreditActionPrice>> {
+        return this.request<ApiEnvelope<CreditActionPrice>>("GET", "/credit_action_price/get");
+    }
+
+    /** Every action that costs credits, with its price (admin) */
+    getCreditActionPriceGetAll(): Promise<ApiEnvelope<CreditActionPriceList>> {
+        return this.request<ApiEnvelope<CreditActionPriceList>>("GET", "/credit_action_price/get_all");
+    }
+
     /** Create a pack of credits for sale */
     postCreditPackAdd(options: { body: { name: string; credits: number; price: number; currency: string; is_active: boolean; sort_order: number } }): Promise<ApiEnvelope<CreditPack>> {
         return this.request<ApiEnvelope<CreditPack>>("POST", "/credit_pack/add", options);
@@ -1569,6 +1621,11 @@ export class TenshiClient {
     /** The active model of the embeddings and the progress of its re-indexing */
     getEmbeddingsStatus(): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/embeddings/status");
+    }
+
+    /** A sample route that charges the action export_pdf (402 without enough credits) */
+    postExamplesCreditsExport(): Promise<ApiEnvelope<CreditActionExampleResult>> {
+        return this.request<ApiEnvelope<CreditActionExampleResult>>("POST", "/examples/credits/export");
     }
 
     /** A sample route that spends 1 of the quota exports_per_month (402 when the plan has no more) */
@@ -1774,6 +1831,11 @@ export class TenshiClient {
     /** Buy a pack of AI credits */
     postMeCreditsPacksByIdPurchase(options: { params: { id: string }; headers: { "Idempotency-Key": string }; body: { provider: string; flow: string; payment_method_token: string; manual_method: string } }): Promise<ApiEnvelope<CreditPurchaseResult>> {
         return this.request<ApiEnvelope<CreditPurchaseResult>>("POST", "/me/credits/packs/{id}/purchase", options);
+    }
+
+    /** What each action costs in credits (only the active ones) */
+    getMeCreditsPrices(): Promise<ApiEnvelope<CreditActionPricesList>> {
+        return this.request<ApiEnvelope<CreditActionPricesList>>("GET", "/me/credits/prices");
     }
 
     /** Change my email (step 1: ask) */
@@ -2596,8 +2658,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<Array<SubscriptionRow>>>("GET", "/subscriptions", options);
     }
 
-    /** Assign a plan to a company (multi-tenant) or a user (single) without a payment (admin) */
-    postSubscriptions(options: { body: { plan_code: string; organization_id: string; user_id: string; current_period_end: string } }): Promise<ApiEnvelope<SubscriptionRow>> {
+    /** Give a complimentary plan to a company (multi-tenant) or a user (single): no payment, ever (admin) */
+    postSubscriptions(options: { body: { plan_code: string; organization_id: string; user_id: string; current_period_end: string; forever: boolean } }): Promise<ApiEnvelope<SubscriptionRow>> {
         return this.request<ApiEnvelope<SubscriptionRow>>("POST", "/subscriptions", options);
     }
 

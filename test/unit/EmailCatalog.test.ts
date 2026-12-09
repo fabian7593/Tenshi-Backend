@@ -7,6 +7,7 @@ import { allEmailDefinitions, emailDefinition, registerEmailDefinition, renderEm
 import { emailLink } from '@TenshiJS/services/EmailServices/EmailLinks';
 import { contrastRatio, findBrandProblems, pickTextColor, resolveBrand } from '@TenshiJS/services/EmailServices/Layout/EmailBrand';
 import { writeEmailPreview } from '@TenshiJS/services/EmailServices/EmailPreview';
+import { noticePreviews } from '@TenshiJS/builtin/notification/utils/NoticePreviews';
 import EmailService from '@TenshiJS/services/EmailServices/EmailService';
 import { sendTemplatedEmail } from '@TenshiJS/services/EmailServices/SendTemplatedEmail';
 import { sendAccountEmail } from '@TenshiJS/builtin/auth/services/SecurityEmails';
@@ -259,14 +260,22 @@ describe('the preview of the emails', () => {
             const count = allEmailDefinitions().length;
             expect(result.emails).toBe(count);
             expect(result.languages).toEqual(expect.arrayContaining(['en', 'es']));
-            // Per email and language: light, dark and text; and the index
-            expect(result.files).toHaveLength(count * result.languages.length * 3 + 1);
+            // 2.1p.2: the billing notices, in their two languages
+            expect(result.notices).toBe(noticePreviews().length);
+            // Per email and language: light, dark and text; per notice the same in en and es; and the index
+            expect(result.files).toHaveLength(count * result.languages.length * 3 + result.notices * 2 * 3 + 1);
             for (const file of result.files) expect(fs.existsSync(path.join(dir, 'out', file))).toBe(true);
             const index = fs.readFileSync(path.join(dir, 'out', 'index.html'), 'utf8');
             expect(index).toContain('welcomeEmail.en.light.html');
             expect(index).toContain('welcomeEmail.es.dark.html');
             expect(index).toContain('newsEmail');
             expect(fs.readFileSync(path.join(dir, 'out', 'welcomeEmail.es.txt'), 'utf8')).toContain('Hola');
+            for (const id of ['notice-subscription-activated', 'notice-subscription-changed', 'notice-subscription-change-scheduled', 'notice-subscription-canceled',
+                              'notice-subscription-resumed', 'notice-subscription-ended', 'notice-payment-refunded']) {
+                expect(index).toContain(`${id}.es.light.html`);
+            }
+            expect(fs.readFileSync(path.join(dir, 'out', 'notice-subscription-activated.es.txt'), 'utf8')).toContain('está activo');
+            expect(fs.readFileSync(path.join(dir, 'out', 'notice-payment-refunded.en.txt'), 'utf8')).toContain('R-2026-000123');
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }

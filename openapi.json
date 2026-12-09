@@ -5521,6 +5521,299 @@
         "x-role-module": "COUPON"
       }
     },
+    "/credit_action_price/edit": {
+      "put": {
+        "operationId": "putCreditActionPriceEdit",
+        "summary": "Change the price, the name or whether an action is active (its code never changes)",
+        "tags": [
+          "credits"
+        ],
+        "description": "The next charge of the action uses the new price, in every process. is_active false makes the action free (nothing is reserved nor charged). A charge that is already reserved keeps the price it reserved.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "minProperties": 1,
+                "properties": {
+                  "credits": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "What one run costs from now on (0 = free)"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 150,
+                    "description": "What the screens show"
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 500
+                  },
+                  "is_active": {
+                    "type": "boolean",
+                    "description": "false = the action is free (nothing is reserved nor charged)"
+                  }
+                }
+              },
+              "example": {
+                "credits": 8,
+                "name": "Export to PDF"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CreditActionPrice"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": 1,
+                    "code": "export_pdf",
+                    "name": "Export to PDF",
+                    "description": "A report as a PDF file",
+                    "credits": 8,
+                    "is_active": true,
+                    "declared": true,
+                    "created_date": "2026-01-01T00:00:00.000Z",
+                    "updated_date": "2026-01-01T00:00:00.000Z"
+                  },
+                  "info": "Change the price, the name or whether an action is active (its code never changes)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "credit_action_price.update",
+        "x-role-module": "CREDIT_ACTION_PRICE"
+      }
+    },
+    "/credit_action_price/get": {
+      "get": {
+        "operationId": "getCreditActionPriceGet",
+        "summary": "The price of one action (admin)",
+        "tags": [
+          "credits"
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CreditActionPrice"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": 1,
+                    "code": "export_pdf",
+                    "name": "Export to PDF",
+                    "description": "A report as a PDF file",
+                    "credits": 5,
+                    "is_active": true,
+                    "declared": true,
+                    "created_date": "2026-01-01T00:00:00.000Z",
+                    "updated_date": "2026-01-01T00:00:00.000Z"
+                  },
+                  "info": "The price of one action (admin)"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "CREDIT_ACTION_PRICE"
+      }
+    },
+    "/credit_action_price/get_all": {
+      "get": {
+        "operationId": "getCreditActionPriceGetAll",
+        "summary": "Every action that costs credits, with its price (admin)",
+        "tags": [
+          "credits"
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CreditActionPriceList"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": [
+                    {
+                      "id": 1,
+                      "code": "export_pdf",
+                      "name": "Export to PDF",
+                      "description": "A report as a PDF file",
+                      "credits": 5,
+                      "is_active": true,
+                      "declared": true,
+                      "created_date": "2026-01-01T00:00:00.000Z",
+                      "updated_date": "2026-01-01T00:00:00.000Z"
+                    }
+                  ],
+                  "info": "Every action that costs credits, with its price (admin)"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "CREDIT_ACTION_PRICE"
+      }
+    },
     "/credit_pack/add": {
       "post": {
         "operationId": "postCreditPackAdd",
@@ -6170,6 +6463,7 @@
                           "available_after": 0,
                           "reason": "<reason>",
                           "reference": "<reference>",
+                          "action": "<action>",
                           "created_date": "2026-01-01T00:00:00.000Z"
                         }
                       ],
@@ -6323,6 +6617,7 @@
                       "available_after": 0,
                       "reason": "<reason>",
                       "reference": "<reference>",
+                      "action": "<action>",
                       "created_date": "2026-01-01T00:00:00.000Z"
                     },
                     "credits": {
@@ -8345,6 +8640,78 @@
           }
         },
         "x-permission": "embeddings.read"
+      }
+    },
+    "/examples/credits/export": {
+      "post": {
+        "operationId": "postExamplesCreditsExport",
+        "summary": "A sample route that charges the action export_pdf (402 without enough credits)",
+        "tags": [
+          "credits"
+        ],
+        "description": "The price is reserved before the work and charged when the answer is < 400; a failure gives it back. Answers 402 with data { reason: \"insufficient_credits\", action, credits } when the owner has not enough.",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CreditActionExampleResult"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "done": true,
+                    "action": "export_pdf",
+                    "credits": 5
+                  },
+                  "info": "A sample route that charges the action export_pdf (402 without enough credits)"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "402": {
+            "$ref": "#/components/responses/Error402"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-credit-action": "export_pdf"
       }
     },
     "/examples/quota/export": {
@@ -11939,6 +12306,7 @@
                         "available_after": 0,
                         "reason": "<reason>",
                         "reference": "<reference>",
+                        "action": "<action>",
                         "created_date": "2026-01-01T00:00:00.000Z"
                       }
                     ],
@@ -12195,6 +12563,77 @@
           },
           "404": {
             "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/credits/prices": {
+      "get": {
+        "operationId": "getMeCreditsPrices",
+        "summary": "What each action costs in credits (only the active ones)",
+        "tags": [
+          "credits"
+        ],
+        "description": "The actions the application charges with spendCredits (\"Export to PDF: 5 credits\"). An action the platform turned off is free and is not listed.",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CreditActionPricesList"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": [
+                    {
+                      "code": "export_pdf",
+                      "name": "Export to PDF",
+                      "description": "A report as a PDF file",
+                      "credits": 5
+                    }
+                  ],
+                  "info": "What each action costs in credits (only the active ones)"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
           },
           "429": {
             "$ref": "#/components/responses/Error429"
@@ -14957,7 +15396,7 @@
         "tags": [
           "billing"
         ],
-        "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). subscription.price is the price the subscription is on NOW ({ price_id, amount, amount_display, currency, type, interval, interval_count }); it can differ from \"plan\", which shows the first price the plan sells (a yearly subscription of a plan sold monthly first); null for a plan an admin assigned with no price. It is not what the next period charges: that is subscription.next_charge. subscription.next_charge is what paying the next period charges (POST /me/subscription/renew, and what the notice to pay says): { price_id, plan_code, amount, discount, credit, total, total_display, currency, interval, interval_count }, the price of the next period (the one of the downgrade that waits, when one does) minus the coupon and the credit of the owner. The web shows total as \"Pay the next period: X\". It is null when nobody asks the customer for it: the subscription ends at the period end, its price is lifetime or it has none, or the provider renews it by itself (Stripe, PayPal automatic: the provider charges and says how much). subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. When the owner pays the next period before the end, the plan and price stay as they are (price and scheduled_change keep showing the downgrade) until applies_at, when the maintenance job applies it with no charge. POST /me/subscription/change/cancel undoes it. subscription.payment_method is { type, brand, last4 } of how the subscription was paid last (type \"card\": brand and last 4 digits; type \"wallet\": the PayPal account, brand \"paypal\" and last4 null), only what the provider told (the fake provider, Tilopay, Stripe and PayPal say it); null is normal (a bank transfer, a provider that tells nothing). trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization. A client workspace that its agency pays for (TENANCY.SUB_ACCOUNT_BILLING = parent) answers covered_by_agency: true, the plan of the agency, subscription null and no payment data; buying, changing or canceling there answers 409 covered_by_agency.",
+        "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). subscription.price is the price the subscription is on NOW ({ price_id, amount, amount_display, currency, type, interval, interval_count }); it can differ from \"plan\", which shows the first price the plan sells (a yearly subscription of a plan sold monthly first); null for a plan an admin assigned with no price. It is not what the next period charges: that is subscription.next_charge. subscription.next_charge is what paying the next period charges (POST /me/subscription/renew, and what the notice to pay says): { price_id, plan_code, amount, discount, credit, total, total_display, currency, interval, interval_count }, the price of the next period (the one of the downgrade that waits, when one does) minus the coupon and the credit of the owner. The web shows total as \"Pay the next period: X\". It is null when nobody asks the customer for it: the subscription ends at the period end, its price is lifetime or it has none, or the provider renews it by itself (Stripe, PayPal automatic: the provider charges and says how much). subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. When the owner pays the next period before the end, the plan and price stay as they are (price and scheduled_change keep showing the downgrade) until applies_at, when the maintenance job applies it with no charge. POST /me/subscription/change/cancel undoes it. subscription.payment_method is { type, brand, last4 } of how the subscription was paid last (type \"card\": brand and last 4 digits; type \"wallet\": the PayPal account, brand \"paypal\" and last4 null), only what the provider told (the fake provider, Tilopay, Stripe and PayPal say it); null is normal (a bank transfer, a provider that tells nothing). trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization. A client workspace that its agency pays for (TENANCY.SUB_ACCOUNT_BILLING = parent) answers covered_by_agency: true, the plan of the agency, subscription null and no payment data; buying, changing or canceling there answers 409 covered_by_agency. complimentary (2.1p.2) is true when the platform gave the plan (POST /subscriptions; in a covered workspace, when the plan of the agency is complimentary): nothing is charged, subscription.next_charge and renewal_notice_at are null and subscription.ends_at is the day it ends (null: no end). Renewing or changing it answers 409 complimentary; buying a plan (POST /me/subscription) replaces it with the paid one.",
         "security": [
           {
             "bearerAuth": [],
@@ -15063,6 +15502,8 @@
                       "has_saved_payment_method": true,
                       "renews_automatically": true,
                       "renewal_notice_at": null,
+                      "complimentary": false,
+                      "ends_at": null,
                       "created_date": "2026-12-01T09:00:00.000Z",
                       "price": {
                         "price_id": 12,
@@ -15101,7 +15542,8 @@
                         "last4": "4242"
                       }
                     },
-                    "trial_available": false
+                    "trial_available": false,
+                    "complimentary": false
                   },
                   "info": "The plan and the subscription of the user (of the active organization in multi-tenant mode), with the dates that matter"
                 }
@@ -15275,6 +15717,8 @@
                       "has_saved_payment_method": true,
                       "renews_automatically": true,
                       "renewal_notice_at": null,
+                      "complimentary": false,
+                      "ends_at": null,
                       "created_date": "2026-12-01T09:00:00.000Z"
                     }
                   },
@@ -15394,6 +15838,8 @@
                     "has_saved_payment_method": true,
                     "renews_automatically": true,
                     "renewal_notice_at": null,
+                    "complimentary": false,
+                    "ends_at": null,
                     "created_date": "2026-12-01T09:00:00.000Z"
                   },
                   "info": "Cancel at the end of the current period (the plan works until then; nothing is refunded)"
@@ -15549,6 +15995,8 @@
                       "has_saved_payment_method": true,
                       "renews_automatically": true,
                       "renewal_notice_at": null,
+                      "complimentary": false,
+                      "ends_at": null,
                       "created_date": "2026-12-01T09:00:00.000Z"
                     },
                     "payment": {
@@ -15661,6 +16109,8 @@
                     "has_saved_payment_method": true,
                     "renews_automatically": true,
                     "renewal_notice_at": null,
+                    "complimentary": false,
+                    "ends_at": null,
                     "created_date": "2026-12-01T09:00:00.000Z",
                     "price": {
                       "price_id": 12,
@@ -16037,6 +16487,8 @@
                       "has_saved_payment_method": true,
                       "renews_automatically": true,
                       "renewal_notice_at": null,
+                      "complimentary": false,
+                      "ends_at": null,
                       "created_date": "2026-12-01T09:00:00.000Z"
                     }
                   },
@@ -16125,6 +16577,8 @@
                     "has_saved_payment_method": true,
                     "renews_automatically": true,
                     "renewal_notice_at": null,
+                    "complimentary": false,
+                    "ends_at": null,
                     "created_date": "2026-12-01T09:00:00.000Z",
                     "resumed": true
                   },
@@ -31194,6 +31648,8 @@
                       "has_saved_payment_method": true,
                       "renews_automatically": true,
                       "renewal_notice_at": null,
+                      "complimentary": false,
+                      "ends_at": null,
                       "created_date": "2026-12-01T09:00:00.000Z",
                       "organization_id": "0b9c1d52-6a3e-4c1f-8f0a-5e2d7c9b1a34",
                       "organization_name": "Acme S.A.",
@@ -31231,11 +31687,11 @@
       },
       "post": {
         "operationId": "postSubscriptions",
-        "summary": "Assign a plan to a company (multi-tenant) or a user (single) without a payment (admin)",
+        "summary": "Give a complimentary plan to a company (multi-tenant) or a user (single): no payment, ever (admin)",
         "tags": [
           "billing"
         ],
-        "description": "Multi-tenant mode: the body is { organization_id, plan_code, current_period_end? } and the plan goes to THAT company (its owner is recorded as the payer), never to the active company of the caller; without organization_id it is a 400. A route of the platform (the super admin, or a platform role outside every company, may name any company; anyone acting inside a company gets a 403). 404 when the company does not exist, 409 organization_closed when it is closed. The audit says via platform when the company is not the active one. Single mode: { user_id, plan_code, current_period_end? }.",
+        "description": "Multi-tenant mode: the body is { organization_id, plan_code, current_period_end? | forever? } and the plan goes to THAT company (its owner is recorded as the payer), never to the active company of the caller; without organization_id it is a 400. A route of the platform (the super admin, or a platform role outside every company, may name any company; anyone acting inside a company gets a 403). 404 when the company does not exist, 409 organization_closed when it is closed. The audit says via platform when the company is not the active one. Single mode: { user_id, plan_code, current_period_end? | forever? }. 2.1p.2: the plan is COMPLIMENTARY (the comped plans of Chargebee and Recurly): complimentary true, never charged, never past_due, no notice to pay, out of the revenue metrics. forever: true renews it by itself, free, each period until the platform ends it; current_period_end (a future date) ends it that day; with neither it ends at the end of one period of the plan. Both together, a date in the past or a forever that is not a boolean answer 400 with data.errors. When it ends the owner is on the default plan (the plan fit pauses what no longer fits). Each free period gives the credits of the plan. The current subscription of the owner ends now (a paid one counts as churn with reason admin). An agency in parent billing covers its workspaces with it.",
         "requestBody": {
           "required": true,
           "content": {
@@ -31261,13 +31717,18 @@
                   "current_period_end": {
                     "type": "string",
                     "format": "date-time",
-                    "description": "Until when the plan lasts (default: one period of its price)"
+                    "description": "The day the complimentary plan ends (a future date). Not with forever. Without both: it ends at the end of one period of the plan"
+                  },
+                  "forever": {
+                    "type": "boolean",
+                    "description": "true: the complimentary plan has no end: a free period starts by itself after each one until the platform ends it (PUT /subscriptions/{id} status). Not with current_period_end. Added in 2.1p.2"
                   }
                 }
               },
               "example": {
                 "organization_id": "{{organization_id}}",
-                "plan_code": "pro"
+                "plan_code": "pro",
+                "forever": true
               }
             }
           }
@@ -31325,10 +31786,12 @@
                     "grace_ends_at": null,
                     "renewal_attempts": 0,
                     "ended_at": null,
-                    "provider": "stripe",
-                    "has_saved_payment_method": true,
-                    "renews_automatically": true,
+                    "provider": null,
+                    "has_saved_payment_method": false,
+                    "renews_automatically": false,
                     "renewal_notice_at": null,
+                    "complimentary": true,
+                    "ends_at": null,
                     "created_date": "2026-12-01T09:00:00.000Z",
                     "organization_id": "0b9c1d52-6a3e-4c1f-8f0a-5e2d7c9b1a34",
                     "organization_name": "Acme S.A.",
@@ -31340,7 +31803,7 @@
                     },
                     "plan_name": "Pro"
                   },
-                  "info": "Assign a plan to a company (multi-tenant) or a user (single) without a payment (admin)"
+                  "info": "Give a complimentary plan to a company (multi-tenant) or a user (single): no payment, ever (admin)"
                 }
               }
             }
@@ -31486,6 +31949,8 @@
                     "has_saved_payment_method": true,
                     "renews_automatically": true,
                     "renewal_notice_at": null,
+                    "complimentary": false,
+                    "ends_at": null,
                     "created_date": "2026-12-01T09:00:00.000Z",
                     "organization_id": "0b9c1d52-6a3e-4c1f-8f0a-5e2d7c9b1a34",
                     "organization_name": "Acme S.A.",
@@ -31628,6 +32093,7 @@
                       "cancel_scheduled": 3,
                       "paused": 1
                     },
+                    "complimentary_active": 2,
                     "plans": [
                       {
                         "plan_code": "pro",
@@ -37942,6 +38408,64 @@
           }
         }
       },
+      "CreditActionPrice": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "description",
+          "credits",
+          "is_active",
+          "declared",
+          "created_date",
+          "updated_date"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "string",
+            "description": "Declared in the code (declareCreditAction); it never changes"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "credits": {
+            "type": "integer",
+            "description": "What one run costs (0 = free)"
+          },
+          "is_active": {
+            "type": "boolean",
+            "description": "false = the action is free: nothing is reserved nor charged"
+          },
+          "declared": {
+            "type": "boolean",
+            "description": "false = the code no longer declares the action: nothing charges it"
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_date": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreditActionPriceList": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CreditActionPrice"
+        }
+      },
       "CreditWallet": {
         "type": "object",
         "required": [
@@ -38035,6 +38559,27 @@
           },
           "credits": {
             "$ref": "#/components/schemas/CreditBalance"
+          }
+        }
+      },
+      "CreditActionExampleResult": {
+        "type": "object",
+        "required": [
+          "done",
+          "action",
+          "credits"
+        ],
+        "properties": {
+          "done": {
+            "type": "boolean"
+          },
+          "action": {
+            "type": "string",
+            "description": "The action charged"
+          },
+          "credits": {
+            "type": "integer",
+            "description": "What it costs (charged when the answer ends well; 0 when the action is free or the module credits is off)"
           }
         }
       },
@@ -38827,6 +39372,38 @@
           }
         }
       },
+      "CreditActionPricesList": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "code",
+            "name",
+            "description",
+            "credits"
+          ],
+          "properties": {
+            "code": {
+              "type": "string",
+              "description": "The action (export_pdf)"
+            },
+            "name": {
+              "type": "string",
+              "description": "What the screens show"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "credits": {
+              "type": "integer",
+              "description": "What one run costs"
+            }
+          }
+        }
+      },
       "MyInvitation": {
         "type": "object",
         "required": [
@@ -39548,7 +40125,8 @@
         "required": [
           "plan",
           "subscription",
-          "trial_available"
+          "trial_available",
+          "complimentary"
         ],
         "properties": {
           "plan": {
@@ -39574,6 +40152,10 @@
           "trial_available": {
             "type": "boolean",
             "description": "true: the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription, so a plan with a trial starts it"
+          },
+          "complimentary": {
+            "type": "boolean",
+            "description": "true: the plan was given by the platform (subscription.complimentary; in a client workspace covered by its agency, the plan of the agency is). The web shows \"Complimentary plan\" and subscription.ends_at. Added in 2.1p.2"
           },
           "covered_by_agency": {
             "type": "boolean",
@@ -39645,6 +40227,8 @@
           "has_saved_payment_method",
           "renews_automatically",
           "renewal_notice_at",
+          "complimentary",
+          "ends_at",
           "created_date"
         ],
         "properties": {
@@ -39751,7 +40335,19 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When the owner is told to pay the next period (PLANS.RENEWAL_NOTICE_DAYS before the end); null when it renews by itself, ends at the period end, or has no notice"
+            "description": "When the owner is told to pay the next period (PLANS.RENEWAL_NOTICE_DAYS before the end); null when it renews by itself, ends at the period end, is complimentary, or has no notice"
+          },
+          "complimentary": {
+            "type": "boolean",
+            "description": "true: the platform gave this plan (POST /subscriptions): nothing is ever charged, it never becomes past_due and gets no notice to pay. Added in 2.1p.2"
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the plan ends by itself: the end of a complimentary plan (null when it has no end) or of a prepaid one, or current_period_end when it is set to end at the period end; null when it renews. Then the owner is on the default plan. Added in 2.1p.2"
           },
           "created_date": {
             "type": "string",
@@ -39821,6 +40417,8 @@
           "has_saved_payment_method",
           "renews_automatically",
           "renewal_notice_at",
+          "complimentary",
+          "ends_at",
           "created_date",
           "price",
           "scheduled_change",
@@ -39931,7 +40529,19 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When the owner is told to pay the next period (PLANS.RENEWAL_NOTICE_DAYS before the end); null when it renews by itself, ends at the period end, or has no notice"
+            "description": "When the owner is told to pay the next period (PLANS.RENEWAL_NOTICE_DAYS before the end); null when it renews by itself, ends at the period end, is complimentary, or has no notice"
+          },
+          "complimentary": {
+            "type": "boolean",
+            "description": "true: the platform gave this plan (POST /subscriptions): nothing is ever charged, it never becomes past_due and gets no notice to pay. Added in 2.1p.2"
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the plan ends by itself: the end of a complimentary plan (null when it has no end) or of a prepaid one, or current_period_end when it is set to end at the period end; null when it renews. Then the owner is on the default plan. Added in 2.1p.2"
           },
           "created_date": {
             "type": "string",
@@ -40324,6 +40934,8 @@
           "has_saved_payment_method",
           "renews_automatically",
           "renewal_notice_at",
+          "complimentary",
+          "ends_at",
           "created_date",
           "resumed"
         ],
@@ -40431,7 +41043,19 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When the owner is told to pay the next period (PLANS.RENEWAL_NOTICE_DAYS before the end); null when it renews by itself, ends at the period end, or has no notice"
+            "description": "When the owner is told to pay the next period (PLANS.RENEWAL_NOTICE_DAYS before the end); null when it renews by itself, ends at the period end, is complimentary, or has no notice"
+          },
+          "complimentary": {
+            "type": "boolean",
+            "description": "true: the platform gave this plan (POST /subscriptions): nothing is ever charged, it never becomes past_due and gets no notice to pay. Added in 2.1p.2"
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the plan ends by itself: the end of a complimentary plan (null when it has no end) or of a prepaid one, or current_period_end when it is set to end at the period end; null when it renews. Then the owner is on the default plan. Added in 2.1p.2"
           },
           "created_date": {
             "type": "string",
@@ -42712,6 +43336,8 @@
           "has_saved_payment_method",
           "renews_automatically",
           "renewal_notice_at",
+          "complimentary",
+          "ends_at",
           "created_date",
           "organization_id",
           "organization_name",
@@ -42822,7 +43448,19 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When the owner is told to pay the next period (PLANS.RENEWAL_NOTICE_DAYS before the end); null when it renews by itself, ends at the period end, or has no notice"
+            "description": "When the owner is told to pay the next period (PLANS.RENEWAL_NOTICE_DAYS before the end); null when it renews by itself, ends at the period end, is complimentary, or has no notice"
+          },
+          "complimentary": {
+            "type": "boolean",
+            "description": "true: the platform gave this plan (POST /subscriptions): nothing is ever charged, it never becomes past_due and gets no notice to pay. Added in 2.1p.2"
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the plan ends by itself: the end of a complimentary plan (null when it has no end) or of a prepaid one, or current_period_end when it is set to end at the period end; null when it renews. Then the owner is on the default plan. Added in 2.1p.2"
           },
           "created_date": {
             "type": "string",
@@ -42895,6 +43533,7 @@
           "mrr",
           "arr",
           "counts",
+          "complimentary_active",
           "plans",
           "new_subscriptions",
           "trials_started",
@@ -42977,7 +43616,7 @@
               "cancel_scheduled",
               "paused"
             ],
-            "description": "The current subscriptions now. A paused one (the company is suspended) is only in paused; cancel_scheduled are the ones that end at the end of the period (they are also in active, trialing or past_due)",
+            "description": "The current paid subscriptions now (never a complimentary one: those are complimentary_active). A paused one (the company is suspended) is only in paused; cancel_scheduled are the ones that end at the end of the period (they are also in active, trialing or past_due)",
             "properties": {
               "active": {
                 "type": "integer"
@@ -42995,6 +43634,10 @@
                 "type": "integer"
               }
             }
+          },
+          "complimentary_active": {
+            "type": "integer",
+            "description": "The current complimentary subscriptions now (plans the platform gave with POST /subscriptions), not paused. They are not in counts, plans, mrr, new_subscriptions nor churn. Added in 2.1p.2"
           },
           "plans": {
             "type": "array",
@@ -43033,7 +43676,7 @@
           },
           "new_subscriptions": {
             "type": "integer",
-            "description": "New paid subscriptions in the range: not one that started as a free trial (those are trials_started and, when they pay, trials_converted) and not one that replaces another because the owner bought another plan. New customers that pay in the range = new_subscriptions + trials_converted"
+            "description": "New paid subscriptions in the range: not a complimentary one, not one that started as a free trial (those are trials_started and, when they pay, trials_converted) and not one that replaces another because the owner bought another plan (unless the one replaced was complimentary: then it is a new paying customer). New customers that pay in the range = new_subscriptions + trials_converted"
           },
           "trials_started": {
             "type": "integer",
@@ -43052,7 +43695,7 @@
           },
           "churned": {
             "type": "integer",
-            "description": "Subscriptions that ended (canceled or expired) in the range. Not churn: a free trial that ended without ever paying, and a subscription that another plan bought by the same owner replaced (plan_replaced)"
+            "description": "Subscriptions that ended (canceled or expired) in the range. Not churn: a free trial that ended without ever paying, a subscription that another plan bought by the same owner replaced (plan_replaced), and a complimentary one"
           },
           "churned_by_reason": {
             "type": "object",
@@ -43108,7 +43751,7 @@
           },
           "active_at_start": {
             "type": "integer",
-            "description": "The paying subscriptions on the first day of the range (started before, not ended, past their trial): the base of churn_rate"
+            "description": "The paying subscriptions on the first day of the range (started before, not ended, past their trial, not complimentary): the base of churn_rate"
           },
           "churn_rate": {
             "type": [
@@ -43677,6 +44320,7 @@
           "available_after",
           "reason",
           "reference",
+          "action",
           "created_date"
         ],
         "properties": {
@@ -43710,6 +44354,13 @@
               "string",
               "null"
             ]
+          },
+          "action": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The action of spendCredits that held (reserve) or spent (consume) the credits, such as export_pdf; null for the rest (AI calls, plans, packs)"
           },
           "created_date": {
             "type": "string",

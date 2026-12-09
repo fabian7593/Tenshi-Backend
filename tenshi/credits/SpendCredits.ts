@@ -1,0 +1,86 @@
+import { Request, Response, NextFunction, RequestHandler as ExpressHandler } from "express";
+import HttpAction from "tenshi/helpers/HttpAction";
+import { ConstMessagesJson, ConstStatusJson } from "tenshi/consts/Const";
+import { isModuleActive } from "tenshi/modules/ModuleRegistry";
+import { outsideTransaction } from "tenshi/persistance/TransactionScope";
+import { insertLogBackend } from "tenshi/utils/logsUtils";
+import { insufficientCreditsData } from "tenshi/errors/RefusalReasons";
+import { creditService } from "tenshi/credits/CreditService";
+import { creditOwnerOf } from "tenshi/credits/CreditOwner";
+import { CreditError } from "tenshi/credits/CreditErrors";
+import { priceOfAction } from "tenshi/credits/CreditActions";
+
+/*
+    Phase 2.1p.2: spendCredits(code) charges the price of an action declared with declareCreditAction (tenshi/credits/CreditActions.ts)
+    from the credits of the owner (the user, or the active organization in multi-tenant mode). It goes after StartMiddleware (the JWT):
+
+        this.router.post("/reports/export", spendCredits("export_pdf"), handler);
+
+    or, in a route built with RequestHandlerBuilder, .spendCredits("export_pdf") (checked after the permission, like requireCredits).
+
+      before the action   the price in use is RESERVED (a hold in the wallet, its own transaction: two requests at once never both
+                          pass with credits for one). Not enough: 402 with data { reason: "insufficient_credits", action, credits }.
+      the answer is < 400 the reservation is charged (a "consume" row of the ledger with reference "action:<code>" and the name of the action)
+      the answer is >= 400, or the connection closed before the answer ended: the reservation is released (nothing is charged)
+
+    An action the platform turned off (is_active false) or that costs 0 is FREE: nothing is reserved nor charged. While the module
+    credits is off nothing is required either. A code that was never declared is a mistake of the code: 500 (it fails closed).
+    A reservation that is never settled (the process died) is freed by the job tenshi:credits after CREDITS.RESERVATION_MINUTES.
+*/
+
+/** What happened before the action: "free" (nothing reserved) or "reserved" (charged or released when the answer ends). */
+export type CreditSpendStart = "free" | "reserved";
+
+/**
+ * Reserves the price of [code] for the owner of [userId] and charges it, or releases it, when the answer [res] ends (see the top).
+ * Throws CreditError "insufficient_credits" when the owner has not enough, and an Error when [code] was never declared.
+ */
+export async function startCreditSpend(res: Response, userId: string, code: string): Promise<CreditSpendStart> {
+    if (!isModuleActive("credits")) return "free";
+    const price = await priceOfAction(code);
+    if (price === null) throw new Error(`spendCredits("${code.slice(0, 100)}"): the action was never declared (declareCreditAction)`);
+    if (!price.active || price.credits <= 0) return "free";
+    const owner = creditOwnerOf(userId);
+    if (owner === null) throw new CreditError("insufficient_credits", "There is no wallet to charge this action to");
+    // Its own transaction: the hold is visible to the other requests at once, and the work of the route can never roll it back
+    const reservation = await outsideTransaction(() => creditService().reserve(owner, price.credits, `action:${code}`, null));
+    let done = false;
+    const end = (charge: boolean) => {
+        if (done) return;
+        done = true;
+        const work = async (): Promise<unknown> => charge
+            ? creditService().settle(reservation.id, price.credits, price.name, `action:${code}`)
+            : creditService().release(reservation.id, "released");
+        // The answer already left: a failure here is logged (the job frees a hold that is never closed)
+        void outsideTransaction(work).catch((error: unknown) => insertLogBackend("spendCredits", "SpendCredits",
+            `The reservation ${reservation.id} of the action ${code} could not be ${charge ? "charged" : "released"}: ${error instanceof Error ? error.message : String(error)}`,
+            500, "ERROR", userId, null).catch(() => undefined));
+    };
+    res.once("finish", () => end(res.statusCode < 400));
+    res.once("close", () => end(false));
+    res.locals.creditSpend = { action: code, credits: price.credits, reservationId: reservation.id };
+    return "reserved";
+}
+
+/** The 402 of an action the owner cannot pay: data { reason: "insufficient_credits", action, credits }. */
+export async function answerInsufficientCredits(httpExec: HttpAction, code: string): Promise<any> {
+    const price = await priceOfAction(code).catch(() => null);
+    return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, httpExec.messageOf(ConstMessagesJson.CREDITS_INSUFFICIENT),
+        insufficientCreditsData({ action: code, credits: price?.credits ?? null }));
+}
+
+/** The middleware (see the top). */
+export function spendCredits(code: string): ExpressHandler {
+    return async (req: Request, res: Response, next: NextFunction) => {
+        const httpExec: HttpAction = res.locals.httpExec ?? new HttpAction(res);
+        const userId = res.locals.jwtData?.id;
+        if (userId === undefined || userId === null) return httpExec.unauthorizedError(ConstMessagesJson.INVALID_TOKEN);
+        try {
+            await startCreditSpend(res, String(userId), code);
+            return next();
+        } catch (error) {
+            if (error instanceof CreditError && error.code === "insufficient_credits") return answerInsufficientCredits(httpExec, code);
+            return httpExec.generalError(error, "spendCredits", "SpendCredits");
+        }
+    };
+}

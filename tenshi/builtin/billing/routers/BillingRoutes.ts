@@ -21,7 +21,7 @@ const PLAN_EXAMPLE = {
 const SUBSCRIPTION_EXAMPLE = {
     id: 41, user_id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", plan_code: "pro", status: "active", current_period_start: DATE, current_period_end: NEXT_MONTH,
     cancel_at_period_end: false, canceled_at: null, trial_ends_at: null, past_due_since: null, next_retry_at: null, grace_ends_at: null, renewal_attempts: 0,
-    ended_at: null, provider: "stripe", has_saved_payment_method: true, renews_automatically: true, renewal_notice_at: null, created_date: DATE,
+    ended_at: null, provider: "stripe", has_saved_payment_method: true, renews_automatically: true, renewal_notice_at: null, complimentary: false, ends_at: null, created_date: DATE,
 };
 /** The 409 every route that starts a payment can answer while another payment of the owner has no clear answer yet. */
 const BEING_VERIFIED = "While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data " +
@@ -65,7 +65,7 @@ export const SUBSCRIPTION_METRICS_PERMISSION = "subscription.metrics_read";
 const METRICS_EXAMPLE = {
     generated_at: DATE, tenancy: "multi", counted_by: "organization", range: { from: "2026-11-01T00:00:00.000Z", to: DATE }, mrr_past_due: "include",
     mrr: { USD: 12000, CRC: 450000 }, arr: { USD: 144000, CRC: 5400000 },
-    counts: { active: 18, trialing: 4, past_due: 2, cancel_scheduled: 3, paused: 1 },
+    counts: { active: 18, trialing: 4, past_due: 2, cancel_scheduled: 3, paused: 1 }, complimentary_active: 2,
     plans: [{ plan_code: "pro", plan_name: "Pro", subscribers: 14, mrr: { USD: 9800 } }, { plan_code: "business", plan_name: "Business", subscribers: 6, mrr: { USD: 2200, CRC: 450000 } }],
     new_subscriptions: 9, trials_started: 6, trials_converted: 4, conversion_rate: 0.6667,
     churned: 3, churned_by_reason: { too_expensive: 1, missing_features: 0, not_using: 1, switching: 0, other: 0, organization_closed: 0, admin: 0, provider_canceled: 0, unknown: 0, expired_unpaid: 1, expired: 0 },
@@ -99,7 +99,7 @@ const METRICS_EXAMPLE = {
  *   GET  /me/usage                      the quotas of the plan: used, remaining, when they reset
  *   GET  /subscriptions?user_id=&status=&plan_code=&organization_id=&q=      admin, module SUBSCRIPTION (GET_ALL)
  *   GET  /subscriptions/metrics?from=&to=&mrr_past_due=      the business metrics of the platform (subscription.metrics_read)
- *   POST /subscriptions { user_id | organization_id, plan_code, current_period_end? }   admin: assign a plan (CREATE)
+ *   POST /subscriptions { user_id | organization_id, plan_code, current_period_end? | forever? }   admin: give a complimentary plan (CREATE)
  *   PUT  /subscriptions/:id { plan_code?, current_period_end?, cancel_at_period_end?, status? }   admin (UPDATE)
  *   (multi-tenant: these routes are of the platform: the super admin, or a platform role acting outside every company, reaches the
  *   subscriptions of every company; anyone acting inside a company, its admin included, gets a 403)
@@ -176,9 +176,12 @@ class BillingRoutes extends GenericRoutes {
                 "(the fake provider, Tilopay, Stripe and PayPal say it); null is normal (a bank transfer, a provider that tells nothing). " +
                 "trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: " +
                 "a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization. " +
-                "A client workspace that its agency pays for (TENANCY.SUB_ACCOUNT_BILLING = parent) answers covered_by_agency: true, the plan of the agency, subscription null and no payment data; buying, changing or canceling there answers 409 covered_by_agency.",
+                "A client workspace that its agency pays for (TENANCY.SUB_ACCOUNT_BILLING = parent) answers covered_by_agency: true, the plan of the agency, subscription null and no payment data; buying, changing or canceling there answers 409 covered_by_agency. " +
+                "complimentary (2.1p.2) is true when the platform gave the plan (POST /subscriptions; in a covered workspace, when the plan of the agency is complimentary): nothing is charged, " +
+                "subscription.next_charge and renewal_notice_at are null and subscription.ends_at is the day it ends (null: no end). Renewing or changing it answers 409 complimentary; buying a plan " +
+                "(POST /me/subscription) replaces it with the paid one.",
             response: MY_SUBSCRIPTION,
-            responseExample: { plan: PLAN_EXAMPLE, subscription: CURRENT_SUBSCRIPTION_EXAMPLE, trial_available: false },
+            responseExample: { plan: PLAN_EXAMPLE, subscription: CURRENT_SUBSCRIPTION_EXAMPLE, trial_available: false, complimentary: false },
         });
         this.describe("post", "/me/subscription", {
             summary: "Start the payment of a plan (or its free trial)",
@@ -331,13 +334,17 @@ class BillingRoutes extends GenericRoutes {
             response: SUBSCRIPTION_METRICS, responseExample: METRICS_EXAMPLE,
         });
         this.describe("post", admin, {
-            summary: "Assign a plan to a company (multi-tenant) or a user (single) without a payment (admin)",
-            description: "Multi-tenant mode: the body is { organization_id, plan_code, current_period_end? } and the plan goes to THAT company (its owner is recorded as the payer), never to the active company of the caller; " +
+            summary: "Give a complimentary plan to a company (multi-tenant) or a user (single): no payment, ever (admin)",
+            description: "Multi-tenant mode: the body is { organization_id, plan_code, current_period_end? | forever? } and the plan goes to THAT company (its owner is recorded as the payer), never to the active company of the caller; " +
                 "without organization_id it is a 400. A route of the platform (the super admin, or a platform role outside every company, may name any company; anyone acting inside a company gets a 403). 404 when the company does not exist, 409 organization_closed " +
-                "when it is closed. The audit says via platform when the company is not the active one. Single mode: { user_id, plan_code, current_period_end? }.",
-            response: SUBSCRIPTION_ROW, responseExample: SUBSCRIPTION_ROW_EXAMPLE,
+                "when it is closed. The audit says via platform when the company is not the active one. Single mode: { user_id, plan_code, current_period_end? | forever? }. " +
+                "2.1p.2: the plan is COMPLIMENTARY (the comped plans of Chargebee and Recurly): complimentary true, never charged, never past_due, no notice to pay, out of the revenue metrics. " +
+                "forever: true renews it by itself, free, each period until the platform ends it; current_period_end (a future date) ends it that day; with neither it ends at the end of one period of the plan. " +
+                "Both together, a date in the past or a forever that is not a boolean answer 400 with data.errors. When it ends the owner is on the default plan (the plan fit pauses what no longer fits). " +
+                "Each free period gives the credits of the plan. The current subscription of the owner ends now (a paid one counts as churn with reason admin). An agency in parent billing covers its workspaces with it.",
+            response: SUBSCRIPTION_ROW, responseExample: { ...SUBSCRIPTION_ROW_EXAMPLE, provider: null, has_saved_payment_method: false, renews_automatically: false, complimentary: true },
             body: ASSIGN_SUBSCRIPTION_BODY,
-            example: { organization_id: "{{organization_id}}", plan_code: "pro" },
+            example: { organization_id: "{{organization_id}}", plan_code: "pro", forever: true },
         });
         this.describe("put", `${admin}/:id`, {
             summary: "Change the plan, the end of the period, the cancel at period end or the status of a subscription (admin)",

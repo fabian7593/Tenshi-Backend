@@ -186,6 +186,9 @@ describeWithDb('e2e: plan fit (409 on a voluntary downgrade, pause on cancel, pa
         orgs.C1 = company.body.data.id;
         await go('owner1', orgs.C1);
         await platformPlan(orgs.C1, PLANS.team);
+        // 2.1p.2: a plan the platform gives is complimentary, and a complimentary plan has nothing to change (409 complimentary).
+        // The owner of C1 moves its plan by itself in the first test, so here it is a paid plan (as if it had been bought).
+        await sql('UPDATE subscriptions SET complimentary = 0 WHERE id = ?', [await currentSubscriptionOf(orgs.C1)]);
         for (const who of ['m1', 'm2']) {
             const added = await api().post('/organization_member/add').set(as('owner1')).send({ user_id: ids[who], role_code: MEMBER });
             expect({ status: added.status, body: added.body.data }).toEqual(expect.objectContaining({ status: 200 }));

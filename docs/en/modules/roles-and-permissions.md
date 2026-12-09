@@ -209,7 +209,7 @@ flowchart TD
 
 | Scope | Permissions |
 |-------|-------------|
-| `platform` | `user.*`, `audit.get_all`, `role.manage`, `role.assign`, `session.*`, `organization.get_all`, `plan.*`, `plan_price.*`, `coupon.*`, `subscription.*` (gifting or extending a plan), `credits.*`, `credit_pack.*`, `ai_credit_rate.*`, `cache.*`, `job.*`, `webhook.*`, `payment.*`, `embeddings.*`, `ai_prompt.*`, `mcp.*`, `document.*`, `notification.*`, `ui.audit`, `ui.roles`, `ui.sessions`, the rest of the modules without tenant entities |
+| `platform` | `user.*`, `audit.get_all`, `role.manage`, `role.assign`, `session.*`, `organization.get_all`, `plan.*`, `plan_price.*`, `coupon.*`, `subscription.*` (gifting or extending a plan), `credits.*`, `credit_pack.*`, `ai_credit_rate.*`, `credit_action_price.*` (what each action costs in credits), `cache.*`, `job.*`, `webhook.*`, `payment.*`, `embeddings.*`, `ai_prompt.*`, `mcp.*`, `document.*`, `notification.*`, `ui.audit`, `ui.roles`, `ui.sessions`, the rest of the modules without tenant entities |
 | `organization` | `organization.update`, `organization.invite`, `organization.member_read`, `organization.member_manage`, `organization.billing`, `ui.organizations`, `role.get_all`, `ai.*`, `rag.*`, `upload.*` |
 | `organization`, only the owner | `organization.close`, `organization.transfer` |
 

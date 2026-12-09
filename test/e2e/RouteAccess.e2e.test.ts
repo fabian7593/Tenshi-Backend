@@ -85,6 +85,7 @@ const LOGIN_ONLY: Record<string, string> = {
     'GET /privacy/export': 'the export of the own data',
     'GET /features': 'the features of the plan of the person',
     'POST /examples/quota/export':'the sample route of the quotas (the plan limit is the guard)',
+    'POST /examples/credits/export': 'the sample route of spendCredits (the credits of the own wallet are the guard)',
     'POST /uploads/files': 'the resumable upload (tus): the rows belong to the user and the company of the token',
     'PATCH /uploads/files/{id}': 'the resumable upload (tus): the rows belong to the user and the company of the token',
     'HEAD /uploads/files/{id}': 'the resumable upload (tus): the rows belong to the user and the company of the token',
@@ -124,7 +125,7 @@ const ORGANIZATION_KEYS: Record<string, string> = {
 
 /** Actions on what belongs to the platform or to every company: they must never be "organization" (the hole of 2.1k.3). */
 const PLATFORM_ACTIONS = [
-    /^plan\./, /^plan_price\./, /^coupon\./, /^subscription\./, /^credit_pack\./, /^ai_credit_rate\./, /^credits\./,
+    /^plan\./, /^plan_price\./, /^coupon\./, /^subscription\./, /^credit_pack\./, /^ai_credit_rate\./, /^credit_action_price\./, /^credits\./,
     /^user\./, /^role\.(assign|manage)$/, /^payment\./, /^webhook\./, /^job\./, /^cache\./, /^audit\./, /^log\./,
     /^organization\.(get_all|suspend|support_access)$/, /^embeddings\./, /^session\./, /^send_mail\./,
 ];

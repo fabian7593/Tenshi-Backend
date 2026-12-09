@@ -74,13 +74,15 @@ describeWithDb('e2e: two-factor authentication with TOTP (setup, login challenge
     const verify = (challenge: string, code: string) => api().post('/auth/2fa/verify').set('x-api-key', apiKey).send({ challenge, code });
 
     /** Logs in, sets up and confirms 2FA; answers the secret and the recovery codes. */
-    async function enable(who: string): Promise<{ secret: Buffer; recoveryCodes: string[]; token: string }> {
+    async function enable(who: string): Promise<{ secret: Buffer; recoveryCodes: string[]; token: string; used: string }> {
         const token = (await login(who)).body.data.access_token;
         const setup = await api().post('/auth/2fa/setup').set(bearer(token));
         const secret = base32Decode(setup.body.data.secret);
-        const confirm = await api().post('/auth/2fa/confirm').set(bearer(token)).send({ code: codeAt(secret) });
+        // The code the confirm used (kept: the 30 s period may roll over before the next request)
+        const used = codeAt(secret);
+        const confirm = await api().post('/auth/2fa/confirm').set(bearer(token)).send({ code: used });
         expect(confirm.status).toBe(200);
-        return { secret, recoveryCodes: confirm.body.data.recovery_codes, token };
+        return { secret, recoveryCodes: confirm.body.data.recovery_codes, token, used };
     }
 
     it('setup answers the otpauth URI (2FA stays off), confirm turns it on with 10 recovery codes', async () => {
@@ -117,7 +119,7 @@ describeWithDb('e2e: two-factor authentication with TOTP (setup, login challenge
 
     it('a login with 2FA answers a challenge, not the tokens; verify gives the tokens once', async () => {
         await createUser('login');
-        const { secret } = await enable('login');
+        const { secret, used } = await enable('login');
 
         const first = await login('login');
         expect(first.status).toBe(200);
@@ -127,7 +129,7 @@ describeWithDb('e2e: two-factor authentication with TOTP (setup, login challenge
         const wrong = await verify(first.body.data.challenge, '12345');
         expect(wrong.status).toBe(401);
         // The next code of the app (the current one was used by the confirm: never twice)
-        expect((await verify(first.body.data.challenge, codeAt(secret))).status).toBe(401);
+        expect((await verify(first.body.data.challenge, used)).status).toBe(401);
         const ok = await verify(first.body.data.challenge, codeAt(secret, 1));
         expect(ok.status).toBe(200);
         expect(ok.body.data.access_token).toEqual(expect.any(String));

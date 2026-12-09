@@ -49,6 +49,8 @@ export interface RouteDescription {
     noBody?: boolean;
     /** Headers the route reads besides the security ones ("Idempotency-Key"). Required unless it says false */
     headers?: Record<string, HeaderDescription>;
+    /** 2.1p.2: the action whose price in credits a route with the middleware spendCredits(code) charges (the document adds the 402) */
+    creditAction?: string;
 }
 
 /** A header of a route (see RouteDescription.headers). */
