@@ -87,7 +87,7 @@ class AgencyRoutes extends GenericRoutes {
                 "(the limits of the plan are per workspace). With billing parent the plan shown is the one of the agency and covered_by_agency is true.",
             query: page, response: CLIENT_OVERVIEW,
             responseExample: {
-                totals: { clients: 1, by_status: { active: 1 }, members: 3, by_plan: [{ plan_code: "agency", count: 1 }] },
+                totals: { clients: 1, by_status: { active: 1 }, members: 3, by_plan: [{ plan_code: "agency", plan_name: "Agency", count: 1 }] },
                 items: [{ id: clientId, name: "Acme Bakery", status: "active", transferred: false, covered_by_agency: true, members: { used: 3, limit: 10 },
                           plan: { code: "agency", name: "Agency" }, subscription_status: null, created_date: "2026-01-15T10:30:00.000Z" }],
             },

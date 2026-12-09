@@ -5,6 +5,7 @@ import { Organization } from "@TenshiJS/entity/Organization";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
 import JWTObject from "@TenshiJS/objects/JWTObject";
 import { actorOf } from "@TenshiJS/rbac/RoleGuard";
+import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { TenantRequiredError } from "@TenshiJS/tenancy/TenantContext";
 import OrganizationDTO from "@TenshiJS/builtin/organization/dtos/OrganizationDTO";
 import { OrganizationService } from "@TenshiJS/builtin/organization/services/OrganizationService";
@@ -111,7 +112,10 @@ export default class OrganizationController extends ActionController {
     async myOrganizations(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
             const memberships = await this.organizations.mine(viewer.userId);
-            return httpExec.successAction(memberships.map(item => OrganizationService.toResponse(item, jwt.org ?? null)),
+            // The name of each role as that company sees it (a role of its own included): the screens show it, never the code
+            const roles = getPermissionService();
+            const names = await Promise.all(memberships.map(async item => (await roles.roleOf(item.roleCode, item.id))?.name ?? null));
+            return httpExec.successAction(memberships.map((item, index) => OrganizationService.toResponse(item, jwt.org ?? null, names[index])),
                 ConstMessagesJson.MY_ORGANIZATIONS);
         });
     }

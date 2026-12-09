@@ -407,6 +407,7 @@ export interface MyOrganization {
     suspended_reason: string | null;
     name: string;
     role_code: string;
+    role_name: string | null;
     last_used_at: string | null;
     current: boolean;
 }
@@ -763,7 +764,7 @@ export interface ClientAssignment {
 }
 
 export interface ClientOverview {
-    totals: { clients: number; by_status: Record<string, unknown>; members: number; by_plan: Array<{ plan_code: string | null; count: number }> };
+    totals: { clients: number; by_status: Record<string, unknown>; members: number; by_plan: Array<{ plan_code: string | null; plan_name: string | null; count: number }> };
     items: Array<ClientOverviewItem>;
 }
 

@@ -13010,6 +13010,7 @@
                       "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
                       "name": "Example Inc.",
                       "role_code": "owner",
+                      "role_name": "Owner",
                       "last_used_at": "2026-12-01T09:00:00.000Z",
                       "current": true,
                       "status": "active",
@@ -22182,6 +22183,7 @@
                       "by_plan": [
                         {
                           "plan_code": "agency",
+                          "plan_name": "Agency",
                           "count": 1
                         }
                       ]
@@ -38390,6 +38392,7 @@
           "organization_id",
           "name",
           "role_code",
+          "role_name",
           "last_used_at",
           "current",
           "status",
@@ -38420,6 +38423,13 @@
           "role_code": {
             "type": "string",
             "description": "Its role in that organization"
+          },
+          "role_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of that role, as that organization sees it (its own roles included); null when the role no longer exists. Show this, never the code"
           },
           "last_used_at": {
             "type": [
@@ -40854,6 +40864,7 @@
                   "type": "object",
                   "required": [
                     "plan_code",
+                    "plan_name",
                     "count"
                   ],
                   "properties": {
@@ -40862,6 +40873,13 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "plan_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The name of the plan (null without a plan or when it no longer exists): show this, never the code"
                     },
                     "count": {
                       "type": "integer"

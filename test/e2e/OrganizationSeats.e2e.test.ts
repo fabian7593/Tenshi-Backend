@@ -149,6 +149,9 @@ describeWithDb('e2e: seats of the plan (members + pending invitations)', () => {
         expect(refused.status).toBe(402);
         expect(refused.body.data).toEqual(expect.objectContaining({ reason: 'seats_limit', metric: 'members', limit: 3, used: 3, members: 1, invitations: 2, plan: PLAN }));
         expect(await seatsUsed()).toBe(3);
+        // GET /me/usage shows the same count the limit checks (a stock, not a counter of what was consumed)
+        const usage = (await api().get('/me/usage').set(as('owner'))).body.data;
+        expect(usage.metrics).toContainEqual(expect.objectContaining({ metric: 'members', limit: 3, used: 3, remaining: 0 }));
         // Adding an existing account directly is refused too
         const added = await api().post('/organization_member/add').set(as('owner')).send({ user_id: ids.ben });
         expect(added.status).toBe(402);

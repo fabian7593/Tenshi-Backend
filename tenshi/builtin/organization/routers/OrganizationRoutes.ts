@@ -78,7 +78,7 @@ class OrganizationRoutes extends GenericRoutes {
             summary: "The organizations where the user is an active member",
             description: "A company the platform suspended is listed with status suspended (switching into it answers 403 organization_suspended); suspended_reason is told to its owner only.",
             response: { type: "array", items: MY_ORGANIZATION },
-            responseExample: [{ organization_id: orgExample.id, name: "Example Inc.", role_code: "owner", last_used_at: "2026-12-01T09:00:00.000Z", current: true, status: "active", suspended_reason: null }],
+            responseExample: [{ organization_id: orgExample.id, name: "Example Inc.", role_code: "owner", role_name: "Owner", last_used_at: "2026-12-01T09:00:00.000Z", current: true, status: "active", suspended_reason: null }],
         });
         this.describe("delete", `${base}/delete`, {
             summary: "Close the organization: on the last paid day when a period is paid ahead, at once otherwise",

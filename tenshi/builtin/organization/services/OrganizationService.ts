@@ -226,10 +226,10 @@ export class OrganizationService {
         return { organization_id: organizationId, left: true };
     }
 
-    /** The answer of GET /me/organizations ([current] marks the organization of the token). */
-    static toResponse(membership: MyMembership, current: string | null): any {
+    /** The answer of GET /me/organizations ([current] marks the organization of the token; [roleName] is the name of its role there). */
+    static toResponse(membership: MyMembership, current: string | null, roleName: string | null): any {
         return {
-            organization_id: membership.id, name: membership.name, role_code: membership.roleCode,
+            organization_id: membership.id, name: membership.name, role_code: membership.roleCode, role_name: roleName,
             last_used_at: membership.lastUsedAt, current: membership.id === current,
             status: membership.status,
             // Only the owner of a suspended company is told why

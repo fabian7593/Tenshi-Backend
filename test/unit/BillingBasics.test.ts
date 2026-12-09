@@ -11,6 +11,9 @@ import { buildSnapshot, parseProviderPriceIds, PlanCatalog, setPlanCatalogForTes
 import { problemsOfLegacyPlan, SAMPLE_PLANS } from '@TenshiJS/billing/PlanSeeder';
 import { QuotaService } from '@TenshiJS/billing/QuotaService';
 import { requireQuota } from '@TenshiJS/billing/QuotaMiddleware';
+import { liveCounterOf, registerLiveUsage } from '@TenshiJS/billing/LiveUsage';
+import { setTenancyModeForTests } from '@TenshiJS/tenancy/Tenancy';
+import { runWithTenant } from '@TenshiJS/tenancy/TenantContext';
 import { PendingEvents, subscriptionEvent } from '@TenshiJS/billing/BillingEvents';
 import { assertTransition, canTransition, FINAL_PAYMENT_STATUSES, isPaymentStatus, PAYMENT_TRANSITIONS } from '@TenshiJS/payments/PaymentStateMachine';
 import { newPaymentReference, paymentEvent, storedNextAction } from '@TenshiJS/payments/PaymentService';
@@ -244,6 +247,27 @@ describe('quotas: the service and requireQuota', () => {
         const broken = new QuotaService({ consume: async () => { throw new Error('db down'); } } as any, async () => 'free');
         expect((await run(broken, { id: 'u4' })).res.statusCode).toBe(500);
         expect((await run(service('free').quotas, { id: 'u5' }, 'unlimited_metric')).res.headers['x-quota-limit']).toBeUndefined();
+    });
+
+    it('a stock of an organization (its seats) is counted as it is now, never from a consumption counter', async () => {
+        const { counters, quotas } = service('free');
+        snapshot.byCode.get('free')!.limits.live_seats_test = 5;
+        counters.counts.set(`org-1|live_seats_test|${periodKey(metricPeriod('live_seats_test'))}`, 99);
+        registerLiveUsage('live_seats_test', async (organizationId) => (organizationId === 'org-1' ? 3 : 0));
+        try {
+            setTenancyModeForTests('multi');
+            const inside = await runWithTenant('org-1', () => quotas.usageOf('u1'));
+            expect(inside.metrics).toContainEqual(expect.objectContaining({ metric: 'live_seats_test', limit: 5, used: 3, remaining: 2 }));
+            // A metric without a counter still comes from the consumption counters
+            expect(inside.metrics).toContainEqual(expect.objectContaining({ metric: 'matches_per_week', used: 0 }));
+            setTenancyModeForTests('single');
+            // Single mode has no organization: the counter of the user, as before
+            expect((await quotas.usageOf('org-1')).metrics).toContainEqual(expect.objectContaining({ metric: 'live_seats_test', used: 99 }));
+        } finally {
+            setTenancyModeForTests(null);
+            delete snapshot.byCode.get('free')!.limits.live_seats_test;
+        }
+        expect(liveCounterOf('not_a_stock')).toBeUndefined();
     });
 });
 

@@ -78,7 +78,7 @@ export const CLIENT_OVERVIEW = namedSchema("ClientOverview", {
                 clients: { type: "integer" },
                 by_status: { type: "object", additionalProperties: { type: "integer" }, description: "Workspaces per state (active, suspended, closed)" },
                 members: { type: "integer", description: "Active members of all the workspaces together" },
-                by_plan: { type: "array", items: { type: "object", required: ["plan_code", "count"], properties: { plan_code: maybeText(), count: { type: "integer" } } } },
+                by_plan: { type: "array", items: { type: "object", required: ["plan_code", "plan_name", "count"], properties: { plan_code: maybeText(), plan_name: maybeText("The name of the plan (null without a plan or when it no longer exists): show this, never the code"), count: { type: "integer" } } } },
             },
         },
         items: { type: "array", items: OVERVIEW_ITEM },

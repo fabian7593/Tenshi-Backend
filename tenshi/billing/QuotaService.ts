@@ -3,6 +3,7 @@ import { getPlan, hasBetterPlan, limitOf } from "tenshi/billing/Plans";
 import { metricPeriod, periodKey, periodResetsAt, QuotaPeriod } from "tenshi/billing/Periods";
 import { planCodeOf } from "tenshi/features/FeatureFlags";
 import { billingOwnerOf } from "tenshi/billing/BillingOwner";
+import { liveCounterOf } from "tenshi/billing/LiveUsage";
 
 /*
     How much a user may do of something per period, from the limits of its plan:
@@ -67,14 +68,24 @@ export class QuotaService {
         await this.repository.release(billingOwnerOf(userId).ownerId, metric, periodKey(metricPeriod(metric), now), amount);
     }
 
-    /** The use of every limited metric of the user's plan (GET /me/usage). */
+    /**
+     * The use of every limited metric of the user's plan (GET /me/usage). A stock of an organization (its seats, the client
+     * workspaces of an agency) is counted as it is now, by the counter its module registered (tenshi/billing/LiveUsage.ts),
+     * the same count its limit checks; everything else comes from the consumption counters.
+     */
     async usageOf(userId: string, now: Date = new Date()): Promise<{ plan: string; metrics: Array<Omit<QuotaResult, "allowed" | "upgradeAvailable" | "plan">> }> {
         const plan = (await this.planOf(userId)) ?? "";
-        const limits = (await getPlan(plan))?.limits ?? {};
+        const limits = Object.entries((await getPlan(plan))?.limits ?? {});
+        if (limits.length === 0) return { plan, metrics: [] };
+        const owner = billingOwnerOf(userId);
         const metrics = [];
-        for (const [metric, limit] of Object.entries(limits)) {
+        for (const [metric, limit] of limits) {
             const period = metricPeriod(metric);
-            const used = await this.repository.countOf(billingOwnerOf(userId).ownerId, metric, periodKey(period, now));
+            // A stock belongs to an organization: in single mode (no tenant) every metric is a counter
+            const live = owner.tenantId === null ? undefined : liveCounterOf(metric);
+            const used = live !== undefined && owner.tenantId !== null
+                ? await live(owner.tenantId)
+                : await this.repository.countOf(owner.ownerId, metric, periodKey(period, now));
             metrics.push({ metric, period, limit, used, remaining: Math.max(0, limit - used), resetsAt: periodResetsAt(period, now) });
         }
         return { plan, metrics };

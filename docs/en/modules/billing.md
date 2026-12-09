@@ -111,6 +111,13 @@ The answer has the payment (`status: succeeded`, `amount: 700`, see the payments
 }
 ```
 
+Most metrics are **counters** of what was consumed in the period (`consumeQuota`). Two are a **stock** of the organization,
+counted as they are now: `members` (its seats: active members plus pending invitations) and `client_workspaces` (the
+workspaces an agency still owns). Their limit is checked where the rows are made, and `GET /me/usage` shows that same count:
+the module that owns the rows registers how to count them (`registerLiveUsage` in `tenshi/billing/LiveUsage.ts`). A metric
+of your own that is a stock (projects that exist, say) can do the same; without a counter it is read from the consumption
+counters. Single mode has no organization, so every metric is a counter there.
+
 **Admin: a plan and a price.** The admin needs the permissions `plan.*` and `plan_price.*` (a customer gets `403`).
 
 ```bash

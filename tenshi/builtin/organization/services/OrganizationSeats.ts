@@ -5,6 +5,8 @@ import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
 import { defaultPlanCode, getPlan, hasBetterPlan, limitOf } from "@TenshiJS/billing/Plans";
 import { coveringAgencyOf } from "@TenshiJS/tenancy/AgencyAccess";
 import { SubscriptionRepository } from "@TenshiJS/billing/SubscriptionRepository";
+import { registerLiveUsage } from "@TenshiJS/billing/LiveUsage";
+import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
 /*
@@ -53,19 +55,31 @@ export async function planOf(organizationId: string): Promise<string | null> {
     return current && (await getPlan(current.plan_code)) ? current.plan_code : defaultPlanCode();
 }
 
-/** The seats of a company now (two grouped counts, no row per member). */
-export async function seatsOf(manager: EntityManager, organizationId: string): Promise<SeatsInfo> {
+/** The active members and the pending invitations of a company now (two grouped counts, no row per member). */
+async function seatCount(manager: EntityManager, organizationId: string): Promise<{ members: number; invitations: number }> {
     const [members] = await manager.query(
         "SELECT COUNT(*) AS n FROM organization_members WHERE organization_id = ? AND status = 'active' AND is_deleted = 0", [organizationId]);
     const [invitations] = await manager.query(
         "SELECT COUNT(*) AS n FROM organization_invitations WHERE organization_id = ? AND status = 'pending' AND expires_at > ? AND is_deleted = 0", [organizationId, new Date()]);
+    return { members: Number(members.n), invitations: Number(invitations.n) };
+}
+
+/** The seats of a company now. */
+export async function seatsOf(manager: EntityManager, organizationId: string): Promise<SeatsInfo> {
+    const { members, invitations } = await seatCount(manager, organizationId);
     const plan = await planOf(organizationId);
     const limit = await limitOf(plan, SEATS_METRIC);
     return {
-        limit, used: Number(members.n) + Number(invitations.n), members: Number(members.n), invitations: Number(invitations.n), plan,
+        limit, used: members + invitations, members, invitations, plan,
         upgrade_available: limit !== null && await hasBetterPlan(plan, SEATS_METRIC),
     };
 }
+
+// GET /me/usage shows the seats as they are now: the same count the limit checks, not a counter of what was consumed
+registerLiveUsage(SEATS_METRIC, async (organizationId) => {
+    const { members, invitations } = await seatCount((await Database.getInstance()).manager, organizationId);
+    return members + invitations;
+});
 
 /**
  * Refuses (SeatsLimitError, 402) when [adding] more seats would go past the limit. Call it INSIDE the transaction that

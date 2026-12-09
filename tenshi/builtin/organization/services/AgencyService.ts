@@ -17,6 +17,7 @@ import { runWithTenant } from "@TenshiJS/tenancy/TenantContext";
 import { EnterableClient, agencyAccessOf, agencyEnabled, enterableClientsOf, isAgencyTeamOf, subAccountBilling } from "@TenshiJS/tenancy/AgencyAccess";
 import { markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
 import { getPlan, isPurchasable, planCatalog } from "@TenshiJS/billing/Plans";
+import { registerLiveUsage } from "@TenshiJS/billing/LiveUsage";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
 import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionService";
 import { OrganizationMemberRepository, OrganizationRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
@@ -46,6 +47,19 @@ import { assertCanOwnAnother } from "@TenshiJS/builtin/organization/services/Org
 
 /** The metric of the plan that caps the client workspaces an agency may have while its subscription pays for them. */
 export const CLIENT_WORKSPACES_METRIC = "client_workspaces";
+
+/**
+ * The client workspaces the agency [agencyId] still owns, whoever pays for them (a workspace that pays for itself is still
+ * one more tenant): not handed over, not closed.
+ */
+export async function clientWorkspacesOf(manager: EntityManager, agencyId: string): Promise<number> {
+    const [row] = await manager.query(
+        "SELECT COUNT(*) AS n FROM organizations WHERE parent_id = ? AND transferred_at IS NULL AND status <> 'closed' AND is_deleted = 0", [agencyId]);
+    return Number(row?.n ?? 0);
+}
+
+// GET /me/usage shows the workspaces as they are now: the same count the limit checks, not a counter of what was consumed
+registerLiveUsage(CLIENT_WORKSPACES_METRIC, async (agencyId) => clientWorkspacesOf((await Database.getInstance()).manager, agencyId));
 
 /** The numbers of a refusal for the limit of client workspaces. */
 export interface ClientLimitInfo {
@@ -116,7 +130,7 @@ export interface OverviewTotals {
     clients: number;
     by_status: Record<string, number>;
     members: number;
-    by_plan: Array<{ plan_code: string | null; count: number }>;
+    by_plan: Array<{ plan_code: string | null; plan_name: string | null; count: number }>;
 }
 
 /** What the client sees of the agency after a transfer. */
@@ -190,10 +204,7 @@ export class AgencyService {
      * agency locked.
      */
     private async assertClientWorkspaceFree(manager: EntityManager, agencyId: string): Promise<void> {
-        // The workspaces the agency still owns count, whoever pays for them: a workspace that pays for itself is still one more tenant
-        const [row] = await manager.query(
-            "SELECT COUNT(*) AS n FROM organizations WHERE parent_id = ? AND transferred_at IS NULL AND status <> 'closed' AND is_deleted = 0", [agencyId]);
-        const used = Number(row?.n ?? 0);
+        const used = await clientWorkspacesOf(manager, agencyId);
         if (!isModuleActive("billing")) {
             const cap = ConfigManager.getInstance().getConfig().TENANCY.MAX_CLIENT_WORKSPACES;
             if (cap > 0 && used >= cap) {
@@ -290,11 +301,14 @@ export class AgencyService {
                 created_date: isoOf(row.created_date),
             });
         }
+        // The name of each plan travels with its code: the screens show the name, never the code
+        const byPlan = await Promise.all([...plans.entries()].map(async ([plan_code, count]) =>
+            ({ plan_code, plan_name: plan_code === null ? null : (await getPlan(plan_code))?.name ?? null, count })));
         return {
             total: all.length, items,
             totals: {
                 clients: all.length, by_status: byStatus, members: Number(members?.n ?? 0),
-                by_plan: [...plans.entries()].map(([plan_code, count]) => ({ plan_code, count })).sort((a, b) => b.count - a.count),
+                by_plan: byPlan.sort((a, b) => b.count - a.count),
             },
         };
     }

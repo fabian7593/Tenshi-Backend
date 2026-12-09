@@ -49,13 +49,14 @@ export const ORGANIZATION_LIST_ROW = namedSchema("OrganizationListRow", {
 /** A row of GET /me/organizations. */
 export const MY_ORGANIZATION = namedSchema("MyOrganization", {
     type: "object",
-    required: ["organization_id", "name", "role_code", "last_used_at", "current", "status", "suspended_reason"],
+    required: ["organization_id", "name", "role_code", "role_name", "last_used_at", "current", "status", "suspended_reason"],
     properties: {
         organization_id: text(),
         status: { type: "string", enum: ["active", "suspended"], description: "suspended: the platform stopped the company; it is listed so the person knows why they cannot enter, but switching into it answers 403 organization_suspended" },
         suspended_reason: maybeText("Why it is suspended; only the owner of the company is told (null for everyone else and when it is not suspended)"),
         name: text(),
         role_code: text("Its role in that organization"),
+        role_name: maybeText("The name of that role, as that organization sees it (its own roles included); null when the role no longer exists. Show this, never the code"),
         last_used_at: maybeDate(),
         current: { type: "boolean", description: "true: the organization of the token" },
     },

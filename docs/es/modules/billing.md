@@ -112,6 +112,14 @@ La respuesta trae el pago (`status: succeeded`, `amount: 700`, mira la guía de 
 }
 ```
 
+La mayoría de las métricas son **contadores** de lo consumido en el período (`consumeQuota`). Dos son un **inventario** de
+la organización, contado como está ahora: `members` (sus asientos: miembros activos más invitaciones pendientes) y
+`client_workspaces` (los espacios que una agencia todavía tiene). Su límite se revisa donde se crean las filas, y
+`GET /me/usage` muestra esa misma cuenta: el módulo dueño de las filas registra cómo contarlas (`registerLiveUsage` en
+`tenshi/billing/LiveUsage.ts`). Una métrica tuya que sea un inventario (los proyectos que existen, por ejemplo) puede hacer
+lo mismo; sin contador se lee de los contadores de consumo. El modo single no tiene organización, así que ahí toda métrica
+es un contador.
+
 **Admin: un plan y un precio.** El admin necesita los permisos `plan.*` y `plan_price.*` (un cliente recibe `403`).
 
 ```bash

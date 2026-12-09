@@ -80,6 +80,9 @@ describeWithDb('e2e B6: the answers of the organizations keep the typed contract
         const mine = await api().get('/me/organizations').set(as('owner'));
         expect(mine.status).toBe(200);
         expect(mine.body.data[0]).toEqual(expect.objectContaining({ organization_id: orgId, role_code: expect.any(String), current: false }));
+        // The name of the role travels with its code: the switcher of companies shows the name, never the code
+        expect(mine.body.data[0].role_name).toEqual(expect.any(String));
+        expect(mine.body.data[0].role_name).not.toBe('');
         fits(mine.body, '/me/organizations', 'get');
 
         const switched = await api().post('/me/organization').set(as('owner')).send({ organization_id: orgId });

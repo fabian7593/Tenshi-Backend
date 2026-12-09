@@ -55,11 +55,15 @@ curl -X POST http://localhost:3000/organization/add \
   "status": { "id": 1, "message": "Success", "http_code": 200 },
   "data": [
     { "organization_id": "52a8713a-14e3-41fe-817f-1570202c51af", "name": "Acme",
-      "role_code": "org_owner", "last_used_at": null, "current": false }
+      "role_code": "org_owner", "role_name": "Organization owner", "last_used_at": null, "current": false,
+      "status": "active", "suspended_reason": null }
   ],
   "info": "Your organizations"
 }
 ```
+
+Show `role_name` (the name of the role as that company sees it, its own roles included), never `role_code`: a code like
+`org_owner` or `CUSTOMER` means nothing to a person. It is `null` only when the role no longer exists.
 
 **Step 2. Enter it.** The answer has **new tokens**; the old ones are closed.
 

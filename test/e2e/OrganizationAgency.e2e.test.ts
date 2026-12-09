@@ -297,6 +297,9 @@ describeWithDb('e2e: the agency shape (client workspaces, team access by rules, 
         expect(list.status).toBe(200);
         expect(list.body.data.map((item: any) => item.id)).toEqual([orgs.W1]);
         fits(list.body, '/organization/clients', 'get');
+        // GET /me/usage shows the workspaces the agency holds now: the same count the limit checks
+        const usage = (await api().get('/me/usage').set(as('agOwner'))).body.data;
+        expect(usage.metrics).toContainEqual(expect.objectContaining({ metric: 'client_workspaces', used: 1 }));
     });
 
     it('anti-escalation by rule: nobody writes a rule for their own level or higher, nor gives the owner role, nor a role of their level or above', async () => {
@@ -350,6 +353,7 @@ describeWithDb('e2e: the agency shape (client workspaces, team access by rules, 
         expect(Number((await sql('SELECT COUNT(*) AS n FROM organization_members WHERE organization_id = ?', [orgs.W1]))[0].n)).toBe(0);
         const mine = await api().get('/me/organizations').set(as('agOwner'));
         expect(mine.body.data.map((item: any) => item.organization_id)).toEqual([orgs.A]);
+        expect(mine.body.data[0].role_name).toEqual(expect.any(String));
 
         await new Promise(resolve => setTimeout(resolve, 300));
         const [audit] = await sql("SELECT actor_id, changes, is_security FROM audit_logs WHERE action = 'organization.client_entered' AND entity_id = ?", [orgs.W1]);
@@ -535,6 +539,11 @@ describeWithDb('e2e: the agency shape (client workspaces, team access by rules, 
         expect(overviewA.status).toBe(200);
         expect(overviewA.body.data.items.map((item: any) => item.id)).toEqual([orgs.W1]);
         expect(overviewA.body.data.totals).toEqual(expect.objectContaining({ clients: 1, members: 2 }));
+        // Each plan of the totals says its name next to its code (the screens show the name)
+        for (const item of overviewA.body.data.totals.by_plan) {
+            expect(Object.keys(item).sort()).toEqual(['count', 'plan_code', 'plan_name']);
+            if (item.plan_code !== null) expect(typeof item.plan_name).toBe('string');
+        }
         fits(overviewA.body, '/organization/clients/overview', 'get');
         const overviewB = await api().get('/organization/clients/overview').set(as('bOwner'));
         expect(overviewB.body.data.items.map((item: any) => item.id)).toEqual([orgs.WB]);

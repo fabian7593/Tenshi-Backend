@@ -534,7 +534,9 @@ describe('the answers and the bodies of the routes of the organizations', () => 
         expect(invitations.entitiesToResponse([{ id: 1, token_hash: 'h' } as any])[0].token_hash).toBeUndefined();
         expect(invitations.entitiesToResponse(null)).toEqual([]);
         expect(new OrganizationInvitationDTO(fakeRequest({ body: undefined as any })).entityFromPostBody()).toEqual({ email: undefined, role_code: undefined, send_email: undefined });
-        expect(OrganizationService.toResponse({ id: ORG, roleCode: 'r', name: 'n', lastUsedAt: null, status: 'active', suspendedReason: null }, null).current).toBe(false);
+        const listed = OrganizationService.toResponse({ id: ORG, roleCode: 'r', name: 'n', lastUsedAt: null, status: 'active', suspendedReason: null }, null, 'Reader');
+        expect(listed.current).toBe(false);
+        expect(listed).toEqual(expect.objectContaining({ role_code: 'r', role_name: 'Reader' }));
     });
 
     it('an organization is never created without the owner role (the seed of the multi-tenant mode makes it)', async () => {

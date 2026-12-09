@@ -56,11 +56,15 @@ curl -X POST http://localhost:3000/organization/add \
   "status": { "id": 1, "message": "Success", "http_code": 200 },
   "data": [
     { "organization_id": "52a8713a-14e3-41fe-817f-1570202c51af", "name": "Acme",
-      "role_code": "org_owner", "last_used_at": null, "current": false }
+      "role_code": "org_owner", "role_name": "Organization owner", "last_used_at": null, "current": false,
+      "status": "active", "suspended_reason": null }
   ],
   "info": "Your organizations"
 }
 ```
+
+Muestra `role_name` (el nombre del rol tal como lo ve esa empresa, incluidos sus roles propios), nunca `role_code`: un
+código como `org_owner` o `CUSTOMER` no le dice nada a una persona. Es `null` solo cuando el rol ya no existe.
 
 **Paso 2. Entra en ella.** La respuesta trae **tokens nuevos**; los viejos se cierran.
 
