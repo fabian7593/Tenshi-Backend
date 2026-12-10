@@ -63,6 +63,8 @@ Compruébalo: `curl http://localhost:3000/health`. Necesitas Node.js 22.13+ y Ma
 | Idiomas | Correos, recibos, avisos y permisos en `en`, `es`, `pt-BR`, `zh-CN` y `ja` | [Idiomas (i18n)](docs/es/modules/i18n.md) |
 
 ## ¿A dónde voy ahora?
+- **Saber qué puedes vender con esto** (no hace falta programar): [Qué puedes construir con Tenshi](docs/es/WHAT-YOU-CAN-BUILD.md)
+- **Elegir tu modelo de SaaS** (por persona, equipo, agencia) y cómo cobrar: [Modelos de SaaS](docs/es/SAAS-MODELS.md)
 - **Empezar a construir:** [Primeros pasos](docs/es/GETTING-STARTED.md)
 - **Elegir la forma de tu producto** (SaaS normal o SaaS con empresas): [Elige la forma de tu producto](docs/es/PRODUCT-SHAPES.md)
 - **Aprender paso a paso:** [Ruta de aprendizaje](docs/es/LEARNING-PATH.md)

@@ -5,6 +5,8 @@
 
 Tenshi is a **template**: the same code is a plain SaaS where every account is one person, or a SaaS where people work together inside **companies** (in the code and the API, *organizations*). You choose the shape when you create the project, and you can change it later. This guide explains each shape, how to choose, how to change it and what the web (Tenshi Frontend) shows in each one. Every key and command below exists in the code.
 
+Do you want to see each shape with a real product, who pays and how to charge? [SaaS models](SAAS-MODELS.md). Without technical words: [What you can build with Tenshi](WHAT-YOU-CAN-BUILD.md).
+
 ## Which one do I pick?
 
 Start here. One question decides it: **who uses your product, and who pays?**
@@ -116,7 +118,7 @@ The same as `team`, for a product that is bought by teams **and** by one person 
 
 ## 5. Shape agency
 
-The agency shape is a company that serves its own clients and gives each one a workspace under it. It exists (it is no longer reserved) since 2.1l.2: `TENANCY.SUB_ACCOUNTS` turns it on and `TENANCY.SUB_ACCOUNT_BILLING` says who pays (`parent`: the agency's subscription, `each`: every workspace). The team of the agency enters the workspaces by rules, never by copied memberships; the people of a client never see the agency; a workspace can be handed over to the client. Everything is in [Multi-tenant 3.7](modules/multi-tenant.md#37-agencies-client-workspaces-21l2). The company brand that an agency shows on its workspaces is [Multi-tenant 3.6](modules/multi-tenant.md#36-branding-and-white-label-21l1) (`white_label`).
+The agency shape is a company that serves its own clients and gives each one a workspace under it. It exists (it is no longer reserved) since 2.1l.2: `TENANCY.SUB_ACCOUNTS` turns it on and `TENANCY.SUB_ACCOUNT_BILLING` says who pays (`parent`: the agency's subscription, `each`: every workspace). The team of the agency enters the workspaces by rules, never by copied memberships; the people of a client never see the agency; a workspace can be handed over to the client. Everything is in [Multi-tenant 3.7](modules/multi-tenant.md#37-agencies-client-workspaces-21l2). The company brand that an agency shows on its workspaces is [Multi-tenant 3.6](modules/multi-tenant.md#36-branding-and-white-label-21l1) (`white_label`). When to choose it, and when a table of brands is enough, with a full example and its prices: [SaaS models](SAAS-MODELS.md#24-agency-with-client-workspaces).
 
 What exists today (2.1p): the owner role of an agency enters every workspace from the first one (`TENANCY.AGENCY_OWNER_ACCESS`, `"all"` by default); a workspace that does not fit the plan of the agency is **paused**, never deleted, and the agency chooses which ones stay (pause and resume); every company says its `kind` (`agency`, `client` or `standard`) in `GET /me/organizations`, so the web shows the client workspaces from any company; and the platform console lists each company with its owner and its kind. See [Multi-tenant 3.8](modules/multi-tenant.md#38-what-21p-added-plan-fit-paused-workspaces-the-kind-of-a-company-and-the-console) and [Billing 3.10](modules/billing.md#310-when-what-you-have-does-not-fit-the-plan-21p).
 
@@ -154,7 +156,8 @@ The full table, with the type and whether each key is live, is in [Configuration
 | lets one person work for several customers (a consultant, an agency) | `team` | One account can belong to several companies and switch between them. |
 | must be invite-only (no self-service company creation) | `team` with `USERS_CAN_CREATE_ORGANIZATIONS` = `false` | You create the companies; people only join. |
 | each customer needs its own roles | `team` with `ORG_CUSTOM_ROLES` = `true` | Each company edits its roles. |
-| charges per user of the team | `team` with `SEATS` = `true` and a plan with the limit `members` | Seats count members and pending invitations. |
+| has plans for a number of people ("Pro: up to 10") | `team` with `SEATS` = `true` and a plan with the limit `members` | Seats count members and pending invitations. |
+| charges for each person of the team | `team` with `SEATS` = `true` and a price with `per_seat` | The company buys seats and pays price × seats ([Billing 3.12](modules/billing.md#312-per-seat-billing-21r)). |
 | will have client workspaces under an agency | `agency` | Client workspaces, a team that enters them by rules, billing by the agency or by each client. |
 | you are not sure | `personal` | You can move to `multi` later without losing data ([section 9](#9-change-the-shape-later)). |
 
@@ -254,6 +257,8 @@ If a project turns a switch off (for example `USERS_CAN_CREATE_ORGANIZATIONS` to
 
 ## 11. Where to read more
 
+- [SaaS models](SAAS-MODELS.md): each model with a real product, its switches, how to charge, what you can do and what you cannot.
+- [What you can build with Tenshi](WHAT-YOU-CAN-BUILD.md): the same for people who decide the business, without technical words.
 - [Multi-tenant (organizations)](modules/multi-tenant.md): isolation, members, invitations, closing, the 2.1 additions, tests to study.
 - [Roles and permissions](modules/roles-and-permissions.md): levels, scopes, roles per company.
 - [Configuration](CONFIGURATION.md#tenancy): every `TENANCY` key and whether it is live.

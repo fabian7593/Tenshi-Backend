@@ -226,7 +226,7 @@ El catálogo (`tenshi/services/EmailServices/EmailCatalog.ts`) lista los correos
 | Seguridad | `recoveryCodesRegeneratedEmail` | para tu código: Tenshi aún no tiene una ruta que regenere los códigos |
 | Privacidad | `accountDeletedEmail` | `DELETE /privacy/account` (a la dirección que tenía la cuenta) |
 | Privacidad | `dataExportReadyEmail` | para tu código: la exportación de Tenshi es síncrona, un proyecto con exportación asíncrona lo envía |
-| Organizaciones | `organizationInvitationEmail` | para tu código: la ruta de invitación responde el token y no envía nada |
+| Organizaciones | `organizationInvitationEmail` | `POST /organization_invitation/add` y `POST /organization_invitation/:id/resend` (no con `send_email: false`: entonces la ruta solo responde el enlace) |
 | Notificaciones | `notificationEmail` | `sendEmailAndUserNotification` y `POST /email/send_email` (la plantilla por defecto) |
 | Novedades | `newsEmail` | `POST /email/send_email_all_users`: con la baja con un clic |
 

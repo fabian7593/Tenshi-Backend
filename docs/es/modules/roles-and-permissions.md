@@ -255,7 +255,7 @@ Si una base ya es `multi` y el rol admin todavía tiene nivel 80 o permisos del 
 
 ### 3.4 Reglas en cascada para agencias (2.1l.2)
 
-Con `TENANCY.SUB_ACCOUNTS` encendido, una agencia asigna **sus roles a roles dentro de los espacios de sus clientes** ([Multi-tenant 3.7](multi-tenant.md#37-agencias-espacios-de-trabajo-de-clientes-21l2)). El rol se **resuelve cuando la persona entra**, a partir del rol de agencia, una regla y un alcance (`all` o `assigned`); nunca se guarda en `organization_members`. La escalera lo protege:
+Con `TENANCY.SUB_ACCOUNTS` encendido, una agencia asigna **sus roles a roles dentro de los espacios de sus clientes** ([Multi-tenant 3.7](multi-tenant.md#37-agencias-espacios-de-cliente-21l2)). El rol se **resuelve cuando la persona entra**, a partir del rol de agencia, una regla y un alcance (`all` o `assigned`); nunca se guarda en `organization_members`. La escalera lo protege:
 
 - Una regla nunca da el rol **dueño**, ni un rol del nivel del autor o superior, ni un permiso que el autor no tenga. El rol de origen debe estar por debajo del nivel del autor (el dueño puede mapear el rol dueño).
 - Una regla con alcance `all` exige el permiso `organization.client_manage` con alcance `all`.

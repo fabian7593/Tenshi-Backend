@@ -5,6 +5,8 @@
 
 Tenshi es una **plantilla**: el mismo código es un SaaS normal donde cada cuenta es una persona, o un SaaS donde las personas trabajan juntas dentro de **empresas** (en el código y en la API se llaman *organizations*). La forma se elige al crear el proyecto y se puede cambiar después. Esta guía explica cada forma, cómo elegir, cómo cambiarla y qué muestra la web (Tenshi Frontend) en cada una. Todas las claves y comandos de abajo existen en el código.
 
+¿Quieres ver cada forma con un producto real, quién paga y cómo se cobra? [Modelos de SaaS](SAAS-MODELS.md). Sin palabras técnicas: [Qué puedes construir con Tenshi](WHAT-YOU-CAN-BUILD.md).
+
 ## ¿Cuál elijo?
 
 Empieza aquí. Una pregunta lo decide: **¿quién usa tu producto y quién paga?**
@@ -116,9 +118,9 @@ Igual que `team`, para un producto que compran equipos **y** una persona sola. L
 
 ## 5. Forma agencia
 
-La forma agencia es una empresa que atiende a sus propios clientes y le da a cada uno un espacio de trabajo bajo ella. Existe (ya no está reservada) desde 2.1l.2: `TENANCY.SUB_ACCOUNTS` la enciende y `TENANCY.SUB_ACCOUNT_BILLING` dice quién paga (`parent`: la suscripción de la agencia, `each`: cada espacio). El equipo de la agencia entra a los espacios por reglas, nunca por membresías copiadas; la gente de un cliente no ve nunca la agencia; un espacio se puede entregar al cliente. Todo está en [Multi-tenant 3.7](modules/multi-tenant.md#37-agencias-espacios-de-trabajo-de-clientes-21l2). La marca que una agencia muestra en sus espacios es [Multi-tenant 3.6](modules/multi-tenant.md#36-marca-y-marca-blanca-21l1) (`white_label`).
+La forma agencia es una empresa que atiende a sus propios clientes y le da a cada uno un espacio de trabajo bajo ella. Existe (ya no está reservada) desde 2.1l.2: `TENANCY.SUB_ACCOUNTS` la enciende y `TENANCY.SUB_ACCOUNT_BILLING` dice quién paga (`parent`: la suscripción de la agencia, `each`: cada espacio). El equipo de la agencia entra a los espacios por reglas, nunca por membresías copiadas; la gente de un cliente no ve nunca la agencia; un espacio se puede entregar al cliente. Todo está en [Multi-tenant 3.7](modules/multi-tenant.md#37-agencias-espacios-de-cliente-21l2). La marca que una agencia muestra en sus espacios es [Multi-tenant 3.6](modules/multi-tenant.md#36-marca-y-marca-blanca-21l1) (`white_label`). Cuándo elegirla y cuándo alcanza con una tabla de marcas, con un ejemplo completo y sus precios: [Modelos de SaaS](SAAS-MODELS.md#24-agencia-con-espacios-de-cliente).
 
-Lo que existe hoy (2.1p): el rol dueño de una agencia entra a todos los espacios desde el primero (`TENANCY.AGENCY_OWNER_ACCESS`, `"all"` por defecto); un espacio que no cabe en el plan de la agencia queda **en pausa**, nunca se borra, y la agencia elige cuáles quedan (pausar y reanudar); cada empresa dice su `kind` (`agency`, `client` o `standard`) en `GET /me/organizations`, así la web muestra los espacios de clientes desde cualquier empresa; y la consola de plataforma lista cada empresa con su dueño y su tipo. Mira [Multi-tenant 3.8](modules/multi-tenant.md#38-lo-que-agregó-la-21p-ajuste-al-plan-espacios-en-pausa-el-tipo-de-empresa-y-la-consola) y [Billing 3.10](modules/billing.md#310-cuando-lo-que-tienes-no-cabe-en-el-plan-21p).
+Lo que existe hoy (2.1p): el rol dueño de una agencia entra a todos los espacios desde el primero (`TENANCY.AGENCY_OWNER_ACCESS`, `"all"` por defecto); un espacio que no cabe en el plan de la agencia queda **en pausa**, nunca se borra, y la agencia elige cuáles quedan (pausar y reanudar); cada empresa dice su `kind` (`agency`, `client` o `standard`) en `GET /me/organizations`, así la web muestra los espacios de cliente desde cualquier empresa; y la consola de plataforma lista cada empresa con su dueño y su tipo. Mira [Multi-tenant 3.8](modules/multi-tenant.md#38-lo-que-agregó-la-21p-ajuste-al-plan-espacios-en-pausa-el-tipo-de-empresa-y-la-consola) y [Billing 3.10](modules/billing.md#310-cuando-lo-que-tienes-no-cabe-en-el-plan-21p).
 
 ## 6. Los interruptores de las empresas, uno por uno
 
@@ -138,7 +140,7 @@ Todos están bajo `TENANCY` en `tenshi-config.json`. Aplican solo en `multi` (`G
 | `ORG_CUSTOM_ROLES` | `false` | Cada empresa edita sus plantillas de rol y crea roles propios. |
 | `ORG_BRANDING` | `"off"` | `off`, `basic` (logo, color, nombre para mostrar) o `white_label` (además oculta «powered by», un slug, el nombre del remitente). [Multi-tenant 3.6](modules/multi-tenant.md#36-marca-y-marca-blanca-21l1). |
 | `CUSTOM_DOMAINS` | `false` | Una empresa con marca blanca abre la aplicación en un dominio suyo (`app.acme.com`). Necesita `CUSTOM_DOMAIN_TARGET`. [Multi-tenant 3.9](modules/multi-tenant.md#39-dominio-propio-21q). |
-| `SUB_ACCOUNTS` | `false` | La forma agencia: espacios de clientes bajo una empresa. [Multi-tenant 3.7](modules/multi-tenant.md#37-agencias-espacios-de-trabajo-de-clientes-21l2). |
+| `SUB_ACCOUNTS` | `false` | La forma agencia: espacios de cliente bajo una empresa. [Multi-tenant 3.7](modules/multi-tenant.md#37-agencias-espacios-de-cliente-21l2). |
 | `SUB_ACCOUNT_BILLING` | `"parent"` | `parent` (paga la agencia) o `each` (paga cada espacio). Solo se lee con `SUB_ACCOUNTS` encendido. |
 | `AGENCY_OWNER_ACCESS` | `"all"` | `all`: el primer espacio le da al rol dueño de la agencia el rol admin en todos los espacios (una regla editable); `none`: ninguna regla hasta que alguien escriba una. Solo se lee con `SUB_ACCOUNTS` encendido. |
 
@@ -154,8 +156,9 @@ La tabla completa, con el tipo y si cada clave es en vivo, está en [Configuraci
 | deja que una persona trabaje para varios clientes (un consultor, una agencia) | `team` | Una cuenta puede pertenecer a varias empresas y cambiar entre ellas. |
 | debe ser solo por invitación (sin crear empresas por cuenta propia) | `team` con `USERS_CAN_CREATE_ORGANIZATIONS` = `false` | Tú creas las empresas; las personas solo se unen. |
 | cada cliente necesita sus propios roles | `team` con `ORG_CUSTOM_ROLES` = `true` | Cada empresa edita sus roles. |
-| cobra por usuario del equipo | `team` con `SEATS` = `true` y un plan con el límite `members` | Los asientos cuentan miembros e invitaciones pendientes. |
-| tendrá espacios de clientes bajo una agencia | `agency` | Espacios de clientes, un equipo que entra por reglas, cobro por la agencia o por cada cliente. |
+| tiene planes para una cantidad de personas («Pro: hasta 10») | `team` con `SEATS` = `true` y un plan con el límite `members` | Los asientos cuentan miembros e invitaciones pendientes. |
+| cobra por cada persona del equipo | `team` con `SEATS` = `true` y un precio con `per_seat` | La empresa compra asientos y paga precio × asientos ([Facturación 3.12](modules/billing.md#312-cobro-por-asiento-21r)). |
+| tendrá espacios de cliente bajo una agencia | `agency` | Espacios de cliente, un equipo que entra por reglas, cobro por la agencia o por cada cliente. |
 | no estás seguro | `personal` | Puedes pasar a `multi` después sin perder datos ([sección 9](#9-cambiar-la-forma-después)). |
 
 ## 8. Elegir la forma al empezar
@@ -254,6 +257,8 @@ Si un proyecto apaga un interruptor (por ejemplo `USERS_CAN_CREATE_ORGANIZATIONS
 
 ## 11. Dónde leer más
 
+- [Modelos de SaaS](SAAS-MODELS.md): cada modelo con un producto real, sus interruptores, cómo cobrar, qué se puede y qué no.
+- [Qué puedes construir con Tenshi](WHAT-YOU-CAN-BUILD.md): lo mismo para quien decide el negocio, sin palabras técnicas.
 - [Multi-tenant (organizaciones)](modules/multi-tenant.md): aislamiento, miembros, invitaciones, cierre, lo que se agregó en 2.1, pruebas para estudiar.
 - [Roles y permisos](modules/roles-and-permissions.md): niveles, alcances, roles por empresa.
 - [Configuración](CONFIGURATION.md#tenancy): cada clave de `TENANCY` y si es en vivo.

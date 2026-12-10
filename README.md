@@ -63,6 +63,8 @@ Check it: `curl http://localhost:3000/health`. You need Node.js 22.13+ and Maria
 | Languages | Emails, receipts, notices and permissions in `en`, `es`, `pt-BR`, `zh-CN` and `ja` | [Languages (i18n)](docs/en/modules/i18n.md) |
 
 ## Where do I go next?
+- **Know what you can sell with it** (no need to program): [What you can build with Tenshi](docs/en/WHAT-YOU-CAN-BUILD.md)
+- **Choose your SaaS model** (per person, team, agency) and how to charge: [SaaS models](docs/en/SAAS-MODELS.md)
 - **Start building:** [Getting started](docs/en/GETTING-STARTED.md)
 - **Choose the shape of your product** (plain SaaS or SaaS with companies): [Choose the shape of your product](docs/en/PRODUCT-SHAPES.md)
 - **Learn step by step:** [Learning path](docs/en/LEARNING-PATH.md)

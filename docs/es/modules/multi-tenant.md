@@ -398,7 +398,7 @@ Pruebas: `test/unit/BrandingRules.test.ts` (contraste, slug, imagen), `test/inte
 
 Una empresa con marca blanca también puede abrir toda la aplicación en un dominio suyo: [3.9](#39-dominio-propio-21q).
 
-### 3.7 Agencias: espacios de trabajo de clientes (2.1l.2)
+### 3.7 Agencias: espacios de cliente (2.1l.2)
 
 Una **agencia** es una empresa que le da a cada cliente un **espacio de trabajo**: una empresa propia, colgada de la agencia. Es el interruptor `TENANCY.SUB_ACCOUNTS` (`false` por defecto; solo modo `multi`) con un segundo interruptor, `TENANCY.SUB_ACCOUNT_BILLING` (`parent` o `each`, ver «¿Cuál elijo?» más abajo). Con el interruptor apagado **no existe nada**: cada ruta de esta sección responde `404` con `reason: "sub_accounts_off"` (antes de revisar el permiso, para que nadie se entere de nada), el contexto dice `standard` y ninguna fila cambia.
 
@@ -481,13 +481,13 @@ Panadero PUT /organization/agency_access { "role_code": "member" }   -> la agenc
 | Sirve para | Agencias que revenden y pagan una sola factura | Marketplaces y plataformas donde el cliente es el comprador |
 | Traspaso | El espacio sale del plan de la agencia | El cobro no cambia |
 
-Es un modelo **estándar**: así funcionan las herramientas SaaS conocidas con espacios de clientes (una cuenta madre que paga muchos espacios hijos, o cada uno con su suscripción). El modo **queda fijo al crear el espacio** (`organizations.billing_mode`): cambiar el interruptor solo aplica a los espacios que se creen después. Si dudas, toma `parent`: es el valor por defecto, y la agencia siempre puede entregar un espacio a un cliente que luego lo paga.
+Es un modelo **estándar**: así funcionan las herramientas SaaS conocidas con espacios de cliente (una cuenta madre que paga muchos espacios hijos, o cada uno con su suscripción). El modo **queda fijo al crear el espacio** (`organizations.billing_mode`): cambiar el interruptor solo aplica a los espacios que se creen después. Si dudas, toma `parent`: es el valor por defecto, y la agencia siempre puede entregar un espacio a un cliente que luego lo paga.
 
 Por qué se hizo así: [ADR 0030](../adr/0030-agency-access-is-resolved-not-copied.md). Pruebas: `test/e2e/OrganizationAgency.e2e.test.ts` (una prueba por caso de aislamiento), `test/integration/OrganizationAgency.test.ts` (migración) y `test/unit/AgencyAccess.test.ts` (la resolución del rol).
 
 ### 3.8 Lo que agregó la 2.1p: ajuste al plan, espacios en pausa, el tipo de empresa y la consola
 
-**Cuando el plan se achica.** Un cambio voluntario a un plan que no cabe responde `409 plan_over_limit`; una cancelación, un vencimiento o un cambio de la plataforma nunca falla, y lo que no cabe queda en pausa (invitaciones canceladas, los últimos miembros que entraron suspendidos, los espacios de clientes más nuevos en pausa). Las reglas, el orden y las rutas `GET /me/subscription/fit` y `quote.over` están en [billing 3.10](billing.md#310-cuando-lo-que-tienes-no-cabe-en-el-plan-21p); la decisión es el [ADR 0031](../adr/0031-plan-fit-block-voluntary-downgrade-pause-on-cancel.md).
+**Cuando el plan se achica.** Un cambio voluntario a un plan que no cabe responde `409 plan_over_limit`; una cancelación, un vencimiento o un cambio de la plataforma nunca falla, y lo que no cabe queda en pausa (invitaciones canceladas, los últimos miembros que entraron suspendidos, los espacios de cliente más nuevos en pausa). Las reglas, el orden y las rutas `GET /me/subscription/fit` y `quote.over` están en [billing 3.10](billing.md#310-cuando-lo-que-tienes-no-cabe-en-el-plan-21p); la decisión es el [ADR 0031](../adr/0031-plan-fit-block-voluntary-downgrade-pause-on-cancel.md).
 
 **Por qué un miembro está suspendido.** La fila de un miembro tiene `suspended_reason`: `"plan_limit"` cuando el plan de la empresa se achicó (vuelve solo cuando el plan crece), `null` cuando lo suspendió una persona o no está suspendido. Cambiar el estado a mano (`PUT /organization_member/edit`) lo borra: desde ahí el plan nunca devuelve a ese miembro por su cuenta.
 
@@ -500,17 +500,17 @@ Por qué se hizo así: [ADR 0030](../adr/0030-agency-access-is-resolved-not-copi
 
 `POST /organization/clients/{id}/pause` y `/resume` (`organization.client_manage`, y una regla o la propiedad que alcance el espacio) son la forma en que una agencia elige cuáles quedan. Reanudar necesita espacio en el plan: si no, `402 client_workspaces_limit`. Una pausa manual nunca vuelve sola. La auditoría escribe `organization.client_paused` y `organization.client_resumed` con `via`.
 
-**La regla por defecto de los dueños (`TENANCY.AGENCY_OWNER_ACCESS`).** Antes de la 2.1p una agencia nacía sin reglas, así que ni su dueña entraba a su primer espacio hasta que alguien escribiera una. Ahora, con `"all"` (el valor por defecto), el **primer** espacio de una agencia sin reglas agrega una: *el rol dueño entra a todos los espacios con el rol admin* (`ROLES.ADMIN_ROLE`), escrita por el sistema (`via: "system_default"` en la auditoría). Es una regla normal: la agencia la edita o la borra. Una agencia que tiene (o tuvo) reglas, y todos los espacios siguientes, nunca se tocan. `"none"` deja el comportamiento anterior. ¿Es el estándar? Sí: GoHighLevel y Zernio dejan que el dueño de la agencia llegue a todas las subcuentas por defecto. Mira [CONFIGURATION](../CONFIGURATION.md).
+**La regla por defecto de los dueños (`TENANCY.AGENCY_OWNER_ACCESS`).** Antes de la 2.1p una agencia nacía sin reglas, así que ni su dueña entraba a su primer espacio hasta que alguien escribiera una. Ahora, con `"all"` (el valor por defecto), el **primer** espacio de una agencia sin reglas agrega una: *el rol dueño entra a todos los espacios con el rol admin* (`ROLES.ADMIN_ROLE`), escrita por el sistema (`via: "system_default"` en la auditoría). Es una regla normal: la agencia la edita o la borra. Una agencia que tiene (o tuvo) reglas, y todos los espacios siguientes, nunca se tocan. `"none"` deja el comportamiento anterior. ¿Es el estándar? Sí: GoHighLevel deja que el dueño de la agencia llegue a todas las subcuentas por defecto. Mira [CONFIGURATION](../CONFIGURATION.md).
 
 **El tipo de cada empresa.** `GET /me/organizations` suma `kind`, `agency` y `paused` a cada empresa, calculados en un solo lugar (`OrganizationKinds.ts`) que también usan `GET /me/context` (`organization.kind`) y la consola:
 
 | `kind` | Cuándo | `agency` |
 |---|---|---|
-| `agency` | Una empresa dueña de un espacio de cliente (no entregado ni cerrado; uno en pausa cuenta) o cuyo plan permite espacios de clientes | `null` |
+| `agency` | Una empresa dueña de un espacio de cliente (no entregado ni cerrado; uno en pausa cuenta) o cuyo plan permite espacios de cliente | `null` |
 | `client` | Un espacio que su agencia todavía posee, **para una persona que entra a través de la agencia** | `{ id, name }` de la agencia |
 | `standard` | Todo lo demás, incluido un espacio entregado y un espacio de la agencia **para la gente del propio cliente** (nunca se entera de que hay una agencia, ADR 0030) | `null` |
 
-`agency_access` de `GET /me/context` es la otra mitad: el rol de la persona en la agencia cuando entró a través de ella (`null` si no). Con el interruptor apagado todo es `standard`. **Para la web:** si alguna empresa de la persona es `kind: "agency"`, llama a `GET /me/client_workspaces` y muestra los espacios de clientes a los que la persona puede entrar desde cualquier empresa; entrar a uno es `POST /me/organization`.
+`agency_access` de `GET /me/context` es la otra mitad: el rol de la persona en la agencia cuando entró a través de ella (`null` si no). Con el interruptor apagado todo es `standard`. **Para la web:** si alguna empresa de la persona es `kind: "agency"`, llama a `GET /me/client_workspaces` y muestra los espacios de cliente a los que la persona puede entrar desde cualquier empresa; entrar a uno es `POST /me/organization`.
 
 **La consola de plataforma de las empresas.** `GET /organization/get_all` (`organization.get_all`, solo la plataforma) ahora corre su propia consulta y suma a cada fila:
 

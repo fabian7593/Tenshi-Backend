@@ -579,11 +579,11 @@ Con `TENANCY.SUB_ACCOUNTS` encendido, un espacio de una agencia puede estar cubi
 
 ### 3.10 Cuando lo que tienes no cabe en el plan (2.1p)
 
-Dos límites cuentan lo que **existe ahora** (no una cuota de un periodo): `members` (los asientos: miembros activos **más** invitaciones pendientes sin vencer, con `TENANCY.SEATS` encendido) y `client_workspaces` (los espacios de clientes de una agencia que no están en pausa, entregados ni cerrados). Cuando una empresa pasa a un plan con menos espacio, Tenshi distingue **quién eligió** el cambio ([ADR 0031](../adr/0031-plan-fit-block-voluntary-downgrade-pause-on-cancel.md)):
+Dos límites cuentan lo que **existe ahora** (no una cuota de un periodo): `members` (los asientos: miembros activos **más** invitaciones pendientes sin vencer, con `TENANCY.SEATS` encendido) y `client_workspaces` (los espacios de cliente de una agencia que no están en pausa, entregados ni cerrados). Cuando una empresa pasa a un plan con menos espacio, Tenshi distingue **quién eligió** el cambio ([ADR 0031](../adr/0031-plan-fit-block-voluntary-downgrade-pause-on-cancel.md)):
 
 | Cómo se achica el plan | Qué pasa |
 |---|---|
-| El dueño elige un plan más chico (`POST /me/subscription`, `POST /me/subscription/change`, una bajada programada para el fin del periodo) | **Se rechaza** con `409 plan_over_limit` y `data.over` (`[{ metric, limit, used, members?, invitations? }]`). El dueño ajusta antes: quita o suspende personas, cancela invitaciones, pausa, entrega o cierra espacios de clientes. |
+| El dueño elige un plan más chico (`POST /me/subscription`, `POST /me/subscription/change`, una bajada programada para el fin del periodo) | **Se rechaza** con `409 plan_over_limit` y `data.over` (`[{ metric, limit, used, members?, invitations? }]`). El dueño ajusta antes: quita o suspende personas, cancela invitaciones, pausa, entrega o cierra espacios de cliente. |
 | Una cancelación, un vencimiento, una renovación fallida que termina, la plataforma que cambia el plan, una bajada programada que se aplica | **Nunca se rechaza** (cancelar nunca se bloquea). Lo que no cabe **queda en pausa**, nunca se borra. |
 
 **Pregunta antes de cambiar.** `GET /me/subscription/fit?plan_code=` (permiso `organization.billing`) responde `{ plan_code, fits, over }`; `GET /me/subscription/change/quote` suma el mismo `over`, así la pantalla de planes puede decir «este plan permite 2 personas y tienes 3 más 1 invitación» antes del clic. Las dos leen el mismo contador (`tenshi/billing/PlanFit.ts`); el módulo dueño de las filas registra cómo contarlas (`registerPlanFit`), así billing nunca importa organizations.
@@ -592,7 +592,7 @@ Dos límites cuentan lo que **existe ahora** (no una cuota de un periodo): `memb
 
 1. las invitaciones pendientes, la más nueva primero (se cancelan: una invitación no es un dato);
 2. los miembros, el último que entró primero, **nunca un dueño** (`status: suspended`, `suspended_reason: "plan_limit"`; sus sesiones en esa empresa terminan);
-3. los espacios de clientes de una agencia, el más nuevo primero (`paused: true`, `paused_reason: "plan_limit"`): nadie entra (`409 workspace_paused`), no cuentan contra `client_workspaces` y sus datos quedan.
+3. los espacios de cliente de una agencia, el más nuevo primero (`paused: true`, `paused_reason: "plan_limit"`): nadie entra (`409 workspace_paused`), no cuentan contra `client_workspaces` y sus datos quedan.
 
 Una agencia con cobro `parent` también ajusta los asientos de cada espacio que paga. Cuando el plan vuelve a crecer, lo que pausó el plan vuelve **solo** (lo último pausado primero, hasta donde quepa). Lo que suspendió o pausó **una persona** (`suspended_reason: null`, `paused_reason: "manual"`) nunca vuelve solo. Quienes pagan (dueños y admins) reciben el aviso `PLAN_FIT_PAUSED` (qué quedó en pausa y cómo recuperarlo) y cada miembro suspendido `PLAN_FIT_MEMBER_PAUSED`, en su idioma, en la app y por correo.
 

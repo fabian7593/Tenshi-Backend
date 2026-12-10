@@ -7,7 +7,9 @@ Todas las guías tienen la misma forma: qué es, un ejemplo pequeño y real, có
 ## Empieza aquí
 | Documento | Qué encuentras |
 |---|---|
+| [Qué puedes construir con Tenshi](WHAT-YOU-CAN-BUILD.md) | Para todos, sin palabras técnicas: quién es quién, qué puedes vender, cómo cobras, qué no trae |
 | [Primeros pasos](GETTING-STARTED.md) | Instalar, `npm run tenshi init`, las primeras peticiones, tu primera función a partir de un spec |
+| [Modelos de SaaS](SAAS-MODELS.md) | Por persona, equipo, agencia o una lista de marcas: un producto real de cada uno, sus interruptores, cómo cobrar, qué se puede y qué no |
 | [Elige la forma de tu producto](PRODUCT-SHAPES.md) | Un SaaS normal o un SaaS con empresas: cómo elegir al empezar, cómo cambiar después, qué muestra la web |
 | [Ruta de aprendizaje](LEARNING-PATH.md) | Los diez pasos desde lo básico hasta lo avanzado, con las pruebas que debes estudiar |
 | [Glosario](GLOSSARY.md) | Cada término en una línea |
@@ -61,7 +63,7 @@ Todas las guías tienen la misma forma: qué es, un ejemplo pequeño y real, có
 | [Configuración](CONFIGURATION.md) | Cada clave de `tenshi-config.json` y cada variable de entorno |
 | [Despliegue](DEPLOYMENT.md) | Compilación, Docker, pm2 o clúster nativo |
 | [Pruebas](TESTING.md) | Unitarias, de integración, e2e, pruebas opt-in, cobertura |
-| [Actualización](UPGRADING.md) | De 1.x a 2.0 |
+| [Actualización](UPGRADING.md) | De 1.x a 2.0, y de 2.0 a 2.1 |
 | [Glosario de traducción](i18n-glossary.md) | Las palabras del producto en los cinco idiomas |
 
 ## Contribuir
