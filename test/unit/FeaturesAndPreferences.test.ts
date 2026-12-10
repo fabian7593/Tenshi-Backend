@@ -92,7 +92,7 @@ describe('user preferences: the registry', () => {
     it('has language, theme and notification_channels with their defaults and values', () => {
         const described = preferenceRegistry.describe();
         expect(described.map(item => item.key)).toEqual(expect.arrayContaining(['language', 'theme', 'notification_channels']));
-        expect(described.find(item => item.key === 'language')).toEqual(expect.objectContaining({ type: 'enum', default: 'en', values: ['en', 'es'] }));
+        expect(described.find(item => item.key === 'language')).toEqual(expect.objectContaining({ type: 'enum', default: 'en', values: ['en', 'es', 'pt-BR', 'zh-CN', 'ja'] }));
         expect(described.find(item => item.key === 'theme')!.default).toBe('system');
         expect(described.find(item => item.key === 'notification_channels')).toEqual(expect.objectContaining({ default: {}, values: ['email', 'in_app'] }));
         const original = config.SERVER.DEFAULT_LANGUAGE;
@@ -104,7 +104,11 @@ describe('user preferences: the registry', () => {
     it('checks each type and names the key in the problem', () => {
         const language = preferenceRegistry.get('language')!;
         expect(checkPreference(language, 'es')).toEqual({ ok: true, value: 'es' });
-        expect(checkPreference(language, 'de')).toEqual({ ok: false, problem: 'language: must be one of en, es' });
+        // Any form of a tag is saved as the supported code; another language, or Traditional Chinese, is refused
+        expect(checkPreference(language, 'pt_br')).toEqual({ ok: true, value: 'pt-BR' });
+        expect(checkPreference(language, 'ja-JP')).toEqual({ ok: true, value: 'ja' });
+        expect(checkPreference(language, 'zh-TW').ok).toBe(false);
+        expect(checkPreference(language, 'de')).toEqual({ ok: false, problem: 'language: must be one of en, es, pt-BR, zh-CN, ja' });
         expect(checkPreference({ key: 'flag', type: 'boolean', description: '', defaultValue: () => false }, 'yes')).toEqual(expect.objectContaining({ ok: false }));
         expect(checkPreference({ key: 'flag', type: 'boolean', description: '', defaultValue: () => false }, true)).toEqual({ ok: true, value: true });
         const nickname = { key: 'nickname', type: 'string' as const, description: '', defaultValue: () => '', maxLength: 5 };
@@ -151,7 +155,7 @@ describe('2c-2 configuration: safe defaults for older files, and the environment
         expect(old.MODULES).toEqual({ ai: false, oauth: false, payments: false, webhooks: false, queue: true, vector: false });
         expect(old.WEBHOOKS.EVENTS).toEqual([...DEFAULT_WEBHOOK_EVENTS]);
         expect(old.FEATURE_FLAGS).toEqual({});
-        expect(old.PREFERENCES).toEqual({ LANGUAGES: ['en', 'es'], THEMES: ['system', 'light', 'dark'] });
+        expect(old.PREFERENCES).toEqual({ LANGUAGES: ['en', 'es', 'pt-BR', 'zh-CN', 'ja'], THEMES: ['system', 'light', 'dark'] });
         // The plans live in the database; PLANS keeps only the policies of billing
         expect(old.PLANS).toEqual({ GRACE_DAYS: 3, CACHE_CHECK_SECONDS: 1, DOWNGRADE_AT_PERIOD_END: true, EXPIRY_NOTICE_DAYS: 7, TIMEZONE: 'UTC', RETRY_DAYS: [1, 2], TRIAL_NOTICE_DAYS: 3, TRIAL_PER_OWNER_ACCOUNT: true, TRIAL_PAYMENT_METHOD: 'end', RENEWAL_NOTICE_DAYS: 7, MAINTENANCE_INTERVAL_MINUTES: 60, INTENT_TTL_DAYS: 7 });
         expect(old.PAYMENTS).toEqual(expect.objectContaining({ PROVIDERS: {}, DEFAULT_CURRENCY: 'USD', ALLOW_TEST_MODE: false }));

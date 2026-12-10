@@ -2,6 +2,7 @@ import { DataSource } from 'typeorm';
 import { Database } from '@TenshiJS/persistance/TypeORMConnection';
 import { NotificationTypesAndSystem1795478402260 } from '@TenshiJS/migrations/notification/1795478402260-NotificationTypesAndSystem';
 import { SeedWelcomeNotification1795478403000 } from '@TenshiJS/migrations/notification/1795478403000-SeedWelcomeNotification';
+import { NotificationVersions1795478404400 } from '@TenshiJS/migrations/notification/1795478404400-NotificationVersions';
 import { describeWithDb, newRunId } from '../support/testEnv';
 
 const run = newRunId();
@@ -81,22 +82,96 @@ describeWithDb('migration NotificationTypesAndSystem (up, down and up again)', (
     it('2.1h seed: WELCOME exists after the migrations, a second run changes nothing and an edited one is kept', async () => {
         const seed = new SeedWelcomeNotification1795478403000();
         const runner = dataSource.createQueryRunner();
-        const before = await dataSource.query("SELECT subject, is_system FROM notifications WHERE code = 'WELCOME'");
+        // 2.1s: the one of the seed is the English version
+        const english = "SELECT subject, is_system FROM notifications WHERE code = 'WELCOME' AND language = 'en'";
+        const before = await dataSource.query(english);
         try {
             await dataSource.query("DELETE FROM user_notifications WHERE notification = 'WELCOME' AND user_receive IS NULL").catch(() => undefined);
             if (before.length === 0) {
                 await seed.up(runner);
             }
-            await dataSource.query("UPDATE notifications SET subject = ?, is_system = 0 WHERE code = 'WELCOME'", [run + " edited"]);
+            const versions = (await dataSource.query("SELECT id FROM notifications WHERE code = 'WELCOME'")).length;
+            await dataSource.query("UPDATE notifications SET subject = ?, is_system = 0 WHERE code = 'WELCOME' AND language = 'en'", [run + " edited"]);
             await seed.up(runner);
             await seed.up(runner);
-            const rows = await dataSource.query("SELECT subject, is_system FROM notifications WHERE code = 'WELCOME'");
+            expect(await dataSource.query("SELECT id FROM notifications WHERE code = 'WELCOME'")).toHaveLength(versions);
+            const rows = await dataSource.query(english);
             expect(rows).toHaveLength(1);
             expect(rows[0].is_system).toBe(1);
             expect(rows[0].subject).toBe(run + " edited");
         } finally {
-            await dataSource.query("UPDATE notifications SET subject = ?, is_system = 1 WHERE code = 'WELCOME'", [before[0]?.subject ?? 'Welcome']);
+            await dataSource.query("UPDATE notifications SET subject = ?, is_system = 1 WHERE code = 'WELCOME' AND language = 'en'", [before[0]?.subject ?? 'Welcome']);
             await runner.release();
         }
+    });
+});
+
+/*
+    2.1s: a template has one version per language. Up keeps every row (the language becomes a supported code), lets a code have several
+    languages and gives WELCOME its five versions; down goes back only when nothing would be lost. It can run again.
+*/
+describeWithDb('migration NotificationVersions (up, down and up again)', () => {
+    let dataSource: DataSource;
+    const migration = new NotificationVersions1795478404400();
+    const insert = (code: string, language: string | null, subject = 's') => dataSource.query(
+        "INSERT INTO notifications (code, type, subject, email_message, another_message, notification_message, language) VALUES (?, 'GENERAL', ?, 'm', '', '', ?)",
+        [code, subject, language]);
+    const languagesOf = async (code: string): Promise<string[]> =>
+        (await dataSource.query('SELECT language FROM notifications WHERE code = ? ORDER BY id', [code])).map((row: any) => row.language);
+
+    beforeAll(async () => {
+        dataSource = await Database.getInstance();
+    });
+
+    afterAll(async () => {
+        await dataSource.query('DELETE FROM notifications WHERE code LIKE ?', [`${run}%`]);
+        await Database.closeConnection();
+    });
+
+    it('down refuses while a code has several versions (nothing is deleted for anybody) and up keeps every row', async () => {
+        const runner = dataSource.createQueryRunner();
+        const welcome = await dataSource.query("SELECT language, subject FROM notifications WHERE code = 'WELCOME' ORDER BY language");
+        try {
+            await insert(`${run}V`, 'en');
+            await insert(`${run}V`, 'es');
+            await expect(migration.down(runner)).rejects.toThrow(`${run}V`);
+            expect(await languagesOf(`${run}V`)).toEqual(['en', 'es']);
+
+            await dataSource.query("DELETE FROM notifications WHERE code = ? AND language = 'es'", [`${run}V`]);
+            await migration.down(runner);
+            // As before the phase: one row per code, any text as language and none at all
+            await expect(insert(`${run}V`, 'es')).rejects.toThrow(/duplicate/i);
+            await insert(`${run}M`, 'es-MX');
+            await insert(`${run}P`, 'pt', 'olá');
+            await insert(`${run}N`, null);
+            await insert(`${run}F`, 'fr');
+
+            await migration.up(runner);
+            expect(await languagesOf(`${run}M`)).toEqual(['es']);
+            expect(await languagesOf(`${run}P`)).toEqual(['pt-BR']);
+            expect(await languagesOf(`${run}N`)).toEqual(['en']);
+            // A language Tenshi does not have keeps what it says: it is sent only when there is nothing better
+            expect(await languagesOf(`${run}F`)).toEqual(['fr']);
+            expect((await dataSource.query('SELECT subject FROM notifications WHERE code = ?', [`${run}P`]))[0].subject).toBe('olá');
+
+            await insert(`${run}M`, 'ja');
+            await expect(insert(`${run}M`, 'ja')).rejects.toThrow(/duplicate/i);
+            // Again: nothing changes
+            await migration.up(runner);
+            expect(await languagesOf(`${run}M`)).toEqual(['es', 'ja']);
+            expect(await dataSource.query("SELECT language, subject FROM notifications WHERE code = 'WELCOME' ORDER BY language")).toEqual(welcome);
+        } finally {
+            await migration.up(runner);
+            await runner.release();
+        }
+    });
+
+    it('the unedited WELCOME has its five versions, each one a notification of the system', async () => {
+        const rows = await dataSource.query("SELECT language, subject, is_system FROM notifications WHERE code = 'WELCOME' AND is_deleted = 0");
+        const english = rows.find((row: any) => row.language === 'en');
+        if (english?.subject !== 'Welcome') return; // edited in this database: the migration leaves it alone
+        expect(rows.map((row: any) => row.language).sort()).toEqual(['en', 'es', 'ja', 'pt-BR', 'zh-CN']);
+        expect(rows.find((row: any) => row.language === 'ja').subject).toBe('ようこそ');
+        expect(rows.every((row: any) => row.is_system === 1)).toBe(true);
     });
 });

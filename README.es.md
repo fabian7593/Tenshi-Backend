@@ -60,6 +60,7 @@ Compruébalo: `curl http://localhost:3000/health`. Necesitas Node.js 22.13+ y Ma
 | `privacy` | Exportación de datos y borrado de cuenta | [Privacidad](docs/es/modules/privacy.md) |
 | `notification`, `email` | Avisos y proveedores de correo | [Notificaciones y correo](docs/es/modules/notifications-and-email.md) |
 | `config`, `health`, `preferences`, `udc` | Ajustes, flags, chequeos de salud, listas dinámicas | [Plataforma](docs/es/modules/platform.md) |
+| Idiomas | Correos, recibos, avisos y permisos en `en`, `es`, `pt-BR`, `zh-CN` y `ja` | [Idiomas (i18n)](docs/es/modules/i18n.md) |
 
 ## ¿A dónde voy ahora?
 - **Empezar a construir:** [Primeros pasos](docs/es/GETTING-STARTED.md)

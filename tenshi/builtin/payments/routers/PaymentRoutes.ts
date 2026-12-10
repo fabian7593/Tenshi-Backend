@@ -179,7 +179,8 @@ class PaymentRoutes extends GenericRoutes {
         });
         this.describe("get", "/me/receipts/pdf", {
             summary: "The PDF of a receipt (application/pdf, attachment R-2026-000123.pdf)",
-            description: "In the language the receipt was issued in (the user's language: en or es). A refund made later shows as a note on it.",
+            description: "In the language the receipt was issued in (the language of the person who paid). Chinese and Japanese need a font in PAYMENTS.RECEIPTS.FONTS: " +
+                         "without it the PDF comes in the default language. A refund made later shows as a note on it.",
             query: { id: { type: "integer", description: "The id of the receipt (GET /me/receipts)" } },
             responseContentType: "application/pdf",
         });

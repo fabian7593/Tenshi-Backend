@@ -10,6 +10,8 @@ import { RuleError } from "@TenshiJS/errors/RuleError";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { getEmailTemplate } from "@TenshiJS/utils/htmlTemplateUtils";
 import { sendTemplatedEmail } from "@TenshiJS/services/EmailServices/SendTemplatedEmail";
+import { languagesOfHeader } from "@TenshiJS/i18n/Languages";
+import { pickLanguage } from "@TenshiJS/i18n/PersonLanguage";
 import { insertLogTracking } from "@TenshiJS/utils/logsUtils";
 import { blockToken, closeSessionsSignedBefore, isSessionClosed, isTokenBlocked, normalizeToken } from "@TenshiJS/utils/nodeCacheUtils";
 import { hashPassword, safeEqual, verifyPassword, verifyPasswordAgainstDummy } from "@TenshiJS/utils/encryptionUtils";
@@ -179,7 +181,8 @@ export class AuthService {
             user_name: userBody.user_name ?? null
         });
         userBody.active_register_token = needsConfirmation ? registerToken : null;
-        userBody.language = userBody.language == null ? config.SERVER.DEFAULT_LANGUAGE : userBody.language;
+        // The language of the person: the one the browser sent when it registered, else its Accept-Language, else the default one
+        userBody.language = pickLanguage(userBody.language, ...languagesOfHeader(reqHandler.getRequest().headers?.["accept-language"]));
 
         try {
             const ipAddress = reqHandler.getResponse().locals.ipAddress ?? null;

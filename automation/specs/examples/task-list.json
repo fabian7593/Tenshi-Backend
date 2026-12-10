@@ -9,7 +9,8 @@
             "fields": [
                 { "name": "title", "type": "string", "required": true, "unique": true },
                 "notes:text?"
-            ]
+            ],
+            "labels": { "en": "task lists", "es": "listas de tareas", "pt-BR": "listas de tarefas", "zh-CN": "任务列表", "ja": "タスクリスト" }
         },
         {
             "name": "Task",
@@ -17,7 +18,8 @@
                 { "name": "title", "type": "string", "required": true, "index": true },
                 { "name": "done", "type": "boolean" },
                 { "name": "due_date", "type": "date", "required": false }
-            ]
+            ],
+            "labels": { "en": "tasks", "es": "tareas", "pt-BR": "tarefas", "zh-CN": "任务", "ja": "タスク" }
         }
     ],
     "relations": [
@@ -32,7 +34,14 @@
             "description": "Mark a task as done",
             "body": { "id": "int", "note": "string?" },
             "response": { "id": "int", "done": "boolean" },
-            "audited": true
+            "audited": true,
+            "texts": {
+                "en": { "name": "Complete tasks", "description": "Mark a task as done." },
+                "es": { "name": "Completar tareas", "description": "Marcar una tarea como hecha." },
+                "pt-BR": { "name": "Concluir tarefas", "description": "Marcar uma tarefa como concluída." },
+                "zh-CN": { "name": "完成任务", "description": "将任务标记为已完成。" },
+                "ja": { "name": "タスクの完了", "description": "タスクを完了にできます。" }
+            }
         }
     ]
 }

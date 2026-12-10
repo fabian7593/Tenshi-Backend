@@ -3,7 +3,7 @@ import path from 'path';
 import { FIELD_ERROR_CODES, fieldError, fieldErrorsOf, invalidFactory, requiredFields } from '@TenshiJS/errors/FieldErrors';
 import { RuleError } from '@TenshiJS/errors/RuleError';
 import { answerRuleError, answerRuleErrorOrGeneral, RuleTable } from '@TenshiJS/errors/answerRuleError';
-import { getMessage, contentLanguageOf } from '@TenshiJS/utils/jsonUtils';
+import { getMessage } from '@TenshiJS/utils/jsonUtils';
 import HttpAction from '@TenshiJS/helpers/HttpAction';
 import Validations from '@TenshiJS/helpers/Validations';
 import { requiredNamesOf } from '@TenshiJS/helpers/RequiredFields';
@@ -131,9 +131,16 @@ describe('the messages of the API are English only', () => {
         expect(res.body.info).toMatch(/^Organization closed/);
     });
 
-    it('the language header is only for what the backend delivers to people (emails, notices, permission names)', () => {
-        expect(contentLanguageOf('es-CR,es;q=0.9')).toBe('es');
-        expect(contentLanguageOf('fr')).toBe('en');
+    it('an error never changes with the language of the request, in any of the five languages (2.1s)', () => {
+        const answer = (language: string | null): any => {
+            const res: any = fakeResponse();
+            res.req = { headers: language === null ? {} : { 'accept-language': language } };
+            new HttpAction(res).validationError('REQUIRED_FIELDS', [fieldError('email', 'required')]);
+            return res.body;
+        };
+        const reference = answer(null);
+        expect(JSON.stringify(reference)).toMatch(/required/i);
+        for (const language of ['en', 'es-CR', 'pt-BR', 'zh-CN', 'ja-JP,ja;q=0.9', 'fr']) expect(answer(language)).toEqual(reference);
     });
 
     it('the emails and the notices never show the name of a field or a column to the person', () => {

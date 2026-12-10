@@ -1,8 +1,9 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import ConfigManager from '@TenshiJS/config/ConfigManager';
 import {
-    IMPORTS_ANCHOR, MODULES_ANCHOR, moduleSpec, parseFields, planModule, registerModule, roleModuleOf, tableOf, writeModule,
+    CRUD_ACTIONS, IMPORTS_ANCHOR, MODULES_ANCHOR, moduleSpec, parseFields, planModule, registerModule, roleModuleOf, tableOf, writeModule,
 } from '../../automation/ModuleGenerator';
 import { generateModule, parseCommand, USAGE } from '../../automation/GenerateCommand';
 
@@ -111,9 +112,31 @@ describe('planModule', () => {
         expect(module).toContain('export const orderModule = defineModule({');
         expect(module).toContain('name: "order"');
         expect(module).toContain('migrations: [appModuleMigrationsDir("order")]');
-        expect(module).toContain('{ module: "ORDER", actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage Order", grantTo: ["admin"] }');
+        for (const action of CRUD_ACTIONS) expect(module).toContain(`module: "ORDER", actions: ["${action}"], description: "Manage Order", grantTo: ["admin"],`);
         expect(module).toContain('auditedActions: ["order.created", "order.updated", "order.deleted"]');
         expect(module).not.toContain('tenantEntities');
+    });
+
+    it('2.1s: writes the name and description of each permission in the active languages; the ones nobody translated are marked', () => {
+        const config = ConfigManager.getInstance().getConfig();
+        const before = config.PREFERENCES.LANGUAGES;
+        try {
+            config.PREFERENCES.LANGUAGES = ['en', 'es', 'ja'];
+            const spec = { ...moduleSpec('ProductCategory'), labels: { es: 'categorías de productos' } };
+            const module = text('module', planModule(spec, { imports: 'alias', migrationId: 1 }));
+            expect(module).toContain('en: { name: "See product categories", description: "See the list of product categories." },');
+            expect(module).toContain('es: { name: "Ver categorías de productos", description: "Ver la lista de categorías de productos." },');
+            // Japanese is on and has no label: the English text, marked
+            expect(module).toContain('// TODO translate\n                ja: { name: "See product categories", description: "See the list of product categories." },');
+            expect(module.match(/TODO translate/g)).toHaveLength(CRUD_ACTIONS.length);
+            // Portuguese and Chinese are off in this project
+            expect(module).not.toMatch(/"pt-BR"|"zh-CN"/);
+            // A SaaS in English alone has nothing to translate
+            config.PREFERENCES.LANGUAGES = ['en'];
+            expect(text('module', planModule(moduleSpec('Order'), { imports: 'alias', migrationId: 1 }))).not.toContain('TODO translate');
+        } finally {
+            config.PREFERENCES.LANGUAGES = before;
+        }
     });
 
     it('--tenant adds the column, its index, the tenant entity of the module and the owner of the organization', () => {

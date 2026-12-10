@@ -78,7 +78,8 @@ describeWithDb('e2e: GET /app/capabilities', () => {
             seats: false, org_custom_roles: false, members_direct_add: false, support_access: 'off',
             support_session_minutes: config.TENANCY.SUPPORT_SESSION_MINUTES, org_branding: 'off', sub_accounts: false, sub_account_billing: 'parent',
         });
-        expect(off.languages).toEqual(expect.arrayContaining(['en', 'es']));
+        // 2.1s: the active languages, the default one first (what a language picker shows)
+        expect(off.languages).toEqual(['en', 'es', 'pt-BR', 'zh-CN', 'ja']);
 
         resetCapabilitiesCacheForTests();
         config.TWO_FACTOR.ENCRYPTION_KEY = 'x'.repeat(40);

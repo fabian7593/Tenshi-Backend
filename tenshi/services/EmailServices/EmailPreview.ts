@@ -3,6 +3,7 @@ import path from "path";
 import { allEmailDefinitions, renderEmail } from "tenshi/services/EmailServices/EmailCatalog";
 import { escapeHtml } from "tenshi/services/EmailServices/Layout/EmailLayout";
 import { availableEmailLanguages } from "tenshi/utils/htmlTemplateUtils";
+import { isSupportedLanguage, resolveLanguage } from "tenshi/i18n/Languages";
 import { NoticePreview, noticePreviews } from "tenshi/builtin/notification/utils/NoticePreviews";
 
 /*
@@ -10,11 +11,8 @@ import { NoticePreview, noticePreviews } from "tenshi/builtin/notification/utils
     every language, light and dark, written as HTML files plus an index.html that lists them. It needs no
     database and no network: the owner of the brand opens index.html in a browser and approves the look.
     2.1p.2: also the billing notices (a plan active, changed, canceled, ended, a refund...): they go out in the generic
-    "notificationEmail" with their own text, written in English and Spanish, so they are shown in those two languages.
+    "notificationEmail" with their own text, in the same languages. [languages] takes any form of a tag ("pt" is pt-BR).
 */
-
-/** The languages the notices of the framework are written in (the rest of the people read them in English). */
-const NOTICE_LANGUAGES = ["en", "es"];
 
 export interface PreviewOptions {
     /** The folder to write (created when it does not exist; its previews are overwritten) */
@@ -30,7 +28,7 @@ export interface PreviewResult {
     /** The files written (relative to outDir), index.html included */
     files: string[];
     emails: number;
-    /** How many notices were written (each in the languages of [languages] it is written in: en, es) */
+    /** How many notices were written (each in the languages of [languages] Tenshi has texts for) */
     notices: number;
     languages: string[];
 }
@@ -39,7 +37,8 @@ const SCHEMES = ["light", "dark"] as const;
 
 /** Writes the preview and returns what it wrote. */
 export function writeEmailPreview(options: PreviewOptions): PreviewResult {
-    const languages = options.languages && options.languages.length > 0 ? options.languages : availableEmailLanguages();
+    const asked = options.languages && options.languages.length > 0 ? options.languages : availableEmailLanguages();
+    const languages = [...new Set(asked.map(language => resolveLanguage(language) ?? language))];
     fs.mkdirSync(options.outDir, { recursive: true });
     const files: string[] = [];
     const rows: string[] = [];
@@ -68,17 +67,17 @@ export function writeEmailPreview(options: PreviewOptions): PreviewResult {
         rows.push(`<tr><th>${escapeHtml(definition.id)}<br /><small>${escapeHtml(definition.group)} · ${escapeHtml(definition.category)}</small></th>${cells.join("")}</tr>`);
     }
 
-    // The notices: the generic email with the text of each one, in the languages it is written in
+    // The notices: the generic email with the text of each one
     const notices = options.notices ?? noticePreviews();
-    const noticeLanguages = languages.filter(language => NOTICE_LANGUAGES.includes(language));
+    const noticeLanguages = languages.filter(isSupportedLanguage);
     if (noticeLanguages.length > 0) {
         for (const { id, notice } of notices) {
             const cells: string[] = [];
             for (const language of noticeLanguages) {
-                const text = notice.texts[language as "en" | "es"];
+                const text = notice.texts[language];
                 const variables: Record<string, string> = {
                     userName: "Alex Rivera", emailSubject: text.subject, emailContent: text.message,
-                    ...(notice.button ? { buttonLabel: notice.button.label[language as "en" | "es"], buttonUrl: notice.button.url } : {}),
+                    ...(notice.button ? { buttonLabel: notice.button.label[language], buttonUrl: notice.button.url } : {}),
                 };
                 const links: string[] = [];
                 for (const scheme of SCHEMES) {

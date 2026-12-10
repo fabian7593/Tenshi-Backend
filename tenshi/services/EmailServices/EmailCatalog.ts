@@ -5,6 +5,7 @@ import { resolveBrand } from "tenshi/services/EmailServices/Layout/EmailBrand";
 import { htmlToPlainText } from "tenshi/services/EmailServices/PlainText";
 import { unsubscribeHeaders } from "tenshi/services/EmailServices/Unsubscribe";
 import { getEmailMessages } from "tenshi/utils/htmlTemplateUtils";
+import { resolveLanguage } from "tenshi/i18n/Languages";
 
 /*
     Every email Tenshi sends, in one list. Each one says its category (the delivery state of the address decides
@@ -108,15 +109,15 @@ function fill(text: string | undefined, variables: Record<string, string>): stri
 }
 
 /**
- * Builds an email: subject, HTML and plain text, in [language] (the default language of the server when it is
- * null; English when the language has no messages). [variables] may carry "token" (the link of the button),
+ * Builds an email: subject, HTML and plain text, in [language] (any form of a tag; the default language of the server when it is
+ * null). The sends choose an active language first (SendTemplatedEmail); the preview shows any. [variables] may carry "token" (the link of the button),
  * "userId" (the unsubscribe of the news) and the data its text uses.
  */
 export function renderEmail(id: string, language: string | null, variables: Record<string, string> = {}, options: RenderOptions = {}): RenderedEmail {
     const definition = registry.get(id);
     if (!definition) throw new Error(`Unknown email "${id}"`);
     const config = ConfigManager.getInstance().getConfig();
-    const lang = language || config.SERVER.DEFAULT_LANGUAGE || "en";
+    const lang = resolveLanguage(language) ?? (language || config.SERVER.DEFAULT_LANGUAGE || "en");
     const messages = getEmailMessages(lang);
     const brand = resolveBrand();
     const vars: Record<string, string> = {

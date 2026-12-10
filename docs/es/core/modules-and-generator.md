@@ -79,7 +79,7 @@ export const docsDemoModule = defineModule({
     routes: () => [new DocsDemoRoutes()],
     entities: [DocsDemo],
     migrations: [appModuleMigrationsDir("docsdemo")],
-    permissions: [ /* módulo + acciones, con grantTo */ ],
+    permissions: [ /* módulo + acciones, con grantTo y texts */ ],
     // Siempre se escriben en el registro de auditoría, aunque AUDIT.ENABLED esté apagado
     auditedActions: ["docsdemo.created", "docsdemo.updated", "docsdemo.deleted"],
 });
@@ -154,6 +154,40 @@ Tipos de campo: `string, text, int, number, boolean, date, json`; `?` opcional, 
 En PowerShell, `npm.ps1` se come el primer `--`; usa `npm.cmd run tenshi -- ...` o los flags después de `--` como se muestra.
 
 **Configuración.** `MODULES` (un booleano por módulo) y `UDC.TYPES` están en [CONFIGURATION.md](../CONFIGURATION.md). Los módulos generados son `enabledByDefault: true`.
+
+### Nombres para las personas: `labels` y `texts`
+
+La pantalla de los roles muestra «Crear tareas», no `task.create`. El generador escribe ese nombre y una descripción por cada permiso, en inglés y en cada idioma activo del proyecto (`PREFERENCES.LANGUAGES`, mira [Idiomas](../modules/i18n.md)). En el spec solo dices dos cosas:
+
+```json
+{
+  "module": "tasks",
+  "tables": [{
+    "name": "Task",
+    "fields": ["title:string"],
+    "labels": { "en": "tasks", "es": "tareas", "pt-BR": "tarefas", "zh-CN": "任务", "ja": "タスク" }
+  }],
+  "endpoints": [{
+    "table": "Task", "name": "complete", "method": "POST",
+    "texts": { "es": { "name": "Completar tareas", "description": "Marcar una tarea como hecha." } }
+  }]
+}
+```
+
+- `labels` es el **plural** de la tabla en cada idioma. Con eso el generador escribe los cinco permisos del CRUD («Crear tareas», «Editar tareas»...). Sin `en` lo toma del nombre de la tabla.
+- `texts` es el nombre (hasta 80 caracteres) y la descripción (hasta 500) del permiso de un endpoint, o de un permiso extra.
+- **Lo que no pongas igual funciona:** el texto queda en inglés bajo el comentario `// TODO translate`. Busca ese comentario para encontrar lo pendiente:
+
+```ts
+texts: {
+    en: { name: "Create tasks", description: "Create tasks." },
+    es: { name: "Crear tareas", description: "Crear tareas." },
+    // TODO translate
+    ja: { name: "Create tasks", description: "Create tasks." },
+},
+```
+
+**¿Cuál elijo?** Da `labels` en cada idioma que encendiste: es una palabra por idioma. Escribe `texts` cuando un endpoint tiene un nombre propio («Completar tareas»), porque ningún patrón puede adivinarlo.
 
 ### 3.1 Una página de una lista con sus números: `enrichPage` (2.1i)
 

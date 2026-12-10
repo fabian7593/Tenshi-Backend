@@ -4,7 +4,8 @@ import { EventBus, eventBus } from "@TenshiJS/events/EventBus";
 import { TenshiEventMap } from "@TenshiJS/events/TenshiEvents";
 import { Receipt } from "@TenshiJS/entity/Receipt";
 import { BillingDetails } from "@TenshiJS/entity/BillingDetails";
-import { formatAmount } from "@TenshiJS/payments/Money";
+import { formatDate, formatMoney } from "@TenshiJS/i18n/Formats";
+import { pickLanguage } from "@TenshiJS/i18n/PersonLanguage";
 import { ReceiptService } from "@TenshiJS/payments/Receipts";
 import { receiptPdf } from "@TenshiJS/payments/ReceiptPdf";
 import { receiptFileName } from "@TenshiJS/builtin/payments/dtos/ReceiptDTO";
@@ -28,19 +29,22 @@ export async function sendReceiptEmail(receiptId: number): Promise<number> {
     const view = await new ReceiptService().renderOf(receipt);
     const pdf = await receiptPdf(view);
     const manager = (await Database.getInstance()).manager;
-    const payer = (await manager.query("SELECT email, first_name, last_name, language FROM users WHERE id = ? LIMIT 1", [receipt.user_id]))[0] ?? null;
+    const payer = (await manager.query("SELECT email, first_name, last_name FROM users WHERE id = ? LIMIT 1", [receipt.user_id]))[0] ?? null;
     const details = await manager.findOne(BillingDetails, { where: { owner_id: receipt.owner_id } });
 
-    const recipients = new Map<string, { email: string; name: string; language: string | null }>();
-    if (payer?.email) recipients.set(String(payer.email).toLowerCase(), { email: payer.email, name: [payer.first_name, payer.last_name].filter(Boolean).join(" "), language: receipt.language });
+    // The language the receipt was issued in is the one of the payer; the PDF may come in the default one (no font for its language)
+    const language = pickLanguage(receipt.language);
+    const recipients = new Map<string, { email: string; name: string }>();
+    if (payer?.email) recipients.set(String(payer.email).toLowerCase(), { email: payer.email, name: [payer.first_name, payer.last_name].filter(Boolean).join(" ") });
     if (details?.email && !recipients.has(details.email.toLowerCase())) {
-        recipients.set(details.email.toLowerCase(), { email: details.email, name: details.legal_name ?? details.email, language: receipt.language });
+        recipients.set(details.email.toLowerCase(), { email: details.email, name: details.legal_name ?? details.email });
     }
+    const timeZone = ConfigManager.getInstance().getConfig().PLANS.TIMEZONE;
     let sent = 0;
     for (const recipient of recipients.values()) {
-        const ok = await sendTemplatedEmail("paymentReceiptEmail", recipient.email, recipient.language, {
-            userName: recipient.name || recipient.email, number: receipt.number, total: formatAmount(Number(receipt.total), receipt.currency),
-            date: new Date(receipt.issued_at).toISOString().slice(0, 10), description: view.lines.map(line => line.description).join(", "),
+        const ok = await sendTemplatedEmail("paymentReceiptEmail", recipient.email, language, {
+            userName: recipient.name || recipient.email, number: receipt.number, total: formatMoney(Number(receipt.total), receipt.currency, language),
+            date: formatDate(receipt.issued_at, language, timeZone), description: view.lines.map(line => line.description).join(", "),
         }, [{ filename: receiptFileName(receipt.number), content: pdf }]);
         if (ok) sent++;
     }

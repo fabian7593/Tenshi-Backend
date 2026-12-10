@@ -1,0 +1,9 @@
+{
+    "title": "Tus correos de novedades",
+    "subscribed": "Recibes nuestras novedades por correo.",
+    "unsubscribeButton": "Dejar de recibir novedades",
+    "unsubscribed": "Ya no recibirás nuestras novedades por correo. Sigues recibiendo los correos de tu cuenta (confirmaciones, avisos de seguridad).",
+    "subscribeButton": "Volver a suscribirme",
+    "blocked": "Tu dirección no recibe novedades (rebotó o marcó un correo como spam). Escríbenos si es un error.",
+    "invalid": "Este enlace no es válido."
+}

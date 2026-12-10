@@ -3,7 +3,7 @@
 */
 import { Request, IAdapterFromBody } from "@TenshiJS/modules/index";
 import { User } from "@TenshiJS/entity/User";
-import { config } from "@TenshiJS/index";
+import { resolveLanguage } from "@TenshiJS/i18n/Languages";
 import { normalizeEmailOfBody } from "@TenshiJS/helpers/CredentialRules";
 
 export default  class UserDTO implements IAdapterFromBody{
@@ -35,14 +35,16 @@ export default  class UserDTO implements IAdapterFromBody{
             entity.latitude = this.req.body.latitude;
             entity.longitude = this.req.body.longitude;
             entity.role_code = this.req.body.role_code;
-            entity.language = this.req.body.language;
+            // Any form of a language tag ("pt", "pt_BR") as its supported code; the column has 10 characters
+            const language = this.req.body.language;
+            entity.language = typeof language === "string" ? resolveLanguage(language) ?? language.slice(0, 10) : language;
             entity.profile_picture_url = this.req.body.profile_picture_url;
             entity.is_active_from_email = this.req.body.is_active_from_email;
 
 
             if (isCreating) {
-                // Defaults only when creating: an edit without these fields must not overwrite them
-                entity.language = entity.language || config.SERVER.DEFAULT_LANGUAGE;
+                // Defaults only when creating: an edit without these fields must not overwrite them. The language has no default
+                // here: a registration falls back to Accept-Language first (AuthService), an admin to the default one (UserService)
                 entity.created_date = new Date();
                 entity.account_status = this.req.body.account_status || "pending";
             }else {

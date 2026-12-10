@@ -2,13 +2,14 @@
     Entity of a notification sent to a user (table user_notifications).
 */
 // tenshi/entity/UserNotification.ts
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn } from "typeorm";
+import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, Index } from "typeorm";
 import { Notification } from "@TenshiJS/entity/Notification";
 import { User } from "@TenshiJS/entity/User";
 import type { EntityApiDocs } from "tenshi/openapi/EntitySchema";
 import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 @Entity("user_notifications")
+@Index("IDX_user_notifications_notification", ["notification"])
 export class UserNotification {
   /** What the contract (OpenAPI) says about each field: see EntityApiDocs. */
   static readonly apiDocs: EntityApiDocs = {
@@ -62,8 +63,9 @@ export class UserNotification {
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
   created_date: Date;
 
-  //the specific notificacion settings
-  @ManyToOne(() => Notification, notification => notification.id)
+  // The template that was sent, by its code. A code has one row per language, so it is not a foreign key of the database: the
+  // relation loads one of the versions, and its code is what counts (the version of the person: NotificationVersions.ts)
+  @ManyToOne(() => Notification, notification => notification.id, { createForeignKeyConstraints: false })
   @JoinColumn({ name: "notification", referencedColumnName: "code" })
   notification: Notification;
 

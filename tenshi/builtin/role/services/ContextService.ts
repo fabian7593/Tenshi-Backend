@@ -9,6 +9,8 @@ import { agencyEnabled, agencyTeamAccessOf } from "@TenshiJS/tenancy/AgencyAcces
 import { kindOf } from "@TenshiJS/builtin/organization/utils/OrganizationKinds";
 import { supportOfToken } from "@TenshiJS/tenancy/PlatformGuard";
 import { PreferenceService } from "@TenshiJS/preferences/PreferenceService";
+import { Language } from "@TenshiJS/i18n/Languages";
+import { pickLanguage } from "@TenshiJS/i18n/PersonLanguage";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import { creationDeniedFor } from "@TenshiJS/builtin/organization/services/OrganizationCreation";
 import { pendingInvitationCount } from "@TenshiJS/builtin/organization/services/PendingInvitations";
@@ -131,7 +133,7 @@ export class ContextService {
             ui: granted.filter(permission => isUiKey(permission.key)).map(permission => permission.key),
             modules: moduleRegistry.list().filter(definition => moduleRegistry.isActive(definition.name)).map(definition => definition.name).sort(),
             tenancy: isMultiTenant() ? "multi" : "single",
-            preferences: await this.preferencesOf(userId, config.SERVER.DEFAULT_LANGUAGE),
+            preferences: await this.preferencesOf(userId, pickLanguage(account?.language)),
             sessions: { max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT },
             plan_intent: moduleRegistry.isActive("billing") ? await new PlanIntentService().get(userId) : null,
             consents_missing: await this.consentsMissingOf(userId, config.PRIVACY.REQUIRED_CONSENTS),
@@ -144,12 +146,15 @@ export class ContextService {
         return missingForAccount(required, await new ConsentRepository().activeForUser(userId));
     }
 
-    /** The locale and the theme of the user: its preferences when the module preferences is on, else the defaults. */
-    private async preferencesOf(userId: string, defaultLocale: string): Promise<{ locale: string; theme: string }> {
-        if (!moduleRegistry.isActive("preferences")) return { locale: defaultLocale, theme: "system" };
+    /**
+     * The locale and the theme of the user: its preferences when the module preferences is on, else the theme of the system and
+     * [accountLanguage]. The locale is always an active language: the one its emails and notices come in.
+     */
+    private async preferencesOf(userId: string, accountLanguage: Language): Promise<{ locale: string; theme: string }> {
+        if (!moduleRegistry.isActive("preferences")) return { locale: accountLanguage, theme: "system" };
         const all = await this.preferences.getAll(userId);
         return {
-            locale: typeof all.language === "string" ? all.language : defaultLocale,
+            locale: pickLanguage(all.language, accountLanguage),
             theme: typeof all.theme === "string" ? all.theme : "system",
         };
     }

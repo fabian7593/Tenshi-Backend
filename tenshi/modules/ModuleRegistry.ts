@@ -10,6 +10,8 @@ import { tenancyProblems } from "tenshi/tenancy/Tenancy";
 import { uploadsProblems } from "tenshi/uploads/UploadSettings";
 import { embeddingsProblems } from "tenshi/embeddings/EmbeddingsSettings";
 import { requiredConsentProblems } from "tenshi/privacy/RequiredConsents";
+import { languageProblems } from "tenshi/i18n/Languages";
+import { receiptFontProblems } from "tenshi/payments/ReceiptFonts";
 
 /*
     The modules of the application and their rules (see defineModule.ts for what a module declares).
@@ -193,6 +195,12 @@ export class ModuleRegistry {
         }
         // Single or multi-tenant (a typo never runs as single)
         problems.push(...tenancyProblems(config));
+        // The languages of the people: only the ones Tenshi has texts for, and the default one among them
+        problems.push(...languageProblems(config));
+        // The fonts of the receipt PDF (Chinese and Japanese) must be readable files
+        if (this.modules.has("payments") && this.enabledIn(config, "payments")) {
+            problems.push(...receiptFontProblems(config));
+        }
         // The consents every account must accept (the core module privacy is always on)
         problems.push(...requiredConsentProblems(config));
         // The parts of a resumable upload with S3 are 5 MB at least

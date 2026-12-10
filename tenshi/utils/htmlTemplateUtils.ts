@@ -4,6 +4,7 @@
 import fs from 'fs';
 import path from 'path';
 import ConfigManager  from "tenshi/config/ConfigManager";
+import { resolveLanguage } from "tenshi/i18n/Languages";
 // The same object for the whole life of the process (a hot reload changes it in place)
 const config = ConfigManager.getInstance().getConfig();
 
@@ -35,31 +36,40 @@ export function availableHtmlTemplates(): string[] {
     }
 }
 
-/**
- * Loads the JSON file of messages for the selected language.
- *
- * @param {string} language - The language code for the desired language.
- * @return {Object.<string, string>} - An object containing the messages for the specified language.
- */
-function loadMessages(language: string): { [key: string]: string } {
-    // Generate the file path for the selected language
-    let filePath = path.join(messagesMultiLanguagesDir(), `emailMessages.${language}.json`);
-
-    if (!fs.existsSync(filePath)) {
-        filePath = path.join(messagesMultiLanguagesDir(), `emailMessages.en.json`);
-    }
-    
-    // Read the contents of the file
-    const fileContents = fs.readFileSync(filePath, 'utf8');
-    
-    // Parse the JSON and return the messages object
-    return JSON.parse(fileContents);
+/** The file of messages of [language] as it was read last (read again when the file changes); null when there is none. */
+const messageFiles = new Map<string, { mtime: number; messages: { [key: string]: string } }>();
+function messagesOf(language: string): { [key: string]: string } | null {
+    const filePath = path.join(messagesMultiLanguagesDir(), `emailMessages.${language}.json`);
+    if (!fs.existsSync(filePath)) return null;
+    const mtime = fs.statSync(filePath).mtimeMs;
+    const cached = messageFiles.get(filePath);
+    if (cached && cached.mtime === mtime) return cached.messages;
+    const messages = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    messageFiles.set(filePath, { mtime, messages });
+    return messages;
 }
 
+const missingMessages = new Set<string>();
 
+/**
+ * The texts of the emails in [language] (any form of a tag: "pt", "es-MX"). A text the language does not have is the one of the
+ * default language and else the English one, and the log says once which are missing; a text is never empty by accident.
+ */
+function loadMessages(language: string): { [key: string]: string } {
+    const code = resolveLanguage(language) ?? (/^[A-Za-z0-9_-]{1,20}$/.test(language) ? language : "en");
+    const english = messagesOf("en") ?? {};
+    const fallback = messagesOf(config.SERVER.DEFAULT_LANGUAGE) ?? {};
+    const own = messagesOf(code);
+    if (own === null) return { ...english, ...fallback };
+    const missing = Object.keys(english).filter(key => own[key] === undefined);
+    if (missing.length > 0 && !missingMessages.has(code)) {
+        missingMessages.add(code);
+        console.warn(`i18n: emailMessages.${code}.json has no text for ${missing.slice(0, 5).join(", ")}${missing.length > 5 ? "..." : ""}: the default language is used`);
+    }
+    return { ...english, ...fallback, ...own };
+}
 
-
-/** All the texts of the emails in [language] (English when that language has no file). */
+/** All the texts of the emails in [language] (the default language, else English, for what it does not have). */
 export function getEmailMessages(language: string): { [key: string]: string } {
     return loadMessages(language);
 }
@@ -134,9 +144,10 @@ export function getEmailTemplate(templateName: string, language: string | null, 
     // Read the contents of the email template file
     const templateContent = fs.readFileSync(templatePath, 'utf8');
 
-    // Load the messages for the specified language
-    const messages = loadMessages(language == null ? config.SERVER.DEFAULT_LANGUAGE : language);
+    // Load the messages for the specified language; {{ lang }} is its code (<html lang="{{ lang }}">)
+    const lang = resolveLanguage(language) ?? config.SERVER.DEFAULT_LANGUAGE;
+    const messages = loadMessages(lang);
 
     // Replace the placeholders in the template with the provided variables and messages
-    return replaceTemplateText(templateContent, messages, variables);
+    return replaceTemplateText(templateContent, messages, { lang, ...variables });
 }

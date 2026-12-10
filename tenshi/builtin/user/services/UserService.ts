@@ -4,6 +4,7 @@ import { RuleError } from "@TenshiJS/errors/RuleError";
 import { ConstTemplate } from "@TenshiJS/consts/Const";
 import JWTService from "@TenshiJS/helpers/JWT";
 import { sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails";
+import { pickLanguage, syncLanguagePreference } from "@TenshiJS/i18n/PersonLanguage";
 import RequestHandler from "@TenshiJS/generics/RequestHandler/RequestHandler";
 import IGenericService from "@TenshiJS/generics/Services/IGenericService";
 import JWTObject from "@TenshiJS/objects/JWTObject";
@@ -148,6 +149,8 @@ export class UserService {
             throw new UserRuleError("not_found", "The account does not exist");
         }
         const user: User = changed.after;
+        // One language per account: a stored preference follows the account an admin edited
+        if (userBody.language !== undefined && changed.before.language !== user.language) await syncLanguagePreference(String(user.id), user.language);
 
         // After the commit: the events (the audit writes them) and the sessions cache of this process
         const context = eventContextOf(reqHandler.getResponse());
@@ -177,6 +180,7 @@ export class UserService {
         assertHoldsPermissionsOf(actor, role, await permissionsHeldBy(actor));
         userBody.password = await hashPassword(userBody.password);
         userBody.has_password = true;
+        userBody.language = pickLanguage(userBody.language);
         const user: User = await this.users.add(userBody);
         await this.notifier.notifyCreated?.(reqHandler, user);
         await this.noticeCreatedByAdmin(user);

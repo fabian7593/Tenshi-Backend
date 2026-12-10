@@ -43,6 +43,7 @@ Every guide has the same shape: what it is, a small real example, how it works, 
 | [Audit and logs](modules/audit-and-logs.md) | Who did what |
 | [Privacy](modules/privacy.md) | Export and delete data |
 | [Notifications and email](modules/notifications-and-email.md) | Providers and templates |
+| [Languages (i18n)](modules/i18n.md) | The five languages, how each person gets theirs, fonts, adding one |
 | [Platform](modules/platform.md) | Settings, flags, UDC, health |
 
 ## AI
@@ -61,6 +62,7 @@ Every guide has the same shape: what it is, a small real example, how it works, 
 | [Deployment](DEPLOYMENT.md) | Build, Docker, pm2 or native cluster |
 | [Testing](TESTING.md) | Unit, integration, e2e, opt-in tests, coverage |
 | [Upgrading](UPGRADING.md) | From 1.x to 2.0 |
+| [Translation glossary](i18n-glossary.md) | The words of the product in the five languages |
 
 ## Contribute
 [CONTRIBUTING](../../CONTRIBUTING.md) · [SECURITY](../../SECURITY.md) · [CHANGELOG](../../CHANGELOG.md) · [CLAUDE.md](../../CLAUDE.md) · [AGENTS.md](../../AGENTS.md)

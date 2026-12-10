@@ -71,7 +71,9 @@ describe('the health of the FULLTEXT index of the RAG', () => {
         const dataSource = (run: SqlRunner) => ({ options: { type: 'mariadb' }, query: (sql: string, params?: unknown[]) => run(sql, params) }) as any;
 
         const findings = await runDoctor(dataSource(fakeDatabase({ found: 0 }).run));
-        expect(findings).toEqual([expect.objectContaining({ check: 'rag-fulltext', level: 'problem', message: expect.stringContaining('npm run rag:rebuild-fulltext') })]);
+        // The doctor has more checks (the fonts of the receipts): this is the one of the RAG
+        expect(findings.filter(finding => finding.check === 'rag-fulltext'))
+            .toEqual([expect.objectContaining({ level: 'problem', message: expect.stringContaining('npm run rag:rebuild-fulltext') })]);
         expect((await runDoctor(dataSource(fakeDatabase().run)))[0].level).toBe('ok');
         expect((await runDoctor(dataSource(fakeDatabase({ exists: false }).run)))[0].level).toBe('note');
         const broken = await runDoctor({ options: { type: 'mariadb' }, query: async () => { throw Object.assign(new Error('secret text'), { code: 'ECONNRESET' }); } } as any);

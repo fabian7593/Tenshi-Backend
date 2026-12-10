@@ -1,19 +1,21 @@
 /*
-    Entity of a notification template (table notifications).
+    Entity of a notification template (table notifications): one row per version, a version being a code in one language. Each person
+    gets the version of its language (see tenshi/builtin/notification/utils/NotificationVersions.ts).
 */
 // tenshi/entity/Notification.ts
-import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
+import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
 import ConfigManager from "tenshi/config/ConfigManager";
 import type { EntityApiDocs } from "tenshi/openapi/EntitySchema";
 import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 @Entity("notifications")
+@Index("IDX_notifications_code_language", ["code", "language"], { unique: true })
 export class Notification {
   /** What the contract (OpenAPI) says about each field: see EntityApiDocs. The type list is the one of the configuration. */
   static readonly apiDocs: EntityApiDocs = {
     fields: {
       id: { description: "Identifier of the notification.", example: 3, readOnly: true },
-      code: { description: "Unique code that identifies the notification. Other code refers to it, so it cannot change after it was created.", example: "PASSWORD_CHANGED" },
+      code: { description: "Code that identifies the notification, the same in all its versions (one per language). Other code refers to it, so it cannot change after it was created.", example: "PASSWORD_CHANGED" },
       type: { description: "Category of the notification. One of NOTIFICATIONS.TYPES of the configuration.", example: "SECURITY", enum: () => ConfigManager.getInstance().getConfig().NOTIFICATIONS.TYPES },
       subject: { description: "Subject of the email, or the name of a text of the email messages file.", example: "Your password was changed" },
       email_message: { description: "Body of the email, or the name of a text of the email messages file.", example: "We changed the password of your account." },
@@ -24,7 +26,7 @@ export class Notification {
       email_template: { description: "Name of the email template to use, or null for a plain text email.", example: "notification" },
       action_url: { description: "Address the user opens when clicking the notification or the button of the email.", example: "https://example.com/account/security" },
       action_text: { description: "Text of the button of the email.", example: "Review my account" },
-      language: { description: "Language of the texts (a two-letter code).", example: "en" },
+      language: { description: "Language of the texts of this version, one of the active languages (en, es, pt-BR, zh-CN, ja). Each person gets the version of its language, else the one of the default language.", example: "en" },
       is_system: { description: "true = the framework needs it: its texts can be edited but it cannot be deleted.", example: false, readOnly: true },
       created_date: { description: "When it was created.", example: "2026-01-15T10:30:00.000Z", readOnly: true },
     },
@@ -34,8 +36,8 @@ export class Notification {
   @PrimaryGeneratedColumn({ type: "int" })
   id: number;
 
-  //This is the unique code for the notification, it can be used to identify the type of notification.
-  @Column({ type: "varchar", length: 60, unique: true })
+  //This is the code of the notification, the same in every language: (code, language) is unique.
+  @Column({ type: "varchar", length: 60 })
   code: string;
 
   //This is the type of notificaction, it can be used to categorize notifications.
@@ -80,9 +82,9 @@ export class Notification {
   @Column({ type: "varchar", length: 400, nullable: true, default: null, charset: "utf8mb4", collation: "utf8mb4_unicode_ci" })
   action_text: string | null;
 
-  // This is the language of the notification, you can use the default language from the config, or just send a specific language
-  @Column({ type: "varchar", length: 10, nullable: true, default: "es" })
-  language: string | null;
+  // This is the language of the texts of this version (a version that says none gets SERVER.DEFAULT_LANGUAGE)
+  @Column({ type: "varchar", length: 10, default: "en" })
+  language: string;
 
   // 1 = a notification the framework needs (WELCOME...): it cannot be deleted, its texts can be edited.
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })

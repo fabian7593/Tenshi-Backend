@@ -12,10 +12,11 @@ import EmailService from '@TenshiJS/services/EmailServices/EmailService';
 import { sendTemplatedEmail } from '@TenshiJS/services/EmailServices/SendTemplatedEmail';
 import { sendAccountEmail } from '@TenshiJS/builtin/auth/services/SecurityEmails';
 import { acceptsJson } from '@TenshiJS/utils/acceptsJson';
+import { SUPPORTED_LANGUAGES } from '@TenshiJS/i18n/Languages';
 
 /*
     The emails of the catalog (no database, no network): each one is built with its subject, its button, its link to the
-    front end and its plain text, in en and es; the automatic contrast of the button; the links in the modes "frontend"
+    front end and its plain text, in the five languages; the automatic contrast of the button; the links in the modes "frontend"
     and "backend"; the check of the configuration; and the preview.
 */
 
@@ -43,7 +44,7 @@ describe('every email of the catalog', () => {
         expect(new Set(definitions.map(def => def.category))).toEqual(new Set(['transactional', 'news']));
     });
 
-    for (const language of ['en', 'es']) {
+    for (const language of SUPPORTED_LANGUAGES) {
         for (const definition of definitions) {
             it(`${definition.id} (${language}): subject, title, button with the link to the front end, plain text and no script`, () => {
                 const email = renderEmail(definition.id, language, definition.sample);
@@ -73,6 +74,21 @@ describe('every email of the catalog', () => {
             });
         }
     }
+
+    it('2.1s: Chinese and Japanese name the fonts of the device for their letters; any form of a tag works', () => {
+        expect(renderEmail('welcomeEmail', 'zh-Hans', { userName: 'Ana' }).html).toContain('lang="zh-CN"');
+        // The fonts of the language go first: the same character is drawn differently in Chinese and in Japanese
+        const order = (language: string) => {
+            const html = renderEmail('welcomeEmail', language, { userName: 'Ana' }).html;
+            return ['Arial', 'PingFang SC', 'Hiragino Sans'].map(font => ({ font, at: html.indexOf(font) })).sort((a, b) => a.at - b.at).map(item => item.font);
+        };
+        expect(order('zh-CN').indexOf('PingFang SC')).toBeLessThan(order('zh-CN').indexOf('Hiragino Sans'));
+        expect(order('ja').indexOf('Hiragino Sans')).toBeLessThan(order('ja').indexOf('PingFang SC'));
+        expect(order('en')[0]).toBe('Arial');
+        expect(renderEmail('welcomeEmail', 'pt_br', { userName: 'Ana' }).html).toContain('lang="pt-BR"');
+        const subjects = SUPPORTED_LANGUAGES.map(language => renderEmail('passwordChangedEmail', language, { userName: 'Ana' }).subject);
+        expect(new Set(subjects).size).toBe(SUPPORTED_LANGUAGES.length);
+    });
 
     it('uses the language of the server when none is given, and English when there are no messages for it', () => {
         expect(renderEmail('welcomeEmail', null, { userName: 'Ana' }).html).toContain(`lang="${config.SERVER.DEFAULT_LANGUAGE || 'en'}"`);
@@ -259,11 +275,11 @@ describe('the preview of the emails', () => {
             const result = writeEmailPreview({ outDir: path.join(dir, 'out') });
             const count = allEmailDefinitions().length;
             expect(result.emails).toBe(count);
-            expect(result.languages).toEqual(expect.arrayContaining(['en', 'es']));
-            // 2.1p.2: the billing notices, in their two languages
+            expect([...result.languages].sort()).toEqual([...SUPPORTED_LANGUAGES].sort());
+            // 2.1p.2: the billing notices, in the same languages
             expect(result.notices).toBe(noticePreviews().length);
-            // Per email and language: light, dark and text; per notice the same in en and es; and the index
-            expect(result.files).toHaveLength(count * result.languages.length * 3 + result.notices * 2 * 3 + 1);
+            // Per email (and per notice) and language: light, dark and text; and the index
+            expect(result.files).toHaveLength((count + result.notices) * result.languages.length * 3 + 1);
             for (const file of result.files) expect(fs.existsSync(path.join(dir, 'out', file))).toBe(true);
             const index = fs.readFileSync(path.join(dir, 'out', 'index.html'), 'utf8');
             expect(index).toContain('welcomeEmail.en.light.html');
@@ -286,6 +302,8 @@ describe('the preview of the emails', () => {
         try {
             const result = writeEmailPreview({ outDir: dir, languages: ['es'] });
             expect(result.languages).toEqual(['es']);
+            expect(writeEmailPreview({ outDir: path.join(dir, 'ja'), languages: ['ja-JP'] }).languages).toEqual(['ja']);
+            expect(fs.readFileSync(path.join(dir, 'ja', 'notice-subscription-activated.ja.txt'), 'utf8')).toContain('有効');
             expect(fs.existsSync(path.join(dir, 'welcomeEmail.en.light.html'))).toBe(false);
             expect(writeEmailPreview({ outDir: dir, languages: [] }).languages.length).toBeGreaterThan(1);
         } finally {

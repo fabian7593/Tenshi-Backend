@@ -8,7 +8,7 @@ import {
 /*
     2.1p.2: the notices of the billing (BillingNotices, PlanFitNotices, SubscriptionNotices) with sample data, for the preview of the
     emails (npm run tenshi email preview): a notice goes by email in the generic "notificationEmail" with its own text, so the
-    preview renders each one in its two languages (en, es), light and dark. Pure: no database, no network.
+    preview renders each one in every language of the preview, light and dark. Pure: no database, no network.
 */
 
 /** A notice of the preview: [id] names its files ("notice-subscription-activated"). */
@@ -27,7 +27,7 @@ export function noticePreviews(): NoticePreview[] {
     return [
         { id: "notice-trial-ending", notice: trialEndingNotice("Pro", "2026-01-29T00:00:00.000Z", TIME_ZONE, 1) },
         { id: "notice-trial-ending-card", notice: trialEndingNotice("Pro", "2026-01-29T00:00:00.000Z", TIME_ZONE, 1, { cardMode: "start", chargeAmount: 1900, currency: "USD", card }) },
-        { id: "notice-subscription-activated", notice: activatedNotice("Pro", 1, TIME_ZONE, BILLING_URL, { next: { at: IN_A_MONTH, amount: "19.00 USD" } }) },
+        { id: "notice-subscription-activated", notice: activatedNotice("Pro", 1, TIME_ZONE, BILLING_URL, { next: { at: IN_A_MONTH, total: 1900, currency: "USD" } }) },
         { id: "notice-subscription-activated-complimentary", notice: activatedNotice("Pro", 1, TIME_ZONE, BILLING_URL, { complimentary: true, endsAt: "2026-06-30T00:00:00.000Z", defaultPlan: "Free" }) },
         { id: "notice-subscription-changed", notice: changeAppliedNotice("Starter", "Pro", 1, BILLING_URL) },
         { id: "notice-subscription-change-scheduled", notice: changeScheduledNotice("Pro", "Starter", IN_A_MONTH, TIME_ZONE, 1, BILLING_URL) },

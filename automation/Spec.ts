@@ -4,6 +4,8 @@ import {
     ON_DELETE_ACTIONS, OnDelete, PermissionSpec, RESERVED_ENDPOINT_NAMES, RESERVED_FIELDS, BridgeSpec, foreignKeyName, indexName,
     parseFields, pascalOf, plural, snakeOf, tableOf,
 } from './ModuleGenerator';
+import { LabelsSpec, PermissionTextsSpec } from './PermissionTexts';
+import { SUPPORTED_LANGUAGES } from '../tenshi/i18n/Languages';
 
 /*
     The spec of a feature: a small JSON file that describes what to build, and Spec.ts turns it into the FeatureSpec
@@ -17,7 +19,8 @@ import {
       "tables": [
         { "name": "TaskList", "fields": [ { "name": "title", "type": "string", "required": true, "unique": false, "index": false },
                                           "notes:text?" ],
-          "indexes": [ { "fields": ["title"], "unique": true } ] }
+          "indexes": [ { "fields": ["title"], "unique": true } ],
+          "labels": { "en": "task lists", "es": "listas de tareas" } }          optional: its plural noun by language, for the names of its permissions
       ],
       "relations": [
         { "type": "one-to-many", "parent": "TaskList", "child": "Task", "field": "list_id", "required": true, "onDelete": "CASCADE" },
@@ -27,7 +30,8 @@ import {
         { "table": "Task", "name": "complete", "method": "POST", "path": "complete", "action": "COMPLETE",
           "grantTo": ["admin"], "description": "...", "body": { "note": "string?" }, "response": { "done": "boolean" }, "audited": true }
       ],
-      "permissions": [ { "key": "task.approve", "description": "...", "grantTo": ["admin"] } ],
+      "permissions": [ { "key": "task.approve", "description": "...", "grantTo": ["admin"],
+                         "texts": { "es": { "name": "Aprobar tareas", "description": "..." } } } ],     optional, also in an endpoint
       "auditedActions": ["task.reopened"]
     }
 
@@ -46,13 +50,14 @@ export class SpecError extends Error {
 /** The keys each object of the spec accepts (the JSON Schema file lists the same ones). */
 export const SPEC_KEYS = {
     spec: ['$schema', 'module', 'name', 'description', 'tenant', 'tables', 'relations', 'endpoints', 'permissions', 'auditedActions'],
-    table: ['name', 'description', 'tenant', 'fields', 'indexes'],
+    table: ['name', 'description', 'tenant', 'fields', 'indexes', 'labels'],
     field: ['name', 'type', 'required', 'unique', 'index'],
     index: ['fields', 'unique'],
     oneToMany: ['type', 'parent', 'child', 'field', 'required', 'onDelete'],
     manyToMany: ['type', 'left', 'right', 'table', 'name', 'onDelete'],
-    endpoint: ['table', 'name', 'method', 'path', 'action', 'grantTo', 'description', 'body', 'response', 'audited'],
-    permission: ['key', 'module', 'actions', 'description', 'grantTo'],
+    endpoint: ['table', 'name', 'method', 'path', 'action', 'grantTo', 'description', 'body', 'response', 'audited', 'texts'],
+    permission: ['key', 'module', 'actions', 'description', 'grantTo', 'texts'],
+    text: ['name', 'description'],
 } as const;
 
 const ROLES = ['admin', 'client', 'owner'] as const;
@@ -204,6 +209,37 @@ function readIndex(reader: Reader, value: unknown, where: string): IndexSpec | n
     return { fields, unique };
 }
 
+/** "labels" of a table: its plural noun in the languages the spec gives. */
+function readLabels(reader: Reader, value: unknown, where: string): LabelsSpec {
+    if (value === undefined) return {};
+    const object = reader.object(value, where, SUPPORTED_LANGUAGES);
+    const labels: LabelsSpec = {};
+    for (const language of SUPPORTED_LANGUAGES) {
+        if (object?.[language] === undefined) continue;
+        const label = reader.text(object[language], `${where}.${language}`, /^\S(.{0,58}\S)?$/, 'the plural noun of the table in that language, up to 60 characters');
+        if (label !== null) labels[language] = label;
+    }
+    return labels;
+}
+
+/** "texts" of an endpoint or a permission: its name and description for people, in the languages the spec gives. */
+function readTexts(reader: Reader, value: unknown, where: string): PermissionTextsSpec {
+    if (value === undefined) return {};
+    const object = reader.object(value, where, SUPPORTED_LANGUAGES);
+    const texts: PermissionTextsSpec = {};
+    for (const language of SUPPORTED_LANGUAGES) {
+        if (object?.[language] === undefined) continue;
+        const text = reader.object(object[language], `${where}.${language}`, SPEC_KEYS.text);
+        if (text === null) continue;
+        const name = reader.text(text.name, `${where}.${language}.name`, /^\S(.{0,78}\S)?$/, 'a text of up to 80 characters');
+        const description = reader.text(text.description, `${where}.${language}.description`, /^\S(.{0,498}\S)?$/, 'a text of up to 500 characters');
+        if (name !== null && description !== null) texts[language] = { name, description };
+    }
+    return texts;
+}
+
+const hasKeys = (value: object): boolean => Object.keys(value).length > 0;
+
 function readTable(reader: Reader, value: unknown, where: string, moduleTenant: boolean, folder: string): ModuleSpec | null {
     const object = reader.object(value, where, SPEC_KEYS.table);
     if (object === null) return null;
@@ -219,7 +255,8 @@ function readTable(reader: Reader, value: unknown, where: string, moduleTenant: 
     });
     const indexItems = reader.array(object.indexes, `${where}.indexes`, false) ?? [];
     const indexes = indexItems.map((item, index) => readIndex(reader, item, `${where}.indexes[${index}]`)).filter((item): item is IndexSpec => item !== null);
-    return name === null ? null : { name, folder, tenant, fields, ...(indexes.length > 0 ? { indexes } : {}) };
+    const labels = readLabels(reader, object.labels, `${where}.labels`);
+    return name === null ? null : { name, folder, tenant, fields, ...(indexes.length > 0 ? { indexes } : {}), ...(hasKeys(labels) ? { labels } : {}) };
 }
 
 function readEndpoint(reader: Reader, value: unknown, where: string, tables: ModuleSpec[]): { table: ModuleSpec; endpoint: EndpointSpec } | null {
@@ -234,15 +271,16 @@ function readEndpoint(reader: Reader, value: unknown, where: string, tables: Mod
     const path = reader.text(object.path, `${where}.path`, /^[a-z][a-z0-9_]*(\/[a-z][a-z0-9_]*)*$/, 'lowercase words split by / (complete, items/report)', name === null ? 'x' : snakeOf(name));
     if (path !== null && CRUD_PATHS.includes(path)) reader.problem(`${where}.path`, `"${path}" is a route of the CRUD of the table`);
     const action = reader.text(object.action, `${where}.action`, /^[A-Z][A-Z0-9_]*$/, 'UPPER_SNAKE_CASE (COMPLETE)', name === null ? 'X' : snakeOf(name).toUpperCase());
-    if (action !== null && CRUD_ACTIONS.includes(action)) reader.problem(`${where}.action`, `"${action}" is an action of the CRUD of the table`);
+    if (action !== null && (CRUD_ACTIONS as readonly string[]).includes(action)) reader.problem(`${where}.action`, `"${action}" is an action of the CRUD of the table`);
     const description = typeof object.description === 'string' ? object.description : '';
     if (object.description !== undefined && typeof object.description !== 'string') reader.problem(`${where}.description`, 'must be a text');
     const grantTo = reader.roles(object.grantTo, `${where}.grantTo`, table?.tenant ? ['admin', 'owner'] : ['admin']);
     const audited = reader.bool(object.audited, `${where}.audited`, false);
     const body = readLooseFields(reader, object.body, `${where}.body`);
     const response = readLooseFields(reader, object.response, `${where}.response`);
+    const texts = readTexts(reader, object.texts, `${where}.texts`);
     if (!table || name === null || path === null || action === null) return null;
-    return { table, endpoint: { name, method, path, action, grantTo, description, body, response, audited } };
+    return { table, endpoint: { name, method, path, action, grantTo, description, body, response, audited, ...(hasKeys(texts) ? { texts } : {}) } };
 }
 
 function readPermission(reader: Reader, value: unknown, where: string): PermissionSpec | null {
@@ -250,10 +288,12 @@ function readPermission(reader: Reader, value: unknown, where: string): Permissi
     if (object === null) return null;
     const description = typeof object.description === 'string' ? object.description : '';
     const grantTo = reader.roles(object.grantTo, `${where}.grantTo`, ['admin']);
+    const texts = readTexts(reader, object.texts, `${where}.texts`);
+    const withTexts = hasKeys(texts) ? { texts } : {};
     if (object.key !== undefined) {
         if (object.module !== undefined || object.actions !== undefined) reader.problem(where, 'use "key" or "module" with "actions", not both');
         const key = reader.text(object.key, `${where}.key`, PERMISSION_KEY, 'lowercase words split by dots (task.approve)');
-        return key === null ? null : { key, description, grantTo };
+        return key === null ? null : { key, description, grantTo, ...withTexts };
     }
     const module = reader.text(object.module, `${where}.module`, /^[A-Z][A-Z0-9_]*$/, 'UPPER_SNAKE_CASE (TASK) — or use "key"');
     const actions = reader.array(object.actions, `${where}.actions`, true);
@@ -261,7 +301,7 @@ function readPermission(reader: Reader, value: unknown, where: string): Permissi
         reader.problem(`${where}.actions`, 'must list actions in UPPER_SNAKE_CASE (APPROVE)');
         return null;
     }
-    return module === null || actions === null ? null : { module, actions, description, grantTo };
+    return module === null || actions === null ? null : { module, actions, description, grantTo, ...withTexts };
 }
 
 /** The relations: the foreign keys they add to the tables, and the bridge tables. */

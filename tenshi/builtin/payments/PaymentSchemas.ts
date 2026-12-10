@@ -1,5 +1,6 @@
 import { namedSchema } from "@TenshiJS/openapi/NamedSchemas";
 import { PAYMENT } from "@TenshiJS/builtin/billing/BillingSchemas";
+import { SUPPORTED_LANGUAGES } from "@TenshiJS/i18n/Languages";
 
 /*
     The contract of the answers of the payments and the receipts. A payment is the one of billing (BillingPayment: its owner also
@@ -77,7 +78,7 @@ export const RECEIPT_SUMMARY = namedSchema("ReceiptSummary", {
     type: "object", required: ["id", "number", "payment_id", "currency", "total", "total_display", "language", "issued_at", "refunded_total"],
     properties: {
         id: integer(), number: text("R-2026-000123"), payment_id: integer(), currency: text(), total: money("What was charged"), total_display: text(),
-        language: { type: "string", enum: ["en", "es"] }, issued_at: date(), refunded_total: money("Refunded since it was issued"),
+        language: { type: "string", enum: [...SUPPORTED_LANGUAGES] }, issued_at: date(), refunded_total: money("Refunded since it was issued"),
     },
 });
 
@@ -91,7 +92,7 @@ export const RECEIPT = namedSchema("Receipt", {
                "payment", "refunds", "refunded_total"],
     properties: {
         id: integer(), number: text(), payment_id: integer(), currency: text(), total: money(), total_display: text(),
-        language: { type: "string", enum: ["en", "es"] }, issued_at: date(),
+        language: { type: "string", enum: [...SUPPORTED_LANGUAGES] }, issued_at: date(),
         seller: PARTY, buyer: PARTY,
         lines: { type: "array", items: { type: "object", required: ["description", "quantity", "amount", "amount_display"],
             properties: { description: text(), quantity: integer(), amount: money(), amount_display: text() } } },

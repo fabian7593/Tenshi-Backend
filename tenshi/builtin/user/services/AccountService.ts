@@ -1,6 +1,6 @@
 import { config } from "@TenshiJS/index";
 import { FieldErrorCode, FieldErrorParams, fieldError, requiredFields } from "@TenshiJS/errors/FieldErrors";
-import { ConstLogs, ConstRegex, ConstStatusJson, ConstTemplate } from "@TenshiJS/consts/Const";
+import { ConstLogs, ConstStatusJson, ConstTemplate } from "@TenshiJS/consts/Const";
 import { User } from "@TenshiJS/entity/User";
 import { RuleError } from "@TenshiJS/errors/RuleError";
 import RequestHandler from "@TenshiJS/generics/RequestHandler/RequestHandler";
@@ -11,8 +11,8 @@ import { passwordMaxLength } from "@TenshiJS/helpers/CredentialRules";
 import { PasswordPolicy, PasswordRule } from "@TenshiJS/security/PasswordPolicy";
 import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { hashPassword, verifyPassword } from "@TenshiJS/utils/encryptionUtils";
-import { getRegex } from "@TenshiJS/utils/jsonUtils";
-import { toRegExp } from "@TenshiJS/objects/RegexObject";
+import { resolveLanguage } from "@TenshiJS/i18n/Languages";
+import { activeLanguages, pickLanguage, syncLanguagePreference } from "@TenshiJS/i18n/PersonLanguage";
 import { insertLogTracking } from "@TenshiJS/utils/logsUtils";
 import { markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
 import { sendTemplatedEmail } from "@TenshiJS/services/EmailServices/SendTemplatedEmail";
@@ -64,6 +64,8 @@ interface ProfileField {
     nullable: boolean;
     /** A text of regex.json, or a pattern, the value must match */
     check?: (value: string) => string | null;
+    /** The canonical form that is saved ("pt_br" -> "pt-BR"), before the check */
+    normalize?: (value: string) => string;
 }
 
 /** Where the picture of the profile can be: an http(s) URL or a path of this server (never a "javascript:" or "data:" URL). */
@@ -73,11 +75,9 @@ const PROFILE_FIELDS: Record<string, ProfileField> = {
     first_name: { maxLength: 250, nullable: false },
     last_name: { maxLength: 250, nullable: false },
     phone_number: { maxLength: 250, nullable: true },
-    // The same rule as creating a user (regex.json)
-    language: { maxLength: 10, nullable: false, check: value => {
-        const rule = getRegex(ConstRegex.LANGUAGE_MAX_LENGHT_REGEX);
-        return toRegExp(rule).test(value) ? null : rule.message;
-    } },
+    // An active language (PREFERENCES.LANGUAGES), in any form of its tag: the language of the preferences is the same one
+    language: { maxLength: 35, nullable: false, normalize: value => resolveLanguage(value) ?? value,
+        check: value => (activeLanguages() as string[]).includes(value) ? null : `The language must be one of ${activeLanguages().join(", ")}` },
     profile_picture_url: { maxLength: 500, nullable: true, check: value => PICTURE_PATTERN.test(value) ? null : "The picture must be an http(s) URL" },
 };
 
@@ -148,6 +148,8 @@ export class AccountService {
                 throw new AccountRuleError("not_found", "The account does not exist");
             }
             result = updated;
+            // One language per account: a stored preference follows the profile
+            if (changes.language !== undefined) await syncLanguagePreference(String(user.id), changes.language);
         }
         if (news !== null && (await this.switchNews(user, news))) {
             result = (await this.users.findById(user.id, true)) ?? result;
@@ -193,7 +195,7 @@ export class AccountService {
                 continue;
             }
             if (typeof raw !== "string") throw invalid(raw === null ? "required" : "invalid", `${name} must be a text`);
-            const value = raw.trim();
+            const value = rule.normalize ? rule.normalize(raw.trim()) : raw.trim();
             if (value === "") {
                 if (!rule.nullable) throw invalid("required", `${name} cannot be empty`);
                 changes[name] = null;
@@ -268,7 +270,6 @@ export class AccountService {
 
     /** Tells the owner of the account that its password changed (a failure is logged by the email service and never breaks the request). */
     private async noticeEmail(user: User): Promise<void> {
-        const language = user.language ?? config.SERVER.DEFAULT_LANGUAGE;
-        await sendTemplatedEmail(ConstTemplate.PASSWORD_CHANGED_EMAIL, user.email, language, { userName: user.first_name + " " + user.last_name });
+        await sendTemplatedEmail(ConstTemplate.PASSWORD_CHANGED_EMAIL, user.email, pickLanguage(user.language), { userName: user.first_name + " " + user.last_name });
     }
 }

@@ -151,7 +151,7 @@ curl http://localhost:3000/me/preferences \
         "type": "enum",
         "description": "Language of the emails and of the front end",
         "default": "en",
-        "values": ["en", "es"]
+        "values": ["en", "es", "pt-BR", "zh-CN", "ja"]
       },
       {
         "key": "theme",
@@ -296,7 +296,7 @@ En el código, `isFeatureEnabled("new_dashboard", { id, role })`, o protege una 
 
 ### Preferencias
 
-`tenshi/preferences/PreferenceRegistry.ts` es un registro: una clave que no está registrada se rechaza, así la API nunca guarda datos arbitrarios. Las claves incluidas son `language` (`PREFERENCES.LANGUAGES`), `theme` (`PREFERENCES.THEMES`) y `notification_channels` (la usa [Notificaciones y correo](notifications-and-email.md)). Tu app agrega las suyas:
+`tenshi/preferences/PreferenceRegistry.ts` es un registro: una clave que no está registrada se rechaza, así la API nunca guarda datos arbitrarios. Las claves incluidas son `language` (`PREFERENCES.LANGUAGES`; guardarla también escribe `users.language`, así la cuenta tiene un solo idioma: mira [Idiomas](i18n.md)), `theme` (`PREFERENCES.THEMES`) y `notification_channels` (la usa [Notificaciones y correo](notifications-and-email.md)). Tu app agrega las suyas:
 
 ```ts
 registerPreference({
@@ -375,4 +375,4 @@ npx jest test/unit/ConfigReload.test.ts test/unit/FeaturesAndPreferences.test.ts
 Deberías ver pasar 21 pruebas. Mira `the rollout bucket is fixed per flag and user, and spreads users evenly`, luego abre `tenshi/features/FeatureFlags.ts` y cambia en tu cabeza la regla del porcentaje: ¿qué les pasa a las personas que ya tenían la función encendida cuando pasas de 20 a 30 por ciento?
 
 ---
-**Anterior:** [Notificaciones y correo](notifications-and-email.md) · **Siguiente:** [Ruta de aprendizaje](../LEARNING-PATH.md) · **Índice:** [Índice de la documentación](../README.md)
+**Anterior:** [Idiomas (i18n)](i18n.md) · **Siguiente:** [Ruta de aprendizaje](../LEARNING-PATH.md) · **Índice:** [Índice de la documentación](../README.md)

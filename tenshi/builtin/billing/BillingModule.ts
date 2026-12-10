@@ -62,13 +62,7 @@ export const billingModule = defineModule({
         { module: PLAN_PRICE_MODULE, actions: ["CREATE", "UPDATE", "DELETE"], description: "Manage the prices of the plans", scoped: false, scope: "platform" },
         { module: COUPON_MODULE, actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the coupons", scoped: false, scope: "platform" },
         // Multi-tenant: who buys, changes or cancels the plan of the active organization (the owner and the admin)
-        {
-            key: BILLING_PERMISSION, description: "Buy, change and cancel the plan of the active organization, and redeem its coupons", grantTo: ["admin", "owner"],
-            texts: {
-                en: { name: "Manage billing", description: "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the organization." },
-                es: { name: "Gestionar los cobros", description: "Contratar, cambiar o cancelar el plan, comprar paquetes de créditos y canjear cupones de la organización." },
-            },
-        },
+        { key: BILLING_PERMISSION, description: "Buy, change and cancel the plan of the active organization, and redeem its coupons", grantTo: ["admin", "owner"] },
     ],
     auditedActions: [
         "subscription.activated", "subscription.renewed", "subscription.past_due", "subscription.canceled", "subscription.expired",

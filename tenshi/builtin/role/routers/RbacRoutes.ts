@@ -2,6 +2,7 @@ import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes
 import RbacController from "@TenshiJS/builtin/role/controllers/RbacController";
 import { ROLE_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { namedSchema } from "@TenshiJS/openapi/NamedSchemas";
+import { SUPPORTED_LANGUAGES } from "@TenshiJS/i18n/Languages";
 
 /** The permissions of the role routes (declared by the module roles, tenshi/builtin/role/RolesModule.ts). */
 export const ROLE_PERMISSIONS = Object.freeze({
@@ -27,7 +28,10 @@ export const PERMISSION_SCHEMA = {
         module: { type: "string" },
         name: { type: ["string", "null"], description: "For people, in the language of Accept-Language; null when the permission declares no text" },
         description: { type: ["string", "null"] },
-        texts: { type: ["object", "null"], required: ["en", "es"], properties: { en: PERMISSION_TEXT, es: PERMISSION_TEXT } },
+        texts: {
+            type: ["object", "null"], description: "The name and description in every active language (PREFERENCES.LANGUAGES); null when the permission has none",
+            properties: Object.fromEntries(SUPPORTED_LANGUAGES.map(language => [language, PERMISSION_TEXT])),
+        },
         scoped: { type: "boolean", description: "It can be given for the rows of the user only (scope own)" },
         scope: { type: "string", enum: ["platform", "organization"], description: "Where it reaches" },
         is_ui: { type: "boolean", description: "A screen or menu of the front end (ui.*)" },
@@ -36,10 +40,10 @@ export const PERMISSION_SCHEMA = {
 
 export const PERMISSION_EXAMPLE = {
     key: "organization.billing", module: "billing", name: "Manage billing",
-    description: "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the organization.",
+    description: "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the company.",
     texts: {
-        en: { name: "Manage billing", description: "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the organization." },
-        es: { name: "Gestionar los cobros", description: "Contratar, cambiar o cancelar el plan, comprar paquetes de créditos y canjear cupones de la organización." },
+        en: { name: "Manage billing", description: "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the company." },
+        es: { name: "Gestionar los cobros", description: "Contratar, cambiar o cancelar el plan, comprar paquetes de créditos y canjear cupones para la empresa." },
     },
     scoped: false, scope: "organization", is_ui: false,
 };
@@ -192,8 +196,9 @@ class RbacRoutes extends GenericRoutes {
             list: ROLE_LIST,
         });
         this.describe("get", `/permissions`, {
-            summary: "The catalog of permissions, with a name and description for people in English and Spanish",
-            description: "name and description come in the language of Accept-Language (es or en); texts has both. A permission without texts has name null: show its key.",
+            summary: "The catalog of permissions, with a name and description for people in every active language",
+            description: "name and description come in the language of Accept-Language (en, es, pt-BR, zh-CN or ja; the default one for any other); texts has every active language. " +
+                         "A permission without texts has name null: show its key.",
             response: { type: "array", items: PERMISSION_SCHEMA },
             responseExample: [PERMISSION_EXAMPLE],
         });

@@ -5,6 +5,7 @@ import type { EventBus } from "tenshi/events/EventBus";
 import type { TenshiEventMap } from "tenshi/events/TenshiEvents";
 import type { JobQueue } from "tenshi/queue/JobQueue";
 import type { AppConfig } from "tenshi/config/ConfigManager";
+import { Language, SUPPORTED_LANGUAGES, isSupportedLanguage } from "tenshi/i18n/Languages";
 
 /*
     A module of the application: one feature with everything it brings, declared in one place.
@@ -125,6 +126,8 @@ export interface ModulePermission {
     /**
      * The name and description of the permission for people, by language (the screen of roles shows them next to the key).
      * English is the default; a language without text answers the English one. GET /permissions answers them (see texts).
+     * The permissions of Tenshi have theirs in files (tenshi/data/json/i18n/permissions.<language>.json); what a module
+     * declares here wins.
      */
     texts?: PermissionTexts;
 }
@@ -135,8 +138,8 @@ export interface PermissionText {
     description?: string;
 }
 
-/** The texts of a permission by language (en, es). */
-export type PermissionTexts = Partial<Record<"en" | "es", PermissionText>>;
+/** The texts of a permission by language ({ en, es, "pt-BR", "zh-CN", ja }, each one optional). */
+export type PermissionTexts = Partial<Record<Language, PermissionText>>;
 
 /** Where a permission reaches (see ModulePermission.scope). */
 export type PermissionArea = "platform" | "organization";
@@ -382,8 +385,8 @@ export function defineModule(definition: TenshiModuleDefinition): Readonly<Tensh
             throw new Error(`The module "${name}": the scope of a permission is "platform" or "organization"`);
         }
         for (const [language, text] of Object.entries(permission.texts ?? {})) {
-            if ((language !== "en" && language !== "es") || !isShortText(text?.name, 80) || (text.description !== undefined && !isShortText(text.description, 500))) {
-                throw new Error(`The module "${name}": the texts of a permission are { en?, es? }, each with a name (at most 80 characters) and an optional description (at most 500)`);
+            if (!isSupportedLanguage(language) || !isShortText(text?.name, 80) || (text.description !== undefined && !isShortText(text.description, 500))) {
+                throw new Error(`The module "${name}": the texts of a permission are by language (${SUPPORTED_LANGUAGES.join(", ")}), each with a name (at most 80 characters) and an optional description (at most 500)`);
             }
         }
         if (permission.grantTo !== undefined &&

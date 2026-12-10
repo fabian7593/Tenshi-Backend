@@ -101,8 +101,10 @@ describeWithDb('e2e B10: the permission organization.billing', () => {
         expect(english.status).toBe(200);
         expect(find(english.body)).toEqual(expect.objectContaining({
             key: KEY, name: 'Manage billing', scope: 'organization', is_ui: false,
-            texts: { en: expect.objectContaining({ name: 'Manage billing' }), es: expect.objectContaining({ name: 'Gestionar los cobros' }) },
+            texts: expect.objectContaining({ en: expect.objectContaining({ name: 'Manage billing' }), es: expect.objectContaining({ name: 'Gestionar los cobros' }) }),
         }));
+        // 2.1s: one entry per active language
+        expect(Object.keys(find(english.body).texts).sort()).toEqual(['en', 'es', 'ja', 'pt-BR', 'zh-CN']);
         expect(find(english.body).description.length).toBeGreaterThan(20);
         const spanish = await api().get('/permissions').set(as('root')).set('Accept-Language', 'es-CR,es;q=0.9');
         expect(find(spanish.body).name).toBe('Gestionar los cobros');

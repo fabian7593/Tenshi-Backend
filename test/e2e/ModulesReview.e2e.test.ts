@@ -346,7 +346,7 @@ describeWithDb('e2e: review of every module route (right role, role without perm
         // "Send me a test": to the user who calls, and it says the channels
         const test = await api().post('/notification/send_test').set(as('admin')).send({ code });
         expect(test.status).toBe(200);
-        expect(test.body.data).toEqual({ code, channels: ['in_app'] });
+        expect(test.body.data).toEqual({ code, language: 'en', channels: ['in_app'] });
         expect((await api().post('/notification/send_test').set(as('admin')).send({ code: 'NOPE-NOPE' })).status).toBe(404);
         expect((await api().post('/notification/send_test').set(as('admin')).send({})).status).toBe(400);
         expect((await api().post('/notification/send_test').set(as('customer')).send({ code })).status).toBe(403);

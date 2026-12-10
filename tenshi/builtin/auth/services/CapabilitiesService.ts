@@ -4,7 +4,8 @@ import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { CANCEL_REASONS } from "@TenshiJS/events/TenshiEvents";
 import EmailService from "@TenshiJS/services/EmailServices/EmailService";
-import { availableEmailLanguages, availableHtmlTemplates } from "@TenshiJS/utils/htmlTemplateUtils";
+import { availableHtmlTemplates } from "@TenshiJS/utils/htmlTemplateUtils";
+import { activeLanguages } from "@TenshiJS/i18n/PersonLanguage";
 import { allEmailDefinitions } from "@TenshiJS/services/EmailServices/EmailCatalog";
 import { TwoFactorService } from "@TenshiJS/builtin/auth/services/TwoFactorService";
 import { PROOF_CONTENT_TYPES } from "@TenshiJS/payments/ProofTypes";
@@ -77,7 +78,7 @@ export interface Capabilities {
     sessions: { max_per_user: number; on_limit: "close_oldest" | "refuse_new" };
     /** The module email is on: the emails of news, with their one-click unsubscribe and the switch of the profile */
     news_emails: boolean;
-    /** The languages of the emails of the backend */
+    /** The active languages (PREFERENCES.LANGUAGES), the default first: the emails, notices and receipts, and what the language picker of the web offers */
     languages: string[];
     /** What a front end needs to build the screens of the notifications (no secret, no user data) */
     notifications: {
@@ -85,7 +86,7 @@ export interface Capabilities {
         types: string[];
         /** The emails of the catalog plus the HTML templates of the project: the values email_template accepts */
         email_templates: string[];
-        /** The languages the server has texts for */
+        /** The active languages: a template can have one version in each */
         languages: string[];
     };
 }
@@ -135,11 +136,11 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
         required_consents: config.PRIVACY.REQUIRED_CONSENTS.map(item => ({ type: item.type, version: item.version })),
         sessions: { max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT },
         news_emails: isModuleActive("email"),
-        languages: availableEmailLanguages(),
+        languages: activeLanguages(),
         notifications: {
             types: [...config.NOTIFICATIONS.TYPES],
             email_templates: Array.from(new Set([...allEmailDefinitions().map(definition => definition.id), ...availableHtmlTemplates()])).sort(),
-            languages: availableEmailLanguages(),
+            languages: activeLanguages(),
         },
     };
 }

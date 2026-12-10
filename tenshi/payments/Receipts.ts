@@ -9,6 +9,10 @@ import { getPlan, getPrice } from "tenshi/billing/Plans";
 import { EventContext } from "tenshi/events/TenshiEvents";
 import { systemContext } from "tenshi/events/EventContext";
 import { parseMetadata } from "tenshi/payments/PaymentMetadata";
+import { Language } from "tenshi/i18n/Languages";
+import { textsFor } from "tenshi/i18n/Texts";
+import { formatNumber } from "tenshi/i18n/Formats";
+import { languageOfUser } from "tenshi/i18n/PersonLanguage";
 
 /*
     The receipts: one per succeeded payment that charged something (a payment of amount 0, like the one that saves the card of a
@@ -24,13 +28,25 @@ import { parseMetadata } from "tenshi/payments/PaymentMetadata";
         renderOf(receipt)                             the receipt with its refund notes, for the API and the PDF
 */
 
-export type ReceiptLanguage = "en" | "es";
+export type ReceiptLanguage = Language;
+
+/** What a line is, so the PDF can write it again in another language (a receipt in a language without a font). */
+export interface ReceiptLineKind {
+    kind: "plan" | "change" | "credits" | "other";
+    /** The name of the plan, as it was when the receipt was issued */
+    name: string | null;
+    interval: string | null;
+    credits: number | null;
+}
 
 export interface ReceiptLine {
+    /** The text of the line in the language of the receipt */
     description: string;
     quantity: number;
     /** Minor units of the line (the list price) */
     amount: number;
+    /** Receipts issued before 2.1 have none: their text is the one of `description` */
+    what?: ReceiptLineKind;
 }
 
 export interface ReceiptParty {
@@ -79,20 +95,23 @@ export interface ReceiptView extends ReceiptSnapshot {
     refunded_total: number;
 }
 
-const INTERVAL_WORDS: Record<ReceiptLanguage, Record<string, string>> = {
-    en: { month: "monthly", year: "yearly" },
-    es: { month: "mensual", year: "anual" },
-};
+const say = textsFor("receipts");
 
-/** The text of a line of the receipt in a language (the plan name comes from the catalog as it was when it was issued). */
-function lineText(language: ReceiptLanguage, kind: "plan" | "change" | "credits" | "other", name: string | null, interval: string | null, credits: number | null): string {
+/** The text of a line of the receipt in a language (tenshi/data/json/i18n/receipts.<language>.json). */
+export function receiptLineText(language: ReceiptLanguage, what: ReceiptLineKind): string {
+    const { kind, name, interval, credits } = what;
     if (kind === "plan") {
-        const word = interval ? INTERVAL_WORDS[language][interval] : null;
-        return `${name ?? (language === "es" ? "Plan" : "Plan")}${word ? ` (${word})` : ""}`;
+        const plan = name ?? say(language, "line.planNoName");
+        return interval === "month" || interval === "year" ? say(language, "line.planInterval", { name: plan, interval: say(language, `interval.${interval}`) })
+            : say(language, "line.plan", { name: plan });
     }
-    if (kind === "change") return language === "es" ? `Cambio de plan${name ? ` a ${name}` : ""} (proporcional)` : `Plan change${name ? ` to ${name}` : ""} (prorated)`;
-    if (kind === "credits") return language === "es" ? `Paquete de ${credits ?? ""} créditos`.replace("  ", " ") : `Pack of ${credits ?? ""} credits`.replace("  ", " ");
-    return language === "es" ? "Pago" : "Payment";
+    if (kind === "change") return name ? say(language, "line.change", { name }) : say(language, "line.changeNoName");
+    if (kind === "credits") return credits ? say(language, "line.credits", { credits: formatNumber(credits, language) }) : say(language, "line.creditsNoCount");
+    return say(language, "line.payment");
+}
+
+function lineOf(language: ReceiptLanguage, what: ReceiptLineKind, amount: number): ReceiptLine {
+    return { description: receiptLineText(language, what), quantity: 1, amount, what };
 }
 
 /** The year of [date] in [timeZone] (the year of the number). */
@@ -185,7 +204,7 @@ export class ReceiptService {
     /** The JSON the receipt keeps, taken from what is true now. */
     private async snapshotOf(payment: Payment, manager: EntityManager, number: string, issuedAt: Date): Promise<ReceiptSnapshot> {
         const user = (await manager.query("SELECT first_name, last_name, email, language FROM users WHERE id = ? LIMIT 1", [payment.user_id]))[0] ?? {};
-        const language: ReceiptLanguage = String(user.language ?? "").toLowerCase().startsWith("es") ? "es" : "en";
+        const language: ReceiptLanguage = await languageOfUser(payment.user_id, manager);
         const ownerId = payment.organization_id ?? payment.user_id;
         const details = await manager.findOne(BillingDetails, { where: { owner_id: ownerId } });
         let buyerName = [user.first_name, user.last_name].filter(Boolean).join(" ").trim() || null;
@@ -201,13 +220,13 @@ export class ReceiptService {
         const discount = Number(payment.discount_amount ?? 0);
         let line: ReceiptLine;
         if ((payment.purpose === "subscription" || payment.purpose === "renewal") && plan && price) {
-            line = { description: lineText(language, "plan", plan.name, price.interval ?? null, null), quantity: 1, amount: price.amount };
+            line = lineOf(language, { kind: "plan", name: plan.name, interval: price.interval ?? null, credits: null }, price.amount);
         } else if (payment.purpose === "change") {
-            line = { description: lineText(language, "change", plan?.name ?? null, null, null), quantity: 1, amount: total + discount };
+            line = lineOf(language, { kind: "change", name: plan?.name ?? null, interval: null, credits: null }, total + discount);
         } else if (payment.purpose === "credit_pack") {
-            line = { description: lineText(language, "credits", null, null, Number(metadata.credits) || null), quantity: 1, amount: total + discount };
+            line = lineOf(language, { kind: "credits", name: null, interval: null, credits: Number(metadata.credits) || null }, total + discount);
         } else {
-            line = { description: lineText(language, "other", null, null, null), quantity: 1, amount: total + discount };
+            line = lineOf(language, { kind: "other", name: null, interval: null, credits: null }, total + discount);
         }
         // What the list price does not explain (the credit of the days not used) is shown as a credit
         const credit = Math.max(0, line.amount - discount - total);

@@ -11,6 +11,7 @@ import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { insertLogTracking } from "@TenshiJS/utils/logsUtils";
 import { closeSessionsSignedBefore, markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
 import { sendTemplatedEmail } from "@TenshiJS/services/EmailServices/SendTemplatedEmail";
+import { pickLanguage } from "@TenshiJS/i18n/PersonLanguage";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import UserSessionRepository from "@TenshiJS/builtin/auth/repositories/UserSessionRepository";
 import { AccountRuleError, AccountService } from "@TenshiJS/builtin/user/services/AccountService";
@@ -64,7 +65,7 @@ export class EmailChangeService {
         const expiresAt = new Date(Date.now() + config.AUTH.EMAIL_CHANGE_TTL_MINUTES * 60_000);
         await this.users.update(user.id, { pending_email: email, pending_email_token_hash: sha256Hex(token), pending_email_expires_at: expiresAt }, true);
 
-        const language = user.language ?? config.SERVER.DEFAULT_LANGUAGE;
+        const language = pickLanguage(user.language);
         const userName = user.first_name + " " + user.last_name;
         await this.send(email, ConstTemplate.EMAIL_CHANGE_CONFIRM_EMAIL, language, {
             userName, token, newEmail: email, minutes: String(config.AUTH.EMAIL_CHANGE_TTL_MINUTES),
@@ -114,7 +115,7 @@ export class EmailChangeService {
         await markSessionsEnded(ended);
         await closeSessionsSignedBefore(user.id, Math.floor(Date.now() / 1000));
 
-        const language = user.language ?? config.SERVER.DEFAULT_LANGUAGE;
+        const language = pickLanguage(user.language);
         await this.send(oldEmail, ConstTemplate.EMAIL_CHANGED_EMAIL, language, {
             userName: user.first_name + " " + user.last_name, newEmail,
         });

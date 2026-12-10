@@ -408,7 +408,7 @@
         "branding": { "ENABLED": true, "ROLES": [], "USERS": [], "PERCENTAGE": 0, "DESCRIPTION": "Example: only for the plans that include it (a kill switch: ENABLED false turns it off for every plan)" }
     },
     "PREFERENCES": {
-        "LANGUAGES": ["en", "es"],
+        "LANGUAGES": ["en", "es", "pt-BR", "zh-CN", "ja"],
         "THEMES": ["system", "light", "dark"]
     },
     "PLANS": {
@@ -439,7 +439,8 @@
         "RECEIPTS": {
             "EMAIL": true,
             "PREFIX": "R-",
-            "SELLER": { "LEGAL_NAME": "", "TAX_ID": "", "ADDRESS": "", "EMAIL": "", "LOGO_PATH": "" }
+            "SELLER": { "LEGAL_NAME": "", "TAX_ID": "", "ADDRESS": "", "EMAIL": "", "LOGO_PATH": "" },
+            "FONTS": {}
         },
         "PROVIDERS": {
             "FAKE": {

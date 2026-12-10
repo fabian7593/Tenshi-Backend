@@ -469,7 +469,7 @@ Public (the API key, no JWT) and kept for 5 seconds, so a front end can show bef
 ```json
 { "registration": true, "require_email_confirmation": true, "password_recovery": true, "two_factor": true,
   "oauth_providers": ["github", "google"], "tenancy": "single",
-  "sessions": { "max_per_user": 0, "on_limit": "close_oldest" }, "news_emails": true, "languages": ["en", "es"] }
+  "sessions": { "max_per_user": 0, "on_limit": "close_oldest" }, "news_emails": true, "languages": ["en", "es", "pt-BR", "zh-CN", "ja"] }
 ```
 
 `password_recovery` is `true` when the email provider sends (or saves, `outbox`) emails; `two_factor` when `TWO_FACTOR.ENCRYPTION_KEY` is set; `oauth_providers` lists only the providers that are on and configured; `news_emails` when the module `email` is on; `languages` are the languages of the emails. It never has a secret, an address of the server or data of a user.

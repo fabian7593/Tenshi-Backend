@@ -5,6 +5,7 @@ import { RESERVED_ENDPOINT_NAMES } from '../../automation/ModuleGenerator';
 import { SPEC_KEYS, SpecError, parseSpec, readSpecFile } from '../../automation/Spec';
 import GenericController from '../../tenshi/generics/Controller/GenericController';
 import ActionController from '../../tenshi/generics/Controller/ActionController';
+import { SUPPORTED_LANGUAGES } from '../../tenshi/i18n/Languages';
 
 /*
     The spec of a feature (automation/Spec.ts): what it accepts, what it turns into and the mistakes it reports. The
@@ -37,7 +38,12 @@ describe('parseSpec: what a valid spec becomes', () => {
         expect(task.fields[1]).toMatchObject({ type: 'boolean', nullable: false });
         expect(task.fields[2]).toMatchObject({ type: 'date', nullable: true });
         expect(task.fields[3]).toEqual({ name: 'list_id', type: 'int', nullable: false, unique: false, references: { entity: 'TaskList', onDelete: 'CASCADE' } });
-        expect(task.endpoints).toEqual([{
+        // 2.1s: the plural noun of the table and the texts of the permission of the endpoint, by language
+        expect(task.labels).toEqual({ en: 'tasks', es: 'tareas', 'pt-BR': 'tarefas', 'zh-CN': '任务', ja: 'タスク' });
+        const { texts, ...endpoint } = task.endpoints![0];
+        expect(task.endpoints).toHaveLength(1);
+        expect(texts!.es).toEqual({ name: 'Completar tareas', description: 'Marcar una tarea como hecha.' });
+        expect([endpoint]).toEqual([{
             name: 'complete', method: 'POST', path: 'complete', action: 'COMPLETE', grantTo: ['admin'], description: 'Mark a task as done',
             body: [{ name: 'id', type: 'int', nullable: false, unique: false }, { name: 'note', type: 'string', nullable: true, unique: false }],
             response: [{ name: 'id', type: 'int', nullable: false, unique: false }, { name: 'done', type: 'boolean', nullable: false, unique: false }],
@@ -125,7 +131,7 @@ describe('parseSpec: the mistakes are reported together, with the key that has e
         }));
         expect(problems).toEqual(expect.arrayContaining([
             expect.stringContaining('tables[0].name: must be the class of the entity in PascalCase'),
-            'tables[1].extra: is not a key of this object (use name, description, tenant, fields, indexes)',
+            'tables[1].extra: is not a key of this object (use name, description, tenant, fields, indexes, labels)',
             expect.stringContaining('tables[1].fields[0].name: must be lowercase letters'),
             expect.stringContaining('tables[1].fields[1].type: must be one of string, text, int, number, boolean, date, json'),
             expect.stringContaining('tables[1].fields[2].type: is missing'),
@@ -249,6 +255,18 @@ describe('the spec and its JSON Schema agree', () => {
         expect(keys(schema.definitions.manyToMany)).toEqual([...SPEC_KEYS.manyToMany].sort());
         expect(keys(schema.definitions.endpoint)).toEqual([...SPEC_KEYS.endpoint].sort());
         expect(keys(schema.definitions.permission)).toEqual([...SPEC_KEYS.permission].sort());
+        expect(keys(schema.definitions.text)).toEqual([...SPEC_KEYS.text].sort());
+        expect(keys(schema.definitions.labels)).toEqual([...SUPPORTED_LANGUAGES].sort());
+        expect(keys(schema.definitions.texts)).toEqual([...SUPPORTED_LANGUAGES].sort());
+    });
+
+    it('2.1s: refuses labels and texts in a language Tenshi does not have, or that do not fit', () => {
+        const problems = (item: unknown) => problemsOf(minimal({ permissions: [item] }));
+        expect(problems({ key: 'a.b', texts: { fr: { name: 'x', description: 'y' } } })).toEqual([expect.stringMatching(/permissions\[0\]\.texts\.fr: is not a key/)]);
+        expect(problems({ key: 'a.b', texts: { es: { name: 'x'.repeat(81) } } })).toEqual([
+            expect.stringMatching(/texts\.es\.name: must be a text of up to 80/), expect.stringMatching(/texts\.es\.description: must be a text of up to 500/),
+        ]);
+        expect(problemsOf(minimal({ tables: [{ name: 'Item', fields: ['a:string'], labels: { es: '' } }] }))).toEqual([expect.stringMatching(/tables\[0\]\.labels\.es: must be the plural noun/)]);
     });
 
     it('the examples are valid specs and point to the schema', () => {

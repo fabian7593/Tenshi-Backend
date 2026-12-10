@@ -33,7 +33,17 @@ export interface EmailLayoutInput {
     scheme?: EmailScheme;
 }
 
-const FONT = "Inter,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const LATIN_FONTS = "Inter,'Segoe UI',Roboto,Helvetica,Arial";
+
+/**
+ * The fonts of the texts: the Latin ones and then the system fonts that have Chinese and Japanese letters (an email downloads no
+ * font). Japanese and Chinese share characters with a different shape, so the fonts of the language of the email go first.
+ */
+export function emailFontStack(language: string): string {
+    const japanese = "'Hiragino Sans','Yu Gothic','Noto Sans CJK JP'";
+    const chinese = "'PingFang SC','Microsoft YaHei','Noto Sans CJK SC'";
+    return `${LATIN_FONTS},${language === "ja" ? `${japanese},${chinese}` : `${chinese},${japanese}`},sans-serif`;
+}
 
 /** Light and dark palette of the card (the neon tokens of the front end). */
 const LIGHT = { page: "#F5F7FB", card: "#FFFFFF", border: "#DCE3EC", text: "#0B1220", muted: "#526075", box: "#EEF2F7" };
@@ -59,6 +69,7 @@ export function renderEmailLayout(input: EmailLayoutInput): string {
     const scheme = input.scheme ?? "auto";
     const c = scheme === "dark" ? DARK : LIGHT;
     const lang = escapeHtml(input.language);
+    const FONT = emailFontStack(input.language);
     const name = escapeHtml(brand.name);
     const accent = escapeHtml(brand.accent);
 

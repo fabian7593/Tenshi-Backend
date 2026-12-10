@@ -500,7 +500,11 @@ export interface FeatureFlagConfig {
 
 /** The values the user preferences accept (see tenshi/preferences). */
 export interface PreferencesConfig {
-    /** Languages of the "language" preference (the first one is the default when SERVER.DEFAULT_LANGUAGE is not in the list) */
+    /**
+     * The active languages (tenshi/i18n/Languages.ts): the values of the "language" preference and the languages people get their
+     * emails, receipts and notices in. Only supported codes (en, es, pt-BR, zh-CN, ja), and SERVER.DEFAULT_LANGUAGE must be one of
+     * them (checked at start). Default: the five. One language = everything in that language.
+     */
     LANGUAGES: string[];
     /** Values of the "theme" preference (the first one is the default) */
     THEMES: string[];
@@ -728,6 +732,12 @@ export interface ReceiptsConfig {
     /** Start of the number: "<PREFIX><YEAR>-<6 digits>" (default "R-") */
     PREFIX: string;
     SELLER: ReceiptSellerConfig;
+    /**
+     * The font of the PDF per language: { "zh-CN": "fonts/NotoSansSC-Regular.otf", "ja": "fonts/NotoSansJP-Regular.otf" }, a .ttf
+     * or .otf path relative to the project folder. The built-in font of the PDF has no Chinese nor Japanese letters: without a font
+     * for zh-CN or ja the PDF of that person comes in the default language (its email still comes in its language). Default {}.
+     */
+    FONTS: Record<string, string>;
 }
 
 /** A named AI profile (AI.PROFILES.<name>): what is not set comes from the AI section itself. */
@@ -2323,7 +2333,7 @@ export function normalizeFeatureFlags(raw: unknown): Record<string, FeatureFlagC
 /** PREFERENCES with every key filled. */
 export function normalizePreferencesConfig(raw: unknown): PreferencesConfig {
     const preferences = objectOrEmpty(raw);
-    const languages = textList(preferences.LANGUAGES, ["en", "es"]);
+    const languages = textList(preferences.LANGUAGES, ["en", "es", "pt-BR", "zh-CN", "ja"]);
     const themes = textList(preferences.THEMES, ["system", "light", "dark"]);
     return {
         LANGUAGES: languages.length > 0 ? languages : ["en"],
@@ -2498,6 +2508,10 @@ export function normalizeReceiptsConfig(raw: unknown): ReceiptsConfig {
     const seller = objectOrEmpty(receipts.SELLER);
     const text = (value: unknown): string => String(value ?? "").trim();
     const prefix = text(receipts.PREFIX === undefined ? "R-" : receipts.PREFIX).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 10);
+    const fonts: Record<string, string> = {};
+    for (const [language, file] of Object.entries(objectOrEmpty(receipts.FONTS))) {
+        if (text(file) !== "") fonts[language] = text(file);
+    }
     return {
         EMAIL: flag(receipts.EMAIL, true),
         PREFIX: prefix,
@@ -2508,6 +2522,7 @@ export function normalizeReceiptsConfig(raw: unknown): ReceiptsConfig {
             EMAIL: text(seller.EMAIL),
             LOGO_PATH: text(seller.LOGO_PATH),
         },
+        FONTS: fonts,
     };
 }
 

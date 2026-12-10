@@ -34,6 +34,25 @@ export class PreferenceRepository extends GenericRepository {
             [userId, key, JSON.stringify(value), now, now]);
     }
 
+    /** Changes the value of [key] only when the user has one stored (a key the user never chose stays at its default). */
+    async replaceStored(userId: string, key: string, value: unknown): Promise<void> {
+        const target = await this.getEntityManager();
+        await target.query("UPDATE user_preferences SET value = ?, updated_date = ? WHERE user_id = ? AND pref_key = ?", [JSON.stringify(value), new Date(), userId, key]);
+    }
+
+    /** The language of the account (users.language), or null. */
+    async accountLanguage(userId: string): Promise<string | null> {
+        const target = await this.getEntityManager();
+        const rows: Array<{ language: string | null }> = await target.query("SELECT language FROM users WHERE id = ? LIMIT 1", [userId]);
+        return rows[0]?.language ?? null;
+    }
+
+    /** Copies the language preference to users.language (the account has one language, whatever module reads it). */
+    async setAccountLanguage(userId: string, language: string, manager?: EntityManager): Promise<void> {
+        const target = manager ?? await this.getEntityManager();
+        await target.query("UPDATE users SET language = ? WHERE id = ?", [language, userId]);
+    }
+
     /** Back to the default: the row goes away. */
     async removeKey(userId: string, key: string, manager?: EntityManager): Promise<void> {
         const target = manager ?? await this.getEntityManager();

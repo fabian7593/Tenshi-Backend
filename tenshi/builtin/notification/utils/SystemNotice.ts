@@ -2,17 +2,21 @@ import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
 import { PreferenceService } from "@TenshiJS/preferences/PreferenceService";
 import { sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails";
+import { Language, SUPPORTED_LANGUAGES } from "@TenshiJS/i18n/Languages";
+import { formatDate } from "@TenshiJS/i18n/Formats";
+import { languageOfPerson } from "@TenshiJS/i18n/PersonLanguage";
 import { debuggingMessage } from "@TenshiJS/utils/logsUtils";
 
 /*
     The notices the framework itself sends to people (a closing of the organization, a trial that ends, a charge that failed...):
     one notification of the module notification per user, in the language of the user, and the email of the same text.
 
-    Each kind has a notification definition (table notifications, is_system = 1) that is created the first time it is used, so a
-    project does not have to seed anything; an admin can read it in GET /notification/get_all. The texts of the person are not in
-    that row: they come in English and Spanish from the caller and the one of the user wins (GET/PUT /me/preferences language, else
-    the language of the account, else English). The channels the user turned off (notification_channels) are respected, per
-    code. Nothing here ever throws: a notice is a courtesy, the thing that caused it is never undone because it failed.
+    Each kind has a notification definition (table notifications, is_system = 1, in English) that is created the first time it is
+    used, so a project does not have to seed anything; an admin can read it in GET /notification/get_all. The texts of the person
+    are not in that row: they come from tenshi/data/json/i18n/notices.<language>.json, built in every language by the caller
+    (inEveryLanguage), and each person gets the one of its language (its preference, else users.language, else the default one). The
+    channels the user turned off (notification_channels) are respected, per code. Nothing here ever throws: a notice is a courtesy,
+    the thing that caused it is never undone because it failed.
 */
 
 /** The text of a notice in one language. */
@@ -30,11 +34,12 @@ export interface SystemNotice {
     code: string;
     /** The type of the definition: one of NOTIFICATIONS.TYPES */
     type: "SYSTEM" | "BILLING" | "GENERAL" | "SECURITY";
-    texts: { en: NoticeText; es: NoticeText };
+    /** The text in every language of Tenshi (inEveryLanguage) */
+    texts: Readonly<Record<Language, NoticeText>>;
     /** Attached to the notification of each user (any JSON the front end can use) */
     payload?: Record<string, unknown>;
     /** The button of the email */
-    button?: { label: { en: string; es: string }; url: string };
+    button?: { label: Readonly<Record<Language, string>>; url: string };
 }
 
 /** The codes whose definition exists (the table is read once per process and code). */
@@ -42,12 +47,9 @@ const known = new Set<string>();
 
 const clip = (text: string, size: number): string => (text.length > size ? text.slice(0, size - 1) + "…" : text);
 
-/** "es" for any Spanish language tag, English otherwise. */
-export function noticeLanguage(...candidates: Array<string | null | undefined>): "en" | "es" {
-    for (const candidate of candidates) {
-        if (typeof candidate === "string" && candidate.trim() !== "") return /^es([-_]|$)/i.test(candidate.trim()) ? "es" : "en";
-    }
-    return "en";
+/** [build] once per language of Tenshi: the texts (or the label of the button) of a notice. */
+export function inEveryLanguage<T>(build: (language: Language) => T): Readonly<Record<Language, T>> {
+    return Object.freeze(Object.fromEntries(SUPPORTED_LANGUAGES.map(language => [language, build(language)]))) as Readonly<Record<Language, T>>;
 }
 
 /** Creates the definition of [notice] when it does not exist yet (a race with another process is not an error). */
@@ -57,8 +59,9 @@ async function ensureDefinition(notice: SystemNotice): Promise<void> {
     const en = notice.texts.en;
     await dataSource.query(
         "INSERT IGNORE INTO notifications (code, type, subject, email_message, another_message, notification_message, required_send_email, " +
-        "text_from_email_message_json, email_template, language, is_system) VALUES (?, ?, ?, ?, '', ?, 0, 0, NULL, 'en', 1)",
-        [notice.code, notice.type, clip(en.subject, 100), clip(en.message, 800), clip(en.short ?? en.subject, 800)]);
+        "text_from_email_message_json, email_template, language, is_system) " +
+        "SELECT ?, ?, ?, ?, '', ?, 0, 0, NULL, 'en', 1 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM notifications AS existing WHERE existing.code = ?)",
+        [notice.code, notice.type, clip(en.subject, 100), clip(en.message, 800), clip(en.short ?? en.subject, 800), notice.code]);
     known.add(notice.code);
 }
 
@@ -76,7 +79,7 @@ export async function noticeUsers(userIds: string[], notice: SystemNotice): Prom
         const preferences = new PreferenceService();
         let stored = 0;
         for (const user of users) {
-            const language = noticeLanguage(await preferences.languageOf(user.id), user.language);
+            const language = languageOfPerson(await preferences.languageOf(user.id), user.language);
             const text = notice.texts[language];
             if (await preferences.allowsChannel(user.id, notice.code, "in_app")) {
                 await dataSource.query(
@@ -108,7 +111,7 @@ export async function activeMemberIds(organizationId: string): Promise<string[]>
     return rows.map(row => row.user_id);
 }
 
-/** A date for a person: "December 4, 2026" / "4 de diciembre de 2026", in the time zone of the billing calendar. */
-export function noticeDate(date: Date | string, language: "en" | "es", timeZone: string): string {
-    return new Intl.DateTimeFormat(language === "es" ? "es" : "en", { dateStyle: "long", timeZone }).format(new Date(date));
+/** A date for a person in its language ("December 4, 2026", "4 de diciembre de 2026", "2026年12月4日"), in the time zone of the billing calendar. */
+export function noticeDate(date: Date | string, language: Language, timeZone: string): string {
+    return formatDate(date, language, timeZone);
 }

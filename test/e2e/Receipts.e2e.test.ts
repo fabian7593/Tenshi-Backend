@@ -292,8 +292,8 @@ describeWithDb('e2e: billing details and receipts', () => {
         expect(text).toContain('Avenida Ñandú 5');
         expect(text).toContain('Acme Ñandú S.A.');
         expect(text).toContain('Plan Básico (monthly)');
-        expect(text).toContain('10.00 USD');
-        expect(text).toMatch(/Refunded 3\.00 USD on /);
+        expect(text).toContain('$10.00');
+        expect(text).toMatch(/Refunded \$3\.00 on /);
     });
 
     it('a user whose language is Spanish gets the receipt, its PDF and its email in Spanish', async () => {

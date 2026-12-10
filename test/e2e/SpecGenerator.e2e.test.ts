@@ -111,7 +111,12 @@ describe('e2e: a spec with three tables and relations is written as a module tha
     it('the module declares the three tables, the bridge, the permissions and the audited actions', () => {
         expect(generated.name).toBe('genshop');
         expect(generated.entities.map((entity: any) => entity.name)).toEqual(['GenCategory', 'GenProduct', 'GenTag', 'GenProductGenTag']);
-        expect(generated.permissions.map((permission: any) => permission.module ?? permission.key)).toEqual(['GEN_CATEGORY', 'GEN_PRODUCT', 'GEN_PRODUCT', 'GEN_TAG', 'genshop.export']);
+        // One entry per action (2.1s: each one has its own name and description), the extra endpoint and the extra permission too
+        const modules = generated.permissions.map((permission: any) => permission.module ?? permission.key);
+        expect([...new Set(modules)]).toEqual(['GEN_CATEGORY', 'GEN_PRODUCT', 'GEN_TAG', 'genshop.export']);
+        expect(modules.filter((module: string) => module === 'GEN_CATEGORY')).toHaveLength(5);
+        expect(modules.filter((module: string) => module === 'GEN_PRODUCT')).toHaveLength(6);
+        for (const permission of generated.permissions) expect(permission.texts.en.name).toEqual(expect.any(String));
         expect(generated.auditedActions).toEqual(expect.arrayContaining(['genproduct.adjust_stock', 'genshop.exported', 'gencategory.created']));
     });
 
@@ -218,7 +223,7 @@ describe('e2e: generate entity and generate endpoint edit a module that exists',
         expect(moduleText).toContain('routes: () => [new EditItemRoutes(), new EditLabelRoutes()],');
         expect(moduleText).toContain('entities: [EditItem, EditLabel, EditLabelEditItem],');
         expect(moduleText).toContain('"editlabel.rename"');
-        expect(moduleText).toContain('{ module: "EDIT_LABEL", actions: ["RENAME"]');
+        expect(moduleText).toContain('module: "EDIT_LABEL", actions: ["RENAME"]');
         expect(lines(fs.readFileSync(path.join(EDIT, 'src/modules/editshop/controllers/EditLabelController.ts'), 'utf8')).filter(line => line.includes('async rename'))).toHaveLength(1);
         // Both migrations are there: the module's and the one of the new table
         expect(fs.readdirSync(path.join(EDIT, 'src/migrations/editshop'))).toHaveLength(2);

@@ -12,6 +12,7 @@ import { runWithTenant } from "@TenshiJS/tenancy/TenantContext";
 import { emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import { displayName, sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails";
+import { pickLanguage } from "@TenshiJS/i18n/PersonLanguage";
 import { OrganizationInvitationRepository, OrganizationMemberRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
 import { OrganizationService } from "@TenshiJS/builtin/organization/services/OrganizationService";
 import { MemberService } from "@TenshiJS/builtin/organization/services/MemberService";
@@ -166,7 +167,7 @@ export class InvitationService {
         // 2.1l.1: with branding the email says the name the company shows; with white label it also comes in that name (the address is the same)
         const [shownName, senderName] = await Promise.all([this.branding.nameShownOf(organization), this.branding.senderNameOf(organization.id)]);
         const emailSent = await sendAccountEmail(
-            { email: invitation.email, language: invited?.language ?? language, first_name: invited?.first_name, last_name: invited?.last_name },
+            { email: invitation.email, language: pickLanguage(invited?.language, language), first_name: invited?.first_name, last_name: invited?.last_name },
             ConstTemplate.ORGANIZATION_INVITATION_EMAIL,
             { token, organization: shownName, inviter: inviter ? (displayName(inviter) || inviter.email) : "", role: invitation.role_code },
             senderName);

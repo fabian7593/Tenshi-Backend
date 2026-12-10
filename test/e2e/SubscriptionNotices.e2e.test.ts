@@ -132,8 +132,11 @@ describeWithDb('e2e: the billing notices of the life of a plan (2.1p.2)', () => 
     };
     /** The emails [who] got with the subject of a notice. */
     const emailsWith = (who: string, subject: string) => sent.filter(mail => mail.toMail === emailOf(who) && mail.subject === subject);
-    /** Each notice went once in the app and once by email. */
-    const onceEach = (who: string, notices: Array<{ subject: string }>) => {
+    /** Each notice went once in the app and once by email (the email goes out just after the row: on a slow machine it is waited for). */
+    const onceEach = async (who: string, notices: Array<{ subject: string }>) => {
+        for (let attempt = 0; attempt < 40 && notices.some(notice => emailsWith(who, notice.subject).length === 0); attempt++) {
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
         for (const notice of notices) expect([notice.subject, emailsWith(who, notice.subject).length]).toEqual([notice.subject, 1]);
     };
 
@@ -142,9 +145,9 @@ describeWithDb('e2e: the billing notices of the life of a plan (2.1p.2)', () => 
         const notices = await noticesOf('buyer', 1);
         expect(notices.map(notice => notice.code)).toEqual(['SUBSCRIPTION_ACTIVATED']);
         expect(notices[0].subject).toBe(`Your ${plans.low.name} plan is active`);
-        expect(notices[0].message).toMatch(/Your next payment, 10\.00 USD, is on /);
+        expect(notices[0].message).toMatch(/Your next payment, \$10\.00, is on /);
         expect(notices[0].payload).toEqual(expect.objectContaining({ next_payment_at: expect.any(String) }));
-        onceEach('buyer', notices);
+        await onceEach('buyer', notices);
     });
 
     it('a free trial that starts sends nothing; when it becomes paid the plan is active (once)', async () => {
@@ -155,7 +158,7 @@ describeWithDb('e2e: the billing notices of the life of a plan (2.1p.2)', () => 
         expect((await sql('SELECT status FROM subscriptions WHERE user_id = ? AND current_owner IS NOT NULL', [ids.trial]))[0].status).toBe('active');
         const notices = await noticesOf('trial', 1);
         expect(notices.map(notice => [notice.code, notice.subject])).toEqual([['SUBSCRIPTION_ACTIVATED', `Your ${plans.trial.name} plan is active`]]);
-        onceEach('trial', notices);
+        await onceEach('trial', notices);
     });
 
     it('an upgrade applied says the new plan from today; a downgrade scheduled says the date it changes', async () => {
@@ -175,7 +178,7 @@ describeWithDb('e2e: the billing notices of the life of a plan (2.1p.2)', () => 
         expect(notices[1].message).toContain(`from ${plans.low.name} to ${plans.high.name}`);
         expect(notices[2].subject).toMatch(new RegExp(`^Your plan changes to ${plans.low.name} on `));
         expect(notices[2].message).toContain(`You keep the ${plans.high.name} plan until`);
-        onceEach('changer', notices);
+        await onceEach('changer', notices);
     });
 
     it('a cancel at the end of the period says until when and how to undo it; the resume says the plan goes on', async () => {
@@ -188,7 +191,7 @@ describeWithDb('e2e: the billing notices of the life of a plan (2.1p.2)', () => 
         expect(notices[1].message).toMatch(/Resume it on your billing page before .* and nothing changes\./);
         expect(notices[1].message).toContain('Nothing more will be charged.');
         expect(notices[2].subject).toBe(`Your ${plans.low.name} plan is still active`);
-        onceEach('canceler', notices);
+        await onceEach('canceler', notices);
     });
 
     it('a plan that ends now sends one notice (ended, with the default plan), never a "canceled" too', async () => {
@@ -198,7 +201,7 @@ describeWithDb('e2e: the billing notices of the life of a plan (2.1p.2)', () => 
         expect(notices.map(notice => notice.code)).toEqual(['SUBSCRIPTION_ACTIVATED', 'SUBSCRIPTION_ENDED']);
         expect(notices[1].subject).toBe(`Your ${plans.low.name} plan ended`);
         expect(notices[1].message).toContain('Nothing was deleted');
-        onceEach('ender', notices);
+        await onceEach('ender', notices);
     });
 
     it('a complimentary plan says nothing about payments; buying over it sends "active" and no "ended" for the gift', async () => {
@@ -214,7 +217,7 @@ describeWithDb('e2e: the billing notices of the life of a plan (2.1p.2)', () => 
         expect(notices.map(notice => [notice.code, notice.subject])).toEqual([
             ['SUBSCRIPTION_ACTIVATED', `You have the ${plans.low.name} plan`], ['SUBSCRIPTION_ACTIVATED', `Your ${plans.low.name} plan is active`],
         ]);
-        onceEach('gift', notices);
+        await onceEach('gift', notices);
     });
 
     it('a refund says how much and of which payment (its receipt number, else its reference)', async () => {
@@ -224,11 +227,11 @@ describeWithDb('e2e: the billing notices of the life of a plan (2.1p.2)', () => 
         expect(refunded.status).toBe(200);
         const notices = await noticesOf('refund', 2);
         expect(notices.map(notice => notice.code)).toEqual(['SUBSCRIPTION_ACTIVATED', 'PAYMENT_REFUNDED']);
-        expect(notices[1].subject).toBe('We refunded 4.00 USD');
+        expect(notices[1].subject).toBe('We refunded $4.00');
         const receipt = (await sql('SELECT number FROM receipts WHERE payment_id = ?', [payment.id]).catch(() => []))[0];
         expect(notices[1].message).toContain(receipt ? `receipt ${receipt.number}` : `reference ${payment.reference}`);
         expect(notices[1].payload).toEqual(expect.objectContaining({ payment_id: payment.id, refunded_amount: 400, full: false }));
-        onceEach('refund', notices);
+        await onceEach('refund', notices);
     });
 
     it('NOTIFICATIONS.BILLING_UPDATES_ENABLED false: nothing is sent', async () => {

@@ -593,7 +593,7 @@ An agency on `parent` billing also fits the seats of each workspace it pays for.
 
 | File | What to look at |
 |------|-----------------|
-| `test/unit/PlanFit.test.ts` | the fit (equal is fine, a missing limit, the opt-in `client_workspaces`), the order of what is paused and of what comes back, the notices in English and Spanish |
+| `test/unit/PlanFit.test.ts` | the fit (equal is fine, a missing limit, the opt-in `client_workspaces`), the order of what is paused and of what comes back, the notices in every language |
 | `test/e2e/PlanFit.e2e.test.ts` | `409 plan_over_limit` with the same `over` as fit and quote; a cancel to the default plan with 3 members and 1 invitation; an agency with 3 workspaces moved to a plan with 1; the swap; entering a paused workspace; the transfer of a paused one; the kind; the default rule; the console |
 
 ### 3.11 Complimentary plans and the billing emails (2.1p.2)
@@ -613,7 +613,7 @@ In multi-tenant mode the body names the company (`organization_id`) instead of t
 - **The web sees it.** Every subscription says `complimentary` and `ends_at` (the last day of a gift with an end, `null` when it renews itself or when it is paid); `GET /me/subscription` also says `complimentary` at the top, also inside a workspace covered by an agency that has a complimentary plan. The screen shows "Complimentary until {ends_at}" and hides the payment buttons.
 - **The metrics count it apart.** A complimentary plan is not in `counts`, `plans`, `mrr`, `new_subscriptions`, the churn or `active_at_start`: it is in `complimentary_active`. A purchase that replaces a gift counts as a new paid subscription.
 
-**The billing emails.** The customer emails of Stripe Billing are the model: each moment of the life of a plan sends **one** notice in the app and **one** email (the generic `notificationEmail`, in the language of each person, English or Spanish) to the people who pay (`billingRecipients`: the user in single mode, the owners and admins of the company in multi mode), with a button to the billing page. `tenshi/builtin/notification/subscribers/SubscriptionNotices.ts`:
+**The billing emails.** The customer emails of Stripe Billing are the model: each moment of the life of a plan sends **one** notice in the app and **one** email (the generic `notificationEmail`, in [the language of each person](i18n.md)) to the people who pay (`billingRecipients`: the user in single mode, the owners and admins of the company in multi mode), with a button to the billing page. `tenshi/builtin/notification/subscribers/SubscriptionNotices.ts`:
 
 | Event | Notice | What it says |
 |---|---|---|
@@ -626,13 +626,13 @@ In multi-tenant mode the body names the company (`organization_id`) instead of t
 
 **Never two emails for the same thing.** The receipt already says what was paid, so no notice repeats an amount paid. A free trial that starts sends nothing (the reminder before it ends already exists). A cancel that applies now sends only "ended". A plan that ends because another one replaced it, and the cancel and the end that the closing of a company makes, send nothing. A scheduled downgrade is announced when it is scheduled, not again when it applies (the event carries `fromSchedule: true`). The trial reminder, the renewal reminder, the failed payment and the paused seats keep their own notices (`BillingNotices.ts`, `PlanFitNotices.ts`).
 
-**Which one do I choose?** Keep `NOTIFICATIONS.BILLING_UPDATES_ENABLED` `true` (the default) when the payment provider sends no emails of its own about the plan (Tilopay, a manual transfer, the fake provider). Set it to `false` when the payment provider already sends these emails to your customers (Stripe Billing can, from its dashboard), so nobody gets two. It is live: no restart. `npm run tenshi email preview` shows every billing notice in English and Spanish, light and dark.
+**Which one do I choose?** Keep `NOTIFICATIONS.BILLING_UPDATES_ENABLED` `true` (the default) when the payment provider sends no emails of its own about the plan (Tilopay, a manual transfer, the fake provider). Set it to `false` when the payment provider already sends these emails to your customers (Stripe Billing can, from its dashboard), so nobody gets two. It is live: no restart. `npm run tenshi email preview` shows every billing notice in the five languages, light and dark.
 
 | File | What to look at |
 |------|-----------------|
 | `test/integration/SubscriptionComplimentary.test.ts` | the three shapes, never charged, the end to the default plan, the agency case |
 | `test/e2e/SubscriptionComplimentary.e2e.test.ts` | the `400` of the body, `complimentary` and `ends_at` in every answer, the `409` to renew or change, buying replaces the gift, `complimentary_active` |
-| `test/unit/SubscriptionNotices.test.ts` | the texts in English and Spanish, a complimentary plan without a word about payments, the preview has every notice |
+| `test/unit/SubscriptionNotices.test.ts` | the texts in every language, a complimentary plan without a word about payments, the preview has every notice |
 | `test/e2e/SubscriptionNotices.e2e.test.ts` | each event sends one notice and one email, once: a purchase, a trial that becomes paid, an upgrade and a scheduled downgrade, a cancel and its resume, an end, a gift and the purchase over it, a refund, and nothing with the key off |
 
 ## 4. Why it was built this way

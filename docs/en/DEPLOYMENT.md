@@ -112,6 +112,8 @@ What happened:
 
 If the mounted configuration is missing or has development secrets, the server refuses to start (see [the startup guard](#production-configuration-and-secrets)). The `.env.production` file is yours: never commit it and never put it in the image (`.dockerignore` already leaves it out).
 
+**Receipts in Chinese or Japanese.** The fonts of `PAYMENTS.RECEIPTS.FONTS` are files of yours, so they are not in the image either: mount their folder like the configuration, `-v "$(pwd)/fonts:/app/fonts:ro"` ([Languages](modules/i18n.md#the-receipt-pdf-in-chinese-and-japanese)).
+
 ## Path B: a server with PM2
 
 A Linux server you manage yourself. Every step is a command you can copy; replace `example.com` and the folder with yours.

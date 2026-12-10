@@ -8,6 +8,7 @@ import EmailService from '@TenshiJS/services/EmailServices/EmailService';
 import * as nodeCache from '@TenshiJS/utils/nodeCacheUtils';
 import * as logs from '@TenshiJS/utils/logsUtils';
 import * as transaction from '@TenshiJS/persistance/Transaction';
+import * as personLanguage from '@TenshiJS/i18n/PersonLanguage';
 import { AccountRuleError, AccountService, PROFILE_FIELD_NAMES, profileToResponse } from '@TenshiJS/builtin/user/services/AccountService';
 import { ACCOUNT_RULES } from '@TenshiJS/builtin/user/utils/AccountErrorRules';
 
@@ -42,6 +43,7 @@ describe('AccountService', () => {
     let service: AccountService;
     let published: Array<{ name: string; payload: any }>;
     let sent: any[];
+    let syncLanguage: jest.SpyInstance;
 
     beforeAll(async () => {
         user = {
@@ -67,6 +69,7 @@ describe('AccountService', () => {
         jest.spyOn(eventBus, 'publish').mockImplementation((async (name: string, payload: any) => { published.push({ name, payload }); }) as any);
         jest.spyOn(logs, 'insertLogTracking').mockResolvedValue(undefined as any);
         jest.spyOn(nodeCache, 'markSessionsEnded').mockResolvedValue(undefined);
+        syncLanguage = jest.spyOn(personLanguage, 'syncLanguagePreference').mockResolvedValue(undefined);
         jest.spyOn(transaction, 'withTransaction').mockImplementation(async (work: any) => work({ fake: 'manager' }));
         jest.spyOn(EmailService, 'getInstance').mockReturnValue({ sendEmail: async (mail: any) => { sent.push(mail); return true; } } as any);
     });
@@ -113,6 +116,8 @@ describe('AccountService', () => {
                 first_name: 'Bea', phone_number: '+506 5555 0000', language: 'en', profile_picture_url: 'https://example.com/a.png',
             }, true);
             expect(result.first_name).toBe('Bea');
+            // One language per account: the stored preference follows the profile
+            expect(syncLanguage.mock.calls).toEqual([['7', 'en']]);
             expect(published).toEqual([{ name: 'user.profile_updated', payload: expect.objectContaining({
                 userId: '7', fields: ['first_name', 'phone_number', 'language', 'profile_picture_url'] }) }]);
             expect(JSON.stringify(published)).not.toContain('Bea');
@@ -123,6 +128,8 @@ describe('AccountService', () => {
             expect(users.update).toHaveBeenLastCalledWith('7', { phone_number: null, profile_picture_url: null }, true);
             await service.updateProfile(reqHandler, jwt(), { phone_number: null, profile_picture_url: '/uploads/me.png' });
             expect(users.update).toHaveBeenLastCalledWith('7', { phone_number: null, profile_picture_url: '/uploads/me.png' }, true);
+            // Without a language in the request the preference is not touched
+            expect(syncLanguage).not.toHaveBeenCalled();
         });
 
         it('without a field of the profile it is no_fields (and nothing is saved)', async () => {

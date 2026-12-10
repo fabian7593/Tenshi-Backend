@@ -2,13 +2,17 @@ import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { EventBus, eventBus } from "@TenshiJS/events/EventBus";
 import { TenshiEventMap } from "@TenshiJS/events/TenshiEvents";
-import { SystemNotice, activeMemberIds, noticeDate, noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
+import { textsFor } from "@TenshiJS/i18n/Texts";
+import { SystemNotice, activeMemberIds, inEveryLanguage, noticeDate, noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
 
 /*
     B7: the members of an organization are told when its closing is scheduled for the last paid day, when the owner undoes it,
-    and when it closes. The notices are of the module notification (one per member, in its language, plus the email).
+    and when it closes. The notices are of the module notification (one per member, in its language, plus the email); their texts
+    are in tenshi/data/json/i18n/notices.<language>.json.
     They run in the background: the closing never waits for them nor fails because of them.
 */
+
+const say = textsFor("notices");
 
 export const ORGANIZATION_CLOSING_NOTICES = Object.freeze({
     SCHEDULED: "ORGANIZATION_CLOSING_SCHEDULED",
@@ -24,44 +28,30 @@ async function nameOf(organizationId: string): Promise<string> {
 
 /** The notice of a closing that waits for [closesAt]. */
 export function closingScheduledNotice(name: string, closesAt: string, timeZone: string, organizationId: string): SystemNotice {
-    const en = noticeDate(closesAt, "en", timeZone);
-    const es = noticeDate(closesAt, "es", timeZone);
     return {
         code: ORGANIZATION_CLOSING_NOTICES.SCHEDULED, type: "SYSTEM",
-        texts: {
-            en: {
-                subject: `${name} will close on ${en}`,
-                message: `The organization ${name} is set to close on ${en}, the last day of its paid period. Until then everyone keeps working as usual and the recurring charges have stopped. The owner can undo it before that day. The credits that are left when it closes are lost, and nothing is deleted.`,
-                short: `${name} closes on ${en}`,
-            },
-            es: {
-                subject: `${name} se cerrará el ${es}`,
-                message: `La organización ${name} se cerrará el ${es}, el último día de su período pagado. Hasta entonces todos siguen trabajando con normalidad y los cobros recurrentes ya se detuvieron. El dueño puede deshacerlo antes de ese día. Los créditos que queden al cerrar se pierden y no se borra nada.`,
-                short: `${name} se cierra el ${es}`,
-            },
-        },
+        texts: inEveryLanguage(language => {
+            const values = { name, date: noticeDate(closesAt, language, timeZone) };
+            return { subject: say(language, "closingScheduled.subject", values), message: say(language, "closingScheduled.message", values), short: say(language, "closingScheduled.short", values) };
+        }),
         payload: { organization_id: organizationId, closes_at: closesAt },
     };
 }
 
+/** The notice of a closing the owner undid. */
 export function closingCanceledNotice(name: string, organizationId: string): SystemNotice {
     return {
         code: ORGANIZATION_CLOSING_NOTICES.CANCELED, type: "SYSTEM",
-        texts: {
-            en: { subject: `The closing of ${name} was canceled`, message: `The owner canceled the closing of ${name}. The organization goes on as before.` },
-            es: { subject: `Se canceló el cierre de ${name}`, message: `El dueño canceló el cierre de ${name}. La organización sigue como antes.` },
-        },
+        texts: inEveryLanguage(language => ({ subject: say(language, "closingCanceled.subject", { name }), message: say(language, "closingCanceled.message", { name }) })),
         payload: { organization_id: organizationId },
     };
 }
 
+/** The notice of an organization that closed. */
 export function organizationClosedNotice(name: string, organizationId: string): SystemNotice {
     return {
         code: ORGANIZATION_CLOSING_NOTICES.CLOSED, type: "SYSTEM",
-        texts: {
-            en: { subject: `${name} was closed`, message: `The organization ${name} was closed and you can no longer enter it. Nothing was deleted.` },
-            es: { subject: `Se cerró ${name}`, message: `La organización ${name} se cerró y ya no puedes entrar en ella. No se borró nada.` },
-        },
+        texts: inEveryLanguage(language => ({ subject: say(language, "closed.subject", { name }), message: say(language, "closed.message", { name }) })),
         payload: { organization_id: organizationId },
     };
 }

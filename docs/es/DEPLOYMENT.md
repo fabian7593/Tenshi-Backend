@@ -114,6 +114,8 @@ Lo que pasó:
 
 Si falta la configuración montada o tiene secretos de desarrollo, el servidor se niega a arrancar (mira [la guardia de arranque](#configuración-de-producción-y-secretos)). El archivo `.env.production` es tuyo: nunca lo subas a git ni lo pongas en la imagen (`.dockerignore` ya lo deja fuera).
 
+**Recibos en chino o japonés.** Las fuentes de `PAYMENTS.RECEIPTS.FONTS` son archivos tuyos, así que tampoco están en la imagen: monta su carpeta igual que la configuración, `-v "$(pwd)/fonts:/app/fonts:ro"` ([Idiomas](modules/i18n.md#el-pdf-del-recibo-en-chino-y-japonés)).
+
 ## Camino B: un servidor con PM2
 
 Un servidor Linux que administras tú. Cada paso es un comando que puedes copiar; cambia `example.com` y la carpeta por las tuyas.

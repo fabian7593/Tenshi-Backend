@@ -31,7 +31,38 @@
                 "description": { "type": "string" },
                 "tenant": { "type": "boolean" },
                 "fields": { "type": "array", "items": { "oneOf": [{ "type": "string", "pattern": "^[a-z][a-z0-9_]{0,40}:[a-z]+[?!]{0,2}$" }, { "$ref": "#/definitions/field" }] } },
-                "indexes": { "type": "array", "items": { "$ref": "#/definitions/index" } }
+                "indexes": { "type": "array", "items": { "$ref": "#/definitions/index" } },
+                "labels": { "$ref": "#/definitions/labels" }
+            }
+        },
+        "labels": {
+            "type": "object",
+            "description": "The plural noun of the table by language (\"orders\", \"pedidos\"): the generator writes the names of its permissions with it. A language without it has the English text and the mark TODO translate",
+            "additionalProperties": false,
+            "properties": {
+                "en": { "type": "string", "maxLength": 60 },
+                "es": { "type": "string", "maxLength": 60 },
+                "pt-BR": { "type": "string", "maxLength": 60 },
+                "zh-CN": { "type": "string", "maxLength": 60 },
+                "ja": { "type": "string", "maxLength": 60 }
+            }
+        },
+        "text": {
+            "type": "object",
+            "required": ["name", "description"],
+            "additionalProperties": false,
+            "properties": { "name": { "type": "string", "maxLength": 80 }, "description": { "type": "string", "maxLength": 500 } }
+        },
+        "texts": {
+            "type": "object",
+            "description": "The name and description for people of the permission, by language",
+            "additionalProperties": false,
+            "properties": {
+                "en": { "$ref": "#/definitions/text" },
+                "es": { "$ref": "#/definitions/text" },
+                "pt-BR": { "$ref": "#/definitions/text" },
+                "zh-CN": { "$ref": "#/definitions/text" },
+                "ja": { "$ref": "#/definitions/text" }
             }
         },
         "field": {
@@ -92,7 +123,8 @@
                 "description": { "type": "string" },
                 "body": { "description": "{ \"note\": \"string?\" } (the query string for GET and DELETE)" },
                 "response": { "description": "{ \"done\": \"boolean\" }" },
-                "audited": { "type": "boolean", "default": false }
+                "audited": { "type": "boolean", "default": false },
+                "texts": { "$ref": "#/definitions/texts" }
             }
         },
         "permission": {
@@ -103,7 +135,8 @@
                 "module": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
                 "actions": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" } },
                 "description": { "type": "string" },
-                "grantTo": { "type": "array", "items": { "$ref": "#/definitions/role" } }
+                "grantTo": { "type": "array", "items": { "$ref": "#/definitions/role" } },
+                "texts": { "$ref": "#/definitions/texts" }
             }
         }
     }

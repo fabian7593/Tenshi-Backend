@@ -1,5 +1,7 @@
 import { ModulePermission, PERMISSION_KEY, PermissionArea, PermissionTexts } from "tenshi/modules/defineModule";
 import type { PermissionScope } from "tenshi/entity/RolePermission";
+import { activeLanguages } from "tenshi/i18n/ActiveLanguages";
+import { hasText, translate } from "tenshi/i18n/Texts";
 
 /*
     The names of the permissions and the levels of the roles (RBAC).
@@ -78,9 +80,27 @@ export function isPermissionKey(key: unknown): key is string {
     return typeof key === "string" && PERMISSION_KEY.test(key);
 }
 
-/** The texts for people of the permissions that declare them (key -> texts), from what the modules declare. */
+/**
+ * The texts for people of the permissions that have them (key -> texts): what the module declares, else the files of Tenshi
+ * (tenshi/data/json/i18n/permissions.<language>.json, the keys "<permission>.name" and "<permission>.description").
+ */
 export function permissionTextsByKey(declared: ReadonlyArray<ModulePermission & { declaredBy: string; tenant?: boolean }>): Map<string, PermissionTexts> {
-    return new Map(permissionCatalog(declared).filter(entry => entry.texts).map(entry => [entry.key, entry.texts as PermissionTexts]));
+    const texts = new Map<string, PermissionTexts>();
+    for (const entry of permissionCatalog(declared)) {
+        const found = entry.texts ?? fileTextsOf(entry.key);
+        if (found) texts.set(entry.key, found);
+    }
+    return texts;
+}
+
+/** The texts of a permission of Tenshi in every active language, or null when the files do not have it. */
+function fileTextsOf(key: string): PermissionTexts | null {
+    if (!hasText("permissions", `${key}.name`)) return null;
+    const texts: PermissionTexts = {};
+    for (const language of activeLanguages()) {
+        texts[language] = { name: translate(language, "permissions", `${key}.name`), description: translate(language, "permissions", `${key}.description`) };
+    }
+    return texts;
 }
 
 /**

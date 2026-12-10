@@ -73,9 +73,10 @@ export const AUDIT_LIST = defineListSpec({
 });
 
 export const NOTIFICATION_LIST = defineListSpec({
-    sort: ["id", "code", "type", "subject", "created_date"],
+    sort: ["id", "code", "type", "subject", "language", "created_date"],
     search: ["code", "subject"],
-    filters: { type: "eq", created_date: "date" },
+    // A template has one row per language (its versions share the code)
+    filters: { code: "eq", type: "eq", language: "eq", created_date: "date" },
 });
 
 export const USER_NOTIFICATION_LIST = defineListSpec({

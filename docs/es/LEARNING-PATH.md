@@ -43,6 +43,7 @@ Léelas cuando las necesites; siguen la misma plantilla.
 | [Auditoría y logs](modules/audit-and-logs.md) | necesitas un registro de quién hizo qué |
 | [Privacidad](modules/privacy.md) | exportar y borrar datos de usuarios |
 | [Notificaciones y correo](modules/notifications-and-email.md) | envías correos o avisos dentro de la aplicación |
+| [Idiomas (i18n)](modules/i18n.md) | tus usuarios hablan más de un idioma, o uno solo que no es inglés |
 | [Plataforma](modules/platform.md) | ajustes, «feature flags», UDC, comprobaciones de salud |
 
 ## Documentos de referencia

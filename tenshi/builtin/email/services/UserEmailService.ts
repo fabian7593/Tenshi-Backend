@@ -5,6 +5,7 @@ import { RuleError } from "@TenshiJS/errors/RuleError";
 import { renderEmail } from "@TenshiJS/services/EmailServices/EmailCatalog";
 import EmailService from "@TenshiJS/services/EmailServices/EmailService";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
+import { pickLanguage } from "@TenshiJS/i18n/PersonLanguage";
 
 /*
     The rules of the email routes (EmailController only reads the request and answers): a message to
@@ -34,7 +35,7 @@ export class UserEmailService {
     /** Sends [message] to [user] with the generic template; true when the transport accepted it. */
     private async sendTo(user: User, message: EmailMessage, news: boolean = false): Promise<boolean> {
         // A message to many users is news ("newsEmail": it skips who unsubscribed and carries the one-click unsubscribe)
-        const email = renderEmail(news ? ConstTemplate.NEWS_EMAIL : ConstTemplate.GENERIC_TEMPLATE_EMAIL, user.language, {
+        const email = renderEmail(news ? ConstTemplate.NEWS_EMAIL : ConstTemplate.GENERIC_TEMPLATE_EMAIL, pickLanguage(user.language), {
             userName: user.first_name + " " + user.last_name,
             userId: String(user.id),
             emailSubject: message.subject,

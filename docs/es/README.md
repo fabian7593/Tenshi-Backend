@@ -43,6 +43,7 @@ Todas las guías tienen la misma forma: qué es, un ejemplo pequeño y real, có
 | [Auditoría y logs](modules/audit-and-logs.md) | Quién hizo qué |
 | [Privacidad](modules/privacy.md) | Exportar y borrar datos |
 | [Notificaciones y correo](modules/notifications-and-email.md) | Proveedores y plantillas |
+| [Idiomas (i18n)](modules/i18n.md) | Los cinco idiomas, cómo recibe cada persona el suyo, fuentes, agregar uno |
 | [Plataforma](modules/platform.md) | Ajustes, «feature flags», UDC, health |
 
 ## IA
@@ -61,6 +62,7 @@ Todas las guías tienen la misma forma: qué es, un ejemplo pequeño y real, có
 | [Despliegue](DEPLOYMENT.md) | Compilación, Docker, pm2 o clúster nativo |
 | [Pruebas](TESTING.md) | Unitarias, de integración, e2e, pruebas opt-in, cobertura |
 | [Actualización](UPGRADING.md) | De 1.x a 2.0 |
+| [Glosario de traducción](i18n-glossary.md) | Las palabras del producto en los cinco idiomas |
 
 ## Contribuir
 [CONTRIBUTING](../../CONTRIBUTING.md) · [SECURITY](../../SECURITY.md) · [CHANGELOG](../../CHANGELOG.md) · [CLAUDE.md](../../CLAUDE.md) · [AGENTS.md](../../AGENTS.md)

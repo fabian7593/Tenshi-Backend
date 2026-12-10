@@ -150,7 +150,7 @@ curl http://localhost:3000/me/preferences \
         "type": "enum",
         "description": "Language of the emails and of the front end",
         "default": "en",
-        "values": ["en", "es"]
+        "values": ["en", "es", "pt-BR", "zh-CN", "ja"]
       },
       {
         "key": "theme",
@@ -295,7 +295,7 @@ In code, `isFeatureEnabled("new_dashboard", { id, role })`, or protect a route w
 
 ### Preferences
 
-`tenshi/preferences/PreferenceRegistry.ts` is a registry: a key that is not registered is refused, so the API never stores arbitrary data. The built-in keys are `language` (`PREFERENCES.LANGUAGES`), `theme` (`PREFERENCES.THEMES`) and `notification_channels` (used by [Notifications and email](notifications-and-email.md)). Your app adds its own:
+`tenshi/preferences/PreferenceRegistry.ts` is a registry: a key that is not registered is refused, so the API never stores arbitrary data. The built-in keys are `language` (`PREFERENCES.LANGUAGES`; saving it also writes `users.language`, so the account has one language: see [Languages](i18n.md)), `theme` (`PREFERENCES.THEMES`) and `notification_channels` (used by [Notifications and email](notifications-and-email.md)). Your app adds its own:
 
 ```ts
 registerPreference({
@@ -374,4 +374,4 @@ npx jest test/unit/ConfigReload.test.ts test/unit/FeaturesAndPreferences.test.ts
 You should see 21 tests pass. Look at `the rollout bucket is fixed per flag and user, and spreads users evenly`, then open `tenshi/features/FeatureFlags.ts` and change the percentage rule in your head: what happens to the users already on when you go from 20 to 30 percent?
 
 ---
-**Previous:** [Notifications and email](notifications-and-email.md) · **Next:** [Learning path](../LEARNING-PATH.md) · **Index:** [Documentation index](../README.md)
+**Previous:** [Languages (i18n)](i18n.md) · **Next:** [Learning path](../LEARNING-PATH.md) · **Index:** [Documentation index](../README.md)

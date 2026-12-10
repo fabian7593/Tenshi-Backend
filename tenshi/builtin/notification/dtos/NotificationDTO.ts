@@ -3,7 +3,7 @@
 */
 import { Request, IAdapterFromBody } from "@TenshiJS/modules/index";
 import { Notification } from '@TenshiJS/builtin/notification/index';
-import { config } from "@TenshiJS/index";
+import { defaultLanguage } from "@TenshiJS/i18n/PersonLanguage";
 
 export default  class NotificationDTO implements IAdapterFromBody{
     req: Request;
@@ -42,7 +42,8 @@ export default  class NotificationDTO implements IAdapterFromBody{
             entity.email_template = entity.email_template ?? null;
             entity.action_text = entity.action_text ?? null;
             entity.action_url = entity.action_url ?? null;
-            entity.language = entity.language || config.SERVER.DEFAULT_LANGUAGE;
+            // The controller checks it and writes its canonical code
+            entity.language = entity.language || defaultLanguage();
             entity.is_deleted = false;
             entity.created_date = new Date();
         } else {

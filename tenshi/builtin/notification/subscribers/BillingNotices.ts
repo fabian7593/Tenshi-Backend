@@ -2,13 +2,15 @@ import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { EventBus, eventBus } from "@TenshiJS/events/EventBus";
 import { TenshiEventMap } from "@TenshiJS/events/TenshiEvents";
-import { formatAmount } from "@TenshiJS/payments/Money";
 import { ownerRoleCode } from "@TenshiJS/rbac/RoleGuard";
 import { emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
-import { SystemNotice, noticeDate, noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
+import { formatMoney } from "@TenshiJS/i18n/Formats";
+import { joinSentences } from "@TenshiJS/i18n/Languages";
+import { textsFor } from "@TenshiJS/i18n/Texts";
+import { SystemNotice, inEveryLanguage, noticeDate, noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
 
 /*
-    B9: the people who pay are told about the dates that matter, with the date in their language:
+    B9: the people who pay are told about the dates that matter, with the date and the amounts in their language:
       - the free trial ends in a few days (PLANS.TRIAL_NOTICE_DAYS before, once);
       - an owner that pays each period by hand is told to pay: PLANS.RENEWAL_NOTICE_DAYS before the period ends, and a reminder on the
         last day (once each per period); when the period ends unpaid the failed-charge notice says "your period ended, pay to keep the plan";
@@ -16,6 +18,7 @@ import { SystemNotice, noticeDate, noticeUsers } from "@TenshiJS/builtin/notific
         when the plan keeps working (the grace days).
     Single mode: the user who owns the subscription. Multi-tenant: the owners and admins of the organization (the roles that
     have organization.billing by default). They run in the background: the billing never waits for them nor fails because of them.
+    The texts are in tenshi/data/json/i18n/notices.<language>.json.
 */
 
 export const BILLING_NOTICES = Object.freeze({
@@ -23,6 +26,8 @@ export const BILLING_NOTICES = Object.freeze({
     PAYMENT_FAILED: "SUBSCRIPTION_PAYMENT_FAILED",
     RENEWAL_DUE: "SUBSCRIPTION_RENEWAL_DUE",
 });
+
+const say = textsFor("notices");
 
 /**
  * The active owners and admins of [organizationId]: the roles that have organization.billing by default. The codes come from the
@@ -43,6 +48,11 @@ export async function billingRecipients(userId: string, organizationId: string |
     return members.length > 0 ? members : [userId];
 }
 
+/** The "pay now" button of the billing page, when there is one. */
+function payButton(payUrl: string): Pick<SystemNotice, "button"> {
+    return payUrl !== "" ? { button: { label: inEveryLanguage(language => say(language, "button.payNow")), url: payUrl } } : {};
+}
+
 /** What the notice of the end of a trial needs besides its date: the mode the trial started with and, in "start", what is charged and to which card. */
 export interface TrialChargeInfo {
     cardMode?: "end" | "start";
@@ -52,30 +62,18 @@ export interface TrialChargeInfo {
 }
 
 export function trialEndingNotice(planCode: string, trialEndsAt: string, timeZone: string, subscriptionId: number, charge: TrialChargeInfo = {}): SystemNotice {
-    const en = noticeDate(trialEndsAt, "en", timeZone);
-    const es = noticeDate(trialEndsAt, "es", timeZone);
     const start = charge.cardMode === "start";
-    const amount = start && typeof charge.chargeAmount === "number" && charge.currency ? formatAmount(charge.chargeAmount, charge.currency) : null;
-    const cardEn = charge.card?.last4 ? `the card ending ${charge.card.last4}` : "your saved payment method";
-    const cardEs = charge.card?.last4 ? `la tarjeta terminada en ${charge.card.last4}` : "tu medio de pago guardado";
     return {
         code: BILLING_NOTICES.TRIAL_ENDING, type: "BILLING",
-        texts: {
-            en: {
-                subject: `Your free trial ends on ${en}`,
-                message: start
-                    ? `Your free trial of the ${planCode} plan ends on ${en}. We will charge ${amount ?? "the price of the plan"} on ${en} to ${cardEn}. You can cancel before that day and nothing is charged.`
-                    : `Your free trial of the ${planCode} plan ends on ${en}. Add a payment method before ${en} to keep the plan; nothing is charged by itself, and your data stays safe if you do not. You can cancel before that day.`,
-                short: `Your free trial ends on ${en}`,
-            },
-            es: {
-                subject: `Tu prueba gratis termina el ${es}`,
-                message: start
-                    ? `Tu prueba gratis del plan ${planCode} termina el ${es}. Cobraremos ${amount ?? "el precio del plan"} el ${es} a ${cardEs}. Puedes cancelar antes de ese día y no se cobra nada.`
-                    : `Tu prueba gratis del plan ${planCode} termina el ${es}. Agrega un medio de pago antes del ${es} para conservar el plan; no se cobra nada por sí solo y tus datos quedan a salvo si no lo haces. Puedes cancelar antes de ese día.`,
-                short: `Tu prueba gratis termina el ${es}`,
-            },
-        },
+        texts: inEveryLanguage(language => {
+            const date = noticeDate(trialEndsAt, language, timeZone);
+            const amount = typeof charge.chargeAmount === "number" && charge.currency ? formatMoney(charge.chargeAmount, charge.currency, language) : say(language, "trialEnding.priceOfPlan");
+            const card = charge.card?.last4 ? say(language, "trialEnding.cardEnding", { last4: charge.card.last4 }) : say(language, "trialEnding.savedMethod");
+            return {
+                subject: say(language, "trialEnding.subject", { date }),
+                message: start ? say(language, "trialEnding.messageCharge", { plan: planCode, date, amount, card }) : say(language, "trialEnding.message", { plan: planCode, date }),
+            };
+        }),
         payload: { subscription_id: subscriptionId, trial_ends_at: trialEndsAt, card_mode: start ? "start" : "end",
                    ...(start ? { charge_amount: charge.chargeAmount ?? null, currency: charge.currency ?? null, card_last4: charge.card?.last4 ?? null } : {}) },
     };
@@ -87,78 +85,50 @@ export function trialEndingNotice(planCode: string, trialEndsAt: string, timeZon
  */
 export function renewalDueNotice(planCode: string, dueAt: string, amount: number, currency: string, reminder: boolean, payUrl: string,
                                  timeZone: string, subscriptionId: number): SystemNotice {
-    const en = noticeDate(dueAt, "en", timeZone);
-    const es = noticeDate(dueAt, "es", timeZone);
-    const price = formatAmount(amount, currency);
     return {
         code: BILLING_NOTICES.RENEWAL_DUE, type: "BILLING",
-        texts: {
-            en: {
-                subject: reminder ? "Last day to pay your plan" : `Pay your ${planCode} plan before ${en}`,
-                message: (reminder
-                    ? `Your ${planCode} plan period ends on ${en}. Pay ${price} today to keep it without interruption. `
-                    : `Your ${planCode} plan period ends on ${en}. To keep it, pay ${price} before that day: the new period starts when the current one ends, so paying early loses nothing. `) +
-                    "If you do not pay, your plan keeps working for a few more days and then it ends. If you do not want to renew, you can ignore this message.",
-                short: reminder ? `Last day to pay your ${planCode} plan (${price})` : `Pay ${price} before ${en} to keep ${planCode}`,
-            },
-            es: {
-                subject: reminder ? "Último día para pagar tu plan" : `Paga tu plan ${planCode} antes del ${es}`,
-                message: (reminder
-                    ? `El periodo de tu plan ${planCode} termina el ${es}. Paga ${price} hoy para conservarlo sin interrupciones. `
-                    : `El periodo de tu plan ${planCode} termina el ${es}. Para conservarlo, paga ${price} antes de ese día: el nuevo periodo empieza cuando termina el actual, así que pagar antes no pierde nada. `) +
-                    "Si no pagas, tu plan sigue funcionando unos días más y luego termina. Si no quieres renovar, puedes ignorar este mensaje.",
-                short: reminder ? `Último día para pagar tu plan ${planCode} (${price})` : `Paga ${price} antes del ${es} para conservar ${planCode}`,
-            },
-        },
+        texts: inEveryLanguage(language => {
+            const values = { plan: planCode, date: noticeDate(dueAt, language, timeZone), amount: formatMoney(amount, currency, language) };
+            return {
+                subject: say(language, reminder ? "renewalDue.subjectLastDay" : "renewalDue.subject", values),
+                message: joinSentences(language, [say(language, reminder ? "renewalDue.messageLastDay" : "renewalDue.message", values), say(language, "renewalDue.ifNotPaid")]),
+                short: say(language, reminder ? "renewalDue.shortLastDay" : "renewalDue.short", values),
+            };
+        }),
         payload: { subscription_id: subscriptionId, due_at: dueAt, amount, currency, reminder, pay_url: payUrl },
-        ...(payUrl !== "" ? { button: { label: { en: "Pay now", es: "Pagar ahora" }, url: payUrl } } : {}),
+        ...payButton(payUrl),
     };
 }
 
 export function paymentFailedNotice(planCode: string, nextRetryAt: string | null, graceEndsAt: string, timeZone: string, subscriptionId: number,
                                     chargedByItself: boolean = true, payUrl: string = ""): SystemNotice {
-    const graceEn = noticeDate(graceEndsAt, "en", timeZone);
-    const graceEs = noticeDate(graceEndsAt, "es", timeZone);
-    const retryEn = nextRetryAt ? noticeDate(nextRetryAt, "en", timeZone) : null;
-    const retryEs = nextRetryAt ? noticeDate(nextRetryAt, "es", timeZone) : null;
     if (!chargedByItself) {
         // Nobody charges this plan: its period ended without a payment (the grace days run, then it ends)
         return {
             code: BILLING_NOTICES.PAYMENT_FAILED, type: "BILLING",
-            texts: {
-                en: {
-                    subject: `Your period ended: pay to keep ${planCode}`,
-                    message: `Your ${planCode} plan period ended and we have not received your payment. Pay to keep ${planCode}: your plan keeps working until ${graceEn}; after that it ends.`,
-                    short: `Your period ended. Pay to keep ${planCode}`,
-                },
-                es: {
-                    subject: `Tu periodo terminó: paga para seguir con ${planCode}`,
-                    message: `El periodo de tu plan ${planCode} terminó y no hemos recibido tu pago. Paga para seguir con ${planCode}: tu plan sigue funcionando hasta el ${graceEs}; después termina.`,
-                    short: `Tu periodo terminó. Paga para seguir con ${planCode}`,
-                },
-            },
+            texts: inEveryLanguage(language => ({
+                subject: say(language, "periodEnded.subject", { plan: planCode }),
+                message: say(language, "periodEnded.message", { plan: planCode, date: noticeDate(graceEndsAt, language, timeZone) }),
+                short: say(language, "periodEnded.short", { plan: planCode }),
+            })),
             payload: { subscription_id: subscriptionId, next_retry_at: null, grace_ends_at: graceEndsAt, pay_url: payUrl },
-            ...(payUrl !== "" ? { button: { label: { en: "Pay now", es: "Pagar ahora" }, url: payUrl } } : {}),
+            ...payButton(payUrl),
         };
     }
     return {
         code: BILLING_NOTICES.PAYMENT_FAILED, type: "BILLING",
-        texts: {
-            en: {
-                subject: "We could not charge your plan",
-                message: `The charge for your ${planCode} plan failed. ` +
-                    (retryEn ? `We will try again on ${retryEn}. ` : "We will not try again by ourselves. ") +
-                    `Your plan keeps working until ${graceEn}; after that it ends. Update your payment method to keep it.`,
-                short: retryEn ? `Charge failed. Next try: ${retryEn}` : "Charge failed. Update your payment method",
-            },
-            es: {
-                subject: "No pudimos cobrar tu plan",
-                message: `El cobro de tu plan ${planCode} falló. ` +
-                    (retryEs ? `Volveremos a intentarlo el ${retryEs}. ` : "No lo intentaremos de nuevo por nuestra cuenta. ") +
-                    `Tu plan sigue funcionando hasta el ${graceEs}; después termina. Actualiza tu medio de pago para conservarlo.`,
-                short: retryEs ? `El cobro falló. Próximo intento: ${retryEs}` : "El cobro falló. Actualiza tu medio de pago",
-            },
-        },
+        texts: inEveryLanguage(language => {
+            const retry = nextRetryAt ? noticeDate(nextRetryAt, language, timeZone) : null;
+            return {
+                subject: say(language, "paymentFailed.subject"),
+                message: joinSentences(language, [
+                    say(language, "paymentFailed.message", { plan: planCode }),
+                    retry ? say(language, "paymentFailed.retry", { date: retry }) : say(language, "paymentFailed.noRetry"),
+                    say(language, "paymentFailed.until", { date: noticeDate(graceEndsAt, language, timeZone) }),
+                ]),
+                short: retry ? say(language, "paymentFailed.shortRetry", { date: retry }) : say(language, "paymentFailed.shortNoRetry"),
+            };
+        }),
         payload: { subscription_id: subscriptionId, next_retry_at: nextRetryAt, grace_ends_at: graceEndsAt },
     };
 }

@@ -2,6 +2,8 @@ import { GenericRepository, GenericController, RequestHandler } from "@TenshiJS/
 import { UserNotification, Notification, UserNotificationDTO } from "@TenshiJS/builtin/notification/index";
 import { ConstHTTPRequest, ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
 import { jwtUserId } from "@TenshiJS/generics/Controller/GenericController";
+import { pickVersion, versionsOf } from "@TenshiJS/builtin/notification/utils/NotificationVersions";
+import { defaultLanguage, languageOfUser } from "@TenshiJS/i18n/PersonLanguage";
 
 /*
     The notifications of each user (table user_notifications).
@@ -24,7 +26,10 @@ export default  class UserNotificationController extends GenericController{
         return this.getService().insertService(reqHandler, async (jwtData, httpExec) => {
             try {
                 const body = reqHandler.getAdapter().entityFromPostBody();
-                const notification: Notification | null = await new GenericRepository(Notification).findByCode(body.notification?.code, true);
+                // The version of the template in the language of who receives it
+                const code = String(body.notification?.code ?? "");
+                const versions = (await versionsOf([code])).get(code);
+                const notification = pickVersion(versions, await languageOfUser(String(body.user_receive?.id ?? "")));
                 if (!notification) {
                     return httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.DONT_EXISTS);
                 }
@@ -47,9 +52,15 @@ export default  class UserNotificationController extends GenericController{
         return { relations: { notification: true }, where: { user_receive: { id: userId }, ...extra }, order: { created_date: "DESC", id: "DESC" } };
     }
 
-    /** What the bell of the front end shows of one notification. */
-    private bellItem(row: UserNotification): any {
-        const template: Notification | null = row.notification ?? null;
+    /** The bell items of [rows], the notifications of the user [userId]: the button and the type come from the version in its language. */
+    private async bellItems(rows: UserNotification[], userId: string): Promise<any[]> {
+        const versions = await versionsOf(rows.map(row => row.notification?.code));
+        const language = versions.size > 0 ? await languageOfUser(userId) : defaultLanguage();
+        return rows.map(row => this.bellItem(row, pickVersion(versions.get(row.notification?.code ?? ""), language) ?? row.notification ?? null));
+    }
+
+    /** What the bell of the front end shows of one notification, sent with [template]. */
+    private bellItem(row: UserNotification, template: Notification | null): any {
         return {
             id: row.id,
             notification_code: template?.code ?? null,
@@ -70,7 +81,7 @@ export default  class UserNotificationController extends GenericController{
                 const options = this.ofCaller(String(jwtData.id));
                 const rows: UserNotification[] = (await this.getRepository().findAll(true, options, page, size)) ?? [];
                 const pagination = await this.getRepository().count(true, options, page, size);
-                return httpExec.successAction(rows.map(row => this.bellItem(row)), ConstHTTPRequest.GET_ALL_SUCCESS, pagination);
+                return httpExec.successAction(await this.bellItems(rows, String(jwtData.id)), ConstHTTPRequest.GET_ALL_SUCCESS, pagination);
             } catch (error: any) {
                 return await httpExec.databaseError(error, jwtUserId(jwtData), reqHandler.getMethod(), this.getControllerName());
             }
@@ -101,7 +112,8 @@ export default  class UserNotificationController extends GenericController{
                     return httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.DONT_EXISTS);
                 }
                 await this.updateAndNotify(reqHandler, id, { is_read: true });
-                return httpExec.successAction(this.bellItem({ ...own[0], is_read: true } as UserNotification), ConstHTTPRequest.UPDATE_SUCCESS);
+                const [item] = await this.bellItems([{ ...own[0], is_read: true } as UserNotification], String(jwtData.id));
+                return httpExec.successAction(item, ConstHTTPRequest.UPDATE_SUCCESS);
             } catch (error: any) {
                 return await httpExec.databaseError(error, jwtUserId(jwtData), reqHandler.getMethod(), this.getControllerName());
             }
@@ -136,8 +148,11 @@ export default  class UserNotificationController extends GenericController{
                 // The row again with its relations (before 2.0 the notification was searched by an
                 // undefined code, so the answer showed the first notification of the table)
                 const updated: UserNotification = await this.getRepository().findById(id, reqHandler.getLogicalDelete(), reqHandler.getFilters());
-                const response = (reqHandler.getAdapter() as UserNotificationDTO)
-                    .entityToResponseCompleteInformation(updated ?? changed.after, updated?.notification ?? null);
+                const code = updated?.notification?.code ?? null;
+                const receiver = (updated?.user_receive as { id?: string } | undefined)?.id;
+                const template = code === null ? null
+                    : pickVersion((await versionsOf([code])).get(code), receiver ? await languageOfUser(String(receiver)) : defaultLanguage()) ?? updated.notification;
+                const response = (reqHandler.getAdapter() as UserNotificationDTO).entityToResponseCompleteInformation(updated ?? changed.after, template);
                 return httpExec.successAction(response, ConstHTTPRequest.UPDATE_SUCCESS);
 
             }catch(error : any){

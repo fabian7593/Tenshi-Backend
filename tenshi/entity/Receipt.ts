@@ -40,7 +40,7 @@ export class Receipt {
   @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
   total: number;
 
-  @Column({ type: "varchar", length: 5, default: "en" })
+  @Column({ type: "varchar", length: 10, default: "en" })
   language: string;
 
   /** JSON text of ReceiptSnapshot (tenshi/payments/Receipts.ts) */

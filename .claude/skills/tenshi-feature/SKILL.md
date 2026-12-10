@@ -39,6 +39,11 @@ the generator and write only the business rule.
 2. **Write the spec** as `<name>.spec.json` (JSON Schema: `automation/specs/tenshi-spec.schema.json`; examples:
    `automation/specs/examples/task-list.json` and `catalog.json`). Show it to the user and ask for a clear yes.
    No secrets and no real data in it.
+   - **Propose the names people read, do not ask for each one.** The screen of the roles shows them. Read the active languages
+     in `PREFERENCES.LANGUAGES` and write, in each one, `labels` for every table (its plural: `"es": "tareas"`) and `texts` for
+     every extra endpoint or permission (`name` of 80 characters at most, `description` of 500 at most). Use the words of
+     `docs/en/i18n-glossary.md`. The user corrects them when it reviews the spec.
+   - What you leave out still works: it comes in English under the comment `// TODO translate`. Say which ones are left.
 3. **Preview:** `npm run tenshi generate -- --spec ./<name>.spec.json --dry-run`. If it reports mistakes, fix the spec (each
    mistake names the key). Show the list of files.
 4. **Generate:** `npm run tenshi generate -- --spec ./<name>.spec.json`. It writes the files, adds the module to

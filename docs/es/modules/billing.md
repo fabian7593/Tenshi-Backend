@@ -595,7 +595,7 @@ Una agencia con cobro `parent` también ajusta los asientos de cada espacio que 
 
 | Archivo | Qué mirar |
 |------|-----------------|
-| `test/unit/PlanFit.test.ts` | el ajuste (igual cabe, un límite que falta, el `client_workspaces` opt-in), el orden de lo que se pausa y de lo que vuelve, los avisos en inglés y español |
+| `test/unit/PlanFit.test.ts` | el ajuste (igual cabe, un límite que falta, el `client_workspaces` opt-in), el orden de lo que se pausa y de lo que vuelve, los avisos en todos los idiomas |
 | `test/e2e/PlanFit.e2e.test.ts` | `409 plan_over_limit` con el mismo `over` que fit y quote; una cancelación al plan predeterminado con 3 miembros y 1 invitación; una agencia con 3 espacios que pasa a un plan con 1; el intercambio; entrar a un espacio en pausa; el traspaso de uno en pausa; el tipo; la regla por defecto; la consola |
 
 ### 3.11 Planes de cortesía y los correos de cobro (2.1p.2)
@@ -615,7 +615,7 @@ En modo multi-tenant el cuerpo nombra la empresa (`organization_id`) en lugar de
 - **La web la ve.** Toda suscripción dice `complimentary` y `ends_at` (el último día de una cortesía con fin, `null` si se renueva sola o si es pagada); `GET /me/subscription` también dice `complimentary` arriba, también dentro de un espacio cubierto por una agencia que tiene un plan de cortesía. La pantalla muestra «Cortesía hasta {ends_at}» y esconde los botones de pago.
 - **Las métricas la cuentan aparte.** Un plan de cortesía no está en `counts`, `plans`, `mrr`, `new_subscriptions`, el churn ni `active_at_start`: está en `complimentary_active`. Una compra que reemplaza una cortesía cuenta como suscripción pagada nueva.
 
-**Los correos de cobro.** El modelo son los correos al cliente de Stripe Billing: cada momento de la vida de un plan manda **un** aviso en la app y **un** correo (el genérico `notificationEmail`, en el idioma de cada persona, inglés o español) a quienes pagan (`billingRecipients`: el usuario en modo single, los dueños y administradores de la empresa en modo multi), con un botón a la página de facturación. `tenshi/builtin/notification/subscribers/SubscriptionNotices.ts`:
+**Los correos de cobro.** El modelo son los correos al cliente de Stripe Billing: cada momento de la vida de un plan manda **un** aviso en la app y **un** correo (el genérico `notificationEmail`, en [el idioma de cada persona](i18n.md)) a quienes pagan (`billingRecipients`: el usuario en modo single, los dueños y administradores de la empresa en modo multi), con un botón a la página de facturación. `tenshi/builtin/notification/subscribers/SubscriptionNotices.ts`:
 
 | Evento | Aviso | Qué dice |
 |---|---|---|
@@ -628,13 +628,13 @@ En modo multi-tenant el cuerpo nombra la empresa (`organization_id`) en lugar de
 
 **Nunca dos correos por lo mismo.** El recibo ya dice lo que se pagó, así que ningún aviso repite un monto pagado. Una prueba gratis que empieza no manda nada (el recordatorio antes de que termine ya existe). Una cancelación que aplica ya solo manda «terminó». Un plan que termina porque otro lo reemplazó, y la cancelación y el fin que hace el cierre de una empresa, no mandan nada. Una baja programada se avisa cuando se programa, no otra vez cuando se aplica (el evento lleva `fromSchedule: true`). El recordatorio de la prueba, el de renovación, el pago fallido y los puestos en pausa siguen con sus propios avisos (`BillingNotices.ts`, `PlanFitNotices.ts`).
 
-**¿Cuál elijo?** Deja `NOTIFICATIONS.BILLING_UPDATES_ENABLED` en `true` (por defecto) cuando el proveedor de pagos no manda correos propios sobre el plan (Tilopay, una transferencia manual, el proveedor falso). Ponla en `false` cuando el proveedor de pagos ya manda estos correos a tus clientes (Stripe Billing puede, desde su panel), para que nadie reciba dos. Es live: sin reiniciar. `npm run tenshi email preview` muestra cada aviso de cobro en inglés y español, claro y oscuro.
+**¿Cuál elijo?** Deja `NOTIFICATIONS.BILLING_UPDATES_ENABLED` en `true` (por defecto) cuando el proveedor de pagos no manda correos propios sobre el plan (Tilopay, una transferencia manual, el proveedor falso). Ponla en `false` cuando el proveedor de pagos ya manda estos correos a tus clientes (Stripe Billing puede, desde su panel), para que nadie reciba dos. Es live: sin reiniciar. `npm run tenshi email preview` muestra cada aviso de cobro en los cinco idiomas, claro y oscuro.
 
 | Archivo | Qué mirar |
 |------|-----------------|
 | `test/integration/SubscriptionComplimentary.test.ts` | las tres formas, nunca se cobra, el fin al plan por defecto, el caso de la agencia |
 | `test/e2e/SubscriptionComplimentary.e2e.test.ts` | el `400` del cuerpo, `complimentary` y `ends_at` en cada respuesta, el `409` al renovar o cambiar, comprar reemplaza la cortesía, `complimentary_active` |
-| `test/unit/SubscriptionNotices.test.ts` | los textos en inglés y español, un plan de cortesía sin una palabra de pagos, la vista previa tiene cada aviso |
+| `test/unit/SubscriptionNotices.test.ts` | los textos en todos los idiomas, un plan de cortesía sin una palabra de pagos, la vista previa tiene cada aviso |
 | `test/e2e/SubscriptionNotices.e2e.test.ts` | cada evento manda un aviso y un correo, una vez: una compra, una prueba que pasa a pagada, una mejora y una baja programada, una cancelación y su reactivación, un fin, una cortesía y la compra encima, un reembolso, y nada con la llave apagada |
 
 ## 4. Por qué se hizo así

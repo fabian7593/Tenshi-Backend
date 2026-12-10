@@ -128,7 +128,7 @@ export interface Notification {
     email_template: string | null;
     action_text: string | null;
     action_url: string | null;
-    language: string | null;
+    language: string;
     text_from_email_message_json: boolean;
     is_system: boolean;
     created_date: string;
@@ -144,7 +144,7 @@ export interface NotificationEditInput {
     email_template?: string | null;
     action_text?: string | null;
     action_url?: string | null;
-    language?: string | null;
+    language?: string;
     text_from_email_message_json?: boolean;
     is_deleted?: boolean;
 }
@@ -162,7 +162,6 @@ export interface NotificationInput {
     action_url?: string | null;
     text_from_email_message_json?: boolean;
     is_deleted?: boolean;
-    language?: string | null;
 }
 
 export interface Organization {
@@ -2023,17 +2022,17 @@ export class TenshiClient {
         return this.request<ApiEnvelope<Usage>>("GET", "/me/usage");
     }
 
-    /** POST /Notification/add */
-    postNotificationAdd(options: { body: { code: string; subject: string; email_message: string; type?: string; notification_message?: string; another_message?: string; required_send_email?: boolean; email_template?: string | null; action_text?: string | null; action_url?: string | null; text_from_email_message_json?: boolean; is_deleted?: boolean; language?: string | null } }): Promise<ApiEnvelope<Notification>> {
+    /** Write a notification, or add its version in another language */
+    postNotificationAdd(options: { body: { code: string; subject: string; email_message: string; type?: string; notification_message?: string; another_message?: string; required_send_email?: boolean; email_template?: string | null; action_text?: string | null; action_url?: string | null; text_from_email_message_json?: boolean; is_deleted?: boolean } }): Promise<ApiEnvelope<Notification>> {
         return this.request<ApiEnvelope<Notification>>("POST", "/Notification/add", options);
     }
 
-    /** DELETE /Notification/delete */
+    /** Delete one version of a notification (?id=) */
     deleteNotificationDelete(options: { query: { id: string | number } }): Promise<ApiEnvelope<Notification>> {
         return this.request<ApiEnvelope<Notification>>("DELETE", "/Notification/delete", options);
     }
 
-    /** PUT /Notification/edit */
+    /** Edit one version of a notification (?id=) */
     putNotificationEdit(options: { query: { id: string | number }; body: NotificationEditInput }): Promise<ApiEnvelope<Notification>> {
         return this.request<ApiEnvelope<Notification>>("PUT", "/Notification/edit", options);
     }
@@ -2044,18 +2043,23 @@ export class TenshiClient {
     }
 
     /** GET /Notification/get_all */
-    getNotificationGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; type?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<Notification>>> {
+    getNotificationGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; code?: string; type?: string; language?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<Notification>>> {
         return this.request<ApiEnvelope<Array<Notification>>>("GET", "/Notification/get_all", options);
     }
 
-    /** GET /Notification/get_by_code */
-    getNotificationGetByCode(): Promise<ApiEnvelope<Notification>> {
-        return this.request<ApiEnvelope<Notification>>("GET", "/Notification/get_by_code");
+    /** A notification by its code, in one language */
+    getNotificationGetByCode(options: { query: { code: string; language?: string } }): Promise<ApiEnvelope<Notification>> {
+        return this.request<ApiEnvelope<Notification>>("GET", "/Notification/get_by_code", options);
     }
 
-    /** POST /Notification/send_test */
-    postNotificationSendTest(options: { body: { code: string; subject?: string; email_message?: string; type?: string; notification_message?: string; another_message?: string; required_send_email?: boolean; email_template?: string | null; action_text?: string | null; action_url?: string | null; text_from_email_message_json?: boolean; is_deleted?: boolean; language?: string | null } }): Promise<ApiEnvelope<Notification>> {
-        return this.request<ApiEnvelope<Notification>>("POST", "/Notification/send_test", options);
+    /** Send me a test of a notification */
+    postNotificationSendTest(options: { body: { code: string; language: string } }): Promise<ApiEnvelope<{ code: string; language: string; channels: Array<string> }>> {
+        return this.request<ApiEnvelope<{ code: string; language: string; channels: Array<string> }>>("POST", "/Notification/send_test", options);
+    }
+
+    /** Every version of a notification, the oldest first */
+    getNotificationVersions(options: { query: { code: string } }): Promise<ApiEnvelope<Array<Notification>>> {
+        return this.request<ApiEnvelope<Array<Notification>>>("GET", "/Notification/versions", options);
     }
 
     /** The OpenAPI 3.1 document of this API */
@@ -2149,8 +2153,8 @@ export class TenshiClient {
     }
 
     /** The permissions a role of the active organization can hold, with what you may give of each (can_give) */
-    getOrganizationRolePermissions(): Promise<ApiEnvelope<Array<{ key: string; module: string; name: string | null; description: string | null; texts: { en: { name: string; description: string | null } | null; es: { name: string; description: string | null } | null } | null; scoped: boolean; scope: string; is_ui: boolean; can_give: string | null }>>> {
-        return this.request<ApiEnvelope<Array<{ key: string; module: string; name: string | null; description: string | null; texts: { en: { name: string; description: string | null } | null; es: { name: string; description: string | null } | null } | null; scoped: boolean; scope: string; is_ui: boolean; can_give: string | null }>>>("GET", "/organization_role/permissions");
+    getOrganizationRolePermissions(): Promise<ApiEnvelope<Array<{ key: string; module: string; name: string | null; description: string | null; texts: { en: { name: string; description: string | null } | null; es: { name: string; description: string | null } | null; "pt-BR": { name: string; description: string | null } | null; "zh-CN": { name: string; description: string | null } | null; ja: { name: string; description: string | null } | null } | null; scoped: boolean; scope: string; is_ui: boolean; can_give: string | null }>>> {
+        return this.request<ApiEnvelope<Array<{ key: string; module: string; name: string | null; description: string | null; texts: { en: { name: string; description: string | null } | null; es: { name: string; description: string | null } | null; "pt-BR": { name: string; description: string | null } | null; "zh-CN": { name: string; description: string | null } | null; ja: { name: string; description: string | null } | null } | null; scoped: boolean; scope: string; is_ui: boolean; can_give: string | null }>>>("GET", "/organization_role/permissions");
     }
 
     /** Delete the organization's copy of a template: its members get the template again (?code=) */
@@ -2398,9 +2402,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/payments/webhooks/{provider}", options);
     }
 
-    /** The catalog of permissions, with a name and description for people in English and Spanish */
-    getPermissions(): Promise<ApiEnvelope<Array<{ key: string; module: string; name: string | null; description: string | null; texts: { en: { name: string; description: string | null } | null; es: { name: string; description: string | null } | null } | null; scoped: boolean; scope: string; is_ui: boolean }>>> {
-        return this.request<ApiEnvelope<Array<{ key: string; module: string; name: string | null; description: string | null; texts: { en: { name: string; description: string | null } | null; es: { name: string; description: string | null } | null } | null; scoped: boolean; scope: string; is_ui: boolean }>>>("GET", "/permissions");
+    /** The catalog of permissions, with a name and description for people in every active language */
+    getPermissions(): Promise<ApiEnvelope<Array<{ key: string; module: string; name: string | null; description: string | null; texts: { en: { name: string; description: string | null } | null; es: { name: string; description: string | null } | null; "pt-BR": { name: string; description: string | null } | null; "zh-CN": { name: string; description: string | null } | null; ja: { name: string; description: string | null } | null } | null; scoped: boolean; scope: string; is_ui: boolean }>>> {
+        return this.request<ApiEnvelope<Array<{ key: string; module: string; name: string | null; description: string | null; texts: { en: { name: string; description: string | null } | null; es: { name: string; description: string | null } | null; "pt-BR": { name: string; description: string | null } | null; "zh-CN": { name: string; description: string | null } | null; ja: { name: string; description: string | null } | null } | null; scoped: boolean; scope: string; is_ui: boolean }>>>("GET", "/permissions");
     }
 
     /** Create a price of a plan (amounts in minor units) */

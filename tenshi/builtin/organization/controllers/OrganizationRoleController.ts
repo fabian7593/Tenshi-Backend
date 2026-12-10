@@ -6,7 +6,7 @@ import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { actorOf } from "@TenshiJS/rbac/RoleGuard";
 import { permissionTextsByKey } from "@TenshiJS/rbac/PermissionCatalog";
 import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
-import { contentLanguageOf } from "@TenshiJS/utils/jsonUtils";
+import { requestLanguage } from "@TenshiJS/i18n/PersonLanguage";
 import { permissionToResponse } from "@TenshiJS/builtin/role/dtos/RoleDTO";
 import { OrganizationRoleService } from "@TenshiJS/builtin/organization/services/OrganizationRoleService";
 import { activeOrganizationOf } from "@TenshiJS/builtin/organization/controllers/OrganizationController";
@@ -35,7 +35,7 @@ export default class OrganizationRoleController extends ActionController {
     async permissions(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
             const texts = permissionTextsByKey(moduleRegistry.permissions());
-            const language = contentLanguageOf(reqHandler.getRequest().headers?.["accept-language"]);
+            const language = requestLanguage(reqHandler.getRequest().headers?.["accept-language"]);
             const rows = (await this.roles.givablePermissions(await actorOf(jwt)))
                 .map(({ permission, canGive }) => ({ ...permissionToResponse(permission, texts.get(permission.key) ?? null, language), can_give: canGive }));
             return httpExec.successAction(rows, ConstHTTPRequest.GET_ALL_SUCCESS);

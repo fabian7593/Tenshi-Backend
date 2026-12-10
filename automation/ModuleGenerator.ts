@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { EntityField, generateDtoContent, generateRoutesContent, toModuleName } from './Automation';
+import { LabelsSpec, PermissionTextsSpec, crudTexts, declaredTexts, permissionTextLines, words } from './PermissionTexts';
 
 /*
     The module generator. Two commands use it:
@@ -24,7 +25,8 @@ import { EntityField, generateDtoContent, generateRoutesContent, toModuleName } 
 
         src/migrations/<folder>/<id>-<Module>.ts           the migration: every table, its foreign keys and its bridge tables
                                                            (idempotent: CREATE TABLE IF NOT EXISTS)
-        src/modules/<folder>/<Module>Module.ts             defineModule: permissions (grantTo), audited actions, tenant entities
+        src/modules/<folder>/<Module>Module.ts             defineModule: permissions (grantTo, and their names for people in the active
+                                                           languages, see PermissionTexts.ts), audited actions, tenant entities
         src/appModules.ts                                  the module is added to APP_MODULES
 
     The routes are in the OpenAPI document as soon as the module is in APP_MODULES, so the Postman collection and the
@@ -91,6 +93,8 @@ export interface EndpointSpec {
     response: FieldSpec[];
     /** The service publishes "<table>.<name>" (always written to the audit trail) */
     audited: boolean;
+    /** The name and description for people of its permission, by language (English is made from the name and the description) */
+    texts?: PermissionTextsSpec;
 }
 
 /** One table of a module (and the options of `generate module`, which makes a module of one table). */
@@ -104,6 +108,8 @@ export interface ModuleSpec {
     fields: FieldSpec[];
     indexes?: IndexSpec[];
     endpoints?: EndpointSpec[];
+    /** Its plural noun by language, for the names of its permissions ({ es: "pedidos" }; English comes from the name) */
+    labels?: LabelsSpec;
 }
 
 /** One side of a bridge table. */
@@ -130,6 +136,8 @@ export interface PermissionSpec {
     key?: string;
     description: string;
     grantTo: Array<'admin' | 'client' | 'owner'>;
+    /** Its name and description for people, by language (English is made from the key and the description) */
+    texts?: PermissionTextsSpec;
 }
 
 /** Everything a module is made of. */
@@ -150,7 +158,7 @@ export interface FeatureSpec {
 export const RESERVED_FIELDS = ['id', 'created_date', 'updated_date', 'is_deleted', 'user_id', 'tenant_id'];
 
 /** The functions of the CRUD of a table: the permissions of its routes. */
-export const CRUD_ACTIONS = ['CREATE', 'UPDATE', 'DELETE', 'GET_BY_ID', 'GET_ALL'];
+export const CRUD_ACTIONS = ['CREATE', 'UPDATE', 'DELETE', 'GET_BY_ID', 'GET_ALL'] as const;
 
 /** "title:string!,price:number,notes:text?" -> the fields. Throws with what is wrong. */
 export function parseFields(text: string): FieldSpec[] {
@@ -742,21 +750,32 @@ const ownedEntityText = (name: string): string => `{ entity: ${name}, ownedBy: {
 const crudGrantTo = (spec: ModuleSpec): string => spec.tenant ? '["admin", "owner"]' : '["admin"]';
 const quoted = (list: string[]) => `[${list.map(item => `"${item}"`).join(', ')}]`;
 
-/** The permissions the module declares for a table: its CRUD and the action of every extra endpoint. */
+/** A permission of the list "permissions" of defineModule: what it is, and its texts for people by language (PermissionTexts.ts). */
+function permissionEntry(what: string, description: string, grantTo: string, texts: PermissionTextsSpec): string {
+    const inside = [`${what}, description: ${JSON.stringify(description)}, grantTo: ${grantTo},`, ...permissionTextLines(texts)];
+    return `{\n${inside.map(line => `            ${line}`).join('\n')}\n        }`;
+}
+
+/** The permissions the module declares for a table: each action of its CRUD (with its own name for people) and of every extra endpoint. */
 function tablePermissionLines(spec: ModuleSpec): string[] {
+    const noun = words(tableOf(spec));
     return [
-        `{ module: "${roleModuleOf(spec)}", actions: ${quoted(CRUD_ACTIONS)}, description: "Manage ${spec.name}", grantTo: ${crudGrantTo(spec)} }`,
+        ...CRUD_ACTIONS.map(action => permissionEntry(`module: "${roleModuleOf(spec)}", actions: ["${action}"]`, `Manage ${spec.name}`, crudGrantTo(spec),
+            crudTexts(action, noun, spec.labels))),
         ...(spec.endpoints ?? []).map(endpointPermissionLine.bind(null, spec)),
     ];
 }
 
 function endpointPermissionLine(spec: ModuleSpec, endpoint: EndpointSpec): string {
-    return `{ module: "${roleModuleOf(spec)}", actions: ["${endpoint.action}"], description: ${JSON.stringify(`${spec.name} ${endpoint.name}${endpoint.description ? `: ${endpoint.description}` : ''}`)}, grantTo: ${quoted(endpoint.grantTo)} }`;
+    const texts = declaredTexts(`${endpoint.name} ${words(tableOf(spec))}`, endpoint.description, endpoint.texts);
+    return permissionEntry(`module: "${roleModuleOf(spec)}", actions: ["${endpoint.action}"]`,
+        `${spec.name} ${endpoint.name}${endpoint.description ? `: ${endpoint.description}` : ''}`, quoted(endpoint.grantTo), texts);
 }
 
 function permissionSpecLine(permission: PermissionSpec): string {
     const what = permission.key !== undefined ? `key: "${permission.key}"` : `module: "${permission.module}", actions: ${quoted(permission.actions ?? [])}`;
-    return `{ ${what}, description: ${JSON.stringify(permission.description)}, grantTo: ${quoted(permission.grantTo)} }`;
+    const name = permission.key ?? `${(permission.actions ?? []).join(' ')} ${permission.module}`;
+    return permissionEntry(what, permission.description, quoted(permission.grantTo), declaredTexts(name, permission.description, permission.texts));
 }
 
 /** The three events of the CRUD of a table, and the one of every audited endpoint. */
@@ -801,7 +820,8 @@ export const ${camelOf(feature.name)}Module = defineModule({
     // (its user_id), which npm run tenancy:to-multi -- --strategy=per-user needs to put it in the organization of its account
     tenantEntities: [${tenantTables.map(table => ownedEntityText(table.name)).join(', ')}],` : ''}
     // The roles that get these permissions the first time they are seeded: ${who}. Give a role
-    // more with PUT /roles/:code/permissions, or add "client" to grantTo to give it to every client
+    // more with PUT /roles/:code/permissions, or add "client" to grantTo to give it to every client.
+    // texts: the name and description people read in the screen of the roles, in each language of the application
     permissions: [
 ${permissions.map(line => `        ${line},`).join('\n')}
     ],

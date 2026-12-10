@@ -172,6 +172,9 @@ const REVIEWED: Record<string, Record<string, string>> = {
     'tenshi/migrations/notification/1795478400120-Notifications.ts': {
         'uuid': 'uuidColumnType(): "uuid" or "varchar(36)"',
     },
+    'tenshi/migrations/notification/1795478404400-NotificationVersions.ts': {
+        'joins': 'the JOIN lines of the procedure, one of the two fixed texts of the same migration (up and down)',
+    },
     'tenshi/modules/ModuleStateRepository.ts': {
         'quoted(table)': 'table name of the entities or the definition of a module, with backticks (never from a request)',
     },

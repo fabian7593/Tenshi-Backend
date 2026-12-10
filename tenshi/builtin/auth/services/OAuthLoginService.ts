@@ -24,6 +24,8 @@ import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import OAuthIdentityRepository from "@TenshiJS/builtin/auth/repositories/OAuthIdentityRepository";
 import { LoginOutcome, SessionService } from "@TenshiJS/builtin/auth/services/SessionService";
 import { sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails";
+import { Language } from "@TenshiJS/i18n/Languages";
+import { defaultLanguage } from "@TenshiJS/i18n/PersonLanguage";
 
 /*
     The social login of the auth module (the providers themselves are in tenshi/oauth).
@@ -154,8 +156,8 @@ export class OAuthLoginService {
         return sha256Hex(clientState);
     }
 
-    /** The callback of the provider. Throws OAuthError (its code goes to the front end). */
-    async finish(providerName: string, query: Record<string, unknown>, context: EventContext): Promise<OAuthCallbackResult> {
+    /** The callback of the provider. [language] is the one of the browser, for a new account. Throws OAuthError (its code goes to the front end). */
+    async finish(providerName: string, query: Record<string, unknown>, context: EventContext, language: Language = defaultLanguage()): Promise<OAuthCallbackResult> {
         const lower = String(providerName ?? "").toLowerCase();
         if (typeof query.error === "string" && query.error !== "") {
             throw new OAuthError(query.error === "access_denied" ? "access_denied" : "provider_error",
@@ -180,7 +182,7 @@ export class OAuthLoginService {
             const linkCode = await this.issueLinkCode(ticket.userId, profile);
             return { mode: "link", userId: ticket.userId, provider: lower, stateHash: null, linkCode };
         }
-        const user = await this.userForProfile(profile, context);
+        const user = await this.userForProfile(profile, context, language);
         return { mode: "login", userId: String(user.id), provider: lower, stateHash: payload.stateHash, linkCode: null };
     }
 
@@ -345,7 +347,7 @@ export class OAuthLoginService {
     }
 
     /** The user of [profile] for a login (rules 1, 2 and 3 at the top of this file). */
-    private async userForProfile(profile: OAuthProfile, context: EventContext, retried: boolean = false): Promise<User> {
+    private async userForProfile(profile: OAuthProfile, context: EventContext, language: Language, retried: boolean = false): Promise<User> {
         // 1. Already linked
         const identity = await this.identities.findByProviderSubject(profile.provider, profile.subject);
         if (identity) {
@@ -376,14 +378,14 @@ export class OAuthLoginService {
             }
 
             // 3. A new account
-            const created = await this.createAccount(profile);
+            const created = await this.createAccount(profile, language);
             await eventBus.publish("user.registered", { userId: String(created.id), email: created.email, method: "oauth", provider: profile.provider, context });
             await eventBus.publish("oauth.linked", { userId: String(created.id), provider: profile.provider, method: "signup", context });
             return created;
         } catch (error: any) {
             // Two first logins of the same person at once: the second one finds what the first created
             if (isDuplicate(error) && !retried) {
-                return this.userForProfile(profile, context, true);
+                return this.userForProfile(profile, context, language, true);
             }
             throw error;
         }
@@ -425,7 +427,7 @@ export class OAuthLoginService {
     }
 
     /** A new account for [profile] and its identity, in one transaction. */
-    private async createAccount(profile: OAuthProfile): Promise<User> {
+    private async createAccount(profile: OAuthProfile, language: Language): Promise<User> {
         if (config.OAUTH.ALLOW_SIGNUP === false) {
             throw new OAuthError("signup_disabled", "OAUTH.ALLOW_SIGNUP is false and the email has no account");
         }
@@ -437,7 +439,7 @@ export class OAuthLoginService {
         user.password = await hashPassword(randomToken(32));
         user.has_password = false;
         user.role_code = await this.signupRole();
-        user.language = config.SERVER.DEFAULT_LANGUAGE;
+        user.language = language;
         user.is_active_from_email = true;
         user.account_status = AccountStatusEnum.Active;
         user.verified_at = new Date();

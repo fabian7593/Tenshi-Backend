@@ -47,8 +47,8 @@ describe('receipt number and PDF', () => {
         expect(text).toContain('Compañía Peña ¿Sí?');
         expect(text).toContain('Avenida Ñandú 5');
         expect(text).toContain('Pro (monthly)');
-        expect(text).toContain('10.00 USD');
-        expect(text).toContain('9.00 USD');
+        expect(text).toContain('$10.00');
+        expect(text).toContain('$9.00');
         expect(text).toContain('card ending 4242');
         expect(text).toContain('March 4, 2026');
     });
@@ -59,9 +59,9 @@ describe('receipt number and PDF', () => {
         expect(text).toContain('Recibo');
         expect(text).toContain('FACTURADO A');
         expect(text).toContain('Número de recibo');
-        expect(text).toContain('tarjeta terminada en 4242');
+        expect(text).toMatch(/tarjeta \S+ terminada en 4242/);
         expect(text).toContain('4 de marzo de 2026');
-        expect(text).toMatch(/Reembolso de 3\.00 USD el 10 de marzo de 2026/);
+        expect(text).toMatch(/Reembolso de USD\s3\.00 el 10 de marzo de 2026/);
         expect(text).toContain('Compañía Peña ¿Sí?');
     });
 

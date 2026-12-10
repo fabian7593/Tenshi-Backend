@@ -14,6 +14,7 @@ import { answerRuleErrorOrGeneral, RuleTable } from "@TenshiJS/errors/answerRule
 import { SESSION_LIMIT_RULES } from "@TenshiJS/builtin/auth/utils/AuthErrorRules";
 import { OAuthError } from "@TenshiJS/oauth/OAuthErrors";
 import { OAuthLoginService } from "@TenshiJS/builtin/auth/services/OAuthLoginService";
+import { requestLanguage } from "@TenshiJS/i18n/PersonLanguage";
 import { OAUTH_ACCOUNT_RULES, OAUTH_PROVIDER_RULES } from "@TenshiJS/builtin/auth/utils/OAuthErrorRules";
 import { answerLogin } from "@TenshiJS/builtin/auth/services/answerLogin";
 
@@ -117,7 +118,7 @@ export default class OAuthController extends GenericController {
         const provider = this.provider(reqHandler);
         try {
             const result = await this.oauth.finish(provider, reqHandler.getRequest().query as Record<string, unknown>,
-                                                   eventContextOf(reqHandler.getResponse()));
+                                                   eventContextOf(reqHandler.getResponse()), requestLanguage(reqHandler.getRequest().headers?.["accept-language"]));
             if (result.mode === "link") {
                 // Not linked yet: the session that started the link confirms this code (POST /auth/oauth/link/confirm)
                 return this.toFrontend(reqHandler, { code: String(result.linkCode), mode: "link", provider }, true);

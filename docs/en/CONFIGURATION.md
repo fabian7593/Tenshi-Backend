@@ -335,7 +335,7 @@ Used in emails and links.
 | `SERVER.IS_DEBUGGING` | boolean | `false` | live | — | Extra console messages; the activation link answers an HTML page; the Swagger UI and `GET /openapi.json` are open. Must be `false` in production. It does not turn off Helmet or the rate limit. |
 | `SERVER.FAIL_LOGIN_MAX_NUMBER` | number | `3` | live | — | Wrong passwords (or 2FA codes) before the account is locked. |
 | `SERVER.FAIL_LOGIN_LOCK_MINUTES` | number | `15` (`0` allowed) | live | — | Minutes the account stays locked; then it unlocks by itself. `0` = locked until the user recovers it (`/auth/recover_user`). |
-| `SERVER.DEFAULT_LANGUAGE` | string | — | live | — | Language of the emails when the user has none (`en`, `es`). |
+| `SERVER.DEFAULT_LANGUAGE` | string | — | live | — | Language of the emails, receipts and notices when the person has none: `en`, `es`, `pt-BR`, `zh-CN` or `ja`, one of `PREFERENCES.LANGUAGES`. See [Languages](modules/i18n.md). |
 | `SERVER.FORMAT_DATE` | string | — | live | — | Locale used to format dates (`es-ES`). |
 | `SERVER.IN_MAINTENANCE` | boolean | `false` | live | — | `true` = every request except `GET /health` and `GET /ready` answers 503. |
 | `SERVER.SUPER_ADMIN_ROLE` | string | `null` | live | — | Role code of the super administrator (the system role `super_admin` of the database): the super admin user is created with it and it skips the owner checks. A change also empties the roles in memory. |
@@ -885,7 +885,7 @@ See [Platform: config, flags, UDC, health, preferences](modules/platform.md).
 
 | Key | Type | Default | Applied | Env var | What it does |
 |-----|------|---------|---------|---------|--------------|
-| `PREFERENCES.LANGUAGES` | string array | `["en", "es"]` | live | — | Values of the `language` preference. An empty list becomes `["en"]`. |
+| `PREFERENCES.LANGUAGES` | string array | `["en", "es", "pt-BR", "zh-CN", "ja"]` | live | — | The active languages: what a person can choose and what the system writes to them. A code Tenshi has no texts for stops the start and says which one to write. An empty list becomes the default language alone. How to choose them and how to add one: [Languages](modules/i18n.md). |
 | `PREFERENCES.THEMES` | string array | `["system", "light", "dark"]` | live | — | Values of the `theme` preference (the first one is the default). An empty list becomes `["system"]`. |
 
 ### UDC
@@ -1032,7 +1032,9 @@ Provider names are upper-cased (`stripe` becomes `STRIPE`).
 | `PAYMENTS.RECEIPTS.SELLER.TAX_ID` | string | `""` | live | — | Tax id of the seller (RUC, NIT, VAT number...). |
 | `PAYMENTS.RECEIPTS.SELLER.ADDRESS` | string | `""` | live | — | Address of the seller; use a line break (`\n`) for more than one line. |
 | `PAYMENTS.RECEIPTS.SELLER.EMAIL` | string | `""` | live | — | Contact email printed on the receipt. |
-| `PAYMENTS.RECEIPTS.SELLER.LOGO_PATH` | string (path) | `""` | live | — | A PNG or JPEG file drawn at the top of the PDF. Empty, missing or unreadable = no logo. || `PAYMENTS.ALLOW_TEST_MODE` | boolean | `false` | live | — | `true` = test keys (Stripe `sk_test_`, PayPal sandbox) only print a warning in production. |
+| `PAYMENTS.RECEIPTS.SELLER.LOGO_PATH` | string (path) | `""` | live | — | A PNG or JPEG file drawn at the top of the PDF. Empty, missing or unreadable = no logo. |
+| `PAYMENTS.RECEIPTS.FONTS` | object (language → path) | `{}` | live | — | The `.ttf` or `.otf` file that prints the receipt PDF of a language, relative to the project folder: `{ "zh-CN": "fonts/NotoSansSC-Regular.ttf", "ja": "fonts/NotoSansJP-Regular.ttf" }`. Only Chinese and Japanese need one; without it their PDF comes in the default language (the email does not change) and the log says it once. Where to get them: [Languages](modules/i18n.md#the-receipt-pdf-in-chinese-and-japanese). |
+| `PAYMENTS.ALLOW_TEST_MODE` | boolean | `false` | live | — | `true` = test keys (Stripe `sk_test_`, PayPal sandbox) only print a warning in production. |
 | `PAYMENTS.WEBHOOK_RATE_LIMIT.ENABLED` | boolean | `true` | live | — | Limit of `POST /payments/webhooks/:provider` per IP. |
 | `PAYMENTS.WEBHOOK_RATE_LIMIT.MAX_REQUESTS` | number | `120` | live | — | Requests inside the window. |
 | `PAYMENTS.WEBHOOK_RATE_LIMIT.WINDOW_SECONDS` | number | `60` | live | — | Window in seconds. |

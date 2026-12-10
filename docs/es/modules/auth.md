@@ -470,7 +470,7 @@ Público (la API key, sin JWT) y guardado 5 segundos, para que un front end mues
 ```json
 { "registration": true, "require_email_confirmation": true, "password_recovery": true, "two_factor": true,
   "oauth_providers": ["github", "google"], "tenancy": "single",
-  "sessions": { "max_per_user": 0, "on_limit": "close_oldest" }, "news_emails": true, "languages": ["en", "es"] }
+  "sessions": { "max_per_user": 0, "on_limit": "close_oldest" }, "news_emails": true, "languages": ["en", "es", "pt-BR", "zh-CN", "ja"] }
 ```
 
 `password_recovery` es `true` cuando el proveedor de correo envía (o guarda, `outbox`) correos; `two_factor` cuando `TWO_FACTOR.ENCRYPTION_KEY` tiene valor; `oauth_providers` lista solo los proveedores activos y configurados; `news_emails` cuando el módulo `email` está activo; `languages` son los idiomas de los correos. Nunca trae un secreto, una dirección del servidor ni datos de un usuario.

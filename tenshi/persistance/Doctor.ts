@@ -1,8 +1,10 @@
 import type { DataSource } from "typeorm";
+import ConfigManager from "tenshi/config/ConfigManager";
 import { ragFulltextHealth, ragRepairAdvice } from "tenshi/ai/rag/RagMaintenance";
+import { receiptFontProblems, receiptFontWarnings } from "tenshi/payments/ReceiptFonts";
 
 /*
-    `npm run doctor`: reads the database the configuration points to and tells what is damaged, with the exact command that repairs it.
+    `npm run doctor`: reads the configuration and the database it points to and tells what is damaged or missing, with what repairs it.
     It only reads (never writes, never deletes) and never prints a value of a row nor a secret.
 
     A check is one function that answers findings; to add one, add it to CHECKS.
@@ -26,7 +28,17 @@ const ragFulltextCheck: DoctorCheck = async (dataSource) => {
     return [{ check: "rag-fulltext", level: "note", message: `nothing to check in rag_chunks: ${health.detail}` }];
 };
 
-const CHECKS: ReadonlyArray<DoctorCheck> = [ragFulltextCheck];
+/** The fonts of the receipt PDF (PAYMENTS.RECEIPTS.FONTS): Chinese and Japanese need one, or their PDF comes in the default language. */
+const receiptFontsCheck: DoctorCheck = async () => {
+    const config = ConfigManager.getInstance().getConfig();
+    const problems = receiptFontProblems(config);
+    if (problems.length > 0) return problems.map(message => ({ check: "receipt-fonts", level: "problem" as const, message }));
+    const warnings = receiptFontWarnings(config);
+    if (warnings.length > 0) return warnings.map(message => ({ check: "receipt-fonts", level: "note" as const, message }));
+    return [{ check: "receipt-fonts", level: "ok", message: "every active language can print its receipt PDF" }];
+};
+
+const CHECKS: ReadonlyArray<DoctorCheck> = [ragFulltextCheck, receiptFontsCheck];
 
 /** Runs every check on [dataSource]. A check that fails to run is a problem of its own (it never hides the others). */
 export async function runDoctor(dataSource: DataSource): Promise<DoctorFinding[]> {

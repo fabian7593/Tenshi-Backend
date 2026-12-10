@@ -1,4 +1,5 @@
 import ConfigManager from "tenshi/config/ConfigManager";
+import { resolveLanguage } from "tenshi/i18n/Languages";
 
 /*
     The preferences a user may set (GET / PUT /me/preferences), each one with its type, its allowed
@@ -11,7 +12,8 @@ import ConfigManager from "tenshi/config/ConfigManager";
         });
 
     Built in:
-      language                one of PREFERENCES.LANGUAGES (default SERVER.DEFAULT_LANGUAGE)
+      language                one of PREFERENCES.LANGUAGES (default SERVER.DEFAULT_LANGUAGE); saving it also updates
+                              users.language, so the account has one language (see tenshi/i18n/PersonLanguage.ts)
       theme                   one of PREFERENCES.THEMES (default the first one)
       notification_channels   per notification code, the channels it may use:
                               { "WELCOME": ["in_app"], "*": ["email", "in_app"] }  ("*" = every other code)
@@ -31,13 +33,16 @@ export interface PreferenceDefinition {
     values?: () => string[];
     /** string: the longest text (default 200) */
     maxLength?: number;
+    /** Turns a value into its canonical form before the check ("pt_br" -> "pt-BR"); what it returns is what is saved */
+    normalize?: (value: unknown) => unknown;
 }
 
 /** The result of checking one value. */
 export type PreferenceCheck = { ok: true; value: unknown } | { ok: false; problem: string };
 
 /** Whether [value] fits [definition]. */
-export function checkPreference(definition: PreferenceDefinition, value: unknown): PreferenceCheck {
+export function checkPreference(definition: PreferenceDefinition, given: unknown): PreferenceCheck {
+    const value = definition.normalize ? definition.normalize(given) : given;
     const refuse = (problem: string): PreferenceCheck => ({ ok: false, problem: `${definition.key}: ${problem}` });
     switch (definition.type) {
         case "boolean":
@@ -109,6 +114,8 @@ export const preferenceRegistry = new PreferenceRegistry();
 
 preferenceRegistry.register({
     key: "language", type: "enum", description: "Language of the emails and of the front end",
+    // Any form of a language tag is accepted ("pt", "pt_BR", "zh-Hans"): it is saved as its supported code
+    normalize: value => resolveLanguage(value) ?? value,
     values: () => config().PREFERENCES.LANGUAGES,
     defaultValue: () => (config().PREFERENCES.LANGUAGES.includes(config().SERVER.DEFAULT_LANGUAGE)
         ? config().SERVER.DEFAULT_LANGUAGE : config().PREFERENCES.LANGUAGES[0]),

@@ -61,11 +61,11 @@ curl -X POST http://localhost:3000/notification/add \
 
 | Campo | Significado |
 |---|---|
-| `code` | El nombre único de la plantilla. Otro código la encuentra con él. |
+| `code` | El nombre de la plantilla. Otro código la encuentra con él. Un código tiene una versión por idioma. |
 | `subject`, `email_message` | Los textos del correo. `notification_message` y `another_message` son para la notificación dentro de la aplicación. |
 | `required_send_email` | `1`: este tipo de notificación también se envía por correo. |
 | `email_template` | La plantilla HTML que se usa; `null` significa la genérica. |
-| `language` | Por defecto es `SERVER.DEFAULT_LANGUAGE`. |
+| `language` | El idioma en que están escritos estos textos. Por defecto es `SERVER.DEFAULT_LANGUAGE`; puedes [agregar versiones en otros idiomas](#una-notificación-en-varios-idiomas). |
 | `text_from_email_message_json` | `1`: toma el asunto y los textos de los archivos JSON de idioma en vez de la fila. |
 
 **Paso 2, dársela a un usuario.** Los textos que omitas salen de la plantilla.
@@ -234,37 +234,64 @@ Los correos de seguridad terminan con «si no fuiste tú» y qué hacer. Para en
 
 **A dónde llevan los botones.** A tu front: `COMPANY.FRONT_END_HOST` más la ruta de `EMAIL.LINKS` (por defecto `/confirm/{token}`, `/reset-password/{token}`, `/confirm-email/{token}`, `/unsubscribe/{token}`, `/accept-invitation/{token}`). La página del front lee el token y llama la ruta del servidor: `GET /confirmation_register/:token`, `POST /reset_password/:token`, `GET /me/email/confirm/:token` y la baja. Esas rutas de confirmación responden JSON cuando la petición trae `Accept: application/json`; sin eso mantienen la respuesta de antes (una página con `SERVER.IS_DEBUGGING`, JSON si no; `GET /verify_forgot_password/:token` redirige, o responde `{ reset_url }` para JSON). Un proyecto sin front pone `EMAIL.LINKS.MODE: "backend"` y los enlaces son las rutas del servidor, como en 2.0.
 
-**La vista previa.** `npm run tenshi email preview -- --out=./.tenshi/email-preview` escribe todos los correos con datos de ejemplo, en cada idioma, en claro y oscuro (HTML y texto plano), y un `index.html` que los lista, más los avisos de cobro (un plan activo, cambiado, cancelado, terminado, un reembolso...) en inglés y español. No necesita base de datos ni red: ábrelo para aprobar el aspecto.
+**La vista previa.** `npm run tenshi email preview -- --out=./.tenshi/email-preview` escribe todos los correos con datos de ejemplo, en cada idioma, en claro y oscuro (HTML y texto plano), y un `index.html` que los lista, más los avisos de cobro (un plan activo, cambiado, cancelado, terminado, un reembolso...) en los cinco idiomas. No necesita base de datos ni red: ábrelo para aprobar el aspecto.
 
-**Plantillas HTML propias.** Un proyecto puede seguir con su propio archivo HTML en `tenshi/templates/` (las rutas son `URL_FILES.TEMPLATES_PATH` y `URL_FILES.EMAIL_LANGUAGES_PATH`) y poner su nombre (sin `.html`) en `Notification.email_template`: `getEmailTemplate(name, language, variables)` (`tenshi/utils/htmlTemplateUtils.ts`) carga `emailMessages.<language>.json` (si no existe usa `en`), rellena los marcadores `{{ key }}`, los de la empresa (`companyName`, `companyLogo`, `companyDomain`, `year`) y tus variables. Un nombre que es un id del catálogo usa el diseño de la marca. Para agregar un idioma, agrega `emailMessages.<code>.json`.
+**Plantillas HTML propias.** Un proyecto puede seguir con su propio archivo HTML en `tenshi/templates/` (las rutas son `URL_FILES.TEMPLATES_PATH` y `URL_FILES.EMAIL_LANGUAGES_PATH`) y poner su nombre (sin `.html`) en `Notification.email_template`: `getEmailTemplate(name, language, variables)` (`tenshi/utils/htmlTemplateUtils.ts`) carga `emailMessages.<language>.json` (lo que falta sale del idioma por defecto y, si no, del inglés), rellena los marcadores `{{ key }}`, los de la empresa (`companyName`, `companyLogo`, `companyDomain`, `year`) y tus variables. Un nombre que es un id del catálogo usa el diseño de la marca. Para agregar un idioma, mira [Idiomas](i18n.md#agregar-un-idioma).
 
 **Notificaciones y preferencias.** `sendEmailAndUserNotification` (`tenshi/builtin/notification/utils/NotificationUtils.ts`) es la función que debes llamar desde tu código:
 
-1. busca la plantilla por código;
+1. busca la plantilla por código, en la versión del idioma de quien la recibe (mira [abajo](#una-notificación-en-varios-idiomas));
 2. lee las **preferencias** del receptor (`notification_channels`, mira [Plataforma](platform.md)): los canales `email` e `in_app` que permite para ese código, con `"*"` para los demás;
-3. cuando la plantilla tiene `required_send_email` y el usuario permite el correo, renderiza la plantilla en el idioma de las preferencias del usuario y la envía;
+3. cuando la plantilla tiene `required_send_email` y el usuario permite el correo, renderiza esa versión en el idioma de la persona ([cómo se elige](i18n.md#cómo-se-elige-el-idioma-de-una-persona)) y la envía;
 4. cuando el usuario permite `in_app`, guarda la fila de `user_notifications`.
 
 Importante: `POST /usernotification/add` solo **guarda** la fila; no envía el correo. El correo sale cuando tu código (o un suscriptor) llama a `sendEmailAndUserNotification`.
 
-**Una notificación entre módulos: el mensaje de bienvenida.** Nadie llama al módulo de notificaciones durante el registro. El módulo auth publica `user.registered`, y `tenshi/builtin/notification/subscribers/WelcomeNotificationSubscriber.ts` reacciona en modo `async`: el registro responde sin esperar, y si el suscriptor falla, el registro no se ve afectado. La migración `SeedWelcomeNotification` crea la plantilla `WELCOME` (solo en la app, sin correo, `is_system`) en cada base; edita sus textos con `PUT /notification/edit`. Si alguien borra la fila a mano, el suscriptor no hace nada.
+**Una notificación entre módulos: el mensaje de bienvenida.** Nadie llama al módulo de notificaciones durante el registro. El módulo auth publica `user.registered`, y `tenshi/builtin/notification/subscribers/WelcomeNotificationSubscriber.ts` reacciona en modo `async`: el registro responde sin esperar, y si el suscriptor falla, el registro no se ve afectado. La migración `SeedWelcomeNotification` crea la plantilla `WELCOME` (solo en la app, sin correo, `is_system`) en cada base, y `NotificationVersions` le agrega sus versiones en los otros cuatro idiomas cuando nadie la editó; edita sus textos con `PUT /notification/edit`. Si alguien borra la fila a mano, el suscriptor no hace nada.
 
 **Rutas y permisos**
 
 | Ruta | Permiso (módulo de rol) |
 |---|---|
-| `/notification/get`, `get_by_code`, `get_all`, `add`, `edit`, `delete` | `NOTIFICATION` (administrador) |
+| `/notification/get`, `get_by_code`, `get_all`, `versions`, `add`, `edit`, `delete`, `send_test` | `NOTIFICATION` (administrador) |
 | `/usernotification/add` | `USER_NOTIFICATION` crear (administrador) |
 | `/usernotification/get`, `get_all`, `is_read`, `delete` | `USER_NOTIFICATION` (administrador y cliente; un cliente solo alcanza sus propias filas) |
 | `POST /email/send_email`, `/email/send_email_all_users` | `SEND_MAIL` (administrador) |
+
+### Una notificación en varios idiomas
+
+Escribe la notificación en tu idioma principal; si quieres, agrega otras versiones; cada persona recibe la suya. Nada se traduce solo: cada versión la escribes tú.
+
+```bash
+curl -X POST http://localhost:3000/notification/add \
+  -H "Authorization: Bearer {{token}}" -H "x-api-key: {{api_key}}" \
+  -H "Content-Type: application/json" \
+  -d '{ "code": "ORDER_SHIPPED", "language": "ja", "subject": "商品を発送しました", "email_message": "ご注文の商品を発送しました。" }'
+```
+
+El código ya existía en inglés, así que esto agrega su versión en japonés. Cuando tu código envía `ORDER_SHIPPED`:
+
+| La persona lee | Recibe |
+|---|---|
+| Japonés | la versión en japonés |
+| Portugués (no escribiste esa versión) | la versión del idioma por defecto (`SERVER.DEFAULT_LANGUAGE`) |
+| Portugués, y la notificación solo existe en español | la de español: mejor que nada |
+
+**¿Cuál elijo?** Una sola versión basta cuando tu gente comparte un idioma. Agrega otra cuando un grupo real de tus usuarios lo lee; escribe primero las que importan (un pago, un aviso de seguridad).
+
+- **Lo que es de la notificación y no de una versión:** `type`, `required_send_email` y `email_template`. Cambiar uno en una versión lo cambia en todas. Los textos y el botón (`action_url`, `action_text`) son de cada versión.
+- **La pantalla:** `GET /notification/versions?code=` lista todas las versiones, la más antigua primero; `GET /notification/get_by_code?code=&language=` da exactamente una; `PUT /notification/edit?id=` y `DELETE /notification/delete?id=` trabajan sobre una versión. Borrar la última versión borra la notificación (solo queda marcada como borrada). Escribir de nuevo una versión borrada recupera su fila.
+- **Rechazos:** el mismo código e idioma dos veces es un `409` con `data: { reason: "version_exists", field: "language" }`; un idioma que no está activo es un `400` `invalid_language`.
+- **Prueba una antes de que le llegue a alguien:** `POST /notification/send_test { code, language }` te envía esa versión a ti.
+- Lo que la gente ya recibió no cambia: cada fila de la campana conserva los textos con los que se envió.
 
 ### Notificaciones para un front end (2.1g)
 
 - **Tipos:** `type` debe ser uno de `NOTIFICATIONS.TYPES` (por defecto `GENERAL`, `SYSTEM`, `SECURITY`, `BILLING`); si no, `400` con `data: { reason: "invalid_type", field: "type" }`.
 - **Código fijo:** una edición con otro `code` responde `400` `code_immutable`; el cuerpo de editar del contrato no trae `code`.
-- **Notificaciones del sistema:** `is_system = 1` (la migración marca `WELCOME`) no se puede borrar (`400` `system_notification`); sus textos sí se editan. `is_system` es solo lectura.
+- **Notificaciones del sistema:** `is_system = 1` (la migración marca `WELCOME`) conserva al menos una versión: borrar la última responde `400` `system_notification`. Sus textos sí se editan. `is_system` es solo lectura.
 - **La campana:** `GET /usernotification/mine` (solo las de quien llama, las más nuevas primero, paginada, con `notification_message`, `action_url`, `action_text`, `type` e `is_read`), `GET /usernotification/unread_count`, `PUT /usernotification/mark_read?id=` y `PUT /usernotification/read_all`. El id de otro usuario da `404`.
-- **Enviarme una de prueba:** `POST /notification/send_test { code }` (permiso `NOTIFICATION` editar, límite `NOTIFICATIONS.TEST_RATE_LIMIT`) la envía a quien llama y responde `{ code, channels }`.
+- **Enviarme una de prueba:** `POST /notification/send_test { code, language? }` (permiso `NOTIFICATION` editar, límite `NOTIFICATIONS.TEST_RATE_LIMIT`) la envía a quien llama y responde `{ code, language, channels }`.
 - **Listas para las pantallas:** `GET /app/capabilities` trae `notifications { types, email_templates, languages }`.
 
 ### Documentar los campos de una entidad
@@ -286,7 +313,7 @@ Un campo sin docs recibe el ejemplo que inventa el esquema. Los ejemplos de los 
 
 ### 3.1 Avisos del sistema (2.1i)
 
-Un módulo que tiene que avisarle algo a la gente llama a `noticeUsers(userIds, notice)` (`tenshi/builtin/notification/utils/SystemNotice.ts`). Un `SystemNotice` tiene un `code`, un `type` y los textos en inglés y español. La primera vez que se usa un código se crea su definición de notificación (`is_system = 1`, para que nadie la borre); cada persona recibe el aviso en el idioma de sus preferencias, solo por los canales que no apagó (`in_app`, `email`), y el correo usa `notificationEmail`. Nunca lanza error: un aviso que falla queda en el log y el trabajo que lo causó sigue. Lo usan el cierre de una organización (`ORGANIZATION_CLOSING_SCHEDULED`, `..._CANCELED`, `ORGANIZATION_CLOSED`) y la facturación (`SUBSCRIPTION_TRIAL_ENDING`, `SUBSCRIPTION_PAYMENT_FAILED` y, desde la 2.1p.2, la vida de un plan: `SUBSCRIPTION_ACTIVATED`, `SUBSCRIPTION_CHANGED`, `SUBSCRIPTION_CANCELED`, `SUBSCRIPTION_RESUMED`, `SUBSCRIPTION_ENDED`, `PAYMENT_REFUNDED`; ver [billing 3.11](billing.md#311-planes-de-cortesía-y-los-correos-de-cobro-21p2)). Los suscriptores viven en `tenshi/builtin/notification/subscribers/`.
+Un módulo que tiene que avisarle algo a la gente llama a `noticeUsers(userIds, notice)` (`tenshi/builtin/notification/utils/SystemNotice.ts`). Un `SystemNotice` tiene un `code`, un `type` y los textos en los cinco idiomas, armados con `inEveryLanguage(language => ...)` desde `tenshi/data/json/i18n/notices.<language>.json` ([Idiomas](i18n.md)). La primera vez que se usa un código se crea su definición de notificación (`is_system = 1`, para que nadie la borre); cada persona recibe el aviso en su idioma, solo por los canales que no apagó (`in_app`, `email`), y el correo usa `notificationEmail`. Nunca lanza error: un aviso que falla queda en el log y el trabajo que lo causó sigue. Lo usan el cierre de una organización (`ORGANIZATION_CLOSING_SCHEDULED`, `..._CANCELED`, `ORGANIZATION_CLOSED`) y la facturación (`SUBSCRIPTION_TRIAL_ENDING`, `SUBSCRIPTION_PAYMENT_FAILED` y, desde la 2.1p.2, la vida de un plan: `SUBSCRIPTION_ACTIVATED`, `SUBSCRIPTION_CHANGED`, `SUBSCRIPTION_CANCELED`, `SUBSCRIPTION_RESUMED`, `SUBSCRIPTION_ENDED`, `PAYMENT_REFUNDED`; ver [billing 3.11](billing.md#311-planes-de-cortesía-y-los-correos-de-cobro-21p2)). Los suscriptores viven en `tenshi/builtin/notification/subscribers/`.
 
 Las rutas de invitaciones **ahora sí envían el correo** (`organizationInvitationEmail`): `POST /organization_invitation/add` y `.../:id/resend` aceptan `send_email` (por defecto `true`; `false` solo devuelve el enlace).
 
@@ -316,6 +343,7 @@ Las rutas de invitaciones **ahora sí envían el correo** (`organizationInvitati
 |---|---|
 | `test/unit/EmailTransporters.test.ts` | `describe('transporter factory')`: `never sends by surprise: a provider without settings becomes the log transporter`; `warns once, when it is created (at startup)...`; `the email service never throws and can use the application transporter`. También `builds a From that cannot inject headers` y un `describe` por proveedor (SMTP, Resend, Brevo) que revisa la petición y la respuesta `false` ante un error o un timeout. |
 | `test/e2e/EmailProviders.e2e.test.ts` | `register: the confirmation email goes through the provider, in the language of the user (es)`; `forgot password: the reset email goes through the provider (en by default)`. |
+| `test/e2e/Languages.e2e.test.ts` | `describe('a notification template with versions')`: una versión por idioma, quién recibe cuál, editar, probar y borrar. |
 | `test/unit/NotificationUtils.test.ts` | `respects the channels the user chose for each kind of notification (and "*" for the others)`; `uses the language of the preferences over the one of the account`; `does not send anything when the user does not exist or the notification has no email`. |
 | `test/e2e/ModulesReview.e2e.test.ts` | `email: send_email and send_email_all_users (filters by real columns, only active users); a CUSTOMER gets 403`; `notification: the admin manages them (an edit keeps the fields not sent); a CUSTOMER gets 403`. |
 | `test/e2e/AuditPrivacy.e2e.test.ts` | `user.registered: the notification module sends the welcome notification by itself (async subscriber)`. |
@@ -348,4 +376,4 @@ npx jest test/unit/EmailTransporters.test.ts test/unit/NotificationUtils.test.ts
 Observa la prueba `never sends by surprise`: muestra que un proveedor sin llave se convierte en el transporter `log`. Luego pon `EMAIL.PROVIDER` en `resend` en una copia de tu configuración sin llave, arranca la aplicación y lee la advertencia (nombra `EMAIL.RESEND_API_KEY` y nunca un valor).
 
 ---
-**Anterior:** [Privacidad: exportar y borrar](privacy.md) · **Siguiente:** [Plataforma: config, flags, UDC, health, preferencias](platform.md) · **Índice:** [Índice de la documentación](../README.md)
+**Anterior:** [Privacidad: exportar y borrar](privacy.md) · **Siguiente:** [Idiomas (i18n)](i18n.md) · **Índice:** [Índice de la documentación](../README.md)

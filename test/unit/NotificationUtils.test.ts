@@ -11,7 +11,7 @@ jest.mock('@TenshiJS/generics/Repository/GenericRepository', () => {
         default: class FakeGenericRepository {
             private readonly name: string;
             constructor(target: any) { this.name = target?.name; }
-            async findByCode(code: string) { return this.name === 'Notification' ? rows.notification : null; }
+            async findAll() { return this.name === 'Notification' ? rows.versions ?? [rows.notification] : []; }
             async findById(id: string) { return this.name === 'User' ? rows.users[id] ?? null : null; }
             async add(entity: any) { return { id: 10, ...entity }; }
         },
@@ -43,8 +43,9 @@ describe('sendEmailAndUserNotification', () => {
         sendEmail.mockClear();
         preferences.channels = {};
         preferences.language = null;
+        rows.versions = null;
         rows.notification = {
-            code: 'WELCOME', required_send_email: true, text_from_email_message_json: false,
+            code: 'WELCOME', language: 'en', required_send_email: true, text_from_email_message_json: false,
             email_template: null, subject: 'Welcome', email_message: 'Hello there'
         };
         rows.users = { 'u-1': { id: 'u-1', first_name: 'Ana', last_name: 'Ejemplo', email: 'ana@example.com', language: 'en' } };
@@ -93,6 +94,33 @@ describe('sendEmailAndUserNotification', () => {
         await sendEmailAndUserNotification({ notification: 'WELCOME', user_receive: 'u-1' }, {});
         const options: any = (sendEmail.mock.calls[0] as any[])[0];
         expect(options.message).toContain('lang="es"');
+    });
+
+    it('sends the version of the template in the language of the person, else the one of the default language, else the oldest', async () => {
+        const version = (language: string, subject: string) => ({ ...rows.notification, language, subject, email_message: `${subject}!`, notification_message: `short ${subject}` });
+        rows.versions = [version('es', 'Hola'), version('en', 'Hello'), version('ja', 'こんにちは')];
+        const subjectFor = async (language: string | null, forced: any = null) => {
+            sendEmail.mockClear();
+            preferences.language = language;
+            const saved: any = await sendEmailAndUserNotification({ notification: 'WELCOME', user_receive: 'u-1' }, {}, forced);
+            const options: any = (sendEmail.mock.calls[0] as any[])[0];
+            // The stored notification takes the texts of the same version
+            expect(saved).toEqual(expect.objectContaining({ subject: options.subject, notification_message: `short ${options.subject}` }));
+            return options.subject;
+        };
+        expect(await subjectFor('ja')).toBe('こんにちは');
+        expect(await subjectFor('es')).toBe('Hola');
+        expect(await subjectFor('pt-BR')).toBe('Hello');
+        // A test of one version says its language, whatever the person reads
+        expect(await subjectFor('ja', 'es')).toBe('Hola');
+        rows.versions = [version('es', 'Hola'), version('zh-CN', '你好')];
+        expect(await subjectFor('pt-BR')).toBe('Hola');
+    });
+
+    it('sends nothing when no version of the code is left and the caller gives no text', async () => {
+        rows.versions = [];
+        expect(await sendEmailAndUserNotification({ notification: 'GONE', user_receive: 'u-1' }, {})).toBeNull();
+        expect(sendEmail).not.toHaveBeenCalled();
     });
 
     it('a template of the project that is not in the catalog is still an HTML file with variables', async () => {

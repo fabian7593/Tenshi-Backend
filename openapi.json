@@ -2130,7 +2130,10 @@
                     "news_emails": true,
                     "languages": [
                       "en",
-                      "es"
+                      "es",
+                      "pt-BR",
+                      "zh-CN",
+                      "ja"
                     ],
                     "notifications": {
                       "types": [
@@ -2145,7 +2148,10 @@
                       ],
                       "languages": [
                         "en",
-                        "es"
+                        "es",
+                        "pt-BR",
+                        "zh-CN",
+                        "ja"
                       ]
                     }
                   },
@@ -15206,7 +15212,7 @@
         "tags": [
           "payments"
         ],
-        "description": "In the language the receipt was issued in (the user's language: en or es). A refund made later shows as a note on it.",
+        "description": "In the language the receipt was issued in (the language of the person who paid). Chinese and Japanese need a font in PAYMENTS.RECEIPTS.FONTS: without it the PDF comes in the default language. A refund made later shows as a note on it.",
         "parameters": [
           {
             "name": "id",
@@ -16677,10 +16683,11 @@
     "/Notification/add": {
       "post": {
         "operationId": "postNotificationAdd",
-        "summary": "POST /Notification/add",
+        "summary": "Write a notification, or add its version in another language",
         "tags": [
           "notification"
         ],
+        "description": "A new code makes a notification, in language (the default one when it is missing). A code that exists makes its version in another language: each person gets the version of its language, else the one of the default language, else the oldest. A new version takes type, required_send_email and email_template from the notification (they are the same in every version), and action_url when it is not sent. 409 version_exists when the code already has that language; 400 invalid_language when the language is not an active one.",
         "requestBody": {
           "required": true,
           "content": {
@@ -16712,8 +16719,7 @@
                 "action_text": "Review my account",
                 "action_url": "https://example.com/account/security",
                 "text_from_email_message_json": false,
-                "is_deleted": false,
-                "language": "en"
+                "is_deleted": false
               }
             }
           }
@@ -16773,7 +16779,7 @@
                     "is_system": false,
                     "created_date": "2026-01-15T10:30:00.000Z"
                   },
-                  "info": "POST /Notification/add"
+                  "info": "Write a notification, or add its version in another language"
                 }
               }
             }
@@ -16801,10 +16807,11 @@
     "/Notification/delete": {
       "delete": {
         "operationId": "deleteNotificationDelete",
-        "summary": "DELETE /Notification/delete",
+        "summary": "Delete one version of a notification (?id=)",
         "tags": [
           "notification"
         ],
+        "description": "Deleting the last version deletes the notification. A notification of the system keeps at least one version (400 system_notification).",
         "parameters": [
           {
             "name": "id",
@@ -16873,7 +16880,7 @@
                     "is_system": false,
                     "created_date": "2026-01-15T10:30:00.000Z"
                   },
-                  "info": "DELETE /Notification/delete"
+                  "info": "Delete one version of a notification (?id=)"
                 }
               }
             }
@@ -16904,10 +16911,11 @@
     "/Notification/edit": {
       "put": {
         "operationId": "putNotificationEdit",
-        "summary": "PUT /Notification/edit",
+        "summary": "Edit one version of a notification (?id=)",
         "tags": [
           "notification"
         ],
+        "description": "Only the fields sent change. type, required_send_email and email_template change in every version of the notification. The code never changes.",
         "parameters": [
           {
             "name": "id",
@@ -17000,7 +17008,7 @@
                     "is_system": false,
                     "created_date": "2026-01-15T10:30:00.000Z"
                   },
-                  "info": "PUT /Notification/edit"
+                  "info": "Edit one version of a notification (?id=)"
                 }
               }
             }
@@ -17171,6 +17179,7 @@
                 "code",
                 "type",
                 "subject",
+                "language",
                 "created_date"
               ],
               "description": "The column to sort by"
@@ -17200,12 +17209,30 @@
             }
           },
           {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Only the rows whose code is this value"
+            }
+          },
+          {
             "name": "type",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
               "description": "Only the rows whose type is this value"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Only the rows whose language is this value"
             }
           },
           {
@@ -17326,9 +17353,37 @@
     "/Notification/get_by_code": {
       "get": {
         "operationId": "getNotificationGetByCode",
-        "summary": "GET /Notification/get_by_code",
+        "summary": "A notification by its code, in one language",
         "tags": [
           "notification"
+        ],
+        "description": "With language, exactly that version (404 when it does not exist); without it, the version of the default language, else the oldest.",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The code of the notification, the same in every version"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "es",
+                "pt-BR",
+                "zh-CN",
+                "ja"
+              ],
+              "description": "One of the active languages (PREFERENCES.LANGUAGES)"
+            }
+          }
         ],
         "security": [
           {
@@ -17385,10 +17440,13 @@
                     "is_system": false,
                     "created_date": "2026-01-15T10:30:00.000Z"
                   },
-                  "info": "GET /Notification/get_by_code"
+                  "info": "A notification by its code, in one language"
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -17409,41 +17467,41 @@
     "/Notification/send_test": {
       "post": {
         "operationId": "postNotificationSendTest",
-        "summary": "POST /Notification/send_test",
+        "summary": "Send me a test of a notification",
         "tags": [
           "notification"
         ],
+        "description": "It goes to the user who calls, on the channels it has, in the version of its language; with language, in that version (404 when it does not exist).",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "allOf": [
-                  {
-                    "$ref": "#/components/schemas/NotificationInput"
+                "type": "object",
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "description": "The code of the notification, the same in every version"
                   },
-                  {
-                    "type": "object",
-                    "required": [
-                      "code"
-                    ]
+                  "language": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "es",
+                      "pt-BR",
+                      "zh-CN",
+                      "ja"
+                    ],
+                    "description": "One of the active languages (PREFERENCES.LANGUAGES)"
                   }
-                ]
+                }
               },
               "example": {
                 "code": "PASSWORD_CHANGED",
-                "subject": "Your password was changed",
-                "email_message": "We changed the password of your account.",
-                "type": "SECURITY",
-                "notification_message": "Your password was changed",
-                "another_message": "If it was not you, contact support.",
-                "required_send_email": true,
-                "email_template": "notification",
-                "action_text": "Review my account",
-                "action_url": "https://example.com/account/security",
-                "text_from_email_message_json": false,
-                "is_deleted": false,
-                "language": "en"
+                "language": "ja"
               }
             }
           }
@@ -17470,7 +17528,33 @@
                       "$ref": "#/components/schemas/ApiStatus"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/Notification"
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "language",
+                        "channels"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "description": "The code of the notification, the same in every version"
+                        },
+                        "language": {
+                          "type": "string",
+                          "description": "The language of the version that was sent"
+                        },
+                        "channels": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "email",
+                              "in_app"
+                            ]
+                          },
+                          "description": "The channels it went out on"
+                        }
+                      }
                     },
                     "info": {
                       "type": [
@@ -17487,23 +17571,116 @@
                     "http_code": 200
                   },
                   "data": {
-                    "id": 3,
                     "code": "PASSWORD_CHANGED",
-                    "type": "SECURITY",
-                    "subject": "Your password was changed",
-                    "email_message": "We changed the password of your account.",
-                    "notification_message": "Your password was changed",
-                    "another_message": "If it was not you, contact support.",
-                    "required_send_email": true,
-                    "email_template": "notification",
-                    "action_text": "Review my account",
-                    "action_url": "https://example.com/account/security",
-                    "language": "en",
-                    "text_from_email_message_json": false,
-                    "is_system": false,
-                    "created_date": "2026-01-15T10:30:00.000Z"
+                    "language": "ja",
+                    "channels": [
+                      "email",
+                      "in_app"
+                    ]
                   },
-                  "info": "POST /Notification/send_test"
+                  "info": "Send me a test of a notification"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "NOTIFICATION"
+      }
+    },
+    "/Notification/versions": {
+      "get": {
+        "operationId": "getNotificationVersions",
+        "summary": "Every version of a notification, the oldest first",
+        "tags": [
+          "notification"
+        ],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The code of the notification, the same in every version"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Notification"
+                      }
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": [
+                    {
+                      "id": 3,
+                      "code": "PASSWORD_CHANGED",
+                      "type": "SECURITY",
+                      "subject": "Your password was changed",
+                      "email_message": "We changed the password of your account.",
+                      "notification_message": "Your password was changed",
+                      "another_message": "If it was not you, contact support.",
+                      "required_send_email": true,
+                      "email_template": "notification",
+                      "action_text": "Review my account",
+                      "action_url": "https://example.com/account/security",
+                      "language": "en",
+                      "text_from_email_message_json": false,
+                      "is_system": false,
+                      "created_date": "2026-01-15T10:30:00.000Z"
+                    }
+                  ],
+                  "info": "Every version of a notification, the oldest first"
                 }
               }
             }
@@ -20460,10 +20637,7 @@
                               "object",
                               "null"
                             ],
-                            "required": [
-                              "en",
-                              "es"
-                            ],
+                            "description": "The name and description in every active language (PREFERENCES.LANGUAGES); null when the permission has none",
                             "properties": {
                               "en": {
                                 "type": [
@@ -20487,6 +20661,69 @@
                                 }
                               },
                               "es": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "required": [
+                                  "name",
+                                  "description"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                }
+                              },
+                              "pt-BR": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "required": [
+                                  "name",
+                                  "description"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                }
+                              },
+                              "zh-CN": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "required": [
+                                  "name",
+                                  "description"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                }
+                              },
+                              "ja": {
                                 "type": [
                                   "object",
                                   "null"
@@ -20559,15 +20796,15 @@
                       "key": "organization.billing",
                       "module": "billing",
                       "name": "Manage billing",
-                      "description": "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the organization.",
+                      "description": "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the company.",
                       "texts": {
                         "en": {
                           "name": "Manage billing",
-                          "description": "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the organization."
+                          "description": "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the company."
                         },
                         "es": {
                           "name": "Gestionar los cobros",
-                          "description": "Contratar, cambiar o cancelar el plan, comprar paquetes de créditos y canjear cupones de la organización."
+                          "description": "Contratar, cambiar o cancelar el plan, comprar paquetes de créditos y canjear cupones para la empresa."
                         }
                       },
                       "scoped": false,
@@ -25826,11 +26063,11 @@
     "/permissions": {
       "get": {
         "operationId": "getPermissions",
-        "summary": "The catalog of permissions, with a name and description for people in English and Spanish",
+        "summary": "The catalog of permissions, with a name and description for people in every active language",
         "tags": [
           "roles"
         ],
-        "description": "name and description come in the language of Accept-Language (es or en); texts has both. A permission without texts has name null: show its key.",
+        "description": "name and description come in the language of Accept-Language (en, es, pt-BR, zh-CN or ja; the default one for any other); texts has every active language. A permission without texts has name null: show its key.",
         "security": [
           {
             "bearerAuth": [],
@@ -25891,10 +26128,7 @@
                               "object",
                               "null"
                             ],
-                            "required": [
-                              "en",
-                              "es"
-                            ],
+                            "description": "The name and description in every active language (PREFERENCES.LANGUAGES); null when the permission has none",
                             "properties": {
                               "en": {
                                 "type": [
@@ -25918,6 +26152,69 @@
                                 }
                               },
                               "es": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "required": [
+                                  "name",
+                                  "description"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                }
+                              },
+                              "pt-BR": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "required": [
+                                  "name",
+                                  "description"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                }
+                              },
+                              "zh-CN": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "required": [
+                                  "name",
+                                  "description"
+                                ],
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                }
+                              },
+                              "ja": {
                                 "type": [
                                   "object",
                                   "null"
@@ -25978,15 +26275,15 @@
                       "key": "organization.billing",
                       "module": "billing",
                       "name": "Manage billing",
-                      "description": "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the organization.",
+                      "description": "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the company.",
                       "texts": {
                         "en": {
                           "name": "Manage billing",
-                          "description": "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the organization."
+                          "description": "Subscribe, change or cancel the plan, buy credit packs and redeem coupons for the company."
                         },
                         "es": {
                           "name": "Gestionar los cobros",
-                          "description": "Contratar, cambiar o cancelar el plan, comprar paquetes de créditos y canjear cupones de la organización."
+                          "description": "Contratar, cambiar o cancelar el plan, comprar paquetes de créditos y canjear cupones para la empresa."
                         }
                       },
                       "scoped": false,
@@ -25994,7 +26291,7 @@
                       "is_ui": false
                     }
                   ],
-                  "info": "The catalog of permissions, with a name and description for people in English and Spanish"
+                  "info": "The catalog of permissions, with a name and description for people in every active language"
                 }
               }
             }
@@ -37633,7 +37930,7 @@
           "code": {
             "type": "string",
             "maxLength": 60,
-            "description": "Unique code that identifies the notification. Other code refers to it, so it cannot change after it was created.",
+            "description": "Code that identifies the notification, the same in all its versions (one per language). Other code refers to it, so it cannot change after it was created.",
             "example": "PASSWORD_CHANGED"
           },
           "type": {
@@ -37705,12 +38002,9 @@
             "example": "https://example.com/account/security"
           },
           "language": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": "string",
             "maxLength": 10,
-            "description": "Language of the texts (a two-letter code).",
+            "description": "Language of the texts of this version, one of the active languages (en, es, pt-BR, zh-CN, ja). Each person gets the version of its language, else the one of the default language.",
             "example": "en"
           },
           "text_from_email_message_json": {
@@ -37805,12 +38099,9 @@
             "example": "https://example.com/account/security"
           },
           "language": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": "string",
             "maxLength": 10,
-            "description": "Language of the texts (a two-letter code).",
+            "description": "Language of the texts of this version, one of the active languages (en, es, pt-BR, zh-CN, ja). Each person gets the version of its language, else the one of the default language.",
             "example": "en"
           },
           "text_from_email_message_json": {
@@ -37829,7 +38120,7 @@
           "code": {
             "type": "string",
             "maxLength": 60,
-            "description": "Unique code that identifies the notification. Other code refers to it, so it cannot change after it was created.",
+            "description": "Code that identifies the notification, the same in all its versions (one per language). Other code refers to it, so it cannot change after it was created.",
             "example": "PASSWORD_CHANGED"
           },
           "subject": {
@@ -37907,15 +38198,6 @@
           },
           "is_deleted": {
             "type": "boolean"
-          },
-          "language": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 10,
-            "description": "Language of the texts (a two-letter code).",
-            "example": "en"
           }
         }
       },
@@ -39916,7 +40198,10 @@
             "type": "string",
             "enum": [
               "en",
-              "es"
+              "es",
+              "pt-BR",
+              "zh-CN",
+              "ja"
             ]
           },
           "issued_at": {
@@ -44252,7 +44537,10 @@
             "type": "string",
             "enum": [
               "en",
-              "es"
+              "es",
+              "pt-BR",
+              "zh-CN",
+              "ja"
             ]
           },
           "issued_at": {

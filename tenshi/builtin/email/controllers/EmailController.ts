@@ -8,6 +8,7 @@ import { EmailMessage, EmailRuleError, UserEmailService } from "@TenshiJS/builti
 import { EMAIL_RULES } from "@TenshiJS/builtin/email/utils/EmailErrorRules";
 import { EmailDeliveryService, SubscriptionState } from "@TenshiJS/builtin/email/services/EmailDeliveryService";
 import { unsubscribePage } from "@TenshiJS/builtin/email/utils/UnsubscribePage";
+import { requestLanguage } from "@TenshiJS/i18n/PersonLanguage";
 import { EmailWebhookError } from "@TenshiJS/services/EmailServices/Webhooks/IEmailWebhookProvider";
 
 /*
@@ -51,7 +52,7 @@ export default class EmailController extends GenericController{
         } catch (error) {
             if (!wantsJson && error instanceof EmailRuleError && error.code === "invalid_link") {
                 reqHandler.getResponse().status(401);
-                return httpExec.getHtml(unsubscribePage(null, token));
+                return httpExec.getHtml(unsubscribePage(null, token, requestLanguage(req.headers["accept-language"])));
             }
             return this.answerError(reqHandler, httpExec, error);
         }

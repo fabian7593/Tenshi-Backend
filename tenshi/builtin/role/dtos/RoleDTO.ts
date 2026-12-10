@@ -1,6 +1,8 @@
 import { PermissionInfo, RoleInfo } from "@TenshiJS/rbac/PermissionService";
 import { PermissionScope, isUiKey } from "@TenshiJS/rbac/PermissionCatalog";
 import type { PermissionTexts } from "@TenshiJS/modules/defineModule";
+import type { Language } from "@TenshiJS/i18n/Languages";
+import { activeLanguages } from "@TenshiJS/i18n/ActiveLanguages";
 
 /** A role as the API answers it (with its permissions when [withPermissions]). */
 export function roleToResponse(role: RoleInfo, withPermissions: boolean = false): any {
@@ -27,13 +29,14 @@ export function roleToResponse(role: RoleInfo, withPermissions: boolean = false)
 }
 
 /**
- * A permission of the catalog as the API answers it. [texts] are the name and description for people the module declared
- * (null: the permission has none, the screen shows its key); [language] picks the ones of name and description, and "texts"
- * has both languages so a screen with its own language does not depend on the header.
+ * A permission of the catalog as the API answers it. [texts] are the name and description for people (permissionTextsByKey;
+ * null: the permission has none, the screen shows its key); [language] picks the ones of name and description (the language of
+ * the request; a language without text takes the English one), and "texts" has every active language, so a screen with its own
+ * language does not depend on the header.
  */
-export function permissionToResponse(permission: PermissionInfo, texts: PermissionTexts | null = null, language: "en" | "es" = "en"): any {
-    const textIn = (code: "en" | "es") => {
-        const text = texts?.[code] ?? texts?.en ?? null;
+export function permissionToResponse(permission: PermissionInfo, texts: PermissionTexts | null = null, language: Language = "en"): any {
+    const textIn = (code: Language) => {
+        const text = texts?.[code] ?? texts?.en ?? Object.values(texts ?? {})[0] ?? null;
         return text === null ? null : { name: text.name, description: text.description ?? permission.description };
     };
     return {
@@ -41,7 +44,7 @@ export function permissionToResponse(permission: PermissionInfo, texts: Permissi
         module: permission.module,
         name: textIn(language)?.name ?? null,
         description: textIn(language)?.description ?? permission.description,
-        texts: texts === null ? null : { en: textIn("en"), es: textIn("es") },
+        texts: texts === null ? null : Object.fromEntries(activeLanguages().map(code => [code, textIn(code)])),
         scoped: permission.scoped,
         // Where it reaches: "platform" (the whole application) or "organization" (inside the active organization)
         scope: permission.scope ?? "platform",

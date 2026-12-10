@@ -337,7 +337,7 @@ Se usa en los emails y en los enlaces.
 | `SERVER.IS_DEBUGGING` | booleano | `false` | live | — | Más mensajes en la consola; el enlace de activación responde una página HTML; la Swagger UI y `GET /openapi.json` quedan abiertas. Debe ser `false` en producción. No apaga Helmet ni el límite de peticiones. |
 | `SERVER.FAIL_LOGIN_MAX_NUMBER` | número | `3` | live | — | Contraseñas (o códigos 2FA) equivocados antes de bloquear la cuenta. |
 | `SERVER.FAIL_LOGIN_LOCK_MINUTES` | número | `15` (`0` permitido) | live | — | Minutos que la cuenta queda bloqueada; luego se desbloquea sola. `0` = bloqueada hasta que la persona la recupere (`/auth/recover_user`). |
-| `SERVER.DEFAULT_LANGUAGE` | texto | — | live | — | Idioma de los emails cuando la persona no tiene uno (`en`, `es`). |
+| `SERVER.DEFAULT_LANGUAGE` | texto | — | live | — | Idioma de los correos, recibos y avisos cuando la persona no tiene uno: `en`, `es`, `pt-BR`, `zh-CN` o `ja`, uno de `PREFERENCES.LANGUAGES`. Mira [Idiomas](modules/i18n.md). |
 | `SERVER.FORMAT_DATE` | texto | — | live | — | Configuración regional («locale») para dar formato a las fechas (`es-ES`). |
 | `SERVER.IN_MAINTENANCE` | booleano | `false` | live | — | `true` = toda petición, salvo `GET /health` y `GET /ready`, responde 503. |
 | `SERVER.SUPER_ADMIN_ROLE` | texto | `null` | live | — | Código de rol del super administrador (el rol de sistema `super_admin` de la base de datos): el usuario super admin se crea con él y se salta las revisiones de dueño. Un cambio también vacía los roles que están en memoria. |
@@ -887,7 +887,7 @@ Mira [Plataforma: config, flags, UDC, health, preferencias](modules/platform.md)
 
 | Clave | Tipo | Por defecto | Aplicado | Variable | Qué hace |
 |-------|------|-------------|----------|----------|----------|
-| `PREFERENCES.LANGUAGES` | lista de textos | `["en", "es"]` | live | — | Valores de la preferencia `language`. Una lista vacía se convierte en `["en"]`. |
+| `PREFERENCES.LANGUAGES` | lista de textos | `["en", "es", "pt-BR", "zh-CN", "ja"]` | live | — | Los idiomas activos: los que una persona puede elegir y en los que el sistema le escribe. Un código para el que Tenshi no tiene textos detiene el arranque y dice cuál escribir. Una lista vacía deja solo el idioma por defecto. Cómo elegirlos y cómo agregar uno: [Idiomas](modules/i18n.md). |
 | `PREFERENCES.THEMES` | lista de textos | `["system", "light", "dark"]` | live | — | Valores de la preferencia `theme` (el primero es el valor por defecto). Una lista vacía se convierte en `["system"]`. |
 
 ### UDC
@@ -1034,7 +1034,9 @@ Los nombres de los proveedores van en mayúsculas (`stripe` se convierte en `STR
 | `PAYMENTS.RECEIPTS.SELLER.TAX_ID` | texto | `""` | live | — | Identificación fiscal del vendedor (cédula jurídica, RUC, NIT, NIF...). |
 | `PAYMENTS.RECEIPTS.SELLER.ADDRESS` | texto | `""` | live | — | Dirección del vendedor; usa un salto de línea (`\n`) para más de una línea. |
 | `PAYMENTS.RECEIPTS.SELLER.EMAIL` | texto | `""` | live | — | Correo de contacto impreso en el recibo. |
-| `PAYMENTS.RECEIPTS.SELLER.LOGO_PATH` | texto (ruta) | `""` | live | — | Un archivo PNG o JPEG que se dibuja arriba del PDF. Vacío, inexistente o ilegible = sin logo. || `PAYMENTS.ALLOW_TEST_MODE` | booleano | `false` | live | — | `true` = las llaves de prueba (Stripe `sk_test_`, PayPal sandbox) solo imprimen una advertencia en producción. |
+| `PAYMENTS.RECEIPTS.SELLER.LOGO_PATH` | texto (ruta) | `""` | live | — | Un archivo PNG o JPEG que se dibuja arriba del PDF. Vacío, inexistente o ilegible = sin logo. |
+| `PAYMENTS.RECEIPTS.FONTS` | objeto (idioma → ruta) | `{}` | live | — | El archivo `.ttf` u `.otf` que imprime el PDF del recibo de un idioma, relativo a la carpeta del proyecto: `{ "zh-CN": "fonts/NotoSansSC-Regular.ttf", "ja": "fonts/NotoSansJP-Regular.ttf" }`. Solo el chino y el japonés necesitan uno; sin él su PDF sale en el idioma por defecto (el correo no cambia) y el log lo dice una vez. Dónde conseguirlas: [Idiomas](modules/i18n.md#el-pdf-del-recibo-en-chino-y-japonés). |
+| `PAYMENTS.ALLOW_TEST_MODE` | booleano | `false` | live | — | `true` = las llaves de prueba (Stripe `sk_test_`, PayPal sandbox) solo imprimen una advertencia en producción. |
 | `PAYMENTS.WEBHOOK_RATE_LIMIT.ENABLED` | booleano | `true` | live | — | Límite de `POST /payments/webhooks/:provider` por IP. |
 | `PAYMENTS.WEBHOOK_RATE_LIMIT.MAX_REQUESTS` | número | `120` | live | — | Peticiones dentro de la ventana. |
 | `PAYMENTS.WEBHOOK_RATE_LIMIT.WINDOW_SECONDS` | número | `60` | live | — | Ventana en segundos. |

@@ -86,8 +86,8 @@ class CapabilitiesRoutes extends GenericRoutes {
                 billing: { trial_payment_method: "end", renewal_notice_days: 7, paypal_renewal: "manual", cancel_reasons: ["too_expensive", "missing_features", "not_using", "switching", "other"], proof_max_bytes: 5242880, proof_types: ["image/png", "image/jpeg", "image/webp", "application/pdf"] },
                 required_consents: [{ type: "terms", version: "2026-01" }, { type: "privacy", version: "2026-01" }],
                 sessions: { max_per_user: 0, on_limit: "close_oldest" },
-                news_emails: true, languages: ["en", "es"],
-                notifications: { types: ["GENERAL", "SYSTEM", "SECURITY", "BILLING"], email_templates: ["activeAccountPage", "confirmAccount"], languages: ["en", "es"] },
+                news_emails: true, languages: ["en", "es", "pt-BR", "zh-CN", "ja"],
+                notifications: { types: ["GENERAL", "SYSTEM", "SECURITY", "BILLING"], email_templates: ["activeAccountPage", "confirmAccount"], languages: ["en", "es", "pt-BR", "zh-CN", "ja"] },
             },
         });
     }

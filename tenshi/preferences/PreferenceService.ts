@@ -15,12 +15,18 @@ export class PreferenceService {
     constructor(private readonly repository: PreferenceRepository = new PreferenceRepository(),
                 private readonly registry: PreferenceRegistry = preferenceRegistry) {}
 
-    /** Every registered key with the value of the user (or the default). */
+    /** Every registered key with the value of the user (or the default; the language: the one of its account, users.language). */
     async getAll(userId: string): Promise<Record<string, unknown>> {
         const stored = await this.repository.storedValues(userId);
         const values: Record<string, unknown> = {};
         for (const definition of this.registry.list()) {
             values[definition.key] = definition.key in stored ? stored[definition.key] : definition.defaultValue();
+        }
+        const language = this.registry.get("language");
+        if (language && !("language" in stored)) {
+            // The language the account was created with (the one of the browser), when it is still an active one
+            const check = checkPreference(language, await this.repository.accountLanguage(userId));
+            if (check.ok) values.language = check.value;
         }
         return values;
     }
@@ -46,6 +52,11 @@ export class PreferenceService {
             for (const write of writes) {
                 if (write.value === null) await this.repository.removeKey(userId, write.key, manager);
                 else await this.repository.upsert(userId, write.key, write.value, manager);
+                // One language per account: the preference and users.language always agree
+                if (write.key === "language") {
+                    const language = write.value ?? this.registry.get("language")?.defaultValue();
+                    if (typeof language === "string") await this.repository.setAccountLanguage(userId, language, manager);
+                }
             }
         });
         return this.getAll(userId);

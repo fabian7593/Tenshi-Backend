@@ -60,6 +60,7 @@ Check it: `curl http://localhost:3000/health`. You need Node.js 22.13+ and Maria
 | `privacy` | Data export and account deletion | [Privacy](docs/en/modules/privacy.md) |
 | `notification`, `email` | Notices and email providers | [Notifications and email](docs/en/modules/notifications-and-email.md) |
 | `config`, `health`, `preferences`, `udc` | Settings, flags, health checks, dynamic lists | [Platform](docs/en/modules/platform.md) |
+| Languages | Emails, receipts, notices and permissions in `en`, `es`, `pt-BR`, `zh-CN` and `ja` | [Languages (i18n)](docs/en/modules/i18n.md) |
 
 ## Where do I go next?
 - **Start building:** [Getting started](docs/en/GETTING-STARTED.md)

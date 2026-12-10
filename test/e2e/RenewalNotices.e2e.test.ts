@@ -245,7 +245,7 @@ describeWithDb('e2e: the notice to pay each period, paying early, and the renewa
         expect(notice.texts.en.subject).toBe('Your period ended: pay to keep pro');
         expect(notice.texts.es.subject).toMatch(/Tu periodo terminó: paga para seguir con pro/);
         expect(notice.texts.en.message).not.toMatch(/try again/);
-        expect(notice.button).toEqual({ label: { en: 'Pay now', es: 'Pagar ahora' }, url: 'https://front.example.com/billing' });
+        expect(notice.button).toEqual({ label: expect.objectContaining({ en: 'Pay now', es: 'Pagar ahora' }), url: 'https://front.example.com/billing' });
 
         // Late, it can still pay: the plan is active again
         const paid = await renew('expire');
@@ -457,7 +457,12 @@ describeWithDb('e2e: the notice to pay each period, paying early, and the renewa
         const first = renewalDueNotice('pro', '2026-06-10T12:00:00Z', 1000, 'USD', false, 'https://front.example.com/billing', 'UTC', 5);
         expect(first.texts.en.message).toMatch(/period ends on June 10, 2026.*pay .*10\.00.* before that day/);
         expect(first.texts.es.message).toMatch(/termina el 10 de junio de 2026.*paga .*10[.,]00.* antes de ese día/);
-        expect(first.button).toEqual({ label: { en: 'Pay now', es: 'Pagar ahora' }, url: 'https://front.example.com/billing' });
+        expect(first.button).toEqual({ label: expect.objectContaining({ en: 'Pay now', es: 'Pagar ahora' }), url: 'https://front.example.com/billing' });
+        // 2.1s: the five languages, each with its own date and amount
+        expect(Object.keys(first.button!.label)).toEqual(['en', 'es', 'pt-BR', 'zh-CN', 'ja']);
+        expect(first.texts['pt-BR'].message).toMatch(/10 de junho de 2026.*US\$\s10,00/s);
+        expect(first.texts['zh-CN'].message).toMatch(/2026年6月10日[^]*US\$10\.00|US\$10\.00[^]*2026年6月10日/);
+        expect(first.texts.ja.message).toMatch(/2026年6月10日[^]*\$10\.00|\$10\.00[^]*2026年6月10日/);
         const last = renewalDueNotice('pro', '2026-06-10T12:00:00Z', 1000, 'USD', true, '', 'UTC', 5);
         expect(last.texts.en.subject).toBe('Last day to pay your plan');
         expect(last.texts.es.subject).toBe('Último día para pagar tu plan');

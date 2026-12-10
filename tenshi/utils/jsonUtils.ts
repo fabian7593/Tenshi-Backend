@@ -33,18 +33,9 @@ import RegexObject from "tenshi/objects/RegexObject";
   Json Utils class use all information of the files in the json folder
 */
 
-/**
- * The language of an Accept-Language header that has content written by the backend for people ("es"), or "en".
- * It is only for what the backend itself delivers to a person (emails, notices, the names of the permissions):
- * the messages of the API (`info`) are English only. Only the first (preferred) language counts.
- */
-export function contentLanguageOf(header: unknown): "en" | "es" {
-  const first = String(Array.isArray(header) ? header[0] ?? "" : header ?? "").split(",")[0].trim().toLowerCase();
-  return /^es(-|_|;|$)/.test(first) ? "es" : "en";
-}
-
-// Get the message of json file message. The API speaks English only (`info` is for developers): the client reads the
-// stable codes (data.reason, data.errors). The application may rewrite a key in its own messages.json.
+// Get the message of json file message. The API speaks English only (`info` is for developers), whatever Accept-Language says:
+// the client reads the stable codes (data.reason, data.errors). What the backend writes for people (emails, notices, receipts,
+// names of permissions) has its own languages: see tenshi/i18n. The application may rewrite a key in its own messages.json.
 export function getMessage(key : string): string {
 
   if(key === "") {

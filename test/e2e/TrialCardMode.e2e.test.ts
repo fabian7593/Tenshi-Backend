@@ -354,7 +354,7 @@ describeWithDb('e2e: the free trial asks for the card at the start or at the end
         expect(start.texts.es.message).toMatch(/Cobraremos .*10[.,]00.* el 10 de junio de 2026 a la tarjeta terminada en 4242/);
         const end = trialEndingNotice('pro', '2026-06-10T12:00:00Z', 'UTC', 1, { cardMode: 'end' });
         expect(end.texts.en.message).toMatch(/Add a payment method before June 10, 2026/);
-        expect(end.texts.es.message).toMatch(/Agrega un medio de pago antes del 10 de junio de 2026/);
+        expect(end.texts.es.message).toMatch(/Agrega un método de pago antes del 10 de junio de 2026/);
         expect(end.texts.en.message).not.toMatch(/will charge/);
         // Without the mode (an older event) it is the "end" wording
         expect(trialEndingNotice('pro', '2026-06-10T12:00:00Z', 'UTC', 1).texts.en.message).toMatch(/Add a payment method/);

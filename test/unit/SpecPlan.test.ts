@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import {
-    EndpointSpec, FeatureSpec, addBridgeToModuleText, addEndpointToModuleText, addEndpointToTexts, addImport, addTableToModuleText, ancestorsOf,
+    CRUD_ACTIONS, EndpointSpec, FeatureSpec, addBridgeToModuleText, addEndpointToModuleText, addEndpointToTexts, addImport, addTableToModuleText, ancestorsOf,
     appendToList, endpointSnippets, insertAtAnchor, moduleImports, orderedTables, planFeature, registerModule, writeModule,
 } from '../../automation/ModuleGenerator';
 import { parseSpec, readSpecFile } from '../../automation/Spec';
@@ -61,8 +61,8 @@ describe('planFeature for the catalog (3 tables, a 1-N relation, a N-N relation)
         const module = text('src/modules/catalog/CatalogModule.ts');
         expect(module).toContain('routes: () => [new CategoryRoutes(), new ProductRoutes(), new TagRoutes()],');
         expect(module).toContain('entities: [Category, Product, Tag, ProductTag],');
-        expect(module).toContain('{ module: "PRODUCT", actions: ["ADJUST_STOCK"], description: "Product adjustStock: Add or remove units of a product", grantTo: ["admin"] },');
-        expect(module).toContain('{ key: "catalog.export", description: "Export the catalog", grantTo: ["admin"] },');
+        expect(module).toContain('module: "PRODUCT", actions: ["ADJUST_STOCK"], description: "Product adjustStock: Add or remove units of a product", grantTo: ["admin"],');
+        expect(module).toContain('key: "catalog.export", description: "Export the catalog", grantTo: ["admin"],');
         expect(module).toContain('"product.adjust_stock"');
         expect(module).toContain('"catalog.exported"');
         expect(module).not.toContain('tenantEntities');
@@ -153,8 +153,8 @@ describe('planFeature for the catalog (3 tables, a 1-N relation, a N-N relation)
         expect(text('src/entity/Plain.ts', files)).not.toContain('tenant_id');
         const module = text('src/modules/org/OrgModule.ts', files);
         expect(module).toContain('tenantEntities: [{ entity: Note, ownedBy: { userColumn: "user_id" } }],');
-        expect(module).toContain('{ module: "NOTE", actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage Note", grantTo: ["admin", "owner"] }');
-        expect(module).toContain('{ module: "PLAIN", actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage Plain", grantTo: ["admin"] }');
+        expect(module).toContain('module: "NOTE", actions: ["CREATE"], description: "Manage Note", grantTo: ["admin", "owner"],');
+        expect(module).toContain('module: "PLAIN", actions: ["GET_ALL"], description: "Manage Plain", grantTo: ["admin"],');
         expect(module).toContain('the administrator (and the owner of every organization for the tables of an organization)');
     });
 });
@@ -231,8 +231,8 @@ describe('editing the lists of a module file', () => {
         const next = addTableToModuleText(moduleText, label, imports, 'M.ts');
         expect(next).toContain('routes: () => [new TaskListRoutes(), new TaskRoutes(), new LabelRoutes()],');
         expect(next).toContain('entities: [TaskList, Task, Label],');
-        expect(next).toContain('{ module: "LABEL", actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage Label", grantTo: ["admin", "owner"] },');
-        expect(next).toContain('{ module: "LABEL", actions: ["RENAME"]');
+        for (const action of CRUD_ACTIONS) expect(next).toContain(`module: "LABEL", actions: ["${action}"], description: "Manage Label", grantTo: ["admin", "owner"],`);
+        expect(next).toContain('module: "LABEL", actions: ["RENAME"]');
         expect(next).toContain('"label.created", "label.updated", "label.deleted", "label.rename"]');
         expect(next).toContain('import LabelRoutes from "@modules/tasks/routers/LabelRoutes";');
         expect(next).toContain('import { Label } from "@entity/Label";');
@@ -249,7 +249,7 @@ describe('editing the lists of a module file', () => {
         expect(addBridgeToModuleText(moduleText, bridge, imports, 'M.ts')).toContain('entities: [TaskList, Task, AB],');
         expect(() => addBridgeToModuleText('x', bridge, imports, 'M.ts')).toThrow('M.ts has no "entities: [" list: add AB by hand');
         const endpoint = label.endpoints![0];
-        expect(addEndpointToModuleText(moduleText, label, endpoint, 'M.ts')).toContain('{ module: "LABEL", actions: ["RENAME"]');
+        expect(addEndpointToModuleText(moduleText, label, endpoint, 'M.ts')).toContain('module: "LABEL", actions: ["RENAME"]');
         expect(addEndpointToModuleText(moduleText, label, { ...endpoint, audited: false }, 'M.ts')).not.toContain('"label.rename"');
         expect(() => addEndpointToModuleText('x', label, endpoint, 'M.ts')).toThrow('add the permission label.rename by hand');
         expect(() => addEndpointToModuleText('permissions: [],', label, endpoint, 'M.ts')).toThrow('add "label.rename" by hand');
@@ -355,7 +355,7 @@ describe('writing: dry runs, kept files and the registration', () => {
         expect(read('src/modules/shop/routers/ShopRoutes.ts')).toContain('this.router.post(`${this.getRouterName()}/close_now`');
         expect(read('src/modules/shop/controllers/ShopController.ts')).toContain('async close(reqHandler: RequestHandler)');
         expect(read('src/modules/shop/services/ShopService.ts')).toContain('notifyClose');
-        expect(read('src/modules/shop/ShopModule.ts')).toContain('{ module: "SHOP", actions: ["CLOSE_NOW"], description: "Shop close: Close the shop", grantTo: ["admin", "owner"] }');
+        expect(read('src/modules/shop/ShopModule.ts')).toContain('module: "SHOP", actions: ["CLOSE_NOW"], description: "Shop close: Close the shop", grantTo: ["admin", "owner"],');
         expect(JSON.parse(read(specFileOf('shop'))).endpoints).toEqual([{
             table: 'Shop', name: 'close', method: 'post', path: 'close_now', action: 'CLOSE_NOW', description: 'Close the shop', grantTo: ['admin', 'owner'], audited: true,
             body: { reason: 'string?' }, response: { closed: 'boolean' },

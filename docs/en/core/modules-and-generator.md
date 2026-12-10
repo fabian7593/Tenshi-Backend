@@ -78,7 +78,7 @@ export const docsDemoModule = defineModule({
     routes: () => [new DocsDemoRoutes()],
     entities: [DocsDemo],
     migrations: [appModuleMigrationsDir("docsdemo")],
-    permissions: [ /* module + actions, with grantTo */ ],
+    permissions: [ /* module + actions, with grantTo and texts */ ],
     // Always written to the audit trail, even with AUDIT.ENABLED off
     auditedActions: ["docsdemo.created", "docsdemo.updated", "docsdemo.deleted"],
 });
@@ -153,6 +153,40 @@ Field types: `string, text, int, number, boolean, date, json`; `?` optional, `!`
 In PowerShell, `npm.ps1` swallows the first `--`; use `npm.cmd run tenshi -- ...` or the flags after `--` as shown.
 
 **Configuration.** `MODULES` (a boolean per module) and `UDC.TYPES` are in [CONFIGURATION.md](../CONFIGURATION.md). Generated modules are `enabledByDefault: true`.
+
+### Names for people: `labels` and `texts`
+
+The screen of the roles shows "Create tasks", not `task.create`. The generator writes that name and a description for each permission, in English and in every active language of the project (`PREFERENCES.LANGUAGES`, see [Languages](../modules/i18n.md)). You only say two things in the spec:
+
+```json
+{
+  "module": "tasks",
+  "tables": [{
+    "name": "Task",
+    "fields": ["title:string"],
+    "labels": { "en": "tasks", "es": "tareas", "pt-BR": "tarefas", "zh-CN": "任务", "ja": "タスク" }
+  }],
+  "endpoints": [{
+    "table": "Task", "name": "complete", "method": "POST",
+    "texts": { "es": { "name": "Completar tareas", "description": "Marcar una tarea como hecha." } }
+  }]
+}
+```
+
+- `labels` is the **plural** of the table in each language. With it the generator writes the five permissions of the CRUD ("Crear tareas", "Editar tareas"...). Without `en` it takes it from the name of the table.
+- `texts` is the name (80 characters at most) and the description (500) of the permission of an endpoint, or of an extra permission.
+- **What you leave out still works:** the text is the English one under the comment `// TODO translate`. Search that comment to find what is pending:
+
+```ts
+texts: {
+    en: { name: "Create tasks", description: "Create tasks." },
+    es: { name: "Crear tareas", description: "Crear tareas." },
+    // TODO translate
+    ja: { name: "Create tasks", description: "Create tasks." },
+},
+```
+
+**Which one do I choose?** Give `labels` in every language you turned on: it is one word per language. Write `texts` when an endpoint has a name of its own ("Complete tasks"), because no pattern can guess it.
 
 ### 3.1 A page of a list with its numbers: `enrichPage` (2.1i)
 

@@ -2,10 +2,10 @@
     npm run email:preview -- --out=./.tenshi/email-preview   (the same as npm run tenshi email preview)
 
     preview   writes every email of the catalog with sample data, in every language, light and dark, in a folder, with an
-              index.html that lists them, and the billing notices (in English and Spanish). No database and no network.
+              index.html that lists them, and the notices of the system. No database and no network.
 
       --out=<folder>      where to write (default ./.tenshi/email-preview)
-      --lang=<en,es>      only these languages
+      --lang=<en,ja>      only these languages (en, es, pt-BR, zh-CN, ja; default: all of them)
 */
 import '../aliases';
 import path from 'path';
@@ -17,7 +17,7 @@ const option = (name: string): string | undefined => args.find(arg => arg.starts
     ?? (process.env[`npm_config_${name}`] && process.env[`npm_config_${name}`] !== 'true' ? process.env[`npm_config_${name}`] : undefined);
 
 if (args[0] !== 'preview') {
-    console.log('Usage: npm run tenshi email preview -- [--out=<folder>] [--lang=en,es]');
+    console.log('Usage: npm run tenshi email preview -- [--out=<folder>] [--lang=en,ja]');
     process.exit(1);
 }
 const result = writeEmailPreview({

@@ -8,7 +8,7 @@ import { ROLE_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { permissionTextsByKey } from "@TenshiJS/rbac/PermissionCatalog";
 import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
-import { contentLanguageOf } from "@TenshiJS/utils/jsonUtils";
+import { requestLanguage } from "@TenshiJS/i18n/PersonLanguage";
 import { RoleRuleError, actorOf } from "@TenshiJS/rbac/RoleGuard";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import UserDTO from "@TenshiJS/builtin/user/dtos/UserDTO";
@@ -63,11 +63,11 @@ export default class RbacController extends ActionController {
             httpExec.successAction(roleToResponse(await this.roles.visibleRole(await actorOf(jwt), this.codeParam(reqHandler)), true), ConstHTTPRequest.GET_BY_ID_SUCCESS));
     }
 
-    /** GET /permissions: the catalog, with the name and description for people (en, es) of the permissions that declare them */
+    /** GET /permissions: the catalog, with the name and description for people in the language of the request (Accept-Language) */
     async listPermissions(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ httpExec }) => {
             const texts = permissionTextsByKey(moduleRegistry.permissions());
-            const language = contentLanguageOf(reqHandler.getRequest().headers?.["accept-language"]);
+            const language = requestLanguage(reqHandler.getRequest().headers?.["accept-language"]);
             const catalog = (await getPermissionService().catalog()).map(permission => permissionToResponse(permission, texts.get(permission.key) ?? null, language));
             return httpExec.successAction(catalog, ConstHTTPRequest.GET_ALL_SUCCESS);
         });

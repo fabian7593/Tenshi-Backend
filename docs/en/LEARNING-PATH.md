@@ -41,6 +41,7 @@ Read these when you need them; they follow the same template.
 | [Audit and logs](modules/audit-and-logs.md) | you need a trail of who did what |
 | [Privacy](modules/privacy.md) | export and delete user data |
 | [Notifications and email](modules/notifications-and-email.md) | you send email or in-app notices |
+| [Languages (i18n)](modules/i18n.md) | your users speak more than one language, or only one that is not English |
 | [Platform](modules/platform.md) | settings, feature flags, UDC, health checks |
 
 ## Reference documents

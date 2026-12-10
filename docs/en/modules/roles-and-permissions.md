@@ -218,7 +218,7 @@ flowchart TD
 
 ### 3.1 Names for people (2.1i)
 
-A permission of `defineModule` can carry `texts: { en: { name, description }, es: { name, description } }` (name up to 80 characters, description up to 500; the start fails if it is longer). `GET /permissions` answers for each permission `name` and `description` (in the language of `Accept-Language`, English by default), the whole `texts`, its `scope` and `is_ui`, so the screen that edits roles shows words instead of keys. The texts live in the code of the module, not in the table `permissions`; a permission without `texts` answers `name: null` and the screen shows the key. The organization permissions and `organization.billing` have them.
+A permission of `defineModule` can carry `texts: { en: { name, description }, es: { name, description }, "pt-BR": ... }`, one entry per language (name up to 80 characters, description up to 500; the start fails if it is longer). `GET /permissions` answers for each permission `name` and `description` (in the language of `Accept-Language` when it is [active](i18n.md), else the default one), the whole `texts` (every active language; what is missing has the English text), its `scope` and `is_ui`, so the screen that edits roles shows words instead of keys. The texts are never in the table `permissions`: the 131 permissions of Tenshi have theirs in `tenshi/data/json/i18n/permissions.<language>.json`, and the ones of your modules are in their `defineModule`, where the generator writes them ([Names for people](../core/modules-and-generator.md#names-for-people-labels-and-texts)). What a module declares wins over the files. A permission without any text answers `name: null` and the screen shows the key.
 
 ### 3.2 Roles per company (2.1j)
 

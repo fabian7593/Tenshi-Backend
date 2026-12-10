@@ -1,0 +1,9 @@
+{
+    "title": "Your news emails",
+    "subscribed": "You receive our news by email.",
+    "unsubscribeButton": "Unsubscribe from news",
+    "unsubscribed": "You will not receive our news by email any more. You still receive the emails of your account (confirmations, security notices).",
+    "subscribeButton": "Subscribe again",
+    "blocked": "Your address does not receive news (it bounced or marked an email as spam). Contact us if this is a mistake.",
+    "invalid": "This link is not valid."
+}
