@@ -10,7 +10,8 @@ import { hiddenAgencyPeopleSql } from "@TenshiJS/tenancy/AgencyAccess";
 import { quoteIdentifier } from "@TenshiJS/persistance/MigrationHelpers";
 
 /** The branding columns saveBranding may write: the only names that reach its SQL. */
-const BRANDING_COLUMNS = ["slug", "display_name", "accent_color", "hide_powered_by", "logo_storage_key", "logo_content_type", "logo_width", "logo_height"] as const;
+const BRANDING_COLUMNS = ["slug", "display_name", "accent_color", "hide_powered_by", "logo_storage_key", "logo_content_type", "logo_width", "logo_height",
+    "custom_domain", "custom_domain_status", "custom_domain_token", "custom_domain_verified_at", "custom_domain_checked_at", "custom_domain_failures"] as const;
 
 /*
     The repositories of the module organizations (multi-tenant). Every method runs inside
@@ -67,8 +68,42 @@ export class OrganizationRepository extends GenericRepository {
         return rows.length > 0 ? Object.assign(new Organization(), { ...rows[0], hide_powered_by: Number(rows[0].hide_powered_by) === 1 }) : null;
     }
 
+    /** 2.1q: the organization that has the custom domain [domain], in any state (a closed one too: the callers decide), or null. */
+    async findByCustomDomain(domain: string): Promise<Organization | null> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query("SELECT * FROM organizations WHERE custom_domain = ? LIMIT 1", [domain]);
+        return rows.length > 0 ? Object.assign(new Organization(), { ...rows[0], hide_powered_by: Number(rows[0].hide_powered_by) === 1 }) : null;
+    }
+
+    /** 2.1q: the row [id] locked until the commit, deleted or not (the company that holds a domain another one proved). */
+    async lockDomainHolder(id: string): Promise<Organization | null> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query("SELECT * FROM organizations WHERE id = ? LIMIT 1 FOR UPDATE", [id]);
+        return rows.length > 0 ? Object.assign(new Organization(), rows[0]) : null;
+    }
+
+    /** 2.1q: gives the organization [id] the token [token] unless it has one already, and answers the one it has. */
+    async domainTokenOf(id: string, token: string): Promise<string> {
+        const manager = await this.getEntityManager();
+        await manager.query("UPDATE organizations SET custom_domain_token = ? WHERE id = ? AND custom_domain_token IS NULL", [token, id]);
+        const rows: Array<{ custom_domain_token: string | null }> = await manager.query("SELECT custom_domain_token FROM organizations WHERE id = ? LIMIT 1", [id]);
+        return rows[0]?.custom_domain_token ?? token;
+    }
+
+    /**
+     * 2.1q: the domains the daily check looks at: proved once (verified or failed), of a company that is not closed, last checked before
+     * [before]. At most [limit] after the id [afterId], in the order of the id, so one pass sees each of them once.
+     */
+    async dueDomainChecks(before: Date, afterId: string, limit: number): Promise<Organization[]> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query(
+            "SELECT * FROM organizations WHERE custom_domain_status IN ('verified', 'failed') AND custom_domain IS NOT NULL AND status <> 'closed' AND is_deleted = 0 " +
+            "AND (custom_domain_checked_at IS NULL OR custom_domain_checked_at <= ?) AND id > ? ORDER BY id LIMIT ?", [before, afterId, limit]);
+        return rows.map((row: object) => Object.assign(new Organization(), row));
+    }
+
     /** 2.1l.1: writes the branding columns in [fields] (null is a value: it clears the column). */
-    async saveBranding(id: string, fields: Partial<Pick<Organization, "slug" | "display_name" | "accent_color" | "hide_powered_by" | "logo_storage_key" | "logo_content_type" | "logo_width" | "logo_height">>): Promise<void> {
+    async saveBranding(id: string, fields: Partial<Pick<Organization, typeof BRANDING_COLUMNS[number]>>): Promise<void> {
         // The column names come from this fixed list, never from the keys of [fields]: only the values go as parameters
         const names = BRANDING_COLUMNS.filter(name => Object.prototype.hasOwnProperty.call(fields, name));
         if (names.length === 0) return;

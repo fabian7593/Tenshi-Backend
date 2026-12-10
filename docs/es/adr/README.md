@@ -41,6 +41,7 @@ Todos los ADR tienen el mismo formato: **Estado**, **Contexto**, **Decisión**, 
 | [0029](0029-company-branding-slug-and-contrast.md) | Marca de la empresa: el plan decide el nivel, el slug es estable y se retiene al abandonarlo, y el color debe pasar una prueba de contraste | Multi-tenant |
 | [0030](0030-agency-access-is-resolved-not-copied.md) | Agencias: el acceso del equipo se resuelve al entrar y nunca se copia, y hay un solo nivel | Multi-tenant |
 | [0031](0031-plan-fit-block-voluntary-downgrade-pause-on-cancel.md) | Ajuste al plan: bloquear una bajada voluntaria, pausar al cancelar o vencer | Facturación |
+| [0032](0032-custom-domains-cname-txt-and-tls-outside.md) | Dominios propios: subdominio con CNAME, TXT como prueba de dueño, y TLS a pedido fuera de la aplicación | Multi-tenant |
 
 ## Cómo escribir un ADR nuevo
 

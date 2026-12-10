@@ -137,6 +137,7 @@ Todos están bajo `TENANCY` en `tenshi-config.json`. Aplican solo en `multi` (`G
 | `SEATS` | `true` | El límite `members` del plan cuenta miembros más invitaciones pendientes. Necesita `billing`. |
 | `ORG_CUSTOM_ROLES` | `false` | Cada empresa edita sus plantillas de rol y crea roles propios. |
 | `ORG_BRANDING` | `"off"` | `off`, `basic` (logo, color, nombre para mostrar) o `white_label` (además oculta «powered by», un slug, el nombre del remitente). [Multi-tenant 3.6](modules/multi-tenant.md#36-marca-y-marca-blanca-21l1). |
+| `CUSTOM_DOMAINS` | `false` | Una empresa con marca blanca abre la aplicación en un dominio suyo (`app.acme.com`). Necesita `CUSTOM_DOMAIN_TARGET`. [Multi-tenant 3.9](modules/multi-tenant.md#39-dominio-propio-21q). |
 | `SUB_ACCOUNTS` | `false` | La forma agencia: espacios de clientes bajo una empresa. [Multi-tenant 3.7](modules/multi-tenant.md#37-agencias-espacios-de-trabajo-de-clientes-21l2). |
 | `SUB_ACCOUNT_BILLING` | `"parent"` | `parent` (paga la agencia) o `each` (paga cada espacio). Solo se lee con `SUB_ACCOUNTS` encendido. |
 | `AGENCY_OWNER_ACCESS` | `"all"` | `all`: el primer espacio le da al rol dueño de la agencia el rol admin en todos los espacios (una regla editable); `none`: ninguna regla hasta que alguien escriba una. Solo se lee con `SUB_ACCOUNTS` encendido. |
@@ -232,7 +233,7 @@ El mismo esquema de base de datos sirve a los dos modos: el módulo `organizatio
 
 Tenshi Frontend (la web que acompaña a Tenshi) **se adapta sola**: lee dos respuestas públicas del backend y las sigue; no configuras la web por forma. Las respuestas son:
 
-- `GET /app/capabilities` (sin iniciar sesión): `tenancy` (`single` o `multi`) y `saas` con `shape`, `signup_creates_organization`, `users_can_create_organizations`, `max_owned_organizations`, `seats`, `org_custom_roles`, `org_branding`, `sub_accounts`.
+- `GET /app/capabilities` (sin iniciar sesión): `tenancy` (`single` o `multi`) y `saas` con `shape`, `signup_creates_organization`, `users_can_create_organizations`, `max_owned_organizations`, `seats`, `org_custom_roles`, `org_branding`, `custom_domains`, `sub_accounts`.
 - `GET /me/context` (con sesión): el usuario, el rol, los permisos, la empresa activa (`organization`, `null` sin ninguna), `can_create_organization` (y `create_organization_denied` con el motivo cuando es `false`) y `pending_invitations`.
 
 El único ajuste de archivo de la web es `SAAS.SHAPE` de `tenshi-frontend-config.json` (`"auto"` por defecto, que sigue al backend). `"personal"` o `"team"` se usan solo cuando el backend no responde, y el backend siempre gana.

@@ -64,6 +64,8 @@ const AUDITED: { [K in TenshiEventName]?: (event: TenshiEventMap[K]) => Omit<Aud
     // Organizations (multi-tenant, A2b)
     "organization.created": (event) => ({ entity: "Organization", entityId: event.organizationId, changes: { name: event.name, owner_id: event.ownerId } }),
     "organization.updated": (event) => ({ entity: "Organization", entityId: event.organizationId, changes: event.via ? { ...event.changes, via: event.via } : event.changes }),
+    "organization.domain_verified": (event) => ({ entity: "Organization", entityId: event.organizationId, changes: { domain: event.domain, recovered: event.recovered } }),
+    "organization.domain_failed": (event) => ({ entity: "Organization", entityId: event.organizationId, changes: { domain: event.domain, days: event.days } }),
     "organization.suspended": (event) => ({ entity: "Organization", entityId: event.organizationId,
                                            changes: { reason: event.reason, sessions_ended: event.sessionsEnded, billing_paused: event.billingPaused } }),
     "organization.reactivated": (event) => ({ entity: "Organization", entityId: event.organizationId,

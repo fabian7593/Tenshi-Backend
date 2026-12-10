@@ -5,6 +5,7 @@ import { sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails
 import { Language, SUPPORTED_LANGUAGES } from "@TenshiJS/i18n/Languages";
 import { formatDate } from "@TenshiJS/i18n/Formats";
 import { languageOfPerson } from "@TenshiJS/i18n/PersonLanguage";
+import { inAppUrl } from "@TenshiJS/services/EmailServices/EmailLinks";
 import { debuggingMessage } from "@TenshiJS/utils/logsUtils";
 
 /*
@@ -38,7 +39,7 @@ export interface SystemNotice {
     texts: Readonly<Record<Language, NoticeText>>;
     /** Attached to the notification of each user (any JSON the front end can use) */
     payload?: Record<string, unknown>;
-    /** The button of the email */
+    /** The button of the email, and what the notification in the app opens (action_url and action_text, kept in its payload) */
     button?: { label: Readonly<Record<Language, string>>; url: string };
 }
 
@@ -50,6 +51,12 @@ const clip = (text: string, size: number): string => (text.length > size ? text.
 /** [build] once per language of Tenshi: the texts (or the label of the button) of a notice. */
 export function inEveryLanguage<T>(build: (language: Language) => T): Readonly<Record<Language, T>> {
     return Object.freeze(Object.fromEntries(SUPPORTED_LANGUAGES.map(language => [language, build(language)]))) as Readonly<Record<Language, T>>;
+}
+
+/** The payload of the notification of one person: the one of [notice] plus its button in [language], which the bell opens; null when both are missing. */
+export function payloadOf(notice: SystemNotice, language: Language): Record<string, unknown> | null {
+    if (!notice.button) return notice.payload ?? null;
+    return { ...notice.payload, action_url: inAppUrl(notice.button.url), action_text: notice.button.label[language] };
 }
 
 /** Creates the definition of [notice] when it does not exist yet (a race with another process is not an error). */
@@ -82,11 +89,12 @@ export async function noticeUsers(userIds: string[], notice: SystemNotice): Prom
             const language = languageOfPerson(await preferences.languageOf(user.id), user.language);
             const text = notice.texts[language];
             if (await preferences.allowsChannel(user.id, notice.code, "in_app")) {
+                const payload = payloadOf(notice, language);
                 await dataSource.query(
                     "INSERT INTO user_notifications (subject, email_message, another_message, notification_message, payload, is_read, is_deleted, created_date, " +
                     "notification, user_send, user_receive) VALUES (?, ?, '', ?, ?, 0, 0, ?, ?, NULL, ?)",
                     [clip(text.subject, 100), clip(text.message, 800), clip(text.short ?? text.subject, 800),
-                     notice.payload ? JSON.stringify(notice.payload) : null, new Date(), notice.code, user.id]);
+                     payload ? JSON.stringify(payload) : null, new Date(), notice.code, user.id]);
                 stored++;
             }
             if (await preferences.allowsChannel(user.id, notice.code, "email")) {

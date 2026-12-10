@@ -66,10 +66,8 @@ class OrganizationConsoleRoutes extends GenericRoutes {
             description: "Only the platform (organization.get_all); anyone else gets 403. An id that does not exist answers 404 not_found. Without ?status= the active and suspended members " +
                 "(?status=removed lists the removed ones); ?q= searches the first name, the last name and the email. The oldest first, paged. suspended_reason plan_limit: the plan of the " +
                 "company shrank (2.1p). The platform sees every member, the people of an agency inside its workspaces too.",
-            query: { id: { type: "string", format: "uuid", description: "The id of the organization" }, q: { type: "string" },
-                     status: { type: "string", enum: ["active", "suspended", "removed"] }, page: { type: "integer" }, size: { type: "integer" } },
-            queryRequired: ["id"],
-            response: { type: "array", items: CONSOLE_MEMBER },
+            path: idQuery, query: { q: { type: "string" }, status: { type: "string", enum: ["active", "suspended", "removed"] } },
+            paged: true, response: { type: "array", items: CONSOLE_MEMBER },
             responseExample: [{ id: 7, user_id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", first_name: "Ana", last_name: "Rojas", email: "ana.rojas@example.com",
                                 role_code: "org_owner", role_name: "Organization owner", status: "active", suspended_reason: null, joined_at: "2026-01-15T10:30:00.000Z" }],
         });
@@ -115,8 +113,7 @@ class OrganizationConsoleRoutes extends GenericRoutes {
         this.describe("get", `${base}/support_visits`, {
             summary: "Who entered the active company as support, newest first",
             description: "For whoever holds organization.update in the active company. Shows the name (never the email) of who entered, the reason, the mode and the times. Paged. It stays readable while TENANCY.SUPPORT_ACCESS is off, as a history.",
-            query: { page: { type: "integer" }, size: { type: "integer" } },
-            response: { type: "array", items: SUPPORT_VISIT },
+            paged: true, response: { type: "array", items: SUPPORT_VISIT },
             responseExample: [{
                 id: "3f1c7a9e-6b2d-4e8a-9c41-5d7e0a2b9f10", organization_id: id, user_name: "Ana Soporte", reason: "Ticket 4821: the invoices do not load", mode: "read",
                 started_at: "2026-12-10T08:00:00.000Z", ends_at: "2026-12-10T09:00:00.000Z", ended_at: "2026-12-10T08:20:00.000Z",

@@ -38,8 +38,8 @@ async function payersOf(organizationId: string, payerUserId: string | null): Pro
     return payerUserId ? [payerUserId] : [];
 }
 
-/** The notice of the people who pay: what did not fit the plan [planName] of [name] was paused, and how to bring it back. */
-export function planFitPausedNotice(name: string, planName: string, counts: PlanFitCounts, organizationId: string, billingUrl: string): SystemNotice {
+/** The notice of the people who pay: what did not fit the plan [planName] of [name] was paused, and how to bring it back ([plansUrl]: EMAIL.LINKS.PLANS). */
+export function planFitPausedNotice(name: string, planName: string, counts: PlanFitCounts, organizationId: string, plansUrl: string): SystemNotice {
     const paused = [["people", counts.people], ["workspaces", counts.workspaces], ["invitations", counts.invitations]] as const;
     return {
         code: PLAN_FIT_NOTICES.PAUSED, type: "BILLING",
@@ -52,18 +52,19 @@ export function planFitPausedNotice(name: string, planName: string, counts: Plan
             }),
         })),
         payload: { organization_id: organizationId, plan_name: planName, invitations_canceled: counts.invitations, people_paused: counts.people, workspaces_paused: counts.workspaces },
-        ...(billingUrl !== "" ? { button: { label: inEveryLanguage(language => say(language, "button.seePlans")), url: billingUrl } } : {}),
+        ...(plansUrl !== "" ? { button: { label: inEveryLanguage(language => say(language, "button.seePlans")), url: plansUrl } } : {}),
     };
 }
 
-/** The notice of a member whose access to [name] the plan of the company put on pause. */
-export function memberPausedNotice(name: string, organizationId: string): SystemNotice {
+/** The notice of a member whose access to [name] the plan of the company put on pause ([companiesUrl]: their companies, EMAIL.LINKS.COMPANIES). */
+export function memberPausedNotice(name: string, organizationId: string, companiesUrl: string): SystemNotice {
     return {
         code: PLAN_FIT_NOTICES.MEMBER_PAUSED, type: "SYSTEM",
         texts: inEveryLanguage(language => ({
             subject: say(language, "memberPaused.subject", { name }), message: say(language, "memberPaused.message", { name }), short: say(language, "memberPaused.short", { name }),
         })),
         payload: { organization_id: organizationId, reason: "plan_limit" },
+        ...(companiesUrl !== "" ? { button: { label: inEveryLanguage(language => say(language, "button.myCompanies")), url: companiesUrl } } : {}),
     };
 }
 
@@ -74,9 +75,9 @@ export function registerPlanFitNotices(bus: Pick<EventBus<TenshiEventMap>, "on">
         const names: Array<{ name: string }> = await dataSource.query("SELECT name FROM organizations WHERE id = ? LIMIT 1", [event.organizationId]);
         const planName = (await getPlan(event.planCode))?.name ?? event.planCode ?? "";
         await noticeUsers(await payersOf(event.organizationId, event.payerUserId), planFitPausedNotice(String(names[0]?.name ?? ""), planName,
-            { invitations: event.invitationsCanceled, people: event.suspended.length, workspaces: event.workspacesPaused }, event.organizationId, emailLink("billing")));
+            { invitations: event.invitationsCanceled, people: event.suspended.length, workspaces: event.workspacesPaused }, event.organizationId, emailLink("plans")));
         for (const person of event.suspended) {
-            await noticeUsers([person.userId], memberPausedNotice(person.organizationName, person.organizationId));
+            await noticeUsers([person.userId], memberPausedNotice(person.organizationName, person.organizationId, emailLink("companies")));
         }
     }, { mode: "async", name: "notification:plan-fit-enforced" });
 }

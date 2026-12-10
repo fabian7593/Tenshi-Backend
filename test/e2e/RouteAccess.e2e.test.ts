@@ -42,6 +42,8 @@ const PUBLIC_ROUTES: Record<string, string> = {
     'GET /me/email/confirm/{token}': 'the link of the email-change message: the token is the proof',
     'GET /organization/branding/public': 'the brand of a company by slug, for its login page',
     'GET /organization/branding/logo_file/{file}': 'the logo of a company, for its login page',
+    'GET /public/branding/by-domain': 'the brand of a company by its custom domain, for its login page',
+    'GET /public/tls/allowed': 'the proxy asks whether a custom domain may have an HTTPS certificate; it answers only yes or no',
     'POST /email/resubscribe/{token}': 'the unsubscribe link of an email: the token is the proof',
     'GET /email/unsubscribe/{token}': 'the unsubscribe link of an email: the token is the proof',
     'POST /email/unsubscribe/{token}': 'the unsubscribe link of an email: the token is the proof',

@@ -3,6 +3,8 @@
     "button.resumePlan": "プランを再開",
     "button.seePlans": "プランを見る",
     "button.payNow": "今すぐ支払う",
+    "button.myCompanies": "自分の会社を見る",
+    "button.openDomain": "ドメイン設定を開く",
 
     "trialEnding.subject": "無料トライアルは{date}に終了します",
     "trialEnding.message": "{plan} プランの無料トライアルは{date}に終了します。プランを継続するには、{date}までに支払い方法を追加してください。自動で請求されることはなく、追加しない場合もデータは安全に保管されます。終了日の前日までは、いつでも解約できます。",
@@ -89,6 +91,11 @@
     "memberPaused.subject": "会社のプランの上限により、{name} へのアクセスは一時停止中です",
     "memberPaused.message": "会社のプランの上限により、{name} へのアクセスは一時停止中です。ご自身のデータは削除されていません。会社が上限に余裕のあるプランに変更すると、アクセスは自動で元に戻ります。詳しくは、会社のオーナーにお問い合わせください。",
     "memberPaused.short": "{name} へのアクセスは一時停止中です",
+
+    "domainFailed.subject": "独自ドメイン {domain} が使えなくなりました",
+    "domainFailed.message": "{name} の独自ドメイン {domain} が使えなくなりました。正しい値の TXT レコード {record} を{days}日連続で確認できなかったためです。データは削除されておらず、{name} は従来のアドレスで引き続き開けます。ドメインの管理画面でレコードを元に戻し、もう一度確認してください。毎日自動でも確認しており、レコードが見つかると自動で元に戻ります。",
+    "domainRecovered.subject": "独自ドメイン {domain} が再び使えるようになりました",
+    "domainRecovered.message": "{domain} の TXT レコードを再び確認できました。{name} はこれまでどおり独自ドメインで開けます。必要な操作はありません。",
 
     "closingScheduled.subject": "{name} は{date}に閉鎖されます",
     "closingScheduled.message": "会社「{name}」は、支払い済みの期間の最終日である{date}に閉鎖される予定です。それまでは全員がこれまでどおり利用でき、定期的な請求はすでに停止しています。前日までであれば、オーナーが閉鎖を取り消せます。閉鎖時に残っているクレジットは失効しますが、データは削除されません。",

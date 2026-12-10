@@ -262,7 +262,7 @@ The admin role follows the mode: `npm run tenancy:to-multi` and `tenancy:to-sing
 ### 3.2 What phase 2.1j added: one account, many companies, roles and seats
 
 - **One account with many companies.** Creating a company is an action of the **account**: `POST /organization/add` checks `organization.create` against the **platform** role (never the role inside the company you are in), then `TENANCY.USERS_CAN_CREATE_ORGANIZATIONS` (`403 creation_not_allowed`) and the limit `TENANCY.MAX_OWNED_ORGANIZATIONS` (default 5, `0` = none; `409 organization_limit`). The limit is counted inside a transaction with the row of the user locked, so six requests at once leave exactly the allowed number. `POST /me/organization/leave { organization_id? }` leaves a company (the last owner gets `409 last_owner`; the row stays as `removed`). `GET /me/context` has `organization: null` without a company and `can_create_organization`. **One free trial per owner account** (`PLANS.TRIAL_PER_OWNER_ACCOUNT`, default `true`): a unique index on `billing_trials.owner_account_id` decides the race, so creating more companies never gives more trials.
-- **Shapes of SaaS.** `GET /app/capabilities` has `saas { shape, signup_creates_organization, users_can_create_organizations, max_owned_organizations, seats, org_custom_roles, members_direct_add, org_branding, sub_accounts }`, with `shape` = `personal` (`single` mode: one account, no companies), `team` (`multi` mode: people create and join companies) or `agency` (`multi` with `SUB_ACCOUNTS` on: an agency and the workspaces of its clients, section 3.7). The installer asks "What kind of SaaS is it?" (`--shape` `personal`, `team`, `team-solo` or `agency`; `--custom-roles`) and writes the switches; `team-solo` is `team` sold also to one person (a plan with `members` = 1), so the capabilities say `team`. `ORG_BRANDING` is read since 2.1l.1 (section 3.6) and `SUB_ACCOUNTS` since 2.1l.2 (section 3.7). Turning a switch off never deletes data.
+- **Shapes of SaaS.** `GET /app/capabilities` has `saas { shape, signup_creates_organization, users_can_create_organizations, max_owned_organizations, seats, org_custom_roles, members_direct_add, org_branding, custom_domains, sub_accounts }`, with `shape` = `personal` (`single` mode: one account, no companies), `team` (`multi` mode: people create and join companies) or `agency` (`multi` with `SUB_ACCOUNTS` on: an agency and the workspaces of its clients, section 3.7). The installer asks "What kind of SaaS is it?" (`--shape` `personal`, `team`, `team-solo` or `agency`; `--custom-roles`) and writes the switches; `team-solo` is `team` sold also to one person (a plan with `members` = 1), so the capabilities say `team`. `ORG_BRANDING` is read since 2.1l.1 (section 3.6) and `SUB_ACCOUNTS` since 2.1l.2 (section 3.7). Turning a switch off never deletes data.
 - **Roles per company** (`TENANCY.ORG_CUSTOM_ROLES`, off by default): see [Roles and permissions](roles-and-permissions.md), section 3.2. Routes `/organization_role` and the permission `organization.role_manage`.
   - **The permissions a company can give.** The screen that edits a role needs a toggle per permission, so `GET /organization_role/permissions` (needs `organization.role_manage`) lists the permissions a company role can hold: only those of the `organization` scope whose module is on, never a platform one, sorted by `module` and then by `key`. Each item is the same as in `GET /permissions` (`key`, `module`, `name`, `description`, `texts`, `scoped`, `scope`, `is_ui`; `name` and `description` come in the language of `Accept-Language`, one of the [active ones](i18n.md)) plus `can_give`. It reads only, so it also answers when `TENANCY.ORG_CUSTOM_ROLES` is off (but then `add`, `edit`, `reset` and `delete` answer `409 custom_roles_disabled`).
   - **What `can_give` means.** It is the very rule that `add` and `edit` apply when they refuse with `permission_not_held` or `scope_not_held`, so the screen and the server never disagree: `"all"` = you hold it for every row, so you can give it with any scope; `"own"` = you hold it only for your own rows, so you can give it only with scope `own`; `null` = you do not hold it, it cannot be given (draw the toggle disabled and say why).
@@ -395,6 +395,8 @@ No new permission was added: whoever may edit the company (`organization.update`
 
 Tests: `test/unit/BrandingRules.test.ts` (contrast, slug, image), `test/integration/OrganizationBranding.test.ts` (migration, backfill, unique slug) and `test/e2e/OrganizationBranding.e2e.test.ts` (the routes in the three modes).
 
+A company with white label can also open the whole app on a domain of its own: [3.9](#39-custom-domain-21q).
+
 ### 3.7 Agencies: client workspaces (2.1l.2)
 
 An **agency** is a company that gives each of its clients a **workspace**: a company of its own, under the agency. It is the switch `TENANCY.SUB_ACCOUNTS` (`false` by default; `multi` mode only) with a second switch, `TENANCY.SUB_ACCOUNT_BILLING` (`parent` or `each`, see "Which one do I choose?" below). With the switch off **nothing exists**: every route of this section answers `404` with `reason: "sub_accounts_off"` (before the permission is checked, so nobody learns anything), the context says `standard` and no row changes.
@@ -427,7 +429,7 @@ After a transfer the workspace is no longer covered by the agency's subscription
 
 **Brand.** With `ORG_BRANDING: "white_label"` and the plan features of the agency, its brand (display name, accent, "powered by", logo) covers its workspaces. It is **resolved when read**: a workspace never copies the agency's logo key. The workspace's own logo wins if it has one. The public `logo_file` route keeps serving the agency's logo. A transferred workspace does not inherit.
 
-**The overview.** `GET /organization/clients/overview?page=&size=` is read only and paginated: one item per workspace (status, members used and limit, plan, whether the agency covers it, subscription status) and totals (clients, members, by status, by plan). It only counts the agency's own children.
+**The overview.** `GET /organization/clients/overview?page=&size=` is read only and paginated: one item per workspace (status, members used and limit, plan, whether the agency covers it, subscription status) and totals (clients, members, by status, by plan). In `totals.by_status` each workspace counts once, as `active`, `paused`, `suspended` or `closed`: a paused one is not an active one. It only counts the agency's own children.
 
 **Routes.** A permission is always the one of the company of the token.
 
@@ -518,6 +520,86 @@ Why it was built this way: [ADR 0030](../adr/0030-agency-access-is-resolved-not-
 `GET /organization/get?id=` has the same fields (a person who reads their own company sees the kind they see in `/me/organizations`). **The members of any company:** `GET /organization/console/{id}/members?q=&status=&page=&size=` (`organization.get_all`): name, email, role (`role_code` and the `role_name` that company sees), `status`, `suspended_reason` and `joined_at`, the oldest first; without `status` the active and suspended ones, `q` searches the first name, the last name and the email; `404` for an id that does not exist. Nobody inside a company reaches these routes (`403`), not even the owner of an agency. `GET /subscriptions?organization_id=` (section 3.5) gives the subscription of any company.
 
 Tests: `test/e2e/PlanFit.e2e.test.ts` (the pause and its doors, the swap, the transfer of a paused workspace, the kind for the agency and for the client, the default rule with `"all"` and `"none"`, the console and its isolation) and `test/unit/PlanFit.test.ts`.
+
+### 3.9 Custom domain (2.1q)
+
+**In one sentence:** a company opens your whole app at an address of its own, `app.acme.com`, with its logo and its colors, and its people never see yours.
+
+**An example.** You sell a SaaS at `app.mysaas.com`. The agency *Acme* buys your top plan, writes `app.acme.com` in its brand page, copies two records to the place where it bought its domain, and presses "Verify". From then on its clients sign in at `https://app.acme.com`, see the logo of Acme and no "powered by", and the invitations it sends open there too.
+
+**What the customer does**, once, in about five minutes plus the time the DNS takes (minutes, sometimes hours):
+
+1. Writes its domain. It must be a **subdomain** (`app.acme.com`, `portal.acme.com`), not the main one (`acme.com`).
+2. Creates the **two records** that the app shows, where it manages its domain (Cloudflare, GoDaddy, Namecheap...):
+
+   | Type | Name | Value | What it is for |
+   |------|------|-------|----------------|
+   | `CNAME` | `app.acme.com` | `domains.mysaas.com` | It brings the visits to your app. |
+   | `TXT` | `_tenshi-verify.app.acme.com` | a long code | It proves that the domain is theirs. |
+
+3. Presses "Verify". If a record is missing or has another value, the app says which one and what it found.
+
+**What is possible and what is not:**
+
+| Possible | Not possible (and why) |
+|----------|------------------------|
+| The whole app on their domain, with their logo, color and name | **The main domain** (`acme.com`): a CNAME is not allowed there by the rules of the DNS. They can redirect `acme.com` to `app.acme.com` at their provider. |
+| No "powered by" (`hide_powered_by`) | **Sending email from their domain**: it needs SPF and DKIM records for each customer at your email provider. The sender **name** is theirs; the address is still yours. |
+| The links of their invitations on their domain | **A domain for the API**: the API has one address. Only the app (the front end) changes its name. |
+| The same people, plans and permissions as always | **One session for two domains**: a browser keeps the session of each address apart. Who signed in at `app.mysaas.com` signs in again at `app.acme.com`. |
+| A client workspace of an agency without a domain of its own uses the one of its agency for its invitations | **The sign-in with Google, Apple... and the return of a payment** come back to your main domain (`OAUTH.FRONTEND_REDIRECT_URL`, `PAYMENTS.RETURN_URL`): those providers only accept addresses registered before. |
+
+The emails of the account (confirm it, recover the password) keep your main domain: the account belongs to the person, and may be in several companies.
+
+**How you turn it on:**
+
+1. `TENANCY.ORG_BRANDING: "white_label"`, `TENANCY.CUSTOM_DOMAINS: true` and `TENANCY.CUSTOM_DOMAIN_TARGET: "domains.mysaas.com"` (the name your customers point to: create it in **your** DNS, pointing to the server of your front end). The server does not start when one of them is missing or wrong, and says which.
+2. Add the feature `custom_domain` to the plans that include it (next to `white_label`). Without it: `402 feature_not_in_plan`. Without the billing module the switch alone decides.
+3. Prepare HTTPS, the next point.
+
+**HTTPS: which one do I choose?** Every domain needs its certificate (the padlock). Tenshi does not issue it: whatever stands in front of your app does, and it **asks Tenshi first**, so nobody can make you ask for certificates of names that are not of a customer. There are three usual ways:
+
+| | Caddy | Cloudflare for SaaS | Vercel |
+|---|---|---|---|
+| What it is | A free web server that gets the certificates by itself (Let's Encrypt) the first time somebody opens each domain | The network of Cloudflare in front of your app, with "custom hostnames" | The hosting of your front end, which adds domains to your project |
+| Cost | Free | A number of domains free, then a price for each one (check their page) | Included in the plans, with a limit (check their page) |
+| What you write | One file of 20 lines ([deployment](../DEPLOYMENT.md#custom-domains-of-your-customers)) | A call to its API for each domain | A call to its API for each domain |
+| Choose it when | You have a server of your own (a VPS, Docker). **The simplest one to begin** | You already use Cloudflare, or need protection from attacks and speed in many countries | Your front end is already on Vercel |
+
+With Caddy there is nothing else to do. With Cloudflare or Vercel, your code listens to three events and calls their API: `organization.domain_verified` (add the domain), `organization.domain_failed`, and `organization.updated` with the change `branding.custom_domain` (the customer changed it or left: remove the old one).
+
+**Is it standard?** Yes. A subdomain with a CNAME plus a TXT record that proves who owns it is how Vercel, Shopify, Cloudflare for SaaS, HighLevel and most white label products do it, and a certificate on demand is how the small and middle ones give HTTPS. The decision and its alternatives are in [ADR 0032](../adr/0032-custom-domains-cname-txt-and-tls-outside.md).
+
+#### The states, and what happens when something breaks
+
+| `status` | What it means | Does it open the app? |
+|----------|---------------|-----------------------|
+| `pending` | Saved, waiting for its TXT record | No |
+| `verified` | Proved | Yes, while the switch, the plan and the company allow it (`applied`) |
+| `failed` | It was proved, and the record was missing for **3 days in a row** | No |
+
+- **The daily check.** The job `tenshi:custom-domains` (04:40) looks for the TXT record of every domain that was proved once. Three days in a row without it turn the domain off (`failed`): somebody else may own that domain now. A DNS that does not answer never counts, so a failure of the network does not turn anybody off. When the record is back, the next check turns the domain on by itself.
+- **The notices.** The owner and the admins are told in the app and by email, in their language, when it stops (`CUSTOM_DOMAIN_FAILED`, with the record to put back) and when it works again (`CUSTOM_DOMAIN_RECOVERED`). Nobody is told about a domain that was not in use (a lower plan).
+- **A lower plan or a switch off erases nothing.** The domain stays saved and stops applying (`applied: false`); it works again when the plan or the switch is back. Removing it is always possible, with any plan.
+- **Two companies want the same domain.** Who controls the DNS wins. If the other company already proved it: `409 domain_taken`. If it only wrote it, the `409` brings in `data.records` your own TXT record: create it, send the domain again, and it is yours, already verified. So nobody can hold a domain that is not theirs.
+- **The code of the TXT record belongs to the company** and does not change: removing the domain and adding it again needs no new record.
+
+#### The routes
+
+| Route | Who | What |
+|-------|-----|------|
+| `PUT /organization/branding/domain` | `organization.update` | `{ domain }`. Saves it as `pending` and answers the branding with the two records. `400` with the reason in `errors[0].params.reason` (`root_domain`, `own_domain`, `reserved_name`, `ip_address`). |
+| `POST /organization/branding/domain/verify` | `organization.update` | No body. Asks the DNS now: `{ verified, custom_domain, check }`, where `check.txt` and `check.cname` say `ok`, `missing`, `different` (with what was `found`) or `unavailable`. Only the TXT decides: the CNAME is hidden when the customer's DNS uses a proxy. |
+| `DELETE /organization/branding/domain` | `organization.update` | Removes it. |
+| `GET /organization/branding` | `organization.update` | Adds `custom_domain`: `enabled`, `included`, `domain`, `status`, `applied`, `url`, `target`, `records`, `verified_at`, `checked_at`, `failed_checks`. |
+| `GET /public/branding/by-domain?host=` | public (API key, no token) | What your front end asks when a visit arrives at a host that is not its own: the same as by slug, plus the `slug`. |
+| `GET /public/tls/allowed?domain=` | public (API key, no token) | `200` when a certificate may be issued, `404` when not. |
+
+With the switch off the first three answer `404 custom_domains_off`. The two public ones answer the **same** `404` for a domain that nobody has, is pending or failed, or whose company is closed, suspended, paused or on a plan without it: a stranger learns nothing. They say `Cache-Control: public, max-age=30`, so your front end may keep the answer for 30 seconds. `GET /app/capabilities` has `saas.custom_domains`.
+
+A name is stored in lower case, and one with other letters (`app.peluquería.com`) in its DNS form (Punycode). Never accepted: your own domain and its subdomains (the ones of `COMPANY.FRONT_END_HOST`, `COMPANY.BACKEND_HOST` and the target), an IP, `localhost` and the reserved endings (`.local`, `.internal`, `.test`...).
+
+Tests: `test/unit/CustomDomain.test.ts` (the names, the DNS check with a made-up resolver, the switches, the notices and the links) and `test/e2e/OrganizationDomain.e2e.test.ts` (save, verify and remove, the 402, the public routes, two companies and one domain, the invitations, the daily check). No test asks a real DNS.
 
 ## 4. Why it was built this way
 

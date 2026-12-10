@@ -68,7 +68,7 @@ class PromptRoutes extends GenericRoutes {
             output_schema: { type: "object", description: "The JSON schema of the answer (structured output)" },
             notes: { type: "string" },
         };
-        this.describe("get", base, { summary: "The prompts of the registry with their active, previous and A/B versions", query: { page: { type: "integer" }, size: { type: "integer" } } });
+        this.describe("get", base, { summary: "The prompts of the registry with their active, previous and A/B versions", paged: true });
         this.describe("get", `${base}/:key`, { summary: "A prompt with all its versions (templates, states, who published them)" });
         this.describe("post", base, {
             summary: "A new prompt (a key without versions yet)",

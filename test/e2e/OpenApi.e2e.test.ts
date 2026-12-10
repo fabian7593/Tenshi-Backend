@@ -147,6 +147,30 @@ describeWithDb('e2e E: the contract of the API (OpenAPI, Swagger UI, Postman, Ty
         expect(login.properties.password).toEqual({ type: 'string', maxLength: 128 });
     });
 
+    it('contract: a page is asked with page and size and answered with its pagination (both or none), and a name of the path is never in the query too', () => {
+        // The generated file has every module on (the organizations are not mounted in this app)
+        const generated = JSON.parse(fs.readFileSync(path.join(ROOT, 'openapi.json'), 'utf8'));
+        const wrong: string[] = [];
+        for (const [route, methods] of Object.entries<any>(generated.paths)) {
+            for (const [method, operation] of Object.entries<any>(methods)) {
+                const names = (where: string) => (operation.parameters ?? []).filter((parameter: any) => parameter.in === where).map((parameter: any) => parameter.name);
+                const paged = names('query').includes('page') && names('query').includes('size');
+                const answers = JSON.stringify(operation.responses?.['200']?.content?.['application/json']?.schema ?? {}).includes('schemas/Pagination');
+                if (paged !== answers) wrong.push(`${method} ${route}: ${paged ? 'page and size without pagination' : 'pagination without page and size'}`);
+                for (const name of names('path')) if (names('query').includes(name)) wrong.push(`${method} ${route}: ${name} in the path and in the query`);
+            }
+        }
+        expect(wrong).toEqual([]);
+        // What the web found (2.1q)
+        for (const route of ['/organization/get_all', '/organization/console/{id}/members']) {
+            expect(generated.paths[route].get.parameters.map((parameter: any) => parameter.name)).toEqual(expect.arrayContaining(['page', 'size', 'q']));
+        }
+        expect(Object.keys(generated.paths['/organization_member/edit'].put.responses)).toContain('402');
+        for (const action of ['pause', 'resume', 'transfer']) {
+            expect(generated.paths[`/organization/clients/{id}/${action}`].post.parameters).toEqual([expect.objectContaining({ name: 'id', in: 'path', required: true })]);
+        }
+    });
+
     it('development: the document is open (no token, no key), valid OpenAPI 3.1, and the same answer twice', async () => {
         config.SERVER.IS_DEBUGGING = true;
         const answer = await api().get('/openapi.json');

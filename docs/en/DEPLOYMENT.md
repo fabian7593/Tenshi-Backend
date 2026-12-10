@@ -15,6 +15,7 @@ How to put Tenshi in production: pick one of two ways to run it (Docker, or a se
 - [The commands, the environment file and PowerShell](#the-commands-the-environment-file-and-powershell)
 - [`openapi.json` must be deployed](#openapijson-must-be-deployed)
 - [HTTPS and a reverse proxy](#https-and-a-reverse-proxy)
+- [Custom domains of your customers](#custom-domains-of-your-customers)
 - [Health, ready and graceful shutdown](#health-ready-and-graceful-shutdown)
 - [Shared state with several processes](#shared-state-with-several-processes)
 - [The CI of GitHub](#the-ci-of-github)
@@ -382,6 +383,58 @@ Tenshi speaks plain HTTP. Put **a reverse proxy or load balancer** (Nginx, Caddy
 - Helmet adds the standard security headers by default (`SERVER.ENABLE_HELMET`). Do not turn it off; add HSTS and TLS settings in the proxy.
 - Forward the `Range` and `Upload-*` headers if you use the uploads module (tus).
 
+## Custom domains of your customers
+
+Only if you turn on `TENANCY.CUSTOM_DOMAINS`: a company opens your app at `app.acme.com` ([what it is and what it needs](modules/multi-tenant.md#39-custom-domain-21q)). You do not know those names in advance, so the certificate of each one is issued the first time somebody opens it ("on demand"). Whatever does it must **ask Tenshi first**: without that question, anybody could point a thousand names to your server and spend the limit of certificates that Let's Encrypt gives you.
+
+**With Caddy** (free). This file is all it needs. In the example the front end is on the port 3001 and the backend on 3000, in the same machine:
+
+```caddyfile
+{
+    on_demand_tls {
+        ask http://127.0.0.1:2080/
+    }
+}
+
+# The question of Caddy, with the API key that Tenshi asks for. Only this machine reaches it.
+http://127.0.0.1:2080 {
+    bind 127.0.0.1
+    rewrite * /public/tls/allowed
+    reverse_proxy 127.0.0.1:3000 {
+        header_up x-api-key {env.TENSHI_API_KEY}
+    }
+}
+
+# Your own names
+app.mysaas.com {
+    reverse_proxy 127.0.0.1:3001
+}
+api.mysaas.com {
+    reverse_proxy 127.0.0.1:3000
+}
+
+# Any other name: the domain of a customer, if Tenshi says yes
+https:// {
+    tls {
+        on_demand
+    }
+    reverse_proxy 127.0.0.1:3001
+}
+```
+
+1. Give Caddy the variable `TENSHI_API_KEY` in its service (the same value as the API key of the backend). Never write the key in the file.
+2. Create `domains.mysaas.com` in **your** DNS, pointing to this server: it is the `TENANCY.CUSTOM_DOMAIN_TARGET` of your configuration, and what your customers point to.
+3. Open the ports 80 and 443. Let's Encrypt uses them to check each name.
+4. Keep the folder where Caddy stores its certificates (a volume in Docker): without it, every restart asks for all of them again.
+
+How it goes: somebody opens `https://app.acme.com`; Caddy has no certificate for it and asks `GET /public/tls/allowed?domain=app.acme.com`; Tenshi answers `200` (the domain is verified and applies) and Caddy gets the certificate in a few seconds, or `404` and the connection is closed. The renewals are automatic.
+
+**To check it:** `curl -I https://app.acme.com` answers your front end, and `curl -I https://not-a-customer.example.org` (a name that points to your server and no company has) does not connect.
+
+**With Nginx** there are no certificates on demand: put Caddy in front, or use one of these two. **With Cloudflare for SaaS** ("custom hostnames") or **with Vercel** (the domains of a project), each domain is added by a call to their API. Tenshi does not make it: listen to the event `organization.domain_verified` to add the domain, and to `organization.domain_failed` and `organization.updated` (the change `branding.custom_domain`) to remove the old one. Which one to choose is in [multi-tenant 3.9](modules/multi-tenant.md#39-custom-domain-21q).
+
+The front end receives the visit with the name of the customer in the header `Host` (the three keep it) and asks `GET /public/branding/by-domain?host=` for the brand. The backend needs nothing in `SERVER.CORS.ALLOWED_ORIGINS` while the front end calls it from its server, as Tenshi Web does. A front end that calls the API from the browser does not work on these domains: the list does not know them, and the browser refuses the call.
+
 ## Health, ready and graceful shutdown
 
 Two public routes (no token, no API key, mounted before the rate limit and maintenance mode):
@@ -460,6 +513,7 @@ Before the first deploy:
 - [ ] `SERVER.IS_DEBUGGING` and `DB.SYNCHRONIZE` are `false`.
 - [ ] `SERVER.CORS.ALLOWED_ORIGINS` lists your front ends; `SERVER.TRUST_PROXY` matches your proxies.
 - [ ] TLS is terminated in front of the app; OAuth, payments and MCP URLs use `https`.
+- [ ] With `TENANCY.CUSTOM_DOMAINS`: `CUSTOM_DOMAIN_TARGET` exists in your DNS, the proxy asks `GET /public/tls/allowed` before each certificate, and the scheduler runs (the job `tenshi:custom-domains`).
 - [ ] Database backups run and a restore was tried once.
 - [ ] `openapi.json` is regenerated (`npm run contract`) and shipped.
 - [ ] Migrations ran (`npm run migration:status:prod` shows none pending).

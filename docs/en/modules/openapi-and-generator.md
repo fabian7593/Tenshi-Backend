@@ -235,7 +235,11 @@ this.describe("post", "/me/credits/packs/:id/purchase", {
 });
 ```
 
-`describe(method, path, { summary, description, body, noBody, query, response, example, contentType, headers })` fills in what the builder cannot know.
+`describe(method, path, { summary, description, path, body, noBody, query, paged, response, errors, example, contentType, headers })` fills in what the builder cannot know. Three of them keep a client made from the contract right (2.1q):
+
+- `paged: true` on a route that answers one page of a list with its own query: the document then has `page` and `size` with their limits, and `pagination` in the answer. Never write `page` and `size` by hand in `query`.
+- `path: { id: { type: "integer" } }` gives the schema of a parameter of the path. A name of the path is documented only there: one that is also in `query` is left out of the query.
+- `errors: [402]` adds the answers that only the code of the route knows (here, no seat left in the plan).
 
 **The probe never runs in production.** With `SERVER.IS_DEBUGGING` off, `GET /openapi.json` serves the **file** made by `npm run openapi` (`OPENAPI.FILE`), filtered to the modules that are mounted and on. Without the file the answer is 404 with `OPENAPI_FILE_MISSING`, which says how to make it. The Dockerfile copies `openapi.json` into the image. As defense in depth, while a probe is running `assertNotProbing()` makes the doors to the outside fail with `ProbeBlockedError`: opening the database, transactions, payment provider calls, OAuth fetches, AI HTTP calls, sending email and delivering webhooks.
 

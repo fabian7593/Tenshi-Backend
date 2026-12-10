@@ -81,6 +81,7 @@ class OrganizationMemberRoutes extends GenericRoutes {
                 "as follows. Needs organization.member_manage; the role must be one the caller can give, below its own level; a removed member comes back; " +
                 "the seats of the plan apply (402 seats_limit); the audit event carries via \"direct\". An unknown user_id or email answers 404 not_found. " +
                 "GET /app/capabilities tells it in saas.members_direct_add.",
+            errors: [402],
             body: {
                 type: "object", required: ["role_code"],
                 description: "The account is named by user_id or by email (one of them)",
@@ -94,6 +95,9 @@ class OrganizationMemberRoutes extends GenericRoutes {
             response: ORGANIZATION_MEMBER, responseExample: memberExample });
         this.describe("put", `${base}/edit`, {
             summary: "Change the role or the state of a member (its sessions in the organization end)",
+            description: "Needs organization.member_manage. A suspended member gives its seat back, so bringing it back (status active) needs a free one in the plan: " +
+                "402 with reason seats_limit, metric members, limit, used (members and invitations), plan and upgrade_available when there is none (TENANCY.SEATS with the module billing).",
+            errors: [402],
             body: {
                 type: "object", minProperties: 1,
                 properties: {

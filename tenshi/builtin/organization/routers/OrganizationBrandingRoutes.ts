@@ -1,7 +1,7 @@
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
 import OrganizationBrandingController from "@TenshiJS/builtin/organization/controllers/OrganizationBrandingController";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
-import { BRANDING_APPLIED, ORGANIZATION_BRANDING } from "@TenshiJS/builtin/organization/OrganizationSchemas";
+import { BRANDING_APPLIED, DOMAIN_VERIFICATION, ORGANIZATION_BRANDING } from "@TenshiJS/builtin/organization/OrganizationSchemas";
 
 /**
  * The branding of the active company (TENANCY.ORG_BRANDING = basic or white_label; multi-tenant only: 404 in single mode and 404
@@ -12,8 +12,13 @@ import { BRANDING_APPLIED, ORGANIZATION_BRANDING } from "@TenshiJS/builtin/organ
  *   PUT    /organization/branding                 { display_name?, accent_color?, hide_powered_by?, slug? }  (organization.update)
  *   POST   /organization/branding/logo            { upload_id }: the logo is a finished upload of the person   (organization.update)
  *   DELETE /organization/branding/logo            no logo                                                      (organization.update)
+ *   PUT    /organization/branding/domain          { domain }: the custom domain, pending until it is proved     (organization.update)
+ *   POST   /organization/branding/domain/verify   asks the DNS for the TXT record now                          (organization.update)
+ *   DELETE /organization/branding/domain          no custom domain                                             (organization.update)
  *   GET    /organization/branding/public?slug=    PUBLIC (API key, no JWT): what a stranger sees of a white label company
  *   GET    /organization/branding/logo_file/:file PUBLIC (no key, no JWT): the logo as an image
+ *
+ * The custom domain (2.1q) also needs TENANCY.CUSTOM_DOMAINS (404 custom_domains_off). Its public routes are in PublicDomainRoutes.ts.
  */
 class OrganizationBrandingRoutes extends GenericRoutes {
 
@@ -35,14 +40,26 @@ class OrganizationBrandingRoutes extends GenericRoutes {
         this.router.put(base, (req: Request, res: Response) => controller().update(this.handler(req, res, "updateOrganizationBranding")));
         this.router.post(`${base}/logo`, (req: Request, res: Response) => controller().setLogo(this.handler(req, res, "setOrganizationLogo")));
         this.router.delete(`${base}/logo`, (req: Request, res: Response) => controller().removeLogo(this.handler(req, res, "removeOrganizationLogo")));
+        this.router.put(`${base}/domain`, (req: Request, res: Response) => controller().saveDomain(this.handler(req, res, "saveOrganizationDomain")));
+        this.router.post(`${base}/domain/verify`, (req: Request, res: Response) => controller().verifyDomain(this.handler(req, res, "verifyOrganizationDomain")));
+        this.router.delete(`${base}/domain`, (req: Request, res: Response) => controller().removeDomain(this.handler(req, res, "removeOrganizationDomain")));
         this.router.get(`${base}/public`, (req: Request, res: Response) => controller().publicRead(this.handler(req, res, "getPublicOrganizationBranding", null)));
         this.router.get(`${base}/logo_file/:file`, (req: Request, res: Response) => controller().publicLogo(this.handler(req, res, "getOrganizationLogoFile", null)));
 
+        const customDomain = {
+            enabled: true, included: true, domain: "app.example-agency.com", status: "pending", applied: false, url: null, target: "domains.mysaas.com",
+            records: [
+                { type: "CNAME", name: "app.example-agency.com", value: "domains.mysaas.com" },
+                { type: "TXT", name: "_tenshi-verify.app.example-agency.com", value: "5f2c9e0b7a6d4c3e8f1a2b3c4d5e6f70" },
+            ],
+            verified_at: null, checked_at: null, failed_checks: 0,
+        };
         const example = {
-            mode: "white_label", level: "white_label", applied: true, plan: "pro", features: { branding: true, white_label: true },
+            mode: "white_label", level: "white_label", applied: true, plan: "pro", features: { branding: true, white_label: true, custom_domain: true },
             name: "Example Inc.", display_name: "Example", accent_color: "#0369a1", hide_powered_by: true, slug: "example",
             logo: { url: "/organization/branding/logo_file/3f9a1c5e7b2d4a6c8e0f1a2b.png", content_type: "image/png", width: 256, height: 256 },
             on_accent: { color: "#ffffff", ratio: 5.93 },
+            custom_domain: customDomain,
             limits: {
                 logo: { max_bytes: 524288, min_pixels: 64, max_pixels: 2048, content_types: ["image/png", "image/jpeg", "image/webp"] },
                 slug: { min_length: 3, max_length: 40, wait_days: 90 },
@@ -56,7 +73,8 @@ class OrganizationBrandingRoutes extends GenericRoutes {
             summary: "The branding of the active company: what it saved, what applies now and the limits",
             description: "Needs organization.update. mode is TENANCY.ORG_BRANDING (404 reason branding_off when it is off). level is what applies to this company now: " +
                 "the switch and its plan together (the plan features branding and white_label). With level none (the plan was lowered) the saved values are still here but " +
-                "nothing applies them; they are never erased. limits tells the form the size of the logo, the slug rules and the contrast it needs.",
+                "nothing applies them; they are never erased. limits tells the form the size of the logo, the slug rules and the contrast it needs. " +
+                "custom_domain is the custom domain of the company, its state and the two DNS records to create.",
             response: ORGANIZATION_BRANDING, responseExample: example,
         });
         this.describe("put", base, {
@@ -91,6 +109,40 @@ class OrganizationBrandingRoutes extends GenericRoutes {
             summary: "Remove the logo of the active company",
             description: "Needs organization.update. The company has no logo afterwards; the stored file is kept (nothing is deleted).",
             response: ORGANIZATION_BRANDING, responseExample: { ...example, logo: null },
+        });
+        this.describe("put", `${base}/domain`, {
+            summary: "Save the custom domain of the active company (it waits for its TXT record)",
+            description: "Needs organization.update, TENANCY.CUSTOM_DOMAINS (404 reason custom_domains_off) and the plan features white_label and custom_domain (402 reason feature_not_in_plan). " +
+                "domain is a subdomain (app.acme.com): never the root (a root cannot have a CNAME), an IP, a local name or a name of this application; letters outside English are stored in Punycode. " +
+                "A mistake is a 400 with data.errors domain: required, too_long, format, or invalid with params.reason root_domain, ip_address, reserved_name or own_domain. " +
+                "The answer has the two DNS records to create (custom_domain.records); then POST /organization/branding/domain/verify. The domain it had stops working at once; the same one again changes nothing. " +
+                "Another company has it: 409 reason domain_taken. When that company never proved it, data.records has the TXT record that proves it is yours: create it and send the domain again, and it is yours, verified.",
+            body: { type: "object", required: ["domain"], properties: { domain: { type: "string", maxLength: 253, description: "A subdomain of the customer: app.acme.com" } } },
+            example: { domain: "app.example-agency.com" },
+            response: ORGANIZATION_BRANDING, responseExample: example, errors: [402],
+        });
+        this.describe("post", `${base}/domain/verify`, {
+            noBody: true,
+            summary: "Check the DNS records of the custom domain now",
+            description: "Needs organization.update and the same switches and plan as saving it. It always answers 200: verified says whether the TXT record has the value, and check says what the DNS has now " +
+                "(ok, missing, different with the values found, or unavailable when the DNS did not answer). The CNAME only informs: a proxy hides it. A change of DNS takes from minutes to 48 hours. " +
+                "A domain that already works does not stop because of this check: only 3 daily checks in a row without the record do that. Without a domain: 409 reason domain_not_set.",
+            response: DOMAIN_VERIFICATION,
+            responseExample: {
+                verified: false, custom_domain: customDomain,
+                check: {
+                    txt: { result: "missing", name: "_tenshi-verify.app.example-agency.com", expected: "5f2c9e0b7a6d4c3e8f1a2b3c4d5e6f70", found: [] },
+                    cname: { result: "ok", name: "app.example-agency.com", expected: "domains.mysaas.com", found: ["domains.mysaas.com"] },
+                },
+            },
+            errors: [402],
+        });
+        this.describe("delete", `${base}/domain`, {
+            summary: "Remove the custom domain of the active company",
+            description: "Needs organization.update and TENANCY.CUSTOM_DOMAINS. The domain stops working at once and the sign-in page is /o/{slug}/sign-in again. It needs no plan feature, so a company that " +
+                "lowered its plan can still remove it. The TXT value of the company stays the same if it comes back.",
+            response: ORGANIZATION_BRANDING,
+            responseExample: { ...example, custom_domain: { ...customDomain, domain: null, status: null, records: [] } },
         });
         this.describe("get", `${base}/public`, {
             summary: "PUBLIC: what a stranger sees of a white label company, by its slug",

@@ -304,6 +304,12 @@ describeWithDb('e2e: plan fit (409 on a voluntary downgrade, pause on cancel, pa
         // The people who pay and the paused member are told, in the app
         expect(await noticesOf('owner1', 'PLAN_FIT_PAUSED')).toContain('PLAN_FIT_PAUSED');
         expect(await noticesOf('m2', 'PLAN_FIT_MEMBER_PAUSED')).toContain('PLAN_FIT_MEMBER_PAUSED');
+        // ...with the button of their notice in the bell: the plans for the first, their companies for the second (2.1q)
+        const bellOf = async (who: string, code: string) =>
+            (await api().get('/usernotification/mine').set(as(who))).body.data.find((row: any) => row.notification_code === code);
+        expect(await bellOf('owner1', 'PLAN_FIT_PAUSED')).toEqual(expect.objectContaining({ action_url: '/billing/plans', action_text: expect.any(String) }));
+        await login('m2');
+        expect(await bellOf('m2', 'PLAN_FIT_MEMBER_PAUSED')).toEqual(expect.objectContaining({ action_url: '/account/companies', action_text: expect.any(String) }));
         // The billing notices (trial, renewal, failed charge) go to the same people: the owner role of the configuration
         // (TENANCY.OWNER_ROLE, "org_owner" by default) and the admins; never a plain member, and never only the payer
         const recipients = await billingRecipients(ids.m1, orgs.C1);
@@ -400,7 +406,11 @@ describeWithDb('e2e: plan fit (409 on a voluntary downgrade, pause on cancel, pa
         const list = await api().get('/organization/clients').set(as('agOwner'));
         fits(list.body, '/organization/clients', 'get');
         expect(list.body.data.find((row: any) => row.id === orgs.W3)).toEqual(expect.objectContaining({ paused: true, paused_reason: 'plan_limit' }));
-        expect((await api().get('/organization/clients/overview').set(as('agOwner'))).body.data.totals.paused).toBe(2);
+        // Each workspace counts once: a paused one is not an active one (2.1q)
+        const overview = await api().get('/organization/clients/overview').set(as('agOwner'));
+        fits(overview.body, '/organization/clients/overview', 'get');
+        expect(overview.body.data.totals.by_status).toEqual({ active: 1, paused: 2, suspended: 0, closed: 0 });
+        expect(overview.body.data.totals.paused).toBe(2);
         // A paused workspace does not count: the plan with 1 is full with W1
         expect((await api().get(`/me/subscription/fit?plan_code=${PLANS.one}`).set(as('agOwner'))).body.data.fits).toBe(true);
 

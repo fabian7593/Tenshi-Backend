@@ -146,8 +146,9 @@ export async function documentRoute(route: RegisteredRoute): Promise<DocumentedR
         bodyFields,
         bodyShape,
         queryFields: outcome ? [...outcome.queryFields] : [],
-        idInQuery: call === "getById" || call === "update" || call === "delete",
-        paged: call === "getAll",
+        // An id in the path ("/webhooks/endpoints/:id") is never asked for again in the query
+        idInQuery: (call === "getById" || call === "update" || call === "delete") && !pathParamsOf(route.path).includes("id"),
+        paged: call === "getAll" || route.description?.paged === true,
         entity: adapter.entity,
         responseFields: adapter.responseFields,
         credits: built ? built.getRequiredCredits() : null,

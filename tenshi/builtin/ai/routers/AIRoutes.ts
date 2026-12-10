@@ -113,7 +113,7 @@ class AIRoutes extends GenericRoutes {
         });
         this.describe("get", `${base}/runs`, {
             summary: "My runs of agents, the newest first",
-            query: { page: { type: "integer" }, size: { type: "integer" }, status: { type: "string", enum: ["queued", "running", "paused", "completed", "failed"] } },
+            paged: true, query: { status: { type: "string", enum: ["queued", "running", "paused", "completed", "failed"] } },
         });
         this.describe("get", `${base}/runs/:id/events`, {
             summary: "The progress of a run as Server-Sent Events",

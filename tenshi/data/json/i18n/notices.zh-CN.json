@@ -3,6 +3,8 @@
     "button.resumePlan": "恢复套餐",
     "button.seePlans": "查看套餐",
     "button.payNow": "立即付款",
+    "button.myCompanies": "查看我的公司",
+    "button.openDomain": "打开域名设置",
 
     "trialEnding.subject": "你的免费试用将于{date}结束",
     "trialEnding.message": "你的 {plan} 套餐免费试用将于{date}结束。如需保留套餐，请在{date}之前添加付款方式。我们不会自动扣款；即使不添加，你的数据也会安全保留。你可以在此之前随时取消。",
@@ -89,6 +91,11 @@
     "memberPaused.subject": "由于公司套餐的限额，你对 {name} 的访问权限已暂停",
     "memberPaused.message": "由于公司套餐的限额，你对 {name} 的访问权限已暂停。你的数据均已保留。公司换用限额足够的套餐后，你的访问权限会自动恢复；你也可以联系公司的所有者。",
     "memberPaused.short": "你对 {name} 的访问权限已暂停",
+
+    "domainFailed.subject": "域名 {domain} 已无法使用",
+    "domainFailed.message": "{name} 的域名 {domain} 已无法使用：我们连续 {days} 天未找到内容正确的 TXT 记录 {record}。所有数据均已保留，{name} 仍可通过原来的地址打开。请在管理该域名的平台重新添加这条记录，然后再次验证。我们每天也会自动检查，找到记录后会自动恢复。",
+    "domainRecovered.subject": "域名 {domain} 已恢复使用",
+    "domainRecovered.message": "我们重新找到了 {domain} 的 TXT 记录，{name} 又可以像以前一样通过自定义域名打开。你无需进行任何操作。",
 
     "closingScheduled.subject": "{name} 将于{date}关闭",
     "closingScheduled.message": "公司 {name} 将于{date}关闭，这是其已付费周期的最后一天。在此之前，所有人都可以照常使用，定期扣款已停止。所有者可以在此之前撤销关闭。关闭时剩余的积分将作废，但不会删除任何数据。",

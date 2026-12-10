@@ -143,8 +143,9 @@ export interface OverviewItem {
 /** The totals of the overview, over every workspace of the agency (not only the page). */
 export interface OverviewTotals {
     clients: number;
+    /** active (only the ones that work), paused, suspended and closed: each workspace is in one of them */
     by_status: Record<string, number>;
-    /** 2.1p: how many of them are paused */
+    /** 2.1p: how many of them are paused (the same number as by_status.paused) */
     paused: number;
     members: number;
     by_plan: Array<{ plan_code: string | null; plan_name: string | null; count: number }>;
@@ -303,15 +304,18 @@ export class AgencyService {
         const billing = isModuleActive("billing");
         const agencyPlan = billing ? await planOf(agencyId) : null;
 
-        const byStatus: Record<string, number> = {};
-        for (const row of await manager.query("SELECT status, COUNT(*) AS n FROM organizations WHERE parent_id = ? AND is_deleted = 0 GROUP BY status", [agencyId])) {
-            byStatus[String(row.status)] = Number(row.n);
+        // Each workspace counts once: "active" is only the ones that work (the stored status of a paused one is active too)
+        const byStatus: Record<string, number> = { active: 0, paused: 0, suspended: 0, closed: 0 };
+        for (const row of await manager.query(
+            "SELECT CASE WHEN status = 'active' AND paused_at IS NOT NULL THEN 'paused' ELSE status END AS state, COUNT(*) AS n " +
+            "FROM organizations WHERE parent_id = ? AND is_deleted = 0 GROUP BY state", [agencyId])) {
+            byStatus[String(row.state)] = Number(row.n);
         }
         const [members] = await manager.query(
             "SELECT COUNT(*) AS n FROM organization_members m INNER JOIN organizations c ON c.id = m.organization_id " +
             "WHERE c.parent_id = ? AND c.is_deleted = 0 AND m.status = 'active' AND m.is_deleted = 0", [agencyId]);
-        const all: Array<{ id: string; transferred_at: unknown; billing_mode: string | null; paused_at: unknown }> = await manager.query(
-            "SELECT id, transferred_at, billing_mode, paused_at FROM organizations WHERE parent_id = ? AND is_deleted = 0 ORDER BY id", [agencyId]);
+        const all: Array<{ id: string; transferred_at: unknown; billing_mode: string | null }> = await manager.query(
+            "SELECT id, transferred_at, billing_mode FROM organizations WHERE parent_id = ? AND is_deleted = 0 ORDER BY id", [agencyId]);
 
         // The plan of each workspace: the one of the agency while it pays for it, else its own (grouped queries, 500 workspaces at a time)
         const plans = new Map<string | null, number>();
@@ -351,7 +355,7 @@ export class AgencyService {
         return {
             total: all.length, items,
             totals: {
-                clients: all.length, by_status: byStatus, paused: all.filter(row => row.paused_at !== null && row.paused_at !== undefined).length,
+                clients: all.length, by_status: byStatus, paused: byStatus.paused,
                 members: Number(members?.n ?? 0),
                 by_plan: byPlan.sort((a, b) => b.count - a.count),
             },

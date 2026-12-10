@@ -3,6 +3,8 @@
     "button.resumePlan": "Reactivar el plan",
     "button.seePlans": "Ver los planes",
     "button.payNow": "Pagar ahora",
+    "button.myCompanies": "Ver mis empresas",
+    "button.openDomain": "Abrir la configuración del dominio",
 
     "trialEnding.subject": "Tu prueba gratis termina el {date}",
     "trialEnding.message": "Tu prueba gratis del plan {plan} termina el {date}. Agrega un método de pago antes del {date} para conservar el plan; no se cobra nada por sí solo y tus datos quedan a salvo si no lo haces. Puedes cancelar antes de ese día.",
@@ -89,6 +91,11 @@
     "memberPaused.subject": "Tu acceso a {name} está en pausa por el plan de la empresa",
     "memberPaused.message": "Tu acceso a {name} está en pausa por el plan de la empresa. No se borró nada tuyo. Cuando la empresa pase a un plan con espacio, tu acceso vuelve solo; también puedes hablar con su dueño.",
     "memberPaused.short": "Tu acceso a {name} está en pausa",
+
+    "domainFailed.subject": "El dominio {domain} dejó de funcionar",
+    "domainFailed.message": "El dominio {domain} de {name} dejó de funcionar: durante {days} días seguidos no encontramos su registro TXT {record} con el valor correcto. No se borró nada y {name} sigue abriendo en su dirección de siempre. Vuelve a poner el registro donde administras el dominio y verifícalo de nuevo. También lo revisamos cada día y, cuando aparezca, lo activamos solos.",
+    "domainRecovered.subject": "El dominio {domain} funciona de nuevo",
+    "domainRecovered.message": "Encontramos otra vez el registro TXT de {domain}, así que {name} vuelve a abrir en su dominio propio como antes. No tienes que hacer nada.",
 
     "closingScheduled.subject": "{name} se cerrará el {date}",
     "closingScheduled.message": "La empresa {name} se cerrará el {date}, el último día de su periodo pagado. Hasta entonces todos siguen trabajando con normalidad y los cobros recurrentes ya se detuvieron. El dueño puede deshacerlo antes de ese día. Los créditos que queden al cerrar se pierden y no se borra nada.",

@@ -67,7 +67,7 @@ class RagRoutes extends GenericRoutes {
         });
         this.describe("get", `${base}/documents`, {
             summary: "My documents of the RAG, the newest first",
-            query: { collection: { type: "string" }, status: { type: "string", enum: ["queued", "indexing", "indexed", "failed"] }, page: { type: "integer" }, size: { type: "integer" } },
+            paged: true, query: { collection: { type: "string" }, status: { type: "string", enum: ["queued", "indexing", "indexed", "failed"] } },
         });
         this.describe("post", `${base}/search`, {
             summary: "The chunks of my documents most related to a query (no model answers)",

@@ -28,6 +28,12 @@ export interface RouteDescription {
     query?: Record<string, JsonSchema>;
     /** Names of the parameters of `query` that are required (the others are optional) */
     queryRequired?: string[];
+    /** The schema of the parameters of the path by name (":id" is a text without it). A name of the path never goes in `query` too */
+    path?: Record<string, JsonSchema>;
+    /** true = the route answers one page of a list: the document shows ?page and ?size and the pagination block (a generic getAll has them already) */
+    paged?: boolean;
+    /** Answers of an error the builder cannot know by itself (402: the plan has no seat left), besides the usual ones */
+    errors?: number[];
     /** The schema of "data" in the answer (replaces the DTO) */
     response?: JsonSchema;
     /** A route that answers a file instead of the JSON envelope (a PDF): its media type, "application/pdf". The 200 is then that file (binary). */

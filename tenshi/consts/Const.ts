@@ -254,6 +254,11 @@ export class ConstMessagesJson {
     public static readonly MY_CLIENT_WORKSPACES: string = "MY_CLIENT_WORKSPACES";
     public static readonly INVITATION_AGENCY_MEMBER: string = "INVITATION_AGENCY_MEMBER";
     public static readonly ORGANIZATION_BRANDING_PUBLIC: string = "ORGANIZATION_BRANDING_PUBLIC";
+    public static readonly ORGANIZATION_DOMAIN_SAVED: string = "ORGANIZATION_DOMAIN_SAVED";
+    public static readonly ORGANIZATION_DOMAIN_VERIFIED: string = "ORGANIZATION_DOMAIN_VERIFIED";
+    public static readonly ORGANIZATION_DOMAIN_NOT_VERIFIED: string = "ORGANIZATION_DOMAIN_NOT_VERIFIED";
+    public static readonly ORGANIZATION_DOMAIN_REMOVED: string = "ORGANIZATION_DOMAIN_REMOVED";
+    public static readonly TLS_ALLOWED: string = "TLS_ALLOWED";
     public static readonly ORGANIZATION_CLOSED: string = "ORGANIZATION_CLOSED";
     public static readonly ORGANIZATION_CLOSING_SCHEDULED: string = "ORGANIZATION_CLOSING_SCHEDULED";
     public static readonly ORGANIZATION_CLOSING_CANCELED: string = "ORGANIZATION_CLOSING_CANCELED";

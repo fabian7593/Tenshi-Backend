@@ -1,5 +1,6 @@
-import { invalidFactory } from "@TenshiJS/errors/FieldErrors";
+import { FieldErrorParams, invalidFactory } from "@TenshiJS/errors/FieldErrors";
 import { normalizeHexColor } from "@TenshiJS/tenancy/BrandingContrast";
+import { CUSTOM_DOMAIN_MAX, CustomDomainProblem, VERIFY_LABEL, checkCustomDomain } from "@TenshiJS/tenancy/CustomDomain";
 import { checkSlug } from "@TenshiJS/tenancy/OrgSlug";
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
@@ -76,6 +77,25 @@ export function parseLogoUpload(body: unknown): string {
     if (typeof value !== "string" || value.trim() === "") throw invalid("upload_id", "required", "upload_id is required: the tus id of a finished upload of yours");
     if (!/^[A-Za-z0-9_-]{8,64}$/.test(value.trim())) throw invalid("upload_id", "format", "upload_id is the tus id of the upload (the last part of its address)");
     return value.trim();
+}
+
+/** What each mistake of a custom domain is called in the answer, and the text for the developer. */
+const DOMAIN_PROBLEMS: Record<CustomDomainProblem, { code: "required" | "too_long" | "format" | "invalid"; message: string; params?: FieldErrorParams }> = {
+    required: { code: "required", message: "domain is required: a subdomain of yours, like app.acme.com" },
+    too_long: { code: "too_long", message: `domain is too long: with its TXT record it takes ${CUSTOM_DOMAIN_MAX} characters at most`, params: { max: CUSTOM_DOMAIN_MAX - VERIFY_LABEL.length - 1 } },
+    format: { code: "format", message: "domain is a name like app.acme.com: no path, port or spaces" },
+    ip_address: { code: "invalid", message: "domain is a name like app.acme.com, not an IP address", params: { reason: "ip_address" } },
+    reserved_name: { code: "invalid", message: "That ending is reserved for local networks and tests: it can never be on the internet", params: { reason: "reserved_name" } },
+    root_domain: { code: "invalid", message: "Use a subdomain, like app.acme.com: the root of a domain cannot have a CNAME record", params: { reason: "root_domain" } },
+    own_domain: { code: "invalid", message: "That domain belongs to this application: use a subdomain of yours", params: { reason: "own_domain" } },
+};
+
+/** PUT /organization/branding/domain: { domain }, as it is stored. [own]: the domains of the SaaS, which no company may use. */
+export function parseCustomDomain(body: unknown, own: ReadonlyArray<string>): string {
+    const checked = checkCustomDomain((body as { domain?: unknown } | null)?.domain, own);
+    if (checked.ok) return checked.domain;
+    const problem = DOMAIN_PROBLEMS[checked.problem];
+    throw invalid("domain", problem.code, problem.message, problem.params);
 }
 
 /** GET /organization/branding/public?slug=: the slug asked for; null when it cannot be a slug (the route then answers the same 404 as a missing one). */

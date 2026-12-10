@@ -52,7 +52,7 @@ class McpServerRoutes extends GenericRoutes {
             timeout_ms: { type: "integer", minimum: 100, description: "The most one call may take (MCP.CLIENT.TIMEOUT_MS at most)" },
             is_active: { type: "boolean" },
         };
-        this.describe("get", base, { summary: "The external MCP servers of the allowlist", query: { page: { type: "integer" }, size: { type: "integer" } } });
+        this.describe("get", base, { summary: "The external MCP servers of the allowlist", paged: true });
         this.describe("post", base, {
             summary: "Adds an external MCP server to the allowlist (sync it to offer its tools)",
             body: { type: "object", required: ["name", "url", "tools"], properties: {

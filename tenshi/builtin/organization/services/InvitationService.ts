@@ -9,7 +9,7 @@ import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { RoleActor } from "@TenshiJS/rbac/RoleGuard";
 import { randomToken, sha256Hex } from "@TenshiJS/security/randomTokens";
 import { runWithTenant } from "@TenshiJS/tenancy/TenantContext";
-import { emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
+import { companyLink, emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import { displayName, sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails";
 import { pickLanguage } from "@TenshiJS/i18n/PersonLanguage";
@@ -17,6 +17,7 @@ import { OrganizationInvitationRepository, OrganizationMemberRepository } from "
 import { OrganizationService } from "@TenshiJS/builtin/organization/services/OrganizationService";
 import { MemberService } from "@TenshiJS/builtin/organization/services/MemberService";
 import { OrganizationBrandingService } from "@TenshiJS/builtin/organization/services/OrganizationBranding";
+import { OrganizationDomainService } from "@TenshiJS/builtin/organization/services/OrganizationDomain";
 import { isAgencyTeamOf } from "@TenshiJS/tenancy/AgencyAccess";
 import { assertSeatFree } from "@TenshiJS/builtin/organization/services/OrganizationSeats";
 import { OrganizationRuleError, organizationRule } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
@@ -72,7 +73,8 @@ export class InvitationService {
                 private readonly users: UserRepository = new UserRepository(),
                 private readonly organizations: OrganizationService = new OrganizationService(),
                 private readonly memberRules: MemberService = new MemberService(),
-                private readonly branding: OrganizationBrandingService = new OrganizationBrandingService()) {}
+                private readonly branding: OrganizationBrandingService = new OrganizationBrandingService(),
+                private readonly domains: OrganizationDomainService = new OrganizationDomainService()) {}
 
     /** A new token and the end of its period. */
     private newToken(): { token: string; expiresAt: Date } {
@@ -158,7 +160,8 @@ export class InvitationService {
     /** The link to accept [token] and, when [sendEmail], the email of the invitation (a courtesy: a failure only says emailSent false). */
     private async deliver(invitation: OrganizationInvitation, token: string, organization: Organization, inviterId: string,
                           sendEmail: boolean, language: string | null): Promise<{ acceptUrl: string; emailSent: boolean }> {
-        const acceptUrl = emailLink("accept_invitation", token);
+        // 2.1q: the invitation belongs to the company, so it opens on its custom domain while that applies
+        const acceptUrl = companyLink(emailLink("accept_invitation", token), await this.domains.linkDomainOf(organization.id));
         if (!sendEmail) return { acceptUrl, emailSent: false };
         const [inviter, invited] = await Promise.all([
             this.users.findById(inviterId, true),
@@ -169,7 +172,7 @@ export class InvitationService {
         const emailSent = await sendAccountEmail(
             { email: invitation.email, language: pickLanguage(invited?.language, language), first_name: invited?.first_name, last_name: invited?.last_name },
             ConstTemplate.ORGANIZATION_INVITATION_EMAIL,
-            { token, organization: shownName, inviter: inviter ? (displayName(inviter) || inviter.email) : "", role: invitation.role_code },
+            { token, url: acceptUrl, organization: shownName, inviter: inviter ? (displayName(inviter) || inviter.email) : "", role: invitation.role_code },
             senderName);
         return { acceptUrl, emailSent };
     }

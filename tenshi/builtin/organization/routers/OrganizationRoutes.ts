@@ -69,7 +69,7 @@ class OrganizationRoutes extends GenericRoutes {
                 "?kind= filters by kind (an unknown value is ignored, with a Warning header); ?q= searches the name and the email of its active owners. Without ?sort= the newest first. " +
                 "The members of one company: GET /organization/console/:id/members.",
             query: { kind: { type: "string", enum: ["standard", "agency", "client"], description: "Only the companies of this kind" } },
-            response: { type: "array", items: ORGANIZATION_LIST_ROW },
+            paged: true, response: { type: "array", items: ORGANIZATION_LIST_ROW },
             responseExample: [{ ...orgExample, members_count: 4, plan_code: "pro", plan_name: "Pro", subscription_status: "active", credit_balance: 120,
                                 owner: { id: orgExample.created_by, name: "Ana Rojas", email: "ana.rojas@example.com" }, owners_count: 1, kind: "standard", agency: null, paused: false }],
         });

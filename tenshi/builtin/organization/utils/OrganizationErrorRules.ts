@@ -5,6 +5,7 @@ import { ROLE_RULES } from "@TenshiJS/builtin/role/utils/RoleErrorRules";
 import { SeatsInfo, SeatsLimitError } from "@TenshiJS/builtin/organization/services/OrganizationSeats";
 import { ClientLimitError, ClientLimitInfo } from "@TenshiJS/builtin/organization/services/AgencyService";
 import { BrandingContrastError, BrandingPlanError, SlugWaitError } from "@TenshiJS/builtin/organization/services/OrganizationBranding";
+import type { DomainTakenError } from "@TenshiJS/builtin/organization/services/OrganizationDomain";
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 
 /*
@@ -61,6 +62,12 @@ export const ORGANIZATION_RULES: RuleTable[] = [
                 const info: ClientLimitInfo = (error as ClientLimitError).info;
                 return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, textOf(error, httpExec),
                     { reason: "client_workspaces_limit", metric: "client_workspaces", ...info });
+            },
+            // 2.1q, the custom domain: the switch is off (404); another company has it (409, with the record that proves it is yours when nobody did)
+            custom_domains_off: withReason(ConstStatusJson.NOT_FOUND),
+            domain_taken: (error, httpExec) => {
+                const { records } = error as DomainTakenError;
+                return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.CONFLICT, textOf(error, httpExec), dataOf(error, { reason: "domain_taken", records: records ?? [] }));
             },
             slug_retired: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.CONFLICT, textOf(error, httpExec),
                 dataOf(error, { reason: "slug_retired", available_at: (error as SlugWaitError).availableAt.toISOString() })),

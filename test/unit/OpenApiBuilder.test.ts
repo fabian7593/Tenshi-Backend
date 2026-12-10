@@ -106,6 +106,13 @@ class ItemRoutes extends GenericRoutes {
         });
         this.router.get('/items/public', (_req: Request, _res: Response) => undefined);
         this.router.get('/items/:id', (req: Request, res: Response) => { controller().one(new RequestHandlerBuilder(res, req).setMethod('one').build()); });
+        // Its own list (no generic getAll) inside an item, and an action on the id of the path through the generic update
+        this.router.get('/items/:id/parts', (req: Request, res: Response) => { controller().parts(new RequestHandlerBuilder(res, req).setMethod('parts').build()); });
+        this.describe('get', '/items/:id/parts', {
+            summary: 'Parts', path: { id: { type: 'string', format: 'uuid', description: 'The item' } }, query: { id: { type: 'string' }, color: { type: 'string' } }, paged: true,
+        });
+        this.router.put('/items/:id/resume', (req: Request, res: Response) => { this.getController().update(this.builder(req, res, 'resumeItem').build()); });
+        this.describe('put', '/items/:id/resume', { noBody: true, summary: 'Resume', errors: [402, 409] });
         // The same words as /items/:id/report... two routes that give the same operation id
         this.router.post('/items-report', (_req: Request, _res: Response) => undefined);
         this.router.post('/items/report', (_req: Request, _res: Response) => undefined);
@@ -280,6 +287,21 @@ describe('the OpenAPI document of made-up routes', () => {
         expect(report.requestBody.content['application/json'].example).toEqual({ from: '2026-01-01', to: '2026-02-01' });
         expect(report.responses['200'].content['application/json'].schema.properties.data).toEqual({ type: 'object', properties: { url: { type: 'string' } } });
         expect(Object.keys(report.responses)).toEqual(['200', '400', '401', '402', '403', '404', '429', '500']);
+    });
+
+    it('a list of its own says paged: page and size join its query, and the answer has the pagination', () => {
+        const parts = doc.paths['/items/{id}/parts'].get;
+        expect(parts.parameters.map((parameter: any) => `${parameter.in}:${parameter.name}`)).toEqual(['path:id', 'query:color', 'query:page', 'query:size']);
+        expect(parts.parameters[0].schema).toEqual({ type: 'string', format: 'uuid', description: 'The item' });
+        expect(parts.parameters[3].schema).toEqual({ type: 'integer', minimum: 1, maximum: config.SERVER.MAX_PAGE_SIZE, default: config.HTTP_REQUEST.PAGE_SIZE });
+        expect(parts.responses['200'].content['application/json'].schema.properties.pagination).toEqual({ $ref: '#/components/schemas/Pagination' });
+    });
+
+    it('an id in the path is never asked for again in the query, and a route names the errors the builder cannot know', () => {
+        const resume = doc.paths['/items/{id}/resume'].put;
+        expect(resume.parameters).toEqual([{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }]);
+        expect(resume).not.toHaveProperty('requestBody');
+        expect(Object.keys(resume.responses)).toEqual(['200', '400', '401', '402', '403', '404', '409', '429', '500']);
     });
 
     it('documents what describe() gives when the handler builds nothing, and a form with a file', () => {

@@ -263,7 +263,7 @@ El rol admin sigue al modo: `npm run tenancy:to-multi` y `tenancy:to-single` (qu
 ### 3.2 Lo que agregó la fase 2.1j: una cuenta con varias empresas, roles y asientos
 
 - **Una cuenta con varias empresas.** Crear una empresa es una acción de la **cuenta**: `POST /organization/add` comprueba `organization.create` contra el rol de la **plataforma** (nunca el rol dentro de la empresa en la que estás), luego `TENANCY.USERS_CAN_CREATE_ORGANIZATIONS` (`403 creation_not_allowed`) y el tope `TENANCY.MAX_OWNED_ORGANIZATIONS` (por defecto 5, `0` = sin tope; `409 organization_limit`). El tope se cuenta dentro de una transacción con la fila del usuario bloqueada, así que seis peticiones a la vez dejan exactamente las permitidas. `POST /me/organization/leave { organization_id? }` sale de una empresa (el último owner recibe `409 last_owner`; la fila queda como `removed`). `GET /me/context` trae `organization: null` sin empresa y `can_create_organization`. **Una prueba gratis por cuenta dueña** (`PLANS.TRIAL_PER_OWNER_ACCOUNT`, por defecto `true`): un índice único en `billing_trials.owner_account_id` decide la carrera, así que crear más empresas nunca da más pruebas.
-- **Formas de SaaS.** `GET /app/capabilities` trae `saas { shape, signup_creates_organization, users_can_create_organizations, max_owned_organizations, seats, org_custom_roles, members_direct_add, org_branding, sub_accounts }`, con `shape` = `personal` (modo `single`: una cuenta, sin empresas), `team` (modo `multi`: las personas crean y se unen a empresas) o `agency` (`multi` con `SUB_ACCOUNTS` encendido: una agencia y los espacios de sus clientes, sección 3.7). El instalador pregunta "What kind of SaaS is it?" (`--shape` `personal`, `team`, `team-solo` o `agency`; `--custom-roles`) y escribe los interruptores; `team-solo` es `team` vendido también a una sola persona (un plan con `members` = 1), así que las capacidades dicen `team`. `ORG_BRANDING` se lee desde 2.1l.1 (sección 3.6) y `SUB_ACCOUNTS` desde 2.1l.2 (sección 3.7). Apagar un interruptor nunca borra datos.
+- **Formas de SaaS.** `GET /app/capabilities` trae `saas { shape, signup_creates_organization, users_can_create_organizations, max_owned_organizations, seats, org_custom_roles, members_direct_add, org_branding, custom_domains, sub_accounts }`, con `shape` = `personal` (modo `single`: una cuenta, sin empresas), `team` (modo `multi`: las personas crean y se unen a empresas) o `agency` (`multi` con `SUB_ACCOUNTS` encendido: una agencia y los espacios de sus clientes, sección 3.7). El instalador pregunta "What kind of SaaS is it?" (`--shape` `personal`, `team`, `team-solo` o `agency`; `--custom-roles`) y escribe los interruptores; `team-solo` es `team` vendido también a una sola persona (un plan con `members` = 1), así que las capacidades dicen `team`. `ORG_BRANDING` se lee desde 2.1l.1 (sección 3.6) y `SUB_ACCOUNTS` desde 2.1l.2 (sección 3.7). Apagar un interruptor nunca borra datos.
 - **Roles por empresa** (`TENANCY.ORG_CUSTOM_ROLES`, apagado por defecto): mira [Roles y permisos](roles-and-permissions.md), sección 3.2. Rutas `/organization_role` y el permiso `organization.role_manage`.
   - **Los permisos que una empresa puede dar.** La pantalla que edita un rol necesita un interruptor por permiso, así que `GET /organization_role/permissions` (pide `organization.role_manage`) lista los permisos que un rol de empresa puede tener: solo los del alcance `organization` cuyo módulo está encendido, nunca uno de la plataforma, ordenados por `module` y luego por `key`. Cada elemento es el mismo de `GET /permissions` (`key`, `module`, `name`, `description`, `texts`, `scoped`, `scope`, `is_ui`; `name` y `description` llegan en el idioma de `Accept-Language`, uno de los [activos](i18n.md)) más `can_give`. Solo lee, así que también responde con `TENANCY.ORG_CUSTOM_ROLES` apagado (pero entonces `add`, `edit`, `reset` y `delete` responden `409 custom_roles_disabled`).
   - **Qué significa `can_give`.** Es la misma regla que aplican `add` y `edit` cuando rechazan con `permission_not_held` o `scope_not_held`, así que la pantalla y el servidor nunca discrepan: `"all"` = lo tienes para todas las filas, puedes darlo con cualquier alcance; `"own"` = lo tienes solo para tus propias filas, solo puedes darlo con alcance `own`; `null` = no lo tienes, no se puede dar (dibuja el interruptor deshabilitado y di por qué).
@@ -396,6 +396,8 @@ No se agregó ningún permiso nuevo: quien puede editar la empresa (`organizatio
 
 Pruebas: `test/unit/BrandingRules.test.ts` (contraste, slug, imagen), `test/integration/OrganizationBranding.test.ts` (migración, relleno, slug único) y `test/e2e/OrganizationBranding.e2e.test.ts` (las rutas en los tres modos).
 
+Una empresa con marca blanca también puede abrir toda la aplicación en un dominio suyo: [3.9](#39-dominio-propio-21q).
+
 ### 3.7 Agencias: espacios de trabajo de clientes (2.1l.2)
 
 Una **agencia** es una empresa que le da a cada cliente un **espacio de trabajo**: una empresa propia, colgada de la agencia. Es el interruptor `TENANCY.SUB_ACCOUNTS` (`false` por defecto; solo modo `multi`) con un segundo interruptor, `TENANCY.SUB_ACCOUNT_BILLING` (`parent` o `each`, ver «¿Cuál elijo?» más abajo). Con el interruptor apagado **no existe nada**: cada ruta de esta sección responde `404` con `reason: "sub_accounts_off"` (antes de revisar el permiso, para que nadie se entere de nada), el contexto dice `standard` y ninguna fila cambia.
@@ -428,7 +430,7 @@ Después del traspaso el espacio ya no lo cubre la suscripción de la agencia, n
 
 **Marca.** Con `ORG_BRANDING: "white_label"` y las funciones de plan de la agencia, su marca (nombre visible, acento, «powered by», logo) cubre a sus espacios. Se **resuelve al leer**: un espacio nunca copia la llave del logo de la agencia. El logo propio del espacio gana si lo tiene. La ruta pública `logo_file` sigue sirviendo el logo de la agencia. Un espacio traspasado no hereda.
 
-**El resumen.** `GET /organization/clients/overview?page=&size=` es de solo lectura y paginado: un ítem por espacio (estado, miembros usados y límite, plan, si la agencia lo cubre, estado de la suscripción) y totales (clientes, miembros, por estado, por plan). Solo cuenta los hijos de la propia agencia.
+**El resumen.** `GET /organization/clients/overview?page=&size=` es de solo lectura y paginado: un ítem por espacio (estado, miembros usados y límite, plan, si la agencia lo cubre, estado de la suscripción) y totales (clientes, miembros, por estado, por plan). En `totals.by_status` cada espacio cuenta una vez, como `active`, `paused`, `suspended` o `closed`: uno en pausa no es uno activo. Solo cuenta los hijos de la propia agencia.
 
 **Rutas.** El permiso es siempre el de la empresa del token.
 
@@ -519,6 +521,86 @@ Por qué se hizo así: [ADR 0030](../adr/0030-agency-access-is-resolved-not-copi
 `GET /organization/get?id=` trae los mismos campos (una persona que lee su propia empresa ve el tipo que ve en `/me/organizations`). **Los miembros de cualquier empresa:** `GET /organization/console/{id}/members?q=&status=&page=&size=` (`organization.get_all`): nombre, correo, rol (`role_code` y el `role_name` que ve esa empresa), `status`, `suspended_reason` y `joined_at`, los más antiguos primero; sin `status`, los activos y suspendidos; `q` busca en el nombre, el apellido y el correo; `404` para un id que no existe. Nadie dentro de una empresa llega a estas rutas (`403`), ni siquiera el dueño de una agencia. `GET /subscriptions?organization_id=` (sección 3.5) da la suscripción de cualquier empresa.
 
 Pruebas: `test/e2e/PlanFit.e2e.test.ts` (la pausa y sus puertas, el intercambio, el traspaso de un espacio en pausa, el tipo para la agencia y para el cliente, la regla por defecto con `"all"` y `"none"`, la consola y su aislamiento) y `test/unit/PlanFit.test.ts`.
+
+### 3.9 Dominio propio (2.1q)
+
+**En una frase:** una empresa abre toda tu aplicación en una dirección suya, `app.acme.com`, con su logo y sus colores, y su gente nunca ve la tuya.
+
+**Un ejemplo.** Vendes un SaaS en `app.misaas.com`. La agencia *Acme* compra tu plan más alto, escribe `app.acme.com` en su página de marca, copia dos registros en el sitio donde compró su dominio y toca «Comprobar». Desde ese momento sus clientes entran en `https://app.acme.com`, ven el logo de Acme sin ningún «powered by», y las invitaciones que manda también se abren ahí.
+
+**Lo que hace el cliente**, una sola vez, en unos cinco minutos más lo que tarde el DNS (minutos, a veces horas):
+
+1. Escribe su dominio. Debe ser un **subdominio** (`app.acme.com`, `portal.acme.com`), no el principal (`acme.com`).
+2. Crea los **dos registros** que le muestra la aplicación, donde administra su dominio (Cloudflare, GoDaddy, Namecheap...):
+
+   | Tipo | Nombre | Valor | Para qué sirve |
+   |------|--------|-------|----------------|
+   | `CNAME` | `app.acme.com` | `domains.misaas.com` | Trae las visitas a tu aplicación. |
+   | `TXT` | `_tenshi-verify.app.acme.com` | un código largo | Demuestra que el dominio es suyo. |
+
+3. Toca «Comprobar». Si falta un registro o tiene otro valor, la aplicación dice cuál es y qué encontró.
+
+**Lo que se puede y lo que no:**
+
+| Se puede | No se puede (y por qué) |
+|----------|-------------------------|
+| Toda la aplicación en su dominio, con su logo, su color y su nombre | **El dominio principal** (`acme.com`): las reglas del DNS no permiten un CNAME ahí. Puede redirigir `acme.com` a `app.acme.com` en su proveedor. |
+| Sin «powered by» (`hide_powered_by`) | **Enviar correos desde su dominio**: hacen falta registros SPF y DKIM de cada cliente en tu proveedor de correo. El **nombre** del remitente es el suyo; la dirección sigue siendo la tuya. |
+| Los enlaces de sus invitaciones en su dominio | **Un dominio para la API**: la API tiene una sola dirección. Solo la aplicación (el front end) cambia de nombre. |
+| La misma gente, los mismos planes y permisos de siempre | **Una sola sesión para dos dominios**: el navegador guarda aparte la sesión de cada dirección. Quien entró en `app.misaas.com` vuelve a entrar en `app.acme.com`. |
+| Un espacio de cliente de una agencia que no tiene dominio propio usa el de su agencia en sus invitaciones | **El ingreso con Google, Apple... y el regreso de un pago** vuelven a tu dominio principal (`OAUTH.FRONTEND_REDIRECT_URL`, `PAYMENTS.RETURN_URL`): esos proveedores solo aceptan direcciones registradas de antemano. |
+
+Los correos de la cuenta (confirmarla, recuperar la contraseña) conservan tu dominio principal: la cuenta es de la persona, y puede estar en varias empresas.
+
+**Cómo lo enciendes:**
+
+1. `TENANCY.ORG_BRANDING: "white_label"`, `TENANCY.CUSTOM_DOMAINS: true` y `TENANCY.CUSTOM_DOMAIN_TARGET: "domains.misaas.com"` (el nombre al que apuntan tus clientes: créalo en **tu** DNS, apuntando al servidor de tu front end). El servidor no arranca si falta alguno o está mal, y dice cuál.
+2. Agrega la característica `custom_domain` a los planes que lo incluyen (junto a `white_label`). Sin ella: `402 feature_not_in_plan`. Sin el módulo de facturación decide solo el interruptor.
+3. Prepara el HTTPS, el punto que sigue.
+
+**HTTPS: ¿cuál elijo?** Cada dominio necesita su certificado (el candado). Tenshi no lo emite: lo hace lo que esté delante de tu aplicación, y **primero le pregunta a Tenshi**, para que nadie te haga pedir certificados de nombres que no son de un cliente. Hay tres formas habituales:
+
+| | Caddy | Cloudflare for SaaS | Vercel |
+|---|---|---|---|
+| Qué es | Un servidor web gratuito que consigue solo los certificados (Let's Encrypt) la primera vez que alguien abre cada dominio | La red de Cloudflare delante de tu aplicación, con «custom hostnames» | El hosting de tu front end, que agrega dominios a tu proyecto |
+| Costo | Gratis | Una cantidad de dominios gratis y luego un precio por cada uno (mira su página) | Incluido en los planes, con un límite (mira su página) |
+| Lo que escribes | Un archivo de 20 líneas ([despliegue](../DEPLOYMENT.md#dominios-propios-de-tus-clientes)) | Una llamada a su API por cada dominio | Una llamada a su API por cada dominio |
+| Elígelo cuando | Tienes un servidor propio (un VPS, Docker). **El más sencillo para empezar** | Ya usas Cloudflare, o necesitas protección contra ataques y velocidad en muchos países | Tu front end ya está en Vercel |
+
+Con Caddy no hay nada más que hacer. Con Cloudflare o Vercel, tu código escucha tres eventos y llama a su API: `organization.domain_verified` (agrega el dominio), `organization.domain_failed`, y `organization.updated` con el cambio `branding.custom_domain` (el cliente lo cambió o se fue: quita el anterior).
+
+**¿Es estándar de la industria?** Sí. Un subdominio con un CNAME más un registro TXT que demuestra de quién es, es como lo hacen Vercel, Shopify, Cloudflare for SaaS, HighLevel y la mayoría de los productos de marca blanca, y un certificado a pedido es como dan HTTPS los pequeños y medianos. La decisión y sus alternativas están en el [ADR 0032](../adr/0032-custom-domains-cname-txt-and-tls-outside.md).
+
+#### Los estados, y qué pasa cuando algo se rompe
+
+| `status` | Qué significa | ¿Abre la aplicación? |
+|----------|---------------|----------------------|
+| `pending` | Guardado, a la espera de su registro TXT | No |
+| `verified` | Demostrado | Sí, mientras lo permitan el interruptor, el plan y la empresa (`applied`) |
+| `failed` | Estaba demostrado y el registro faltó **3 días seguidos** | No |
+
+- **La revisión diaria.** El job `tenshi:custom-domains` (04:40) busca el registro TXT de cada dominio que se demostró alguna vez. Tres días seguidos sin él apagan el dominio (`failed`): ahora podría ser de otra persona. Un DNS que no contesta nunca cuenta, así que una falla de la red no apaga a nadie. Cuando el registro vuelve, la siguiente revisión enciende el dominio sola.
+- **Los avisos.** El dueño y los administradores reciben un aviso en la aplicación y un correo, en su idioma, cuando deja de funcionar (`CUSTOM_DOMAIN_FAILED`, con el registro que hay que volver a poner) y cuando funciona de nuevo (`CUSTOM_DOMAIN_RECOVERED`). No se avisa de un dominio que no se estaba usando (un plan más bajo).
+- **Bajar de plan o apagar el interruptor no borra nada.** El dominio queda guardado y deja de aplicarse (`applied: false`); vuelve a funcionar cuando vuelve el plan o el interruptor. Quitarlo siempre se puede, con cualquier plan.
+- **Dos empresas quieren el mismo dominio.** Gana quien controla el DNS. Si la otra empresa ya lo demostró: `409 domain_taken`. Si solo lo escribió, el `409` trae en `data.records` tu propio registro TXT: créalo, manda el dominio otra vez y es tuyo, ya comprobado. Así nadie puede apartar un dominio que no es suyo.
+- **El código del registro TXT es de la empresa** y no cambia: quitar el dominio y volver a ponerlo no necesita un registro nuevo.
+
+#### Las rutas
+
+| Ruta | Quién | Qué hace |
+|------|-------|----------|
+| `PUT /organization/branding/domain` | `organization.update` | `{ domain }`. Lo guarda como `pending` y responde la marca con los dos registros. `400` con el motivo en `errors[0].params.reason` (`root_domain`, `own_domain`, `reserved_name`, `ip_address`). |
+| `POST /organization/branding/domain/verify` | `organization.update` | Sin cuerpo. Pregunta al DNS ahora: `{ verified, custom_domain, check }`, donde `check.txt` y `check.cname` dicen `ok`, `missing`, `different` (con lo que encontró en `found`) o `unavailable`. Solo decide el TXT: el CNAME no se ve cuando el DNS del cliente usa un proxy. |
+| `DELETE /organization/branding/domain` | `organization.update` | Lo quita. |
+| `GET /organization/branding` | `organization.update` | Suma `custom_domain`: `enabled`, `included`, `domain`, `status`, `applied`, `url`, `target`, `records`, `verified_at`, `checked_at`, `failed_checks`. |
+| `GET /public/branding/by-domain?host=` | pública (API key, sin token) | Lo que pregunta tu front end cuando llega una visita a un host que no es el suyo: lo mismo que por slug, más el `slug`. |
+| `GET /public/tls/allowed?domain=` | pública (API key, sin token) | `200` si se puede emitir un certificado, `404` si no. |
+
+Con el interruptor apagado las tres primeras responden `404 custom_domains_off`. Las dos públicas responden el **mismo** `404` para un dominio que nadie tiene, uno pendiente o fallado, o uno cuya empresa está cerrada, suspendida, en pausa o en un plan sin él: un extraño no aprende nada. Dicen `Cache-Control: public, max-age=30`, así que tu front end puede guardar la respuesta 30 segundos. `GET /app/capabilities` trae `saas.custom_domains`.
+
+Un nombre se guarda en minúsculas, y uno con otras letras (`app.peluquería.com`) en su forma del DNS (Punycode). Nunca se aceptan: tu propio dominio y sus subdominios (los de `COMPANY.FRONT_END_HOST`, `COMPANY.BACKEND_HOST` y el destino), una IP, `localhost` ni las terminaciones reservadas (`.local`, `.internal`, `.test`...).
+
+Pruebas: `test/unit/CustomDomain.test.ts` (los nombres, la comprobación del DNS con un resolver inventado, los interruptores, los avisos y los enlaces) y `test/e2e/OrganizationDomain.e2e.test.ts` (guardar, comprobar y quitar, el 402, las rutas públicas, dos empresas y un dominio, las invitaciones, la revisión diaria). Ninguna prueba pregunta a un DNS real.
 
 ## 4. Por qué se hizo así
 

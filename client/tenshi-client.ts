@@ -769,7 +769,7 @@ export interface OrganizationBranding {
     level: string;
     applied: boolean;
     plan: string | null;
-    features: { branding: boolean; white_label: boolean };
+    features: { branding: boolean; white_label: boolean; custom_domain: boolean };
     name: string;
     display_name: string | null;
     accent_color: string | null;
@@ -777,8 +777,15 @@ export interface OrganizationBranding {
     slug: string | null;
     logo: { url: string; content_type: string; width: number; height: number } | null;
     on_accent: { color: string; ratio: number } | null;
+    custom_domain: OrganizationCustomDomain;
     limits: { logo: { max_bytes: number; min_pixels: number; max_pixels: number; content_types: Array<string> }; slug: { min_length: number; max_length: number; wait_days: number }; accent: { min_contrast: number; on_accent_min_contrast: number; light_background: string; dark_background: string } };
     logo_uploads_available: boolean;
+}
+
+export interface OrganizationDomainVerification {
+    verified: boolean;
+    custom_domain: OrganizationCustomDomain;
+    check: { txt: { result: string; name: string; expected: string; found: Array<string> }; cname: { result: string; name: string; expected: string; found: Array<string> } };
 }
 
 export interface OrganizationBrandingApplied {
@@ -810,7 +817,7 @@ export interface ClientAssignment {
 }
 
 export interface ClientOverview {
-    totals: { clients: number; by_status: Record<string, unknown>; paused: number; members: number; by_plan: Array<{ plan_code: string | null; plan_name: string | null; count: number }> };
+    totals: { clients: number; by_status: { active: number; paused: number; suspended: number; closed: number }; paused: number; members: number; by_plan: Array<{ plan_code: string | null; plan_name: string | null; count: number }> };
     items: Array<ClientOverviewItem>;
 }
 
@@ -990,6 +997,18 @@ export interface PlansList {
     payment_providers: Array<{ name: string; flows: Array<string>; renews_automatically: boolean; saves_card_for_trial: boolean; public_config: Record<string, unknown> | null }>;
 }
 
+export interface OrganizationBrandingByDomain {
+    display_name: string;
+    logo_url: string | null;
+    accent_color: string | null;
+    hide_powered_by: boolean;
+    slug: string | null;
+}
+
+export interface TlsAllowed {
+    allowed: boolean;
+}
+
 export interface SubscriptionRow {
     id: number;
     user_id: string;
@@ -1083,6 +1102,20 @@ export interface ClientOverviewItem {
     paused: boolean;
     paused_reason: string | null;
     created_date: string;
+}
+
+export interface OrganizationCustomDomain {
+    enabled: boolean;
+    included: boolean;
+    domain: string | null;
+    status: string | null;
+    applied: boolean;
+    url: string | null;
+    target: string | null;
+    records: Array<{ type: string; name: string; value: string }>;
+    verified_at: string | null;
+    checked_at: string | null;
+    failed_checks: number;
 }
 
 export interface PlanFitOver {
@@ -1263,7 +1296,7 @@ export class TenshiClient {
     }
 
     /** My runs of agents, the newest first */
-    getAiRuns(options?: { query?: { page?: number; size?: number; status?: string } }): Promise<ApiEnvelope<unknown>> {
+    getAiRuns(options?: { query?: { status?: string; page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/runs", options);
     }
 
@@ -1308,8 +1341,8 @@ export class TenshiClient {
     }
 
     /** What the backend offers (before the sign-in) */
-    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean; sub_account_billing: string }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
-        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; sub_accounts: boolean; sub_account_billing: string }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
+    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
+        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
     }
 
     /** GET /audit */
@@ -2207,6 +2240,21 @@ export class TenshiClient {
         return this.request<ApiEnvelope<OrganizationBranding>>("PUT", "/organization/branding", options);
     }
 
+    /** Save the custom domain of the active company (it waits for its TXT record) */
+    putOrganizationBrandingDomain(options: { body: { domain: string } }): Promise<ApiEnvelope<OrganizationBranding>> {
+        return this.request<ApiEnvelope<OrganizationBranding>>("PUT", "/organization/branding/domain", options);
+    }
+
+    /** Remove the custom domain of the active company */
+    deleteOrganizationBrandingDomain(): Promise<ApiEnvelope<OrganizationBranding>> {
+        return this.request<ApiEnvelope<OrganizationBranding>>("DELETE", "/organization/branding/domain");
+    }
+
+    /** Check the DNS records of the custom domain now */
+    postOrganizationBrandingDomainVerify(): Promise<ApiEnvelope<OrganizationDomainVerification>> {
+        return this.request<ApiEnvelope<OrganizationDomainVerification>>("POST", "/organization/branding/domain/verify");
+    }
+
     /** Set the logo from a finished upload of the person */
     postOrganizationBrandingLogo(options: { body: { upload_id: string } }): Promise<ApiEnvelope<OrganizationBranding>> {
         return this.request<ApiEnvelope<OrganizationBranding>>("POST", "/organization/branding/logo", options);
@@ -2243,27 +2291,27 @@ export class TenshiClient {
     }
 
     /** Assign a person of the agency to a client workspace */
-    postOrganizationClientsByIdAssignments(options: { params: { id: string }; query: { id: string }; body: { user_id: string } }): Promise<ApiEnvelope<Array<ClientAssignment>>> {
+    postOrganizationClientsByIdAssignments(options: { params: { id: string }; body: { user_id: string } }): Promise<ApiEnvelope<Array<ClientAssignment>>> {
         return this.request<ApiEnvelope<Array<ClientAssignment>>>("POST", "/organization/clients/{id}/assignments", options);
     }
 
     /** Remove the assignment of a person: their sessions in that workspace end at once */
-    deleteOrganizationClientsByIdAssignments(options: { params: { id: string }; query: { id: string; user_id: string } }): Promise<ApiEnvelope<Array<ClientAssignment>>> {
+    deleteOrganizationClientsByIdAssignments(options: { params: { id: string }; query: { user_id: string } }): Promise<ApiEnvelope<Array<ClientAssignment>>> {
         return this.request<ApiEnvelope<Array<ClientAssignment>>>("DELETE", "/organization/clients/{id}/assignments", options);
     }
 
     /** Pause a client workspace: nobody enters it, it does not count against client_workspaces, and nothing is deleted */
-    postOrganizationClientsByIdPause(options: { params: { id: string }; query: { id: string } }): Promise<ApiEnvelope<ClientWorkspace>> {
+    postOrganizationClientsByIdPause(options: { params: { id: string } }): Promise<ApiEnvelope<ClientWorkspace>> {
         return this.request<ApiEnvelope<ClientWorkspace>>("POST", "/organization/clients/{id}/pause", options);
     }
 
     /** Resume a paused client workspace (paused by hand or by the plan) */
-    postOrganizationClientsByIdResume(options: { params: { id: string }; query: { id: string } }): Promise<ApiEnvelope<ClientWorkspace>> {
+    postOrganizationClientsByIdResume(options: { params: { id: string } }): Promise<ApiEnvelope<ClientWorkspace>> {
         return this.request<ApiEnvelope<ClientWorkspace>>("POST", "/organization/clients/{id}/resume", options);
     }
 
     /** Hand a client workspace over to its client: a person of the client becomes its owner */
-    postOrganizationClientsByIdTransfer(options: { params: { id: string }; query: { id: string }; body: { email: string; user_id: string; confirm: string } }): Promise<ApiEnvelope<ClientWorkspace>> {
+    postOrganizationClientsByIdTransfer(options: { params: { id: string }; body: { email: string; user_id: string; confirm: string } }): Promise<ApiEnvelope<ClientWorkspace>> {
         return this.request<ApiEnvelope<ClientWorkspace>>("POST", "/organization/clients/{id}/transfer", options);
     }
 
@@ -2283,7 +2331,7 @@ export class TenshiClient {
     }
 
     /** The members of any company, for the platform console (name, email, role, state and its motive, when they joined) */
-    getOrganizationConsoleByIdMembers(options: { params: { id: string }; query: { id: string; q?: string; status?: string; page?: number; size?: number } }): Promise<ApiEnvelope<Array<ConsoleMember>>> {
+    getOrganizationConsoleByIdMembers(options: { params: { id: string }; query?: { q?: string; status?: string; page?: number; size?: number } }): Promise<ApiEnvelope<Array<ConsoleMember>>> {
         return this.request<ApiEnvelope<Array<ConsoleMember>>>("GET", "/organization/console/{id}/members", options);
     }
 
@@ -2303,7 +2351,7 @@ export class TenshiClient {
     }
 
     /** Every organization of the platform, with its members, plan, subscription state, credit balance, owner and kind */
-    getOrganizationGetAll(options?: { query?: { kind?: string; sort?: string; order?: string; q?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<OrganizationListRow>>> {
+    getOrganizationGetAll(options?: { query?: { kind?: string; page?: number; size?: number; sort?: string; order?: string; q?: string; status?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Array<OrganizationListRow>>> {
         return this.request<ApiEnvelope<Array<OrganizationListRow>>>("GET", "/organization/get_all", options);
     }
 
@@ -2557,6 +2605,16 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/prompts/{key}/versions/{version}/publish", options);
     }
 
+    /** PUBLIC: what a stranger sees of a company, by its custom domain */
+    getPublicBrandingByDomain(options: { query: { host: string } }): Promise<ApiEnvelope<OrganizationBrandingByDomain>> {
+        return this.request<ApiEnvelope<OrganizationBrandingByDomain>>("GET", "/public/branding/by-domain", options);
+    }
+
+    /** PUBLIC: whether a custom domain may get an HTTPS certificate */
+    getPublicTlsAllowed(options: { query: { domain: string } }): Promise<ApiEnvelope<TlsAllowed>> {
+        return this.request<ApiEnvelope<TlsAllowed>>("GET", "/public/tls/allowed", options);
+    }
+
     /** An answer from my documents, with its citations [n] checked by the code */
     postRagAsk(options: { body: { question: string; collection: string; k: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/rag/ask", options);
@@ -2668,7 +2726,7 @@ export class TenshiClient {
     }
 
     /** Change the plan, the end of the period, the cancel at period end or the status of a subscription (admin) */
-    putSubscriptionsById(options: { params: { id: string }; query: { id: string | number }; body: { plan_code: string; current_period_end: string; cancel_at_period_end: boolean; status: string } }): Promise<ApiEnvelope<SubscriptionRow>> {
+    putSubscriptionsById(options: { params: { id: string }; body: { plan_code: string; current_period_end: string; cancel_at_period_end: boolean; status: string } }): Promise<ApiEnvelope<SubscriptionRow>> {
         return this.request<ApiEnvelope<SubscriptionRow>>("PUT", "/subscriptions/{id}", options);
     }
 
@@ -2893,7 +2951,7 @@ export class TenshiClient {
     }
 
     /** Edit an endpoint (every field is optional) */
-    putWebhooksEndpointsById(options: { params: { id: string }; query: { id: string | number }; body: { url: string; events: Array<string>; description: string | null; is_active: boolean } }): Promise<ApiEnvelope<unknown>> {
+    putWebhooksEndpointsById(options: { params: { id: string }; body: { url: string; events: Array<string>; description: string | null; is_active: boolean } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("PUT", "/webhooks/endpoints/{id}", options);
     }
 

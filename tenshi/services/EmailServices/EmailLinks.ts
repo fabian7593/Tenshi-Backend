@@ -6,13 +6,40 @@ import { unsubscribeToken, unsubscribeUrl } from "tenshi/services/EmailServices/
 
     EMAIL.LINKS.MODE "frontend" (default): COMPANY.FRONT_END_HOST + the path of EMAIL.LINKS ({token} is replaced).
     EMAIL.LINKS.MODE "backend": the links of Tenshi 2.0 (the routes of this server), for a project without front end.
+
+    The links of the account (confirm it, the password, the email, the unsubscribe) always use the main domain. The invitation is the link
+    of a company, so companyLink() takes it to the custom domain of the company when it has one (2.1q, ADR 0032).
 */
 
-export type EmailLinkKind = "confirm_account" | "reset_password" | "confirm_email" | "unsubscribe" | "login" | "recover_user" | "accept_invitation" | "forgot_password" | "billing";
+export type EmailLinkKind = "confirm_account" | "reset_password" | "confirm_email" | "unsubscribe" | "login" | "recover_user" | "accept_invitation" | "forgot_password"
+    | "billing" | "plans" | "companies" | "brand";
+
+/** The pages of the front end the notices open: they live there in both modes, and need no token. */
+const NOTICE_PAGES = Object.freeze({ billing: "BILLING", plans: "PLANS", companies: "COMPANIES", brand: "BRAND" } as const);
 
 function join(base: string, path: string): string {
     const cleanBase = String(base ?? "").replace(/\/+$/, "");
     return cleanBase + (path.startsWith("/") || path === "" ? "" : "/") + path;
+}
+
+/**
+ * What a notification in the app opens for [url]: only the path ("/billing/plans") when the page is of the front end of the project, so the
+ * person stays on the address they are in (the main domain or the custom domain of a company); the full address otherwise.
+ */
+export function inAppUrl(url: string): string {
+    const front = String(ConfigManager.getInstance().getConfig().COMPANY.FRONT_END_HOST ?? "").replace(/\/+$/, "");
+    if (front === "" || (url !== front && !url.startsWith(front + "/"))) return url;
+    return url.slice(front.length) || "/";
+}
+
+/**
+ * [link], a link of a company, on [domain] (its custom domain): "https://app.acme.com" in place of COMPANY.FRONT_END_HOST, the path as it
+ * was. With no domain, or when the link is not of the front end, it stays as it is.
+ */
+export function companyLink(link: string, domain: string | null): string {
+    if (!domain) return link;
+    const path = inAppUrl(link);
+    return path === link && !link.startsWith("/") ? link : join(`https://${domain}`, path);
 }
 
 /** The link of [kind] for [token] (the token is encoded). Never throws. */
@@ -23,8 +50,11 @@ export function emailLink(kind: EmailLinkKind, token: string = ""): string {
     if (kind === "login") return links.LOGIN || config.COMPANY.LOGIN_URL;
     // "Recover your password": the page of the front end that asks for the email (without a front end, the login page)
     if (kind === "forgot_password") return links.MODE === "backend" ? (links.LOGIN || config.COMPANY.LOGIN_URL) : join(config.COMPANY.FRONT_END_HOST, links.FORGOT_PASSWORD);
-    // The page where the next period is paid lives in the front end in both modes (a project without one sets EMAIL.LINKS.BILLING to a full address)
-    if (kind === "billing") return /^https?:\/\//i.test(links.BILLING) ? links.BILLING : join(config.COMPANY.FRONT_END_HOST, links.BILLING);
+    // The pages of the notices live in the front end in both modes (a project without one sets EMAIL.LINKS.BILLING and the others to a full address)
+    if (kind === "billing" || kind === "plans" || kind === "companies" || kind === "brand") {
+        const page = links[NOTICE_PAGES[kind]];
+        return /^https?:\/\//i.test(page) ? page : join(config.COMPANY.FRONT_END_HOST, page);
+    }
     if (links.MODE === "backend") {
         const backend = (path: string) => join(config.COMPANY.BACKEND_HOST, path) + encoded;
         switch (kind) {

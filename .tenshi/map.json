@@ -590,7 +590,8 @@
           "tenshi/builtin/organization/routers/OrganizationInvitationRoutes.ts",
           "tenshi/builtin/organization/routers/OrganizationMemberRoutes.ts",
           "tenshi/builtin/organization/routers/OrganizationRoleRoutes.ts",
-          "tenshi/builtin/organization/routers/OrganizationRoutes.ts"
+          "tenshi/builtin/organization/routers/OrganizationRoutes.ts",
+          "tenshi/builtin/organization/routers/PublicDomainRoutes.ts"
         ],
         "controllers": [
           "tenshi/builtin/organization/controllers/AgencyController.ts",
@@ -605,12 +606,14 @@
           "tenshi/builtin/organization/services/AgencyPrivacy.ts",
           "tenshi/builtin/organization/services/AgencyService.ts",
           "tenshi/builtin/organization/services/AgencySessions.ts",
+          "tenshi/builtin/organization/services/DomainDns.ts",
           "tenshi/builtin/organization/services/InvitationService.ts",
           "tenshi/builtin/organization/services/MemberService.ts",
           "tenshi/builtin/organization/services/OrganizationBranding.ts",
           "tenshi/builtin/organization/services/OrganizationClosingService.ts",
           "tenshi/builtin/organization/services/OrganizationConsoleList.ts",
           "tenshi/builtin/organization/services/OrganizationCreation.ts",
+          "tenshi/builtin/organization/services/OrganizationDomain.ts",
           "tenshi/builtin/organization/services/OrganizationRoleService.ts",
           "tenshi/builtin/organization/services/OrganizationSeats.ts",
           "tenshi/builtin/organization/services/OrganizationService.ts",
@@ -796,6 +799,21 @@
         },
         {
           "method": "DELETE",
+          "path": "/organization/branding/domain",
+          "access": "organization.update"
+        },
+        {
+          "method": "PUT",
+          "path": "/organization/branding/domain",
+          "access": "organization.update"
+        },
+        {
+          "method": "POST",
+          "path": "/organization/branding/domain/verify",
+          "access": "organization.update"
+        },
+        {
+          "method": "DELETE",
           "path": "/organization/branding/logo",
           "access": "organization.update"
         },
@@ -918,6 +936,16 @@
           "method": "POST",
           "path": "/organization/suspend",
           "access": "organization.suspend"
+        },
+        {
+          "method": "GET",
+          "path": "/public/branding/by-domain",
+          "access": "public"
+        },
+        {
+          "method": "GET",
+          "path": "/public/tls/allowed",
+          "access": "public"
         }
       ],
       "events": [
@@ -933,6 +961,8 @@
         "organization.closing_canceled",
         "organization.closing_scheduled",
         "organization.created",
+        "organization.domain_failed",
+        "organization.domain_verified",
         "organization.invitation_accepted",
         "organization.invitation_created",
         "organization.invitation_resent",
@@ -1166,6 +1196,8 @@
         "organization.closed",
         "organization.closing_canceled",
         "organization.closing_scheduled",
+        "organization.domain_failed",
+        "organization.domain_verified",
         "organization.plan_fit_enforced",
         "organization.reactivated",
         "organization.suspended",

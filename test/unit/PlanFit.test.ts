@@ -1,6 +1,10 @@
 import { fitOf, overLimitMessage, PlanOverLimitError } from '@TenshiJS/billing/PlanFit';
 import { planSeatCuts, planSeatReturns, planWorkspacePauses, planWorkspaceReturns } from '@TenshiJS/builtin/organization/services/PlanFitEnforcement';
 import { memberPausedNotice, planFitPausedNotice, PLAN_FIT_NOTICES } from '@TenshiJS/builtin/notification/subscribers/PlanFitNotices';
+import { actionOf } from '@TenshiJS/builtin/notification/utils/NotificationAction';
+import { payloadOf } from '@TenshiJS/builtin/notification/utils/SystemNotice';
+import { emailLink } from '@TenshiJS/services/EmailServices/EmailLinks';
+import ConfigManager from '@TenshiJS/config/ConfigManager';
 
 /*
     2.1p (ADR 0031): the plan fit (what a company has active against a plan) and the pure planners of what is paused when a plan shrinks
@@ -75,19 +79,55 @@ describe('the planners of the plan fit', () => {
 
 describe('the notices of the plan fit', () => {
     it('the people who pay read what was paused, in English and in Spanish, with the button to the plans', () => {
-        const notice = planFitPausedNotice('Acme', 'Free', { invitations: 1, people: 2, workspaces: 0 }, 'org-1', 'https://app.example.com/billing');
+        const notice = planFitPausedNotice('Acme', 'Free', { invitations: 1, people: 2, workspaces: 0 }, 'org-1', 'https://app.example.com/billing/plans');
         expect(notice.code).toBe(PLAN_FIT_NOTICES.PAUSED);
         expect(notice.texts.en.message).toContain('the access of 2 people is on pause, 1 pending invitation canceled');
         expect(notice.texts.es.message).toContain('el acceso de 2 personas quedó en pausa, 1 invitación pendiente cancelada');
         expect(notice.texts.es.message).toContain('No se borró nada');
-        expect(notice.button?.url).toBe('https://app.example.com/billing');
+        expect(notice.button?.url).toBe('https://app.example.com/billing/plans');
         expect(planFitPausedNotice('Acme', 'Free', { invitations: 0, people: 0, workspaces: 2 }, 'org-1', '').button).toBeUndefined();
     });
 
     it('a suspended member reads that their access is on pause because of the plan of the company', () => {
-        const notice = memberPausedNotice('Acme', 'org-1');
+        const notice = memberPausedNotice('Acme', 'org-1', 'https://app.example.com/account/companies');
         expect(notice.code).toBe(PLAN_FIT_NOTICES.MEMBER_PAUSED);
         expect(notice.texts.es.subject).toBe('Tu acceso a Acme está en pausa por el plan de la empresa');
         expect(notice.payload).toEqual({ organization_id: 'org-1', reason: 'plan_limit' });
+        expect(notice.button).toEqual({ url: 'https://app.example.com/account/companies', label: expect.objectContaining({ en: 'See my companies', es: 'Ver mis empresas' }) });
+        expect(memberPausedNotice('Acme', 'org-1', '').button).toBeUndefined();
+    });
+
+    it('the bell gets the button of the notice: the page as a path of the front end, and its text in the language of the person', () => {
+        const config = ConfigManager.getInstance().getConfig();
+        const front = config.COMPANY.FRONT_END_HOST;
+        config.COMPANY.FRONT_END_HOST = 'https://app.example.com/';
+        try {
+            expect(emailLink('plans')).toBe('https://app.example.com/billing/plans');
+            expect(emailLink('companies')).toBe('https://app.example.com/account/companies');
+            expect(payloadOf(memberPausedNotice('Acme', 'org-1', emailLink('companies')), 'es')).toEqual(
+                { organization_id: 'org-1', reason: 'plan_limit', action_url: '/account/companies', action_text: 'Ver mis empresas' });
+            // A page that is not of the front end keeps its full address, and a notice without a button keeps its payload
+            expect(payloadOf(memberPausedNotice('Acme', 'org-1', 'https://other.example.com/x'), 'en')?.action_url).toBe('https://other.example.com/x');
+            expect(payloadOf(memberPausedNotice('Acme', 'org-1', ''), 'en')).toEqual({ organization_id: 'org-1', reason: 'plan_limit' });
+        } finally {
+            config.COMPANY.FRONT_END_HOST = front;
+        }
+    });
+});
+
+describe('the button of a notification (actionOf)', () => {
+    it('is the one of the template, else the one of the payload', () => {
+        expect(actionOf({ action_url: '/news', action_text: 'Read' }, { action_url: '/billing' })).toEqual({ action_url: '/news', action_text: 'Read' });
+        expect(actionOf({ action_url: null, action_text: null }, { action_url: '/billing', action_text: 'Open billing' })).toEqual({ action_url: '/billing', action_text: 'Open billing' });
+        expect(actionOf(null, JSON.stringify({ action_url: 'https://app.example.com/x' }))).toEqual({ action_url: 'https://app.example.com/x', action_text: null });
+        expect(actionOf(null, null)).toEqual({ action_url: null, action_text: null });
+    });
+
+    it('never takes another scheme nor another host written as a path from a payload', () => {
+        for (const url of ['javascript:alert(1)', '//evil.example.com', '/\\evil.example.com', 'data:text/html,x', 7, '']) {
+            expect(actionOf(null, { action_url: url, action_text: 'x' })).toEqual({ action_url: null, action_text: null });
+        }
+        expect(actionOf(null, 'not json')).toEqual({ action_url: null, action_text: null });
+        expect(actionOf(null, ['/billing'])).toEqual({ action_url: null, action_text: null });
     });
 });

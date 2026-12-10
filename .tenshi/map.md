@@ -13,7 +13,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | oauth | optional | - | 7 | 1 |
 | users | core | - | 11 | 1 |
 | roles | core | - | 11 | 3 |
-| organizations | optional, on by default | - | 59 | 7 |
+| organizations | optional, on by default | - | 64 | 7 |
 | udc | optional, on by default | - | 10 | 1 |
 | notification | optional, on by default | - | 17 | 2 |
 | logs | core | - | 2 | 1 |
@@ -186,12 +186,12 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
 
 - folder: `tenshi/builtin/organization`
 - module: OrganizationsModule.ts
-- routers: AgencyRoutes.ts, OrganizationBrandingRoutes.ts, OrganizationConsoleRoutes.ts, OrganizationInvitationRoutes.ts, OrganizationMemberRoutes.ts, OrganizationRoleRoutes.ts, OrganizationRoutes.ts
+- routers: AgencyRoutes.ts, OrganizationBrandingRoutes.ts, OrganizationConsoleRoutes.ts, OrganizationInvitationRoutes.ts, OrganizationMemberRoutes.ts, OrganizationRoleRoutes.ts, OrganizationRoutes.ts, PublicDomainRoutes.ts
 - controllers: AgencyController.ts, OrganizationBrandingController.ts, OrganizationConsoleController.ts, OrganizationController.ts, OrganizationInvitationController.ts, OrganizationMemberController.ts, OrganizationRoleController.ts
-- services: AgencyPrivacy.ts, AgencyService.ts, AgencySessions.ts, InvitationService.ts, MemberService.ts, OrganizationBranding.ts, OrganizationClosingService.ts, OrganizationConsoleList.ts, OrganizationCreation.ts, OrganizationRoleService.ts, OrganizationSeats.ts, OrganizationService.ts, OrganizationSuspensionService.ts, PendingInvitations.ts, PlanFitEnforcement.ts, SupportAccessService.ts
+- services: AgencyPrivacy.ts, AgencyService.ts, AgencySessions.ts, DomainDns.ts, InvitationService.ts, MemberService.ts, OrganizationBranding.ts, OrganizationClosingService.ts, OrganizationConsoleList.ts, OrganizationCreation.ts, OrganizationDomain.ts, OrganizationRoleService.ts, OrganizationSeats.ts, OrganizationService.ts, OrganizationSuspensionService.ts, PendingInvitations.ts, PlanFitEnforcement.ts, SupportAccessService.ts
 - repositories: OrganizationRepositories.ts
 - tests: test/unit/Tenancy.test.ts, test/e2e/Organizations.e2e.test.ts
-- events: organization.agency_access_changed, organization.agency_rule_changed, organization.client_assignment_changed, organization.client_created, organization.client_entered, organization.client_paused, organization.client_resumed, organization.client_transferred, organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.created, organization.invitation_accepted, organization.invitation_created, organization.invitation_resent, organization.invitation_revoked, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.plan_fit_enforced, organization.reactivated, organization.role_created, organization.role_deleted, organization.role_reset, organization.role_updated, organization.support_ended, organization.support_started, organization.suspended, organization.switched, organization.updated, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.renewed, subscription.updated
+- events: organization.agency_access_changed, organization.agency_rule_changed, organization.client_assignment_changed, organization.client_created, organization.client_entered, organization.client_paused, organization.client_resumed, organization.client_transferred, organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.created, organization.domain_failed, organization.domain_verified, organization.invitation_accepted, organization.invitation_created, organization.invitation_resent, organization.invitation_revoked, organization.member_added, organization.member_changed, organization.member_removed, organization.ownership_transferred, organization.plan_fit_enforced, organization.reactivated, organization.role_created, organization.role_deleted, organization.role_reset, organization.role_updated, organization.support_ended, organization.support_started, organization.suspended, organization.switched, organization.updated, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.renewed, subscription.updated
 - tables: organization_agency_rules, organization_client_assignments, organization_invitations, organization_members, organization_retired_slugs, organization_support_visits, organizations
 - routes (who may call them):
   - GET /me/client_workspaces [login]
@@ -228,6 +228,9 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
   - PUT /organization/agency_rules [organization.client_manage]
   - GET /organization/branding [organization.update]
   - PUT /organization/branding [organization.update]
+  - DELETE /organization/branding/domain [organization.update]
+  - PUT /organization/branding/domain [organization.update]
+  - POST /organization/branding/domain/verify [organization.update]
   - DELETE /organization/branding/logo [organization.update]
   - POST /organization/branding/logo [organization.update]
   - GET /organization/branding/logo_file/{file} [public]
@@ -253,6 +256,8 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
   - POST /organization/support_session/end [login]
   - GET /organization/support_visits [organization.update]
   - POST /organization/suspend [organization.suspend]
+  - GET /public/branding/by-domain [public]
+  - GET /public/tls/allowed [public]
 
 ## udc
 
@@ -287,7 +292,7 @@ Notifications and the notifications of each user
 - routers: NotificationRoutes.ts, UserNotificationRoutes.ts
 - controllers: NotificationController.ts, UserNotificationController.ts
 - tests: test/unit/NotificationUtils.test.ts, test/e2e/ModulesReview.e2e.test.ts
-- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.plan_fit_enforced, organization.reactivated, organization.suspended, payment.refunded, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.renewal_due, subscription.renewal_failed, subscription.renewed, subscription.resumed, subscription.trial_ending, user.registered
+- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.domain_failed, organization.domain_verified, organization.plan_fit_enforced, organization.reactivated, organization.suspended, payment.refunded, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.renewal_due, subscription.renewal_failed, subscription.renewed, subscription.resumed, subscription.trial_ending, user.registered
 - tables: notifications, user_notifications
 - routes (who may call them):
   - POST /Notification/add [notification.create]

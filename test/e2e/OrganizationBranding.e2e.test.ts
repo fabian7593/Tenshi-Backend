@@ -391,7 +391,7 @@ describeWithDb('e2e: branding of the company (basic and white label)', () => {
     it('the plan decides: basic only without white label (402), a plan with no branding applies nothing, and what was saved comes back with the plan', async () => {
         // B: branding yes, white label no
         const readB = await api().get('/organization/branding').set(as('ownerB'));
-        expect(readB.body.data).toEqual(expect.objectContaining({ mode: 'white_label', level: 'basic', features: { branding: true, white_label: false } }));
+        expect(readB.body.data).toEqual(expect.objectContaining({ mode: 'white_label', level: 'basic', features: { branding: true, white_label: false, custom_domain: false } }));
         expect((await putBranding('ownerB', { display_name: 'Beta', accent_color: '#0369a1' })).status).toBe(200);
         const refused = await putBranding('ownerB', { hide_powered_by: true });
         expect(refused.status).toBe(402);
@@ -407,7 +407,7 @@ describeWithDb('e2e: branding of the company (basic and white label)', () => {
         const down = await api().get('/organization/branding').set(as('ownerA'));
         expect(down.status).toBe(200);
         expect(down.body.data).toEqual(expect.objectContaining({
-            level: 'none', applied: false, features: { branding: false, white_label: false }, display_name: 'Café Ñandú', accent_color: '#0369a1', slug: 'cafe-a', hide_powered_by: true,
+            level: 'none', applied: false, features: { branding: false, white_label: false, custom_domain: false }, display_name: 'Café Ñandú', accent_color: '#0369a1', slug: 'cafe-a', hide_powered_by: true,
         }));
         expect(down.body.data.logo).not.toBeNull();
         expect((await api().get('/me/context').set(as('memberA'))).body.data.branding).toBeNull();

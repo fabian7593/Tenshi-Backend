@@ -76,7 +76,7 @@ describeWithDb('e2e: GET /app/capabilities', () => {
         expect(off.saas).toEqual({
             shape: 'personal', signup_creates_organization: false, users_can_create_organizations: false, max_owned_organizations: config.TENANCY.MAX_OWNED_ORGANIZATIONS,
             seats: false, org_custom_roles: false, members_direct_add: false, support_access: 'off',
-            support_session_minutes: config.TENANCY.SUPPORT_SESSION_MINUTES, org_branding: 'off', sub_accounts: false, sub_account_billing: 'parent',
+            support_session_minutes: config.TENANCY.SUPPORT_SESSION_MINUTES, org_branding: 'off', custom_domains: false, sub_accounts: false, sub_account_billing: 'parent',
         });
         // 2.1s: the active languages, the default one first (what a language picker shows)
         expect(off.languages).toEqual(['en', 'es', 'pt-BR', 'zh-CN', 'ja']);

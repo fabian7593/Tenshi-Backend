@@ -399,6 +399,12 @@ export interface EmailLinksConfig {
     FORGOT_PASSWORD: string;
     /** The page of the front end where the customer pays the next period (the notice "your plan renews on..."; no token) */
     BILLING: string;
+    /** The page of the front end that compares the plans (the notice "what did not fit your plan is on pause"; no token) */
+    PLANS: string;
+    /** The page of the front end with the companies of the person (the notice "your access to X is on pause"; no token) */
+    COMPANIES: string;
+    /** The page of the front end with the brand and the custom domain of the company (the notices of the custom domain; no token) */
+    BRAND: string;
 }
 
 /** The durable job queue in the database (table jobs, see tenshi/queue). Every key is read live. */
@@ -1084,6 +1090,14 @@ export interface TenancyConfig {
     /** The branding of a company: "off", "basic" or "white_label" (see OrganizationBranding.ts) */
     ORG_BRANDING: "off" | "basic" | "white_label";
     /**
+     * 2.1q, the custom domain of a company (app.acme.com opens the app with its brand; default false). Only with ORG_BRANDING "white_label"
+     * and a CUSTOM_DOMAIN_TARGET: the start refuses it otherwise. The plan of the company needs the feature custom_domain. Turned off, the
+     * domains stay saved and stop applying.
+     */
+    CUSTOM_DOMAINS: boolean;
+    /** 2.1q: the name the customers point their CNAME to ("domains.mysaas.com"): it answers with the front end (see DEPLOYMENT.md) */
+    CUSTOM_DOMAIN_TARGET: string;
+    /**
      * The agency shape (2.1l.2): a company may create client workspaces under it (organizations with parent_id), give its team access to
      * them with rules and hand one over to its client (default false: none of it exists and nothing changes for any company).
      */
@@ -1602,6 +1616,7 @@ export function normalizeConfig(config: any): AppConfig {
         CONFIRM_EMAIL: text(links.CONFIRM_EMAIL, "/confirm-email/{token}"), UNSUBSCRIBE: text(links.UNSUBSCRIBE, "/unsubscribe/{token}"),
         LOGIN: text(links.LOGIN, ""), ACCEPT_INVITATION: text(links.ACCEPT_INVITATION, "/accept-invitation/{token}"),
         FORGOT_PASSWORD: text(links.FORGOT_PASSWORD, "/forgot-password"), BILLING: text(links.BILLING, "/billing"),
+        PLANS: text(links.PLANS, "/billing/plans"), COMPANIES: text(links.COMPANIES, "/account/companies"), BRAND: text(links.BRAND, "/org/brand"),
     };
 
     // AI: off unless the configuration turns it on (older configs have no AI section)
@@ -1941,6 +1956,9 @@ export const SECURITY_ROUTES_WITHOUT_JWT: ReadonlyArray<string> = Object.freeze(
     // 2.1l.1: the branding of a white label company for its sign-in page (the API key still applies), and its logo as an image
     "/organization/branding/public",
     "/organization/branding/logo_file/:file",
+    // 2.1q: the brand of a company by its custom domain, and whether that domain may get an HTTPS certificate (the API key still applies)
+    "/public/branding/by-domain",
+    "/public/tls/allowed",
     // The link of the email of a change of email (POST /me/email): the token of the link is the proof
     "/me/email/confirm/:token",
     // The links of the emails of news (unsubscribe in one click, RFC 8058; the signed token is the proof) and the
@@ -2165,6 +2183,9 @@ export function normalizeTenancyConfig(raw: unknown, roles: RolesConfig): Tenanc
         SUPPORT_ACCESS: ["off", "read", "write"].includes(String(tenancy.SUPPORT_ACCESS)) ? tenancy.SUPPORT_ACCESS as TenancyConfig["SUPPORT_ACCESS"] : "read",
         SUPPORT_SESSION_MINUTES: Math.min(480, Math.max(5, Math.floor(positiveNumber(tenancy.SUPPORT_SESSION_MINUTES, 60)))),
         ORG_BRANDING: ["off", "basic", "white_label"].includes(String(tenancy.ORG_BRANDING)) ? tenancy.ORG_BRANDING as TenancyConfig["ORG_BRANDING"] : "off",
+        CUSTOM_DOMAINS: flag(tenancy.CUSTOM_DOMAINS, false),
+        // Kept as written (lower case, no final dot): the start refuses one that is not a host name (tenancyProblems)
+        CUSTOM_DOMAIN_TARGET: typeof tenancy.CUSTOM_DOMAIN_TARGET === "string" ? tenancy.CUSTOM_DOMAIN_TARGET.trim().toLowerCase().replace(/\.$/, "") : "",
         SUB_ACCOUNTS: flag(tenancy.SUB_ACCOUNTS, false),
         // Like MODE, an unknown value stays as it was written (in lower case): the start refuses it (tenancyProblems) instead of
         // quietly choosing who pays for a typo

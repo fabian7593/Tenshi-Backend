@@ -225,14 +225,15 @@ function requestBodyOf(route: DocumentedRoute, context: BuildContext): Record<st
 /** The parameters (path and query) of a route. */
 function parametersOf(route: DocumentedRoute, context: BuildContext): Array<Record<string, any>> {
     const parameters: Array<Record<string, any>> = route.pathParams.map(name => ({
-        name, in: "path", required: true, schema: { type: "string" },
+        name, in: "path", required: true, schema: route.description?.path?.[name] ?? { type: "string" },
     }));
     const query = new Map<string, { schema: JsonSchema; required: boolean }>();
-    if (route.idInQuery) query.set("id", { schema: { type: ["string", "integer"] }, required: true });
-    if (route.paged) {
+    const addPages = () => {
         query.set("page", { schema: { type: "integer", minimum: 1, default: context.config.HTTP_REQUEST.PAGE_OFFSET }, required: false });
         query.set("size", { schema: { type: "integer", minimum: 1, maximum: context.config.SERVER.MAX_PAGE_SIZE, default: context.config.HTTP_REQUEST.PAGE_SIZE }, required: false });
-    }
+    };
+    if (route.idInQuery) query.set("id", { schema: { type: ["string", "integer"] }, required: true });
+    if (route.paged) addPages();
     // What the route read from the query when it was built (filters)
     for (const field of route.queryFields) {
         if (!query.has(field) && !route.pathParams.includes(field)) query.set(field, { schema: { type: "string" }, required: false });
@@ -241,7 +242,11 @@ function parametersOf(route: DocumentedRoute, context: BuildContext): Array<Reco
     if (route.description?.query) {
         query.clear();
         const requiredNames = route.description.queryRequired ?? [];
-        for (const [field, schema] of Object.entries(route.description.query)) query.set(field, { schema, required: requiredNames.includes(field) });
+        // A name of the path is documented there only (describe({ path })): asking for it twice confuses a generated client
+        for (const [field, schema] of Object.entries(route.description.query)) {
+            if (!route.pathParams.includes(field)) query.set(field, { schema, required: requiredNames.includes(field) });
+        }
+        if (route.paged) addPages();
     }
     // The list convention the route allows: sort, order, q and its filters (tenshi/generics/ListQuery.ts)
     if (route.listSpec !== null) {
@@ -301,6 +306,7 @@ function responsesOf(route: DocumentedRoute, secured: boolean, hasParameters: bo
     if (route.permission !== null || route.roleModule !== null) add(403);
     if (route.pathParams.length > 0 || route.idInQuery) add(404);
     if (route.credits !== null || route.creditAction !== null) add(402);
+    for (const code of route.description?.errors ?? []) add(code);
     add(429);
     add(500);
     return Object.fromEntries(Object.entries(responses).sort((a, b) => Number(a[0]) - Number(b[0])));

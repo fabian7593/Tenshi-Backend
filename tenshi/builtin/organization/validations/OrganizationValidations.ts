@@ -44,6 +44,9 @@ export type OrganizationRuleCode =
     | "low_contrast"          // 400: the accent color does not reach the contrast of WCAG AA (data.details says which theme)
     | "slug_taken"            // 409: another company has that slug
     | "slug_retired"          // 409: another company gave that slug up not long ago and it waits (data.available_at)
+    | "custom_domains_off"    // 404: TENANCY.CUSTOM_DOMAINS is off, so the routes of the custom domain do not exist
+    | "domain_taken"          // 409: another company has that domain (data.records: how to prove it is yours, when nobody proved it yet)
+    | "domain_not_set"        // 409: there is no custom domain to verify
     | "sub_accounts_off"      // 404: TENANCY.SUB_ACCOUNTS is off, so the routes of the agencies do not exist
     | "client_workspaces_limit" // 402: the plan of the agency has no free "client_workspaces" (data: limit, used, plan, upgrade_available)
     | "agency_member"         // 409: the person belongs to the agency that owns this workspace: they enter through it, never as a member of it

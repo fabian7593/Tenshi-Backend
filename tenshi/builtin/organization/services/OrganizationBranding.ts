@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
 import { Readable } from "stream";
 import { config } from "@TenshiJS/index";
-import { Organization } from "@TenshiJS/entity/Organization";
+import { CustomDomainStatus, Organization } from "@TenshiJS/entity/Organization";
 import { EventContext } from "@TenshiJS/events/TenshiEvents";
 import { eventBus } from "@TenshiJS/events/EventBus";
 import { fieldError } from "@TenshiJS/errors/FieldErrors";
@@ -18,6 +18,7 @@ import { agencyEnabled } from "@TenshiJS/tenancy/AgencyAccess";
 import { ACCENT_MIN_CONTRAST, AccentContrast, BRANDING_BACKGROUNDS, ON_ACCENT_MIN_CONTRAST, accentContrast } from "@TenshiJS/tenancy/BrandingContrast";
 import { IMAGE_CONTENT_TYPES, imageInfoOf } from "@TenshiJS/tenancy/ImageInfo";
 import { SLUG_MAX, SLUG_MIN, stableSlugFor } from "@TenshiJS/tenancy/OrgSlug";
+import { DomainRecord, domainRecords } from "@TenshiJS/tenancy/CustomDomain";
 import { OrganizationRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
 import { OrganizationRuleError, organizationRule } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 import { BrandingChange } from "@TenshiJS/builtin/organization/validations/OrganizationBrandingValidations";
@@ -37,6 +38,9 @@ import { planOf } from "@TenshiJS/builtin/organization/services/OrganizationSeat
     The agency shape (2.1l.2): with white label, the brand of an agency covers its client workspaces (the ones it still owns). The brand is
     RESOLVED AT READ TIME from the row of the agency: nothing of it is copied into a workspace (never its logo key: the file of a logo is
     deleted when the agency replaces it). A logo of the workspace itself is optional and wins when it has one.
+
+    The custom domain (2.1q) is part of the white label, with a switch (TENANCY.CUSTOM_DOMAINS) and a plan feature (custom_domain) of its own:
+    here is what it shows and when it applies; OrganizationDomain.ts saves it, proves it and checks it every day.
 
     Without the module billing there are no plans: the switch alone decides. What a company saved is always kept; a level that is
     lower than the one it was saved with only stops applying it (nothing is erased), and bringing the level back applies it again.
@@ -69,9 +73,12 @@ export class BrandingContrastError extends OrganizationRuleError {
     }
 }
 
+/** The features of a plan the brand of a company needs. */
+export type BrandingFeature = "branding" | "white_label" | "custom_domain";
+
 /** The plan of the company does not include [feature]. */
 export class BrandingPlanError extends OrganizationRuleError {
-    constructor(public readonly feature: "branding" | "white_label", public readonly plan: string | null, public readonly upgradeAvailable: boolean) {
+    constructor(public readonly feature: BrandingFeature, public readonly plan: string | null, public readonly upgradeAvailable: boolean) {
         super("feature_not_in_plan", `The plan "${plan ?? ""}" does not include ${feature}: move to a plan that does`);
     }
 }
@@ -89,7 +96,7 @@ export interface BrandingAccess {
     mode: BrandingMode;
     level: BrandingLevel;
     plan: string | null;
-    features: { branding: boolean; white_label: boolean };
+    features: Record<BrandingFeature, boolean>;
 }
 
 /** The mode of the switch, "off" when the app is not multi-tenant. */
@@ -100,23 +107,78 @@ export function brandingMode(): BrandingMode {
 /** The level of [organizationId] now (see the table at the top). */
 export async function brandingAccessOf(organizationId: string): Promise<BrandingAccess> {
     const mode = brandingMode();
-    if (mode === "off") return { mode, level: "none", plan: null, features: { branding: false, white_label: false } };
+    if (mode === "off") return { mode, level: "none", plan: null, features: { branding: false, white_label: false, custom_domain: false } };
     let plan: string | null = null;
     let branding = true;
     let whiteLabel = true;
+    let customDomain = true;
     if (isModuleActive("billing")) {
         plan = await planOf(organizationId);
         // The plan is read first: it refreshes the cache of the plans, where the features are
         await getPlan(plan);
         branding = isFeatureEnabled("branding", null, plan);
         whiteLabel = isFeatureEnabled("white_label", null, plan);
+        customDomain = isFeatureEnabled("custom_domain", null, plan);
     }
     const level: BrandingLevel = mode === "white_label" && whiteLabel ? "white_label" : branding ? "basic" : "none";
-    return { mode, level, plan, features: { branding, white_label: whiteLabel } };
+    return { mode, level, plan, features: { branding, white_label: whiteLabel, custom_domain: customDomain } };
+}
+
+/** Whether the app offers custom domains (TENANCY.CUSTOM_DOMAINS, part of the white label). */
+export function customDomainsOn(): boolean {
+    return brandingMode() === "white_label" && config.TENANCY.CUSTOM_DOMAINS === true;
+}
+
+/** Whether the custom domain of [row] opens the app now: proved, of a company that works, and allowed by the switch and the plan ([access]). */
+export function domainApplies(row: Organization, access: BrandingAccess): boolean {
+    return customDomainsOn() && access.level === "white_label" && access.features.custom_domain && row.custom_domain !== null && row.custom_domain_status === "verified" &&
+        row.status === "active" && (row.paused_at === null || row.paused_at === undefined);
+}
+
+/** What the answers show of the custom domain of a company. */
+export interface CustomDomainView {
+    /** The app offers it (TENANCY.CUSTOM_DOMAINS) */
+    enabled: boolean;
+    /** The plan of the company includes it */
+    included: boolean;
+    domain: string | null;
+    status: CustomDomainStatus | null;
+    /** It opens the app now */
+    applied: boolean;
+    url: string | null;
+    /** The name the CNAME points to (null with the switch off) */
+    target: string | null;
+    /** The DNS records the customer creates (empty without a domain) */
+    records: DomainRecord[];
+    verified_at: string | null;
+    checked_at: string | null;
+    /** How many daily checks in a row did not find the TXT record */
+    failed_checks: number;
+}
+
+const isoOf = (date: Date | string | null | undefined): string | null => (date === null || date === undefined ? null : new Date(date).toISOString());
+
+/** The custom domain of [row] as the answers show it. */
+export function customDomainView(row: Organization, access: BrandingAccess): CustomDomainView {
+    const applied = domainApplies(row, access);
+    const target = config.TENANCY.CUSTOM_DOMAIN_TARGET;
+    return {
+        enabled: customDomainsOn(),
+        included: access.level === "white_label" && access.features.custom_domain,
+        domain: row.custom_domain ?? null,
+        status: row.custom_domain ? row.custom_domain_status ?? null : null,
+        applied,
+        url: applied ? `https://${row.custom_domain}` : null,
+        target: customDomainsOn() ? target : null,
+        records: row.custom_domain && customDomainsOn() ? domainRecords(row.custom_domain, row.custom_domain_token ?? "", target) : [],
+        verified_at: row.custom_domain ? isoOf(row.custom_domain_verified_at) : null,
+        checked_at: row.custom_domain ? isoOf(row.custom_domain_checked_at) : null,
+        failed_checks: Number(row.custom_domain_failures ?? 0),
+    };
 }
 
 /** Whether another plan for sale includes [feature] (then the answer can offer a change of plan). */
-async function upgradeAvailableFor(feature: "branding" | "white_label", current: string | null): Promise<boolean> {
+export async function upgradeAvailableFor(feature: BrandingFeature, current: string | null): Promise<boolean> {
     if (!isModuleActive("billing")) return false;
     return (await planCatalog()).plans.some(plan => plan.code !== current && isPurchasable(plan) && plan.features.includes(feature));
 }
@@ -166,7 +228,7 @@ export interface BrandingView {
     level: BrandingLevel;
     applied: boolean;
     plan: string | null;
-    features: { branding: boolean; white_label: boolean };
+    features: Record<BrandingFeature, boolean>;
     name: string;
     display_name: string | null;
     accent_color: string | null;
@@ -174,6 +236,7 @@ export interface BrandingView {
     slug: string | null;
     logo: { url: string; content_type: string; width: number; height: number } | null;
     on_accent: { color: string; ratio: number } | null;
+    custom_domain: CustomDomainView;
     limits: {
         logo: { max_bytes: number; min_pixels: number; max_pixels: number; content_types: string[] };
         slug: { min_length: number; max_length: number; wait_days: number };
@@ -188,7 +251,7 @@ export class OrganizationBrandingService {
                 private readonly uploads: UploadRepository = new UploadRepository()) {}
 
     /** The row of the company while it is not closed (a missing or deleted one is a 404, a closed one a 409). */
-    private async liveRow(id: string): Promise<Organization> {
+    async liveRow(id: string): Promise<Organization> {
         const row = await this.organizations.findBranding(id);
         if (row === null) throw notFound();
         if (row.status === "closed") throw organizationRule("organization_closed", ConstMessagesJson.ORGANIZATION_IS_CLOSED);
@@ -196,7 +259,7 @@ export class OrganizationBrandingService {
     }
 
     /** The switch is on and the plan includes the feature, or the rule error that says which one is missing. */
-    private async requireLevel(id: string, needed: "basic" | "white_label"): Promise<BrandingAccess> {
+    async requireLevel(id: string, needed: "basic" | "white_label"): Promise<BrandingAccess> {
         const access = await brandingAccessOf(id);
         if (access.mode === "off") throw new OrganizationRuleError("branding_off", "Company branding is turned off (TENANCY.ORG_BRANDING)");
         if (needed === "white_label" && access.mode !== "white_label") {
@@ -231,6 +294,7 @@ export class OrganizationBrandingService {
             slug: row.slug ?? null,
             logo: url === null ? null : { url, content_type: String(row.logo_content_type), width: Number(row.logo_width), height: Number(row.logo_height) },
             on_accent: onAccent === null ? null : { color: onAccent.color, ratio: onAccent.ratio },
+            custom_domain: customDomainView(row, access),
             limits: {
                 logo: { ...LOGO_LIMITS, content_types: [...LOGO_LIMITS.content_types] },
                 slug: { min_length: SLUG_MIN, max_length: SLUG_MAX, wait_days: BRANDING_SLUG_WAIT_DAYS },
@@ -389,7 +453,11 @@ export class OrganizationBrandingService {
     async publicBySlug(slug: string): Promise<AppliedBranding | null> {
         if (brandingMode() !== "white_label") return null;
         const row = await this.organizations.findBySlug(slug);
-        if (row === null || row.status === "closed") return null;
+        return row === null || row.status === "closed" ? null : this.publicOf(row);
+    }
+
+    /** What a stranger may see of [row] (found by its slug or by its custom domain), or null when white label does not apply to it. */
+    async publicOf(row: Organization): Promise<AppliedBranding | null> {
         const access = await brandingAccessOf(row.id);
         // A client workspace answers with the brand of its agency (2.1l.2); the same 404 as always when nothing applies
         const agency = await this.providerOf(row);
@@ -414,7 +482,7 @@ export class OrganizationBrandingService {
      * The agency whose brand covers the client workspace [row]: the workspace has an agency that it still belongs to (not handed over), the
      * switch is white_label and the agency itself has white label by its plan. null: the workspace uses its own branding.
      */
-    private async providerOf(row: Organization): Promise<Organization | null> {
+    async providerOf(row: Organization): Promise<Organization | null> {
         if (!agencyEnabled() || brandingMode() !== "white_label") return null;
         if (!row.parent_id || (row.transferred_at !== null && row.transferred_at !== undefined)) return null;
         const agency = await this.organizations.findBranding(row.parent_id);

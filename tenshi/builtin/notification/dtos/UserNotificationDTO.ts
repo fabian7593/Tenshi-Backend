@@ -1,6 +1,7 @@
 
 import {  Request, IAdapterFromBody } from "@TenshiJS/modules/index";
 import { Notification, UserNotification } from '@TenshiJS/builtin/notification/index';
+import { actionOf } from '@TenshiJS/builtin/notification/utils/NotificationAction';
 
 /** The id of a relation (a loaded user, or the id itself), never the whole row (it has the password hash). */
 function relationId(value: any): string | null {
@@ -91,7 +92,7 @@ export default  class UserNotificationDTO implements IAdapterFromBody{
             another_message: entity.another_message ?? notification?.another_message ?? null,
             notification_message: entity.notification_message ?? notification?.notification_message ?? null,
             subject: entity.subject ?? notification?.subject ?? null,
-            action_url: notification?.action_url ?? null,
+            action_url: actionOf(notification, entity.payload).action_url,
             created_date: entity.created_date,
         };
     }

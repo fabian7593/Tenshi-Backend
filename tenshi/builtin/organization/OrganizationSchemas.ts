@@ -298,29 +298,94 @@ export const SUPPORT_VISIT = namedSchema("OrganizationSupportVisit", {
     },
 });
 
+const APPLIED_FIELDS = {
+    display_name: text("The name the company shows: its display name, or its name"),
+    logo_url: maybeText("The address of the logo (relative to the API: GET it with no token); null: no logo"),
+    accent_color: maybeText("#rrggbb; null: the color of the SaaS"),
+    hide_powered_by: { type: "boolean", description: "true: hide the brand of the SaaS (white label only)" },
+};
+
 /** The branding that applies (what GET /me/context branding and the public read answer). */
 export const BRANDING_APPLIED = namedSchema("OrganizationBrandingApplied", {
-    type: "object", required: ["display_name", "logo_url", "accent_color", "hide_powered_by"],
-    properties: {
-        display_name: text("The name the company shows: its display name, or its name"),
-        logo_url: maybeText("The address of the logo (relative to the API: GET it with no token); null: no logo"),
-        accent_color: maybeText("#rrggbb; null: the color of the SaaS"),
-        hide_powered_by: { type: "boolean", description: "true: hide the brand of the SaaS (white label only)" },
-    },
+    type: "object", required: ["display_name", "logo_url", "accent_color", "hide_powered_by"], properties: APPLIED_FIELDS,
+});
+
+/** GET /public/branding/by-domain: the same, plus the slug of the company. */
+export const BRANDING_BY_DOMAIN = namedSchema("OrganizationBrandingByDomain", {
+    type: "object", required: ["display_name", "logo_url", "accent_color", "hide_powered_by", "slug"],
+    properties: { ...APPLIED_FIELDS, slug: maybeText("The slug of the company (its sign-in page on the main domain is /o/{slug}/sign-in)") },
+});
+
+/** GET /public/tls/allowed: only its 200 says yes. */
+export const TLS_ALLOWED = namedSchema("TlsAllowed", {
+    type: "object", required: ["allowed"], properties: { allowed: { type: "boolean", description: "Always true: a domain that may not is a 404" } },
 });
 
 const BRANDING_FEATURES = {
-    type: "object", required: ["branding", "white_label"],
+    type: "object", required: ["branding", "white_label", "custom_domain"],
     properties: {
         branding: { type: "boolean", description: "The plan of the company includes the feature branding (without the module billing: true)" },
         white_label: { type: "boolean", description: "The plan of the company includes the feature white_label (without the module billing: true)" },
+        custom_domain: { type: "boolean", description: "The plan of the company includes the feature custom_domain (without the module billing: true)" },
     },
 };
+
+/** The custom domain of a company (a block of the branding). */
+export const CUSTOM_DOMAIN = namedSchema("OrganizationCustomDomain", {
+    type: "object", required: ["enabled", "included", "domain", "status", "applied", "url", "target", "records", "verified_at", "checked_at", "failed_checks"],
+    properties: {
+        enabled: { type: "boolean", description: "The app offers custom domains (TENANCY.CUSTOM_DOMAINS): show the form only then" },
+        included: { type: "boolean", description: "The plan of the company includes it (white_label and custom_domain); false: offer a change of plan" },
+        domain: maybeText("app.acme.com (lower case, Punycode); null: none. It is kept when the plan or the switch stop applying it"),
+        status: {
+            type: ["string", "null"], enum: ["pending", "verified", "failed", null],
+            description: "pending: waiting for its TXT record; verified: proved; failed: it was proved and the TXT record has been missing for 3 days in a row, so it stopped working",
+        },
+        applied: { type: "boolean", description: "The domain opens the app now: verified, and the switch, the plan and the company allow it" },
+        url: maybeText("https://{domain} while it applies; null otherwise"),
+        target: maybeText("The name the CNAME points to (TENANCY.CUSTOM_DOMAIN_TARGET); null with the switch off"),
+        records: {
+            type: "array", description: "The two DNS records to create where the domain is managed (empty without a domain)",
+            items: {
+                type: "object", required: ["type", "name", "value"],
+                properties: { type: { type: "string", enum: ["CNAME", "TXT"] }, name: text("The full name of the record"), value: text() },
+            },
+        },
+        verified_at: maybeDate("When it was proved"),
+        checked_at: maybeDate("The last check"),
+        failed_checks: { type: "integer", description: "How many daily checks in a row did not find the TXT record (3: failed)" },
+    },
+});
+
+const RECORD_CHECK = (description: string) => ({
+    type: "object", required: ["result", "name", "expected", "found"], description,
+    properties: {
+        result: { type: "string", enum: ["ok", "missing", "different", "unavailable"], description: "missing: there is no such record; different: it has another value (see found); unavailable: the DNS did not answer, try again" },
+        name: text("The full name of the record"), expected: text("The value it must have"),
+        found: { type: "array", items: text(), description: "The values it has now (5 at most)" },
+    },
+});
+
+/** POST /organization/branding/domain/verify: what the DNS says now. */
+export const DOMAIN_VERIFICATION = namedSchema("OrganizationDomainVerification", {
+    type: "object", required: ["verified", "custom_domain", "check"],
+    properties: {
+        verified: { type: "boolean", description: "The TXT record has the value: the domain is proved" },
+        custom_domain: CUSTOM_DOMAIN,
+        check: {
+            type: "object", required: ["txt", "cname"],
+            properties: {
+                txt: RECORD_CHECK("The proof: it decides"),
+                cname: RECORD_CHECK("Where the visits go: it only informs (a proxy hides it, and the domain still works)"),
+            },
+        },
+    },
+});
 
 /** GET and PUT /organization/branding, and the logo routes: what the company saved, what applies now and the limits. */
 export const ORGANIZATION_BRANDING = namedSchema("OrganizationBranding", {
     type: "object",
-    required: ["mode", "level", "applied", "plan", "features", "name", "display_name", "accent_color", "hide_powered_by", "slug", "logo", "on_accent", "limits", "logo_uploads_available"],
+    required: ["mode", "level", "applied", "plan", "features", "name", "display_name", "accent_color", "hide_powered_by", "slug", "logo", "on_accent", "custom_domain", "limits", "logo_uploads_available"],
     properties: {
         mode: { type: "string", enum: ["basic", "white_label"], description: "TENANCY.ORG_BRANDING (the routes answer 404 branding_off when it is off)" },
         level: { type: "string", enum: ["none", "basic", "white_label"], description: "What applies to this company now: the switch and its plan together. none: the plan does not include the feature (what it saved is kept, not applied)" },
@@ -341,6 +406,7 @@ export const ORGANIZATION_BRANDING = namedSchema("OrganizationBranding", {
             description: "The text color on the accent (black or white, the higher contrast, like ON_ACCENT auto) and its ratio",
             properties: { color: text(), ratio: { type: "number" } },
         },
+        custom_domain: CUSTOM_DOMAIN,
         limits: {
             type: "object", required: ["logo", "slug", "accent"],
             properties: {

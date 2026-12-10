@@ -1,4 +1,5 @@
 import ConfigManager, { AppConfig } from "tenshi/config/ConfigManager";
+import { isDomainTarget } from "tenshi/tenancy/CustomDomain";
 
 /*
     Single or multi-tenant: TENANCY.MODE of the configuration.
@@ -70,6 +71,19 @@ export function tenancyProblems(config: AppConfig): string[] {
     const ownerAccess = String((config as any)?.TENANCY?.AGENCY_OWNER_ACCESS ?? "all");
     if (!AGENCY_OWNER_ACCESS.includes(ownerAccess)) {
         return [`TENANCY.AGENCY_OWNER_ACCESS "${ownerAccess.slice(0, 30)}" must be "all" or "none"`];
+    }
+    // 2.1q, the custom domains: part of the white label, and the customers need a name to point their CNAME to
+    const target = String((config as any)?.TENANCY?.CUSTOM_DOMAIN_TARGET ?? "");
+    if (target !== "" && !isDomainTarget(target)) {
+        return [`TENANCY.CUSTOM_DOMAIN_TARGET "${target.slice(0, 60)}" must be a host name like "domains.mysaas.com" (no https://, port or path)`];
+    }
+    if ((config as any)?.TENANCY?.CUSTOM_DOMAINS === true) {
+        if ((config as any)?.TENANCY?.ORG_BRANDING !== "white_label") {
+            return ["TENANCY.CUSTOM_DOMAINS = true needs TENANCY.ORG_BRANDING = \"white_label\" (a custom domain is part of the white label)"];
+        }
+        if (target === "") {
+            return ["TENANCY.CUSTOM_DOMAINS = true needs TENANCY.CUSTOM_DOMAIN_TARGET: the name your customers point their CNAME to, like \"domains.mysaas.com\""];
+        }
     }
     return [];
 }

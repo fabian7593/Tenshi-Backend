@@ -39,6 +39,7 @@ Every ADR has the same format: **Status**, **Context**, **Decision**, **Alternat
 | [0029](0029-company-branding-slug-and-contrast.md) | Company branding: the plan decides the level, the slug is stable and held after it is given up, and the color must pass a contrast check | Multi-tenant |
 | [0030](0030-agency-access-is-resolved-not-copied.md) | Agencies: the access of the team is resolved on entry and never copied, and there is one level only | Multi-tenant |
 | [0031](0031-plan-fit-block-voluntary-downgrade-pause-on-cancel.md) | Plan fit: block a voluntary downgrade, pause on cancel or expiry | Billing |
+| [0032](0032-custom-domains-cname-txt-and-tls-outside.md) | Custom domains: subdomain plus CNAME, TXT ownership, on-demand TLS outside the app | Multi-tenant |
 
 ## How to write a new ADR
 

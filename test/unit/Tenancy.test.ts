@@ -65,7 +65,7 @@ afterEach(() => setTenancyModeForTests(null));
 describe('the tenancy of the configuration', () => {
     it('TENANCY has safe defaults, keeps an unknown mode to refuse it, and its mode is a restart key', () => {
         const roles = config.ROLES;
-        const shapes = { USERS_CAN_CREATE_ORGANIZATIONS: true, MAX_OWNED_ORGANIZATIONS: 5, SIGNUP_CREATES_ORGANIZATION: false, SEATS: true, ORG_CUSTOM_ROLES: false, MEMBERS_DIRECT_ADD: false, SUPPORT_ACCESS: 'read', SUPPORT_SESSION_MINUTES: 60, ORG_BRANDING: 'off', SUB_ACCOUNTS: false, SUB_ACCOUNT_BILLING: 'parent', MAX_CLIENT_WORKSPACES: 25, AGENCY_OWNER_ACCESS: 'all' };
+        const shapes = { USERS_CAN_CREATE_ORGANIZATIONS: true, MAX_OWNED_ORGANIZATIONS: 5, SIGNUP_CREATES_ORGANIZATION: false, SEATS: true, ORG_CUSTOM_ROLES: false, MEMBERS_DIRECT_ADD: false, SUPPORT_ACCESS: 'read', SUPPORT_SESSION_MINUTES: 60, ORG_BRANDING: 'off', SUB_ACCOUNTS: false, SUB_ACCOUNT_BILLING: 'parent', MAX_CLIENT_WORKSPACES: 25, AGENCY_OWNER_ACCESS: 'all', CUSTOM_DOMAINS: false, CUSTOM_DOMAIN_TARGET: '' };
         expect(normalizeTenancyConfig(undefined, roles)).toEqual({ MODE: 'single', OWNER_ROLE: 'org_owner', MEMBER_ROLE: roles.CLIENT_ROLE, INVITATION_TTL_HOURS: 72, INVITATION_MAX_RESENDS: 5, ...shapes });
         expect(normalizeTenancyConfig({ MODE: ' MULTI ', OWNER_ROLE: 'boss', MEMBER_ROLE: 'MEMBER', INVITATION_TTL_HOURS: 9999 }, roles))
             .toEqual({ MODE: 'multi', OWNER_ROLE: 'boss', MEMBER_ROLE: 'MEMBER', INVITATION_TTL_HOURS: 720, INVITATION_MAX_RESENDS: 5, ...shapes });
@@ -85,6 +85,9 @@ describe('the tenancy of the configuration', () => {
         expect(normalizeTenancyConfig({ AGENCY_OWNER_ACCESS: '' }, roles).AGENCY_OWNER_ACCESS).toBe('all');
         expect(tenancyProblems({ ...config, TENANCY: { ...config.TENANCY, AGENCY_OWNER_ACCESS: 'none' } })).toEqual([]);
         expect(tenancyProblems({ ...config, TENANCY: { ...config.TENANCY, AGENCY_OWNER_ACCESS: 'some' as any } })[0]).toMatch(/AGENCY_OWNER_ACCESS.*all.*none/);
+        // 2.1q: the custom domains are off, and their target is kept as a host name is written (lower case, no final dot)
+        expect(normalizeTenancyConfig({ CUSTOM_DOMAINS: true, CUSTOM_DOMAIN_TARGET: ' Domains.MySaaS.com. ' }, roles))
+            .toEqual(expect.objectContaining({ CUSTOM_DOMAINS: true, CUSTOM_DOMAIN_TARGET: 'domains.mysaas.com' }));
         // Support visits: read by default, an unknown value falls back to read, the minutes stay between 5 and 480
         expect(normalizeTenancyConfig({ SUPPORT_ACCESS: 'write' }, roles).SUPPORT_ACCESS).toBe('write');
         expect(normalizeTenancyConfig({ SUPPORT_ACCESS: 'off' }, roles).SUPPORT_ACCESS).toBe('off');

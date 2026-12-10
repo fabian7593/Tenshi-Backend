@@ -10,6 +10,7 @@ import { OrganizationRetiredSlug } from "@TenshiJS/entity/OrganizationRetiredSlu
 import { OrganizationAgencyRule } from "@TenshiJS/entity/OrganizationAgencyRule";
 import { OrganizationClientAssignment } from "@TenshiJS/entity/OrganizationClientAssignment";
 import OrganizationBrandingRoutes from "@TenshiJS/builtin/organization/routers/OrganizationBrandingRoutes";
+import PublicDomainRoutes from "@TenshiJS/builtin/organization/routers/PublicDomainRoutes";
 import AgencyRoutes from "@TenshiJS/builtin/organization/routers/AgencyRoutes";
 import OrganizationRoutes from "@TenshiJS/builtin/organization/routers/OrganizationRoutes";
 import OrganizationConsoleRoutes from "@TenshiJS/builtin/organization/routers/OrganizationConsoleRoutes";
@@ -18,6 +19,7 @@ import OrganizationInvitationRoutes from "@TenshiJS/builtin/organization/routers
 import OrganizationRoleRoutes from "@TenshiJS/builtin/organization/routers/OrganizationRoleRoutes";
 import { organizationPrivacyHandler } from "@TenshiJS/builtin/organization/privacy/OrganizationPrivacy";
 import { organizationClosingService } from "@TenshiJS/builtin/organization/services/OrganizationClosingService";
+import { organizationDomainService } from "@TenshiJS/builtin/organization/services/OrganizationDomain";
 import { ORGANIZATION_PERMISSIONS } from "@TenshiJS/builtin/organization/OrganizationPermissions";
 import { PLAN_FIT_EVENTS, reconcilePlanFit } from "@TenshiJS/builtin/organization/services/PlanFitEnforcement";
 import { SubscriptionEventPayload } from "@TenshiJS/events/TenshiEvents";
@@ -39,7 +41,7 @@ export const organizationsModule = defineModule({
     enabledByDefault: true,
     activeWhen: () => isMultiTenant(),
     disabledMessage: ConstMessagesJson.ORGANIZATIONS_SINGLE_MODE,
-    routes: () => [new OrganizationRoutes(), new OrganizationConsoleRoutes(), new OrganizationMemberRoutes(), new OrganizationInvitationRoutes(), new OrganizationRoleRoutes(), new OrganizationBrandingRoutes(), new AgencyRoutes()],
+    routes: () => [new OrganizationRoutes(), new OrganizationConsoleRoutes(), new OrganizationMemberRoutes(), new OrganizationInvitationRoutes(), new OrganizationRoleRoutes(), new OrganizationBrandingRoutes(), new PublicDomainRoutes(), new AgencyRoutes()],
     entities: [Organization, OrganizationMember, OrganizationInvitation, OrganizationSupportVisit, OrganizationRetiredSlug, OrganizationAgencyRule, OrganizationClientAssignment],
     migrations: [coreModuleMigrationsDir("organization")],
     tenantEntities: [
@@ -58,6 +60,8 @@ export const organizationsModule = defineModule({
     jobs: [
         // B7: closes the organizations whose scheduled closing day (the last paid day) has come; due-date based, so running late is harmless
         { name: "tenshi:organization-closings", cron: "*/10 * * * *", handler: async () => { await organizationClosingService().runDueClosings(); } },
+        // 2.1q: once a day, the custom domains that were proved: 3 days without the TXT record turn one off, the record back turns it on
+        { name: "tenshi:custom-domains", cron: "40 4 * * *", handler: async () => { await organizationDomainService().checkDue(); } },
     ],
     // The names and descriptions people read are in tenshi/data/json/i18n/permissions.<language>.json, by the key of the permission
     permissions: [
@@ -91,6 +95,7 @@ export const organizationsModule = defineModule({
         "organization.switched", "organization.ownership_transferred",
         "organization.client_created", "organization.client_entered", "organization.agency_rule_changed", "organization.client_assignment_changed", "organization.client_transferred", "organization.agency_access_changed",
         "organization.client_paused", "organization.client_resumed",
+        "organization.domain_verified", "organization.domain_failed",
         "organization.role_created", "organization.role_updated", "organization.role_deleted", "organization.role_reset",
         "organization.suspended", "organization.reactivated", "organization.support_started", "organization.support_ended",
     ],

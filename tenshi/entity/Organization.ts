@@ -7,6 +7,9 @@ import { booleanTinyint } from "tenshi/entity/booleanTinyint";
  */
 export type OrganizationStatus = "active" | "suspended" | "closed";
 
+/** The state of the custom domain of a company (2.1q). */
+export type CustomDomainStatus = "pending" | "verified" | "failed";
+
 /**
  * An organization (multi-tenant,; table organizations): the tenant whose rows the tenant
  * entities keep apart. Its members are in organization_members; closing it ends their sessions in
@@ -18,6 +21,8 @@ export type OrganizationStatus = "active" | "suspended" | "closed";
 @Index("UQ_organizations_slug", ["slug"], { unique: true })
 @Index("IDX_organizations_logo", ["logo_storage_key"])
 @Index("IDX_organizations_parent", ["parent_id"])
+@Index("UQ_organizations_custom_domain", ["custom_domain"], { unique: true })
+@Index("IDX_organizations_domain_check", ["custom_domain_status", "custom_domain_checked_at"])
 export class Organization {
   /** A random UUID (the claim "org" of the tokens) */
   @PrimaryColumn({ type: "varchar", length: 36 })
@@ -99,6 +104,33 @@ export class Organization {
 
   @Column({ type: "int", unsigned: true, nullable: true, default: null })
   logo_height: number | null;
+
+  /**
+   * 2.1q, the custom domain (TENANCY.CUSTOM_DOMAINS, white label): "app.acme.com" in lower case and Punycode, unique; null: none. Like the
+   * rest of the brand it is kept when the plan or the switch stop applying it.
+   */
+  @Column({ type: "varchar", length: 253, nullable: true, default: null })
+  custom_domain: string | null;
+
+  /** pending = its TXT record was not found yet; verified = proved (it works); failed = it was proved and the record has been missing for 3 days */
+  @Column({ type: "varchar", length: 10, nullable: true, default: null })
+  custom_domain_status: CustomDomainStatus | null;
+
+  /** The value of the TXT record that proves the domain: one per company, kept when the domain changes */
+  @Column({ type: "varchar", length: 64, nullable: true, default: null })
+  custom_domain_token: string | null;
+
+  /** When the domain was proved (the last time it went to verified) */
+  @Column({ type: "datetime", nullable: true, default: null })
+  custom_domain_verified_at: Date | null;
+
+  /** The last check that counted */
+  @Column({ type: "datetime", nullable: true, default: null })
+  custom_domain_checked_at: Date | null;
+
+  /** How many daily checks in a row did not find the TXT record */
+  @Column({ type: "int", unsigned: true, default: 0 })
+  custom_domain_failures: number;
 
   /**
    * 2.1l.2, the agency shape (TENANCY.SUB_ACCOUNTS): the agency this company is a client workspace of; null = a normal company or an

@@ -3,6 +3,8 @@
     "button.resumePlan": "Reativar o plano",
     "button.seePlans": "Ver os planos",
     "button.payNow": "Pagar agora",
+    "button.myCompanies": "Ver minhas empresas",
+    "button.openDomain": "Abrir as configurações do domínio",
 
     "trialEnding.subject": "Seu teste grátis termina em {date}",
     "trialEnding.message": "Seu teste grátis do plano {plan} termina em {date}. Para manter o plano, adicione uma forma de pagamento antes de {date}. Nada é cobrado automaticamente e, se você não adicionar, seus dados continuam seguros. Você pode cancelar antes desse dia.",
@@ -89,6 +91,11 @@
     "memberPaused.subject": "Seu acesso a {name} está pausado por causa do plano da empresa",
     "memberPaused.message": "Seu acesso a {name} está pausado por causa do plano da empresa. Nada do que é seu foi excluído. Quando a empresa mudar para um plano com limites maiores, seu acesso volta automaticamente; você também pode falar com o proprietário.",
     "memberPaused.short": "Seu acesso a {name} está pausado",
+
+    "domainFailed.subject": "O domínio {domain} parou de funcionar",
+    "domainFailed.message": "O domínio {domain} de {name} parou de funcionar: por {days} dias seguidos, não encontramos o registro TXT {record} com o valor correto. Nada foi excluído e {name} continua abrindo no endereço de sempre. Coloque o registro de volta onde você gerencia o domínio e faça a verificação de novo. Também verificamos todos os dias e, quando ele aparecer, reativamos o domínio automaticamente.",
+    "domainRecovered.subject": "O domínio {domain} voltou a funcionar",
+    "domainRecovered.message": "Encontramos de novo o registro TXT de {domain}, então {name} volta a abrir no domínio próprio como antes. Você não precisa fazer nada.",
 
     "closingScheduled.subject": "A empresa {name} será encerrada em {date}",
     "closingScheduled.message": "A empresa {name} será encerrada em {date}, o último dia do período já pago. Até lá, todos continuam trabalhando normalmente, e as cobranças recorrentes já foram interrompidas. O proprietário pode desfazer o encerramento antes desse dia. Os créditos que sobrarem serão perdidos, mas nada será excluído.",

@@ -3,6 +3,7 @@ import { UserNotification, Notification, UserNotificationDTO } from "@TenshiJS/b
 import { ConstHTTPRequest, ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
 import { jwtUserId } from "@TenshiJS/generics/Controller/GenericController";
 import { pickVersion, versionsOf } from "@TenshiJS/builtin/notification/utils/NotificationVersions";
+import { actionOf } from "@TenshiJS/builtin/notification/utils/NotificationAction";
 import { defaultLanguage, languageOfUser } from "@TenshiJS/i18n/PersonLanguage";
 
 /*
@@ -67,8 +68,8 @@ export default  class UserNotificationController extends GenericController{
             type: template?.type ?? null,
             subject: row.subject,
             notification_message: row.notification_message || template?.notification_message || "",
-            action_url: template?.action_url ?? null,
-            action_text: template?.action_text ?? null,
+            // The button of the template; a notice of the framework (billing, the plan, the custom domain) carries its own in the payload
+            ...actionOf(template, row.payload),
             is_read: Boolean(row.is_read),
             created_date: row.created_date,
         };

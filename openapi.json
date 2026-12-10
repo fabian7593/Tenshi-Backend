@@ -997,22 +997,6 @@
         ],
         "parameters": [
           {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "name": "size",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
             "name": "status",
             "in": "query",
             "required": false,
@@ -1025,6 +1009,27 @@
                 "completed",
                 "failed"
               ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
             }
           }
         ],
@@ -1055,6 +1060,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -1065,7 +1073,13 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "My runs of agents, the newest first"
+                  "info": "My runs of agents, the newest first",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
@@ -1855,6 +1869,7 @@
                             "support_access",
                             "support_session_minutes",
                             "org_branding",
+                            "custom_domains",
                             "sub_accounts",
                             "sub_account_billing"
                           ],
@@ -1911,6 +1926,10 @@
                                 "white_label"
                               ],
                               "description": "Company branding (2.1l.1): off = no routes (404 branding_off); basic = logo, accent color and display name of each company; white_label = basic plus hiding the brand of the SaaS, a sign-in page per company and its sender name. Always off in single mode. This is what the app offers: whether the plan of the active company includes it (plan features branding and white_label) is in GET /organization/branding (level, features) and GET /me/context (branding is null when it does not apply)"
+                            },
+                            "custom_domains": {
+                              "type": "boolean",
+                              "description": "A company may open the app on a domain of its own (2.1q, TENANCY.CUSTOM_DOMAINS): part of the white label, so false unless org_branding is white_label. Whether the plan of the active company includes it (plan feature custom_domain) is in GET /organization/branding (custom_domain)"
                             },
                             "sub_accounts": {
                               "type": "boolean",
@@ -2091,6 +2110,7 @@
                       "support_access": "off",
                       "support_session_minutes": 60,
                       "org_branding": "off",
+                      "custom_domains": false,
                       "sub_accounts": false,
                       "sub_account_billing": "parent"
                     },
@@ -10408,7 +10428,9 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
             }
           },
           {
@@ -10416,7 +10438,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
             }
           }
         ],
@@ -10447,6 +10472,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -10457,7 +10485,13 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "The external MCP servers of the allowlist"
+                  "info": "The external MCP servers of the allowlist",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
@@ -11600,7 +11634,9 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
             }
           },
           {
@@ -11608,7 +11644,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
             }
           }
         ],
@@ -11644,6 +11683,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -11665,7 +11707,13 @@
                       "paused": false
                     }
                   ],
-                  "info": "The client workspaces the person may enter through the agencies they belong to"
+                  "info": "The client workspaces the person may enter through the agencies they belong to",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
@@ -13216,6 +13264,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Error401"
+          },
+          "402": {
+            "$ref": "#/components/responses/Error402"
           },
           "404": {
             "$ref": "#/components/responses/Error404"
@@ -17768,7 +17819,7 @@
         "tags": [
           "organizations"
         ],
-        "description": "Extends the invitation by TENANCY.INVITATION_TTL_HOURS from now and answers like the creation (token, accept_url, email_sent). An accepted or canceled invitation answers 409 (reason invitation_used / invitation_revoked); more times than TENANCY.INVITATION_MAX_RESENDS answers 409 (reason resend_limit). Needs organization.invite.",
+        "description": "Extends the invitation by TENANCY.INVITATION_TTL_HOURS from now and answers like the creation (token, accept_url, email_sent). An accepted or canceled invitation answers 409 (reason invitation_used / invitation_revoked); more times than TENANCY.INVITATION_MAX_RESENDS answers 409 (reason resend_limit). An expired one needs a free seat again (402 seats_limit). Needs organization.invite.",
         "parameters": [
           {
             "name": "id",
@@ -17950,6 +18001,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Error401"
+          },
+          "402": {
+            "$ref": "#/components/responses/Error402"
           },
           "403": {
             "$ref": "#/components/responses/Error403"
@@ -18152,7 +18206,7 @@
         "tags": [
           "organizations"
         ],
-        "description": "The answer has token and accept_url (the link to accept, only for who holds organization.invite) and email_sent. With send_email false nothing is sent: share accept_url yourself.",
+        "description": "The answer has token and accept_url (the link to accept, only for who holds organization.invite) and email_sent. With send_email false nothing is sent: share accept_url yourself. accept_url and the button of the email use the custom domain of the company while it applies (GET /organization/branding, custom_domain). 402 reason seats_limit when the plan has no free seat.",
         "parameters": [
           {
             "name": "sort",
@@ -18340,6 +18394,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Error401"
+          },
+          "402": {
+            "$ref": "#/components/responses/Error402"
           },
           "403": {
             "$ref": "#/components/responses/Error403"
@@ -19327,6 +19384,9 @@
           "401": {
             "$ref": "#/components/responses/Error401"
           },
+          "402": {
+            "$ref": "#/components/responses/Error402"
+          },
           "403": {
             "$ref": "#/components/responses/Error403"
           },
@@ -19528,6 +19588,7 @@
         "tags": [
           "organizations"
         ],
+        "description": "Needs organization.member_manage. A suspended member gives its seat back, so bringing it back (status active) needs a free one in the plan: 402 with reason seats_limit, metric members, limit, used (members and invitations), plan and upgrade_available when there is none (TENANCY.SEATS with the module billing).",
         "parameters": [
           {
             "name": "sort",
@@ -19716,6 +19777,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Error401"
+          },
+          "402": {
+            "$ref": "#/components/responses/Error402"
           },
           "403": {
             "$ref": "#/components/responses/Error403"
@@ -21569,7 +21633,7 @@
         "tags": [
           "organizations"
         ],
-        "description": "Needs organization.update. mode is TENANCY.ORG_BRANDING (404 reason branding_off when it is off). level is what applies to this company now: the switch and its plan together (the plan features branding and white_label). With level none (the plan was lowered) the saved values are still here but nothing applies them; they are never erased. limits tells the form the size of the logo, the slug rules and the contrast it needs.",
+        "description": "Needs organization.update. mode is TENANCY.ORG_BRANDING (404 reason branding_off when it is off). level is what applies to this company now: the switch and its plan together (the plan features branding and white_label). With level none (the plan was lowered) the saved values are still here but nothing applies them; they are never erased. limits tells the form the size of the logo, the slug rules and the contrast it needs. custom_domain is the custom domain of the company, its state and the two DNS records to create.",
         "security": [
           {
             "bearerAuth": [],
@@ -21615,7 +21679,8 @@
                     "plan": "pro",
                     "features": {
                       "branding": true,
-                      "white_label": true
+                      "white_label": true,
+                      "custom_domain": true
                     },
                     "name": "Example Inc.",
                     "display_name": "Example",
@@ -21631,6 +21696,30 @@
                     "on_accent": {
                       "color": "#ffffff",
                       "ratio": 5.93
+                    },
+                    "custom_domain": {
+                      "enabled": true,
+                      "included": true,
+                      "domain": "app.example-agency.com",
+                      "status": "pending",
+                      "applied": false,
+                      "url": null,
+                      "target": "domains.mysaas.com",
+                      "records": [
+                        {
+                          "type": "CNAME",
+                          "name": "app.example-agency.com",
+                          "value": "domains.mysaas.com"
+                        },
+                        {
+                          "type": "TXT",
+                          "name": "_tenshi-verify.app.example-agency.com",
+                          "value": "5f2c9e0b7a6d4c3e8f1a2b3c4d5e6f70"
+                        }
+                      ],
+                      "verified_at": null,
+                      "checked_at": null,
+                      "failed_checks": 0
                     },
                     "limits": {
                       "logo": {
@@ -21785,7 +21874,8 @@
                     "plan": "pro",
                     "features": {
                       "branding": true,
-                      "white_label": true
+                      "white_label": true,
+                      "custom_domain": true
                     },
                     "name": "Example Inc.",
                     "display_name": "Example",
@@ -21801,6 +21891,30 @@
                     "on_accent": {
                       "color": "#ffffff",
                       "ratio": 5.93
+                    },
+                    "custom_domain": {
+                      "enabled": true,
+                      "included": true,
+                      "domain": "app.example-agency.com",
+                      "status": "pending",
+                      "applied": false,
+                      "url": null,
+                      "target": "domains.mysaas.com",
+                      "records": [
+                        {
+                          "type": "CNAME",
+                          "name": "app.example-agency.com",
+                          "value": "domains.mysaas.com"
+                        },
+                        {
+                          "type": "TXT",
+                          "name": "_tenshi-verify.app.example-agency.com",
+                          "value": "5f2c9e0b7a6d4c3e8f1a2b3c4d5e6f70"
+                        }
+                      ],
+                      "verified_at": null,
+                      "checked_at": null,
+                      "failed_checks": 0
                     },
                     "limits": {
                       "logo": {
@@ -21843,6 +21957,417 @@
           },
           "404": {
             "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.update"
+      }
+    },
+    "/organization/branding/domain": {
+      "put": {
+        "operationId": "putOrganizationBrandingDomain",
+        "summary": "Save the custom domain of the active company (it waits for its TXT record)",
+        "tags": [
+          "organizations"
+        ],
+        "description": "Needs organization.update, TENANCY.CUSTOM_DOMAINS (404 reason custom_domains_off) and the plan features white_label and custom_domain (402 reason feature_not_in_plan). domain is a subdomain (app.acme.com): never the root (a root cannot have a CNAME), an IP, a local name or a name of this application; letters outside English are stored in Punycode. A mistake is a 400 with data.errors domain: required, too_long, format, or invalid with params.reason root_domain, ip_address, reserved_name or own_domain. The answer has the two DNS records to create (custom_domain.records); then POST /organization/branding/domain/verify. The domain it had stops working at once; the same one again changes nothing. Another company has it: 409 reason domain_taken. When that company never proved it, data.records has the TXT record that proves it is yours: create it and send the domain again, and it is yours, verified.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "domain"
+                ],
+                "properties": {
+                  "domain": {
+                    "type": "string",
+                    "maxLength": 253,
+                    "description": "A subdomain of the customer: app.acme.com"
+                  }
+                }
+              },
+              "example": {
+                "domain": "app.example-agency.com"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationBranding"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "mode": "white_label",
+                    "level": "white_label",
+                    "applied": true,
+                    "plan": "pro",
+                    "features": {
+                      "branding": true,
+                      "white_label": true,
+                      "custom_domain": true
+                    },
+                    "name": "Example Inc.",
+                    "display_name": "Example",
+                    "accent_color": "#0369a1",
+                    "hide_powered_by": true,
+                    "slug": "example",
+                    "logo": {
+                      "url": "/organization/branding/logo_file/3f9a1c5e7b2d4a6c8e0f1a2b.png",
+                      "content_type": "image/png",
+                      "width": 256,
+                      "height": 256
+                    },
+                    "on_accent": {
+                      "color": "#ffffff",
+                      "ratio": 5.93
+                    },
+                    "custom_domain": {
+                      "enabled": true,
+                      "included": true,
+                      "domain": "app.example-agency.com",
+                      "status": "pending",
+                      "applied": false,
+                      "url": null,
+                      "target": "domains.mysaas.com",
+                      "records": [
+                        {
+                          "type": "CNAME",
+                          "name": "app.example-agency.com",
+                          "value": "domains.mysaas.com"
+                        },
+                        {
+                          "type": "TXT",
+                          "name": "_tenshi-verify.app.example-agency.com",
+                          "value": "5f2c9e0b7a6d4c3e8f1a2b3c4d5e6f70"
+                        }
+                      ],
+                      "verified_at": null,
+                      "checked_at": null,
+                      "failed_checks": 0
+                    },
+                    "limits": {
+                      "logo": {
+                        "max_bytes": 524288,
+                        "min_pixels": 64,
+                        "max_pixels": 2048,
+                        "content_types": [
+                          "image/png",
+                          "image/jpeg",
+                          "image/webp"
+                        ]
+                      },
+                      "slug": {
+                        "min_length": 3,
+                        "max_length": 40,
+                        "wait_days": 90
+                      },
+                      "accent": {
+                        "min_contrast": 3,
+                        "on_accent_min_contrast": 4.5,
+                        "light_background": "#ffffff",
+                        "dark_background": "#17131f"
+                      }
+                    },
+                    "logo_uploads_available": true
+                  },
+                  "info": "Save the custom domain of the active company (it waits for its TXT record)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "402": {
+            "$ref": "#/components/responses/Error402"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.update"
+      },
+      "delete": {
+        "operationId": "deleteOrganizationBrandingDomain",
+        "summary": "Remove the custom domain of the active company",
+        "tags": [
+          "organizations"
+        ],
+        "description": "Needs organization.update and TENANCY.CUSTOM_DOMAINS. The domain stops working at once and the sign-in page is /o/{slug}/sign-in again. It needs no plan feature, so a company that lowered its plan can still remove it. The TXT value of the company stays the same if it comes back.",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationBranding"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "mode": "white_label",
+                    "level": "white_label",
+                    "applied": true,
+                    "plan": "pro",
+                    "features": {
+                      "branding": true,
+                      "white_label": true,
+                      "custom_domain": true
+                    },
+                    "name": "Example Inc.",
+                    "display_name": "Example",
+                    "accent_color": "#0369a1",
+                    "hide_powered_by": true,
+                    "slug": "example",
+                    "logo": {
+                      "url": "/organization/branding/logo_file/3f9a1c5e7b2d4a6c8e0f1a2b.png",
+                      "content_type": "image/png",
+                      "width": 256,
+                      "height": 256
+                    },
+                    "on_accent": {
+                      "color": "#ffffff",
+                      "ratio": 5.93
+                    },
+                    "custom_domain": {
+                      "enabled": true,
+                      "included": true,
+                      "domain": null,
+                      "status": null,
+                      "applied": false,
+                      "url": null,
+                      "target": "domains.mysaas.com",
+                      "records": [],
+                      "verified_at": null,
+                      "checked_at": null,
+                      "failed_checks": 0
+                    },
+                    "limits": {
+                      "logo": {
+                        "max_bytes": 524288,
+                        "min_pixels": 64,
+                        "max_pixels": 2048,
+                        "content_types": [
+                          "image/png",
+                          "image/jpeg",
+                          "image/webp"
+                        ]
+                      },
+                      "slug": {
+                        "min_length": 3,
+                        "max_length": 40,
+                        "wait_days": 90
+                      },
+                      "accent": {
+                        "min_contrast": 3,
+                        "on_accent_min_contrast": 4.5,
+                        "light_background": "#ffffff",
+                        "dark_background": "#17131f"
+                      }
+                    },
+                    "logo_uploads_available": true
+                  },
+                  "info": "Remove the custom domain of the active company"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "organization.update"
+      }
+    },
+    "/organization/branding/domain/verify": {
+      "post": {
+        "operationId": "postOrganizationBrandingDomainVerify",
+        "summary": "Check the DNS records of the custom domain now",
+        "tags": [
+          "organizations"
+        ],
+        "description": "Needs organization.update and the same switches and plan as saving it. It always answers 200: verified says whether the TXT record has the value, and check says what the DNS has now (ok, missing, different with the values found, or unavailable when the DNS did not answer). The CNAME only informs: a proxy hides it. A change of DNS takes from minutes to 48 hours. A domain that already works does not stop because of this check: only 3 daily checks in a row without the record do that. Without a domain: 409 reason domain_not_set.",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationDomainVerification"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "verified": false,
+                    "custom_domain": {
+                      "enabled": true,
+                      "included": true,
+                      "domain": "app.example-agency.com",
+                      "status": "pending",
+                      "applied": false,
+                      "url": null,
+                      "target": "domains.mysaas.com",
+                      "records": [
+                        {
+                          "type": "CNAME",
+                          "name": "app.example-agency.com",
+                          "value": "domains.mysaas.com"
+                        },
+                        {
+                          "type": "TXT",
+                          "name": "_tenshi-verify.app.example-agency.com",
+                          "value": "5f2c9e0b7a6d4c3e8f1a2b3c4d5e6f70"
+                        }
+                      ],
+                      "verified_at": null,
+                      "checked_at": null,
+                      "failed_checks": 0
+                    },
+                    "check": {
+                      "txt": {
+                        "result": "missing",
+                        "name": "_tenshi-verify.app.example-agency.com",
+                        "expected": "5f2c9e0b7a6d4c3e8f1a2b3c4d5e6f70",
+                        "found": []
+                      },
+                      "cname": {
+                        "result": "ok",
+                        "name": "app.example-agency.com",
+                        "expected": "domains.mysaas.com",
+                        "found": [
+                          "domains.mysaas.com"
+                        ]
+                      }
+                    }
+                  },
+                  "info": "Check the DNS records of the custom domain now"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "402": {
+            "$ref": "#/components/responses/Error402"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
           },
           "429": {
             "$ref": "#/components/responses/Error429"
@@ -21929,7 +22454,8 @@
                     "plan": "pro",
                     "features": {
                       "branding": true,
-                      "white_label": true
+                      "white_label": true,
+                      "custom_domain": true
                     },
                     "name": "Example Inc.",
                     "display_name": "Example",
@@ -21945,6 +22471,30 @@
                     "on_accent": {
                       "color": "#ffffff",
                       "ratio": 5.93
+                    },
+                    "custom_domain": {
+                      "enabled": true,
+                      "included": true,
+                      "domain": "app.example-agency.com",
+                      "status": "pending",
+                      "applied": false,
+                      "url": null,
+                      "target": "domains.mysaas.com",
+                      "records": [
+                        {
+                          "type": "CNAME",
+                          "name": "app.example-agency.com",
+                          "value": "domains.mysaas.com"
+                        },
+                        {
+                          "type": "TXT",
+                          "name": "_tenshi-verify.app.example-agency.com",
+                          "value": "5f2c9e0b7a6d4c3e8f1a2b3c4d5e6f70"
+                        }
+                      ],
+                      "verified_at": null,
+                      "checked_at": null,
+                      "failed_checks": 0
                     },
                     "limits": {
                       "logo": {
@@ -22046,7 +22596,8 @@
                     "plan": "pro",
                     "features": {
                       "branding": true,
-                      "white_label": true
+                      "white_label": true,
+                      "custom_domain": true
                     },
                     "name": "Example Inc.",
                     "display_name": "Example",
@@ -22057,6 +22608,30 @@
                     "on_accent": {
                       "color": "#ffffff",
                       "ratio": 5.93
+                    },
+                    "custom_domain": {
+                      "enabled": true,
+                      "included": true,
+                      "domain": "app.example-agency.com",
+                      "status": "pending",
+                      "applied": false,
+                      "url": null,
+                      "target": "domains.mysaas.com",
+                      "records": [
+                        {
+                          "type": "CNAME",
+                          "name": "app.example-agency.com",
+                          "value": "domains.mysaas.com"
+                        },
+                        {
+                          "type": "TXT",
+                          "name": "_tenshi-verify.app.example-agency.com",
+                          "value": "5f2c9e0b7a6d4c3e8f1a2b3c4d5e6f70"
+                        }
+                      ],
+                      "verified_at": null,
+                      "checked_at": null,
+                      "failed_checks": 0
                     },
                     "limits": {
                       "logo": {
@@ -22246,7 +22821,9 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
             }
           },
           {
@@ -22254,7 +22831,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
             }
           }
         ],
@@ -22290,6 +22870,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -22312,7 +22895,13 @@
                       "created_date": "2026-01-15T10:30:00.000Z"
                     }
                   ],
-                  "info": "The client workspaces of the active company (an agency), by name, paged"
+                  "info": "The client workspaces of the active company (an agency), by name, paged",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
@@ -22425,6 +23014,9 @@
           "401": {
             "$ref": "#/components/responses/Error401"
           },
+          "402": {
+            "$ref": "#/components/responses/Error402"
+          },
           "403": {
             "$ref": "#/components/responses/Error403"
           },
@@ -22452,7 +23044,9 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid",
+              "description": "The id of the client workspace (a company whose agency is the active one)"
             }
           },
           {
@@ -22460,7 +23054,9 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
             }
           },
           {
@@ -22468,7 +23064,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
             }
           }
         ],
@@ -22504,6 +23103,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -22523,7 +23125,13 @@
                       "created_date": "2026-01-15T10:30:00.000Z"
                     }
                   ],
-                  "info": "The people of the agency assigned to a client workspace"
+                  "info": "The people of the agency assigned to a client workspace",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
@@ -22560,14 +23168,6 @@
           {
             "name": "id",
             "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "in": "query",
             "required": true,
             "schema": {
               "type": "string",
@@ -22688,14 +23288,6 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "in": "query",
-            "required": true,
-            "schema": {
               "type": "string",
               "format": "uuid",
               "description": "The id of the client workspace (a company whose agency is the active one)"
@@ -22794,14 +23386,6 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "in": "query",
-            "required": true,
-            "schema": {
               "type": "string",
               "format": "uuid",
               "description": "The id of the client workspace (a company whose agency is the active one)"
@@ -22898,14 +23482,6 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "in": "query",
-            "required": true,
-            "schema": {
               "type": "string",
               "format": "uuid",
               "description": "The id of the client workspace (a company whose agency is the active one)"
@@ -22972,6 +23548,9 @@
           "401": {
             "$ref": "#/components/responses/Error401"
           },
+          "402": {
+            "$ref": "#/components/responses/Error402"
+          },
           "403": {
             "$ref": "#/components/responses/Error403"
           },
@@ -23000,14 +23579,6 @@
           {
             "name": "id",
             "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "in": "query",
             "required": true,
             "schema": {
               "type": "string",
@@ -23132,14 +23703,16 @@
         "tags": [
           "organizations"
         ],
-        "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_read. It only counts the children of THIS agency. totals is over all of them; items is the page. members.used / limit is the main usage (the limits of the plan are per workspace). With billing parent the plan shown is the one of the agency and covered_by_agency is true.",
+        "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_read. It only counts the children of THIS agency. totals is over all of them; items is the page. members.used / limit is the main usage (the limits of the plan are per workspace). With billing parent the plan shown is the one of the agency and covered_by_agency is true. Each workspace is in exactly one number of totals.by_status: active counts only the ones that work (a paused one counts in paused, never in active), so the numbers add up to clients.",
         "parameters": [
           {
             "name": "page",
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
             }
           },
           {
@@ -23147,7 +23720,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
             }
           }
         ],
@@ -23180,6 +23756,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -23193,7 +23772,10 @@
                     "totals": {
                       "clients": 1,
                       "by_status": {
-                        "active": 1
+                        "active": 1,
+                        "paused": 0,
+                        "suspended": 0,
+                        "closed": 0
                       },
                       "paused": 0,
                       "members": 3,
@@ -23227,7 +23809,13 @@
                       }
                     ]
                   },
-                  "info": "Read-only overview of the client workspaces: members, state, plan and subscription, with totals"
+                  "info": "Read-only overview of the client workspaces: members, state, plan and subscription, with totals",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
@@ -23433,14 +24021,6 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "in": "query",
-            "required": true,
-            "schema": {
               "type": "string",
               "format": "uuid",
               "description": "The id of the organization"
@@ -23472,7 +24052,9 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
             }
           },
           {
@@ -23480,7 +24062,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
             }
           }
         ],
@@ -23516,6 +24101,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -23539,7 +24127,13 @@
                       "joined_at": "2026-01-15T10:30:00.000Z"
                     }
                   ],
-                  "info": "The members of any company, for the platform console (name, email, role, state and its motive, when they joined)"
+                  "info": "The members of any company, for the platform console (name, email, role, state and its motive, when they joined)",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
@@ -23875,6 +24469,27 @@
             }
           },
           {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -23973,6 +24588,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -24392,7 +25010,9 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
             }
           },
           {
@@ -24400,7 +25020,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
             }
           }
         ],
@@ -24436,6 +25059,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -24457,7 +25083,13 @@
                       "ended_at": "2026-12-10T08:20:00.000Z"
                     }
                   ],
-                  "info": "Who entered the active company as support, newest first"
+                  "info": "Who entered the active company as support, newest first",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
@@ -28450,7 +29082,9 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
             }
           },
           {
@@ -28458,7 +29092,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
             }
           }
         ],
@@ -28489,6 +29126,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -28499,7 +29139,13 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "The prompts of the registry with their active, previous and A/B versions"
+                  "info": "The prompts of the registry with their active, previous and A/B versions",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
@@ -29717,6 +30363,168 @@
         "x-permission": "prompts.publish"
       }
     },
+    "/public/branding/by-domain": {
+      "get": {
+        "operationId": "getPublicBrandingByDomain",
+        "summary": "PUBLIC: what a stranger sees of a company, by its custom domain",
+        "tags": [
+          "organizations"
+        ],
+        "description": "Needs the API key, no JWT: the front end asks it when a request arrives at a host that is not its own. The same answer as GET /organization/branding/public, plus the slug. The same 404 (reason not_found) answers a domain nobody has, one that is pending or failed, a company that is not active, a plan without white_label and custom_domain, and TENANCY.CUSTOM_DOMAINS off. A port in host is ignored. Kept 30 seconds (Cache-Control: public, max-age=30).",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The host of the request (app.acme.com)"
+            }
+          }
+        ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrganizationBrandingByDomain"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "display_name": "Example",
+                    "logo_url": "/organization/branding/logo_file/3f9a1c5e7b2d4a6c8e0f1a2b.png",
+                    "accent_color": "#0369a1",
+                    "hide_powered_by": true,
+                    "slug": "example"
+                  },
+                  "info": "PUBLIC: what a stranger sees of a company, by its custom domain"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/public/tls/allowed": {
+      "get": {
+        "operationId": "getPublicTlsAllowed",
+        "summary": "PUBLIC: whether a custom domain may get an HTTPS certificate",
+        "tags": [
+          "organizations"
+        ],
+        "description": "Needs the API key, no JWT. 200 when the domain is verified and applies now, 404 otherwise. A proxy that issues certificates on demand asks it before each new one, so nobody makes it ask for certificates of names that are not of a customer. The ask of Caddy sends no API key: DEPLOYMENT.md has the Caddyfile that adds it. Kept 30 seconds (Cache-Control: public, max-age=30).",
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The name the certificate is for (app.acme.com)"
+            }
+          }
+        ],
+        "security": [
+          {
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/TlsAllowed"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "allowed": true
+                  },
+                  "info": "PUBLIC: whether a custom domain may get an HTTPS certificate"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
     "/rag/ask": {
       "post": {
         "operationId": "postRagAsk",
@@ -29853,7 +30661,9 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
             }
           },
           {
@@ -29861,7 +30671,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "integer"
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
             }
           }
         ],
@@ -29892,6 +30705,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -29902,7 +30718,13 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "My documents of the RAG, the newest first"
+                  "info": "My documents of the RAG, the newest first",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
@@ -32139,17 +32961,6 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": [
-                "string",
-                "integer"
-              ]
             }
           }
         ],
@@ -36912,17 +37723,6 @@
             "required": true,
             "schema": {
               "type": "string"
-            }
-          },
-          {
-            "name": "id",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": [
-                "string",
-                "integer"
-              ]
             }
           }
         ],
@@ -41994,6 +42794,7 @@
           "slug",
           "logo",
           "on_accent",
+          "custom_domain",
           "limits",
           "logo_uploads_available"
         ],
@@ -42030,7 +42831,8 @@
             "type": "object",
             "required": [
               "branding",
-              "white_label"
+              "white_label",
+              "custom_domain"
             ],
             "properties": {
               "branding": {
@@ -42040,6 +42842,10 @@
               "white_label": {
                 "type": "boolean",
                 "description": "The plan of the company includes the feature white_label (without the module billing: true)"
+              },
+              "custom_domain": {
+                "type": "boolean",
+                "description": "The plan of the company includes the feature custom_domain (without the module billing: true)"
               }
             }
           },
@@ -42117,6 +42923,9 @@
                 "type": "number"
               }
             }
+          },
+          "custom_domain": {
+            "$ref": "#/components/schemas/OrganizationCustomDomain"
           },
           "limits": {
             "type": "object",
@@ -42202,6 +43011,106 @@
           "logo_uploads_available": {
             "type": "boolean",
             "description": "The module uploads is on, so the logo can be set"
+          }
+        }
+      },
+      "OrganizationDomainVerification": {
+        "type": "object",
+        "required": [
+          "verified",
+          "custom_domain",
+          "check"
+        ],
+        "properties": {
+          "verified": {
+            "type": "boolean",
+            "description": "The TXT record has the value: the domain is proved"
+          },
+          "custom_domain": {
+            "$ref": "#/components/schemas/OrganizationCustomDomain"
+          },
+          "check": {
+            "type": "object",
+            "required": [
+              "txt",
+              "cname"
+            ],
+            "properties": {
+              "txt": {
+                "type": "object",
+                "required": [
+                  "result",
+                  "name",
+                  "expected",
+                  "found"
+                ],
+                "description": "The proof: it decides",
+                "properties": {
+                  "result": {
+                    "type": "string",
+                    "enum": [
+                      "ok",
+                      "missing",
+                      "different",
+                      "unavailable"
+                    ],
+                    "description": "missing: there is no such record; different: it has another value (see found); unavailable: the DNS did not answer, try again"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "The full name of the record"
+                  },
+                  "expected": {
+                    "type": "string",
+                    "description": "The value it must have"
+                  },
+                  "found": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The values it has now (5 at most)"
+                  }
+                }
+              },
+              "cname": {
+                "type": "object",
+                "required": [
+                  "result",
+                  "name",
+                  "expected",
+                  "found"
+                ],
+                "description": "Where the visits go: it only informs (a proxy hides it, and the domain still works)",
+                "properties": {
+                  "result": {
+                    "type": "string",
+                    "enum": [
+                      "ok",
+                      "missing",
+                      "different",
+                      "unavailable"
+                    ],
+                    "description": "missing: there is no such record; different: it has another value (see found); unavailable: the DNS did not answer, try again"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "The full name of the record"
+                  },
+                  "expected": {
+                    "type": "string",
+                    "description": "The value it must have"
+                  },
+                  "found": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The values it has now (5 at most)"
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -42375,14 +43284,34 @@
               },
               "by_status": {
                 "type": "object",
-                "additionalProperties": {
-                  "type": "integer"
-                },
-                "description": "Workspaces per state (active, suspended, closed)"
+                "required": [
+                  "active",
+                  "paused",
+                  "suspended",
+                  "closed"
+                ],
+                "description": "Workspaces per state. Each one counts once, so the four numbers add up to clients",
+                "properties": {
+                  "active": {
+                    "type": "integer",
+                    "description": "The ones that work: a paused workspace is never counted here"
+                  },
+                  "paused": {
+                    "type": "integer",
+                    "description": "On pause (by the plan or by a person)"
+                  },
+                  "suspended": {
+                    "type": "integer",
+                    "description": "Stopped by the platform"
+                  },
+                  "closed": {
+                    "type": "integer"
+                  }
+                }
               },
               "paused": {
                 "type": "integer",
-                "description": "2.1p: how many workspaces are paused"
+                "description": "2.1p: how many workspaces are paused (the same number as by_status.paused)"
               },
               "members": {
                 "type": "integer",
@@ -43600,6 +44529,59 @@
           }
         }
       },
+      "OrganizationBrandingByDomain": {
+        "type": "object",
+        "required": [
+          "display_name",
+          "logo_url",
+          "accent_color",
+          "hide_powered_by",
+          "slug"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "description": "The name the company shows: its display name, or its name"
+          },
+          "logo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The address of the logo (relative to the API: GET it with no token); null: no logo"
+          },
+          "accent_color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "#rrggbb; null: the color of the SaaS"
+          },
+          "hide_powered_by": {
+            "type": "boolean",
+            "description": "true: hide the brand of the SaaS (white label only)"
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The slug of the company (its sign-in page on the main domain is /o/{slug}/sign-in)"
+          }
+        }
+      },
+      "TlsAllowed": {
+        "type": "object",
+        "required": [
+          "allowed"
+        ],
+        "properties": {
+          "allowed": {
+            "type": "boolean",
+            "description": "Always true: a domain that may not is a 404"
+          }
+        }
+      },
       "SubscriptionRow": {
         "type": "object",
         "required": [
@@ -44396,6 +45378,118 @@
           "created_date": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "OrganizationCustomDomain": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "included",
+          "domain",
+          "status",
+          "applied",
+          "url",
+          "target",
+          "records",
+          "verified_at",
+          "checked_at",
+          "failed_checks"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "The app offers custom domains (TENANCY.CUSTOM_DOMAINS): show the form only then"
+          },
+          "included": {
+            "type": "boolean",
+            "description": "The plan of the company includes it (white_label and custom_domain); false: offer a change of plan"
+          },
+          "domain": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "app.acme.com (lower case, Punycode); null: none. It is kept when the plan or the switch stop applying it"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pending",
+              "verified",
+              "failed",
+              null
+            ],
+            "description": "pending: waiting for its TXT record; verified: proved; failed: it was proved and the TXT record has been missing for 3 days in a row, so it stopped working"
+          },
+          "applied": {
+            "type": "boolean",
+            "description": "The domain opens the app now: verified, and the switch, the plan and the company allow it"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "https://{domain} while it applies; null otherwise"
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name the CNAME points to (TENANCY.CUSTOM_DOMAIN_TARGET); null with the switch off"
+          },
+          "records": {
+            "type": "array",
+            "description": "The two DNS records to create where the domain is managed (empty without a domain)",
+            "items": {
+              "type": "object",
+              "required": [
+                "type",
+                "name",
+                "value"
+              ],
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "CNAME",
+                    "TXT"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The full name of the record"
+                },
+                "value": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "verified_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it was proved"
+          },
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The last check"
+          },
+          "failed_checks": {
+            "type": "integer",
+            "description": "How many daily checks in a row did not find the TXT record (3: failed)"
           }
         }
       },

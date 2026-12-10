@@ -236,7 +236,11 @@ this.describe("post", "/me/credits/packs/:id/purchase", {
 });
 ```
 
-`describe(method, path, { summary, description, body, noBody, query, response, example, contentType, headers })` completa lo que el builder no puede saber.
+`describe(method, path, { summary, description, path, body, noBody, query, paged, response, errors, example, contentType, headers })` completa lo que el builder no puede saber. Tres de ellas mantienen correcto un cliente hecho desde el contrato (2.1q):
+
+- `paged: true` en una ruta que responde una página de una lista con su propia consulta: el documento trae entonces `page` y `size` con sus límites, y `pagination` en la respuesta. Nunca escribas `page` y `size` a mano en `query`.
+- `path: { id: { type: "integer" } }` da el schema de un parámetro de la ruta. Un nombre de la ruta se documenta solo ahí: si también está en `query`, se deja fuera de la consulta.
+- `errors: [402]` suma las respuestas que solo conoce el código de la ruta (aquí, que no queda un asiento en el plan).
 
 **La sonda nunca corre en producción.** Con `SERVER.IS_DEBUGGING` apagado, `GET /openapi.json` sirve el **archivo** hecho por `npm run openapi` (`OPENAPI.FILE`), filtrado a los módulos que están montados y activos. Sin el archivo la respuesta es 404 con `OPENAPI_FILE_MISSING`, que dice cómo hacerlo. El Dockerfile copia `openapi.json` dentro de la imagen. Como defensa en profundidad, mientras corre una sonda `assertNotProbing()` hace que las puertas hacia el exterior fallen con `ProbeBlockedError`: abrir la base de datos, transacciones, llamadas a proveedores de pago, peticiones de OAuth, llamadas HTTP de IA, enviar correo y entregar «webhooks».
 

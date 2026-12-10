@@ -3,6 +3,8 @@
     "button.resumePlan": "Resume the plan",
     "button.seePlans": "See the plans",
     "button.payNow": "Pay now",
+    "button.myCompanies": "See my companies",
+    "button.openDomain": "Open the domain settings",
 
     "trialEnding.subject": "Your free trial ends on {date}",
     "trialEnding.message": "Your free trial of the {plan} plan ends on {date}. Add a payment method before {date} to keep the plan; nothing is charged by itself, and your data stays safe if you do not. You can cancel before that day.",
@@ -89,6 +91,11 @@
     "memberPaused.subject": "Your access to {name} is on pause because of the plan of the company",
     "memberPaused.message": "Your access to {name} is on pause because of the plan of the company. Nothing of yours was deleted. When the company moves to a plan with room, your access comes back by itself; you can also ask its owner.",
     "memberPaused.short": "Your access to {name} is on pause",
+
+    "domainFailed.subject": "The domain {domain} stopped working",
+    "domainFailed.message": "The domain {domain} of {name} stopped working: for {days} days in a row we did not find its TXT record {record} with the right value. Nothing was deleted, and {name} still opens at its usual address. Put the record back where you manage the domain and verify it again. We also check it every day and turn it back on by ourselves.",
+    "domainRecovered.subject": "The domain {domain} works again",
+    "domainRecovered.message": "We found the TXT record of {domain} again, so {name} opens at its own domain as before. You do not have to do anything.",
 
     "closingScheduled.subject": "{name} will close on {date}",
     "closingScheduled.message": "The company {name} is set to close on {date}, the last day of its paid period. Until then everyone keeps working as usual and the recurring charges have stopped. The owner can undo it before that day. The credits that are left when it closes are lost, and nothing is deleted.",

@@ -74,8 +74,15 @@ export interface TenshiEventMap {
 
     // Organizations (multi-tenant, A2b): every one is a security event (always audited)
     "organization.created": { organizationId: string; name: string; ownerId: string; context: EventContext };
-    /** [via] "platform": the super admin changed a company that was not its active one (the console) */
-    "organization.updated": { organizationId: string; changes: Record<string, { from: unknown; to: unknown }>; via?: "platform"; context: EventContext };
+    /**
+     * [via] "platform": the super admin changed a company that was not its active one (the console); "domain_proved_by_another" (2.1q): the
+     * company had written a custom domain it never proved (or lost its record) and another one proved it
+     */
+    "organization.updated": { organizationId: string; changes: Record<string, { from: unknown; to: unknown }>; via?: "platform" | "domain_proved_by_another"; context: EventContext };
+    // 2.1q: the custom domain of a company was proved ([recovered]: it had stopped working), or stopped working after [days] days in a row
+    // without its TXT record. [applied]: the switch and the plan let it open the app now (the notices only say something then)
+    "organization.domain_verified": { organizationId: string; domain: string; recovered: boolean; applied: boolean; context: EventContext };
+    "organization.domain_failed": { organizationId: string; domain: string; days: number; applied: boolean; context: EventContext };
     /** The console suspended the company: [billingPaused] says whether a running subscription was paused */
     "organization.suspended": { organizationId: string; reason: string; sessionsEnded: number; billingPaused: boolean; context: EventContext };
     /** The console reactivated the company: [billingResumed] and [daysGivenBack] say what billing got back */

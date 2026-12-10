@@ -82,8 +82,17 @@ export const CLIENT_OVERVIEW = namedSchema("ClientOverview", {
             description: "Over every workspace of the agency, not only the page",
             properties: {
                 clients: { type: "integer" },
-                by_status: { type: "object", additionalProperties: { type: "integer" }, description: "Workspaces per state (active, suspended, closed)" },
-                paused: { type: "integer", description: "2.1p: how many workspaces are paused" },
+                by_status: {
+                    type: "object", required: ["active", "paused", "suspended", "closed"],
+                    description: "Workspaces per state. Each one counts once, so the four numbers add up to clients",
+                    properties: {
+                        active: { type: "integer", description: "The ones that work: a paused workspace is never counted here" },
+                        paused: { type: "integer", description: "On pause (by the plan or by a person)" },
+                        suspended: { type: "integer", description: "Stopped by the platform" },
+                        closed: { type: "integer" },
+                    },
+                },
+                paused: { type: "integer", description: "2.1p: how many workspaces are paused (the same number as by_status.paused)" },
                 members: { type: "integer", description: "Active members of all the workspaces together" },
                 by_plan: { type: "array", items: { type: "object", required: ["plan_code", "plan_name", "count"], properties: { plan_code: maybeText(), plan_name: maybeText("The name of the plan (null without a plan or when it no longer exists): show this, never the code"), count: { type: "integer" } } } },
             },

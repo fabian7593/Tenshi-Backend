@@ -58,7 +58,9 @@ class OrganizationInvitationRoutes extends GenericRoutes {
         this.describe("post", `${base}/add`, {
             summary: "Invite an email to the active organization (the answer has the token and the link, only now)",
             description: "The answer has token and accept_url (the link to accept, only for who holds organization.invite) and email_sent. " +
-                "With send_email false nothing is sent: share accept_url yourself.",
+                "With send_email false nothing is sent: share accept_url yourself. accept_url and the button of the email use the custom domain of the company " +
+                "while it applies (GET /organization/branding, custom_domain). 402 reason seats_limit when the plan has no free seat.",
+            errors: [402],
             body: {
                 type: "object", required: ["email"],
                 properties: {
@@ -74,7 +76,8 @@ class OrganizationInvitationRoutes extends GenericRoutes {
             summary: "Send a pending or expired invitation again (a new link; the old one stops working)",
             description: "Extends the invitation by TENANCY.INVITATION_TTL_HOURS from now and answers like the creation (token, accept_url, email_sent). " +
                 "An accepted or canceled invitation answers 409 (reason invitation_used / invitation_revoked); more times than " +
-                "TENANCY.INVITATION_MAX_RESENDS answers 409 (reason resend_limit). Needs organization.invite.",
+                "TENANCY.INVITATION_MAX_RESENDS answers 409 (reason resend_limit). An expired one needs a free seat again (402 seats_limit). Needs organization.invite.",
+            errors: [402],
             body: { type: "object", properties: { send_email: sendEmail } },
             example: { send_email: true },
             response: INVITATION_DELIVERY,
@@ -104,7 +107,7 @@ class OrganizationInvitationRoutes extends GenericRoutes {
             }],
         });
         this.describe("post", `/me/invitations/:id/accept`, {
-            noBody: true,
+            noBody: true, errors: [402],
             summary: "Join a company with one invitation of GET /me/invitations (then enter it with POST /me/organization)",
             description: "The invitation must be for your proven email: any other answers 404 (reason not_found). Expired, used or canceled " +
                 "answer 409 (invitation_expired, invitation_used, invitation_revoked); a company at its seat limit answers 402 (seats_limit).",

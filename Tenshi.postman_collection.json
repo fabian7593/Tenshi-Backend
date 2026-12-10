@@ -1832,17 +1832,17 @@
               ],
               "query": [
                 {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
                   "key": "page",
                   "value": "",
                   "disabled": true
                 },
                 {
                   "key": "size",
-                  "value": "",
-                  "disabled": true
-                },
-                {
-                  "key": "status",
                   "value": "",
                   "disabled": true
                 }
@@ -3980,19 +3980,13 @@
               }
             ],
             "url": {
-              "raw": "{{host}}/subscriptions/{{subscription_id}}?id={{subscription_id}}",
+              "raw": "{{host}}/subscriptions/{{subscription_id}}",
               "host": [
                 "{{host}}"
               ],
               "path": [
                 "subscriptions",
                 "{{subscription_id}}"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "{{subscription_id}}"
-                }
               ]
             },
             "body": {
@@ -6573,7 +6567,7 @@
                 }
               }
             },
-            "description": "Extends the invitation by TENANCY.INVITATION_TTL_HOURS from now and answers like the creation (token, accept_url, email_sent). An accepted or canceled invitation answers 409 (reason invitation_used / invitation_revoked); more times than TENANCY.INVITATION_MAX_RESENDS answers 409 (reason resend_limit). Needs organization.invite."
+            "description": "Extends the invitation by TENANCY.INVITATION_TTL_HOURS from now and answers like the creation (token, accept_url, email_sent). An accepted or canceled invitation answers 409 (reason invitation_used / invitation_revoked); more times than TENANCY.INVITATION_MAX_RESENDS answers 409 (reason resend_limit). An expired one needs a free seat again (402 seats_limit). Needs organization.invite."
           },
           "response": []
         },
@@ -7266,7 +7260,8 @@
                   "language": "json"
                 }
               }
-            }
+            },
+            "description": "Needs organization.member_manage. A suspended member gives its seat back, so bringing it back (status active) needs a free one in the plan: 402 with reason seats_limit, metric members, limit, used (members and invitations), plan and upgrade_available when there is none (TENANCY.SEATS with the module billing)."
           },
           "response": []
         },
@@ -7939,7 +7934,7 @@
                 "branding"
               ]
             },
-            "description": "Needs organization.update. mode is TENANCY.ORG_BRANDING (404 reason branding_off when it is off). level is what applies to this company now: the switch and its plan together (the plan features branding and white_label). With level none (the plan was lowered) the saved values are still here but nothing applies them; they are never erased. limits tells the form the size of the logo, the slug rules and the contrast it needs."
+            "description": "Needs organization.update. mode is TENANCY.ORG_BRANDING (404 reason branding_off when it is off). level is what applies to this company now: the switch and its plan together (the plan features branding and white_label). With level none (the plan was lowered) the saved values are still here but nothing applies them; they are never erased. limits tells the form the size of the logo, the slug rules and the contrast it needs. custom_domain is the custom domain of the company, its state and the two DNS records to create."
           },
           "response": []
         },
@@ -7985,6 +7980,109 @@
               }
             },
             "description": "Needs organization.update and the plan feature branding. accent_color (#rgb or #rrggbb) is checked against the WCAG 2.x contrast on the light and the dark theme (400 reason low_contrast with data.details: one entry per theme with ok, reason too_light or too_dark, the ratio and the one required) and the text on it (black or white). hide_powered_by and slug are white label: they need TENANCY.ORG_BRANDING white_label (404 reason white_label_off) and the plan feature white_label (402 reason feature_not_in_plan). slug is 3 to 40 characters, lower case letters, digits and single hyphens, not a reserved word; another company has it: 409 reason slug_taken; another company gave it up less than 90 days ago: 409 reason slug_retired with available_at. The slug the company gives up is held back from other companies for 90 days."
+          },
+          "response": []
+        },
+        {
+          "name": "Save the custom domain of the active company (it waits for its TXT record)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/branding/domain",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "branding",
+                "domain"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"domain\": \"app.example-agency.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Needs organization.update, TENANCY.CUSTOM_DOMAINS (404 reason custom_domains_off) and the plan features white_label and custom_domain (402 reason feature_not_in_plan). domain is a subdomain (app.acme.com): never the root (a root cannot have a CNAME), an IP, a local name or a name of this application; letters outside English are stored in Punycode. A mistake is a 400 with data.errors domain: required, too_long, format, or invalid with params.reason root_domain, ip_address, reserved_name or own_domain. The answer has the two DNS records to create (custom_domain.records); then POST /organization/branding/domain/verify. The domain it had stops working at once; the same one again changes nothing. Another company has it: 409 reason domain_taken. When that company never proved it, data.records has the TXT record that proves it is yours: create it and send the domain again, and it is yours, verified."
+          },
+          "response": []
+        },
+        {
+          "name": "Remove the custom domain of the active company",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/branding/domain",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "branding",
+                "domain"
+              ]
+            },
+            "description": "Needs organization.update and TENANCY.CUSTOM_DOMAINS. The domain stops working at once and the sign-in page is /o/{slug}/sign-in again. It needs no plan feature, so a company that lowered its plan can still remove it. The TXT value of the company stays the same if it comes back."
+          },
+          "response": []
+        },
+        {
+          "name": "Check the DNS records of the custom domain now",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/organization/branding/domain/verify",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "organization",
+                "branding",
+                "domain",
+                "verify"
+              ]
+            },
+            "description": "Needs organization.update and the same switches and plan as saving it. It always answers 200: verified says whether the TXT record has the value, and check says what the DNS has now (ok, missing, different with the values found, or unavailable when the DNS did not answer). The CNAME only informs: a proxy hides it. A change of DNS takes from minutes to 48 hours. A domain that already works does not stop because of this check: only 3 daily checks in a row without the record do that. Without a domain: 409 reason domain_not_set."
           },
           "response": []
         },
@@ -8254,7 +8352,7 @@
               }
             ],
             "url": {
-              "raw": "{{host}}/organization/clients/{{client_id}}/assignments?id={{organization_id}}",
+              "raw": "{{host}}/organization/clients/{{client_id}}/assignments",
               "host": [
                 "{{host}}"
               ],
@@ -8263,12 +8361,6 @@
                 "clients",
                 "{{client_id}}",
                 "assignments"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "{{organization_id}}"
-                }
               ]
             },
             "body": {
@@ -8301,7 +8393,7 @@
               }
             ],
             "url": {
-              "raw": "{{host}}/organization/clients/{{client_id}}/assignments?id={{organization_id}}&user_id={{user_id}}",
+              "raw": "{{host}}/organization/clients/{{client_id}}/assignments?user_id={{user_id}}",
               "host": [
                 "{{host}}"
               ],
@@ -8312,10 +8404,6 @@
                 "assignments"
               ],
               "query": [
-                {
-                  "key": "id",
-                  "value": "{{organization_id}}"
-                },
                 {
                   "key": "user_id",
                   "value": "{{user_id}}"
@@ -8343,7 +8431,7 @@
               }
             ],
             "url": {
-              "raw": "{{host}}/organization/clients/{{client_id}}/pause?id={{organization_id}}",
+              "raw": "{{host}}/organization/clients/{{client_id}}/pause",
               "host": [
                 "{{host}}"
               ],
@@ -8352,12 +8440,6 @@
                 "clients",
                 "{{client_id}}",
                 "pause"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "{{organization_id}}"
-                }
               ]
             },
             "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_manage and being able to enter the workspace (the owner of the agency, or a rule that reaches it; else 404). Every session inside ends (its members and the agency team; a refresh answers 401 workspace_paused) and switching into it answers 409 workspace_paused. paused_reason is manual: it never comes back by itself. The agency can still hand it over (that resumes it) or close it (DELETE /organization/delete?id=). 409 workspace_paused when it is paused already, client_already_transferred when it was handed over, organization_closed when it is closed."
@@ -8381,7 +8463,7 @@
               }
             ],
             "url": {
-              "raw": "{{host}}/organization/clients/{{client_id}}/resume?id={{organization_id}}",
+              "raw": "{{host}}/organization/clients/{{client_id}}/resume",
               "host": [
                 "{{host}}"
               ],
@@ -8390,12 +8472,6 @@
                 "clients",
                 "{{client_id}}",
                 "resume"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "{{organization_id}}"
-                }
               ]
             },
             "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_manage and being able to enter the workspace. It needs a free client workspace in the plan of the agency: 402 client_workspaces_limit otherwise (pause another one first, or move to a plan with more). Its members are then fitted to the plan like any company. 409 workspace_not_paused when it is not paused."
@@ -8419,7 +8495,7 @@
               }
             ],
             "url": {
-              "raw": "{{host}}/organization/clients/{{client_id}}/transfer?id={{organization_id}}",
+              "raw": "{{host}}/organization/clients/{{client_id}}/transfer",
               "host": [
                 "{{host}}"
               ],
@@ -8428,12 +8504,6 @@
                 "clients",
                 "{{client_id}}",
                 "transfer"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "{{organization_id}}"
-                }
               ]
             },
             "body": {
@@ -8488,7 +8558,7 @@
                 }
               ]
             },
-            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_read. It only counts the children of THIS agency. totals is over all of them; items is the page. members.used / limit is the main usage (the limits of the plan are per workspace). With billing parent the plan shown is the one of the agency and covered_by_agency is true."
+            "description": "With TENANCY.SUB_ACCOUNTS off it answers 404 reason sub_accounts_off; on a client workspace it answers 404 not_found. Needs organization.client_read. It only counts the children of THIS agency. totals is over all of them; items is the page. members.used / limit is the main usage (the limits of the plan are per workspace). With billing parent the plan shown is the one of the agency and covered_by_agency is true. Each workspace is in exactly one number of totals.by_status: active counts only the ones that work (a paused one counts in paused, never in active), so the numbers add up to clients."
           },
           "response": []
         },
@@ -8578,7 +8648,7 @@
               }
             ],
             "url": {
-              "raw": "{{host}}/organization/console/{{console_id}}/members?id={{organization_id}}",
+              "raw": "{{host}}/organization/console/{{console_id}}/members",
               "host": [
                 "{{host}}"
               ],
@@ -8589,10 +8659,6 @@
                 "members"
               ],
               "query": [
-                {
-                  "key": "id",
-                  "value": "{{organization_id}}"
-                },
                 {
                   "key": "q",
                   "value": "",
@@ -8759,6 +8825,16 @@
               "query": [
                 {
                   "key": "kind",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
                   "value": "",
                   "disabled": true
                 },
@@ -9012,6 +9088,70 @@
               }
             },
             "description": "Every session of the company ends; switching into it answers 403 organization_suspended and sign-in and refresh skip it; its tokens get 403 organization_suspended at the door (except /me/context, /me/organizations, /me/organization and support visits). Billing pauses (module billing): no renewal, no retry, no dunning email, no expiry; the credits are kept. A scheduled closing stays scheduled. The owner gets an email with the reason. 409 with reason already_suspended or organization_closed; 404 when the company does not exist. Nothing is deleted."
+          },
+          "response": []
+        },
+        {
+          "name": "PUBLIC: what a stranger sees of a company, by its custom domain",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/public/branding/by-domain?host={{host}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "public",
+                "branding",
+                "by-domain"
+              ],
+              "query": [
+                {
+                  "key": "host",
+                  "value": "{{host}}"
+                }
+              ]
+            },
+            "description": "Needs the API key, no JWT: the front end asks it when a request arrives at a host that is not its own. The same answer as GET /organization/branding/public, plus the slug. The same 404 (reason not_found) answers a domain nobody has, one that is pending or failed, a company that is not active, a plan without white_label and custom_domain, and TENANCY.CUSTOM_DOMAINS off. A port in host is ignored. Kept 30 seconds (Cache-Control: public, max-age=30)."
+          },
+          "response": []
+        },
+        {
+          "name": "PUBLIC: whether a custom domain may get an HTTPS certificate",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/public/tls/allowed?domain={{domain}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "public",
+                "tls",
+                "allowed"
+              ],
+              "query": [
+                {
+                  "key": "domain",
+                  "value": "{{domain}}"
+                }
+              ]
+            },
+            "description": "Needs the API key, no JWT. 200 when the domain is verified and applies now, 404 otherwise. A proxy that issues certificates on demand asks it before each new one, so nobody makes it ask for certificates of names that are not of a customer. The ask of Caddy sends no API key: DEPLOYMENT.md has the Caddyfile that adds it. Kept 30 seconds (Cache-Control: public, max-age=30)."
           },
           "response": []
         }
@@ -13125,7 +13265,7 @@
               }
             ],
             "url": {
-              "raw": "{{host}}/webhooks/endpoints/{{endpoint_id}}?id={{webhook_id}}",
+              "raw": "{{host}}/webhooks/endpoints/{{endpoint_id}}",
               "host": [
                 "{{host}}"
               ],
@@ -13133,12 +13273,6 @@
                 "webhooks",
                 "endpoints",
                 "{{endpoint_id}}"
-              ],
-              "query": [
-                {
-                  "key": "id",
-                  "value": "{{webhook_id}}"
-                }
               ]
             },
             "body": {
@@ -13563,6 +13697,10 @@
       "value": ""
     },
     {
+      "key": "domain",
+      "value": ""
+    },
+    {
       "key": "endpoint_id",
       "value": ""
     },
@@ -13821,10 +13959,6 @@
     {
       "key": "version",
       "value": "1"
-    },
-    {
-      "key": "webhook_id",
-      "value": ""
     }
   ]
 }

@@ -9,6 +9,7 @@ import { registerOrganizationClosingNotices } from "@TenshiJS/builtin/notificati
 import { registerOrganizationSuspensionNotices } from "@TenshiJS/builtin/notification/subscribers/OrganizationSuspensionNotices";
 import { registerBillingNotices } from "@TenshiJS/builtin/notification/subscribers/BillingNotices";
 import { registerPlanFitNotices } from "@TenshiJS/builtin/notification/subscribers/PlanFitNotices";
+import { registerCustomDomainNotices } from "@TenshiJS/builtin/notification/subscribers/CustomDomainNotices";
 import { registerSubscriptionNotices } from "@TenshiJS/builtin/notification/subscribers/SubscriptionNotices";
 import { notificationPrivacyHandler } from "@TenshiJS/builtin/notification/privacy/NotificationPrivacy";
 
@@ -29,6 +30,7 @@ export const notificationModule = defineModule({
         registerOrganizationSuspensionNotices(bus);
         registerBillingNotices(bus);
         registerPlanFitNotices(bus);
+        registerCustomDomainNotices(bus);
         // 2.1p.2: a plan active, changed, canceled, resumed or ended, and a refund (NOTIFICATIONS.BILLING_UPDATES_ENABLED)
         registerSubscriptionNotices(bus);
     },

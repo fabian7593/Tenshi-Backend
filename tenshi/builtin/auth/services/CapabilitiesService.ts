@@ -51,9 +51,11 @@ export interface Capabilities {
         support_access: "off" | "read" | "write";
         /** How long a support visit lasts at most, in minutes (TENANCY.SUPPORT_SESSION_MINUTES) */
         support_session_minutes: number;
-        /** Reserved (2.1l): "off", "basic" or "white_label". Nothing reads it yet */
+        /** The branding of each company: "off", "basic" or "white_label" */
         org_branding: "off" | "basic" | "white_label";
-        /** Reserved (2.1l): client workspaces under an agency company. Nothing reads it yet */
+        /** 2.1q: a company may open the app on its own domain (part of the white label) */
+        custom_domains: boolean;
+        /** Client workspaces under an agency company */
         sub_accounts: boolean;
         sub_account_billing: "parent" | "each";
     };
@@ -122,6 +124,7 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
             support_access: isMultiTenant() ? config.TENANCY.SUPPORT_ACCESS : "off",
             support_session_minutes: config.TENANCY.SUPPORT_SESSION_MINUTES,
             org_branding: isMultiTenant() ? config.TENANCY.ORG_BRANDING : "off",
+            custom_domains: isMultiTenant() && config.TENANCY.ORG_BRANDING === "white_label" && config.TENANCY.CUSTOM_DOMAINS,
             sub_accounts: isMultiTenant() && config.TENANCY.SUB_ACCOUNTS,
             sub_account_billing: config.TENANCY.SUB_ACCOUNT_BILLING === "each" ? "each" : "parent",
         },
