@@ -488,7 +488,7 @@ Plans, subscriptions and quotas
 - module: BillingModule.ts
 - routers: BillingRoutes.ts, CouponRoutes.ts, PlanPriceRoutes.ts, PlanRoutes.ts
 - controllers: BillingController.ts, CouponController.ts, PlanController.ts
-- services: CouponAdminService.ts, PlanAdminService.ts
+- services: CouponAdminService.ts, CouponFileService.ts, PlanAdminService.ts, PlanFileService.ts
 - tests: test/unit/BillingBasics.test.ts, test/integration/Billing.test.ts
 - events: billing_details.updated, coupon.archived, coupon.created, coupon.deleted, coupon.redeemed, coupon.updated, plan.archived, plan.created, plan.deleted, plan.updated, plan_price.archived, plan_price.created, plan_price.deleted, plan_price.updated, subscription.activated, subscription.canceled, subscription.change_canceled, subscription.changed, subscription.expired, subscription.past_due, subscription.provider_changed, subscription.renewal_failed, subscription.renewed, subscription.resumed, subscription.updated
 - tables: billing_details, billing_trials, coupon_redemptions, coupons, plan_credits, plan_features, plan_intents, plan_limits, plan_prices, plans, subscription_changes, subscription_free_charges, subscription_periods, subscriptions, usage_counters
@@ -579,7 +579,7 @@ AI credits: wallets, ledger, credits of the plans, packs and rates of the models
 - module: CreditsModule.ts
 - routers: AiCreditRateRoutes.ts, CreditActionPriceRoutes.ts, CreditPackRoutes.ts, CreditRoutes.ts
 - controllers: AiCreditRateController.ts, CreditActionPriceController.ts, CreditController.ts, CreditPackController.ts
-- services: AiCreditRateAdminService.ts, CreditActionPriceAdminService.ts, CreditPackAdminService.ts
+- services: AiCreditRateAdminService.ts, CreditActionPriceAdminService.ts, CreditFileService.ts, CreditPackAdminService.ts
 - tests: test/unit/Credits.test.ts, test/integration/Credits.test.ts
 - events: ai_credit_rate.created, ai_credit_rate.deleted, ai_credit_rate.updated, billing.period_started, credit_action_price.updated, credit_pack.created, credit_pack.deleted, credit_pack.updated, credits.adjusted
 - tables: ai_credit_rates, credit_action_prices, credit_ledger, credit_lots, credit_packs, credit_reservations, credit_wallets

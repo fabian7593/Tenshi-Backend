@@ -766,6 +766,51 @@ Es opcional al comprar, renovar, cambiar el plan, los asientos y los paquetes de
 | `test/e2e/Translations.e2e.test.ts` | los planes, paquetes y acciones en cada idioma, la consola con el original, el recibo que conserva su texto |
 | `test/e2e/ReturnHost.e2e.test.ts` | cada pago vuelve al dominio de la empresa; al de otra empresa, a uno inventado o a uno que dejó de funcionar, nunca |
 
+### 3.14 Los planes en un archivo: `plans apply` y `plans export` (2.1u)
+
+Todo lo que vendes cabe en un archivo sin secretos: los planes con sus precios, límites y funciones, los cupones, los paquetes de créditos y el precio en créditos de cada acción. Lo escribes tú (o la skill `tenshi-billing-setup`, [Skills](../SKILLS.md)), miras qué cambiaría y lo aplicas:
+
+```bash
+npm run tenshi plans -- export --file=plans.json             # de la base de datos a un archivo
+npm run tenshi plans -- apply --file=plans.json --dry-run    # qué cambiaría; no se escribe nada
+npm run tenshi plans -- apply --file=plans.json              # todo o nada, en una transacción
+```
+
+```json
+{
+  "plans": [
+    { "code": "free", "name": "Free", "is_default": true, "limits": { "exports_per_month": 5 } },
+    { "code": "pro", "name": "Pro", "translations": { "es": { "name": "Profesional" } }, "limits": { "exports_per_month": 100 },
+      "prices": [{ "amount": 700, "currency": "USD", "interval": "month", "trial_days": 14 }] }
+  ]
+}
+```
+
+Un archivo completo para copiar: `automation/specs/plans.example.json`. Las claves son las de `POST /plan/add`, `/plan_price/add`, `/coupon/add` y la administración de los créditos, y las reglas también, porque es el mismo código: la auditoría tiene cada cambio, hecho por el sistema, y los servidores encendidos leen los planes nuevos sin reiniciar.
+
+| El archivo dice | Qué pasa |
+|---|---|
+| Lo mismo que la base de datos | Nada. Córrelo dos veces y la segunda dice `Nothing to change` |
+| Otro monto en un precio que nadie usó | El precio cambia |
+| Otro monto en un precio que alguien paga | El viejo se **archiva**, y quien lo paga lo conserva; se crea uno nuevo |
+| `prices` sin uno que existe | Ese precio se archiva. `prices`, `limits` y `features` son la lista completa |
+| Un plan sin `limits` (o sin cualquier otro campo) | Ese campo se queda como está |
+| Nada sobre un plan de la base de datos | Se queda como está, y el comando lo dice |
+| `"status": "archived"` | El plan ya no se vende, el comando dice cuántas suscripciones lo conservan, y no se puede deshacer |
+| `"translations": { "es": null }` | Se quita el español; los otros idiomas se quedan. Un idioma apagado no se escribe ahora, el comando lo dice, y lo que tiene la base de datos se conserva |
+| Otras condiciones en un cupón (`percent_off`, `duration`...) | Rechazado: la gente ya lo tiene. Archívalo y crea otro código |
+| Ningún plan con `is_default` | Rechazado: sin un plan por defecto, quien no paga no tiene **ningún límite** |
+| Un error de tecleo, un secreto, un plan repetido | Rechazado, con todos los errores en una lista, y no se escribe nada |
+
+**Un producto sin plan gratis** también tiene un plan por defecto: `"is_default": true`, `"is_public": false` y sus límites en `0`.
+
+**¿Cuál elijo, el archivo o la pantalla de la plataforma?** El archivo para empezar, y para llevar los mismos planes de `dev` a `prod`: se puede revisar y está en tu repositorio. La pantalla para un cambio de un martes. Si usas los dos, corre `export` antes de editar el archivo, para que no deshaga lo que se cambió en la pantalla. **¿Es estándar?** Sí: es «configuración como código», lo que hace Terraform con los servidores y la CLI de Stripe con sus fixtures.
+
+| Archivo | Qué mirar |
+|------|-----------------|
+| `test/e2e/PlanFile.e2e.test.ts` | crear todo, la segunda corrida sin cambios, el precio que alguien paga, el plan archivado, las traducciones, todo o nada |
+| `test/unit/PlanFile.test.ts` | las opciones del comando y los secretos que rechaza |
+
 ## 4. Por qué se hizo así
 
 - **El catálogo es dato, no configuración.** Un cambio de precio en un archivo JSON necesita un despliegue y no se puede auditar ni lo puede hacer un admin. En tablas queda auditado y en vivo. Costo: una caché con una marca de invalidación, y reglas como "un precio usado nunca se edita", porque los clientes antiguos deben conservar lo que compraron.

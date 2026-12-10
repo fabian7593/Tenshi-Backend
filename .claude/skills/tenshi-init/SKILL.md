@@ -1,6 +1,6 @@
 ---
 name: tenshi-init
-description: Create a new Tenshi project from scratch. Use when the user wants to start a project, install or configure Tenshi for the first time, set up the database, modules, tenancy, payments, AI, cache, files or email, or create the first administrator. Interviews the user step by step, builds an answers file without secrets, runs the installer and the setup.
+description: Create a new Tenshi project from scratch. Use when the user wants to start a project, install or configure Tenshi for the first time, set up the database, modules, tenancy, payments, AI, cache, files or email, or create the first administrator. Interviews the user step by step, builds an answers file without secrets, runs the installer and the setup, and then calls the skills of the shape, the plans, the payments and the languages.
 ---
 
 # Create a Tenshi project
@@ -32,12 +32,14 @@ questions, write an answers file, run the commands and keep the secrets out of e
    - **Identity:** project name and a one-line description.
    - **Database:** engine (recommend `mariadb`: what Tenshi is tested with), host, port, database name, user.
      Do not ask for the password.
+   - **The shape** (who signs in, who pays): with the interview of the skill `tenshi-saas-shape` (its steps 2 to 4). It ends in
+     `shape`, `tenancy` and `customRoles` of the answers file; keep the other switches it found for step 8. `multi` turns on the
+     module `organizations`. An internal tool is not a SaaS: `personal` and `single`, with no more questions.
    - **Modules** (only for `custom`; the other shortcuts already chose): the optional modules (`src/appModules.ts` lists them; `npm run tenshi -- --help` shows how to turn them
      on and off later). Recommend only what the project needs now; each can be turned on later. Say that a module that
      needs another turns it on too (for example `webhooks` needs `queue`).
-   - **Tenancy:** `single` (one organization, recommended for most projects) or `multi` (each customer has isolated data; it turns on the module `organizations` and what it needs, and the installer says so).
-   - **Payments** (only if the module `payments` is on): which providers. `fake` needs no account (development),
-     `manual` is a bank transfer you confirm, the others need keys the user writes in `.env`.
+   - **Payments** (only if the module `payments` is on): which providers. `fake` needs no account (recommended to start),
+     `manual` is a bank transfer you confirm, the others need keys the user writes in `.env`. The details come in step 8.
    - **AI** (only if the module `ai` is on): provider and model (`ollama` is free and local; the others need a key in
      `.env`), whether to count AI credits and at what percent to pause, and for embeddings `local` (free, private, a
      model of about 240 MB) or `ai` (**warn: it sends every text to the provider and spends tokens**).
@@ -61,9 +63,16 @@ questions, write an answers file, run the commands and keep the secrets out of e
    `.env` to the user, do not ask them to paste it. Wait until they say it is done.
 7. **Setup:** `npm run setup -- --yes` (it creates the database when it is missing, runs the migrations and the
    seeds, and creates the administrator). Ask the user first whether the database may be created.
-8. **Check:** `npm run module:status` (the modules are on or off as agreed), `npm run tenshi config check -- --env=<environment>`
+8. **Complete what the installer does not ask,** with these skills and in this order. Each one asks its own questions, shows its own
+   dry run and writes with its script. The user may leave any of them for later: the sample plans and the five languages work.
+   1. `tenshi-saas-shape`: only the switches that are left (who pays for a workspace, brand, domain), with `npm run tenshi config set`.
+   2. `tenshi-billing-setup`, if the module `billing` is on: plans, prices, trial, coupons and credits.
+   3. `tenshi-payments-setup`, if the module `payments` is on: the providers with their test keys and webhooks.
+   4. `tenshi-languages`: which languages are active and which one is the default.
+   Each environment has its file: what they write goes to every one the user chose (`--env=<name>`).
+9. **Check:** `npm run module:status` (the modules are on or off as agreed), `npm run tenshi config check -- --env=<environment>`
    for each environment written (it prints names, never values), then follow the skill `tenshi-verify`.
-9. **Next:** tell the user to start with `npm run dev` (`GET /health`), and offer the skill `tenshi-feature` for their
+10. **Next:** tell the user to start with `npm run dev` (`GET /health`), and offer the skill `tenshi-feature` for their
    first feature.
 
 ## If something fails

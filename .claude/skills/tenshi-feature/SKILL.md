@@ -34,6 +34,8 @@ the generator and write only the business rule.
    - What endpoints besides the CRUD (`get`, `get_all`, `add`, `edit`, `delete`, and the bulk ones)? For each: name,
      method, the fields it receives and returns, who can use it (`grantTo`: `admin`, `client`, `owner`), and whether it
      must be audited.
+   - Does it spend something each time it runs (AI, an export, a message, a data search)? Ask whether it **charges credits** and how
+     many (it needs the module `credits`); if it costs you little, a limit of the plan is simpler (`requireQuota`, "100 exports a month").
    - Who can do what? The CRUD of a table is for the administrator (and the owner of an organization when the table is
      of the tenant); say it back and ask if a client role needs some of it.
 2. **Write the spec** as `<name>.spec.json` (JSON Schema: `automation/specs/tenshi-spec.schema.json`; examples:
@@ -59,6 +61,11 @@ the generator and write only the business rule.
    (`src/modules/<module>/services/<Table>Service.ts`); the controller and the route stay thin. Use the repositories of the
    module, `.transactional()` is already on the routes that write, and call the `notify...` method of an audited
    endpoint when the rule changes something. Keep the types the generator wrote (`...Input`, `...Result`).
+   - **It charges credits:** declare the action at the top of the routes file, `declareCreditAction({ code: "export_report", credits: 5,
+     name: "Export a report", translations: { es: { name: "Exportar un informe" } } })`, and put `.spendCredits(EXPORT_REPORT.code)` in the
+     `RequestHandlerBuilder` of the route. It answers 402 without credits, and a run that fails costs nothing. The start writes the price
+     once; then the platform changes it, or `credit_actions` of the skill `tenshi-billing-setup`. Not on a route whose AI calls already
+     charge their tokens: the customer would pay twice. The guide: `docs/en/modules/credits.md`.
 6. **Write its tests.** Replace the `it.todo` of `test/unit/<Table>.test.ts` with real tests of the rule (unit, with fake
    repositories) and add integration or e2e cases where the rule touches the database or the route. Test the branches:
    the allowed case, each refusal, and the empty case.

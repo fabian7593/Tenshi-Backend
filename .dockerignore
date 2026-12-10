@@ -14,6 +14,7 @@ temp
 .env.*
 *.env
 tenshi-config.*.json
+*.bak-*
 
 # Not needed in the image
 test

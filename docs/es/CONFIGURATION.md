@@ -113,6 +113,32 @@ sale con un código distinto de 0 cuando algo está mal. No abre la base de dato
 Opciones: `--env=<nombre>` (o `TENSHI_ENV`), `--production`, `--strict` (los avisos también fallan), `--json` y `--online` (lee los planes de PayPal de los precios que tienen prueba y lista los que tienen un ciclo de prueba distinto de `trial_days`; necesita las llaves de PayPal y la base de datos). También avisa cuando Tilopay está habilitado y `PLANS.TRIAL_PAYMENT_METHOD` es `"start"`: Tilopay no tiene una llamada para comprobar un token de tarjeta, así que la prueba confía en el regreso del navegador. Desde la compilación (Docker, un
 servidor) usa `npm run config:check:prod`.
 
+### Cambiar una clave con un comando
+
+```bash
+npm run tenshi config get -- TENANCY.MODE PLANS                       # una clave, o un grupo entero
+npm run tenshi config set -- TENANCY.SEATS=false PLANS.GRACE_DAYS=5 --dry-run
+npm run tenshi config set -- --env=prod PREFERENCES.LANGUAGES=en,es   # tenshi-config.prod.json
+```
+
+`config set` escribe una o más claves del archivo de un entorno. Es lo que usan las [skills](SKILLS.md), y es más seguro que un editor,
+porque revisa **antes** de escribir:
+
+| Revisa | Qué pasa |
+|-----------|--------------|
+| Que la clave exista | Un error de tecleo (`TENANCY.SEAT`) se rechaza, y dice las claves de ese grupo |
+| Que el valor sea el que leería el servidor | `PLANS.GRACE_DAYS=abc` se rechaza: el servidor leería `3` en silencio |
+| Las reglas del arranque (las mismas de `config check`) | Un cambio que detendría al servidor se rechaza: dominios propios sin marca blanca, un idioma por defecto apagado, una fuente que no está |
+| Que no sea un secreto | Por el nombre de la clave (`PASSWORD`, `SECRET`, `API_KEY`, `TOKEN`...) y por el valor (`sk_test_...`, una dirección con una contraseña dentro). Dice la variable de `.env` donde la escribes **tú** |
+
+Muestra el valor antes y después, dice si hay que reiniciar el servidor, avisa cuando una variable `TENSHI_*` le gana al archivo, y guarda
+una copia del archivo anterior (`tenshi-config.prod.json.bak-<hora>`). Con `--dry-run` no escribe nada. Una lista se escribe con comas
+(`en,es`), y un grupo como JSON. `config get` muestra el valor que lee el servidor; un secreto nunca se muestra.
+
+Un número o un interruptor nunca es un secreto, aunque su nombre lo parezca (`AUTH.PASSWORD_POLICY.MIN_LENGTH=12` se escribe). Un texto con
+un nombre así (`AUTH.PASSWORD_POLICY.BLOCKLIST_FILE`) se edita en el archivo. **¿Cuál elijo**, un archivo por entorno o una variable? Lo que es igual para todos va en el archivo, con este comando; lo que
+solo tiene un servidor, o es secreto, en su `.env`.
+
 Una clave cuyo nombre es `//` (por ejemplo `EMBEDDINGS."//"`) es un comentario: Tenshi la ignora.
 
 ## Variables de entorno

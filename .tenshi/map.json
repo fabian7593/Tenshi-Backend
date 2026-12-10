@@ -1760,7 +1760,9 @@
         ],
         "services": [
           "tenshi/builtin/billing/services/CouponAdminService.ts",
-          "tenshi/builtin/billing/services/PlanAdminService.ts"
+          "tenshi/builtin/billing/services/CouponFileService.ts",
+          "tenshi/builtin/billing/services/PlanAdminService.ts",
+          "tenshi/builtin/billing/services/PlanFileService.ts"
         ]
       },
       "routes": [
@@ -2208,6 +2210,7 @@
         "services": [
           "tenshi/builtin/credits/services/AiCreditRateAdminService.ts",
           "tenshi/builtin/credits/services/CreditActionPriceAdminService.ts",
+          "tenshi/builtin/credits/services/CreditFileService.ts",
           "tenshi/builtin/credits/services/CreditPackAdminService.ts"
         ]
       },

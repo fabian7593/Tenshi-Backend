@@ -26,13 +26,14 @@ import { createApiKey, listApiKeys, revokeApiKey } from './ApiKeys';
         embeddings:download the local embedding model
         rag                 rebuild-fulltext: repairs the FULLTEXT index of the RAG
         doctor              reads the database and says what is damaged, with the command that repairs it
-        config check        the configuration of an environment, for CI/CD (names only, never values)
+        config              check (the configuration of an environment, for CI/CD: names only), set and get (keys that are not secrets)
+        plans               apply, export: plans, prices, coupons, packs of credits and prices per action, from a file
         email preview       every email with sample data, light and dark, in a folder with an index.html
         apikey              create, list, revoke: one API key for the web and one for each mobile app
         map                 .tenshi/map.md: the project in a few lines for an LLM
 
     The commands that already existed as scripts of package.json are run from here (nothing is written twice): module,
-    migrate, contract, roles:import, tenancy and embeddings:download call them. npm keeps the flags it knows: write
+    migrate, contract, config, plans, roles:import, tenancy and embeddings:download call them. npm keeps the flags it knows: write
     them after "--" (npm run tenshi generate module Order -- --tenant).
 */
 
@@ -54,6 +55,10 @@ export const COMMANDS: ReadonlyArray<{ usage: string; text: string }> = [
     { usage: 'tenancy status | to-multi | to-single', text: 'The tenancy mode of the data' },
     { usage: 'embeddings:download', text: 'Download the local embedding model (about 240 MB)' },
     { usage: 'config check [--env=<name>] [--production] [--strict] [--json]', text: 'Check the configuration of an environment (CI/CD): shape, known keys, start guard, modules, secrets in the environment. It prints names, never values, and exits with 1 when something fails' },
+    { usage: 'config set [--env=<name>] KEY=value [KEY=value...] [--dry-run]', text: 'Write keys that are not secrets in tenshi-config.<env>.json (TENANCY.SEATS=false), with the checks of the start, the value before and after, and a copy of the old file' },
+    { usage: 'config get [--env=<name>] KEY [KEY...]', text: 'Show the value of a key or of a whole group (TENANCY), without its secrets' },
+    { usage: 'plans apply --file=<plans.json> [--dry-run]', text: 'Create and update the plans, prices, limits, coupons, packs of credits and credit prices per action of a file. Twice gives the same; a plan is never deleted (automation/specs/plans.example.json)' },
+    { usage: 'plans export [--file=<plans.json>]', text: 'Write that file from the database, to edit it and apply it' },
     { usage: 'email preview [--out=<folder>] [--lang=en,es]', text: 'Write every email with sample data, in every language, light and dark, with an index.html (default folder ./.tenshi/email-preview). No database, no network' },
     { usage: 'apikey create --name=<name> [--id=<id>] | list | revoke <id>', text: 'The API keys of SERVER.API_KEYS: create prints the key ONCE on your terminal and saves only its hash; revoke turns one off without touching the others' },
     { usage: 'map [--check]', text: 'Write .tenshi/map.md and .tenshi/map.json: the modules, routes with their permission, events, tables and tests (an LLM reads it instead of the code). --check only compares' },
@@ -75,7 +80,8 @@ const DELEGATED: Record<string, { script: (sub: string) => string; subs: string[
     migrate: { script: sub => `migration:${sub}`, subs: ['run', 'revert', 'status', 'generate', 'create'] },
     tenancy: { script: sub => `tenancy:${sub}`, subs: ['status', 'to-multi', 'to-single'] },
     rag: { script: sub => `rag:${sub}`, subs: ['rebuild-fulltext'] },
-    config: { script: sub => `config:${sub}`, subs: ['check'] },
+    config: { script: sub => `config:${sub}`, subs: ['check', 'set', 'get'] },
+    plans: { script: sub => `plans:${sub}`, subs: ['apply', 'export'] },
     email: { script: sub => `email:${sub}`, subs: ['preview'] },
 };
 

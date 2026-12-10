@@ -1,0 +1,57 @@
+{
+    "_about": [
+        "What the SaaS sells, without secrets: npm run tenshi plans -- apply --file=<this file> --dry-run says what would change; without --dry-run it writes it.",
+        "Amounts are minor units: 700 is 7.00 USD. What is not in the file is not touched, and nothing is ever deleted. Keys that start with _ are notes.",
+        "More kinds of price: \"type\": \"lifetime\" (one payment), \"type\": \"prepaid\" with \"period_count\" (several periods in one payment), \"per_seat\": true (per person; it needs companies and seats).",
+        "With companies (TENANCY.MODE multi) a plan also limits its people: \"members\": 10. With agencies, also \"client_workspaces\": 3.",
+        "With the module credits: \"credits\": { \"ai\": 300 } in a plan, and the sections credit_packs and credit_actions (guide: docs/en/modules/credits.md)."
+    ],
+    "plans": [
+        {
+            "code": "free",
+            "name": "Free",
+            "description": "Try it for free",
+            "translations": {
+                "es": { "name": "Gratis", "description": "Pruébalo sin pagar" },
+                "pt-BR": { "name": "Grátis", "description": "Experimente sem pagar" },
+                "zh-CN": { "name": "免费版", "description": "免费试用，无需付款" },
+                "ja": { "name": "無料", "description": "無料でお試しください" }
+            },
+            "_why_default": "Who has no subscription is on the default plan, so a SaaS always has one. With no free plan: is_public false and its limits at 0",
+            "is_default": true,
+            "is_public": true,
+            "limits": { "exports_per_month": 5 },
+            "features": [],
+            "prices": []
+        },
+        {
+            "code": "pro",
+            "name": "Pro",
+            "description": "For a growing team, with your brand",
+            "translations": {
+                "es": { "description": "Para un equipo que crece, con tu marca" },
+                "pt-BR": { "description": "Para uma equipe em crescimento, com a sua marca" },
+                "zh-CN": { "description": "适合成长中的团队，使用你自己的品牌" },
+                "ja": { "description": "成長中のチーム向け。自社ブランドで使えます" }
+            },
+            "is_public": true,
+            "limits": { "exports_per_month": 100 },
+            "features": ["branding"],
+            "prices": [
+                { "type": "recurring", "amount": 700, "currency": "USD", "interval": "month", "trial_days": 14 },
+                { "type": "recurring", "amount": 7000, "currency": "USD", "interval": "year", "trial_days": 14 }
+            ]
+        }
+    ],
+    "coupons": [
+        {
+            "code": "WELCOME20",
+            "name": "20% off the first payment",
+            "discount_type": "percent",
+            "percent_off": 20,
+            "duration": "once",
+            "max_per_owner": 1,
+            "applies_to_plans": ["pro"]
+        }
+    ]
+}

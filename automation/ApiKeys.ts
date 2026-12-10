@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { configText } from '../tenshi/config/ConfigFile';
 import { API_KEY_ID, generateApiKey } from '../tenshi/utils/apiKeyUtils';
 
 /*
@@ -29,8 +30,7 @@ function readConfig(file: string): any {
 
 /** Writes the configuration with the indentation it already had (4 spaces in the file of Tenshi). */
 function writeConfig(file: string, config: unknown, original: string): void {
-    const indent = /\n( +)"/.exec(original)?.[1].length ?? 4;
-    fs.writeFileSync(file, `${JSON.stringify(config, null, indent)}${original.endsWith('\n') ? '\n' : ''}`, 'utf8');
+    fs.writeFileSync(file, configText(config, original), 'utf8');
 }
 
 /** Makes a key, saves its hash in SERVER.API_KEYS of [file] and returns the key (to print once). */

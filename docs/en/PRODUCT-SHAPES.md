@@ -163,7 +163,7 @@ The full table, with the type and whether each key is live, is in [Configuration
 
 ## 8. Choose the shape when you start
 
-With the interview, run `npm run tenshi init` (or the skill `tenshi-init` with an AI agent). It asks the shortcut first (*Basic*, *SaaS*, *SaaS with AI*, *Choose one by one*), then "What kind of SaaS is it?" with the four shapes, and, for any `multi` shape, "May each company edit the role templates and create its own roles?". The shortcuts *SaaS* and *SaaS with AI* include the module `organizations`; with *Basic* or *Choose one by one* add it yourself if you choose a `multi` shape (`--modules=organizations`), because `multi` needs it.
+With the interview, run `npm run tenshi init` (or the skill `tenshi-init` with an AI agent; `tenshi-saas-shape` asks you who signs in and who pays, also in a project that exists: [The skills](SKILLS.md)). It asks the shortcut first (*Basic*, *SaaS*, *SaaS with AI*, *Choose one by one*), then "What kind of SaaS is it?" with the four shapes, and, for any `multi` shape, "May each company edit the role templates and create its own roles?". The shortcuts *SaaS* and *SaaS with AI* include the module `organizations`; with *Basic* or *Choose one by one* add it yourself if you choose a `multi` shape (`--modules=organizations`), because `multi` needs it.
 
 Without questions (a script or an agent), use the flags or an answers file (no secrets in either):
 

@@ -13,6 +13,7 @@ Todas las guías tienen la misma forma: qué es, un ejemplo pequeño y real, có
 | [Elige la forma de tu producto](PRODUCT-SHAPES.md) | Un SaaS normal o un SaaS con empresas: cómo elegir al empezar, cómo cambiar después, qué muestra la web |
 | [Ruta de aprendizaje](LEARNING-PATH.md) | Los diez pasos desde lo básico hasta lo avanzado, con las pruebas que debes estudiar |
 | [Glosario](GLOSSARY.md) | Cada término en una línea |
+| [Las skills](SKILLS.md) | Configura el modelo, los planes, los pagos y los idiomas respondiendo preguntas: qué skill para qué, y los comandos que hay detrás |
 | [Trabajar con Claude](WORKING-WITH-CLAUDE.md) | Construye con un agente de IA: skills, reglas y una conversación de ejemplo |
 
 ## El núcleo

@@ -24,7 +24,7 @@ Lo deciden dos preguntas, en este orden:
 | Una agencia que le da **a cada cliente su propio espacio**, y el cliente también entra | [Agencia](#24-agencia-con-espacios-de-cliente) | `--shape=agency` |
 | Una empresa que lleva muchas marcas, tiendas o proyectos, y **nadie de ellos entra** | [Una empresa con sus propias marcas](#25-una-empresa-con-sus-propias-marcas) | `--shape=team` (o `personal`) |
 
-¿No estás seguro? Toma el más simple que les sirva a tus **primeros diez clientes**. De `personal` a empresas se pasa después sin perder datos, y el interruptor de agencia se enciende cuando quieras ([sección 6](#6-cambiar-de-modelo-después)).
+¿No estás seguro? Toma el más simple que les sirva a tus **primeros diez clientes**, o deja que la skill `tenshi-saas-shape` te pregunte y ponga los interruptores ([Las skills](SKILLS.md)). De `personal` a empresas se pasa después sin perder datos, y el interruptor de agencia se enciende cuando quieras ([sección 6](#6-cambiar-de-modelo-después)).
 
 ## Contenido
 

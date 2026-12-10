@@ -263,6 +263,8 @@ npm run tenshi generate entity tasks Label --belongs-to=Task    # add a table to
 npm run tenshi generate endpoint tasks Task archive --method=POST
 npm run tenshi module status                               # which modules are on, installed, with data
 npm run tenshi map                                         # .tenshi/map.md: the project in one file
+npm run tenshi config set -- TENANCY.SEATS=false --dry-run # change a key of the configuration, checked before it is written
+npm run tenshi plans -- apply --file=plans.json --dry-run  # the plans, prices, coupons and credits from a file
 ```
 
 **The map of the project.** `npm run tenshi map` writes `.tenshi/map.md` (and `.tenshi/map.json`): for every module its main files, its routes with who may call them (`public`, `login` or a permission), its events, its tables and its tests. A person or an LLM reads that one file first and opens only the files it points to, instead of searching the whole project, and that saves a lot of tokens. It is generated from the registry of the modules and the OpenAPI document, so it cannot say anything the code does not; run it again after you add or change a module, a route or a table (a test fails when the map is old, as it does for the contract).
@@ -274,6 +276,7 @@ The generator never overwrites a file (existing files are reported as `kept`). A
 | Skill | Use it to |
 |---|---|
 | `tenshi-init` | install the project (runs `npm run tenshi init` for you, never asks for a password in chat) |
+| `tenshi-saas-shape`, `tenshi-billing-setup`, `tenshi-payments-setup`, `tenshi-languages` | set the model, the plans, the payments and the languages by answering questions ([The skills](SKILLS.md)) |
 | `tenshi-feature` | build a feature from a conversation: spec, generator, business rule, tests |
 | `tenshi-module` | add or change a module, an entity or an endpoint |
 | `tenshi-verify` | run typecheck, lint, tests and the contract check |

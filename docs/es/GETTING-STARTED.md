@@ -263,6 +263,8 @@ npm run tenshi generate entity tasks Label --belongs-to=Task    # agrega una tab
 npm run tenshi generate endpoint tasks Task archive --method=POST
 npm run tenshi module status                               # qué módulos están activos, instalados, con datos
 npm run tenshi map                                         # .tenshi/map.md: el proyecto en un solo archivo
+npm run tenshi config set -- TENANCY.SEATS=false --dry-run # cambia una clave de la configuración, revisada antes de escribirla
+npm run tenshi plans -- apply --file=plans.json --dry-run  # los planes, precios, cupones y créditos desde un archivo
 ```
 
 **El mapa del proyecto.** `npm run tenshi map` escribe `.tenshi/map.md` (y `.tenshi/map.json`): de cada módulo, sus archivos principales, sus rutas con quién puede llamarlas (`public`, `login` o un permiso), sus eventos, sus tablas y sus pruebas. Una persona o un LLM lee primero ese archivo y abre solo los archivos que señala, en vez de buscar en todo el proyecto, y eso ahorra muchos tokens. Se genera desde el registro de los módulos y el documento OpenAPI, así que no puede decir nada que el código no diga; ejecútalo otra vez después de agregar o cambiar un módulo, una ruta o una tabla (una prueba falla cuando el mapa está viejo, como pasa con el contrato).
@@ -274,6 +276,7 @@ El generador nunca sobrescribe un archivo (los que ya existen se reportan como `
 | Skill | Úsala para |
 |---|---|
 | `tenshi-init` | instalar el proyecto (ejecuta `npm run tenshi init` por ti y nunca te pide una contraseña en el chat) |
+| `tenshi-saas-shape`, `tenshi-billing-setup`, `tenshi-payments-setup`, `tenshi-languages` | poner el modelo, los planes, los pagos y los idiomas respondiendo preguntas ([Las skills](SKILLS.md)) |
 | `tenshi-feature` | construir una funcionalidad desde una conversación: spec, generador, regla de negocio, pruebas |
 | `tenshi-module` | agregar o cambiar un módulo, una entidad o un endpoint |
 | `tenshi-verify` | ejecutar typecheck, lint, pruebas y la revisión del contrato |

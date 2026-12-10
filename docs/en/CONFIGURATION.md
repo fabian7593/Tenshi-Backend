@@ -111,6 +111,32 @@ files) and it exits with a code other than 0 when something is wrong. It does no
 Options: `--env=<name>` (or `TENSHI_ENV`), `--production`, `--strict` (warnings fail too), `--json` and `--online` (reads the PayPal plans of the prices that have a trial and lists the ones whose trial cycle is not as long as `trial_days`; it needs the PayPal keys and the database). It also warns when Tilopay is enabled and `PLANS.TRIAL_PAYMENT_METHOD` is `"start"`: Tilopay has no call to check a card token, so the trial trusts the return of the browser. From the build (Docker, a
 server) use `npm run config:check:prod`.
 
+### Change a key with a command
+
+```bash
+npm run tenshi config get -- TENANCY.MODE PLANS                       # one key, or a whole group
+npm run tenshi config set -- TENANCY.SEATS=false PLANS.GRACE_DAYS=5 --dry-run
+npm run tenshi config set -- --env=prod PREFERENCES.LANGUAGES=en,es   # tenshi-config.prod.json
+```
+
+`config set` writes one or more keys of the file of an environment. It is what the [skills](SKILLS.md) use, and it is safer than an
+editor, because it checks **before** writing:
+
+| It checks | What happens |
+|-----------|--------------|
+| The key exists | A typo (`TENANCY.SEAT`) is refused, and it says the keys of that group |
+| The value is the one the server would read | `PLANS.GRACE_DAYS=abc` is refused: the server would read `3` in silence |
+| The rules of the start (the same of `config check`) | A change that would stop the server is refused: custom domains without white label, a default language that is off, a font that is not there |
+| It is not a secret | By the name of the key (`PASSWORD`, `SECRET`, `API_KEY`, `TOKEN`...) and by the value (`sk_test_...`, an address with a password inside). It says the variable of `.env` where **you** write it |
+
+It shows the value before and after, says if the server needs a restart, warns when a `TENSHI_*` variable wins over the file, and
+keeps a copy of the old file (`tenshi-config.prod.json.bak-<time>`). With `--dry-run` it writes nothing. A list is written with commas
+(`en,es`), and a group as JSON. `config get` shows the value the server reads; a secret is never shown.
+
+A number or a switch is never a secret, even when its name looks like one (`AUTH.PASSWORD_POLICY.MIN_LENGTH=12` is written). A text with
+such a name (`AUTH.PASSWORD_POLICY.BLOCKLIST_FILE`) is edited in the file. **Which one do I choose**, a file for each environment or a variable? What is the same for everybody goes in the file, with this
+command; what only one server has, or is secret, in its `.env`.
+
 A key whose name is `//` (for example `EMBEDDINGS."//"`) is a comment: Tenshi ignores it.
 
 ## Environment variables

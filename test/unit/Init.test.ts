@@ -6,9 +6,10 @@ import {
     InitAnswers, InitError, INIT_HELP, PLACEHOLDER, SECRET_CONFIG_PATHS, SETUP_SCRIPT, askAnswers, buildConfig, buildEnvEntries, defaultAnswers, shapeSwitches, finalModules, formatEnv,
     mergeAnswers, mergeEnv, parseInitArgs, randomKey, readAnswersFile, runInit, validateAnswers,
 } from '../../automation/Init';
-import { ModuleInfo } from '../../automation/ModuleCatalog';
+import { ModuleInfo, loadModuleCatalog } from '../../automation/ModuleCatalog';
 import { createPrompter } from '../../automation/Prompter';
 import { parseEnvText } from '../../tenshi/config/EnvFile';
+import { checkConfig } from '../../tenshi/config/ConfigCheck';
 
 /*
     The installer (automation/Init.ts): the options and the answers file, the secrets that no option takes, the files it
@@ -213,6 +214,18 @@ describe('validateAnswers and the modules', () => {
         expect(validateAnswers({ ...defaultAnswers(), paypalRenewal: 'daily' as any }, CATALOG)).toEqual([expect.stringContaining('paypalRenewal must be')]);
         expect(shapeSwitches('personal')).toEqual({ SIGNUP_CREATES_ORGANIZATION: false, SEATS: true, SUB_ACCOUNTS: false });
         expect(shapeSwitches('agency')).toEqual({ SIGNUP_CREATES_ORGANIZATION: true, SEATS: true, SUB_ACCOUNTS: true });
+    });
+
+    it.each(['personal', 'team', 'team-solo', 'agency'])('the shape "%s", written on the configuration of the repository, has nothing that stops the server', async (shape) => {
+        fs.copyFileSync(path.resolve(__dirname, '../../tenshi-config.json'), path.join(root, 'tenshi-config.json'));
+        const given = { TENSHI_DB_PASSWORD: SECRET, TENSHI_SUPER_ADMIN_PASSWORD: 'Made#up#Key4812' } as any;
+        expect(await runInit(['--yes', '--force', '--no-setup', `--shape=${shape}`, '--modules=billing,payments', '--payments=stripe'], io({ env: given, catalog: loadModuleCatalog }))).toBe(0);
+        const written = config();
+        expect([written.TENANCY.MODE, written.TENANCY.SUB_ACCOUNTS, written.MODULES.organizations]).toEqual([shape === 'personal' ? 'single' : 'multi', shape === 'agency', shape !== 'personal']);
+        // The same check the start makes: the modules and what they need, the tenancy and its switches
+        const result = checkConfig({ env: {} as NodeJS.ProcessEnv, searchDirs: [root] });
+        expect(result.file).toBe('tenshi-config.json');
+        expect(result.problems).toEqual([]);
     });
 
     it('tenancy "multi" turns on organizations (and what it needs); single, a shortcut that has it and a catalog without it are handled', () => {

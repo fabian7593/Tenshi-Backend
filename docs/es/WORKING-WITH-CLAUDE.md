@@ -50,11 +50,15 @@ Si tu agente no soporta skills, dile que lea el `SKILL.md` de la tarea y siga lo
 
 ## Las skills
 
-Cinco skills viven en `.claude/skills/`. Cada una tiene un nombre, una descripción que le dice al agente cuándo usarla, las mismas "Reglas (siempre)" y pasos numerados.
+Nueve skills viven en `.claude/skills/` (qué pregunta cada una y en qué orden se usan: [Las skills](SKILLS.md)). Cada una tiene un nombre, una descripción que le dice al agente cuándo usarla, las mismas "Reglas (siempre)" y pasos numerados.
 
 | Skill | Úsala cuando | Qué hace |
 |-------|-------------|--------------|
-| `tenshi-init` | empiezas un proyecto | Te entrevista un tema a la vez (proyecto, base de datos, módulos, tenancy, pagos, IA, caché, archivos, correo, primer administrador). Escribe un `answers.json` **sin secretos**, hace una vista previa con `--dry-run`, ejecuta `npm run tenshi init`, te dice a **ti** que llenes los secretos en `.env`, y luego ejecuta `npm run setup`. |
+| `tenshi-init` | empiezas un proyecto | Te entrevista un tema a la vez (proyecto, base de datos, módulos, tenancy, pagos, IA, caché, archivos, correo, primer administrador). Escribe un `answers.json` **sin secretos**, hace una vista previa con `--dry-run`, ejecuta `npm run tenshi init`, te dice a **ti** que llenes los secretos en `.env`, y luego ejecuta `npm run setup` y llama a las cuatro de abajo. |
+| `tenshi-saas-shape` | decides quién inicia sesión y quién paga | Recomienda un modelo con un producto real de ejemplo (Slack, GoHighLevel...) y escribe sus interruptores con `npm run tenshi config set`. |
+| `tenshi-billing-setup` | pones planes, precios, una prueba, cupones o créditos | Propone una tabla, escribe `plans.json` y lo aplica con `npm run tenshi plans apply`. |
+| `tenshi-payments-setup` | conectas Stripe, PayPal, Tilopay o una transferencia | Nombra las variables que escribes **tú** en `.env`, escribe el resto con `config set` y lo prueba. |
+| `tenshi-languages` | eliges los idiomas | Escribe los activos, el de por defecto y las fuentes de los recibos. |
 | `tenshi-feature` | quieres un módulo, tabla, CRUD, relación o endpoint nuevo | Te entrevista (tablas, campos, relaciones, tenant, endpoints extra, quién puede usarlos), escribe una spec, hace la vista previa y genera, luego escribe la **regla de negocio** donde está el `TODO`, reemplaza las pruebas `it.todo` por pruebas reales y ejecuta el contrato. |
 | `tenshi-module` | activas o desactivas un módulo del framework | Usa `npm run tenshi module status / enable / disable`; explica las dependencias; `purge` (borrar datos) solo cuando **tú** lo decides y escribes la confirmación. |
 | `tenshi-verify` | después de cualquier cambio, antes de un commit o un release | Typecheck, `npm audit`, `npm run contract -- --check` y luego las pruebas; explica cada tipo de fallo. |

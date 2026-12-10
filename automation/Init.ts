@@ -5,6 +5,8 @@ import { spawnSync } from 'child_process';
 import { ENV_FILE_NAME, formatEnvLine, parseEnvText } from '../tenshi/config/EnvFile';
 import { Choice, Prompter } from './Prompter';
 import { ENVIRONMENT_NAME, environmentConfigFile } from '../tenshi/config/ConfigManager';
+import { backupFile } from '../tenshi/config/ConfigFile';
+import { SECRET_NAME, secretKeyIn } from '../tenshi/config/SecretNames';
 import { emailProblem } from '../tenshi/helpers/CredentialRules';
 import { ModuleInfo, withDependencies } from './ModuleCatalog';
 
@@ -51,7 +53,7 @@ export interface InitAnswers {
     tenancy: 'single' | 'multi';
     /**
      * What kind of SaaS it is (a preset of switches, see docs): personal = single; team = multi with a company per customer;
-     * team-solo = team sold also to one person (the plan sets members = 1); agency = team + sub-accounts (reserved, 2.1l).
+     * team-solo = team sold also to one person (the plan sets members = 1); agency = team + client workspaces under it (SUB_ACCOUNTS).
      */
     shape: SaasShape;
     /** Multi only: each company may edit the role templates and create its own roles (TENANCY.ORG_CUSTOM_ROLES) */
@@ -162,9 +164,6 @@ const VALUE_FLAGS = [
 ];
 const SWITCH_FLAGS = ['yes', 'force', 'no-setup', 'dry-run', 'help'];
 
-/** A name that looks like it holds a secret. */
-const SECRET_NAME = /(pass(word|wd)?|secret|token|api[-_]?key|private[-_]?key|credential)/i;
-
 export const SECRET_HELP = 'A secret never goes in an argument or in an answers file (they end up in the shell history, the process list and git). ' +
     'Type it at the hidden prompt, or put it in the environment (TENSHI_DB_PASSWORD, TENSHI_SUPER_ADMIN_PASSWORD), or write it in the .env file yourself.';
 
@@ -222,18 +221,6 @@ export function parseInitArgs(args: string[], env: NodeJS.ProcessEnv = process.e
     }
     if (problems.length > 0) throw new InitError(problems);
     return flags;
-}
-
-/** The first key of [value] (at any depth) that looks like a secret, as a path; null when there is none. */
-function secretKeyIn(value: unknown, where = ''): string | null {
-    if (value === null || typeof value !== 'object') return null;
-    for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
-        const here = where === '' ? key : `${where}.${key}`;
-        if (SECRET_NAME.test(key)) return here;
-        const deeper = secretKeyIn(inner, here);
-        if (deeper !== null) return deeper;
-    }
-    return null;
 }
 
 /** Reads an answers file: a JSON object with the shape of InitAnswers (every key is optional). It cannot hold a secret. */
@@ -661,7 +648,7 @@ export async function askAnswers(prompter: Prompter, base: InitAnswers, catalog:
         { value: 'personal', label: 'personal', hint: 'one account, no companies (notes, personal tools): tenancy single' },
         { value: 'team', label: 'team', hint: 'a company with owner, admins and members (issue trackers, team chat): tenancy multi, seats' },
         { value: 'team-solo', label: 'team, solo plans', hint: 'the same, sold also to one person: a plan with members = 1' },
-        { value: 'agency', label: 'agency', hint: 'an agency with client workspaces under it (reserved: not built yet)' },
+        { value: 'agency', label: 'agency', hint: 'a company that manages its own clients, each one in its workspace (marketing and support platforms): tenancy multi, seats, sub-accounts' },
     ], answers.shape) as SaasShape;
     answers.tenancy = answers.shape === 'personal' ? 'single' : 'multi';
     // Companies need the module organizations: say it now, not only in the summary at the end
@@ -763,16 +750,6 @@ export interface InitIO {
 }
 
 export const randomKey = (): string => crypto.randomBytes(32).toString('hex');
-
-const pad = (value: number) => String(value).padStart(2, '0');
-const stamp = (date: Date) => `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
-
-/** Copies [file] to <file>.bak-<time>; returns the name of the copy. */
-function backup(file: string, now: Date): string {
-    const copy = `${file}.bak-${stamp(now)}`;
-    fs.copyFileSync(file, copy);
-    return copy;
-}
 
 export const INIT_HELP = [
     'npm run tenshi init: the installer (asks step by step; writes tenshi-config.json and .env; runs npm run setup).',
@@ -891,7 +868,7 @@ export async function runInit(args: string[], io: InitIO): Promise<number> {
     }
 
     if (configChanged) {
-        const copy = backup(configFile, now);
+        const copy = backupFile(configFile, now);
         fs.writeFileSync(configFile, configText);
         io.log(`\nWrote tenshi-config.json (the old one is in ${path.basename(copy)}).`);
     } else {
@@ -904,7 +881,7 @@ export async function runInit(args: string[], io: InitIO): Promise<number> {
             io.log(`${name} exists and is different: left as it is (--force replaces it and keeps a backup).`);
             continue;
         }
-        if (item.state === 'replace') backup(item.file, now);
+        if (item.state === 'replace') backupFile(item.file, now);
         fs.writeFileSync(item.file, item.text);
         io.log(`Wrote ${name} (no secrets${item.name === 'local' ? '; it is not committed' : '; commit it'}).`);
     }
@@ -912,7 +889,7 @@ export async function runInit(args: string[], io: InitIO): Promise<number> {
         fs.writeFileSync(envFile, envText, { mode: 0o600 });
         io.log('Wrote .env (the secrets; it is not committed).');
     } else if (envChanged) {
-        if (flags.force && merge!.replaced.length > 0) backup(envFile, now);
+        if (flags.force && merge!.replaced.length > 0) backupFile(envFile, now);
         fs.writeFileSync(envFile, envText);
         io.log(`Updated .env: ${merge!.added.length} variable(s) added${merge!.replaced.length > 0 ? `, ${merge!.replaced.join(', ')} replaced (a backup was kept)` : ''}.`);
     } else {

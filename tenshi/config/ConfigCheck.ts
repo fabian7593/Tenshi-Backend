@@ -51,6 +51,8 @@ export interface ConfigCheckOptions {
     searchDirs?: string[];
     /** Read the .env next to the file, as the server does (default true) */
     loadDotEnv?: boolean;
+    /** Check this text instead of the one the file has: config set checks what it is about to write */
+    content?: string;
 }
 
 /** The sections that are plain objects of open keys: what is inside them is not checked key by key. */
@@ -258,7 +260,7 @@ export function checkConfig(options: ConfigCheckOptions = {}): ConfigCheckResult
 
     let raw: unknown;
     try {
-        raw = JSON.parse(fs.readFileSync(configPath, "utf8"));
+        raw = JSON.parse(options.content ?? fs.readFileSync(configPath, "utf8"));
     } catch (error) {
         return fail(`${result.file} is not valid JSON${jsonErrorWhere(error)}`);
     }

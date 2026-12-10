@@ -1353,7 +1353,8 @@ export const ENV_OVERRIDES: ReadonlyArray<[string, string, OverrideType]> = Obje
     ["TENSHI_UPLOADS_SIGNING_SECRET", "UPLOADS.SIGNING_SECRET", "string"],
 ]);
 
-function setAtPath(target: any, dottedPath: string, value: unknown): void {
+/** Writes [value] at [dottedPath] of [target] ("TENANCY.SEATS"), making the groups that are missing. */
+export function setAtPath(target: any, dottedPath: string, value: unknown): void {
     const keys = dottedPath.split(".");
     let current = target;
     for (let i = 0; i < keys.length - 1; i++) {
@@ -1365,7 +1366,8 @@ function setAtPath(target: any, dottedPath: string, value: unknown): void {
     current[keys[keys.length - 1]] = value;
 }
 
-function getAtPath(source: any, dottedPath: string): unknown {
+/** The value at [dottedPath] of [source], or undefined. */
+export function getAtPath(source: any, dottedPath: string): unknown {
     return dottedPath.split(".").reduce((acc: any, key) => (acc == null ? undefined : acc[key]), source);
 }
 

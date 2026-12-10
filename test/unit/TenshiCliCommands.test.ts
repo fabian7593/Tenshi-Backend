@@ -3,8 +3,8 @@ import path from 'path';
 import { CliIO, COMMANDS, HELP, run } from '../../automation/Tenshi';
 
 /*
-    The commands that came with the configuration per environment and the map: `config check` and `map` run the scripts of
-    package.json with the options after them, and `module enable` edits the file of the environment that TENSHI_ENV names.
+    The commands that run a script of package.json with the options after them: `config check | set | get`, `plans apply | export` and
+    `map`. And `module enable` edits the file of the environment that TENSHI_ENV names.
 */
 
 const packageJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8'));
@@ -20,15 +20,21 @@ function cli(npmRunCode: number = 0) {
     return { io, calls, out };
 }
 
-describe('npm run tenshi config check and npm run tenshi map', () => {
-    it('run the scripts config:check and map with the options after them', async () => {
+describe('npm run tenshi config, plans and map', () => {
+    it('run their scripts with the options after them', async () => {
         const { io, calls } = cli();
         expect(await run(['config', 'check', '--env=staging', '--strict'], io)).toBe(0);
         expect(await run(['config', 'check'], io)).toBe(0);
         expect(await run(['map'], io)).toBe(0);
         expect(await run(['map', '--check'], io)).toBe(0);
-        expect(calls).toEqual(['config:check --env=staging --strict', 'config:check', 'map', 'map --check']);
+        expect(await run(['config', 'set', '--env=prod', 'TENANCY.SEATS=true', '--dry-run'], io)).toBe(0);
+        expect(await run(['config', 'get', 'TENANCY.MODE'], io)).toBe(0);
+        expect(await run(['plans', 'apply', '--file=plans.json', '--dry-run'], io)).toBe(0);
+        expect(await run(['plans', 'export'], io)).toBe(0);
+        expect(calls).toEqual(['config:check --env=staging --strict', 'config:check', 'map', 'map --check', 'config:set --env=prod TENANCY.SEATS=true --dry-run',
+                               'config:get TENANCY.MODE', 'plans:apply --file=plans.json --dry-run', 'plans:export']);
         for (const call of calls) expect(packageJson.scripts[call.split(' ')[0]]).toBeDefined();
+        for (const script of ['plans:apply', 'plans:export']) expect(packageJson.scripts[`${script}:prod`]).toContain('build/tenshi/cli/plans.js');
         expect(packageJson.scripts['config:check:prod']).toContain('build/tenshi/cli/config.js');
         expect(packageJson.scripts['test:modules']).toContain('automation/TestModules.ts');
     });
@@ -37,8 +43,10 @@ describe('npm run tenshi config check and npm run tenshi map', () => {
         const { io, out } = cli(1);
         expect(await run(['config', 'check', '--env=prod'], io)).toBe(1);
         expect(await run(['config', 'show'], io)).toBe(1);
-        expect(out[0]).toBe('Usage: npm run tenshi config check');
+        expect(out[0]).toBe('Usage: npm run tenshi config check | set | get');
         expect(await run(['config'], io)).toBe(1);
+        expect(await run(['plans', 'delete'], io)).toBe(1);
+        expect(out).toContain('Usage: npm run tenshi plans apply | export');
     });
 
     it('are in the help', () => {

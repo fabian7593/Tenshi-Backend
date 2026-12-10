@@ -764,6 +764,51 @@ It is optional in buying, renewing, changing the plan, the seats and the packs o
 | `test/e2e/Translations.e2e.test.ts` | the plans, packs and actions in each language, the console with the original, the receipt that keeps its text |
 | `test/e2e/ReturnHost.e2e.test.ts` | every payment comes back to the domain of the company; the one of another company, a made-up one or one that stopped working, never |
 
+### 3.14 The plans in a file: `plans apply` and `plans export` (2.1u)
+
+Everything you sell fits in one file without secrets: the plans with their prices, limits and features, the coupons, the packs of credits and the price in credits of each action. You write it (or the skill `tenshi-billing-setup` does, [Skills](../SKILLS.md)), you look at what would change, and you apply it:
+
+```bash
+npm run tenshi plans -- export --file=plans.json             # from the database to a file
+npm run tenshi plans -- apply --file=plans.json --dry-run    # what would change; nothing is written
+npm run tenshi plans -- apply --file=plans.json              # all or nothing, in one transaction
+```
+
+```json
+{
+  "plans": [
+    { "code": "free", "name": "Free", "is_default": true, "limits": { "exports_per_month": 5 } },
+    { "code": "pro", "name": "Pro", "translations": { "es": { "name": "Profesional" } }, "limits": { "exports_per_month": 100 },
+      "prices": [{ "amount": 700, "currency": "USD", "interval": "month", "trial_days": 14 }] }
+  ]
+}
+```
+
+A complete file to copy: `automation/specs/plans.example.json`. The keys are the ones of `POST /plan/add`, `/plan_price/add`, `/coupon/add` and the admin of the credits, and the rules too, because it is the same code: the audit has every change, as made by the system, and the running servers read the new plans without a restart.
+
+| The file says | What happens |
+|---|---|
+| The same as the database | Nothing. Run it twice and the second time it says `Nothing to change` |
+| Another amount in a price nobody used | The price changes |
+| Another amount in a price somebody pays | The old one is **archived**, and who pays it keeps it; a new one is created |
+| `prices` without one that exists | That price is archived. `prices`, `limits` and `features` are the whole list |
+| A plan with no `limits` (or any other field) | That field stays as it is |
+| Nothing about a plan of the database | It stays as it is, and the command says it |
+| `"status": "archived"` | The plan is not sold any more, the command says how many subscriptions keep it, and it cannot be undone |
+| `"translations": { "es": null }` | Spanish is removed; the other languages stay. A language that is off is not written now, the command says it, and what the database has is kept |
+| Other terms in a coupon (`percent_off`, `duration`...) | Refused: people have it already. Archive it and create another code |
+| No plan with `is_default` | Refused: without a default plan, who does not pay has **no limit** |
+| A typo, a secret, a plan twice | Refused, with every mistake in one list, and nothing is written |
+
+**A product with no free plan** also has a default plan: `"is_default": true`, `"is_public": false` and its limits at `0`.
+
+**Which one do I choose, the file or the screen of the platform?** The file to start, and to take the same plans from `dev` to `prod`: it can be reviewed and it is in your repository. The screen for one change on a Tuesday. If you use both, run `export` before you edit the file, so it does not undo what was changed on the screen. **Is it standard?** Yes: it is "configuration as code", what Terraform does with the servers and the Stripe CLI with its fixtures.
+
+| File | What to look at |
+|------|-----------------|
+| `test/e2e/PlanFile.e2e.test.ts` | creating everything, the second run without changes, the price somebody pays, the archived plan, the translations, all or nothing |
+| `test/unit/PlanFile.test.ts` | the options of the command and the secrets it refuses |
+
 ## 4. Why it was built this way
 
 - **The catalog is data, not configuration.** A price change in a JSON file needs a deploy and cannot be audited or run by an admin. In tables it is audited and live. Cost: a cache with an invalidation stamp, and rules such as "a used price is never edited", because old customers must keep what they bought.

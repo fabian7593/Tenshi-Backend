@@ -1,5 +1,7 @@
 /*
-    npm run config:check -- --env=staging   (node build/tenshi/cli/config.js check --env=staging)
+    npm run config:check -- --env=staging                              (node build/tenshi/cli/config.js check --env=staging)
+    npm run config:set -- --env=staging TENANCY.SEATS=false --dry-run
+    npm run config:get -- --env=staging TENANCY
 
     check   reads the configuration of an environment the way the server does and says what would stop it or is
             missing. For CI/CD: it exits with 1 when something fails. It never prints a value, only names.
@@ -11,7 +13,13 @@
       --online         after the check, open the database and the providers' APIs and compare what is there (the trial cycle of every PayPal
                        plan with the trial_days of its price). Only with the keys of the provider set; it never prints a value
 
-    Without --online it does not open the database. The logic is in tenshi/config/ConfigCommand.ts.
+    Without --online it does not open the database.
+
+    set     writes keys that are not secrets in the file of the environment, after the same checks as the start; it shows the value
+            before and after, and keeps a copy of the old file (--dry-run: it only shows)
+    get     shows the value of a key, or of a whole group, without its secrets
+
+    The logic is in tenshi/config/ConfigCommand.ts.
 */
 import '../aliases';
 import { runConfigCommand } from '@TenshiJS/config/ConfigCommand';
@@ -21,8 +29,8 @@ import { moduleRegistry } from '@TenshiJS/modules/ModuleRegistry';
 const args = process.argv.slice(2);
 
 // The modules read the configuration when they load: they must read the one that is being checked
-const environment = args.find(arg => arg.startsWith('--env='));
-if (environment) process.env.TENSHI_ENV = environment.slice('--env='.length);
+const environment = args.find(arg => arg.startsWith('--env='))?.slice('--env='.length) ?? process.env.npm_config_env;
+if (environment) process.env.TENSHI_ENV = environment;
 
 try {
     loadAppModules();

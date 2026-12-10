@@ -13,6 +13,7 @@ Every guide has the same shape: what it is, a small real example, how it works, 
 | [Choose the shape of your product](PRODUCT-SHAPES.md) | A plain SaaS or a SaaS with companies: how to choose at the start, how to change later, what the web shows |
 | [Learning path](LEARNING-PATH.md) | The ten steps from basics to advanced, with tests to study |
 | [Glossary](GLOSSARY.md) | Every term in one line |
+| [The skills](SKILLS.md) | Set up the model, the plans, the payments and the languages by answering questions: which skill for what, and the commands behind them |
 | [Working with Claude](WORKING-WITH-CLAUDE.md) | Build with an AI agent: skills, rules, a sample conversation |
 
 ## The core

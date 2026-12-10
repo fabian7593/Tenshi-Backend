@@ -35,7 +35,8 @@ Everything repetitive is done by a script; you decide with the user what to buil
 | Map of the project | `npm run tenshi map` (`.tenshi/map.md`, `-- --check` only compares) |
 | API keys | `npm run tenshi apikey create -- --name="Web"` (shown once), `apikey list`, `apikey revoke <id>` |
 | Tenancy | `npm run tenancy:status`, `tenancy:to-multi`, `:to-single`, `:repair-roles` |
-| Check an environment (CI/CD) | `npm run tenshi config check -- --env=staging` (prints names, never values) |
+| Configuration | `npm run tenshi config set -- KEY=value --dry-run`, `config get`, `config check -- --env=staging` |
+| Plans, prices, coupons | `npm run tenshi plans -- apply --file=plans.json --dry-run`, `plans export` |
 | Verify | `npm run typecheck`, `npm audit`, `npm run test:unit`, `npm run test:integration`, `npm run test:e2e` (or `npm run test:modules`: only the core and the modules that are on) |
 
 Spec examples and its JSON Schema: `automation/specs/`.
@@ -45,7 +46,6 @@ Commits carry `Signed-off-by` (`git commit -s`, the DCO). The code of conduct is
 
 ## Workflows
 
-The same workflows exist as skills for tools that use them (`.claude/skills/`): `tenshi-init` (start a project),
-`tenshi-feature` (build a feature: interview, spec, generate, then the business rule and its tests), `tenshi-module`
-(turn modules on and off), `tenshi-verify` (typecheck, audit, contract, tests) and `tenshi-upgrade` (from 1.x).
-If your tool has no skills, read the `SKILL.md` of the one you need and follow its steps.
+Step by step in `.claude/skills/<name>/SKILL.md` (read it if your tool has no skills): `tenshi-init` (start a project),
+`tenshi-saas-shape` (model, brand), `tenshi-billing-setup` (plans), `tenshi-payments-setup`, `tenshi-languages`,
+`tenshi-feature`, `tenshi-module`, `tenshi-verify` and `tenshi-upgrade` (from 1.x).

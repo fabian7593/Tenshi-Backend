@@ -163,7 +163,7 @@ La tabla completa, con el tipo y si cada clave es en vivo, está en [Configuraci
 
 ## 8. Elegir la forma al empezar
 
-Con la entrevista, ejecuta `npm run tenshi init` (o la skill `tenshi-init` con un agente de IA). Primero pregunta el atajo (*Basic*, *SaaS*, *SaaS with AI*, *Choose one by one*), luego «What kind of SaaS is it?» con las cuatro formas y, para cualquier forma `multi`, «May each company edit the role templates and create its own roles?». Los atajos *SaaS* y *SaaS with AI* incluyen el módulo `organizations`; con *Basic* o *Choose one by one* agrégalo tú si eliges una forma `multi` (`--modules=organizations`), porque `multi` lo necesita.
+Con la entrevista, ejecuta `npm run tenshi init` (o la skill `tenshi-init` con un agente de IA; `tenshi-saas-shape` te pregunta quién inicia sesión y quién paga, también en un proyecto que ya existe: [Las skills](SKILLS.md)). Primero pregunta el atajo (*Basic*, *SaaS*, *SaaS with AI*, *Choose one by one*), luego «What kind of SaaS is it?» con las cuatro formas y, para cualquier forma `multi`, «May each company edit the role templates and create its own roles?». Los atajos *SaaS* y *SaaS with AI* incluyen el módulo `organizations`; con *Basic* o *Choose one by one* agrégalo tú si eliges una forma `multi` (`--modules=organizations`), porque `multi` lo necesita.
 
 Sin preguntas (un script o un agente), usa las opciones o un archivo de respuestas (sin secretos en ninguno):
 

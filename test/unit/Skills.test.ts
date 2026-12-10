@@ -3,17 +3,21 @@ import path from 'path';
 import { COMMANDS } from '../../automation/Tenshi';
 import ActionController from '../../tenshi/generics/Controller/ActionController';
 import GenericService from '../../tenshi/generics/Services/GenericService';
+import { readConfigValues } from '../../tenshi/config/ConfigWrite';
 
 /*
     The skills of the project (.claude/skills/<name>/SKILL.md) and AGENTS.md: the frontmatter is valid, every command
     they tell an LLM to run exists (in package.json or in npm run tenshi -- --help), they carry the rules, and they say
-    nothing of a machine, an account or a secret. Also: a controller can be built with its own repository and service
+    nothing of a machine, an account or a secret. The ones that set the configuration name keys that exist, preview before they
+    write and end in tenshi-verify. Also: a controller can be built with its own repository and service
     (what the generator writes).
 */
 
 const ROOT = path.resolve(__dirname, '../..');
 const SKILLS_DIR = path.join(ROOT, '.claude', 'skills');
-const EXPECTED = ['tenshi-feature', 'tenshi-init', 'tenshi-module', 'tenshi-upgrade', 'tenshi-verify'];
+/** The ones that interview and write the configuration or the plans; tenshi-init calls them in this order. */
+const SETUP_SKILLS = ['tenshi-saas-shape', 'tenshi-billing-setup', 'tenshi-payments-setup', 'tenshi-languages'];
+const EXPECTED = ['tenshi-feature', 'tenshi-init', 'tenshi-module', 'tenshi-upgrade', 'tenshi-verify', ...SETUP_SKILLS].sort();
 const packageJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const read = (file: string) => fs.readFileSync(file, 'utf8');
 
@@ -41,7 +45,7 @@ const documents: Array<{ name: string; file: string }> = [
 ];
 
 describe('the skills of the project', () => {
-    it('are exactly the five of the brief, each one in its folder', () => {
+    it('are exactly these, each one in its folder', () => {
         expect(fs.readdirSync(SKILLS_DIR).sort()).toEqual(EXPECTED);
         for (const name of EXPECTED) expect(fs.readdirSync(path.join(SKILLS_DIR, name))).toEqual(['SKILL.md']);
     });
@@ -74,12 +78,12 @@ describe('the skills of the project', () => {
         expect(checked).toBeGreaterThan(40);
     });
 
-    it('the subcommands they use (module, migrate, tenancy) are the ones the help lists for that command', () => {
+    it('the subcommands they use (module, migrate, tenancy, config, plans) are the ones the help lists for that command', () => {
         const seen: string[] = [];
         for (const { file } of documents) {
             for (const { script, rest } of npmRuns(read(file))) {
                 const [command, sub] = rest.split(/\s+/);
-                if (script !== 'tenshi' || !['module', 'migrate', 'tenancy'].includes(command) || !/^[a-z]/.test(sub ?? '')) continue;
+                if (script !== 'tenshi' || !['module', 'migrate', 'tenancy', 'config', 'plans'].includes(command) || !/^[a-z]/.test(sub ?? '')) continue;
                 seen.push(` `);
                 const usage = COMMANDS.find(item => item.usage.startsWith(command) && item.usage.includes(sub))?.usage;
                 expect({ command, sub, listed: usage !== undefined }).toEqual({ command, sub, listed: true });
@@ -110,6 +114,42 @@ describe('the skills of the project', () => {
             const text = read(file);
             expect({ name, hit: text.match(/[A-Za-z]:\\|\/Users\/|\/home\/|Tenshi-trabajo|estado-[A-Za-z0-9]+\.md|brief-[A-Za-z0-9]+\.md|@gmail|@hotmail|vortex|bankai|AKIA|sk-ant-|AIza/i)?.[0] ?? null }).toEqual({ name, hit: null });
         }
+    });
+
+    it('number their rules and their steps one after another', () => {
+        for (const name of EXPECTED) {
+            for (const section of read(path.join(SKILLS_DIR, name, 'SKILL.md')).split(/^## /m).slice(1)) {
+                const numbers = [...section.matchAll(/^(\S+)\. +\S/gm)].map(match => match[1]);
+                const first = Number(numbers[0] ?? 1);
+                expect({ name, section: section.split('\n')[0].trim(), numbers }).toEqual({ name, section: section.split('\n')[0].trim(), numbers: numbers.map((_, index) => String(first + index)) });
+            }
+        }
+    });
+
+    it.each(SETUP_SKILLS)('%s asks one question at a time, shows a dry run and waits for a yes, and ends in tenshi-verify', name => {
+        const text = read(path.join(SKILLS_DIR, name, 'SKILL.md'));
+        for (const piece of [/One question at a time/, /--dry-run/, /ask for a\s+(clear )?yes/i, /skill `tenshi-verify`/, /skills\s+of the web project/]) expect(text).toMatch(piece);
+        // The cheaper, the better: they point to the guide, they do not copy it
+        expect(text.length).toBeLessThan(6000);
+    });
+
+    it('every configuration key the setup skills name exists, and it is one that config set and config get take', () => {
+        const keys = new Set<string>();
+        for (const name of SETUP_SKILLS) {
+            for (const [span] of read(path.join(SKILLS_DIR, name, 'SKILL.md')).matchAll(/`[^`]+`/g)) {
+                [...span.matchAll(/(?<![\w./<])[A-Z][A-Z_]+(?:\.[A-Za-z_-]+)+(?![\w.]*\/)/g)].forEach(match => keys.add(match[0]));
+            }
+        }
+        keys.forEach(key => { if (/\.(md|json|ts|code)$/.test(key)) keys.delete(key); });
+        expect(keys.size).toBeGreaterThan(25);
+        for (const key of keys) expect(() => readConfigValues({ keys: [key], env: {} as NodeJS.ProcessEnv, searchDirs: [ROOT] })).not.toThrow();
+    });
+
+    it('tenshi-init calls the setup skills, the shape first', () => {
+        const steps = read(path.join(SKILLS_DIR, 'tenshi-init', 'SKILL.md')).split('## Steps')[1];
+        const places = SETUP_SKILLS.map(name => steps.lastIndexOf(`\`${name}\``));
+        expect(Math.min(...places)).toBeGreaterThan(0);
+        expect(places).toEqual([...places].sort((a, b) => a - b));
     });
 
     it('CLAUDE.md is not here: the documentation phase writes it', () => {

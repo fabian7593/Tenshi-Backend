@@ -268,7 +268,7 @@ export class AgencyService {
      * A5 (2.1p): the first workspace of an agency with no rule gets the rule of the owner role, so the owners enter what they just made:
      * owner role -> ROLES.ADMIN_ROLE (the admin of a company, when it may be given in companies) in every workspace. Only with
      * TENANCY.AGENCY_OWNER_ACCESS "all"; "none" writes nothing. An agency that has (or had) any rule, or other workspaces, is never touched.
-     * The rule is the system's (updated_by null), audited with via "system_default". The standard of the agency platforms (GoHighLevel, Zernio).
+     * The rule is the system's (updated_by null), audited with via "system_default". The standard of the agency platforms (GoHighLevel).
      */
     private async addDefaultOwnerRule(manager: EntityManager, agencyId: string, clientId: string, context: EventContext): Promise<void> {
         const config = ConfigManager.getInstance().getConfig();

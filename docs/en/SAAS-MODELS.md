@@ -24,7 +24,7 @@ Two questions decide it, in this order:
 | An agency that gives **each client its own space**, and the client signs in too | [Agency](#24-agency-with-client-workspaces) | `--shape=agency` |
 | A company that manages many brands, stores or projects, and **nobody from them signs in** | [One company with its own brands](#25-one-company-with-its-own-brands) | `--shape=team` (or `personal`) |
 
-Not sure? Take the simplest one that covers your **first ten customers**. You can go from `personal` to companies later without losing data, and turn on the agency switch whenever you want ([section 6](#6-change-the-model-later)).
+Not sure? Take the simplest one that covers your **first ten customers**, or let the skill `tenshi-saas-shape` ask you and set the switches ([The skills](SKILLS.md)). You can go from `personal` to companies later without losing data, and turn on the agency switch whenever you want ([section 6](#6-change-the-model-later)).
 
 ## Contents
 
