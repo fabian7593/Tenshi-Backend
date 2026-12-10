@@ -91,6 +91,17 @@ export class SubscriptionChange {
   @Column({ type: "int", unsigned: true })
   to_price_id: number;
 
+  /** 2.1r: the seats before and after (a change of seats keeps the price); null = that price is not per seat */
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  from_quantity: number | null;
+
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  to_quantity: number | null;
+
+  /** 2.1r: more seats on the same price (the billing date does not move): until when the charge pays the added seats; null = any other change */
+  @Column({ type: "datetime", nullable: true, default: null })
+  added_seats_until: Date | null;
+
   /** upgrade or downgrade */
   @Column({ type: "varchar", length: 20 })
   kind: string;
@@ -102,11 +113,11 @@ export class SubscriptionChange {
   @Column({ type: "datetime" })
   effective_at: Date;
 
-  /** The unused part of the old period, in minor units */
+  /** The unused part of the old period, in minor units (0 for more seats on the same price: the period goes on, nothing is given back) */
   @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
   credit: number;
 
-  /** What was charged now (the new price minus the credit, never below 0) */
+  /** What was charged now (the new price minus the credit, never below 0; for more seats on the same price, the added seats for the time left) */
   @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
   charge: number;
 
@@ -154,6 +165,10 @@ export class SubscriptionPeriod {
 
   @Column({ type: "int", unsigned: true, nullable: true, default: null })
   price_id: number | null;
+
+  /** 2.1r: the seats of the period (seats added in the middle of it are counted from that moment); null = not sold by seat */
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  quantity: number | null;
 
   @Column({ type: "datetime" })
   period_start: Date;

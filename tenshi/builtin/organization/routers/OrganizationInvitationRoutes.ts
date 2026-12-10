@@ -59,7 +59,8 @@ class OrganizationInvitationRoutes extends GenericRoutes {
             summary: "Invite an email to the active organization (the answer has the token and the link, only now)",
             description: "The answer has token and accept_url (the link to accept, only for who holds organization.invite) and email_sent. " +
                 "With send_email false nothing is sent: share accept_url yourself. accept_url and the button of the email use the custom domain of the company " +
-                "while it applies (GET /organization/branding, custom_domain). 402 reason seats_limit when the plan has no free seat.",
+                "while it applies (GET /organization/branding, custom_domain). 402 reason seats_limit when there is no free seat: per_seat true says the plan is paid " +
+                "per seat (buy more with POST /me/subscription/seats); false, that another plan is needed.",
             errors: [402],
             body: {
                 type: "object", required: ["email"],

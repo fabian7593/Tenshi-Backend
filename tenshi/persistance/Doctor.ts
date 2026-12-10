@@ -2,6 +2,7 @@ import type { DataSource } from "typeorm";
 import ConfigManager from "tenshi/config/ConfigManager";
 import { ragFulltextHealth, ragRepairAdvice } from "tenshi/ai/rag/RagMaintenance";
 import { receiptFontProblems, receiptFontWarnings } from "tenshi/payments/ReceiptFonts";
+import { seatPricingAvailable } from "tenshi/billing/SeatPricing";
 
 /*
     `npm run doctor`: reads the configuration and the database it points to and tells what is damaged or missing, with what repairs it.
@@ -38,7 +39,19 @@ const receiptFontsCheck: DoctorCheck = async () => {
     return [{ check: "receipt-fonts", level: "ok", message: "every active language can print its receipt PDF" }];
 };
 
-const CHECKS: ReadonlyArray<DoctorCheck> = [ragFulltextCheck, receiptFontsCheck];
+/** 2.1r: the prices per seat on sale need seats (multi-tenant mode with TENANCY.SEATS on); without them they are hidden and nobody can buy them. */
+const seatPricesCheck: DoctorCheck = async (dataSource) => {
+    const [tables] = await dataSource.query("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'plan_prices'");
+    if (Number(tables.n) === 0) return [{ check: "seat-prices", level: "note", message: "nothing to check: the module billing is not installed" }];
+    const [row] = await dataSource.query("SELECT COUNT(*) AS n FROM plan_prices WHERE per_seat = 1 AND status = 'active' AND is_deleted = 0");
+    const count = Number(row.n);
+    if (count === 0) return [{ check: "seat-prices", level: "ok", message: "no price is sold per seat" }];
+    if (seatPricingAvailable()) return [{ check: "seat-prices", level: "ok", message: `${count} price(s) sold per seat` }];
+    return [{ check: "seat-prices", level: "note",
+              message: `${count} price(s) per seat are hidden and cannot be bought: they need multi-tenant mode (TENANCY.MODE "multi") with TENANCY.SEATS true. The subscriptions that already have one keep paying their seats` }];
+};
+
+const CHECKS: ReadonlyArray<DoctorCheck> = [ragFulltextCheck, receiptFontsCheck, seatPricesCheck];
 
 /** Runs every check on [dataSource]. A check that fails to run is a problem of its own (it never hides the others). */
 export async function runDoctor(dataSource: DataSource): Promise<DoctorFinding[]> {

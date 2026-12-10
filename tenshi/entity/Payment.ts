@@ -83,6 +83,10 @@ export class Payment {
   @Column({ type: "int", unsigned: true, nullable: true, default: null })
   price_id: number | null;
 
+  /** 2.1r: the seats it pays (of a per-seat price: the receipt says "5 seats x 7.00"), or the seats after a change; null = not sold by seat */
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  quantity: number | null;
+
   /** B1, multi-tenant: the organization whose subscription it pays (null in single mode) */
   @Column({ type: "varchar", length: 36, nullable: true, default: null })
   organization_id: string | null;

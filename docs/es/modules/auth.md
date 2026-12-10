@@ -485,7 +485,7 @@ Público (la API key, sin JWT) y guardado 5 segundos, para que un front end mues
 ```
 
 - **`consents`**: cuando `PRIVACY.REQUIRED_CONSENTS` no está vacío, cada `type` requerido debe venir con exactamente la `version` actual. Si no: `400` con `data: { "reason": "consents_required", "missing": [{ "type": "terms", "version": "2026-01" }] }` y **no se crea nada**. `GET /app/capabilities` trae `required_consents` para que el formulario sepa qué pedir antes del primer intento.
-- **`plan_intent`**: el plan que el visitante eligió en la página de precios. Se guarda para la cuenta **después** de confirmar el registro y nunca lo hace fallar: un plan desconocido, archivado o privado, o un precio que no es de ese plan o está archivado, se ignora (y se registra en el log). El front lo lee de `GET /me/context` después del login y manda a la persona a pagar. Ver [Facturación](billing.md).
+- **`plan_intent`**: el plan que el visitante eligió en la página de precios (y, en un precio por asiento, cuántos asientos: `quantity`, opcional). Se guarda para la cuenta **después** de confirmar el registro y nunca lo hace fallar: un plan desconocido, archivado o privado, un precio que no es de ese plan o está archivado, o asientos en un precio que no es por asiento, se ignora (y se registra en el log). El front lo lee de `GET /me/context` después del login y manda a la persona a pagar. Ver [Facturación](billing.md).
 
 Las dos cosas son práctica habitual de los SaaS: guardar qué versión de los términos aceptó la persona, en el momento en que la aceptó, y recordar el plan a lo largo del registro son **estándar de la industria**. Ver [Privacidad](privacy.md) para los consentimientos y qué hacer cuando un texto cambia.
 

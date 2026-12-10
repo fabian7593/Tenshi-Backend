@@ -64,7 +64,7 @@ describeWithDb('Prepaid and lifetime periods, the notice before the end, and the
     });
 
     const charge = async (who: string, price: string) => {
-        const { subscription, events } = await subscriptions.applyFreeCharge(owner(who), `kinds-${run}`, (await getPrice(prices[price]))!, 'subscription', 0, null, undefined, null, { key: `${run}:${who}:${price}:${Math.random()}`, hash: 'h', userId: who });
+        const { subscription, events } = await subscriptions.applyFreeCharge(owner(who), `kinds-${run}`, (await getPrice(prices[price]))!, null, 'subscription', 0, null, undefined, null, { key: `${run}:${who}:${price}:${Math.random()}`, hash: 'h', userId: who });
         await events.publish();
         return subscription!;
     };

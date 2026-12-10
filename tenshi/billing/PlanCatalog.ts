@@ -23,7 +23,10 @@ export interface CatalogPrice {
     id: number;
     planId: number;
     type: "recurring" | "lifetime" | "prepaid";
+    /** What one period costs (of one seat when perSeat is true: the total is periodTotal of SeatPricing.ts, never amount by itself) */
     amount: number;
+    /** 2.1r: the amount is per person (the company buys a number of seats) */
+    perSeat: boolean;
     currency: string;
     /** day, week, month or year; null for lifetime */
     interval: "day" | "week" | "month" | "year" | null;
@@ -96,7 +99,7 @@ export function buildSnapshot(plans: any[], prices: any[], limits: any[], featur
         if (!plan) continue;
         const price: CatalogPrice = {
             id: Number(row.id), planId: plan.id, type: row.type === "lifetime" || row.type === "prepaid" ? row.type : "recurring",
-            amount: Number(row.amount), currency: String(row.currency), interval: row.interval ?? null,
+            amount: Number(row.amount), perSeat: Number(row.per_seat) === 1 || row.per_seat === true, currency: String(row.currency), interval: row.interval ?? null,
             intervalCount: Math.max(1, Number(row.interval_count) || 1), periodCount: row.period_count === null || row.period_count === undefined ? null : Number(row.period_count),
             trialDays: Number(row.trial_days) || 0, providerPriceIds: parseProviderPriceIds(row.provider_price_ids),
             status: row.status === "archived" ? "archived" : "active", sortOrder: Number(row.sort_order) || 0,

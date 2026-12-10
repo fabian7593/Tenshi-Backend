@@ -160,7 +160,7 @@ describe('PayPal: suspend, resume and change of plan', () => {
         for (const extra of [{ when: 'now' as const, providerPlanId: 'P-HIGH' }, { when: 'next_cycle' as const, providerPlanId: 'P-LOW' }, { when: 'next_cycle' as const, providerPlanId: null }]) {
             const { paypal, calls } = paypalWith([TOKEN, { status: 204, body: {} }]);
             const result = await paypal.changeRecurringPlan!({ providerSubscriptionId: 'I-SUB-1', returnUrl: 'https://a.example.com', cancelUrl: 'https://b.example.com',
-                                                               interval: month, nextBillingAt: null, ...extra });
+                                                               quantity: 1, interval: month, nextBillingAt: null, ...extra });
             expect(result).toEqual({ approvalUrl: null, ended: true });
             expect(calls[1].url).toBe('https://api-m.sandbox.paypal.com/v1/billing/subscriptions/I-SUB-1/cancel');
             expect(calls.some(call => call.url.endsWith('/revise'))).toBe(false);
@@ -179,11 +179,26 @@ describe('PayPal: suspend, resume and change of plan', () => {
 
 describe('Stripe: a change of plan of a subscription it renews', () => {
     const change = (extra: Record<string, unknown> = {}) => ({
-        providerSubscriptionId: 'sub_1', providerPlanId: 'price_low', when: 'next_cycle' as const, interval: { unit: 'month' as const, count: 1 },
+        providerSubscriptionId: 'sub_1', providerPlanId: 'price_low', quantity: 1, when: 'next_cycle' as const, interval: { unit: 'month' as const, count: 1 },
         nextBillingAt: null as Date | null, returnUrl: 'https://a.example.com', cancelUrl: 'https://b.example.com', ...extra,
     });
-    const subscription = (interval: string, count: number, priceId = 'price_high') =>
-        ({ body: { id: 'sub_1', items: { data: [{ id: 'si_1', price: { id: priceId, recurring: { interval, interval_count: count } } }] } } });
+    const subscription = (interval: string, count: number, priceId = 'price_high', quantity?: number) =>
+        ({ body: { id: 'sub_1', items: { data: [{ id: 'si_1', ...(quantity === undefined ? {} : { quantity }), price: { id: priceId, recurring: { interval, interval_count: count } } }] } } });
+
+    it('2.1r: another number of seats on the same price sends only the quantity: no proration at Stripe and its billing date stays', async () => {
+        // More seats, already charged by Tenshi for the time left: nothing that moves the billing anchor (no trial_end) goes with it
+        const { stripe, calls } = stripeWith([subscription('month', 1, 'price_low', 3), { body: {} }]);
+        expect(await stripe.changeRecurringPlan!(change({ quantity: 5 }))).toEqual({ approvalUrl: null, ended: false });
+        expect(form(calls[1])).toEqual({ 'items[0][id]': 'si_1', 'items[0][price]': 'price_low', 'items[0][quantity]': '5', proration_behavior: 'none' });
+
+        // Fewer seats from the next cycle: the same call; the same number of seats sends nothing
+        const fewer = stripeWith([subscription('month', 1, 'price_low', 5), { body: {} }]);
+        await fewer.stripe.changeRecurringPlan!(change({ quantity: 4 }));
+        expect(form(fewer.calls[1])).toEqual({ 'items[0][id]': 'si_1', 'items[0][price]': 'price_low', 'items[0][quantity]': '4', proration_behavior: 'none' });
+        const same = stripeWith([subscription('month', 1, 'price_low', 5)]);
+        await same.stripe.changeRecurringPlan!(change({ quantity: 5 }));
+        expect(same.calls).toHaveLength(1);
+    });
 
     it('same interval: re-prices the item in place with proration_behavior=none (nothing charged now, the next invoice is the new price)', async () => {
         const { stripe, calls } = stripeWith([subscription('month', 1), { body: { id: 'sub_1' } }]);
@@ -308,6 +323,51 @@ describe('PayPal: the trial cycle of the plan must be the trial_days of the pric
         const result = await paypal.createPayment(input({ amount: 0, setup: { trialDays: 7, providerPriceId: 'P-1' } }));
         expect(result.nextAction).toMatchObject({ type: 'redirect', subscription_id: 'I-SUB-2' });
         expect(calls[2].url.endsWith('/v1/billing/subscriptions')).toBe(true);
+        expect(json(calls[2]).quantity).toBeUndefined();
+    });
+});
+
+describe('2.1r: the seats of a per-seat price at the provider that renews it', () => {
+    const subscription = { planCode: 'team', providerPriceId: 'P-1', interval: 'month' as const, quantity: 5 };
+    const recurring = { interval: 'month' as const };
+    const plan = (extra: Record<string, unknown> = {}) => ({ body: { id: 'P-1', status: 'ACTIVE', billing_cycles: [
+        { tenure_type: 'REGULAR', sequence: 1, total_cycles: 0, frequency: { interval_unit: 'MONTH', interval_count: 1 } }], ...extra } });
+    const created = { body: { id: 'I-SUB-3', links: [{ rel: 'approve', href: 'https://www.sandbox.paypal.com/approve' }] } };
+
+    it('PayPal: they are the quantity of the subscription, as a text, when its plan takes one', async () => {
+        const { paypal, calls } = paypalWith([TOKEN, plan({ quantity_supported: true }), created], { RENEWAL: 'automatic' });
+        await paypal.createPayment(input({ amount: 3500, subscription, recurring }));
+        expect(json(calls[2])).toMatchObject({ plan_id: 'P-1', quantity: '5' });
+    });
+
+    it('PayPal: a plan made without quantity_supported (false by default) is refused before anything is created; the online check says it too', async () => {
+        for (const extra of [{}, { quantity_supported: false }]) {
+            const { paypal, calls } = paypalWith([TOKEN, plan(extra)], { RENEWAL: 'automatic' });
+            const error = await errorOf(paypal.createPayment(input({ amount: 3500, subscription, recurring })));
+            expect(error.code).toBe('invalid_request');
+            expect(error.message).toContain('quantity_supported true');
+            expect(calls.some(call => call.url.endsWith('/v1/billing/subscriptions'))).toBe(false);
+        }
+        expect(await paypalWith([TOKEN, plan()]).paypal.trialCycleProblem('P-1', 0, true)).toMatch(/quantity_supported true/);
+        expect(await paypalWith([TOKEN, plan({ quantity_supported: true })]).paypal.trialCycleProblem('P-1', 0, true)).toBeNull();
+        expect(await paypalWith([TOKEN, plan()]).paypal.trialCycleProblem('P-1', 0)).toBeNull();
+    });
+
+    it('Stripe: they are the quantity of the line of Checkout in subscription mode, also in a free trial that saves the card', async () => {
+        const session = { body: { id: 'cs_1', url: 'https://checkout.stripe.com/c/cs_1' } };
+        const bought = stripeWith([session]);
+        await bought.stripe.createPayment(input({ amount: 3500, subscription: { ...subscription, providerPriceId: 'price_team' } }));
+        expect(form(bought.calls[0])).toMatchObject({ mode: 'subscription', 'line_items[0][price]': 'price_team', 'line_items[0][quantity]': '5' });
+
+        const trial = stripeWith([session]);
+        await trial.stripe.createPayment(input({ amount: 0, setup: { trialDays: 7, providerPriceId: 'price_team', quantity: 3 } }));
+        expect(form(trial.calls[0])).toMatchObject({ mode: 'subscription', 'line_items[0][quantity]': '3', 'subscription_data[trial_period_days]': '7' });
+    });
+
+    it('Stripe: a one-time payment of the total is one line of that amount (never multiplied again)', async () => {
+        const { stripe, calls } = stripeWith([{ body: { id: 'cs_2', url: 'https://checkout.stripe.com/c/cs_2' } }]);
+        await stripe.createPayment(input({ amount: 3150, subscription: { ...subscription, providerPriceId: null } }));
+        expect(form(calls[0])).toMatchObject({ mode: 'payment', 'line_items[0][quantity]': '1', 'line_items[0][price_data][unit_amount]': '3150' });
     });
 });
 

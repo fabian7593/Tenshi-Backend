@@ -4,6 +4,7 @@ import { metricPeriod, periodKey, periodResetsAt, QuotaPeriod } from "tenshi/bil
 import { planCodeOf } from "tenshi/features/FeatureFlags";
 import { billingOwnerOf } from "tenshi/billing/BillingOwner";
 import { liveCounterOf } from "tenshi/billing/LiveUsage";
+import { limitsWithSeats } from "tenshi/billing/SeatPricing";
 
 /*
     How much a user may do of something per period, from the limits of its plan:
@@ -38,7 +39,9 @@ export interface QuotaResult {
 
 export class QuotaService {
     constructor(private readonly repository: QuotaRepository = new QuotaRepository(),
-                private readonly planOf: (userId: string) => Promise<string | null> = (userId) => planCodeOf({ id: userId })) {}
+                private readonly planOf: (userId: string) => Promise<string | null> = (userId) => planCodeOf({ id: userId }),
+                /** 2.1r: the seats of the owner, which take the place of the limit "members" of its plan (null: the plan as it is) */
+                private readonly seatsOf: (userId: string) => Promise<number | null> = async () => null) {}
 
     /** Consumes [amount] of [metric] for [userId] when the plan allows it. */
     async consumeQuota(userId: string, metric: string, amount: number = 1, now: Date = new Date()): Promise<QuotaResult> {
@@ -75,7 +78,7 @@ export class QuotaService {
      */
     async usageOf(userId: string, now: Date = new Date()): Promise<{ plan: string; metrics: Array<Omit<QuotaResult, "allowed" | "upgradeAvailable" | "plan">> }> {
         const plan = (await this.planOf(userId)) ?? "";
-        const limits = Object.entries((await getPlan(plan))?.limits ?? {});
+        const limits = Object.entries(limitsWithSeats((await getPlan(plan))?.limits ?? {}, await this.seatsOf(userId)));
         if (limits.length === 0) return { plan, metrics: [] };
         const owner = billingOwnerOf(userId);
         const metrics = [];

@@ -24,6 +24,19 @@
          the unused part of the period in course plus the whole paid period (prorateWithPaidPeriod). The period
          in course comes from the periods recorded, so it is exact; when it is not known, the change waits
          (409 next_period_paid) until the paid period starts.
+      7. MORE SEATS ON THE SAME PRICE (2.1r) never move the billing date: they apply now, the period in course
+         keeps its dates and only the added seats are charged, for the time left:
+             charge = floor(newTotal x unused / period) - floor(currentTotal x unused / period)
+         (the totals of a whole period, periodTotal of SeatPricing.ts). There is no credit: the seats it had are already
+         paid until the same date. Both parts are rounded the way of rule 3, so what was paid before plus this charge is
+         exactly the unused part of the new total, and a later change gives that same amount back.
+         Example: $7 a seat each month, 3 seats, half the month left, 5 seats wanted: 1750 - 1050 = $7.00 now, and $35.00 on the same
+         date as always.
+         When the next period is already paid for fewer seats, its added seats are charged too, for the whole period:
+         charge = the above + (newTotal - paidTotal). Once the period ended nothing is left of it, so rule 3 applies: the new period
+         starts now with every seat.
+      8. A prorated charge under PLANS.MIN_PRORATED_CHARGE is not charged (payment providers refuse very small amounts): the change
+         applies at once (see decideChange of ChangeDecision.ts).
 */
 
 /** The part of [amount] (paid for the period [start, end)) that was not used at [now], rounded down. */
@@ -56,6 +69,11 @@ export interface Proration {
 export function prorateWithPaidPeriod(inCourseAmount: number, inCourseStart: Date, inCourseEnd: Date, now: Date, paidAmount: number, newAmount: number): Proration {
     const credit = unusedCredit(inCourseAmount, inCourseStart, inCourseEnd, now) + Math.max(0, paidAmount);
     return { credit, charge: Math.max(0, newAmount - credit), leftover: Math.max(0, credit - newAmount) };
+}
+
+/** What the seats added at [now] cost for the time left of the period [start, end), which keeps its dates (rule 7). Both amounts are the totals of a whole period. */
+export function addedSeatsCharge(currentTotal: number, newTotal: number, start: Date, end: Date, now: Date): number {
+    return Math.max(0, unusedCredit(newTotal, start, end, now) - unusedCredit(currentTotal, start, end, now));
 }
 
 /** The credit, the charge and the leftover of a change applied at [now] (rule 3). */

@@ -39,6 +39,12 @@ import {
                           payment is already the one Tenshi applied when the customer came back (it started the period). It must not
                           renew the period a second time: SubscriptionService.applyProviderSubscriptionEvent ignores a sale that arrives
                           in the first half of the period it opened (a real renewal arrives at its end, a trial's first charge too).
+                          A per-seat price (2.1r) sends its seats as "quantity" (a text) of the subscription: PayPal charges the price of
+                          its plan x quantity every period. The plan must be made with quantity_supported true (false is PayPal's
+                          default), so it is checked before the customer is sent to approve anything. Read on 2026-12-09:
+                          https://developer.paypal.com/docs/api/subscriptions/v1/ (subscription_request_post quantity, plan quantity_supported)
+                          and https://developer.paypal.com/docs/subscriptions/customize/change-quantity/ (revising it needs the buyer's
+                          consent and never prorates: a change of seats ends the PayPal subscription, see changeRecurringPlan).
 */
 
 /** The webhooks of the captures and the status each one means. */
@@ -219,13 +225,18 @@ export class PayPalProvider implements IPaymentProvider {
         }
         // The trial cycle of the plan must be the trial_days of the price: otherwise PayPal charges on another date than the one Tenshi promised
         const wantedTrialDays = input.setup ? input.setup.trialDays : (input.subscription?.trialDays ?? 0);
-        const problem = await this.trialCycleProblem(planId, wantedTrialDays);
+        const plan = await this.request("GET", `/v1/billing/plans/${encodeURIComponent(planId)}`);
+        const problem = this.trialProblemOf(plan, planId, wantedTrialDays);
         if (problem !== null) throw new PaymentError("plan_trial_mismatch", problem);
+        const quantity = (input.setup ?? input.subscription)?.quantity ?? null;
+        const seatProblem = quantity === null ? null : this.seatProblemOf(plan, planId);
+        if (seatProblem !== null) throw new PaymentError("invalid_request", seatProblem);
         // application_context is marked DEPRECATED in the create-subscription schema of PayPal (read on 2026-12-07,
         // https://developer.paypal.com/docs/api/subscriptions/v1/schema.json): the experience of the buyer goes in the payment source of
         // the subscriber, the same experience_context the orders already use
         const subscription = await this.request("POST", "/v1/billing/subscriptions", {
             plan_id: planId,
+            ...(quantity !== null ? { quantity: String(quantity) } : {}),
             custom_id: input.reference,
             subscriber: {
                 payment_source: {
@@ -249,10 +260,22 @@ export class PayPalProvider implements IPaymentProvider {
     /**
      * Compares the plan of PayPal (GET /v1/billing/plans/:id, billing_cycles with tenure_type TRIAL and REGULAR) with the days of the
      * trial of the Tenshi price. null = it matches; a text = what differs (the plan must be ACTIVE, and its trial cycle as long as the price says).
+     * [perSeat]: the plan must take a quantity too (the seats of the price).
      * https://developer.paypal.com/docs/api/subscriptions/v1/#plans_get (read on 2026-12-07)
      */
-    async trialCycleProblem(providerPlanId: string, trialDays: number): Promise<string | null> {
+    async trialCycleProblem(providerPlanId: string, trialDays: number, perSeat: boolean = false): Promise<string | null> {
         const plan = await this.request("GET", `/v1/billing/plans/${encodeURIComponent(providerPlanId)}`);
+        return this.trialProblemOf(plan, providerPlanId, trialDays) ?? (perSeat ? this.seatProblemOf(plan, providerPlanId) : null);
+    }
+
+    /** 2.1r: why a per-seat price cannot use [plan] (PayPal only takes a quantity when the plan was made with quantity_supported), or null. */
+    private seatProblemOf(plan: any, providerPlanId: string): string | null {
+        return plan?.quantity_supported === true ? null
+            : `The price is per seat but the PayPal plan ${providerPlanId} does not take a quantity: make it with quantity_supported true`;
+    }
+
+    /** The same check on a plan that was already read. */
+    private trialProblemOf(plan: any, providerPlanId: string, trialDays: number): string | null {
         if (String(plan?.status ?? "") !== "ACTIVE") {
             return `The PayPal plan ${providerPlanId} is not ACTIVE (it is ${String(plan?.status ?? "unknown")}): activate it in PayPal`;
         }
@@ -291,8 +314,8 @@ export class PayPalProvider implements IPaymentProvider {
     }
 
     /**
-     * Phase 2.1n, a change of plan: the PayPal subscription is ENDED and Tenshi renews by hand at the new price (the notice to pay each
-     * period). Why not PayPal's revise (POST /v1/billing/subscriptions/:id/revise { plan_id }): it "requires the buyer's consent" at an
+     * Phase 2.1n, a change of plan (and 2.1r, of seats): the PayPal subscription is ENDED and Tenshi renews by hand at the new price (the notice to pay each
+     * period). Why not PayPal's revise (POST /v1/billing/subscriptions/:id/revise { plan_id, quantity }): it "requires the buyer's consent" at an
      * approve link, and a buyer who never approves keeps the OLD plan, so PayPal would charge the old price (more than the customer chose
      * after a downgrade). It also cannot charge the difference of an upgrade or move a date. Ending it can never charge a wrong amount.
      * https://developer.paypal.com/docs/api/subscriptions/v1/ (read on 2026-12-07)

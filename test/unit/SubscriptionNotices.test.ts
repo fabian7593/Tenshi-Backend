@@ -1,5 +1,5 @@
 import {
-    SUBSCRIPTION_NOTICES, activatedNotice, canceledNotice, changeAppliedNotice, changeScheduledNotice, endedNotice, refundedNotice, resumedNotice,
+    SUBSCRIPTION_NOTICES, activatedNotice, canceledNotice, changeAppliedNotice, changeScheduledNotice, endedNotice, refundedNotice, resumedNotice, seatsChangedNotice,
 } from '@TenshiJS/builtin/notification/subscribers/SubscriptionNotices';
 import { noticePreviews } from '@TenshiJS/builtin/notification/utils/NoticePreviews';
 import { SUPPORTED_LANGUAGES } from '@TenshiJS/i18n/Languages';
@@ -52,6 +52,21 @@ describe('the notices of the life of a plan (2.1p.2)', () => {
         expect(scheduled.texts.es.subject).toBe('Tu plan cambia a Starter el 15 de febrero de 2026');
         expect(scheduled.texts.en.message).toContain('undo the change on your billing page');
         expect(scheduled.payload).toEqual(expect.objectContaining({ status: 'scheduled', from_plan: 'Pro', to_plan: 'Starter' }));
+    });
+
+    it('2.1r: another number of seats says how many there were and how many there are, from today or with its date and how to undo it', () => {
+        const more = seatsChangedNotice({ planName: 'Team', from: 3, to: 5 }, null, 'UTC', 7, URL);
+        expect(more.code).toBe(SUBSCRIPTION_NOTICES.CHANGED);
+        expect(more.texts.en).toEqual(expect.objectContaining({ subject: 'Seats on your Team plan: now 5', message: 'The seats on your Team plan went from 3 to 5. It applies from today.' }));
+        expect(more.texts.es).toEqual(expect.objectContaining({ subject: 'Asientos de tu plan Team: ahora 5', message: 'Los asientos de tu plan Team pasaron de 3 a 5. Aplica desde hoy.' }));
+        expect(more.payload).toEqual({ subscription_id: 7, status: 'applied', from_plan: 'Team', to_plan: 'Team', from_quantity: 3, to_quantity: 5 });
+
+        const fewer = seatsChangedNotice({ planName: 'Team', from: 1200, to: 4 }, '2026-02-15T00:00:00.000Z', 'UTC', 7, URL);
+        expect(fewer.texts.en.subject).toBe('Seats on your Team plan: 4 from February 15, 2026');
+        expect(fewer.texts.en.message).toContain('You keep 1,200 seats until February 15, 2026; then your Team plan has 4.');
+        expect(fewer.texts.es.message).toContain('Puedes deshacer el cambio');
+        for (const language of SUPPORTED_LANGUAGES) expect(fewer.texts[language].message).not.toMatch(/[{}]/);
+        expect(fewer.payload).toEqual(expect.objectContaining({ status: 'scheduled', effective_at: '2026-02-15T00:00:00.000Z' }));
     });
 
     it('cancel, resume and end', () => {

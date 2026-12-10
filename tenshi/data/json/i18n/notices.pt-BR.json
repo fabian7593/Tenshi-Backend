@@ -54,6 +54,12 @@
     "changeScheduled.message": "Você fica com o plano {from} até {date}; depois começa o plano {to}.",
     "changeScheduled.undo": "Mudou de ideia? Você pode desfazer a mudança na página de cobrança antes desse dia.",
 
+    "seatsChanged.subject": "Assentos do seu plano {plan}: agora {to}",
+    "seatsChanged.message": "Os assentos do seu plano {plan} passaram de {from} para {to}.",
+    "seatsChanged.applies": "A mudança vale a partir de hoje.",
+    "seatsScheduled.subject": "Assentos do seu plano {plan}: {to} a partir de {date}",
+    "seatsScheduled.message": "Você fica com {from} assentos até {date}; depois seu plano {plan} terá {to}.",
+
     "canceled.subject": "Plano {plan} cancelado: continua ativo até {date}",
     "canceled.message": "Você cancelou o plano {plan}. Ele continua ativo até {date}.",
     "canceled.messageThen": "Você cancelou o plano {plan}. Ele continua ativo até {date}; depois, sua conta passa para o plano {next}.",

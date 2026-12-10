@@ -126,9 +126,9 @@ const CONTEXT_SCHEMA = namedSchema("SessionContext", {
             properties: { max_per_user: { type: "integer", description: "0 = no limit" }, on_limit: { type: "string", enum: ["close_oldest", "refuse_new"] } },
         },
         plan_intent: {
-            type: ["object", "null"], required: ["plan_code", "price_id", "plan_name", "created_date"],
+            type: ["object", "null"], required: ["plan_code", "price_id", "quantity", "plan_name", "created_date"],
             description: "The plan this PERSON chose before paying (PUT /me/plan_intent, or plan_intent of POST /auth/register): after the company exists the web sends the person to pay it. It is the same in every company. null when there is none, it expired (PLANS.INTENT_TTL_DAYS days), or the module billing is off. It goes away by itself when a subscription is born or the person picks another plan.",
-            properties: { plan_code: text(), price_id: { type: ["integer", "null"] }, plan_name: text(), created_date: { type: "string", format: "date-time" } },
+            properties: { plan_code: text(), price_id: { type: ["integer", "null"] }, quantity: { type: ["integer", "null"], description: "The seats chosen, for a price per seat (2.1r); the checkout sends it as quantity" }, plan_name: text(), created_date: { type: "string", format: "date-time" } },
         },
         consents_missing: {
             type: "array",
@@ -154,7 +154,7 @@ const CONTEXT_EXAMPLE = {
     tenancy: "multi",
     preferences: { locale: "en", theme: "system" },
     sessions: { max_per_user: 0, on_limit: "close_oldest" },
-    plan_intent: { plan_code: "pro", price_id: 12, plan_name: "Pro", created_date: "2026-12-01T09:00:00.000Z" },
+    plan_intent: { plan_code: "pro", price_id: 12, quantity: null, plan_name: "Pro", created_date: "2026-12-01T09:00:00.000Z" },
     consents_missing: [{ type: "terms", version: "2026-01" }],
 };
 
@@ -193,7 +193,7 @@ class RbacRoutes extends GenericRoutes {
         this.describe("get", base, {
             summary: "The global roles of a level lower than the caller's",
             description: "Nobody sees the roles of their own level or higher (the super admin sees all). GET /roles/:code of one of those answers 404, as if it did not exist.",
-            list: ROLE_LIST,
+            paged: true, list: ROLE_LIST,
         });
         this.describe("get", `/permissions`, {
             summary: "The catalog of permissions, with a name and description for people in every active language",

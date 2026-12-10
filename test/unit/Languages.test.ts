@@ -40,11 +40,23 @@ describe('the language of a request and of a person', () => {
     it('reads Accept-Language by preference, without repeats and without what Tenshi does not have', () => {
         expect(languagesOfHeader('pt-BR,pt;q=0.9,en;q=0.8')).toEqual(['pt-BR', 'en']);
         expect(languagesOfHeader('en;q=0.5, ja, fr;q=0.9')).toEqual(['ja', 'en']);
-        expect(languagesOfHeader('zh-TW,zh;q=0.1,es;q=0')).toEqual(['zh-CN']);
+        expect(languagesOfHeader('zh-CN,zh;q=0.1,es;q=0')).toEqual(['zh-CN']);
         expect(languagesOfHeader(undefined)).toEqual([]);
         expect(languagesOfHeader(';;,q=1,*')).toEqual([]);
         expect(requestLanguage('zh-TW, fr')).toBe('en');
         expect(requestLanguage('ja-JP,ja;q=0.9')).toBe('ja');
+    });
+
+    it('Traditional Chinese: the bare "zh" a browser adds after zh-TW, zh-HK, zh-MO or zh-Hant is not a wish for Simplified Chinese', () => {
+        // What Chrome in Taiwan sends
+        expect(languagesOfHeader('zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7')).toEqual(['en']);
+        expect(requestLanguage('zh-TW,zh;q=0.9')).toBe('en');
+        for (const tag of ['zh-TW', 'zh-HK', 'zh-MO', 'zh-Hant', 'zh-Hant-HK', 'zh_tw']) expect(languagesOfHeader(`${tag},zh;q=0.9,ja;q=0.5`)).toEqual(['ja']);
+        // Simplified Chinese written as such still counts, and a bare "zh" alone is Simplified as before
+        expect(languagesOfHeader('zh-TW,zh;q=0.9,zh-CN;q=0.8')).toEqual(['zh-CN']);
+        expect(languagesOfHeader('zh,en;q=0.5')).toEqual(['zh-CN', 'en']);
+        // A Traditional tag with q=0 is refused by the person: it does not take the bare "zh" away
+        expect(languagesOfHeader('zh,zh-TW;q=0')).toEqual(['zh-CN']);
     });
 
     it('a person gets its preference, else the language of its account, else the default one', () => {

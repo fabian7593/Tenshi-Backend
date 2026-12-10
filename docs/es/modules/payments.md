@@ -492,6 +492,36 @@ Fuentes, leídas el 2026-12-07: Stripe [pausar el cobro](https://docs.stripe.com
 | `test/e2e/FakeCheckout.e2e.test.ts` | el checkout del proveedor falso: los cuatro botones de `redirect`, «Pay once» y luego «Pagar el próximo periodo», 3-D Secure, el token, un pago que ya no espera, el proveedor apagado, `frame-ancestors` |
 | `test/sandbox/Provider.sandbox.test.ts` | el sandbox real de un proveedor (apagado por defecto) |
 
+### 3.5 Precios por asiento en cada proveedor (2.1r)
+
+Un precio puede ser por asiento: la empresa compra 5 y paga `monto × 5` ([facturación 3.12](billing.md#312-cobro-por-asiento-21r)). `payments.amount` es siempre el **total**, y `payments.quantity` dice cuántos asientos pagó o, en un cambio, los que tiene la empresa después (`null` cuando el precio no es por asiento; migración `PaymentSeats`). El total sale de una sola función, `periodTotal`, así que ningún adaptador multiplica por su cuenta.
+
+| Proveedor | Una compra o una renovación | Qué configuras en el proveedor | Un cambio de asientos |
+|---|---|---|---|
+| **Stripe** (su suscripción) | Los asientos van como `quantity` de la línea, y Stripe cobra su precio × los asientos en cada periodo | El precio de Stripe cuesta **un asiento** (por unidad, el normal) | Tenshi cobra los asientos agregados por el tiempo que queda y luego actualiza solo la cantidad del ítem (`items[0][quantity]`, `proration_behavior=none`): Stripe no lo prorratea otra vez, su fecha de cobro no se mueve y su próxima renovación cobra el total nuevo |
+| **PayPal** `"automatic"` | Los asientos van como `quantity` de la suscripción | El plan de PayPal cuesta **un asiento** y se crea con `quantity_supported: true` (por defecto PayPal pone `false`). Sin eso la compra responde `400` antes de crear nada, y `npm run tenshi config check -- --online` nombra el plan | La suscripción de PayPal se **termina** y Tenshi renueva a mano, como en cualquier cambio (3.4) |
+| **PayPal** `"manual"`, **manual o transferencia**, **falso** | Un pago por el total | Nada | Un pago por los asientos agregados |
+| **Tilopay** | Tenshi cobra el total a la tarjeta guardada (su API recibe el monto, no tiene un campo de cantidad) | Nada | Los asientos agregados se cobran a la tarjeta guardada |
+
+**Cobros de unos centavos.** Agregar un asiento el último día cuesta unos centavos, y los proveedores los rechazan: Stripe publica un [mínimo por moneda](https://docs.stripe.com/currencies#minimum-and-maximum-charge-amounts) (0.50 USD, 10 MXN, 2.50 DKK...). Por debajo de `PLANS.MIN_PRORATED_CHARGE` ([CONFIGURATION](../CONFIGURATION.md)) Tenshi no cobra nada y el cambio se aplica al momento. Los montos que trae son los de Stripe donde pasan de 0.50; súbelos si tu proveedor pide más.
+
+**Con un cupón, un crédito o un cambio prorrateado el proveedor no abre una suscripción.** Una suscripción de Stripe o de PayPal siempre cobra el precio de **su** plan, así que solo se abre cuando el cobro es exactamente el total completo. Si no, el cliente paga una vez lo que dijo la cotización y Tenshi renueva. Antes de la 2.1r una compra con cupón abría la suscripción igual, así que el proveedor cobraba más de lo que decía la cotización, o el pago terminaba en `amount_mismatch`. La misma regla cubre lo que pasa **después**: un cupón canjeado mientras el proveedor lleva la suscripción (también en una prueba gratis), o un crédito, termina la suscripción en el proveedor, y una prueba gratis que empieza con un cupón no se le entrega ([facturación 3](billing.md)). El costo de la regla: ese cliente paga los siguientes periodos con el aviso (un clic) en vez de automático.
+
+*¿Cuál elijo?*
+
+| Si... | Elige |
+|-------|-------|
+| Tus equipos cambian de tamaño seguido y quieres renovaciones automáticas | Stripe (cambia la cantidad ahí mismo) o Tilopay (Tenshi cobra el total que corresponde) |
+| Ya usas PayPal `"automatic"` | Déjalo para equipos que cambian poco; si cambian seguido, `"manual"` evita una suscripción que termina en el primer cambio |
+
+Mandar los asientos como la cantidad de la suscripción es la forma **estándar**: Stripe la documenta para [licencias por asiento](https://docs.stripe.com/billing/subscriptions/quantities) y PayPal como la [cantidad de una suscripción](https://developer.paypal.com/docs/subscriptions/customize/change-quantity/). Fuentes, leídas el 2026-12-09: esas dos, Stripe [actualizar una suscripción](https://docs.stripe.com/api/subscriptions/update), [ciclo de cobro](https://docs.stripe.com/billing/subscriptions/billing-cycle) y [monedas](https://docs.stripe.com/currencies), la [API de Subscriptions](https://developer.paypal.com/docs/api/subscriptions/v1/) de PayPal y el [cobro recurrente](https://tilopay.com/en/developers/api/cof/realizar-cobro) de Tilopay.
+
+| Archivo | Mira |
+|---------|------|
+| `test/unit/ProviderRecurring.test.ts` | la cantidad en Stripe y en PayPal, el plan sin `quantity_supported`, un cambio de asientos sin un segundo prorrateo |
+| `test/e2e/ProviderChange.e2e.test.ts` | PayPal al precio completo abre su suscripción; con un cupón es un solo pago de lo que se cotizó; una prueba gratis con cupón, y un cupón canjeado después, con Stripe y PayPal |
+| `test/e2e/SeatBilling.e2e.test.ts` | más asientos en una suscripción que renueva Stripe: allá solo cambia la cantidad |
+
 ## 4. Por qué se hizo así
 
 - **Idempotency-Key es obligatoria, no opcional.** Con una llave opcional, un cliente que la olvida recibe una llave al azar, y la "protección" no hace nada justo cuando se necesita (un reintento después de un timeout). Hacerla obligatoria convierte un doble cobro silencioso en un `400` ruidoso durante el desarrollo. Costo: todo cliente debe enviar una llave. Mira el [ADR 0005](../adr/0005-mandatory-idempotency-key.md) y el [glosario](../GLOSSARY.md#idempotency).

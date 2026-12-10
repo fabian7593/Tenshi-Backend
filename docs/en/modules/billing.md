@@ -35,9 +35,9 @@ curl http://localhost:3000/plans -H "x-api-key: {{api_key}}"
     "plans": [
       {
         "id": 2, "code": "pro", "name": "Pro", "description": "For a growing team, with your brand",
-        "price": 700, "price_display": "7.00", "currency": "USD", "interval": "month", "trial_days": 0,
+        "price": 700, "price_display": "7.00", "per_seat": false, "currency": "USD", "interval": "month", "trial_days": 0,
         "prices": [
-          { "id": 1, "type": "recurring", "amount": 700, "amount_display": "7.00", "currency": "USD",
+          { "id": 1, "type": "recurring", "amount": 700, "amount_display": "7.00", "per_seat": false, "currency": "USD",
             "interval": "month", "interval_count": 1, "period_count": null, "trial_days": 0, "status": "active" }
         ],
         "features": ["branding"],
@@ -59,6 +59,7 @@ curl http://localhost:3000/plans -H "x-api-key: {{api_key}}"
 | Field | Meaning |
 |-------|---------|
 | `price` | **Integer in minor units** (cents): `700` is US$7.00. Never a decimal number. `price_display` is only for showing. |
+| `per_seat` (of the plan and of each price) | `true`: the amount is of **one person**, and the company pays `amount × seats` ([3.12](#312-per-seat-billing-21r)). `false` in the samples. |
 | `prices[].type` | `recurring` (renews), `prepaid` (N periods paid at once) or `lifetime` (one payment). |
 | `limits[]` | Quotas. `metric` ends in the period: `exports_per_month`. A metric without a period (`members`, `client_workspaces`) is a count of what exists now (`period: "lifetime"`). |
 | `features[]` | Feature flags the plan includes. |
@@ -93,6 +94,7 @@ The answer has the payment (`status: succeeded`, `amount: 700`, see the payments
   "subscription": {
     "id": 1041,
     "plan_code": "pro",
+    "quantity": null,
     "status": "active",
     "current_period_start": "2026-11-30T00:09:36.000Z",
     "current_period_end": "2026-12-30T00:09:36.000Z",
@@ -114,6 +116,7 @@ The answer has the payment (`status: succeeded`, `amount: 700`, see the payments
   "status": { "id": 1, "message": "Success", "http_code": 200 },
   "data": {
     "plan": "pro",
+    "seats": null,
     "metrics": [
       { "metric": "exports_per_month", "period": "month", "limit": 100, "used": 0, "remaining": 100,
         "resets_at": "2027-01-01T00:00:00.000Z" }
@@ -143,7 +146,7 @@ curl -X POST http://localhost:3000/plan/add -H "Authorization: Bearer {{admin_to
   "status": { "id": 1, "message": "Success", "http_code": 200 },
   "data": {
     "id": 140, "code": "starter", "name": "Starter", "description": null,
-    "price": 0, "price_display": "0.00", "currency": "USD", "interval": null, "trial_days": 0,
+    "price": 0, "price_display": "0.00", "per_seat": false, "currency": "USD", "interval": null, "trial_days": 0,
     "prices": [], "features": ["exports"],
     "limits": [{ "metric": "exports_per_month", "limit": 10, "period": "month" }],
     "credits": [{ "type": "ai", "credits": 300 }],
@@ -162,7 +165,7 @@ curl -X POST http://localhost:3000/plan_price/add ... \
 {
   "status": { "id": 1, "message": "Success", "http_code": 200 },
   "data": {
-    "id": 232, "plan_id": 140, "type": "recurring", "amount": 1000, "amount_display": "10.00", "currency": "USD",
+    "id": 232, "plan_id": 140, "type": "recurring", "amount": 1000, "amount_display": "10.00", "per_seat": false, "currency": "USD",
     "interval": "month", "interval_count": 1, "period_count": null, "trial_days": 14,
     "provider_price_ids": {}, "status": "active", "sort_order": 0
   },
@@ -200,7 +203,7 @@ curl -X POST http://localhost:3000/me/subscription/change ... -H "Idempotency-Ke
   "status": { "id": 1, "message": "Success", "http_code": 200 },
   "data": {
     "change": {
-      "id": 96, "subscription_id": 1047, "from_price_id": 234, "to_price_id": 233,
+      "id": 96, "subscription_id": 1047, "from_price_id": 234, "to_price_id": 233, "from_quantity": null, "to_quantity": null,
       "kind": "upgrade", "status": "applied", "effective_at": "2026-11-30T00:09:39.000Z",
       "credit": 666, "charge": 2334, "payment_id": 2858
     },
@@ -273,12 +276,14 @@ Redeeming it again answers `409`: `"You already redeemed this coupon as many tim
 **Change of plan** (`PlanChangeService`, rules in `Proration.ts`, integers and `BigInt`, never floating point):
 1. Only between `recurring` prices of the **same currency**.
 2. It is an **upgrade** if the new price costs more *per unit of time* (compared by cross-multiplying, no division).
-3. Upgrade: applies now and the period starts again; `credit = floor(old price × unused time / period)`; `charge = new price − credit`. If the credit is bigger than the price, the rest is saved in `credit_balance` for the next charges.
+3. Upgrade: applies now and the period starts again; `credit = floor(old price × unused time / period)`; `charge = new price − credit`. If the credit is bigger than the price, the rest is saved in `credit_balance` for the next charges. One exception: **more seats on the same price** do not start a period, they pay only the added seats for the time left ([3.12](#312-per-seat-billing-21r)). A prorated charge below `PLANS.MIN_PRORATED_CHARGE` (0.50 USD by default) is not charged and the change applies.
 4. Downgrade: scheduled at the end of the period (`PLANS.DOWNGRADE_AT_PERIOD_END`, true); the renewal charges the new price.
 5. In a free trial it changes without money.
 6. One change per request: a row in `subscription_changes` with the unique key `<owner>:<Idempotency-Key>`, the subscription locked (`FOR UPDATE`) and the key checked again under the lock. Ten identical requests make 1 change and 1 payment.
 
-**Coupons** (`CouponService`): redeeming locks the coupon row (`SELECT ... FOR UPDATE`) and checks the total limit and the per-owner limit **inside the same lock**, so the quota is exact under concurrency. A coupon lowers the **next** charge (signup or renewal); the use is counted when the payment succeeds. A coupon does not discount a prorated charge of a plan change (kept simple on purpose).
+**Coupons** (`CouponService`): redeeming locks the coupon row (`SELECT ... FOR UPDATE`) and checks the total limit and the per-owner limit **inside the same lock**, so the quota is exact under concurrency. A coupon lowers the **next** charge (signup or renewal); the use is counted when the payment succeeds. A coupon does not discount a prorated charge of a plan change (kept simple on purpose). On a price per seat it is taken off the total once, never once per seat.
+
+**A coupon and a provider that renews by itself** (Stripe, PayPal "automatic"). That provider charges **its** price in full and does not know the coupon, so it only holds a subscription whose next charge is the full price. With a coupon **Tenshi renews instead**, for the discounted amount: a purchase with a coupon is one payment; a coupon redeemed later (`POST /me/coupons/redeem`) ends the subscription at the provider, charges nothing and keeps the dates. From then on `renews_automatically` is `false`, `next_charge` says the discounted total and the owner gets the notice to pay. Nobody is charged more than what the screen said; the cost is that the owner pays each renewal by hand. If the provider does not answer at that moment it still holds the subscription, and no discount is shown, because it will charge the full price (it is logged).
 
 **Maintenance.** The job `tenshi:subscriptions` runs every `PLANS.MAINTENANCE_INTERVAL_MINUTES` (60 by default, live): it renews with a saved payment method (a queue job), sets `past_due` when the charge fails, expires after `PLANS.GRACE_DAYS` (3), cancels those marked `cancel_at_period_end`, rolls prepaid and lifetime periods, applies scheduled downgrades, and starts the periods paid ahead when their date comes (3.7). Each subscription runs inside `runWithTenant` of its organization.
 
@@ -295,7 +300,7 @@ A client decides what to show by `data.reason`, never by the text of `info`: the
 | 402 | `insufficient_credits` | none (a run: the balance too) | Buy credits |
 | 402 | `quota_exceeded` | `metric`, `limit`, `resets_at` | Change plan (a better plan allows more) |
 | 429 | `quota_exceeded` | `metric`, `limit`, `resets_at`; header `Retry-After` | Wait until `resets_at` (no plan allows more) |
-| 402 | `seats_limit`, `client_workspaces_limit` | `metric`, `limit`, `used`, `plan`... | Change plan |
+| 402 | `seats_limit`, `client_workspaces_limit` | `metric`, `limit`, `used`, `plan`... and `per_seat` in `seats_limit` | Change plan; with `per_seat: true`, buy more seats (`POST /me/subscription/seats`, [3.12](#312-per-seat-billing-21r)) |
 | 402 | `feature_not_in_plan` | `feature`, `plan`, `upgrade_available` | Change plan |
 | 429 | `rate_limited` | header `Retry-After` | Wait a moment (too many requests) |
 | 429 | `provider_rate_limited` | none | Try again later (the AI provider is limiting; it is not the quota of the person) |
@@ -311,6 +316,7 @@ The other answers of an AI call that fails (`limit`, `structured_output`, `unava
 | `GET /me/subscription`, `GET /me/usage`, `GET /me/coupons` | any user (in multi, of the organization) |
 | `GET /me/coupons/quote`, `GET` and `PUT /me/billing_details` | any user; in multi `organization.billing` |
 | `POST /me/subscription`, `/me/subscription/cancel`, `/me/subscription/change`, `/me/coupons/redeem` | any user; in multi `organization.billing` |
+| `POST /me/subscription/seats`, `GET /me/subscription/seats/quote` (2.1r, only in multi) | `organization.billing` |
 | `/plan/*`, `/plan_price/*`, `/coupon/*` | admin permissions `plan.*`, `plan_price.*`, `coupon.*` |
 | `GET/POST/PUT /subscriptions` | admin permission `subscription.*` (assign a plan by hand) |
 
@@ -320,7 +326,7 @@ The other answers of an AI call that fails (`limit`, `structured_output`, `unava
 ### 3.1 What phase 2.1i added to billing
 
 - **Resume** (`POST /me/subscription/resume`; in multi-tenant mode it needs `organization.billing`). It undoes the cancel at the end of the period while the period has not ended; nothing is charged. `409` with `reason` `nothing_to_resume` (no current subscription, or its period is over) or `closing_scheduled` (the organization is set to close: undo that first). A subscription that was not set to end answers `200` with `resumed: false`, so a retry after a timeout is safe. The event `subscription.resumed` is audited.
-- **Quote a change** (`GET /me/subscription/change/quote?price_id=`). It writes nothing: no change, no payment, no subscription. It answers `kind`, `applies` (`now` or `period_end`), `in_trial`, the two prices, `credit`, `charge_now`, `leftover_credit`, the `*_display` texts and the dates of the new period. It runs the same function as the real change (`tenshi/billing/ChangeDecision.ts`, on top of `Proration.ts`), and a test checks that `charge_now` and `credit` equal what `POST /me/subscription/change` charges.
+- **Quote a change** (`GET /me/subscription/change/quote?price_id=`). It writes nothing: no change, no payment, no subscription. It answers `kind`, `applies` (`now` or `period_end`), `in_trial`, the two prices, `credit`, `charge_now`, `leftover_credit`, the `*_display` texts, the dates of the new period and `added_seats_until` (only for more seats on the same price, 3.12). It runs the same function as the real change (`tenshi/billing/ChangeDecision.ts`, on top of `Proration.ts`), and a test checks that `charge_now` and `credit` equal what `POST /me/subscription/change` charges.
 - **Clear dates in `GET /me/subscription`:** `trial_ends_at` (a free trial), `past_due_since` (when the renewal charge first failed), `next_retry_at` (when it is tried again; `null` when no retry is left or Tenshi cannot charge it by itself: no saved method, or the provider renews it) and `grace_ends_at` (`past_due_since` + `PLANS.GRACE_DAYS`: the plan keeps working until then, then it expires), plus `renewal_attempts`. All of them are computed from stored dates.
 - **Retries of a failed charge.** Before, a failed renewal went to `past_due` and was never tried again. Now `PLANS.RETRY_DAYS` (default `[1, 2]`) lists the days after `past_due_since` on which the saved method is charged again; only days before `PLANS.GRACE_DAYS` count and `[]` turns the retries off. Retry number *i* is due when `past_due_since <= now - RETRY_DAYS[i]`; the job **claims** it with `UPDATE ... SET renewal_attempts = i + 1 WHERE renewal_attempts = i` (one process wins) and queues the charge with its own job key and payment key (`...:r<i+1>`). A job that runs late, or twice, makes the retry once. If a retry works the subscription renews and the late state is cleared.
 - **Notices** (module notification, in the language of each person, in the app and by email): the **free trial ends** (`subscription.trial_ending`, once, `PLANS.TRIAL_NOTICE_DAYS` before, default 3, `0` = off) and a **charge failed** (`subscription.renewal_failed`, after the first failure and after each failed retry; the text says the date of the next retry, or that there is none, and until when the plan works). In single mode the user gets them; in multi-tenant mode the owners and admins of the organization.
@@ -340,7 +346,7 @@ The other answers of an AI call that fails (`limit`, `structured_output`, `unava
 **The trial with the card at the start or at the end** (`PLANS.TRIAL_PAYMENT_METHOD`, live; `GET /app/capabilities` shows it as `billing.trial_payment_method` so the web knows which screen to draw). The mode is stored on the trial (`billing_trials.card_mode`), so changing the setting later never changes a trial that already started.
 
 - **`"end"` (the default).** `POST /me/subscription` on a plan with a trial starts the trial at once, with no payment method: the answer has `payment: null` and a `trialing` subscription. Before the trial ends the owner adds a payment method (the usual purchase routes). The notice `subscription.trial_ending` says "add a payment method before *date*". **If the trial ends and there is no payment method,** nothing is charged and nothing is lost: the subscription becomes `past_due`, keeps working for `PLANS.GRACE_DAYS`, the owner gets the failed-charge notice, and it expires after the grace days if nothing is fixed. Nothing is charged and no data is deleted.
-- **`"start"`.** The same request answers a payment of purpose `trial_setup` with amount `0` and a `next_action`: the web follows it (the provider's checkout or the direct token) to **save a payment method without charging anything**. The subscription becomes `trialing` **only when the method is saved** (until then `subscription` is `null` and the owner has no trial). At the end of the trial the job charges the saved method: a refusal gives `past_due`, with the retries of `PLANS.RETRY_DAYS`. **Canceling during the trial charges nothing** and the access stays until the trial ends; Tenshi also asks the provider to stop the charges it would make (see [Payments](payments.md), "The trial setup", for how Stripe and PayPal do it). A canceled trial gets no end-of-trial notice; a resume before the end brings it back. The notice says "we will charge *amount* on *date* to the card ending *4242*". A provider that cannot save a method (`manual`) answers `400` and says to use another provider or `"end"`; Stripe needs `PROVIDER_PRICE_IDS.STRIPE` on the price, PayPal needs `RENEWAL: "automatic"` and a billing plan with a trial cycle in `PROVIDER_PRICE_IDS.PAYPAL` (with `"manual"` PayPal would hold the card with a subscription that charges by itself, so it answers `400` like `manual`), and Tilopay saves the card on its own page and Tenshi charges it when the trial ends (see [Payments](payments.md#tilopay-the-card-on-file)).
+- **`"start"`.** The same request answers a payment of purpose `trial_setup` with amount `0` and a `next_action`: the web follows it (the provider's checkout or the direct token) to **save a payment method without charging anything**. The subscription becomes `trialing` **only when the method is saved** (until then `subscription` is `null` and the owner has no trial). At the end of the trial the job charges the saved method: a refusal gives `past_due`, with the retries of `PLANS.RETRY_DAYS`. **Canceling during the trial charges nothing** and the access stays until the trial ends; Tenshi also asks the provider to stop the charges it would make (see [Payments](payments.md), "The trial setup", for how Stripe and PayPal do it). A canceled trial gets no end-of-trial notice; a resume before the end brings it back. The notice says "we will charge *amount* on *date* to the card ending *4242*". A provider that cannot save a method (`manual`) answers `400` and says to use another provider or `"end"`; Stripe needs `PROVIDER_PRICE_IDS.STRIPE` on the price, PayPal needs `RENEWAL: "automatic"` and a billing plan with a trial cycle in `PROVIDER_PRICE_IDS.PAYPAL` (with `"manual"` PayPal would hold the card with a subscription that charges by itself, so it answers `400` like `manual`), and Tilopay saves the card on its own page and Tenshi charges it when the trial ends (see [Payments](payments.md#tilopay-the-card-on-file)). **With a coupon and a provider that renews by itself** (Stripe, PayPal "automatic") the trial starts at once with no payment method, as in `"end"`: the answer has `payment: null`. The provider would charge the full price when the trial ends; this way the owner pays the discounted one.
 - **Both modes** respect `PLANS.TRIAL_PER_OWNER_ACCOUNT` (one trial per owner account, decided by a unique index) and an Idempotency-Key that is repeated returns the same payment, never a second trial.
 
 *Which one do I pick?*
@@ -422,9 +428,11 @@ Four things the web needs to show the subscription page, plus the reason of a ca
 **The downgrade that waits, and how to undo it.** A downgrade does not apply at once: it waits for the end of the paid period (`PLANS.DOWNGRADE_AT_PERIOD_END`, default `true`), so the customer keeps what it paid for. `GET /me/subscription` shows it in `subscription.scheduled_change`:
 
 ```json
-{ "price_id": 11, "plan_code": "starter", "plan_name": "Starter", "amount": 300, "amount_display": "3.00",
+{ "price_id": 11, "plan_code": "starter", "plan_name": "Starter", "quantity": null, "amount": 300, "amount_display": "3.00",
   "currency": "USD", "interval": "month", "applies_at": "2027-01-01T09:00:00.000Z" }
 ```
+
+(`quantity` is the number of seats it will have, in a plan paid per seat; `amount` is then their total, see [3.12](#312-per-seat-billing-21r).)
 
 It is `null` when nothing waits, when `PLANS.DOWNGRADE_AT_PERIOD_END` is `false` (a downgrade then applies at once, with its prorated credit, so there is nothing to wait for), and while the subscription is set to end at the period end (that end finishes it, so the downgrade would never apply; if the owner resumes, it shows again). `POST /me/subscription/change/cancel` (no body, no payment) undoes it: the subscription keeps the price it is on, the renewal charges that price, and the change row is marked `canceled`. Without a waiting change it answers `409` with `data.reason: "no_scheduled_change"` (so a retry after a timeout is harmless). Multi-tenant: it needs `organization.billing`. It is audited as `subscription.change_canceled`. Before this, changing back to the current price was refused (`400`), so a downgrade could not be taken back.
 
@@ -432,7 +440,7 @@ It is `null` when nothing waits, when `PLANS.DOWNGRADE_AT_PERIOD_END` is `false`
 
 **The card on file.** `subscription.payment_method` is `{ "type": "card", "brand": "visa", "last4": "4242" }` or `null`: the card that paid the subscription last (the saved card of a trial, a plan, a renewal or an upgrade), and **only** what the payment provider told, never more (no expiry, no name, no number). The fake provider says it for its test card, Tilopay for the card it saved (its return carries the brand and the last four digits), and since 2.1n Stripe and PayPal too; the PayPal wallet is `{ "type": "wallet", "brand": "paypal", "last4": null }` (a screen must not print "null"). `null` is normal: a bank transfer, a provider that tells nothing, or a subscription nobody paid (an admin gave it). A screen shows "Visa ending 4242" when it is there and nothing otherwise. Showing the brand and the last four digits is standard (every checkout and customer portal does) and is all the PCI rules allow you to keep.
 
-**The price it is on.** `subscription.price` is the price the subscription is on: `{ "price_id": 12, "amount": 19000, "amount_display": "190.00", "currency": "USD", "type": "recurring", "interval": "year", "interval_count": 1 }`, or `null` for a plan an admin assigned with no price (or a price that no longer exists). It is the price of the period the owner is in; what the next payment charges (a scheduled downgrade, the coupon and the credit included) is `subscription.next_charge` (3.7). Use it, **not** `plan`, to show "Pay 190.00 every year": `plan` in the same answer is the plan as `GET /plans` sells it, with its **first** price, so a yearly subscription of a plan sold monthly first would show the monthly amount there. *Example.* Pro sells 19.00 a month and 190.00 a year; a customer on the yearly price opens "Pay now": `plan.price` is `1900`, `subscription.price.amount` is `19000`, and the renewal charges 190.00.
+**The price it is on.** `subscription.price` is the price the subscription is on: `{ "price_id": 12, "amount": 19000, "amount_display": "190.00", "per_seat": false, "total": 19000, "total_display": "190.00", "currency": "USD", "type": "recurring", "interval": "year", "interval_count": 1 }`, or `null` for a plan an admin assigned with no price (or a price that no longer exists). `total` is what the whole period costs: the same as `amount`, or `amount × seats` when the price is per seat. It is the price of the period the owner is in; what the next payment charges (a scheduled downgrade, the coupon and the credit included) is `subscription.next_charge` (3.7). Use it, **not** `plan`, to show "Pay 190.00 every year": `plan` in the same answer is the plan as `GET /plans` sells it, with its **first** price, so a yearly subscription of a plan sold monthly first would show the monthly amount there. *Example.* Pro sells 19.00 a month and 190.00 a year; a customer on the yearly price opens "Pay now": `plan.price` is `1900`, `subscription.price.amount` is `19000`, and the renewal charges 190.00.
 
 **Is the free trial still there?** `GET /me/subscription` has `trial_available` next to `plan` and `subscription`. It is `true` when the owner never had a free trial (with `PLANS.TRIAL_PER_OWNER_ACCOUNT`, nor did any company of its account) and has no current subscription; so a plan with a trial would start it, and the web can say "Try it free" instead of showing a price. It uses the same check as the purchase (`hasHadTrial`), so what the web shows is what happens. It does not look at the plan: whether a given plan offers a trial is `trial_days` in `GET /plans`.
 
@@ -446,7 +454,7 @@ It is `null` when nothing waits, when `PLANS.DOWNGRADE_AT_PERIOD_END` is `false`
 
 - `GET /subscriptions` keeps `user_id`, `status`, `plan_code` and the paging, and adds `organization_id` and `q` (a text searched in the name of the company and in the name and email of its owner; the same text rules as the search of the members: `%` and `_` are not wildcards, 200 characters at most). Each row adds `organization_id` and `organization_name` (`null` in single mode), `owner` (`{ id, first_name, last_name, email }`: the owner of the company, the user in single mode) and `plan_name`. They are read in grouped queries for the whole page, never one per row.
 - `POST /subscriptions` in multi-tenant mode takes `{ organization_id, plan_code, current_period_end? }` and gives the plan to **that** company; its owner is recorded as the payer (`user_id`). Without `organization_id` it is a `400 invalid_request` that names the field, never the active company of the caller. A company that does not exist is `404`, a closed one `409` with `reason: "organization_closed"`. In single mode the body is `{ user_id, plan_code, current_period_end? }`, as before.
-- `PUT /subscriptions/{id}` changes the subscription of any company for the platform.
+- `PUT /subscriptions/{id}` changes the subscription of any company for the platform. `plan_code` and `quantity` are only for a **complimentary** one (its price goes with the plan). On a paid one they answer `409` with `data: { reason: "paid_subscription", errors: [{ field, code }] }` and nothing is saved: its renewal would charge the old price for another plan. The owner changes it (`POST /me/subscription/change`, `/me/subscription/seats`), or the platform gives a complimentary plan (`POST /subscriptions`), which ends the paid one. The dates, `cancel_at_period_end` and `status` work on both.
 - Audit: everything the super admin does to a company that is not its active one carries `via: "platform"` in the event (`subscription.activated`, `subscription.canceled`, `subscription.expired`, and the new `subscription.updated`, which lists the names of the fields an admin changed by hand). The security audit also writes `tenant.bypassed` each time the super admin reaches across companies.
 
 *Example.* The super admin, signed in with no company, opens the list of subscriptions with `?q=acme` and sees every company whose name or owner matches; it gives the **Pro** plan to company `0b9c...` with `POST /subscriptions { "organization_id": "0b9c...", "plan_code": "pro" }`; that company, and not any other, has Pro from now on, and its owner appears as the payer.
@@ -462,10 +470,10 @@ It is `null` when nothing waits, when `PLANS.DOWNGRADE_AT_PERIOD_END` is `false`
 
 | Route | What it does |
 |-------|--------------|
-| `POST /auth/register` with `plan_intent: { plan_code, price_id? }` | Saves it after the registration is committed. An invalid one is ignored and logged; the registration always succeeds. |
-| `PUT /me/plan_intent` `{ plan_code, price_id? }` | Saves or replaces it (restarts its time). `400` with `data.errors` (`plan_code` or `price_id`: `required`, `not_found`, `invalid`) when it is not valid. |
+| `POST /auth/register` with `plan_intent: { plan_code, price_id?, quantity? }` | Saves it after the registration is committed. An invalid one is ignored and logged; the registration always succeeds. |
+| `PUT /me/plan_intent` `{ plan_code, price_id?, quantity? }` | Saves or replaces it (restarts its time). `quantity` is the seats of a per-seat price. `400` with `data.errors` (`plan_code` or `price_id`: `required`, `not_found`, `invalid`; `quantity`: `invalid` when the price is not per seat, `out_of_range`) when it is not valid. |
 | `DELETE /me/plan_intent` | Removes it. Always `200` with `{ "removed": true | false }`. |
-| `GET /me/context` | `plan_intent: null | { plan_code, price_id, plan_name, created_date }`. |
+| `GET /me/context` | `plan_intent: null | { plan_code, price_id, quantity, plan_name, created_date }`. |
 
 Valid means: the plan exists, is `active` and public, and the price (if sent) is an active price of **that** plan. It lives `PLANS.INTENT_TTL_DAYS` days (default 7), then reading it answers `null` and deletes it (every write also cleans the expired rows, so no job is needed). It is removed when a subscription of the person is born (a paid one or a trial) and when the person changes plan. Remembering the plan through the sign-up is **industry standard**.
 
@@ -527,11 +535,12 @@ Reasons and alternatives: [ADR 0028](../adr/0028-one-next-charge-and-the-paid-ne
 
 | Metric | Definition |
 |--------|------------|
-| `mrr` | Monthly recurring revenue **now**, by currency: the sum, over every `active` subscription (and every `past_due` one still inside `PLANS.GRACE_DAYS`, unless `mrr_past_due=exclude`), of the **price it is on now** minus the **recurring discount** of the coupon of its owner, **normalized to a month**: month / count; year / (12 x count); week x 52 / (12 x count); day x 365 / (12 x count). Never minus `credit_balance` (a balance used once, not income that repeats). A scheduled downgrade counts when it applies, not before. No trials, no paused companies, no lifetime or prepaid prices (they are not renewed). A coupon `once` is not a recurring discount: the MRR keeps the full price; `repeating` and `forever` are subtracted. A subscription set to end at the period end still pays until then, so it is in the MRR. It uses `nextChargeOf` (the next charge) with the scheduled price and the credit set aside. Each plan is rounded once and the total of a currency is the sum of its plans. |
+| `mrr` | Monthly recurring revenue **now**, by currency: the sum, over every `active` subscription (and every `past_due` one still inside `PLANS.GRACE_DAYS`, unless `mrr_past_due=exclude`), of the **price it is on now** minus the **recurring discount** of the coupon of its owner, **normalized to a month**: month / count; year / (12 x count); week x 52 / (12 x count); day x 365 / (12 x count). Never minus `credit_balance` (a balance used once, not income that repeats). A price per seat counts times the seats that are paid now (2.1r). A scheduled downgrade counts when it applies, not before. No trials, no paused companies, no lifetime or prepaid prices (they are not renewed). A coupon `once` is not a recurring discount: the MRR keeps the full price; `repeating` and `forever` are subtracted. A subscription set to end at the period end still pays until then, so it is in the MRR. It uses `nextChargeOf` (the next charge) with the scheduled price and the credit set aside. Each plan is rounded once and the total of a currency is the sum of its plans. |
 | `arr` | `mrr` x 12. |
 | `counts` | `active`, `trialing`, `past_due` (not paused), `cancel_scheduled` (`cancel_at_period_end`, also counted in its state) and `paused`. |
 | `complimentary_active` | The complimentary plans active now, not paused (2.1p.2, see [3.11](#311-complimentary-plans-and-the-billing-emails-21p2)). They are in no other metric: not in `counts`, `plans`, `mrr`, `new_subscriptions` or the churn. |
-| `plans` | By plan: `subscribers` (active and `past_due`, not paused) and their `mrr`. |
+| `plans` | By plan: `subscribers` (active and `past_due`, not paused), the `paid_seats` of those that pay per seat, and their `mrr`. |
+| `paid_seats` | How many seats are being paid for now (2.1r): the sum of the seats of the active and `past_due` subscriptions on a plan paid per seat, not paused. A gift with seats does not count. `0` when no plan is per seat. |
 | `new_subscriptions` | **New paid subscriptions** that started in the range: not one that started as a free trial (that is `trials_started`, and `trials_converted` when it pays) and not one that **replaces another** because its owner bought another plan (`replaces_subscription_id`). The **new customers that pay in the range** are `new_subscriptions + trials_converted`. |
 | `trials_started` | Free trials that started in the range. |
 | `trials_converted` | Free trials whose **first paid period started** in the range: the start of the second row of `subscription_periods` of the subscription. A period paid ahead counts on its date, never when it is paid. A trial that became paid with a **charge of 0** (a coupon of 100 % or credit that covers it) **is converted** too: that charge has no `payments` row but it starts a period. |
@@ -560,7 +569,7 @@ With `TENANCY.SUB_ACCOUNTS` on, a workspace of an agency can be covered by the *
 
 - **`parent` billing.** The agency's plan covers the workspaces made while `TENANCY.SUB_ACCOUNT_BILLING` was `parent` (the mode is stored in `organizations.billing_mode` at creation, so a later change of the switch applies only to the next ones). The **limits are per workspace**: each one has its own `members` limit and its own counters, taken from the agency's plan. The plan credits go to the agency.
 - **The limit `client_workspaces`** (a plan limit, metric `client_workspaces`) caps how many covered workspaces the agency may have. It is **opt-in**: a plan without it allows **0**, so an agency plan must say how many. Creating one more answers `402 client_workspaces_limit` with `data: { limit, used, plan, upgrade_available, metric }`. It counts the workspaces the agency still owns (not transferred and not closed); see `each` below for the other mode, and `TENANCY.MAX_CLIENT_WORKSPACES` without the billing module.
-- **Inside a covered workspace**, `GET /me/subscription` answers `{ plan, subscription: null, trial_available: false, covered_by_agency: true }`: the plan the workspace gets and nothing about the agency's payment. Subscribing there answers `409 covered_by_agency` (the agency does it).
+- **Inside a covered workspace**, `GET /me/subscription` answers `{ plan, subscription: null, seats, trial_available: false, covered_by_agency: true }`: the plan the workspace gets, its own seats, and nothing about the agency's payment. Subscribing there answers `409 covered_by_agency` (the agency does it).
 - **`each` billing.** Each workspace pays for itself like any company (its own plan and payments). **The limit `client_workspaces` applies in both modes** with the billing module on: it counts the workspaces the agency still owns (not handed over, not closed), whoever pays for them. Without the billing module the cap is `TENANCY.MAX_CLIENT_WORKSPACES` (default 25, `0` = no limit).
 - **No free trial while the agency owns the workspace.** A workspace the agency created and has not handed over never gets the free trial (`trial_available: false`), in `parent` and in `each`: otherwise an agency could open workspaces to collect trials. The agency may give a coupon. After a transfer the new owner has the trial rules of any company. *Owner decision, recommended: keep.*
 - **A closed agency stops covering.** The coverage reads the state of the agency: from the moment the agency is closed, the workspaces it covered pay for themselves (the plan they get is the default one until their owner subscribes).
@@ -606,7 +615,7 @@ An agency on `parent` billing also fits the seats of each workspace it pays for.
 | `{ "user_id": "...", "plan_code": "pro", "current_period_end": "2027-06-30T00:00:00Z" }` | The plan until that day (it must be in the future). |
 | `{ "user_id": "...", "plan_code": "pro" }` | One period of the plan. |
 
-In multi-tenant mode the body names the company (`organization_id`) instead of the user. `forever` and `current_period_end` together, a date in the past or a `forever` that is not a boolean answer `400` with `data.errors` naming the field.
+In multi-tenant mode the body names the company (`organization_id`) instead of the user. Any shape can carry `quantity`, the seats it gives (2.1r, [3.12](#312-per-seat-billing-21r)). `forever` and `current_period_end` together, a date in the past or a `forever` that is not a boolean answer `400` with `data.errors` naming the field.
 
 - **It is never charged.** No renewal is queued, it never becomes `past_due`, and there is no renewal reminder: `next_charge` and `renewal_notice_at` are `null`. When it ends the platform publishes `subscription.expired`, the owner is on the default plan and the plan fit of 3.10 pauses what no longer fits.
 - **Nothing to renew or change.** `POST /me/subscription/renew`, `POST /me/subscription/change` and the quote answer `409` with `data.reason: "complimentary"`. **Buying a plan replaces it** (like Chargebee): the purchase is a new paid subscription and the gift ends with `cancel_reason: "plan_replaced"`.
@@ -618,7 +627,7 @@ In multi-tenant mode the body names the company (`organization_id`) instead of t
 | Event | Notice | What it says |
 |---|---|---|
 | `subscription.activated` (a purchase), `subscription.renewed` with `fromTrial` (a trial that became paid) | `SUBSCRIPTION_ACTIVATED` | "Your plan {plan} is active" and the next payment (amount and date) when there is one. A complimentary plan: "You have the {plan} plan", until when, and never a word about payments. |
-| `subscription.changed` | `SUBSCRIPTION_CHANGED` | An upgrade applied: the new plan from today. A downgrade scheduled: "Your plan changes to {plan} on {date}" and how to undo it. |
+| `subscription.changed` | `SUBSCRIPTION_CHANGED` | An upgrade applied: the new plan from today. A downgrade scheduled: "Your plan changes to {plan} on {date}" and how to undo it. Only the seats changed (2.1r): from how many to how many, and from when. |
 | `subscription.canceled` at the end of the period | `SUBSCRIPTION_CANCELED` | "You canceled {plan}; it stays active until {date}", the plan the account moves to, and how to resume it. |
 | `subscription.resumed` | `SUBSCRIPTION_RESUMED` | "Your plan is still active". |
 | `subscription.expired` | `SUBSCRIPTION_ENDED` | "Your plan {plan} ended; you are now on {default plan}". Nothing was deleted. |
@@ -634,6 +643,99 @@ In multi-tenant mode the body names the company (`organization_id`) instead of t
 | `test/e2e/SubscriptionComplimentary.e2e.test.ts` | the `400` of the body, `complimentary` and `ends_at` in every answer, the `409` to renew or change, buying replaces the gift, `complimentary_active` |
 | `test/unit/SubscriptionNotices.test.ts` | the texts in every language, a complimentary plan without a word about payments, the preview has every notice |
 | `test/e2e/SubscriptionNotices.e2e.test.ts` | each event sends one notice and one email, once: a purchase, a trial that becomes paid, an upgrade and a scheduled downgrade, a cancel and its resume, an end, a gift and the purchase over it, a refund, and nothing with the key off |
+
+### 3.12 Per-seat billing (2.1r)
+
+**A seat is the place of one person who can enter the company. If you buy 5 seats, 5 people enter.** A price can be **per seat** (`plan_prices.per_seat`): its `amount` is what one person costs each period, the company says how many seats it wants (`quantity`), and it pays `amount × quantity`. It is the model of GitHub and Google Workspace. It exists only in `multi` mode with `TENANCY.SEATS` on (there must be people to count), and never for a `lifetime` price.
+
+*An example with numbers.* The plan **Team** costs **7.00 USD per person and month**.
+
+| What happens | What is charged |
+|---|---|
+| The company has 3 people and buys **5 seats** | `7.00 × 5 = 35.00`. Five people fit: two more can be invited |
+| It invites a 6th person | Nothing: `402 seats_limit` with `per_seat: true` ("buy more seats") |
+| 10 of the 30 days have passed and it raises to **8 seats** | Only the 3 new seats, for the 20 days left: `7.00 × 3 × 20 / 30` = **14.00**. The billing date does not move |
+| It lowers to **6 seats** | Nothing now. The 8 seats stay until the end of the period, then it has 6 |
+| The renewal, on the date it always had | `7.00 × 6 = 42.00` |
+| It has a coupon of 10 % | The coupon is taken off the total once: `42.00 − 4.20 = 37.80` |
+
+**Create the price.** The plan and its limits are the usual ones; only the price says `per_seat`. The sample plans do not change: this is a plan of your own.
+
+```bash
+curl -X POST http://localhost:3000/plan_price/add ... \
+  -d '{ "plan_id": 140, "amount": 700, "per_seat": true, "currency": "USD", "interval": "month" }'
+```
+
+**Buy.** `POST /me/subscription` with `quantity`. Without it, the company buys the seats it uses now (its active members plus its pending invitations, at least 1). Fewer than the ones in use answer `409 plan_over_limit`.
+
+```bash
+curl -X POST http://localhost:3000/me/subscription ... -H "Idempotency-Key: {{unique_key}}" \
+  -d '{ "plan_code": "team", "price_id": 21, "quantity": 5, "provider": "fake", "flow": "direct", "payment_method_token": "fake_tok_success" }'
+```
+
+**Change the seats.** `POST /me/subscription/seats { "quantity": 8 }`, with `Idempotency-Key`. `quantity` is the **total** the company will have, not how many to add. `GET /me/subscription/seats/quote?quantity=8` answers the same numbers before anything is charged, from the same code:
+
+```json
+{
+  "kind": "upgrade", "applies": "now", "in_trial": false, "from_price_id": 21, "to_price_id": 21, "to_plan_code": "team",
+  "from_quantity": 5, "to_quantity": 8, "currency": "USD", "current_amount": 3500, "new_amount": 5600,
+  "credit": 0, "charge_now": 1400, "charge_now_display": "14.00", "credit_display": "0.00", "leftover_credit": 0, "over": [],
+  "effective_at": "2027-01-11T00:00:00.000Z", "added_seats_until": "2027-01-31T00:00:00.000Z",
+  "new_period_start": "2027-01-01T00:00:00.000Z", "new_period_end": "2027-01-31T00:00:00.000Z"
+}
+```
+
+`added_seats_until` is the day until which `charge_now` pays the added seats. It is `null` in every other change, so it is also how a screen knows what to write: "3 more seats until January 31: 14.00 today. From January 31: 56.00 per month".
+
+| Change | When | What is charged |
+|---|---|---|
+| More seats | Now, when the payment succeeds | Only the added seats, for the time left of the period. The billing date stays |
+| Fewer seats | At the end of the period (`PLANS.DOWNGRADE_AT_PERIOD_END`), and only if the people fit (`409 plan_over_limit` with `data.over`) | Nothing now; the renewal charges the new total. `POST /me/subscription/change/cancel` undoes it |
+| Either, in a free trial | Now | Nothing |
+
+**More seats, in simple words.** You pay 3 seats of $7 on the 1st of each month. On the 16th, with half the month left, you need 2 more. You pay those 2 seats for half a month: **$7.00 today**. On the 1st, the day you always pay, you pay the 5 seats: **$35.00**. Nothing else moves. Slack, GitHub, Linear and Notion do the same. The details:
+
+- **To the cent.** The charge is what is left of the new total minus what is left of the current one, each rounded down: `floor(35.00 × 15/30) − floor(21.00 × 15/30) = 17.50 − 10.50 = 7.00`. Two raises on the same day cost what one does.
+- **The next period is already paid** (the company renewed early): it pays the added seats for what is left of this period and for the whole paid one. The dates stay.
+- **A charge too small to collect is free.** One more seat on the last day is 23 cents, and no card provider takes it (Stripe asks for at least 0.50 USD). Below `PLANS.MIN_PRORATED_CHARGE` nothing is charged and the seats are added at once: the purchase never fails because of some cents. The amount is per currency ([CONFIGURATION](../CONFIGURATION.md)); the same rule covers the prorated charge of any change of plan.
+- **A payment that arrives late** (a bank transfer approved after that date) does not add the seats, because the days it paid are gone: the money stays as a credit for the next charge.
+- **A new period does start** when the change is to another plan, interval or price. The credit of that change is of all the seats the company has then, the added ones too.
+
+It is a change of plan to the same price with another quantity, so it has the same rules: one change per key, and the notice by email ("The seats on your Team plan went from 5 to 8"). `POST /me/subscription/change` also takes `quantity`, to move from another plan to a per-seat one. A workspace its agency pays for answers `409 covered_by_agency`, and a complimentary plan `409 complimentary`.
+
+**One number decides who fits.** In a per-seat plan the limit `members` **is** the number of seats, and the limit written in the plan does not count. `GET /me/subscription` and `GET /me/usage` say it in `seats` (`null` in single mode or with `TENANCY.SEATS` off):
+
+```json
+{ "per_seat": true, "quantity": 5, "limit": 5, "used": 3, "available": 2 }
+```
+
+`per_seat: true` is the sign for the screen: show "Buy more seats" instead of "Change plan". `limit` and `used` are there for every plan, per seat or not.
+
+**One function computes the money.** `periodTotal` (`tenshi/billing/SeatPricing.ts`) is the only place that multiplies. The purchase, the renewals, the proration, the quotes, `next_charge`, the coupon, the receipt, the MRR and the payment providers all ask it, so no two of them can disagree by a cent. The receipt says it in words (`Team (monthly): 5 seats × $7.00`, and for the added ones `Team: 2 added seats × $7.00, until January 31, 2027 (prorated)`), and `GET /subscriptions/metrics` adds `paid_seats`. How each provider charges it: [payments 3.5](payments.md#35-per-seat-prices-at-each-provider-21r).
+
+**A gift with seats.** `POST /subscriptions` takes `quantity` too: a complimentary plan with 10 seats lets 10 people in, on any plan. Without it the limit of the plan applies. Only the platform changes it (`PUT /subscriptions/:id { "quantity": 15 }`); on a paid subscription that answers `409 paid_subscription`, because the owner buys the seats.
+
+**From the price page to the checkout.** The visitor picks 5 seats before having an account. `PUT /me/plan_intent { "plan_code": "team", "price_id": 21, "quantity": 5 }`, or `plan_intent` in `POST /auth/register`, keeps the 5, and `GET /me/context` gives them back to the checkout. `quantity` is optional and is validated like the purchase.
+
+**Which one do I choose? Tiers or seats.**
+
+| If... | Choose |
+|---|---|
+| Your customers are few, small and similar, and you want a price they understand at a glance ("Pro: up to 10 people, 19.00") | **Tiers**: Free, Pro, Business, each with a limit `members` |
+| Each customer has a team that grows month by month, and every person gets value from the product (a CRM, a help desk, a project tool) | **Per seat** |
+| What costs you money is not the people (files, AI, messages) | **Tiers** with quotas or credits; a seat would charge the wrong thing |
+| An agency pays for the workspaces of its clients | **Tiers** with `client_workspaces`: each workspace gets the seats of the agency, which is hard to explain per person |
+| You do not know yet | **Tiers**: easier to explain and to change. Add a per-seat plan when customers ask for "one more person" |
+
+Both are industry standard: GitHub, Slack, Notion and Google Workspace charge per seat, and many small SaaS products sell tiers. You can mix them: Free with 2 members, and Team per seat. The cost of seats: people share an account to save one, and the bill changes when the team does. The cost of tiers: the customer with 11 people pays a whole tier for one person.
+
+**If you turn `TENANCY.SEATS` off later**, per-seat prices are no longer listed or sold, the subscriptions that have one keep being charged for the seats they bought, and `npm run doctor` says it (check `seat-prices`).
+
+| File | What to look at |
+|------|-----------------|
+| `test/unit/SeatPricing.test.ts` | the total, the coupon over the total, when a price can be per seat, the receipt line in the five languages |
+| `test/unit/ChangeDecision.test.ts` | the worked example of the added seats (7.00 today, same date), raising twice, the last minute of a period, months of 28 and 31 days, a currency without decimals, and the next period already paid |
+| `test/e2e/SeatBilling.e2e.test.ts` | the whole life: buy 3, the 4th person gets `402`, raise to 5, lower (`409`, scheduled, undone), the renewals, the receipts, the coupon, the metrics, a trial, a gift, an agency |
 
 ## 4. Why it was built this way
 

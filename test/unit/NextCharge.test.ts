@@ -24,13 +24,17 @@ const basic = { id: 2, code: 'basic', name: 'Basic', status: 'active', isPublic:
 const proMonth = price(10, 1, 2000);
 const basicMonth = price(20, 2, 1000);
 const basicYear = price(21, 2, 9000, { interval: 'year' });
+const team = { id: 3, code: 'team', name: 'Team', status: 'active', isPublic: true, prices: [] as any[] };
+const teamMonth = price(40, 3, 700, { perSeat: true });
 pro.prices = [proMonth];
 basic.prices = [basicMonth, basicYear];
-const prices = new Map<number, any>([[10, proMonth], [20, basicMonth], [21, basicYear]]);
+team.prices = [teamMonth];
+const prices = new Map<number, any>([[10, proMonth], [20, basicMonth], [21, basicYear], [40, teamMonth]]);
+const plans = new Map<string, any>([['pro', pro], ['basic', basic], ['team', team]]);
 
 beforeEach(() => {
-    (planCatalog as jest.Mock).mockResolvedValue({ byId: new Map([[1, pro], [2, basic]]), byCode: new Map([['pro', pro], ['basic', basic]]), pricesById: prices });
-    (getPlan as jest.Mock).mockImplementation(async (code: string) => (code === 'pro' ? pro : code === 'basic' ? basic : null));
+    (planCatalog as jest.Mock).mockResolvedValue({ byId: new Map([[1, pro], [2, basic], [3, team]]), byCode: plans, pricesById: prices });
+    (getPlan as jest.Mock).mockImplementation(async (code: string) => plans.get(code) ?? null);
     (getPrice as jest.Mock).mockImplementation(async (id: number | null) => (id === null || id === undefined ? null : prices.get(Number(id)) ?? null));
 });
 
@@ -52,12 +56,36 @@ describe('nextChargeOf: what the next period costs the owner', () => {
         expect(next).toEqual(expect.objectContaining({ amount: 2000, discount: 200, credit: 500, total: 1300, redemptionId: 77 }));
     });
 
+    it('2.1r, a subscription its provider renews is charged at the full price of the provider: no coupon nor credit is promised', async () => {
+        const stub = coupons(200);
+        const next = await nextChargeOf(subscription({ provider: 'stripe', provider_subscription_id: 'sub_1', credit_balance: 500 }), stub);
+        expect(next).toEqual(expect.objectContaining({ amount: 2000, discount: 0, credit: 0, total: 2000, redemptionId: null }));
+        expect(stub.discountFor).not.toHaveBeenCalled();
+        // Canceled at the end of the period, the provider charges nothing more: what is paid by hand has its discount
+        const ending = await nextChargeOf(subscription({ provider: 'stripe', provider_subscription_id: 'sub_1', cancel_at_period_end: true, credit_balance: 500 }), coupons(200));
+        expect(ending).toEqual(expect.objectContaining({ discount: 200, credit: 500, total: 1300 }));
+    });
+
     it('a downgrade that waits is the price of the next period, with its plan and the coupon of that plan', async () => {
         const stub = coupons(100);
         const next = await nextChargeOf(subscription({ scheduled_price_id: 20 }), stub);
         expect(next).toEqual(expect.objectContaining({ planCode: 'basic', amount: 1000, discount: 100, total: 900 }));
         expect(next?.price.id).toBe(20);
-        expect(stub.discountFor).toHaveBeenCalledWith('u1', basic, basicMonth);
+        expect(stub.discountFor).toHaveBeenCalledWith('u1', basic, basicMonth, null);
+    });
+
+    it('2.1r, a price per seat: the amount is amount x seats, the coupon is asked over that total, and fewer seats that wait are the ones of the next period', async () => {
+        const stub = coupons(350);
+        const next = await nextChargeOf(subscription({ plan_code: 'team', price_id: 40, quantity: 5 }), stub);
+        expect(next).toEqual(expect.objectContaining({ planCode: 'team', quantity: 5, amount: 3500, discount: 350, total: 3150 }));
+        expect(stub.discountFor).toHaveBeenCalledWith('u1', team, teamMonth, 5);
+
+        const waiting = await nextChargeOf(subscription({ plan_code: 'team', price_id: 40, quantity: 5, scheduled_price_id: 40, scheduled_quantity: 4 }), coupons(null));
+        expect(waiting).toEqual(expect.objectContaining({ quantity: 4, amount: 2800, total: 2800 }));
+
+        // A downgrade to a plan of tiers leaves the seats behind
+        const tiers = await nextChargeOf(subscription({ plan_code: 'team', price_id: 40, quantity: 5, scheduled_price_id: 20, scheduled_quantity: null }), coupons(null));
+        expect(tiers).toEqual(expect.objectContaining({ planCode: 'basic', quantity: null, amount: 1000 }));
     });
 
     it('a downgrade to the same plan with another interval is the price of the new interval', async () => {
@@ -118,21 +146,30 @@ describe('the credit of a change of plan when the next period is already paid', 
     it('decideChange uses it: an upgrade now with the next period paid credits both', () => {
         const now = at('2026-11-20T12:00:00Z');
         const current = subscription({ current_period_start: end, current_period_end: at('2026-12-31T00:00:00Z') });
-        const target = price(30, 3, 5000);
-        const paidAhead = { inCourse: { price: proMonth, start, end }, paid: proMonth, scheduledPaid: false };
-        const decision = decideChange(current, proMonth, target, now, true, paidAhead);
+        const target = price(30, 4, 5000);
+        const paidAhead = { inCourse: { price: proMonth, quantity: null, start, end }, paid: proMonth, paidQuantity: null, scheduledPaid: false };
+        const decision = decideChange(current, proMonth, target, null, now, true, paidAhead);
         const credit = unusedCredit(2000, start, end, now) + 2000;
         expect(decision).toEqual(expect.objectContaining({ kind: 'upgrade', when: 'now', credit, charge: 5000 - credit, leftover: 0 }));
         expect(decision.newPeriodStart).toEqual(now);
         // Without it the credit would be the unused part of the paid period that has not started: the owner loses what it paid
-        expect(decideChange(current, proMonth, target, now, true).credit).toBeLessThan(credit);
+        expect(decideChange(current, proMonth, target, null, now, true).credit).toBeLessThan(credit);
+    });
+
+    it('2.1r: with seats both credits are of the total each period was paid for', () => {
+        const now = at('2026-11-20T12:00:00Z');
+        const current = subscription({ quantity: 4, current_period_start: end, current_period_end: at('2026-12-31T00:00:00Z') });
+        const paidAhead = { inCourse: { price: teamMonth, quantity: 3, start, end }, paid: teamMonth, paidQuantity: 4, scheduledPaid: false };
+        const credit = unusedCredit(2100, start, end, now) + 2800;
+        // To another plan; more seats on the same price keep the dates and have no credit (ChangeDecision.test.ts)
+        expect(decideChange(current, teamMonth, price(30, 4, 6300), null, now, true, paidAhead)).toEqual(expect.objectContaining({ kind: 'upgrade', credit, charge: 6300 - credit }));
     });
 
     it('a downgrade with the next period paid and nothing waiting still waits for the end (of the paid period)', () => {
         const now = at('2026-11-20T12:00:00Z');
         const current = subscription({ current_period_start: end, current_period_end: at('2026-12-31T00:00:00Z') });
-        const paidAhead = { inCourse: { price: proMonth, start, end }, paid: proMonth, scheduledPaid: false };
-        const decision = decideChange(current, proMonth, basicMonth, now, true, paidAhead);
+        const paidAhead = { inCourse: { price: proMonth, quantity: null, start, end }, paid: proMonth, paidQuantity: null, scheduledPaid: false };
+        const decision = decideChange(current, proMonth, basicMonth, null, now, true, paidAhead);
         expect(decision).toEqual(expect.objectContaining({ kind: 'downgrade', when: 'period_end', credit: 0, charge: 0 }));
         expect(decision.effectiveAt).toEqual(at('2026-12-31T00:00:00Z'));
     });

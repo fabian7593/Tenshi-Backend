@@ -11,15 +11,17 @@ import { Log } from '@TenshiJS/entity/Log';
 import { Payment } from '@TenshiJS/entity/Payment';
 import { Subscription } from '@TenshiJS/entity/Subscription';
 import { FAKE_TOKENS } from '@TenshiJS/payments/providers/FakeProvider';
+import { getPlanCatalog } from '@TenshiJS/billing/PlanCatalog';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
 import { deleteBillingRecordsOf, deleteNoticesOf } from '../support/billing';
+import { responseProblems } from '../support/schemaCheck';
 
 /*
     end to end (single mode), phase 2.1p.2: the complimentary plans of POST /subscriptions. forever, until a date, or one period; both
     together, a date in the past or a forever that is not a boolean are 400 with data.errors. GET /me/subscription and the admin list say
     complimentary (and ends_at); renewing or changing it is a 409 complimentary; buying a plan replaces it; the metrics count it apart
-    (complimentary_active). The multi-tenant agency case is in test/integration/SubscriptionComplimentary.test.ts. It only removes its rows.
+    (complimentary_active). PUT /subscriptions/{id} changes the plan of a complimentary one only (2.1r). The multi-tenant agency case is in test/integration/SubscriptionComplimentary.test.ts. It only removes its rows.
 */
 
 const config = ConfigManager.getInstance().getConfig();
@@ -36,6 +38,7 @@ describeWithDb('e2e: complimentary plans (2.1p.2)', () => {
     const tokens: Record<string, string> = {};
     const ids: Record<string, string> = {};
     const as = (who: string) => ({ authorization: `Bearer ${tokens[who]}`, 'x-api-key': apiKey });
+    const planIds: number[] = [];
     let ticks = 0;
     const metrics = async () => api().get(`/subscriptions/metrics?to=${encodeURIComponent(new Date(Date.now() + 3_600_000 + (++ticks) * 1000).toISOString())}`).set(as('admin'));
     const give = (body: Record<string, unknown>) => api().post('/subscriptions').set(as('admin')).send(body);
@@ -64,6 +67,11 @@ describeWithDb('e2e: complimentary plans (2.1p.2)', () => {
         await deleteBillingRecordsOf(ds, userIds);
         await ds.getRepository(Payment).delete({ user_id: In(userIds) });
         await ds.getRepository(Subscription).delete({ user_id: In(userIds) });
+        if (planIds.length > 0) {
+            await ds.query('DELETE FROM plan_prices WHERE plan_id IN (?)', [planIds]);
+            await ds.query('DELETE FROM plans WHERE id IN (?)', [planIds]);
+        }
+        getPlanCatalog().invalidate();
         await ds.query('DELETE FROM jobs WHERE created_date >= ? AND type IN (?)', [startedAt, ['payments.process_event', 'billing.charge_renewal', 'webhook.deliver']]);
         await ds.getRepository(AuditLog).delete({ created_date: MoreThanOrEqual(startedAt) });
         await ds.getRepository(Log).delete({ created_date: MoreThanOrEqual(startedAt) });
@@ -132,5 +140,33 @@ describeWithDb('e2e: complimentary plans (2.1p.2)', () => {
         expect(mine.subscription.id).not.toBe(gift.id);
         const old = await (await Database.getInstance()).getRepository(Subscription).findOneByOrFail({ id: gift.id });
         expect(old).toEqual(expect.objectContaining({ status: 'canceled', cancel_reason: 'plan_replaced' }));
+    });
+
+    it('PUT /subscriptions/{id} with plan_code (2.1r): only a complimentary plan changes there, with its price; a paid one is 409 paid_subscription and keeps its price', async () => {
+        const plan = await api().post('/plan/add').set(as('admin')).send({ code: `other-${run}`, name: 'Other' });
+        planIds.push(plan.body.data.id);
+        const price = await api().post('/plan_price/add').set(as('admin')).send({ plan_id: plan.body.data.id, amount: 9900, currency: 'USD', interval: 'month' });
+        const edit = (id: number, body: Record<string, unknown>) => api().put(`/subscriptions/${id}`).set(as('admin')).send(body);
+        const row = async (id: number) => (await Database.getInstance()).getRepository(Subscription).findOneByOrFail({ id });
+
+        // The paid one of the test before: its renewal would charge the price of "pro" for another plan
+        const paid = (await api().get('/me/subscription').set(as('buyer'))).body.data.subscription;
+        const refused = await edit(paid.id, { plan_code: `other-${run}`, cancel_at_period_end: true });
+        expect(refused.status).toBe(409);
+        expect(refused.body.data).toEqual({ reason: 'paid_subscription', errors: [expect.objectContaining({ field: 'plan_code', code: 'invalid' })] });
+        expect(JSON.stringify(refused.body)).toContain('POST /me/subscription/change');
+        // Nothing of the request was saved, and the plan it already has can be sent with the other fields
+        expect(await row(paid.id)).toEqual(expect.objectContaining({ plan_code: 'pro', price_id: paid.price.price_id, cancel_at_period_end: false }));
+        const same = await edit(paid.id, { plan_code: 'pro', current_period_end: '2031-02-01T00:00:00Z' });
+        expect(same.status).toBe(200);
+        expect(await row(paid.id)).toEqual(expect.objectContaining({ plan_code: 'pro', price_id: paid.price.price_id }));
+
+        // A gift: the plan and the price that goes with it
+        const gift = (await api().get(`/subscriptions?user_id=${ids.forever}`).set(as('admin'))).body.data[0];
+        const changed = await edit(gift.id, { plan_code: `other-${run}` });
+        expect(changed.status).toBe(200);
+        expect(responseProblems(changed.body, '/subscriptions/{id}', 'put')).toEqual([]);
+        expect(changed.body.data).toEqual(expect.objectContaining({ plan_code: `other-${run}`, complimentary: true }));
+        expect(await row(gift.id)).toEqual(expect.objectContaining({ plan_code: `other-${run}`, price_id: price.body.data.id, complimentary: true }));
     });
 });

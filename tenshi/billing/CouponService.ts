@@ -8,6 +8,7 @@ import { Database } from "tenshi/persistance/TypeORMConnection";
 import { isDuplicateKeyError } from "tenshi/queue/JobRepository";
 import { CatalogPlan, CatalogPrice } from "tenshi/billing/PlanCatalog";
 import { BillingOwner } from "tenshi/billing/BillingOwner";
+import { chargedSeats, periodTotal } from "tenshi/billing/SeatPricing";
 import { RuleError } from "@TenshiJS/errors/RuleError";
 
 /*
@@ -15,7 +16,7 @@ import { RuleError } from "@TenshiJS/errors/RuleError";
 
         redeem(owner, "WELCOME10", idempotencyKey)   once per Idempotency-Key (the same key answers the
                                                      same redemption; another body with it: 422)
-        discountFor(owner, plan, price)              the discount of its active redemption, if any
+        discountFor(owner, plan, price, quantity)    the discount of its active redemption, if any (over the total of the period)
 
     The total limit (max_redemptions) holds with requests at the same moment: the coupon row is
     locked (SELECT ... FOR UPDATE) while redeemed_count is checked and increased, so with 10
@@ -35,8 +36,10 @@ export class CouponError extends RuleError<"not_found" | "not_redeemable" | "lim
 export interface CouponQuote {
     code: string;
     currency: string;
-    /** The price before the coupon, in minor units */
+    /** The price before the coupon, in minor units (of a per-seat price: the total of its seats) */
     price: number;
+    /** 2.1r: the seats of a per-seat price, or null */
+    quantity: number | null;
     /** What the coupon takes off the first charge, in minor units */
     discount_amount: number;
     /** What the first charge is: price minus discount_amount */
@@ -164,7 +167,7 @@ export class CouponService {
      * is limited to plans, an amount in another currency, or a discount that would leave nothing to charge on a pack).
      */
     async quote(owner: BillingOwner, code: string,
-                target: { kind: "price"; plan: CatalogPlan; price: CatalogPrice } | { kind: "pack"; amount: number; currency: string }): Promise<CouponQuote> {
+                target: { kind: "price"; plan: CatalogPlan; price: CatalogPrice; quantity: number | null } | { kind: "pack"; amount: number; currency: string }): Promise<CouponQuote> {
         const manager = await this.manager();
         const normalized = String(code).trim().toUpperCase();
         const coupon = await manager.findOne(Coupon, { where: { code: normalized, is_deleted: false } });
@@ -179,7 +182,7 @@ export class CouponService {
         if (Number(used) >= Number(coupon.max_per_owner)) {
             throw new CouponError("limit_reached", "You already redeemed this coupon as many times as it allows");
         }
-        const amount = target.kind === "price" ? target.price.amount : target.amount;
+        const amount = target.kind === "price" ? periodTotal(target.price, target.quantity) : target.amount;
         const currency = target.kind === "price" ? target.price.currency : target.currency;
         const applies = target.kind === "price" ? couponApplies(coupon, target.plan, target.price) : couponAppliesToPack(coupon);
         const discount = applies ? couponDiscount(coupon, amount, currency) : 0;
@@ -187,7 +190,7 @@ export class CouponService {
             throw new CouponError("not_applicable", "The coupon does not apply to this purchase");
         }
         return {
-            code: coupon.code, currency, price: amount, discount_amount: discount, total: amount - discount,
+            code: coupon.code, currency, price: amount, quantity: target.kind === "price" ? chargedSeats(target.price, target.quantity) : null, discount_amount: discount, total: amount - discount,
             discount: {
                 type: coupon.discount_type === "percent" ? "percent" : "amount",
                 percent_off: coupon.discount_type === "percent" ? Number(coupon.percent_off ?? 0) : null,
@@ -214,13 +217,14 @@ export class CouponService {
 
     /**
      * The discount of the first active redemption of [ownerId] that applies to [plan] and [price]
-     * (the oldest first): { redemptionId, discount }, or null.
+     * (the oldest first): { redemptionId, discount }, or null. It is calculated over the total of the period ([quantity]: the seats of a
+     * per-seat price, null for the others), so an amount is taken off once, not once per seat.
      */
-    async discountFor(ownerId: string, plan: CatalogPlan, price: CatalogPrice): Promise<{ redemptionId: number; discount: number } | null> {
+    async discountFor(ownerId: string, plan: CatalogPlan, price: CatalogPrice, quantity: number | null): Promise<{ redemptionId: number; discount: number } | null> {
         for (const { redemption, coupon } of [...(await this.redemptionsOf(ownerId))].reverse()) {
             if (!coupon || redemption.status !== "active" || (redemption.uses_left !== null && Number(redemption.uses_left) <= 0)) continue;
             if (!couponApplies(coupon, plan, price)) continue;
-            const discount = couponDiscount(coupon, price.amount, price.currency);
+            const discount = couponDiscount(coupon, periodTotal(price, quantity), price.currency);
             if (discount > 0) return { redemptionId: redemption.id, discount };
         }
         return null;

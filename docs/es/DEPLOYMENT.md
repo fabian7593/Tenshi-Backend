@@ -367,7 +367,7 @@ npm.cmd run migration:status
 
 > **Nota de PowerShell.** Cuando `npm` es `npm.ps1`, PowerShell se come el `--` de `npm run rag:rebuild-fulltext -- --flag` y el flag le llega a npm en vez de al comando. En Windows usa **`npm.cmd run x -- --flag`**, o llama a `node` directo (`node build/tenshi/cli/rag.js rebuild-fulltext`, o `npx.cmd ts-node ... tenshi/cli/rag.ts` desde las fuentes).
 
-**`npm run doctor`** lee la base de datos y dice qué está dañado, con el comando exacto que lo repara. Hoy revisa el índice FULLTEXT del RAG (`rag_chunks`): después de un apagado brusco de MariaDB la búsqueda por palabras puede no encontrar nada aunque las filas estén ahí; `doctor` lo dice y nombra `npm run rag:rebuild-fulltext`, que funciona con el módulo `ai` apagado. El servidor también escribe ese aviso al arrancar (nunca detiene el arranque). `doctor` solo lee y sale con 1 si hay un problema, así que un CI puede usarlo.
+**`npm run doctor`** lee la base de datos y dice qué está dañado, con el comando exacto que lo repara. Hoy revisa el índice FULLTEXT del RAG (`rag_chunks`): después de un apagado brusco de MariaDB la búsqueda por palabras puede no encontrar nada aunque las filas estén ahí; `doctor` lo dice y nombra `npm run rag:rebuild-fulltext`, que funciona con el módulo `ai` apagado. El servidor también escribe ese aviso al arrancar (nunca detiene el arranque). También dice cuando hay precios por asiento a la venta con `TENANCY.SEATS` apagado (revisión `seat-prices`: quedan ocultos y nadie los puede comprar). `doctor` solo lee y sale con 1 si hay un problema, así que un CI puede usarlo.
 
 ## `openapi.json` debe desplegarse
 

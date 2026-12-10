@@ -40,7 +40,7 @@ if (!args.includes('--online') || code !== 0) process.exit(code);
     const { default: ConfigManager } = await import('@TenshiJS/config/ConfigManager');
     const dataSource = await connectForMaintenance(applicationEntities(ConfigManager.getInstance().getConfig()));
     try {
-        const prices = await dataSource.query('SELECT id, trial_days, provider_price_ids, status FROM plan_prices');
+        const prices = await dataSource.query('SELECT id, trial_days, per_seat, provider_price_ids, status FROM plan_prices');
         const online = await onlinePaymentProblems(prices);
         online.notes.forEach(note => console.log(`  note     ${note}`));
         online.problems.forEach(problem => console.log(`  PROBLEM  ${problem}`));

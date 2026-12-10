@@ -216,7 +216,7 @@ export class PlanAdminService {
 
     private priceColumns(input: PriceInput): Record<string, unknown> {
         return {
-            type: input.type, amount: input.amount, currency: input.currency, interval: input.interval, interval_count: input.intervalCount,
+            type: input.type, amount: input.amount, per_seat: input.perSeat, currency: input.currency, interval: input.interval, interval_count: input.intervalCount,
             period_count: input.periodCount, trial_days: input.trialDays, sort_order: input.sortOrder,
             provider_price_ids: input.providerPriceIds && Object.keys(input.providerPriceIds).length > 0 ? JSON.stringify(input.providerPriceIds) : null,
         };

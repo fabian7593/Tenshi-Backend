@@ -204,8 +204,8 @@ protected initializeRoutes() {
        description: "The body is the user (first_name, last_name, email, password and the optional fields of the user) plus two optional lists. " +
            "consents: [{ type, version }] saved with the account in the same transaction; with PRIVACY.REQUIRED_CONSENTS set (GET /app/capabilities required_consents) the body must carry every required type at its current version, " +
            "otherwise 400 with data { reason: \"consents_required\", missing: [{ type, version }] } and nothing is created. " +
-           "plan_intent: { plan_code, price_id? } is the plan the visitor chose on the price page; it is kept for the account (GET /me/context plan_intent) when the module billing is on. " +
-           "An invalid plan_intent (an unknown, archived or private plan, a price of another plan or an archived price) never breaks the registration: it is ignored, written to the log, and the visitor is told nothing.",
+           "plan_intent: { plan_code, price_id?, quantity? } is the plan (and the seats, for a price per seat) the visitor chose on the price page; it is kept for the account (GET /me/context plan_intent) when the module billing is on. " +
+           "An invalid plan_intent (an unknown, archived or private plan, a price of another plan or an archived price, seats of a price that has none) never breaks the registration: it is ignored, written to the log, and the visitor is told nothing.",
        body: {
            allOf: [
                { $ref: "#/components/schemas/UserInput" },
@@ -213,7 +213,7 @@ protected initializeRoutes() {
                    type: "object",
                    properties: {
                        consents: { type: "array", maxItems: 20, items: { type: "object", required: ["type", "version"], properties: { type: { type: "string" }, version: { type: "string" } } } },
-                       plan_intent: { type: "object", required: ["plan_code"], properties: { plan_code: { type: "string" }, price_id: { type: ["integer", "null"] } } },
+                       plan_intent: { type: "object", required: ["plan_code"], properties: { plan_code: { type: "string" }, price_id: { type: ["integer", "null"] }, quantity: { type: ["integer", "null"], minimum: 1, maximum: 100000 } } },
                    },
                },
            ],

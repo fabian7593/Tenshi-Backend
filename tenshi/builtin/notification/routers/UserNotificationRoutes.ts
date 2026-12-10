@@ -67,6 +67,7 @@ class UserNotificationRoutes extends GenericRoutes {
 
             (this.getController() as UserNotificationController).mine(requestHandler);
         });
+        this.describe("get", `${this.getRouterName()}/mine`, { summary: "My notifications (the bell of the front end), the newest first", paged: true });
 
         this.router.get(`${this.getRouterName()}/unread_count`, async (req: Request, res: Response) => {
             const requestHandler : RequestHandler =

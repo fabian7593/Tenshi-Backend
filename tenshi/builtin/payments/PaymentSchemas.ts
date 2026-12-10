@@ -14,6 +14,8 @@ const maybeDate = (description?: string) => ({ type: ["string", "null"], format:
 const integer = (description?: string) => ({ type: "integer", ...(description ? { description } : {}) });
 const money = (description?: string) => ({ type: "integer", description: description ?? "Minor units of the currency (700 = 7.00)" });
 
+const QUANTITY = { type: ["integer", "null"], description: "2.1r: the seats it pays (amount is already the total); in a change (purpose change), the seats after it, so more seats on the same price say 5 when 2 were added to 3. null when what it pays is not per seat" };
+
 export { PAYMENT };
 
 /** A list of payments. */
@@ -25,7 +27,7 @@ export const PAYMENT_DETAIL = namedSchema("PaymentDetail", {
     required: ["id", "reference", "amount", "currency", "status", "provider", "purpose", "next_action", "proofs"],
     properties: {
         id: integer(), reference: text(), user_id: text(), amount: money(), amount_display: text(), currency: text(), status: text(), flow: maybeText(),
-        provider: text(), purpose: text(), plan_code: maybeText(), subscription_id: { type: ["integer", "null"] }, amount_refunded: money(),
+        provider: text(), purpose: text(), plan_code: maybeText(), quantity: QUANTITY, subscription_id: { type: ["integer", "null"] }, amount_refunded: money(),
         failure_reason: maybeText(), created_date: date(), succeeded_at: maybeDate(),
         next_action: { type: "object", additionalProperties: true, description: "What the client does next (type: none, redirect, embedded, authenticate, manual_instructions)" },
         proofs: { type: "array", items: { type: "object", additionalProperties: true } },
@@ -38,7 +40,7 @@ export const PAYMENT_ADMIN_DETAIL = namedSchema("PaymentAdminDetail", {
     required: ["id", "reference", "amount", "currency", "status", "provider", "purpose", "refunds", "proofs", "events"],
     properties: {
         id: integer(), reference: text(), user_id: text(), amount: money(), amount_display: text(), currency: text(), status: text(), flow: maybeText(),
-        provider: text(), purpose: text(), plan_code: maybeText(), subscription_id: { type: ["integer", "null"] }, amount_refunded: money(),
+        provider: text(), purpose: text(), plan_code: maybeText(), quantity: QUANTITY, subscription_id: { type: ["integer", "null"] }, amount_refunded: money(),
         failure_reason: maybeText(), created_date: date(), succeeded_at: maybeDate(),
         refunds: { type: "array", items: { type: "object", required: ["id", "payment_id", "amount", "currency", "status"],
             properties: { id: integer(), payment_id: integer(), amount: money(), currency: text(), status: text(), reason: maybeText(), created_by: maybeText(),
@@ -95,7 +97,7 @@ export const RECEIPT = namedSchema("Receipt", {
         language: { type: "string", enum: [...SUPPORTED_LANGUAGES] }, issued_at: date(),
         seller: PARTY, buyer: PARTY,
         lines: { type: "array", items: { type: "object", required: ["description", "quantity", "amount", "amount_display"],
-            properties: { description: text(), quantity: integer(), amount: money(), amount_display: text() } } },
+            properties: { description: text(), quantity: integer("The seats, in a plan paid per seat (amount is already their total); 1 in the other lines"), amount: money(), amount_display: text() } } },
         discount: money("What a coupon took off"), credit_applied: money("What the unused credit of the plan took off"),
         payment: { type: "object", required: ["id", "reference", "provider"],
             properties: { id: integer(), reference: text(), provider: text(), provider_payment_id: maybeText(),

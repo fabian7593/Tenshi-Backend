@@ -3,7 +3,7 @@ import { paymentFailedNotice, renewalDueNotice, trialEndingNotice } from "@Tensh
 import { domainFailedNotice, domainRecoveredNotice } from "@TenshiJS/builtin/notification/subscribers/CustomDomainNotices";
 import { memberPausedNotice, planFitPausedNotice } from "@TenshiJS/builtin/notification/subscribers/PlanFitNotices";
 import {
-    activatedNotice, canceledNotice, changeAppliedNotice, changeScheduledNotice, endedNotice, refundedNotice, resumedNotice,
+    activatedNotice, canceledNotice, changeAppliedNotice, changeScheduledNotice, endedNotice, refundedNotice, resumedNotice, seatsChangedNotice,
 } from "@TenshiJS/builtin/notification/subscribers/SubscriptionNotices";
 
 /*
@@ -34,6 +34,8 @@ export function noticePreviews(): NoticePreview[] {
         { id: "notice-subscription-activated-complimentary", notice: activatedNotice("Pro", 1, TIME_ZONE, BILLING_URL, { complimentary: true, endsAt: "2026-06-30T00:00:00.000Z", defaultPlan: "Free" }) },
         { id: "notice-subscription-changed", notice: changeAppliedNotice("Starter", "Pro", 1, BILLING_URL) },
         { id: "notice-subscription-change-scheduled", notice: changeScheduledNotice("Pro", "Starter", IN_A_MONTH, TIME_ZONE, 1, BILLING_URL) },
+        { id: "notice-subscription-seats-changed", notice: seatsChangedNotice({ planName: "Team", from: 3, to: 5 }, null, TIME_ZONE, 1, BILLING_URL) },
+        { id: "notice-subscription-seats-scheduled", notice: seatsChangedNotice({ planName: "Team", from: 5, to: 4 }, IN_A_MONTH, TIME_ZONE, 1, BILLING_URL) },
         { id: "notice-renewal-due", notice: renewalDueNotice("Pro", IN_A_MONTH, 1900, "USD", false, BILLING_URL, TIME_ZONE, 1) },
         { id: "notice-payment-failed", notice: paymentFailedNotice("Pro", "2026-02-18T00:00:00.000Z", "2026-02-22T00:00:00.000Z", TIME_ZONE, 1) },
         { id: "notice-subscription-canceled", notice: canceledNotice("Pro", IN_A_MONTH, TIME_ZONE, 1, BILLING_URL, { defaultPlan: "Free" }) },

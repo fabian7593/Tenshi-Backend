@@ -132,13 +132,13 @@ class AgencyRoutes extends GenericRoutes {
                 "(an unknown workspace, or one you cannot enter, answers 404). Assigning again is harmless. Answers the people assigned.",
             path: { id: pathId },
             body: { type: "object", required: ["user_id"], properties: { user_id: { type: "string", format: "uuid" } } },
-            example: { user_id: userId }, response: { type: "array", items: CLIENT_ASSIGNMENT }, responseExample: [assignment],
+            example: { user_id: userId }, paged: true, response: { type: "array", items: CLIENT_ASSIGNMENT }, responseExample: [assignment],
         });
         this.describe("delete", `${base}/clients/:id/assignments`, {
             summary: "Remove the assignment of a person: their sessions in that workspace end at once",
             description: off + "Needs organization.client_manage. The person keeps the access that a rule with scope all gives them. Answers the people still assigned.",
             path: { id: pathId }, query: { user_id: { type: "string", format: "uuid" } }, queryRequired: ["user_id"],
-            response: { type: "array", items: CLIENT_ASSIGNMENT }, responseExample: [],
+            paged: true, response: { type: "array", items: CLIENT_ASSIGNMENT }, responseExample: [],
         });
         this.describe("post", `${base}/clients/:id/transfer`, {
             summary: "Hand a client workspace over to its client: a person of the client becomes its owner",

@@ -29,7 +29,7 @@ class JobRoutes extends GenericRoutes {
         const controller = () => this.getController() as JobController;
 
         this.router.get(base, (req: Request, res: Response) => controller().list(this.handler(req, res, "listJobs")));
-        this.describe("get", base, { summary: "The jobs of the queue, the newest first", list: JOB_LIST });
+        this.describe("get", base, { summary: "The jobs of the queue, the newest first", paged: true, list: JOB_LIST });
         this.router.get(`${base}/:id`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getJob")));
         this.router.post(`${base}/:id/retry`, (req: Request, res: Response) => controller().retry(this.handler(req, res, "retryJob")));
         this.router.post(`${base}/:id/cancel`, (req: Request, res: Response) => controller().cancel(this.handler(req, res, "cancelJob")));

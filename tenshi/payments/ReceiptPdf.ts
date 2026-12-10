@@ -54,12 +54,19 @@ function partyLines(party: ReceiptParty, language: Language): string[] {
         .filter((line): line is string => Boolean(line));
 }
 
-/** The texts of [receipt] in [language]: the lines are written again when the PDF is not in the language of the receipt. */
-function linesIn(receipt: ReceiptView, language: Language): Array<{ description: string; quantity: number; amount: number }> {
-    return receipt.lines.map(line => ({
-        description: line.what && language !== receipt.language ? receiptLineText(language, line.what) : line.description,
-        quantity: line.quantity, amount: line.amount,
-    }));
+/**
+ * The texts of [receipt] in [language]: the lines are written again when the PDF is not in the language of the receipt. The price of a seat
+ * whose sign the font cannot print ([font] false: Helvetica) is written with the code of its currency, like the amounts.
+ */
+function linesIn(receipt: ReceiptView, language: Language, font: boolean): Array<{ description: string; quantity: number; amount: number }> {
+    return receipt.lines.map(line => {
+        let description = line.what && language !== receipt.language ? receiptLineText(language, line.what) : line.description;
+        if (line.what?.seats && !font) {
+            const sign = formatMoney(line.what.seats.unitAmount, line.what.seats.currency, language);
+            if (printable(sign) !== sign) description = receiptLineText(language, line.what, "code");
+        }
+        return { description, quantity: line.quantity, amount: line.amount };
+    });
 }
 
 /** The PDF of [receipt] as bytes. */
@@ -129,7 +136,7 @@ export function receiptPdf(receipt: ReceiptView): Promise<Buffer> {
         text(t("amount").toUpperCase(), left + 380, y, { width: right - left - 380, align: "right" });
         y += 18;
         doc.font(regular).fontSize(10).fillColor("#000000");
-        for (const line of linesIn(receipt, language)) {
+        for (const line of linesIn(receipt, language, Boolean(font))) {
             text(line.description, left, y, { width: 310 });
             text(String(line.quantity), left + 320, y, { width: 40, align: "right" });
             text(money(line.amount), left + 380, y, { width: right - left - 380, align: "right" });

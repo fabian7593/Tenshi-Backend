@@ -571,7 +571,23 @@ export interface PlansConfig {
      * Everything the job does is by due date, so a longer interval only delays it (never skips or repeats it).
      */
     MAINTENANCE_INTERVAL_MINUTES: number;
+    /**
+     * 2.1r: the smallest prorated charge worth making, in minor units of each currency ("DEFAULT" is for the ones that are not listed).
+     * A change (more seats, an upgrade) whose prorated charge is under it is not charged and applies at once: payment providers refuse
+     * very small amounts (Stripe: 0.50 USD, 50 JPY, 10 MXN...). What the file says is added to DEFAULT_MIN_PRORATED_CHARGE. 0 = every
+     * charge is made. It changes while the server runs (no restart).
+     */
+    MIN_PRORATED_CHARGE: Record<string, number>;
 }
+
+/**
+ * The minimum charge of Stripe in the minor units of each currency (https://docs.stripe.com/currencies#minimum-and-maximum-charge-amounts,
+ * read on 2026-12-09): 50 covers USD, EUR, JPY and the others of that page, whose minimum is 50 minor units or less. A currency that is not on it (CRC, COP)
+ * uses 50 too: the project sets its own amount.
+ */
+export const DEFAULT_MIN_PRORATED_CHARGE: Readonly<Record<string, number>> = Object.freeze({
+    DEFAULT: 50, AED: 200, CZK: 1500, DKK: 250, HKD: 400, HUF: 17500, MXN: 1000, MYR: 200, NOK: 300, PLN: 200, RON: 200, SEK: 300, THB: 1000,
+});
 
 /**
  * The credits of the AI (module credits). The packs, their prices and the rates of the
@@ -2382,7 +2398,18 @@ export function normalizePlansConfig(raw: unknown): PlansConfig {
         TRIAL_PAYMENT_METHOD: String(plans.TRIAL_PAYMENT_METHOD ?? "end").trim().toLowerCase() === "start" ? "start" : "end",
         INTENT_TTL_DAYS: Math.max(1, Math.floor(positiveNumber(plans.INTENT_TTL_DAYS, 7))),
         MAINTENANCE_INTERVAL_MINUTES: allowedIntervalMinutes(plans.MAINTENANCE_INTERVAL_MINUTES, 60),
+        MIN_PRORATED_CHARGE: minorAmountsByCurrency(plans.MIN_PRORATED_CHARGE, DEFAULT_MIN_PRORATED_CHARGE),
     };
+}
+
+/** Amounts by currency: [fallback] with the valid entries of [value] on top (whole minor units, 0 or more; the code of the currency in capitals, or "DEFAULT"). */
+function minorAmountsByCurrency(value: unknown, fallback: Readonly<Record<string, number>>): Record<string, number> {
+    const amounts: Record<string, number> = { ...fallback };
+    for (const [key, amount] of Object.entries(objectOrEmpty(value))) {
+        const code = key.trim().toUpperCase();
+        if (/^([A-Z]{3}|DEFAULT)$/.test(code)) amounts[code] = Math.floor(nonNegativeNumber(amount, amounts[code] ?? amounts.DEFAULT));
+    }
+    return amounts;
 }
 
 /** A list of positive numbers, without repeats and in order; [fallback] when it is not a list. */

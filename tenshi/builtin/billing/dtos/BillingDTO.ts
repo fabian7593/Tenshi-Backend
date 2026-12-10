@@ -4,6 +4,7 @@ import { getPrice, planCatalog } from "@TenshiJS/billing/Plans";
 import { SubscriptionContext, SubscriptionRepository } from "@TenshiJS/billing/SubscriptionRepository";
 import { nextChargeOf } from "@TenshiJS/billing/NextCharge";
 import { scheduledChangePaid } from "@TenshiJS/billing/PaidAhead";
+import { chargedSeats, periodTotal } from "@TenshiJS/billing/SeatPricing";
 import { subscriptionToResponse } from "@TenshiJS/builtin/payments/dtos/PaymentDTO";
 import { Coupon, CouponRedemption } from "@TenshiJS/entity/Coupon";
 import { ChangeQuote } from "@TenshiJS/billing/PlanChangeService";
@@ -22,9 +23,11 @@ export async function scheduledChangeOf(subscription: Subscription): Promise<Rec
     // where the paid period starts, not the end of the paid one
     const change = await new SubscriptionRepository().scheduledChangeOf(subscription.id);
     const appliesAt = change && scheduledChangePaid(subscription, change) ? change.effective_at : subscription.current_period_end;
+    // 2.1r: what it will charge each period, with the seats it will have (a downgrade can be only of seats: the same price)
+    const amount = periodTotal(price, subscription.scheduled_quantity);
     return {
-        price_id: price.id, plan_code: plan.code, plan_name: plan.name, amount: price.amount, amount_display: toDecimalString(price.amount, price.currency),
-        currency: price.currency, interval: price.interval, applies_at: new Date(appliesAt).toISOString(),
+        price_id: price.id, plan_code: plan.code, plan_name: plan.name, amount, amount_display: toDecimalString(amount, price.currency),
+        currency: price.currency, interval: price.interval, quantity: chargedSeats(price, subscription.scheduled_quantity), applies_at: new Date(appliesAt).toISOString(),
     };
 }
 
@@ -39,7 +42,7 @@ export async function nextChargeToResponse(subscription: Subscription): Promise<
     const next = await nextChargeOf(subscription);
     if (!next || next.price.type === "lifetime" || next.amount <= 0) return null;
     return {
-        price_id: next.price.id, plan_code: next.planCode, amount: next.amount, discount: next.discount, credit: next.credit, total: next.total,
+        price_id: next.price.id, plan_code: next.planCode, quantity: next.quantity, amount: next.amount, discount: next.discount, credit: next.credit, total: next.total,
         total_display: toDecimalString(next.total, next.currency), currency: next.currency, interval: next.price.interval, interval_count: next.price.intervalCount,
     };
 }
@@ -47,13 +50,15 @@ export async function nextChargeToResponse(subscription: Subscription): Promise<
 /**
  * The price the subscription is on (the period it is in; what the next payment charges is next_charge), which can be
  * another price than the first one the plan sells (GET /me/subscription "plan" shows that one). null when the subscription has no price
- * (a plan an admin assigned) or its price no longer exists.
+ * (a plan an admin assigned) or its price no longer exists. On a per-seat price [amount] is of one seat and [total] of all the ones it has.
  */
 export async function currentPriceOf(subscription: Subscription): Promise<Record<string, unknown> | null> {
     const price = subscription.price_id ? await getPrice(subscription.price_id) : null;
     if (!price) return null;
+    const total = periodTotal(price, subscription.quantity);
     return {
         price_id: price.id, amount: price.amount, amount_display: toDecimalString(price.amount, price.currency), currency: price.currency,
+        per_seat: price.perSeat, total, total_display: toDecimalString(total, price.currency),
         type: price.type, interval: price.interval, interval_count: price.intervalCount,
     };
 }
@@ -79,7 +84,9 @@ export async function subscriptionRowsToResponse(rows: Subscription[], contexts:
 export function changeToResponse(change: SubscriptionChange): Record<string, unknown> {
     return {
         id: change.id, subscription_id: change.subscription_id, from_price_id: change.from_price_id, to_price_id: change.to_price_id,
+        from_quantity: change.from_quantity ?? null, to_quantity: change.to_quantity ?? null,
         kind: change.kind, status: change.status, effective_at: change.effective_at, credit: Number(change.credit), charge: Number(change.charge),
+        added_seats_until: change.added_seats_until ? new Date(change.added_seats_until).toISOString() : null,
         payment_id: change.payment_id, created_date: change.created_date,
     };
 }
@@ -91,11 +98,13 @@ export function quoteToResponse(quote: ChangeQuote): Record<string, unknown> {
     return {
         kind: decision.kind, applies: decision.when, in_trial: decision.trial,
         from_price_id: fromPrice.id, to_price_id: toPrice.id, to_plan_code: quote.toPlanCode, currency,
-        current_amount: fromPrice.amount, new_amount: toPrice.amount,
+        from_quantity: chargedSeats(fromPrice, quote.subscription.quantity), to_quantity: quote.toQuantity,
+        current_amount: periodTotal(fromPrice, quote.subscription.quantity), new_amount: periodTotal(toPrice, quote.toQuantity),
         credit: decision.credit, charge_now: decision.charge, leftover_credit: decision.leftover,
         charge_now_display: toDecimalString(decision.charge, currency), credit_display: toDecimalString(decision.credit, currency),
         effective_at: decision.effectiveAt.toISOString(),
         new_period_start: decision.newPeriodStart.toISOString(), new_period_end: decision.newPeriodEnd.toISOString(),
+        added_seats_until: decision.addedSeatsUntil?.toISOString() ?? null,
         over: quote.over,
     };
 }

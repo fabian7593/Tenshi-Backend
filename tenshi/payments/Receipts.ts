@@ -3,15 +3,17 @@ import ConfigManager from "tenshi/config/ConfigManager";
 import { Database } from "tenshi/persistance/TypeORMConnection";
 import { Payment } from "tenshi/entity/Payment";
 import { Receipt } from "tenshi/entity/Receipt";
+import { SubscriptionChange } from "tenshi/entity/BillingRecords";
 import { BillingDetails } from "tenshi/entity/BillingDetails";
 import { PendingEvents } from "tenshi/billing/BillingEvents";
 import { getPlan, getPrice } from "tenshi/billing/Plans";
+import { chargedSeats, periodTotal } from "tenshi/billing/SeatPricing";
 import { EventContext } from "tenshi/events/TenshiEvents";
 import { systemContext } from "tenshi/events/EventContext";
 import { parseMetadata } from "tenshi/payments/PaymentMetadata";
 import { Language } from "tenshi/i18n/Languages";
 import { textsFor } from "tenshi/i18n/Texts";
-import { formatNumber } from "tenshi/i18n/Formats";
+import { formatDate, formatMoney, formatNumber } from "tenshi/i18n/Formats";
 import { languageOfUser } from "tenshi/i18n/PersonLanguage";
 
 /*
@@ -37,13 +39,18 @@ export interface ReceiptLineKind {
     name: string | null;
     interval: string | null;
     credits: number | null;
+    /** 2.1r: the seats of a per-seat price and what one costs each period, in minor units (only on those lines) */
+    seats?: { count: number; unitAmount: number; currency: string };
+    /** 2.1r: seats added in the middle of a period: until when this payment pays them (ISO); `seats.count` is then how many were ADDED */
+    seatsUntil?: string;
 }
 
 export interface ReceiptLine {
     /** The text of the line in the language of the receipt */
     description: string;
+    /** The seats of a plan paid per seat (2.1r), 1 in every other line */
     quantity: number;
-    /** Minor units of the line (the list price) */
+    /** Minor units of the whole line (the list price, already multiplied by the seats) */
     amount: number;
     /** Receipts issued before 2.1 have none: their text is the one of `description` */
     what?: ReceiptLineKind;
@@ -97,21 +104,36 @@ export interface ReceiptView extends ReceiptSnapshot {
 
 const say = textsFor("receipts");
 
-/** The text of a line of the receipt in a language (tenshi/data/json/i18n/receipts.<language>.json). */
-export function receiptLineText(language: ReceiptLanguage, what: ReceiptLineKind): string {
+/**
+ * The text of a line of the receipt in a language (tenshi/data/json/i18n/receipts.<language>.json). [display] "code" writes the price of a
+ * seat with the code of its currency, for a PDF whose font does not have the sign.
+ */
+export function receiptLineText(language: ReceiptLanguage, what: ReceiptLineKind, display: "symbol" | "code" = "symbol"): string {
     const { kind, name, interval, credits } = what;
+    if (kind === "change" && what.seats && what.seatsUntil) {
+        return say(language, what.seats.count === 1 ? "line.addedSeatsOne" : "line.addedSeatsOther", {
+            name: name ?? say(language, "line.planNoName"), count: formatNumber(what.seats.count, language),
+            price: formatMoney(what.seats.unitAmount, what.seats.currency, language, display),
+            date: formatDate(what.seatsUntil, language, ConfigManager.getInstance().getConfig().PLANS.TIMEZONE),
+        });
+    }
+    const seats = what.seats ? say(language, what.seats.count === 1 ? "line.seatsOne" : "line.seatsOther", {
+        count: formatNumber(what.seats.count, language), price: formatMoney(what.seats.unitAmount, what.seats.currency, language, display),
+    }) : null;
     if (kind === "plan") {
         const plan = name ?? say(language, "line.planNoName");
-        return interval === "month" || interval === "year" ? say(language, "line.planInterval", { name: plan, interval: say(language, `interval.${interval}`) })
+        const text = interval === "month" || interval === "year" ? say(language, "line.planInterval", { name: plan, interval: say(language, `interval.${interval}`) })
             : say(language, "line.plan", { name: plan });
+        return seats ? say(language, "line.withSeats", { line: text, seats }) : text;
     }
+    if (kind === "change" && seats) return say(language, "line.changeSeats", { name: name ?? say(language, "line.planNoName"), seats });
     if (kind === "change") return name ? say(language, "line.change", { name }) : say(language, "line.changeNoName");
     if (kind === "credits") return credits ? say(language, "line.credits", { credits: formatNumber(credits, language) }) : say(language, "line.creditsNoCount");
     return say(language, "line.payment");
 }
 
-function lineOf(language: ReceiptLanguage, what: ReceiptLineKind, amount: number): ReceiptLine {
-    return { description: receiptLineText(language, what), quantity: 1, amount, what };
+function lineOf(language: ReceiptLanguage, what: ReceiptLineKind, amount: number, quantity: number = 1): ReceiptLine {
+    return { description: receiptLineText(language, what), quantity, amount, what };
 }
 
 /** The year of [date] in [timeZone] (the year of the number). */
@@ -218,14 +240,25 @@ export class ReceiptService {
         const price = (await getPrice(payment.price_id)) ?? null;
         const total = Number(payment.amount);
         const discount = Number(payment.discount_amount ?? 0);
+        const count = chargedSeats(price, payment.quantity);
+        // The payment was applied just before, in this transaction: the change it paid says what it bought
+        const change = payment.purpose === "change" ? await manager.findOne(SubscriptionChange, { where: { payment_id: payment.id } }) : null;
+        const seats = price && count !== null ? { seats: { count, unitAmount: price.amount, currency: price.currency } } : {};
         let line: ReceiptLine;
         if ((payment.purpose === "subscription" || payment.purpose === "renewal") && plan && price) {
-            line = lineOf(language, { kind: "plan", name: plan.name, interval: price.interval ?? null, credits: null }, price.amount);
-        } else if (payment.purpose === "change") {
-            line = lineOf(language, { kind: "change", name: plan?.name ?? null, interval: null, credits: null }, total + discount);
+            line = lineOf(language, { kind: "plan", name: plan.name, interval: price.interval ?? null, credits: null, ...seats }, periodTotal(price, payment.quantity), count ?? 1);
+        } else if (change?.added_seats_until && change.status === "applied" && price) {
+            // More seats on the same price: the line says the ones that were added and until when this payment pays them
+            const added = { count: Number(change.to_quantity) - Number(change.from_quantity), unitAmount: price.amount, currency: price.currency };
+            line = lineOf(language, { kind: "change", name: plan?.name ?? null, interval: null, credits: null, seats: added,
+                                      seatsUntil: new Date(change.added_seats_until).toISOString() }, total + discount);
+        } else if (payment.purpose === "change" && !change?.added_seats_until) {
+            // The charge of a change is prorated: the seats are said in its text, and the line is one amount (not seats x price)
+            line = lineOf(language, { kind: "change", name: plan?.name ?? null, interval: null, credits: null, ...seats }, total + discount);
         } else if (payment.purpose === "credit_pack") {
             line = lineOf(language, { kind: "credits", name: null, interval: null, credits: Number(metadata.credits) || null }, total + discount);
         } else {
+            // Also seats paid too late: nothing was added and the money is a credit (SubscriptionService.applyPaidSeats)
             line = lineOf(language, { kind: "other", name: null, interval: null, credits: null }, total + discount);
         }
         // What the list price does not explain (the credit of the days not used) is shown as a credit

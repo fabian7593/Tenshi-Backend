@@ -24,6 +24,8 @@ export function paymentToResponse(payment: Payment, withNextAction: boolean = fa
         provider: payment.provider,
         purpose: payment.purpose,
         plan_code: payment.plan_code,
+        // 2.1r: the seats it paid (null: what it paid is not per seat); the amount already is the total
+        quantity: payment.quantity ?? null,
         subscription_id: payment.subscription_id,
         amount_refunded: Number(payment.amount_refunded),
         failure_reason: payment.failure_reason,
@@ -67,6 +69,8 @@ export function subscriptionToResponse(subscription: Subscription): Record<strin
         id: subscription.id,
         user_id: subscription.user_id,
         plan_code: subscription.plan_code,
+        // 2.1r: its seats, bought on a per-seat price or given with a complimentary plan (null: the limit of the plan applies)
+        quantity: subscription.quantity ?? null,
         status: subscription.status,
         current_period_start: subscription.current_period_start,
         current_period_end: subscription.current_period_end,

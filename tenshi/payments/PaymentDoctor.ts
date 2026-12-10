@@ -6,7 +6,7 @@ import ConfigManager from "tenshi/config/ConfigManager";
     config check that makes HTTP calls, and only with the keys of the provider set. Names and ids only: never a key.
 
       PayPal    every active price with PROVIDER_PRICE_IDS.PAYPAL is compared with its plan at PayPal (GET /v1/billing/plans/:id): the
-                plan must be ACTIVE and its trial cycle as long as the trial_days of the price. The same check runs when a
+                plan must be ACTIVE, its trial cycle as long as the trial_days of the price and, for a per-seat price, take a quantity. The same check runs when a
                 subscription is created (a mismatch answers 400 plan_trial_mismatch instead of charging on another date).
 */
 
@@ -14,6 +14,8 @@ import ConfigManager from "tenshi/config/ConfigManager";
 export interface PriceToCheck {
     id: number;
     trial_days: number;
+    /** 2.1r: 1 (or true) = the amount is per person, so the plan of the provider must take a quantity */
+    per_seat?: number | boolean;
     provider_price_ids: string | null;
     status: string;
 }
@@ -43,7 +45,7 @@ export async function onlinePaymentProblems(prices: PriceToCheck[]): Promise<{ p
         const planId = String(ids.PAYPAL ?? "").trim();
         if (planId === "" || !provider.trialCycleProblem) continue;
         try {
-            const problem = await provider.trialCycleProblem(planId, Number(price.trial_days));
+            const problem = await provider.trialCycleProblem(planId, Number(price.trial_days), Number(price.per_seat) === 1);
             if (problem !== null) problems.push(`price ${price.id}: ${problem}`);
             else notes.push(`price ${price.id}: the PayPal plan ${planId} matches`);
         } catch (error) {

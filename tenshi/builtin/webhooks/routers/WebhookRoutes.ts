@@ -35,7 +35,7 @@ class WebhookRoutes extends GenericRoutes {
 
         this.router.get(`${base}/events`, (req: Request, res: Response) => controller().events(this.handler(req, res, "webhookEvents")));
         this.router.get(`${base}/endpoints`, (req: Request, res: Response) => controller().list(this.handler(req, res, "listWebhookEndpoints")));
-        this.describe("get", `${base}/endpoints`, { summary: "The webhook endpoints", list: WEBHOOK_LIST });
+        this.describe("get", `${base}/endpoints`, { summary: "The webhook endpoints", paged: true, list: WEBHOOK_LIST });
         this.router.post(`${base}/endpoints`, (req: Request, res: Response) => controller().create(this.handler(req, res, "createWebhookEndpoint")));
         this.router.get(`${base}/endpoints/:id`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getWebhookEndpoint")));
         this.router.put(`${base}/endpoints/:id`, (req: Request, res: Response) => controller().update(this.handler(req, res, "updateWebhookEndpoint")));
@@ -45,6 +45,7 @@ class WebhookRoutes extends GenericRoutes {
         this.router.post(`${base}/endpoints/:id/ping`, (req: Request, res: Response) => controller().ping(this.handler(req, res, "pingWebhookEndpoint")));
         this.router.get(`${base}/endpoints/:id/deliveries`, (req: Request, res: Response) =>
             controller().deliveries(this.handler(req, res, "listWebhookDeliveries")));
+        this.describe("get", `${base}/endpoints/:id/deliveries`, { summary: "The deliveries of an endpoint, the newest first", paged: true });
         this.router.post(`${base}/deliveries/:id/redeliver`, (req: Request, res: Response) =>
             controller().redeliver(this.handler(req, res, "redeliverWebhook")));
 

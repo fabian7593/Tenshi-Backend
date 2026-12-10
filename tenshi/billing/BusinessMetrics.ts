@@ -15,9 +15,11 @@ import { cacheNamespace } from "tenshi/cache/CacheFactory";
     Baremetrics or ChartMogul. See "Business metrics" in docs/en/modules/billing.md for every definition. In short:
 
       mrr         what the next renewal of every active subscription (and of a past_due one still in its grace days) charges, per month,
-                  per currency: the CURRENT price of the subscription (a scheduled downgrade counts when it applies) minus the recurring
-                  discount of its coupon, never minus the credit (credit_balance is a balance used once, not income that repeats)
+                  per currency: the CURRENT price of the subscription (a scheduled downgrade counts when it applies), times its seats when it
+                  is per seat, minus the recurring discount of its coupon, never minus the credit (credit_balance is a balance used once,
+                  not income that repeats)
       arr         mrr x 12
+      paid_seats  the seats the subscriptions of `plans` pay for (2.1r): a plan that is not per seat adds none
       churn       subscriptions that ended (canceled or expired) in the range, over the paying ones when the range started
       revenue     what was charged with success in the range minus what was refunded in it (a charge of 0 has no payment: it adds 0)
 
@@ -57,6 +59,8 @@ export interface PlanMetrics {
     plan_name: string | null;
     /** Subscriptions of the plan that are active or past_due (not in a trial, not paused) */
     subscribers: number;
+    /** 2.1r: the seats those subscriptions pay for (0 when the plan is not per seat) */
+    paid_seats: number;
     mrr: MoneyByCurrency;
 }
 
@@ -80,6 +84,8 @@ export interface BusinessMetrics {
     counts: { active: number; trialing: number; past_due: number; cancel_scheduled: number; paused: number };
     /** 2.1p.2: the current complimentary subscriptions (given by the platform), not paused: they are in no other count, mrr nor churn */
     complimentary_active: number;
+    /** 2.1r: the seats paid in every plan sold per seat (the sum of plans[].paid_seats) */
+    paid_seats: number;
     plans: PlanMetrics[];
     new_subscriptions: number;
     trials_started: number;
@@ -240,8 +246,8 @@ export class BusinessMetricsService {
         const counts = current.counts;
         const arr: MoneyByCurrency = Object.fromEntries(Object.entries(mrr.total).map(([currency, value]) => [currency, value * 12]));
         const planRows: PlanMetrics[] = [];
-        for (const [code, subscribers] of plans) {
-            planRows.push({ plan_code: code, plan_name: (await getPlan(code))?.name ?? null, subscribers, mrr: mrr.byPlan.get(code) ?? {} });
+        for (const [code, { subscribers, seats }] of plans) {
+            planRows.push({ plan_code: code, plan_name: (await getPlan(code))?.name ?? null, subscribers, paid_seats: seats, mrr: mrr.byPlan.get(code) ?? {} });
         }
         return {
             generated_at: now.toISOString(),
@@ -249,7 +255,8 @@ export class BusinessMetricsService {
             counted_by: isMultiTenant() ? "organization" : "user",
             range: { from: range.from.toISOString(), to: range.to.toISOString() },
             mrr_past_due: mrrPastDue,
-            mrr: mrr.total, arr, counts, complimentary_active: current.complimentary, plans: planRows,
+            mrr: mrr.total, arr, counts, complimentary_active: current.complimentary,
+            paid_seats: planRows.reduce((sum, row) => sum + row.paid_seats, 0), plans: planRows,
             ...period,
             series,
         };
@@ -272,15 +279,16 @@ export class BusinessMetricsService {
         };
     }
 
-    private async subscribersByPlan(query: Query): Promise<Map<string, number>> {
+    /** The paying subscriptions of each plan and the seats they pay for (quantity is null when the price is not per seat). */
+    private async subscribersByPlan(query: Query): Promise<Map<string, { subscribers: number; seats: number }>> {
         const rows = await query(
-            "SELECT plan_code, COUNT(*) AS n FROM subscriptions WHERE current_owner IS NOT NULL AND paused_at IS NULL AND status IN ('active', 'past_due') AND complimentary = 0 " +
+            "SELECT plan_code, COUNT(*) AS n, COALESCE(SUM(quantity), 0) AS seats FROM subscriptions WHERE current_owner IS NOT NULL AND paused_at IS NULL AND status IN ('active', 'past_due') AND complimentary = 0 " +
             "GROUP BY plan_code ORDER BY plan_code");
-        return new Map(rows.map(row => [String(row.plan_code), Number(row.n)]));
+        return new Map(rows.map(row => [String(row.plan_code), { subscribers: Number(row.n), seats: Number(row.seats) }]));
     }
 
     /**
-     * The mrr. The subscriptions with no coupon are grouped in the database by (plan, price): one call of nextChargeOf per group, times
+     * The mrr. The subscriptions with no coupon are grouped in the database by (plan, price, seats): one call of nextChargeOf per group, times
      * the number of subscriptions. The ones whose owner holds a coupon are read in pages and each goes through nextChargeOf with the real
      * CouponService, so the discount is the one the renewal charges. The scheduled downgrade is ignored (the current price counts until it
      * applies) and the credit is never subtracted: only amount - discount.
@@ -298,9 +306,9 @@ export class BusinessMetricsService {
         };
         const noCoupons = { discountFor: async () => null };
 
-        const groups = await query(`SELECT s.plan_code, s.price_id, COUNT(*) AS n ${base} AND NOT ${HAS_COUPON} GROUP BY s.plan_code, s.price_id`, stateParams);
+        const groups = await query(`SELECT s.plan_code, s.price_id, s.quantity, COUNT(*) AS n ${base} AND NOT ${HAS_COUPON} GROUP BY s.plan_code, s.price_id, s.quantity`, stateParams);
         for (const group of groups) {
-            const charge = await nextChargeOf(this.stand(group.plan_code, group.price_id, "metrics", null), noCoupons);
+            const charge = await nextChargeOf(this.stand(group, "metrics", null), noCoupons);
             if (charge && charge.price.type === "recurring") {
                 add(charge.currency, String(group.plan_code), Number(group.n) * monthlyEquivalent(charge.amount, charge.price.interval, charge.price.intervalCount));
             }
@@ -308,11 +316,11 @@ export class BusinessMetricsService {
 
         let lastId = 0;
         for (;;) {
-            const page = await query(`SELECT s.id, s.plan_code, s.price_id, s.current_owner, s.tenant_id ${base} AND ${HAS_COUPON} AND s.id > ? ORDER BY s.id LIMIT ${COUPON_PAGE}`, [...stateParams, lastId]);
+            const page = await query(`SELECT s.id, s.plan_code, s.price_id, s.quantity, s.current_owner, s.tenant_id ${base} AND ${HAS_COUPON} AND s.id > ? ORDER BY s.id LIMIT ${COUPON_PAGE}`, [...stateParams, lastId]);
             if (page.length === 0) break;
             const charges: Array<{ row: any; charge: Awaited<ReturnType<typeof nextChargeOf>> }> = [];
             for (const row of page) {
-                charges.push({ row, charge: await runWithTenant(row.tenant_id ?? null, () => nextChargeOf(this.stand(row.plan_code, row.price_id, row.current_owner, row.tenant_id), this.coupons)) });
+                charges.push({ row, charge: await runWithTenant(row.tenant_id ?? null, () => nextChargeOf(this.stand(row, row.current_owner, row.tenant_id), this.coupons)) });
             }
             // A coupon "once" discounts one charge: it is not part of what repeats, so the mrr keeps the full price
             const redemptionIds = charges.flatMap(item => (item.charge?.redemptionId ? [item.charge.redemptionId] : []));
@@ -331,14 +339,16 @@ export class BusinessMetricsService {
         return roundedByCurrency(parts);
     }
 
-    /** A subscription that only has what nextChargeOf reads: the plan, the price and the owner. It never has a scheduled price nor a credit. */
-    private stand(planCode: string, priceId: number | null, ownerId: string, tenantId: string | null): Subscription {
-        return Object.assign(new Subscription(), { plan_code: planCode, price_id: priceId === null ? null : Number(priceId), scheduled_price_id: null, credit_balance: 0,
-                                                   current_owner: ownerId, tenant_id: tenantId ?? null, user_id: ownerId });
+    /** A subscription that only has what nextChargeOf reads: the plan, the price, the seats and the owner. It never has a scheduled price nor a credit. */
+    private stand(row: { plan_code: string; price_id: number | string | null; quantity: number | string | null }, ownerId: string, tenantId: string | null): Subscription {
+        return Object.assign(new Subscription(), {
+            plan_code: row.plan_code, price_id: row.price_id === null ? null : Number(row.price_id), quantity: row.quantity === null ? null : Number(row.quantity),
+            scheduled_price_id: null, scheduled_quantity: null, credit_balance: 0, current_owner: ownerId, tenant_id: tenantId ?? null, user_id: ownerId,
+        });
     }
 
     /** What happened between from and to. */
-    private async period(query: Query, range: MetricsRange): Promise<Omit<BusinessMetrics, "generated_at" | "tenancy" | "counted_by" | "range" | "mrr_past_due" | "mrr" | "arr" | "counts" | "complimentary_active" | "plans" | "series">> {
+    private async period(query: Query, range: MetricsRange): Promise<Omit<BusinessMetrics, "generated_at" | "tenancy" | "counted_by" | "range" | "mrr_past_due" | "mrr" | "arr" | "counts" | "complimentary_active" | "paid_seats" | "plans" | "series">> {
         const { from, to } = range;
         const [created] = await query(
             `SELECT COUNT(*) AS n FROM subscriptions s WHERE s.created_date >= ? AND s.created_date < ? AND ${NEW_PAID}`, [from, to]);

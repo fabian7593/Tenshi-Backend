@@ -1737,9 +1737,41 @@
     "/ai/usage": {
       "get": {
         "operationId": "getAiUsage",
-        "summary": "GET /ai/usage",
+        "summary": "My use of the AI, the newest first (the super admin sees every user, or one with user_id)",
         "tags": [
           "ai"
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Only this user (the super admin)"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
         ],
         "security": [
           {
@@ -1768,6 +1800,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -1778,10 +1813,19 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "GET /ai/usage"
+                  "info": "My use of the AI, the newest first (the super admin sees every user, or one with user_id)",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -4178,7 +4222,7 @@
         "tags": [
           "auth"
         ],
-        "description": "The body is the user (first_name, last_name, email, password and the optional fields of the user) plus two optional lists. consents: [{ type, version }] saved with the account in the same transaction; with PRIVACY.REQUIRED_CONSENTS set (GET /app/capabilities required_consents) the body must carry every required type at its current version, otherwise 400 with data { reason: \"consents_required\", missing: [{ type, version }] } and nothing is created. plan_intent: { plan_code, price_id? } is the plan the visitor chose on the price page; it is kept for the account (GET /me/context plan_intent) when the module billing is on. An invalid plan_intent (an unknown, archived or private plan, a price of another plan or an archived price) never breaks the registration: it is ignored, written to the log, and the visitor is told nothing.",
+        "description": "The body is the user (first_name, last_name, email, password and the optional fields of the user) plus two optional lists. consents: [{ type, version }] saved with the account in the same transaction; with PRIVACY.REQUIRED_CONSENTS set (GET /app/capabilities required_consents) the body must carry every required type at its current version, otherwise 400 with data { reason: \"consents_required\", missing: [{ type, version }] } and nothing is created. plan_intent: { plan_code, price_id?, quantity? } is the plan (and the seats, for a price per seat) the visitor chose on the price page; it is kept for the account (GET /me/context plan_intent) when the module billing is on. An invalid plan_intent (an unknown, archived or private plan, a price of another plan or an archived price, seats of a price that has none) never breaks the registration: it is ignored, written to the log, and the visitor is told nothing.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4224,6 +4268,14 @@
                               "integer",
                               "null"
                             ]
+                          },
+                          "quantity": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "minimum": 1,
+                            "maximum": 100000
                           }
                         }
                       }
@@ -5381,6 +5433,27 @@
         ],
         "parameters": [
           {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -5488,6 +5561,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -6501,13 +6577,7 @@
                       }
                     }
                   },
-                  "info": "The wallet of an owner and a page of its ledger (admin, credits.read)",
-                  "pagination": {
-                    "total": 1,
-                    "page": 1,
-                    "size": 50,
-                    "total_pages": 1
-                  }
+                  "info": "The wallet of an owner and a page of its ledger (admin, credits.read)"
                 }
               }
             }
@@ -8804,9 +8874,32 @@
     "/extractions": {
       "get": {
         "operationId": "getExtractions",
-        "summary": "GET /extractions",
+        "summary": "My text extractions, the newest first",
         "tags": [
           "uploads"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
         ],
         "security": [
           {
@@ -8835,6 +8928,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -8845,10 +8941,19 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "GET /extractions"
+                  "info": "My text extractions, the newest first",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -9283,9 +9388,32 @@
     "/imports": {
       "get": {
         "operationId": "getImports",
-        "summary": "GET /imports",
+        "summary": "My CSV imports with their progress, the newest first",
         "tags": [
           "uploads"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
         ],
         "security": [
           {
@@ -9314,6 +9442,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -9324,10 +9455,19 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "GET /imports"
+                  "info": "My CSV imports with their progress, the newest first",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -9595,6 +9735,27 @@
         ],
         "parameters": [
           {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -9711,6 +9872,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -11836,6 +12000,7 @@
                     "plan_intent": {
                       "plan_code": "pro",
                       "price_id": 12,
+                      "quantity": null,
                       "plan_name": "Pro",
                       "created_date": "2026-12-01T09:00:00.000Z"
                     },
@@ -11969,6 +12134,15 @@
             }
           },
           {
+            "name": "quantity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "2.1r: the seats, when that price is per seat (the discount is over their total); without it, the seats in use now"
+            }
+          },
+          {
             "name": "pack_id",
             "in": "query",
             "required": false,
@@ -12019,6 +12193,7 @@
                   "data": {
                     "code": "WELCOME10",
                     "currency": "USD",
+                    "quantity": null,
                     "price": 700,
                     "discount_amount": 70,
                     "total": 630,
@@ -12057,7 +12232,7 @@
         "tags": [
           "billing"
         ],
-        "description": "Refusals carry data { reason }: not_found (404); not_redeemable (archived or expired), limit_reached (no places left, or the owner already used it as many times as allowed) (409). Rate limited per user together with GET /me/coupons/quote (30 per minute).",
+        "description": "Refusals carry data { reason }: not_found (404); not_redeemable (archived or expired), limit_reached (no places left, or the owner already used it as many times as allowed) (409). When the current subscription is renewed by its provider (Stripe, PayPal \"automatic\", which always charge the full price) and the coupon lowers its next charge, the provider stops renewing it (2.1r): nothing is charged now, renews_automatically becomes false and the owner pays the discounted amount of next_charge when the notice comes. Rate limited per user together with GET /me/coupons/quote (30 per minute).",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -12371,13 +12546,7 @@
                       "total_pages": 0
                     }
                   },
-                  "info": "My AI credit ledger, the newest first",
-                  "pagination": {
-                    "total": 1,
-                    "page": 1,
-                    "size": 50,
-                    "total_pages": 1
-                  }
+                  "info": "My AI credit ledger, the newest first"
                 }
               }
             }
@@ -12580,6 +12749,7 @@
                       "provider": "<provider>",
                       "purpose": "<purpose>",
                       "plan_code": "<plan_code>",
+                      "quantity": 0,
                       "subscription_id": 0,
                       "amount_refunded": 0,
                       "failure_reason": "<failure_reason>",
@@ -13084,13 +13254,7 @@
                       "expires_at": "2026-01-22T10:30:00.000Z"
                     }
                   ],
-                  "info": "The invitations waiting for you in any company (pending, not expired, of a company you are not in)",
-                  "pagination": {
-                    "total": 1,
-                    "page": 1,
-                    "size": 50,
-                    "total_pages": 1
-                  }
+                  "info": "The invitations waiting for you in any company (pending, not expired, of a company you are not in)"
                 }
               }
             }
@@ -13248,13 +13412,7 @@
                     "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
                     "role_code": "member"
                   },
-                  "info": "Join a company with one invitation of GET /me/invitations (then enter it with POST /me/organization)",
-                  "pagination": {
-                    "total": 1,
-                    "page": 1,
-                    "size": 50,
-                    "total_pages": 1
-                  }
+                  "info": "Join a company with one invitation of GET /me/invitations (then enter it with POST /me/organization)"
                 }
               }
             }
@@ -13639,6 +13797,27 @@
         ],
         "parameters": [
           {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -13773,6 +13952,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -13795,6 +13977,7 @@
                       "provider": "stripe",
                       "purpose": "subscription",
                       "plan_code": "pro",
+                      "quantity": null,
                       "subscription_id": 12,
                       "amount_refunded": 0,
                       "failure_reason": null,
@@ -13895,6 +14078,7 @@
                     "provider": "stripe",
                     "purpose": "subscription",
                     "plan_code": "pro",
+                    "quantity": null,
                     "subscription_id": 12,
                     "amount_refunded": 0,
                     "failure_reason": null,
@@ -13995,6 +14179,7 @@
                     "provider": "stripe",
                     "purpose": "subscription",
                     "plan_code": "pro",
+                    "quantity": null,
                     "subscription_id": 12,
                     "amount_refunded": 0,
                     "failure_reason": null,
@@ -14119,6 +14304,7 @@
                     "provider": "stripe",
                     "purpose": "subscription",
                     "plan_code": "pro",
+                    "quantity": null,
                     "subscription_id": 12,
                     "amount_refunded": 0,
                     "failure_reason": null,
@@ -14413,7 +14599,7 @@
         "tags": [
           "billing"
         ],
-        "description": "For the web: the visitor picked a plan on the price page and has to sign in, confirm the email or create a company before paying, maybe on another device. The choice belongs to the PERSON (not to a company), it is only a wish (nothing is charged) and it is shown by GET /me/context as plan_intent. It is removed when a subscription of the person is born (a trial, a payment) or the person picks another plan, and it expires PLANS.INTENT_TTL_DAYS days after it was chosen. The plan must exist, be active and public, and price_id (optional) must be an active price of it; otherwise 400 with data.errors (plan_code or price_id). POST /auth/register accepts the same object as plan_intent, but there an invalid one is ignored.",
+        "description": "For the web: the visitor picked a plan on the price page and has to sign in, confirm the email or create a company before paying, maybe on another device. The choice belongs to the PERSON (not to a company), it is only a wish (nothing is charged) and it is shown by GET /me/context as plan_intent. It is removed when a subscription of the person is born (a trial, a payment) or the person picks another plan, and it expires PLANS.INTENT_TTL_DAYS days after it was chosen. The plan must exist, be active and public, price_id (optional) must be an active price of it, and quantity (optional, 2.1r) the seats, only for a price per seat: the checkout finds them in plan_intent.quantity and sends them in POST /me/subscription. Otherwise 400 with data.errors (plan_code, price_id or quantity). POST /auth/register accepts the same object as plan_intent, but there an invalid one is ignored.",
         "requestBody": {
           "required": true,
           "content": {
@@ -14434,12 +14620,22 @@
                       "null"
                     ],
                     "description": "One of the active prices of that plan; null or missing = the plan only"
+                  },
+                  "quantity": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "maximum": 100000,
+                    "description": "The seats chosen, only for a price per seat (per_seat in GET /plans); null or missing = none chosen. The checkout sends it in POST /me/subscription. Added in 2.1r"
                   }
                 }
               },
               "example": {
-                "plan_code": "pro",
-                "price_id": 12
+                "plan_code": "team",
+                "price_id": 21,
+                "quantity": 5
               }
             }
           }
@@ -14483,9 +14679,10 @@
                     "http_code": 200
                   },
                   "data": {
-                    "plan_code": "pro",
-                    "price_id": 12,
-                    "plan_name": "Pro",
+                    "plan_code": "team",
+                    "price_id": 21,
+                    "quantity": 5,
+                    "plan_name": "Team",
                     "created_date": "2026-12-01T09:00:00.000Z"
                   },
                   "info": "Keep the plan the person chose before paying (it replaces the one there was)"
@@ -15064,6 +15261,29 @@
           "payments"
         ],
         "description": "One receipt per succeeded payment that charged something, numbered <PREFIX><YEAR>-<6 digits> (PAYMENTS.RECEIPTS.PREFIX) with no gaps. Multi-tenant: needs organization.billing.",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
         "security": [
           {
             "bearerAuth": [],
@@ -15093,6 +15313,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -15115,10 +15338,19 @@
                       "refunded_total": 0
                     }
                   ],
-                  "info": "My receipts (the organization's in multi-tenant mode), newest first"
+                  "info": "My receipts (the organization's in multi-tenant mode), newest first",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -15311,9 +15543,32 @@
     "/me/sessions": {
       "get": {
         "operationId": "getMeSessions",
-        "summary": "GET /me/sessions",
+        "summary": "My sessions, the newest first (current marks the one of this request)",
         "tags": [
           "auth"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
         ],
         "security": [
           {
@@ -15342,6 +15597,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -15352,10 +15610,19 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "GET /me/sessions"
+                  "info": "My sessions, the newest first (current marks the one of this request)",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -15453,7 +15720,7 @@
         "tags": [
           "billing"
         ],
-        "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). subscription.price is the price the subscription is on NOW ({ price_id, amount, amount_display, currency, type, interval, interval_count }); it can differ from \"plan\", which shows the first price the plan sells (a yearly subscription of a plan sold monthly first); null for a plan an admin assigned with no price. It is not what the next period charges: that is subscription.next_charge. subscription.next_charge is what paying the next period charges (POST /me/subscription/renew, and what the notice to pay says): { price_id, plan_code, amount, discount, credit, total, total_display, currency, interval, interval_count }, the price of the next period (the one of the downgrade that waits, when one does) minus the coupon and the credit of the owner. The web shows total as \"Pay the next period: X\". It is null when nobody asks the customer for it: the subscription ends at the period end, its price is lifetime or it has none, or the provider renews it by itself (Stripe, PayPal automatic: the provider charges and says how much). subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. When the owner pays the next period before the end, the plan and price stay as they are (price and scheduled_change keep showing the downgrade) until applies_at, when the maintenance job applies it with no charge. POST /me/subscription/change/cancel undoes it. subscription.payment_method is { type, brand, last4 } of how the subscription was paid last (type \"card\": brand and last 4 digits; type \"wallet\": the PayPal account, brand \"paypal\" and last4 null), only what the provider told (the fake provider, Tilopay, Stripe and PayPal say it); null is normal (a bank transfer, a provider that tells nothing). trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization. A client workspace that its agency pays for (TENANCY.SUB_ACCOUNT_BILLING = parent) answers covered_by_agency: true, the plan of the agency, subscription null and no payment data; buying, changing or canceling there answers 409 covered_by_agency. complimentary (2.1p.2) is true when the platform gave the plan (POST /subscriptions; in a covered workspace, when the plan of the agency is complimentary): nothing is charged, subscription.next_charge and renewal_notice_at are null and subscription.ends_at is the day it ends (null: no end). Renewing or changing it answers 409 complimentary; buying a plan (POST /me/subscription) replaces it with the paid one.",
+        "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). subscription.price is the price the subscription is on NOW ({ price_id, amount, amount_display, currency, type, interval, interval_count }); it can differ from \"plan\", which shows the first price the plan sells (a yearly subscription of a plan sold monthly first); null for a plan an admin assigned with no price. It is not what the next period charges: that is subscription.next_charge. subscription.next_charge is what paying the next period charges (POST /me/subscription/renew, and what the notice to pay says): { price_id, plan_code, amount, discount, credit, total, total_display, currency, interval, interval_count }, the price of the next period (the one of the downgrade that waits, when one does) minus the coupon and the credit of the owner. The web shows total as \"Pay the next period: X\". It is null when nobody asks the customer for it: the subscription ends at the period end, its price is lifetime or it has none, or the provider renews it by itself (Stripe, PayPal automatic: the provider charges and says how much). subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. When the owner pays the next period before the end, the plan and price stay as they are (price and scheduled_change keep showing the downgrade) until applies_at, when the maintenance job applies it with no charge. POST /me/subscription/change/cancel undoes it. subscription.payment_method is { type, brand, last4 } of how the subscription was paid last (type \"card\": brand and last 4 digits; type \"wallet\": the PayPal account, brand \"paypal\" and last4 null), only what the provider told (the fake provider, Tilopay, Stripe and PayPal say it); null is normal (a bank transfer, a provider that tells nothing). trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization. A client workspace that its agency pays for (TENANCY.SUB_ACCOUNT_BILLING = parent) answers covered_by_agency: true, the plan of the agency, subscription null and no payment data; buying, changing or canceling there answers 409 covered_by_agency. complimentary (2.1p.2) is true when the platform gave the plan (POST /subscriptions; in a covered workspace, when the plan of the agency is complimentary): nothing is charged, subscription.next_charge and renewal_notice_at are null and subscription.ends_at is the day it ends (null: no end). Renewing or changing it answers 409 complimentary; buying a plan (POST /me/subscription) replaces it with the paid one. seats (2.1r) says how many people fit: per_seat (the plan is paid per seat), quantity (the seats bought, or given with a complimentary plan), limit, used (active members plus pending invitations) and available; null when the app has no seats. On a per-seat price subscription.price.amount is of one seat and subscription.price.total of all of them; next_charge and scheduled_change are always totals.",
         "security": [
           {
             "bearerAuth": [],
@@ -15500,6 +15767,7 @@
                       "description": "For small teams",
                       "price": 700,
                       "price_display": "7.00",
+                      "per_seat": false,
                       "currency": "USD",
                       "interval": "month",
                       "trial_days": 7,
@@ -15509,6 +15777,7 @@
                           "type": "recurring",
                           "amount": 700,
                           "amount_display": "7.00",
+                          "per_seat": false,
                           "currency": "USD",
                           "interval": "month",
                           "interval_count": 1,
@@ -15544,6 +15813,7 @@
                       "id": 41,
                       "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
                       "plan_code": "pro",
+                      "quantity": null,
                       "status": "active",
                       "current_period_start": "2026-12-01T09:00:00.000Z",
                       "current_period_end": "2027-01-01T09:00:00.000Z",
@@ -15566,6 +15836,9 @@
                         "price_id": 12,
                         "amount": 700,
                         "amount_display": "7.00",
+                        "per_seat": false,
+                        "total": 700,
+                        "total_display": "7.00",
                         "currency": "USD",
                         "type": "recurring",
                         "interval": "month",
@@ -15575,6 +15848,7 @@
                         "price_id": 11,
                         "plan_code": "starter",
                         "plan_name": "Starter",
+                        "quantity": null,
                         "amount": 300,
                         "amount_display": "3.00",
                         "currency": "USD",
@@ -15584,6 +15858,7 @@
                       "next_charge": {
                         "price_id": 11,
                         "plan_code": "starter",
+                        "quantity": null,
                         "amount": 300,
                         "discount": 50,
                         "credit": 100,
@@ -15598,6 +15873,13 @@
                         "brand": "visa",
                         "last4": "4242"
                       }
+                    },
+                    "seats": {
+                      "per_seat": false,
+                      "quantity": null,
+                      "limit": 10,
+                      "used": 4,
+                      "available": 6
                     },
                     "trial_available": false,
                     "complimentary": false
@@ -15624,7 +15906,7 @@
         "tags": [
           "billing"
         ],
-        "description": "A plan with a free trial starts it for the owner (once per user, or once per owner account when PLANS.TRIAL_PER_OWNER_ACCOUNT is on). With PLANS.TRIAL_PAYMENT_METHOD \"end\" (GET /app/capabilities billing.trial_payment_method) the trial starts with no payment method and the answer has payment null. With \"start\" the answer has a payment of purpose trial_setup (amount 0): the client follows payment.next_action to save a payment method, nothing is charged, and the subscription becomes trialing only when the method is saved (until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing. Send trial: true when the person only asked for the free trial: if the owner cannot have it (it was used, even a second ago in another tab, or the price has none) the answer is 409 with data { reason: \"trial_not_available\" } and NO payment is made and no coupon is redeemed; without trial (or false) a plan whose trial is not available is paid. A plan the company does not fit (its members and invitations, its client workspaces: GET /me/subscription/fit) answers 409 with data { reason: \"plan_over_limit\", over } and nothing is charged. The same Idempotency-Key repeated after the trial started answers the trial again (200). While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it).",
+        "description": "A plan with a free trial starts it for the owner (once per user, or once per owner account when PLANS.TRIAL_PER_OWNER_ACCOUNT is on). With PLANS.TRIAL_PAYMENT_METHOD \"end\" (GET /app/capabilities billing.trial_payment_method) the trial starts with no payment method and the answer has payment null. With \"start\" the answer has a payment of purpose trial_setup (amount 0): the client follows payment.next_action to save a payment method, nothing is charged, and the subscription becomes trialing only when the method is saved (until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing. With \"start\", a coupon that applies and a provider that renews by itself (Stripe, PayPal \"automatic\": it would charge its full price when the trial ends), the trial starts with no payment method, as with \"end\" (payment null, 2.1r): the owner is asked to pay the discounted amount before it ends. Send trial: true when the person only asked for the free trial: if the owner cannot have it (it was used, even a second ago in another tab, or the price has none) the answer is 409 with data { reason: \"trial_not_available\" } and NO payment is made and no coupon is redeemed; without trial (or false) a plan whose trial is not available is paid. A plan the company does not fit (its members and invitations, its client workspaces: GET /me/subscription/fit) answers 409 with data { reason: \"plan_over_limit\", over } and nothing is charged. On a price per seat (per_seat in GET /plans) quantity says how many seats to buy and the charge is amount x quantity (2.1r); without it, the seats in use now; fewer than those answer the same 409 plan_over_limit. quantity on a price that is not per seat, or another number than the seats it has when it pays one more period of its own plan, answers 400 with data.errors (quantity). The same Idempotency-Key repeated after the trial started answers the trial again (200). While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it).",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -15654,6 +15936,12 @@
                   "price_id": {
                     "type": "integer",
                     "description": "One of the active prices of the plan (for example the yearly one); without it, the first price to sell"
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000,
+                    "description": "On a per-seat price: how many seats to buy. Without it, the seats in use now (active members plus pending invitations), 1 at least. Fewer than the ones in use answers 409 plan_over_limit. Paying one more period of the plan it has keeps its seats (POST /me/subscription/seats changes them). Added in 2.1r"
                   },
                   "coupon_code": {
                     "type": "string",
@@ -15743,6 +16031,7 @@
                       "provider": "stripe",
                       "purpose": "subscription",
                       "plan_code": "pro",
+                      "quantity": null,
                       "subscription_id": 41,
                       "amount_refunded": 0,
                       "failure_reason": null,
@@ -15759,6 +16048,7 @@
                       "id": 41,
                       "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
                       "plan_code": "pro",
+                      "quantity": null,
                       "status": "active",
                       "current_period_start": "2026-12-01T09:00:00.000Z",
                       "current_period_end": "2027-01-01T09:00:00.000Z",
@@ -15880,6 +16170,7 @@
                     "id": 41,
                     "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
                     "plan_code": "pro",
+                    "quantity": null,
                     "status": "active",
                     "current_period_start": "2026-12-01T09:00:00.000Z",
                     "current_period_end": "2027-01-01T09:00:00.000Z",
@@ -15954,6 +16245,12 @@
                     "minimum": 1,
                     "description": "The id of the new price: an active recurring price (GET /plans). A number, not a text"
                   },
+                  "quantity": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000,
+                    "description": "2.1r: the seats to have, when the new price is per seat; without it, the seats it has or uses now. To change only the seats: POST /me/subscription/seats"
+                  },
                   "provider": {
                     "type": "string",
                     "description": "The payment provider that charges the prorated amount of an upgrade (GET /plans payment_providers); a subscription that Tenshi charges with a saved card uses that card"
@@ -16025,11 +16322,14 @@
                       "subscription_id": 41,
                       "from_price_id": 12,
                       "to_price_id": 13,
+                      "from_quantity": null,
+                      "to_quantity": null,
                       "kind": "upgrade",
                       "status": "applied",
                       "effective_at": "2026-12-01T09:00:00.000Z",
                       "credit": 233,
                       "charge": 1767,
+                      "added_seats_until": null,
                       "payment_id": 91,
                       "created_date": "2026-12-01T09:00:00.000Z"
                     },
@@ -16037,6 +16337,7 @@
                       "id": 41,
                       "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
                       "plan_code": "business",
+                      "quantity": null,
                       "status": "active",
                       "current_period_start": "2026-12-01T09:00:00.000Z",
                       "current_period_end": "2027-01-01T09:00:00.000Z",
@@ -16068,6 +16369,7 @@
                       "provider": "stripe",
                       "purpose": "change",
                       "plan_code": "pro",
+                      "quantity": null,
                       "subscription_id": 41,
                       "amount_refunded": 0,
                       "failure_reason": null,
@@ -16151,6 +16453,7 @@
                     "id": 41,
                     "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
                     "plan_code": "pro",
+                    "quantity": null,
                     "status": "active",
                     "current_period_start": "2026-12-01T09:00:00.000Z",
                     "current_period_end": "2027-01-01T09:00:00.000Z",
@@ -16173,6 +16476,9 @@
                       "price_id": 12,
                       "amount": 700,
                       "amount_display": "7.00",
+                      "per_seat": false,
+                      "total": 700,
+                      "total_display": "7.00",
                       "currency": "USD",
                       "type": "recurring",
                       "interval": "month",
@@ -16182,6 +16488,7 @@
                     "next_charge": {
                       "price_id": 11,
                       "plan_code": "starter",
+                      "quantity": null,
                       "amount": 300,
                       "discount": 50,
                       "credit": 100,
@@ -16231,6 +16538,15 @@
               "type": "integer",
               "description": "The id of the new price (GET /plans)"
             }
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "2.1r: the seats to have, when the new price is per seat; without it, the seats it has or uses now"
+            }
           }
         ],
         "security": [
@@ -16278,6 +16594,8 @@
                     "from_price_id": 12,
                     "to_price_id": 13,
                     "to_plan_code": "business",
+                    "from_quantity": null,
+                    "to_quantity": null,
                     "currency": "USD",
                     "current_amount": 700,
                     "new_amount": 2000,
@@ -16289,6 +16607,7 @@
                     "effective_at": "2026-12-01T09:00:00.000Z",
                     "new_period_start": "2026-12-01T09:00:00.000Z",
                     "new_period_end": "2027-01-01T09:00:00.000Z",
+                    "added_seats_until": null,
                     "over": []
                   },
                   "info": "What a change of plan would do (up or down, what is charged now, the credit, the dates), changing nothing"
@@ -16327,6 +16646,15 @@
             "schema": {
               "type": "string",
               "description": "The code of the plan (GET /plans)"
+            }
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "2.1r: the seats to buy, when the plan is sold per seat: they take the place of its limit members"
             }
           }
         ],
@@ -16513,6 +16841,7 @@
                       "provider": "stripe",
                       "purpose": "renewal",
                       "plan_code": "pro",
+                      "quantity": null,
                       "subscription_id": 41,
                       "amount_refunded": 0,
                       "failure_reason": null,
@@ -16529,6 +16858,7 @@
                       "id": 41,
                       "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
                       "plan_code": "pro",
+                      "quantity": null,
                       "status": "active",
                       "current_period_start": "2026-12-01T09:00:00.000Z",
                       "current_period_end": "2027-01-01T09:00:00.000Z",
@@ -16619,6 +16949,7 @@
                     "id": 41,
                     "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
                     "plan_code": "pro",
+                    "quantity": null,
                     "status": "active",
                     "current_period_start": "2026-12-01T09:00:00.000Z",
                     "current_period_end": "2027-01-01T09:00:00.000Z",
@@ -16656,6 +16987,294 @@
         }
       }
     },
+    "/me/subscription/seats": {
+      "post": {
+        "operationId": "postMeSubscriptionSeats",
+        "summary": "Change the number of seats of a plan paid per seat: more now (prorated charge), fewer at the end of the period",
+        "tags": [
+          "billing"
+        ],
+        "description": "2.1r. quantity is the seats the company will have in total, not how many to add. More seats apply now and the billing date does not move: only the added seats are charged, for the time left of the period (payment and next_action, like POST /me/subscription/change; the seats are there when the payment succeeds), and the next renewal charges all of them. A charge under PLANS.MIN_PRORATED_CHARGE (the last hours of a period) is not made: payment is null and the seats are there at once. Fewer seats wait for the end of the period (change.status \"scheduled\", subscription.scheduled_change.quantity; POST /me/subscription/change/cancel undoes it) and must be enough for the active members plus the pending invitations: otherwise 409 with data { reason: \"plan_over_limit\", over }. In a free trial both apply now and nothing is charged. 400 when the plan is not per seat or it already has that number; 409 covered_by_agency in a workspace its agency pays for, 409 complimentary when the platform gave the plan. While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it). Multi-tenant: needs organization.billing.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required: a new value per operation (a UUID). The same key again answers the first result; the same key with another body answers 422.",
+            "example": "{{idempotency_key}}"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "quantity"
+                ],
+                "properties": {
+                  "quantity": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000,
+                    "description": "The seats the company will have in total (not how many to add)"
+                  },
+                  "provider": {
+                    "type": "string",
+                    "description": "The payment provider of the prorated charge (GET /plans payment_providers)"
+                  },
+                  "flow": {
+                    "type": "string",
+                    "description": "direct, redirect..."
+                  },
+                  "payment_method_token": {
+                    "type": "string",
+                    "description": "The token of the payment method from the provider's client library (never card data)"
+                  },
+                  "manual_method": {
+                    "type": "string",
+                    "description": "For a provider that is paid by hand (a bank transfer)"
+                  }
+                }
+              },
+              "example": {
+                "quantity": 5,
+                "provider": "{{payment_provider}}",
+                "flow": "direct",
+                "payment_method_token": "{{payment_method_token}}"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ChangeResult"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "change": {
+                      "id": 5,
+                      "subscription_id": 41,
+                      "from_price_id": 21,
+                      "to_price_id": 21,
+                      "from_quantity": 3,
+                      "to_quantity": 5,
+                      "kind": "upgrade",
+                      "status": "applied",
+                      "effective_at": "2026-12-16T21:00:00.000Z",
+                      "credit": 0,
+                      "charge": 700,
+                      "added_seats_until": "2027-01-01T09:00:00.000Z",
+                      "payment_id": 91,
+                      "created_date": "2026-12-16T21:00:00.000Z"
+                    },
+                    "subscription": {
+                      "id": 41,
+                      "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                      "plan_code": "team",
+                      "quantity": 5,
+                      "status": "active",
+                      "current_period_start": "2026-12-01T09:00:00.000Z",
+                      "current_period_end": "2027-01-01T09:00:00.000Z",
+                      "cancel_at_period_end": false,
+                      "canceled_at": null,
+                      "trial_ends_at": null,
+                      "past_due_since": null,
+                      "next_retry_at": null,
+                      "grace_ends_at": null,
+                      "renewal_attempts": 0,
+                      "ended_at": null,
+                      "provider": "stripe",
+                      "has_saved_payment_method": true,
+                      "renews_automatically": true,
+                      "renewal_notice_at": null,
+                      "complimentary": false,
+                      "ends_at": null,
+                      "created_date": "2026-12-01T09:00:00.000Z"
+                    },
+                    "payment": {
+                      "id": 90,
+                      "reference": "pay_8f3a1c",
+                      "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
+                      "amount": 700,
+                      "amount_display": "7.00",
+                      "currency": "USD",
+                      "status": "succeeded",
+                      "flow": "direct",
+                      "provider": "stripe",
+                      "purpose": "change",
+                      "plan_code": "team",
+                      "quantity": 5,
+                      "subscription_id": 41,
+                      "amount_refunded": 0,
+                      "failure_reason": null,
+                      "created_date": "2026-12-01T09:00:00.000Z",
+                      "succeeded_at": "2026-12-01T09:00:00.000Z",
+                      "next_action": {
+                        "type": "none"
+                      }
+                    },
+                    "next_action": {
+                      "type": "none"
+                    }
+                  },
+                  "info": "Change the number of seats of a plan paid per seat: more now (prorated charge), fewer at the end of the period"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/subscription/seats/quote": {
+      "get": {
+        "operationId": "getMeSubscriptionSeatsQuote",
+        "summary": "What buying or giving back seats would do (what is charged now, the credit, the dates), changing nothing",
+        "tags": [
+          "billing"
+        ],
+        "description": "2.1r, for a plan paid per seat. Query quantity is the seats the company would have in total. The answer is the one of GET /me/subscription/change/quote (the same code as POST /me/subscription/seats, so charge_now is what it charges): applies is now for more seats and period_end for fewer. For more seats charge_now is only the added ones for the time left (until added_seats_until), credit is 0 and the dates stay: new_amount is charged on new_period_end, the date it already had. over is not empty when they are fewer than the ones in use: the change would answer 409 plan_over_limit. 400 when the plan is not per seat or it already has that number. Multi-tenant: needs organization.billing.",
+        "parameters": [
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "description": "The seats the company would have in total"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ChangeQuote"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "kind": "upgrade",
+                    "applies": "now",
+                    "in_trial": false,
+                    "from_price_id": 21,
+                    "to_price_id": 21,
+                    "to_plan_code": "team",
+                    "from_quantity": 3,
+                    "to_quantity": 5,
+                    "currency": "USD",
+                    "current_amount": 2100,
+                    "new_amount": 3500,
+                    "credit": 0,
+                    "charge_now": 700,
+                    "leftover_credit": 0,
+                    "charge_now_display": "7.00",
+                    "credit_display": "0.00",
+                    "effective_at": "2026-12-16T21:00:00.000Z",
+                    "new_period_start": "2026-12-01T09:00:00.000Z",
+                    "new_period_end": "2027-01-01T09:00:00.000Z",
+                    "added_seats_until": "2027-01-01T09:00:00.000Z",
+                    "over": []
+                  },
+                  "info": "What buying or giving back seats would do (what is charged now, the credit, the dates), changing nothing"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
     "/me/usage": {
       "get": {
         "operationId": "getMeUsage",
@@ -16663,6 +17282,7 @@
         "tags": [
           "billing"
         ],
+        "description": "seats (2.1r) are the seats of the company, as GET /me/subscription says them. On a plan paid per seat the metric members has the number of seats as its limit.",
         "security": [
           {
             "bearerAuth": [],
@@ -16703,6 +17323,13 @@
                   },
                   "data": {
                     "plan": "pro",
+                    "seats": {
+                      "per_seat": false,
+                      "quantity": null,
+                      "limit": 10,
+                      "used": 4,
+                      "available": 6
+                    },
                     "metrics": [
                       {
                         "metric": "exports_per_month",
@@ -17985,13 +18612,7 @@
                     "accept_url": "https://app.example.com/accept-invitation/inv_7f3c9a1e5b",
                     "email_sent": true
                   },
-                  "info": "Send a pending or expired invitation again (a new link; the old one stops working)",
-                  "pagination": {
-                    "total": 1,
-                    "page": 1,
-                    "size": 50,
-                    "total_pages": 1
-                  }
+                  "info": "Send a pending or expired invitation again (a new link; the old one stops working)"
                 }
               }
             }
@@ -18173,13 +18794,7 @@
                     "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
                     "role_code": "member"
                   },
-                  "info": "The invited user joins the organization (then enter it with POST /me/organization)",
-                  "pagination": {
-                    "total": 1,
-                    "page": 1,
-                    "size": 50,
-                    "total_pages": 1
-                  }
+                  "info": "The invited user joins the organization (then enter it with POST /me/organization)"
                 }
               }
             }
@@ -18206,7 +18821,7 @@
         "tags": [
           "organizations"
         ],
-        "description": "The answer has token and accept_url (the link to accept, only for who holds organization.invite) and email_sent. With send_email false nothing is sent: share accept_url yourself. accept_url and the button of the email use the custom domain of the company while it applies (GET /organization/branding, custom_domain). 402 reason seats_limit when the plan has no free seat.",
+        "description": "The answer has token and accept_url (the link to accept, only for who holds organization.invite) and email_sent. With send_email false nothing is sent: share accept_url yourself. accept_url and the button of the email use the custom domain of the company while it applies (GET /organization/branding, custom_domain). 402 reason seats_limit when there is no free seat: per_seat true says the plan is paid per seat (buy more with POST /me/subscription/seats); false, that another plan is needed.",
         "parameters": [
           {
             "name": "sort",
@@ -18378,13 +18993,7 @@
                     "accept_url": "https://app.example.com/accept-invitation/inv_7f3c9a1e5b",
                     "email_sent": true
                   },
-                  "info": "Invite an email to the active organization (the answer has the token and the link, only now)",
-                  "pagination": {
-                    "total": 1,
-                    "page": 1,
-                    "size": 50,
-                    "total_pages": 1
-                  }
+                  "info": "Invite an email to the active organization (the answer has the token and the link, only now)"
                 }
               }
             }
@@ -18553,13 +19162,7 @@
                     "created_date": "2026-01-15T10:30:00.000Z",
                     "invited_by_name": "Ana Rojas"
                   },
-                  "info": "Cancel a pending invitation",
-                  "pagination": {
-                    "total": 1,
-                    "page": 1,
-                    "size": 50,
-                    "total_pages": 1
-                  }
+                  "info": "Cancel a pending invitation"
                 }
               }
             }
@@ -18736,13 +19339,7 @@
                     "created_date": "2026-01-15T10:30:00.000Z",
                     "invited_by_name": "Ana Rojas"
                   },
-                  "info": "One invitation of the active organization",
-                  "pagination": {
-                    "total": 1,
-                    "page": 1,
-                    "size": 50,
-                    "total_pages": 1
-                  }
+                  "info": "One invitation of the active organization"
                 }
               }
             }
@@ -19149,13 +19746,7 @@
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z"
                   },
-                  "info": "Hand the ownership of the active organization to another active member (the owner keeps a role below)",
-                  "pagination": {
-                    "total": 1,
-                    "page": 1,
-                    "size": 50,
-                    "total_pages": 1
-                  }
+                  "info": "Hand the ownership of the active organization to another active member (the owner keeps a role below)"
                 }
               }
             }
@@ -19367,13 +19958,7 @@
                     "created_date": "2026-01-15T10:30:00.000Z",
                     "updated_date": "2026-01-15T10:30:00.000Z"
                   },
-                  "info": "Add an existing account (by user_id or email) as a member with a role, without an invitation (off by default)",
-                  "pagination": {
-                    "total": 1,
-                    "page": 1,
-                    "size": 50,
-                    "total_pages": 1
-                  }
+                  "info": "Add an existing account (by user_id or email) as a member with a role, without an invitation (off by default)"
                 }
               }
             }
@@ -19551,13 +20136,7 @@
                     "created_date": "2026-01-15T10:30:00.000Z",
                     "updated_date": "2026-01-15T10:30:00.000Z"
                   },
-                  "info": "Remove a member (the row stays as removed)",
-                  "pagination": {
-                    "total": 1,
-                    "page": 1,
-                    "size": 50,
-                    "total_pages": 1
-                  }
+                  "info": "Remove a member (the row stays as removed)"
                 }
               }
             }
@@ -19588,7 +20167,7 @@
         "tags": [
           "organizations"
         ],
-        "description": "Needs organization.member_manage. A suspended member gives its seat back, so bringing it back (status active) needs a free one in the plan: 402 with reason seats_limit, metric members, limit, used (members and invitations), plan and upgrade_available when there is none (TENANCY.SEATS with the module billing).",
+        "description": "Needs organization.member_manage. A suspended member gives its seat back, so bringing it back (status active) needs a free one in the plan: 402 with reason seats_limit, metric members, limit, used (members and invitations), plan, upgrade_available and per_seat (true: more seats can be bought, POST /me/subscription/seats) when there is none (TENANCY.SEATS with the module billing).",
         "parameters": [
           {
             "name": "sort",
@@ -19761,13 +20340,7 @@
                     "created_date": "2026-01-15T10:30:00.000Z",
                     "updated_date": "2026-01-15T10:30:00.000Z"
                   },
-                  "info": "Change the role or the state of a member (its sessions in the organization end)",
-                  "pagination": {
-                    "total": 1,
-                    "page": 1,
-                    "size": 50,
-                    "total_pages": 1
-                  }
+                  "info": "Change the role or the state of a member (its sessions in the organization end)"
                 }
               }
             }
@@ -19956,13 +20529,7 @@
                     "created_date": "2026-01-15T10:30:00.000Z",
                     "updated_date": "2026-01-15T10:30:00.000Z"
                   },
-                  "info": "One member of the active organization",
-                  "pagination": {
-                    "total": 1,
-                    "page": 1,
-                    "size": 50,
-                    "total_pages": 1
-                  }
+                  "info": "One member of the active organization"
                 }
               }
             }
@@ -23174,6 +23741,27 @@
               "format": "uuid",
               "description": "The id of the client workspace (a company whose agency is the active one)"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
           }
         ],
         "requestBody": {
@@ -23230,6 +23818,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -23249,7 +23840,13 @@
                       "created_date": "2026-01-15T10:30:00.000Z"
                     }
                   ],
-                  "info": "Assign a person of the agency to a client workspace"
+                  "info": "Assign a person of the agency to a client workspace",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
@@ -23301,6 +23898,27 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
           }
         ],
         "security": [
@@ -23335,6 +23953,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -23345,7 +23966,13 @@
                     "http_code": 200
                   },
                   "data": [],
-                  "info": "Remove the assignment of a person: their sessions in that workspace end at once"
+                  "info": "Remove the assignment of a person: their sessions in that workspace end at once",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
@@ -24414,6 +25041,7 @@
                     "plan_code": "pro",
                     "plan_name": "Pro",
                     "subscription_status": "active",
+                    "seats": null,
                     "credit_balance": 120,
                     "owner": {
                       "id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
@@ -24616,6 +25244,7 @@
                       "plan_code": "pro",
                       "plan_name": "Pro",
                       "subscription_status": "active",
+                      "seats": null,
                       "credit_balance": 120,
                       "owner": {
                         "id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
@@ -25236,6 +25865,27 @@
         ],
         "parameters": [
           {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -25370,6 +26020,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -25392,6 +26045,7 @@
                       "provider": "stripe",
                       "purpose": "subscription",
                       "plan_code": "pro",
+                      "quantity": null,
                       "subscription_id": 12,
                       "amount_refunded": 0,
                       "failure_reason": null,
@@ -25496,6 +26150,7 @@
                     "provider": "stripe",
                     "purpose": "subscription",
                     "plan_code": "pro",
+                    "quantity": null,
                     "subscription_id": 12,
                     "amount_refunded": 0,
                     "failure_reason": null,
@@ -26013,6 +26668,7 @@
                       "provider": "stripe",
                       "purpose": "subscription",
                       "plan_code": "pro",
+                      "quantity": null,
                       "subscription_id": 12,
                       "amount_refunded": 700,
                       "failure_reason": null,
@@ -26951,6 +27607,7 @@
         "tags": [
           "billing"
         ],
+        "description": "per_seat: true makes the amount the price of ONE person each period: the company buys a number of seats and pays amount x seats (2.1r). It needs multi-tenant mode with TENANCY.SEATS on, is never a lifetime price, and answers 400 with data.errors (per_seat) otherwise. With it, the limit members of the plan is the number of seats bought.",
         "requestBody": {
           "required": true,
           "content": {
@@ -26980,7 +27637,12 @@
                   "amount": {
                     "type": "integer",
                     "minimum": 1,
-                    "description": "Minor units of the currency (700 = 7.00), never a decimal number"
+                    "description": "Minor units of the currency (700 = 7.00), never a decimal number. With per_seat true: of one person, at most 90071992547"
+                  },
+                  "per_seat": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "true: the amount is per person and period (amount x seats is charged). Only in multi-tenant mode with TENANCY.SEATS on, and never for a lifetime price. Added in 2.1r"
                   },
                   "currency": {
                     "type": "string",
@@ -27090,6 +27752,7 @@
                     "type": "recurring",
                     "amount": 700,
                     "amount_display": "7.00",
+                    "per_seat": false,
                     "currency": "USD",
                     "interval": "month",
                     "interval_count": 1,
@@ -27176,6 +27839,7 @@
                     "type": "recurring",
                     "amount": 700,
                     "amount_display": "7.00",
+                    "per_seat": false,
                     "currency": "USD",
                     "interval": "month",
                     "interval_count": 1,
@@ -27309,7 +27973,12 @@
                   "amount": {
                     "type": "integer",
                     "minimum": 1,
-                    "description": "Minor units of the currency (700 = 7.00), never a decimal number"
+                    "description": "Minor units of the currency (700 = 7.00), never a decimal number. With per_seat true: of one person, at most 90071992547"
+                  },
+                  "per_seat": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "true: the amount is per person and period (amount x seats is charged). Only in multi-tenant mode with TENANCY.SEATS on, and never for a lifetime price. Added in 2.1r"
                   },
                   "currency": {
                     "type": "string",
@@ -27416,6 +28085,7 @@
                     "type": "recurring",
                     "amount": 700,
                     "amount_display": "7.00",
+                    "per_seat": false,
                     "currency": "USD",
                     "interval": "month",
                     "interval_count": 1,
@@ -27590,6 +28260,7 @@
                     "description": "For small teams",
                     "price": 700,
                     "price_display": "7.00",
+                    "per_seat": false,
                     "currency": "USD",
                     "interval": "month",
                     "trial_days": 7,
@@ -27600,6 +28271,7 @@
                         "type": "recurring",
                         "amount": 700,
                         "amount_display": "7.00",
+                        "per_seat": false,
                         "currency": "USD",
                         "interval": "month",
                         "interval_count": 1,
@@ -27714,6 +28386,7 @@
                     "description": "For small teams",
                     "price": 700,
                     "price_display": "7.00",
+                    "per_seat": false,
                     "currency": "USD",
                     "interval": "month",
                     "trial_days": 7,
@@ -27724,6 +28397,7 @@
                         "type": "recurring",
                         "amount": 700,
                         "amount_display": "7.00",
+                        "per_seat": false,
                         "currency": "USD",
                         "interval": "month",
                         "interval_count": 1,
@@ -27984,6 +28658,7 @@
                     "description": "For small teams",
                     "price": 700,
                     "price_display": "7.00",
+                    "per_seat": false,
                     "currency": "USD",
                     "interval": "month",
                     "trial_days": 7,
@@ -27994,6 +28669,7 @@
                         "type": "recurring",
                         "amount": 700,
                         "amount_display": "7.00",
+                        "per_seat": false,
                         "currency": "USD",
                         "interval": "month",
                         "interval_count": 1,
@@ -28112,6 +28788,7 @@
                     "description": "For small teams",
                     "price": 700,
                     "price_display": "7.00",
+                    "per_seat": false,
                     "currency": "USD",
                     "interval": "month",
                     "trial_days": 7,
@@ -28122,6 +28799,7 @@
                         "type": "recurring",
                         "amount": 700,
                         "amount_display": "7.00",
+                        "per_seat": false,
                         "currency": "USD",
                         "interval": "month",
                         "interval_count": 1,
@@ -28191,6 +28869,27 @@
           "billing"
         ],
         "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
           {
             "name": "sort",
             "in": "query",
@@ -28281,6 +28980,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -28298,6 +29000,7 @@
                       "description": "For small teams",
                       "price": 700,
                       "price_display": "7.00",
+                      "per_seat": false,
                       "currency": "USD",
                       "interval": "month",
                       "trial_days": 7,
@@ -28308,6 +29011,7 @@
                           "type": "recurring",
                           "amount": 700,
                           "amount_display": "7.00",
+                          "per_seat": false,
                           "currency": "USD",
                           "interval": "month",
                           "interval_count": 1,
@@ -28432,6 +29136,7 @@
                         "description": "For small teams",
                         "price": 700,
                         "price_display": "7.00",
+                        "per_seat": false,
                         "currency": "USD",
                         "interval": "month",
                         "trial_days": 7,
@@ -28441,6 +29146,7 @@
                             "type": "recurring",
                             "amount": 700,
                             "amount_display": "7.00",
+                            "per_seat": false,
                             "currency": "USD",
                             "interval": "month",
                             "interval_count": 1,
@@ -31257,9 +31963,68 @@
     "/reports/logins": {
       "get": {
         "operationId": "getReportsLogins",
-        "summary": "GET /reports/logins",
+        "summary": "The logins by user and day: first, last, how many and the time connected (session.report)",
         "tags": [
           "auth"
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Start of the range (ISO 8601)"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "End of the range (ISO 8601)"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Only this user"
+            }
+          },
+          {
+            "name": "organization_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Multi-tenant mode: only the sessions of this company"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
         ],
         "security": [
           {
@@ -31288,6 +32053,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -31298,10 +32066,19 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "GET /reports/logins"
+                  "info": "The logins by user and day: first, last, how many and the time connected (session.report)",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -31630,6 +32407,27 @@
         "description": "Nobody sees the roles of their own level or higher (the super admin sees all). GET /roles/:code of one of those answers 404, as if it did not exist.",
         "parameters": [
           {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -31732,6 +32530,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -32704,6 +33505,27 @@
               "maxLength": 200,
               "description": "Text searched in the name of the company and the name and email of its owner (in single mode: of the user)"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
           }
         ],
         "security": [
@@ -32738,6 +33560,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -32752,6 +33577,7 @@
                       "id": 41,
                       "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
                       "plan_code": "pro",
+                      "quantity": null,
                       "status": "active",
                       "current_period_start": "2026-12-01T09:00:00.000Z",
                       "current_period_end": "2027-01-01T09:00:00.000Z",
@@ -32781,7 +33607,13 @@
                       "plan_name": "Pro"
                     }
                   ],
-                  "info": "Every subscription (admin), filtered by user_id, status, plan_code, organization_id or a text"
+                  "info": "Every subscription (admin), filtered by user_id, status, plan_code, organization_id or a text",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
@@ -32810,7 +33642,7 @@
         "tags": [
           "billing"
         ],
-        "description": "Multi-tenant mode: the body is { organization_id, plan_code, current_period_end? | forever? } and the plan goes to THAT company (its owner is recorded as the payer), never to the active company of the caller; without organization_id it is a 400. A route of the platform (the super admin, or a platform role outside every company, may name any company; anyone acting inside a company gets a 403). 404 when the company does not exist, 409 organization_closed when it is closed. The audit says via platform when the company is not the active one. Single mode: { user_id, plan_code, current_period_end? | forever? }. 2.1p.2: the plan is COMPLIMENTARY (the comped plans of Chargebee and Recurly): complimentary true, never charged, never past_due, no notice to pay, out of the revenue metrics. forever: true renews it by itself, free, each period until the platform ends it; current_period_end (a future date) ends it that day; with neither it ends at the end of one period of the plan. Both together, a date in the past or a forever that is not a boolean answer 400 with data.errors. When it ends the owner is on the default plan (the plan fit pauses what no longer fits). Each free period gives the credits of the plan. The current subscription of the owner ends now (a paid one counts as churn with reason admin). An agency in parent billing covers its workspaces with it.",
+        "description": "Multi-tenant mode: the body is { organization_id, plan_code, current_period_end? | forever? } and the plan goes to THAT company (its owner is recorded as the payer), never to the active company of the caller; without organization_id it is a 400. A route of the platform (the super admin, or a platform role outside every company, may name any company; anyone acting inside a company gets a 403). 404 when the company does not exist, 409 organization_closed when it is closed. The audit says via platform when the company is not the active one. Single mode: { user_id, plan_code, current_period_end? | forever? }. 2.1p.2: the plan is COMPLIMENTARY (the comped plans of Chargebee and Recurly): complimentary true, never charged, never past_due, no notice to pay, out of the revenue metrics. forever: true renews it by itself, free, each period until the platform ends it; current_period_end (a future date) ends it that day; with neither it ends at the end of one period of the plan. Both together, a date in the past or a forever that is not a boolean answer 400 with data.errors. When it ends the owner is on the default plan (the plan fit pauses what no longer fits). quantity (2.1r) gives that many seats with the plan, whatever its limit members says; without it the limit of the plan applies. Each free period gives the credits of the plan. The current subscription of the owner ends now (a paid one counts as churn with reason admin). An agency in parent billing covers its workspaces with it.",
         "requestBody": {
           "required": true,
           "content": {
@@ -32841,6 +33673,12 @@
                   "forever": {
                     "type": "boolean",
                     "description": "true: the complimentary plan has no end: a free period starts by itself after each one until the platform ends it (PUT /subscriptions/{id} status). Not with current_period_end. Added in 2.1p.2"
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000,
+                    "description": "The seats given with the plan: that many people fit, whatever its limit members says. Without it the limit of the plan applies. Added in 2.1r"
                   }
                 }
               },
@@ -32894,6 +33732,7 @@
                     "id": 41,
                     "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
                     "plan_code": "pro",
+                    "quantity": null,
                     "status": "active",
                     "current_period_start": "2026-12-01T09:00:00.000Z",
                     "current_period_end": "2027-01-01T09:00:00.000Z",
@@ -32953,7 +33792,7 @@
         "tags": [
           "billing"
         ],
-        "description": "Multi-tenant mode: a route of the platform. The super admin, or a platform role outside every company, changes the subscription of any company (the audit says via platform when it is not its active one); anyone acting inside a company gets a 403. status canceled or expired ends it now.",
+        "description": "Multi-tenant mode: a route of the platform. The super admin, or a platform role outside every company, changes the subscription of any company (the audit says via platform when it is not its active one); anyone acting inside a company gets a 403. status canceled or expired ends it now. plan_code and quantity (2.1r) change the plan (its price goes with it) and the seats of a COMPLIMENTARY subscription. On a paid one they answer 409 with data { reason: \"paid_subscription\", errors } and nothing changes: its owner changes them (POST /me/subscription/change or /seats) and they are charged, or the platform gives a complimentary plan (POST /subscriptions), which ends the paid one.",
         "parameters": [
           {
             "name": "id",
@@ -32973,7 +33812,7 @@
                 "properties": {
                   "plan_code": {
                     "type": "string",
-                    "description": "Another plan, by its code"
+                    "description": "Only for a complimentary subscription: another plan, by its code. The plan of a paid one changes with POST /me/subscription/change, which charges it: here it is a 409 paid_subscription"
                   },
                   "current_period_end": {
                     "type": "string",
@@ -32983,6 +33822,15 @@
                   "cancel_at_period_end": {
                     "type": "boolean",
                     "description": "true: it ends at current_period_end instead of renewing"
+                  },
+                  "quantity": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "maximum": 100000,
+                    "description": "Only for a complimentary subscription: the seats given with it (null: the limit members of the plan applies). The seats of a paid one change with POST /me/subscription/seats, which charges them: here it is a 409 paid_subscription. Added in 2.1r"
                   },
                   "status": {
                     "type": "string",
@@ -33042,6 +33890,7 @@
                     "id": 41,
                     "user_id": "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f",
                     "plan_code": "pro",
+                    "quantity": null,
                     "status": "active",
                     "current_period_start": "2026-12-01T09:00:00.000Z",
                     "current_period_end": "2027-01-01T09:00:00.000Z",
@@ -33105,7 +33954,7 @@
         "tags": [
           "billing"
         ],
-        "description": "A route of the platform (permission subscription.metrics_read; multi-tenant mode: the super admin, or a platform role outside every company; anyone acting inside a company gets a 403). Amounts are minor units BY CURRENCY ({ \"USD\": 12000, \"CRC\": 450000 }): amounts of different currencies are never added. mrr is what the next renewal of every active subscription charges, per month (a year is divided by 12), with the price the subscription is on now minus the recurring discount of its coupon and never minus its credit; a past_due subscription still in its grace days counts unless mrr_past_due is exclude; trials, paused companies and prepaid or lifetime prices do not. arr is mrr x 12. counts, plans and mrr are about NOW; the rest (new_subscriptions, trials_started, trials_converted, conversion_rate, churned, churned_by_reason, churn_rate, revenue) is about the range from..to (a date alone means the whole day in UTC; the default is the last 30 days; at most 366 days). series is the last 12 calendar months. The definitions (MRR, ARR, churn, conversion, revenue) are in \"Business metrics\" of the billing guide. A 400 names the field when from, to or mrr_past_due is wrong. Kept 60 seconds when the module cache is on.",
+        "description": "A route of the platform (permission subscription.metrics_read; multi-tenant mode: the super admin, or a platform role outside every company; anyone acting inside a company gets a 403). Amounts are minor units BY CURRENCY ({ \"USD\": 12000, \"CRC\": 450000 }): amounts of different currencies are never added. mrr is what the next renewal of every active subscription charges, per month (a year is divided by 12), with the price the subscription is on now (times its seats when it is per seat; paid_seats is their total) minus the recurring discount of its coupon and never minus its credit; a past_due subscription still in its grace days counts unless mrr_past_due is exclude; trials, paused companies and prepaid or lifetime prices do not. arr is mrr x 12. counts, plans and mrr are about NOW; the rest (new_subscriptions, trials_started, trials_converted, conversion_rate, churned, churned_by_reason, churn_rate, revenue) is about the range from..to (a date alone means the whole day in UTC; the default is the last 30 days; at most 366 days). series is the last 12 calendar months. The definitions (MRR, ARR, churn, conversion, revenue) are in \"Business metrics\" of the billing guide. A 400 names the field when from, to or mrr_past_due is wrong. Kept 60 seconds when the module cache is on.",
         "parameters": [
           {
             "name": "from",
@@ -33202,11 +34051,13 @@
                       "paused": 1
                     },
                     "complimentary_active": 2,
+                    "paid_seats": 0,
                     "plans": [
                       {
                         "plan_code": "pro",
                         "plan_name": "Pro",
                         "subscribers": 14,
+                        "paid_seats": 0,
                         "mrr": {
                           "USD": 9800
                         }
@@ -33215,6 +34066,7 @@
                         "plan_code": "business",
                         "plan_name": "Business",
                         "subscribers": 6,
+                        "paid_seats": 0,
                         "mrr": {
                           "USD": 2200,
                           "CRC": 450000
@@ -34428,9 +35280,41 @@
     "/uploads": {
       "get": {
         "operationId": "getUploads",
-        "summary": "GET /uploads",
+        "summary": "My uploads with their progress, the newest first",
         "tags": [
           "uploads"
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Only the uploads in this state"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
         ],
         "security": [
           {
@@ -34459,6 +35343,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -34469,10 +35356,19 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "GET /uploads"
+                  "info": "My uploads with their progress, the newest first",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -36664,9 +37560,32 @@
     "/usernotification/mine": {
       "get": {
         "operationId": "getUsernotificationMine",
-        "summary": "GET /usernotification/mine",
+        "summary": "My notifications (the bell of the front end), the newest first",
         "tags": [
           "notification"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
         ],
         "security": [
           {
@@ -36695,6 +37614,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -36705,10 +37627,19 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "GET /usernotification/mine"
+                  "info": "My notifications (the bell of the front end), the newest first",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -36963,7 +37894,7 @@
     "/users/{id}/sessions": {
       "get": {
         "operationId": "getUsersByIdSessions",
-        "summary": "GET /users/{id}/sessions",
+        "summary": "The sessions of a user, the newest first (session.read)",
         "tags": [
           "auth"
         ],
@@ -36974,6 +37905,27 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
             }
           }
         ],
@@ -37004,6 +37956,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -37014,7 +37969,13 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "GET /users/{id}/sessions"
+                  "info": "The sessions of a user, the newest first (session.read)",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
@@ -37392,6 +38353,27 @@
         ],
         "parameters": [
           {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -37475,6 +38457,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -37914,7 +38899,7 @@
     "/webhooks/endpoints/{id}/deliveries": {
       "get": {
         "operationId": "getWebhooksEndpointsByIdDeliveries",
-        "summary": "GET /webhooks/endpoints/{id}/deliveries",
+        "summary": "The deliveries of an endpoint, the newest first",
         "tags": [
           "webhooks"
         ],
@@ -37925,6 +38910,27 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
             }
           }
         ],
@@ -37955,6 +38961,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
                     }
                   }
                 },
@@ -37965,7 +38974,13 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "GET /webhooks/endpoints/{id}/deliveries"
+                  "info": "The deliveries of an endpoint, the newest first",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }
@@ -38298,7 +39313,7 @@
         "properties": {
           "reason": {
             "type": "string",
-            "description": "The stable code of a business rule that refused the request (invitation_used, last_owner...). Every 402 and every 429 of a quota or a rate limit has one: insufficient_credits (buy credits), quota_exceeded (402: change plan; 429: wait), rate_limited and provider_rate_limited (wait), seats_limit, feature_not_in_plan, client_workspaces_limit (change plan)"
+            "description": "The stable code of a business rule that refused the request (invitation_used, last_owner...). Every 402 and every 429 of a quota or a rate limit has one: insufficient_credits (buy credits), quota_exceeded (402: change plan; 429: wait), rate_limited and provider_rate_limited (wait), seats_limit (change plan, or buy seats when per_seat is true), feature_not_in_plan, client_workspaces_limit (change plan)"
           },
           "metric": {
             "type": "string",
@@ -38318,6 +39333,10 @@
             ],
             "format": "date-time",
             "description": "When the quota starts again (reason quota_exceeded); null when it never resets"
+          },
+          "per_seat": {
+            "type": "boolean",
+            "description": "Reason seats_limit: the plan is paid per seat, so more seats can be bought without changing it (POST /me/subscription/seats)"
           },
           "errors": {
             "type": "array",
@@ -40121,6 +41140,7 @@
             "required": [
               "plan_code",
               "price_id",
+              "quantity",
               "plan_name",
               "created_date"
             ],
@@ -40134,6 +41154,13 @@
                   "integer",
                   "null"
                 ]
+              },
+              "quantity": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "The seats chosen, for a price per seat (2.1r); the checkout sends it as quantity"
               },
               "plan_name": {
                 "type": "string"
@@ -40176,6 +41203,7 @@
         "required": [
           "code",
           "currency",
+          "quantity",
           "price",
           "discount_amount",
           "total",
@@ -40189,13 +41217,20 @@
           "currency": {
             "type": "string"
           },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The seats it was calculated with, on a per-seat price (null for the others). Added in 2.1r"
+          },
           "price": {
             "type": "integer",
-            "description": "The price before the coupon"
+            "description": "The price before the coupon (on a per-seat price: the total of the seats)"
           },
           "discount_amount": {
             "type": "integer",
-            "description": "What the coupon takes off the first charge"
+            "description": "What the coupon takes off the first charge: once over the total, never per seat"
           },
           "total": {
             "type": "integer",
@@ -40717,6 +41752,13 @@
               "null"
             ]
           },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "2.1r: the seats it pays (amount is already the total); in a change (purpose change), the seats after it, so more seats on the same price say 5 when 2 were added to 3. null when what it pays is not per seat"
+          },
           "subscription_id": {
             "type": [
               "integer",
@@ -40825,6 +41867,13 @@
               "null"
             ]
           },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The seats it pays (amount is already the total); null when what it pays is not per seat. Added in 2.1r"
+          },
           "subscription_id": {
             "type": [
               "integer",
@@ -40924,6 +41973,7 @@
         "required": [
           "plan_code",
           "price_id",
+          "quantity",
           "plan_name",
           "created_date"
         ],
@@ -40936,6 +41986,13 @@
               "integer",
               "null"
             ]
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The seats the person chose (null: none, or the price is not per seat). Added in 2.1r"
           },
           "plan_name": {
             "type": "string",
@@ -41093,7 +42150,8 @@
                   "type": "string"
                 },
                 "quantity": {
-                  "type": "integer"
+                  "type": "integer",
+                  "description": "The seats, in a plan paid per seat (amount is already their total); 1 in the other lines"
                 },
                 "amount": {
                   "type": "integer",
@@ -41210,6 +42268,7 @@
         "required": [
           "plan",
           "subscription",
+          "seats",
           "trial_available",
           "complimentary"
         ],
@@ -41233,6 +42292,17 @@
                 "type": "null"
               }
             ]
+          },
+          "seats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeatUse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The seats of the company; null when the app has no seats (single mode, or TENANCY.SEATS is off). Added in 2.1r"
           },
           "trial_available": {
             "type": "boolean",
@@ -41297,6 +42367,7 @@
           "id",
           "user_id",
           "plan_code",
+          "quantity",
           "status",
           "current_period_start",
           "current_period_end",
@@ -41326,6 +42397,13 @@
           },
           "plan_code": {
             "type": "string"
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The seats of the company: the ones it bought on a per-seat price, or the ones the platform gave with a complimentary plan. That many people fit (the limit members of the plan does not count). null: the plan is not by seat and its limit members applies. Added in 2.1r"
           },
           "status": {
             "type": "string",
@@ -41487,6 +42565,7 @@
           "id",
           "user_id",
           "plan_code",
+          "quantity",
           "status",
           "current_period_start",
           "current_period_end",
@@ -41520,6 +42599,13 @@
           },
           "plan_code": {
             "type": "string"
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The seats of the company: the ones it bought on a per-seat price, or the ones the platform gave with a complimentary plan. That many people fit (the limit members of the plan does not count). null: the plan is not by seat and its limit members applies. Added in 2.1r"
           },
           "status": {
             "type": "string",
@@ -41640,6 +42726,9 @@
                   "price_id",
                   "amount",
                   "amount_display",
+                  "per_seat",
+                  "total",
+                  "total_display",
                   "currency",
                   "type",
                   "interval",
@@ -41652,11 +42741,23 @@
                   },
                   "amount": {
                     "type": "integer",
-                    "description": "What one more period costs at this price, before a coupon. What the next period charges is subscription.next_charge (it can be the price of a downgrade that waits, minus the coupon and the credit)"
+                    "description": "The amount of the price: with per_seat true, of one person each period"
                   },
                   "amount_display": {
                     "type": "string",
                     "description": "The amount as a decimal text (\"190.00\")"
+                  },
+                  "per_seat": {
+                    "type": "boolean",
+                    "description": "true: the price is per person. Added in 2.1r"
+                  },
+                  "total": {
+                    "type": "integer",
+                    "description": "What one more period costs at this price (amount x the seats on a per-seat price, else the amount), before a coupon. What the next period charges is subscription.next_charge (it can be the price of a downgrade that waits, minus the coupon and the credit). Added in 2.1r"
+                  },
+                  "total_display": {
+                    "type": "string",
+                    "description": "The total as a decimal text"
                   },
                   "currency": {
                     "type": "string"
@@ -41702,6 +42803,7 @@
                 "required": [
                   "price_id",
                   "plan_code",
+                  "quantity",
                   "amount",
                   "discount",
                   "credit",
@@ -41720,9 +42822,16 @@
                     "type": "string",
                     "description": "The plan of that price"
                   },
+                  "quantity": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "The seats of the next period (null: the price is not per seat). Added in 2.1r"
+                  },
                   "amount": {
                     "type": "integer",
-                    "description": "The list price of the next period"
+                    "description": "The list price of the next period (on a per-seat price: the total of its seats)"
                   },
                   "discount": {
                     "type": "integer",
@@ -41776,6 +42885,7 @@
                   "price_id",
                   "plan_code",
                   "plan_name",
+                  "quantity",
                   "amount",
                   "amount_display",
                   "currency",
@@ -41785,7 +42895,7 @@
                 "properties": {
                   "price_id": {
                     "type": "integer",
-                    "description": "The price the subscription moves to"
+                    "description": "The price the subscription moves to (the one it has when only the seats change)"
                   },
                   "plan_code": {
                     "type": "string"
@@ -41793,9 +42903,16 @@
                   "plan_name": {
                     "type": "string"
                   },
+                  "quantity": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "description": "The seats it will have (null: the price is not per seat). Added in 2.1r"
+                  },
                   "amount": {
                     "type": "integer",
-                    "description": "What the new price charges each period"
+                    "description": "What it will charge each period (on a per-seat price: the total of those seats)"
                   },
                   "amount_display": {
                     "type": "string",
@@ -41882,6 +42999,8 @@
           "from_price_id",
           "to_price_id",
           "to_plan_code",
+          "from_quantity",
+          "to_quantity",
           "currency",
           "current_amount",
           "new_amount",
@@ -41893,6 +43012,7 @@
           "effective_at",
           "new_period_start",
           "new_period_end",
+          "added_seats_until",
           "over"
         ],
         "properties": {
@@ -41934,21 +43054,35 @@
           "currency": {
             "type": "string"
           },
+          "from_quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The seats it has now (null: its price is not per seat). Added in 2.1r"
+          },
+          "to_quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The seats it would have (null: the new price is not per seat). Added in 2.1r"
+          },
           "current_amount": {
             "type": "integer",
-            "description": "The price it is on"
+            "description": "What each period costs now (with its seats, on a per-seat price)"
           },
           "new_amount": {
             "type": "integer",
-            "description": "The new price"
+            "description": "What each period would cost (with the new seats, on a per-seat price)"
           },
           "credit": {
             "type": "integer",
-            "description": "The unused part of the current period"
+            "description": "The unused part of the current period (0 when only seats are added: that period goes on)"
           },
           "charge_now": {
             "type": "integer",
-            "description": "What the change charges at once (the same code as the change)"
+            "description": "What the change charges at once (the same code as the change). 0 also when it would be under PLANS.MIN_PRORATED_CHARGE, which no provider accepts"
           },
           "leftover_credit": {
             "type": "integer",
@@ -41966,11 +43100,21 @@
           },
           "new_period_start": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "The period the subscription has after the change (the same one when only seats are added)"
           },
           "new_period_end": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When new_amount is charged next"
+          },
+          "added_seats_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Only for more seats on the same price: charge_now pays the added seats until this date, and the billing date does not move. null for any other change. Added in 2.1r"
           }
         }
       },
@@ -41995,6 +43139,10 @@
               "$ref": "#/components/schemas/PlanFitOver"
             },
             "description": "Empty when it fits. The quotas of a period (*_per_month) never count"
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "2.1r: the seats it was measured with, when the request sent them: they take the place of the limit members of the plan"
           }
         }
       },
@@ -42004,6 +43152,7 @@
           "id",
           "user_id",
           "plan_code",
+          "quantity",
           "status",
           "current_period_start",
           "current_period_end",
@@ -42034,6 +43183,13 @@
           },
           "plan_code": {
             "type": "string"
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The seats of the company: the ones it bought on a per-seat price, or the ones the platform gave with a complimentary plan. That many people fit (the limit members of the plan does not count). null: the plan is not by seat and its limit members applies. Added in 2.1r"
           },
           "status": {
             "type": "string",
@@ -42156,12 +43312,24 @@
         "type": "object",
         "required": [
           "plan",
+          "seats",
           "metrics"
         ],
         "properties": {
           "plan": {
             "type": "string",
             "description": "The code of the plan"
+          },
+          "seats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeatUse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The seats of the company; null when the app has no seats (single mode, or TENANCY.SEATS is off). Added in 2.1r"
           },
           "metrics": {
             "type": "array",
@@ -43594,6 +44762,7 @@
           "plan_code",
           "plan_name",
           "subscription_status",
+          "seats",
           "owner",
           "owners_count",
           "kind",
@@ -43691,6 +44860,13 @@
               null
             ],
             "description": "null: no current subscription"
+          },
+          "seats": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "2.1r: the seats of its subscription (bought on a plan per seat, or given with a complimentary one): how many people fit. null: the limit members of the plan applies"
           },
           "credit_balance": {
             "type": [
@@ -44003,6 +45179,13 @@
               "null"
             ]
           },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "2.1r: the seats it pays (amount is already the total); in a change (purpose change), the seats after it, so more seats on the same price say 5 when 2 were added to 3. null when what it pays is not per seat"
+          },
           "subscription_id": {
             "type": [
               "integer",
@@ -44213,6 +45396,7 @@
           "type",
           "amount",
           "amount_display",
+          "per_seat",
           "currency",
           "interval",
           "interval_count",
@@ -44236,11 +45420,15 @@
           },
           "amount": {
             "type": "integer",
-            "description": "Minor units of the currency (700 = 7.00)"
+            "description": "Minor units of the currency (700 = 7.00). With per_seat true it is what ONE person costs each period: the charge is amount x seats"
           },
           "amount_display": {
             "type": "string",
             "description": "The amount as a decimal text (\"7.00\")"
+          },
+          "per_seat": {
+            "type": "boolean",
+            "description": "true: the price is per person; the company buys a number of seats (quantity) and that many people fit. Added in 2.1r"
           },
           "currency": {
             "type": "string",
@@ -44320,6 +45508,7 @@
           "name",
           "price",
           "price_display",
+          "per_seat",
           "currency",
           "trial_days",
           "prices",
@@ -44354,6 +45543,10 @@
           },
           "price_display": {
             "type": "string"
+          },
+          "per_seat": {
+            "type": "boolean",
+            "description": "Whether that first price is per person (see per_seat of each price)"
           },
           "currency": {
             "type": "string"
@@ -44588,6 +45781,7 @@
           "id",
           "user_id",
           "plan_code",
+          "quantity",
           "status",
           "current_period_start",
           "current_period_end",
@@ -44621,6 +45815,13 @@
           },
           "plan_code": {
             "type": "string"
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The seats of the company: the ones it bought on a per-seat price, or the ones the platform gave with a complimentary plan. That many people fit (the limit members of the plan does not count). null: the plan is not by seat and its limit members applies. Added in 2.1r"
           },
           "status": {
             "type": "string",
@@ -44801,6 +46002,7 @@
           "arr",
           "counts",
           "complimentary_active",
+          "paid_seats",
           "plans",
           "new_subscriptions",
           "trials_started",
@@ -44862,7 +46064,7 @@
           },
           "mrr": {
             "type": "object",
-            "description": "Monthly recurring revenue now: the price the next renewal charges (the current price minus the recurring discount of the coupon, never minus the credit), normalized to a month, of every active subscription and, with mrr_past_due include, every past_due one in its grace days. No trials, no paused ones, no prepaid or lifetime prices. By currency, in minor units: { \"USD\": 12000, \"CRC\": 450000 }. Amounts of different currencies are never added; {} when there is none",
+            "description": "Monthly recurring revenue now: the price the next renewal charges (the current price, times its seats when it is per seat, minus the recurring discount of the coupon, never minus the credit), normalized to a month, of every active subscription and, with mrr_past_due include, every past_due one in its grace days. No trials, no paused ones, no prepaid or lifetime prices. By currency, in minor units: { \"USD\": 12000, \"CRC\": 450000 }. Amounts of different currencies are never added; {} when there is none",
             "additionalProperties": {
               "type": "integer"
             }
@@ -44906,15 +46108,20 @@
             "type": "integer",
             "description": "The current complimentary subscriptions now (plans the platform gave with POST /subscriptions), not paused. They are not in counts, plans, mrr, new_subscriptions nor churn. Added in 2.1p.2"
           },
+          "paid_seats": {
+            "type": "integer",
+            "description": "The seats paid now: the sum of the seats of the subscriptions on a per-seat price (active and past_due, not paused, not complimentary). 0 when no plan is sold per seat. Added in 2.1r"
+          },
           "plans": {
             "type": "array",
-            "description": "By plan: the subscribers (active and past_due, not paused) and their mrr",
+            "description": "By plan: the subscribers (active and past_due, not paused), their paid seats and their mrr",
             "items": {
               "type": "object",
               "required": [
                 "plan_code",
                 "plan_name",
                 "subscribers",
+                "paid_seats",
                 "mrr"
               ],
               "properties": {
@@ -44930,6 +46137,10 @@
                 },
                 "subscribers": {
                   "type": "integer"
+                },
+                "paid_seats": {
+                  "type": "integer",
+                  "description": "The paid_seats of the plan. Added in 2.1r"
                 },
                 "mrr": {
                   "type": "object",
@@ -45076,6 +46287,7 @@
           "name",
           "price",
           "price_display",
+          "per_seat",
           "currency",
           "trial_days",
           "prices",
@@ -45107,6 +46319,10 @@
           },
           "price_display": {
             "type": "string"
+          },
+          "per_seat": {
+            "type": "boolean",
+            "description": "Whether that first price is per person (see per_seat of each price)"
           },
           "currency": {
             "type": "string"
@@ -45201,6 +46417,7 @@
           "type",
           "amount",
           "amount_display",
+          "per_seat",
           "currency",
           "interval",
           "interval_count",
@@ -45221,11 +46438,15 @@
           },
           "amount": {
             "type": "integer",
-            "description": "Minor units of the currency (700 = 7.00)"
+            "description": "Minor units of the currency (700 = 7.00). With per_seat true it is what ONE person costs each period: the charge is amount x seats"
           },
           "amount_display": {
             "type": "string",
             "description": "The amount as a decimal text (\"7.00\")"
+          },
+          "per_seat": {
+            "type": "boolean",
+            "description": "true: the price is per person; the company buys a number of seats (quantity) and that many people fit. Added in 2.1r"
           },
           "currency": {
             "type": "string",
@@ -45493,6 +46714,47 @@
           }
         }
       },
+      "SeatUse": {
+        "type": "object",
+        "required": [
+          "per_seat",
+          "quantity",
+          "limit",
+          "used",
+          "available"
+        ],
+        "properties": {
+          "per_seat": {
+            "type": "boolean",
+            "description": "true: the plan is paid per seat, so more can be bought (POST /me/subscription/seats)"
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The seats bought (or given with a complimentary plan); null: the plan is not by seat"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many people fit: quantity, or the limit members of the plan (null: no limit)"
+          },
+          "used": {
+            "type": "integer",
+            "description": "The seats in use now: active members plus pending invitations"
+          },
+          "available": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The free ones (null: no limit)"
+          }
+        }
+      },
       "PlanFitOver": {
         "type": "object",
         "required": [
@@ -45507,7 +46769,7 @@
           },
           "limit": {
             "type": "integer",
-            "description": "The limit of the plan"
+            "description": "The limit of the plan (the seats to buy, on a per-seat price)"
           },
           "used": {
             "type": "integer",
@@ -45530,11 +46792,14 @@
           "subscription_id",
           "from_price_id",
           "to_price_id",
+          "from_quantity",
+          "to_quantity",
           "kind",
           "status",
           "effective_at",
           "credit",
-          "charge"
+          "charge",
+          "added_seats_until"
         ],
         "properties": {
           "id": {
@@ -45550,7 +46815,22 @@
             ]
           },
           "to_price_id": {
-            "type": "integer"
+            "type": "integer",
+            "description": "The same as from_price_id when only the seats change"
+          },
+          "from_quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The seats before (null: that price is not per seat). Added in 2.1r"
+          },
+          "to_quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The seats after (null: that price is not per seat). Added in 2.1r"
           },
           "kind": {
             "type": "string",
@@ -45575,11 +46855,19 @@
           },
           "credit": {
             "type": "integer",
-            "description": "The unused part of the current period"
+            "description": "The unused part of the current period (0 when only seats are added)"
           },
           "charge": {
             "type": "integer",
             "description": "What is charged now"
+          },
+          "added_seats_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Only when seats are added on the same price: charge pays the added seats until this date, and the dates of the period do not move. null for any other change. Added in 2.1r"
           },
           "payment_id": {
             "type": [

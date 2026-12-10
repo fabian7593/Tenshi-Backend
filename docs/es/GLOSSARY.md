@@ -142,6 +142,9 @@ Reciprocal Rank Fusion (fusión de rangos recíprocos): una forma de combinar do
 ### Savepoint
 Punto de guardado: una marca dentro de una transacción a la que puedes volver sin perder toda la transacción. Las llamadas anidadas a `withTransaction` los usan. Mira [Transacciones y concurrencia](core/transactions-and-concurrency.md).
 
+### Seat
+Asiento: el lugar de una persona que puede entrar a una empresa: 5 asientos, 5 personas. Los miembros activos y las invitaciones pendientes usan uno cada uno. Un precio puede ser por asiento. Mira [Facturación](modules/billing.md#312-cobro-por-asiento-21r).
+
 ### Single-flight
 Una sola ejecución a la vez: cuando muchas peticiones piden a la vez el mismo valor que falta, solo una lo calcula y las demás esperan ese resultado. Mira [Caché](modules/cache.md).
 

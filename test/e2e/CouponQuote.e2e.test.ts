@@ -135,7 +135,7 @@ describeWithDb('e2e: coupon quote (reasons, no side effect, packs, rate limit)',
         const answer = await quote('quoter', `code=${code('ten').toLowerCase()}&price_id=${priceId}`);
         expect(answer.status).toBe(200);
         expect(answer.body.data).toEqual({
-            code: code('ten'), currency: 'USD', price: 1000, discount_amount: 100, total: 900,
+            code: code('ten'), currency: 'USD', quantity: null, price: 1000, discount_amount: 100, total: 900,
             discount: { type: 'percent', percent_off: 10, amount_off: null, duration: 'repeating', charges: 3 },
         });
         // Asking again, many times, changes nothing and creates no redemption

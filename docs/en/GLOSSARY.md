@@ -140,6 +140,9 @@ Reciprocal Rank Fusion: a way to merge two ranked lists (keyword and vector sear
 ### Savepoint
 A mark inside a transaction you can roll back to without losing the whole transaction. Nested `withTransaction` calls use them. See [Transactions and concurrency](core/transactions-and-concurrency.md).
 
+### Seat
+The place of one person who can enter a company: 5 seats, 5 people. Active members and pending invitations use one each. A price can be per seat. See [Billing](modules/billing.md#312-per-seat-billing-21r).
+
 ### Single-flight
 When many callers ask for the same missing value at once, only one computes it and the others wait for that result. See [Cache](modules/cache.md).
 

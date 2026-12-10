@@ -64,16 +64,21 @@ export function resolveLanguage(input: unknown): Language | null {
 /**
  * The languages an Accept-Language header asks for, the preferred first (by their q value, then their order), resolved and
  * without repeats. "pt-BR,pt;q=0.9,en;q=0.8" -> ["pt-BR", "en"]. An empty or broken header is [].
+ *
+ * A browser set to Traditional Chinese sends "zh-TW,zh;q=0.9": the bare "zh" is its own fallback, not a wish for Simplified Chinese,
+ * so it does not count when the header asks for a Traditional tag too (a "zh-CN" or "zh-Hans" written there still counts).
  */
 export function languagesOfHeader(header: unknown): Language[] {
     const text = String(Array.isArray(header) ? header.join(",") : header ?? "").slice(0, 1000);
     const asked = text.split(",").map((part, index) => {
         const [tag, ...params] = part.trim().split(";");
         const q = params.map(param => /^\s*q\s*=\s*([0-9.]+)\s*$/i.exec(param)?.[1]).find(value => value !== undefined);
-        return { language: resolveLanguage(tag), weight: q === undefined ? 1 : Number(q), index };
-    }).filter(item => item.language !== null && Number.isFinite(item.weight) && item.weight > 0);
-    asked.sort((a, b) => b.weight - a.weight || a.index - b.index);
-    return [...new Set(asked.map(item => item.language as Language))];
+        return { tag: tag.trim().toLowerCase(), language: resolveLanguage(tag), weight: q === undefined ? 1 : Number(q), index };
+    }).filter(item => Number.isFinite(item.weight) && item.weight > 0);
+    const traditional = asked.some(item => item.language === null && /^zh[-_]/.test(item.tag));
+    const wanted = asked.filter(item => item.language !== null && !(traditional && item.tag === "zh"));
+    wanted.sort((a, b) => b.weight - a.weight || a.index - b.index);
+    return [...new Set(wanted.map(item => item.language as Language))];
 }
 
 /** Joins whole sentences in [language]: with a space, or without one in Chinese and Japanese. Empty parts are left out. */

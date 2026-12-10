@@ -7,7 +7,7 @@ import { Subscription } from "@TenshiJS/entity/Subscription";
 import { subscriptionOf } from "@TenshiJS/billing/SubscriptionRepository";
 import { defaultPlanCode, getPlan, getPrice, planCatalog } from "@TenshiJS/billing/Plans";
 import { nextChargeOf } from "@TenshiJS/billing/NextCharge";
-import { formatMoney } from "@TenshiJS/i18n/Formats";
+import { formatMoney, formatNumber } from "@TenshiJS/i18n/Formats";
 import { joinSentences } from "@TenshiJS/i18n/Languages";
 import { textsFor } from "@TenshiJS/i18n/Texts";
 import { billingRecipients } from "@TenshiJS/builtin/notification/subscribers/BillingNotices";
@@ -20,7 +20,8 @@ import { SystemNotice, inEveryLanguage, noticeDate, noticeUsers } from "@TenshiJ
       SUBSCRIPTION_ACTIVATED   a purchase, or a free trial that became paid: "your plan is active" and the next payment.
                                A complimentary plan (given by the platform): "you have the plan", with its end and no word about payments
       SUBSCRIPTION_CHANGED     an upgrade (or a change) applied: the new plan from today; a downgrade scheduled: "it changes on {date}"
-                               (when that downgrade takes effect nothing more is sent: the notice of the schedule said it)
+                               (when that downgrade takes effect nothing more is sent: the notice of the schedule said it). On a plan paid
+                               per seat a change of seats says how many there were and how many there are or will be
       SUBSCRIPTION_CANCELED    canceled at the end of the period: active until {date}, and how to undo it
       SUBSCRIPTION_RESUMED     the cancel was undone: the plan goes on
       SUBSCRIPTION_ENDED       the plan ended (not renewed, a trial not paid, a gift that ended, canceled now): the default plan it is on now
@@ -128,6 +129,39 @@ export function changeScheduledNotice(fromPlan: string, toPlan: string, effectiv
             };
         }),
         payload: { subscription_id: subscriptionId, status: "scheduled", from_plan: fromPlan, to_plan: toPlan, effective_at: effectiveAt },
+        ...billingButton(billingUrl, "button.openBilling"),
+    };
+}
+
+/** 2.1r: the seats of the plan [planName] before and after a change that keeps the price. */
+export interface SeatsChange {
+    planName: string;
+    from: number;
+    to: number;
+}
+
+/** Another number of seats (2.1r): from today, or ([effectiveAt]) at the end of the period, when it can still be undone. */
+export function seatsChangedNotice(seats: SeatsChange, effectiveAt: string | null, timeZone: string, subscriptionId: number, billingUrl: string): SystemNotice {
+    return {
+        code: SUBSCRIPTION_NOTICES.CHANGED, type: "BILLING",
+        texts: inEveryLanguage(language => {
+            const variables = { plan: seats.planName, from: formatNumber(seats.from, language), to: formatNumber(seats.to, language) };
+            if (effectiveAt === null) {
+                return {
+                    subject: say(language, "seatsChanged.subject", variables),
+                    message: joinSentences(language, [say(language, "seatsChanged.message", variables), say(language, "seatsChanged.applies")]),
+                };
+            }
+            const date = noticeDate(effectiveAt, language, timeZone);
+            return {
+                subject: say(language, "seatsScheduled.subject", { ...variables, date }),
+                message: joinSentences(language, [say(language, "seatsScheduled.message", { ...variables, date }), say(language, "changeScheduled.undo")]),
+            };
+        }),
+        payload: {
+            subscription_id: subscriptionId, status: effectiveAt === null ? "applied" : "scheduled", from_plan: seats.planName, to_plan: seats.planName,
+            from_quantity: seats.from, to_quantity: seats.to, ...(effectiveAt === null ? {} : { effective_at: effectiveAt }),
+        },
         ...billingButton(billingUrl, "button.openBilling"),
     };
 }
@@ -310,6 +344,12 @@ export function registerSubscriptionNotices(bus: Pick<EventBus<TenshiEventMap>, 
         // Scheduled: the subscription is still on the old plan; applied: it is on the new one
         const scheduled = event.status === "scheduled";
         const current = await planName(event.planCode);
+        // 2.1r: the same price with another number of seats: the notice talks of the seats, the plan did not change
+        if (event.fromPriceId === event.toPriceId && typeof event.fromQuantity === "number" && typeof event.toQuantity === "number") {
+            await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
+                seatsChangedNotice({ planName: current, from: event.fromQuantity, to: event.toQuantity }, scheduled ? event.effectiveAt : null, timeZone(), event.subscriptionId, emailLink("billing")));
+            return;
+        }
         const fromPlan = await planNameOfPrice(event.fromPriceId, scheduled ? current : "");
         const toPlan = await planNameOfPrice(event.toPriceId, scheduled ? "" : current);
         if (toPlan === "") return;

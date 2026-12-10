@@ -1870,6 +1870,16 @@
           "access": "login"
         },
         {
+          "method": "POST",
+          "path": "/me/subscription/seats",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/subscription/seats/quote",
+          "access": "login"
+        },
+        {
           "method": "GET",
           "path": "/me/usage",
           "access": "login"

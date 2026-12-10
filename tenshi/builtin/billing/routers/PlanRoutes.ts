@@ -5,11 +5,11 @@ import { DELETED, PLAN_ADMIN, PLAN_CREATE_BODY, PLAN_EDIT_BODY } from "@TenshiJS
 
 /* The examples of the answers of these routes (the mock servers and the contract tests of a client use them). Amounts are minor units. */
 const PRICE = {
-    id: 12, plan_id: 3, type: "recurring", amount: 700, amount_display: "7.00", currency: "USD", interval: "month", interval_count: 1, period_count: null,
+    id: 12, plan_id: 3, type: "recurring", amount: 700, amount_display: "7.00", per_seat: false, currency: "USD", interval: "month", interval_count: 1, period_count: null,
     trial_days: 7, provider_price_ids: { stripe: "price_1Abc" }, status: "active", sort_order: 0,
 };
 const PLAN = {
-    id: 3, code: "pro", name: "Pro", description: "For small teams", price: 700, price_display: "7.00", currency: "USD", interval: "month", trial_days: 7,
+    id: 3, code: "pro", name: "Pro", description: "For small teams", price: 700, price_display: "7.00", per_seat: false, currency: "USD", interval: "month", trial_days: 7,
     prices: [PRICE], features: ["branding"], limits: [{ metric: "members", limit: 10, period: "lifetime" }, { metric: "exports_per_month", limit: 100, period: "month" }], credits: [{ type: "ai", credits: 100 }],
     is_default: false, is_public: true, status: "active", sort_order: 1,
 };
@@ -49,7 +49,7 @@ class PlanRoutes extends GenericRoutes {
 
         this.router.get(`${base}/get_all`, (req: Request, res: Response) => controller().list(this.handler(req, res, "getPlans")));
         this.describe("get", `${base}/get_all`, {
-            summary: "Every plan (also archived and private ones) with its prices and how many subscriptions use it", list: PLAN_LIST,
+            summary: "Every plan (also archived and private ones) with its prices and how many subscriptions use it", paged: true, list: PLAN_LIST,
             response: { type: "array", items: PLAN_ADMIN }, responseExample: [{ ...PLAN, active_subscribers: 12, trial_subscribers: 3 }],
         });
         this.router.get(`${base}/get`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getPlanById")));

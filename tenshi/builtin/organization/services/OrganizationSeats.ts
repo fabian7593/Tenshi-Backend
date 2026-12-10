@@ -2,9 +2,9 @@ import { EntityManager } from "typeorm";
 import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
-import { defaultPlanCode, getPlan, hasBetterPlan, limitOf } from "@TenshiJS/billing/Plans";
-import { coveringAgencyOf } from "@TenshiJS/tenancy/AgencyAccess";
-import { SubscriptionRepository } from "@TenshiJS/billing/SubscriptionRepository";
+import { hasBetterPlan } from "@TenshiJS/billing/Plans";
+import { ownerPlanOf } from "@TenshiJS/billing/OwnerPlan";
+import { SEATS_METRIC } from "@TenshiJS/billing/SeatPricing";
 import { registerLiveUsage } from "@TenshiJS/billing/LiveUsage";
 import { registerPlanFit } from "@TenshiJS/billing/PlanFit";
 import { Database } from "@TenshiJS/persistance/TypeORMConnection";
@@ -19,11 +19,11 @@ import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validation
 
     It is a no-op unless the app is multi-tenant, TENANCY.SEATS is on and the module billing is on; a plan without the limit
     "members" has no cap. A refused request answers 402 in the shape of the other limits: data { reason: "seats_limit",
-    metric: "members", limit, used, plan, upgrade_available }.
-*/
+    metric: "members", limit, used, plan, upgrade_available, per_seat }.
 
-/** The metric of the plan that sets the seats. */
-export const SEATS_METRIC = "members";
+    2.1r: on a plan paid per seat the limit is the number of seats the company bought (the quantity of its subscription), and the one of
+    the plan does not count; the same for a complimentary plan given with seats (see tenshi/billing/OwnerPlan.ts).
+*/
 
 export interface SeatsInfo {
     /** null: no cap */
@@ -35,6 +35,8 @@ export interface SeatsInfo {
     plan: string | null;
     /** Another plan for sale allows more seats */
     upgrade_available: boolean;
+    /** 2.1r: the plan is paid per seat: more of them can be bought without changing it */
+    per_seat: boolean;
 }
 
 /** The refusal of a seat: carries the numbers the answer shows (see OrganizationErrorRules). */
@@ -51,9 +53,12 @@ export function seatsEnforced(): boolean {
 
 /** The plan of [organizationId]: the one of its current subscription (or the one of the agency that covers it), else the default plan. */
 export async function planOf(organizationId: string): Promise<string | null> {
-    // 2.1l.2: a client workspace covered by its agency (billing "parent") has the plan of the agency
-    const current = await new SubscriptionRepository().currentOf((await coveringAgencyOf(organizationId)) ?? organizationId);
-    return current && (await getPlan(current.plan_code)) ? current.plan_code : defaultPlanCode();
+    return (await ownerPlanOf(organizationId)).code;
+}
+
+/** How many people fit in [organizationId]: the seats of its subscription, or the limit "members" of its plan (null: no cap). */
+export async function seatLimitOf(organizationId: string): Promise<number | null> {
+    return (await ownerPlanOf(organizationId)).limits[SEATS_METRIC] ?? null;
 }
 
 /** The active members and the pending invitations of a company now (two grouped counts, no row per member). */
@@ -68,11 +73,12 @@ async function seatCount(manager: EntityManager, organizationId: string): Promis
 /** The seats of a company now. */
 export async function seatsOf(manager: EntityManager, organizationId: string): Promise<SeatsInfo> {
     const { members, invitations } = await seatCount(manager, organizationId);
-    const plan = await planOf(organizationId);
-    const limit = await limitOf(plan, SEATS_METRIC);
+    const plan = await ownerPlanOf(organizationId);
+    const limit = plan.limits[SEATS_METRIC] ?? null;
     return {
-        limit, used: members + invitations, members, invitations, plan,
-        upgrade_available: limit !== null && await hasBetterPlan(plan, SEATS_METRIC),
+        limit, used: members + invitations, members, invitations, plan: plan.code,
+        upgrade_available: limit !== null && await hasBetterPlan(plan.code, SEATS_METRIC, limit),
+        per_seat: plan.perSeat,
     };
 }
 
@@ -102,8 +108,9 @@ export async function assertSeatFree(manager: EntityManager, organizationId: str
     await manager.query("SELECT id FROM organizations WHERE id = ? FOR UPDATE", [organizationId]);
     const seats = await seatsOf(manager, organizationId);
     if (seats.limit !== null && seats.used + adding > seats.limit) {
-        throw new SeatsLimitError(
-            `The plan "${seats.plan ?? ""}" allows ${seats.limit} members (active members plus pending invitations) and the organization has ${seats.used}: remove an invitation or a member, or move to a plan with more members`,
-            seats);
+        throw new SeatsLimitError(seats.per_seat
+            ? `The organization has ${seats.limit} seats and uses ${seats.used} (active members plus pending invitations): remove an invitation or a member, or buy more seats (POST /me/subscription/seats)`
+            : `The plan "${seats.plan ?? ""}" allows ${seats.limit} members (active members plus pending invitations) and the organization has ${seats.used}: remove an invitation or a member, or move to a plan with more members`,
+        seats);
     }
 }

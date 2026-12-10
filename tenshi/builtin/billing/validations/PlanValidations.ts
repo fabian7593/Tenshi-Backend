@@ -2,6 +2,7 @@ import { Request } from "@TenshiJS/modules/index";
 import { PRICE_INTERVALS, PRICE_TYPES } from "@TenshiJS/entity/PlanPrice";
 import { isCurrencyCode, isMinorAmount } from "@TenshiJS/payments/Money";
 import { PLAN_CODE } from "@TenshiJS/billing/Plans";
+import { MAX_SEAT_AMOUNT, seatPricingAvailable } from "@TenshiJS/billing/SeatPricing";
 import { RuleError } from "@TenshiJS/errors/RuleError";
 import { invalidFactory } from "@TenshiJS/errors/FieldErrors";
 
@@ -118,6 +119,8 @@ export interface PriceInput {
     planId?: number;
     type: "recurring" | "lifetime" | "prepaid";
     amount: number;
+    /** 2.1r: the amount is of one person per period */
+    perSeat: boolean;
     currency: string;
     interval: string | null;
     intervalCount: number;
@@ -130,7 +133,8 @@ export interface PriceInput {
 /**
  * POST /plan_price/add and PUT /plan_price/edit (of a price nobody used yet). The amount is a whole
  * number of minor units (never a decimal number); a recurring or prepaid price has an interval and
- * how many of them make a period; a prepaid one also how many periods one payment covers.
+ * how many of them make a period; a prepaid one also how many periods one payment covers. per_seat (2.1r): the amount is of one
+ * person; only where seats exist (see SeatPricing.ts) and never for a lifetime price.
  */
 export function parsePriceBody(body: any, creating: boolean): PriceInput {
     const type = body?.type ?? "recurring";
@@ -138,6 +142,12 @@ export function parsePriceBody(body: any, creating: boolean): PriceInput {
     if (body?.amount === undefined || body?.amount === null) throw invalid("amount", "required", "amount is required: a positive whole number of minor units (700 = 7.00), never a decimal number");
     if (!isMinorAmount(body?.amount) || body.amount <= 0) {
         throw invalid("amount", "invalid", "amount is required: a positive whole number of minor units (700 = 7.00), never a decimal number");
+    }
+    const perSeat = optionalFlag(body?.per_seat, "per_seat") ?? false;
+    if (perSeat) {
+        if (!seatPricingAvailable()) throw invalid("per_seat", "invalid", "per_seat needs seats: multi-tenant mode (TENANCY.MODE) with TENANCY.SEATS on");
+        if (type === "lifetime") throw invalid("per_seat", "invalid", "A lifetime price cannot be per seat: the seats are paid each period");
+        if (body.amount > MAX_SEAT_AMOUNT) throw invalid("amount", "out_of_range", `amount of one seat must be at most ${MAX_SEAT_AMOUNT}`, { min: 1, max: MAX_SEAT_AMOUNT });
     }
     const currency = typeof body?.currency === "string" ? body.currency.trim().toUpperCase() : "";
     if (currency === "") throw invalid("currency", "required", "currency must be an ISO 4217 code such as USD or CRC");
@@ -167,7 +177,7 @@ export function parsePriceBody(body: any, creating: boolean): PriceInput {
     const planId = creating ? wholeNumber(body?.plan_id, "plan_id", 1, 4_294_967_295) : undefined;
     if (creating && planId === undefined) throw invalid("plan_id", "required", "plan_id is required: the plan of the price");
     return {
-        planId, type, amount: body.amount, currency, interval, intervalCount, periodCount,
+        planId, type, amount: body.amount, perSeat, currency, interval, intervalCount, periodCount,
         trialDays: wholeNumber(body?.trial_days, "trial_days", 0, 366) ?? 0, providerPriceIds,
         sortOrder: wholeNumber(body?.sort_order, "sort_order", -1_000_000, 1_000_000) ?? 0,
     };

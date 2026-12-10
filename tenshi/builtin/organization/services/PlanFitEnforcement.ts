@@ -12,7 +12,7 @@ import { agencyEnabled } from "@TenshiJS/tenancy/AgencyAccess";
 import { markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
 import { UserSessionService } from "@TenshiJS/builtin/auth/services/UserSessionService";
 import { endAgencyTeamSessions } from "@TenshiJS/builtin/organization/services/AgencySessions";
-import { SEATS_METRIC, planOf, seatsEnforced } from "@TenshiJS/builtin/organization/services/OrganizationSeats";
+import { planOf, seatLimitOf, seatsEnforced } from "@TenshiJS/builtin/organization/services/OrganizationSeats";
 
 /*
     2.1p (A3, ADR 0031): what does not fit the plan of a company is PAUSED, never deleted. A voluntary downgrade is refused before
@@ -21,7 +21,7 @@ import { SEATS_METRIC, planOf, seatsEnforced } from "@TenshiJS/builtin/organizat
 
     reconcilePlanFit(organizationId) is the one entry, idempotent (it reads the state and fixes it; running it twice changes nothing):
 
-      1. seats (TENANCY.SEATS with billing): over the limit "members", the pending invitations are canceled first (the newest first), then
+      1. seats (TENANCY.SEATS with billing): over the limit "members" (2.1r: or the seats of the subscription, when it has them), the pending invitations are canceled first (the newest first), then
          members are suspended (the last who joined first; NEVER an owner: if only owners are over, they all stay). The suspension is the
          usual one (no seat, the sessions in the company end) with the motive suspended_reason = "plan_limit".
       2. client workspaces (an agency, TENANCY.SUB_ACCOUNTS with billing): over the limit "client_workspaces" (a plan without it allows
@@ -120,7 +120,7 @@ const emptyReport = (): PlanFitReport => ({ invitationsCanceled: 0, suspended: [
  */
 async function reconcileSeats(organizationId: string, sessions: UserSessionService, context: EventContext, report: PlanFitReport): Promise<void> {
     if (!seatsEnforced()) return;
-    const limit = await limitOf(await planOf(organizationId), SEATS_METRIC);
+    const limit = await seatLimitOf(organizationId);
     const ended = await withTransaction(async (manager) => {
         const locked: Array<{ name: string; status: string; paused_at: unknown }> = await manager.query(
             "SELECT name, status, paused_at FROM organizations WHERE id = ? AND is_deleted = 0 FOR UPDATE", [organizationId]);

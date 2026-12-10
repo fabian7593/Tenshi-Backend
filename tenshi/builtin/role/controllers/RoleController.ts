@@ -4,6 +4,9 @@ import { UserRepository, User} from "@TenshiJS/builtin/user";
 import { ConstFunctions, ConstHTTPRequest } from "@TenshiJS/consts/Const";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { actorOf, canManageLevel } from "@TenshiJS/rbac/RoleGuard";
+import { memoryListOf } from "@TenshiJS/helpers/RequestParams";
+import { ROLE_LIST } from "@TenshiJS/generics/CoreListSpecs";
+import { roleToResponse } from "@TenshiJS/builtin/role/dtos/RoleDTO";
 
 /**
  * GET /role/get_all (the route of Tenshi 1.x): the roles with their id, name and code. Since phase
@@ -25,9 +28,9 @@ export default class RoleController extends GenericController{
             if(await this.validateRole(reqHandler,  jwtData?.role, ConstFunctions.GET_ALL, httpExec) !== true){ return; }
 
             const actor = await actorOf(jwtData);
-            const roles = (await getPermissionService().roles()).filter(role => canManageLevel(actor, role.level))
-                .map(role => ({ id: role.id, name: role.name, code: role.code }));
-            return httpExec.successAction(roles, ConstHTTPRequest.GET_ALL_SUCCESS);
+            const visible = (await getPermissionService().roles()).filter(role => canManageLevel(actor, role.level));
+            const { rows, pagination } = memoryListOf(reqHandler.getRequest(), visible.map(role => roleToResponse(role)), ROLE_LIST);
+            return httpExec.successAction(rows.map(role => ({ id: role.id, name: role.name, code: role.code })), ConstHTTPRequest.GET_ALL_SUCCESS, pagination);
 
         }catch(error : any){
             return await httpExec.generalError(error, reqHandler.getMethod(), this.getControllerName());

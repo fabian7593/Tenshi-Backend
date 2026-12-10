@@ -489,6 +489,36 @@ Sources, read on 2026-12-07: Stripe [pause payment collection](https://docs.stri
 | `test/e2e/FakeCheckout.e2e.test.ts` | the checkout of the fake provider: the four buttons of `redirect`, "Pay once" then "Pay the next period", 3-D Secure, the token, a payment that is no longer waiting, the provider off, `frame-ancestors` |
 | `test/sandbox/Provider.sandbox.test.ts` | the real sandbox of one provider (off by default) |
 
+### 3.5 Per-seat prices at each provider (2.1r)
+
+A price can be per seat: the company buys 5 and pays `amount × 5` ([billing 3.12](billing.md#312-per-seat-billing-21r)). `payments.amount` is always the **total**, and `payments.quantity` says how many seats it paid, or, in a change, the seats the company has after it (`null` when the price is not per seat; migration `PaymentSeats`). The total comes from one function, `periodTotal`, so no adapter multiplies on its own.
+
+| Provider | A purchase or a renewal | What you set at the provider | A change of seats |
+|---|---|---|---|
+| **Stripe** (its subscription) | The seats go as the `quantity` of the line, and Stripe charges its price × the seats every period | The Stripe price costs **one seat** (per-unit, the normal one) | Tenshi charges the added seats for the time left, then updates only the quantity of the item (`items[0][quantity]`, `proration_behavior=none`): Stripe does not prorate it again, its billing date does not move, and its next renewal charges the new total |
+| **PayPal** `"automatic"` | The seats go as the `quantity` of the subscription | The PayPal plan costs **one seat** and is created with `quantity_supported: true` (PayPal's default is `false`). Without it the purchase answers `400` before anything is created, and `npm run tenshi config check -- --online` lists the plan | The PayPal subscription is **ended** and Tenshi renews by hand, as in any change (3.4) |
+| **PayPal** `"manual"`, **manual or transfer**, **fake** | One payment for the total | Nothing | One payment for the added seats |
+| **Tilopay** | Tenshi charges the total to the card on file (its API takes the amount, it has no field for a quantity) | Nothing | The added seats are charged to the card on file |
+
+**Charges of a few cents.** Adding a seat on the last day costs a few cents, and a provider refuses them: Stripe publishes a [minimum per currency](https://docs.stripe.com/currencies#minimum-and-maximum-charge-amounts) (0.50 USD, 10 MXN, 2.50 DKK...). Below `PLANS.MIN_PRORATED_CHARGE` ([CONFIGURATION](../CONFIGURATION.md)) Tenshi charges nothing and the change applies at once. The built-in amounts are the ones of Stripe where they are higher than 0.50; raise them when your provider asks for more.
+
+**With a coupon, a credit or a prorated change the provider opens no subscription.** A subscription of Stripe or PayPal always charges the price of **its** plan, so it is only opened when the charge is exactly the full total. Otherwise the customer pays once what the quote said, and Tenshi renews. Before 2.1r a purchase with a coupon opened the subscription anyway, so the provider charged more than the quote said, or the payment ended as `amount_mismatch`. The same rule covers what happens **later**: a coupon redeemed while the provider holds the subscription (also in a free trial), or a credit, ends the subscription at the provider, and a free trial that starts with a coupon is not given to it ([billing 3](billing.md)). The cost of the rule: that customer pays the next periods with the notice (one click) instead of automatically.
+
+*Which one do I choose?*
+
+| If... | Pick |
+|-------|------|
+| Your teams change size often and you want automatic renewals | Stripe (it changes the quantity in place) or Tilopay (Tenshi charges the total that applies) |
+| You already use PayPal `"automatic"` | Keep it for teams that rarely change; if they change often, `"manual"` avoids a subscription that ends at the first change |
+
+Sending the number of seats as the quantity of the subscription is the **standard** way: Stripe documents it for [per-seat licenses](https://docs.stripe.com/billing/subscriptions/quantities) and PayPal as the [quantity of a subscription](https://developer.paypal.com/docs/subscriptions/customize/change-quantity/). Sources, read on 2026-12-09: those two, Stripe [update a subscription](https://docs.stripe.com/api/subscriptions/update), [billing cycle](https://docs.stripe.com/billing/subscriptions/billing-cycle) and [currencies](https://docs.stripe.com/currencies), the PayPal [Subscriptions API](https://developer.paypal.com/docs/api/subscriptions/v1/) and the Tilopay [recurrent charge](https://tilopay.com/en/developers/api/cof/realizar-cobro).
+
+| File | Look for |
+|------|----------|
+| `test/unit/ProviderRecurring.test.ts` | the quantity at Stripe and at PayPal, the plan without `quantity_supported`, a change of seats with no second proration |
+| `test/e2e/ProviderChange.e2e.test.ts` | PayPal at the full price opens its subscription; with a coupon it is one payment of what was quoted; a free trial with a coupon, and a coupon redeemed later, with Stripe and PayPal |
+| `test/e2e/SeatBilling.e2e.test.ts` | more seats on a subscription Stripe renews: only the quantity changes there |
+
 ## 4. Why it was built this way
 
 - **Idempotency-Key is mandatory, not optional.** With an optional key, a client that forgets it gets a random key, and the "protection" does nothing exactly when it is needed (a retry after a timeout). Making it required turns a silent double charge into a loud `400` during development. Cost: every client must send a key. See [ADR 0005](../adr/0005-mandatory-idempotency-key.md) and the [glossary](../GLOSSARY.md#idempotency).

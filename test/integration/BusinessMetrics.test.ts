@@ -199,9 +199,9 @@ describeWithDb('Business metrics: MRR, counts, trials, churn by reason and reven
         const mine = after.plans.filter(plan => Object.values(planCodes).includes(plan.plan_code));
         const byCode = Object.fromEntries(mine.map(plan => [plan.plan_code, plan]));
         // a: s1 s2 s4 s5 s7 s8 s9 s10 s11 s13 = 10 subscribers (active and past_due, not paused); b: s3; c: t1 t2 t5
-        expect(byCode[planCodes.a]).toEqual({ plan_code: planCodes.a, plan_name: `Plan ${planCodes.a}`, subscribers: 10, mrr: { [CUR_A]: 6750 } });
-        expect(byCode[planCodes.b]).toEqual({ plan_code: planCodes.b, plan_name: `Plan ${planCodes.b}`, subscribers: 1, mrr: { [CUR_B]: 90000 } });
-        expect(byCode[planCodes.c]).toEqual({ plan_code: planCodes.c, plan_name: `Plan ${planCodes.c}`, subscribers: 3, mrr: { [CUR_A]: 0 } });
+        expect(byCode[planCodes.a]).toEqual({ plan_code: planCodes.a, plan_name: `Plan ${planCodes.a}`, subscribers: 10, paid_seats: 0, mrr: { [CUR_A]: 6750 } });
+        expect(byCode[planCodes.b]).toEqual({ plan_code: planCodes.b, plan_name: `Plan ${planCodes.b}`, subscribers: 1, paid_seats: 0, mrr: { [CUR_B]: 90000 } });
+        expect(byCode[planCodes.c]).toEqual({ plan_code: planCodes.c, plan_name: `Plan ${planCodes.c}`, subscribers: 3, paid_seats: 0, mrr: { [CUR_A]: 0 } });
         // The total of a currency is the sum of what its plans show
         expect(mine.reduce((sum, plan) => sum + (plan.mrr[CUR_A] ?? 0), 0)).toBe(after.mrr[CUR_A]);
     });
@@ -294,6 +294,38 @@ describeWithDb('Business metrics: MRR, counts, trials, churn by reason and reven
         expect(now.churned - was.churned).toBe(1);
         expect(now.revenue[CUR_A]).toBe(2500);
         expect(Object.keys(series[0])).toEqual(['month', 'new', 'churned', 'revenue']);
+    });
+
+    it('2.1r, a price per seat: the mrr is amount x seats (minus the coupon over that total), and paid_seats adds the seats that are paid', async () => {
+        const manager = await ds();
+        const CUR_SEATS = 'Z1C';
+        const team = `md-${run}`;
+        const planId = (await manager.getRepository(Plan).save(Object.assign(new Plan(), { code: team, name: 'Team', is_public: true }))).id;
+        planIds.push(planId);
+        const price = async (columns: Record<string, unknown>) => (await manager.getRepository(PlanPrice).save(Object.assign(new PlanPrice(),
+            { plan_id: planId, currency: CUR_SEATS, interval: 'month', interval_count: 1, type: 'recurring', per_seat: true, ...columns }))).id;
+        const month = await price({ amount: 700 });
+        const year = await price({ amount: 7200, interval: 'year' });
+        getPlanCatalog().invalidate();
+        const before = await metrics();
+        const on = (columns: Record<string, unknown>) => ({ plan_code: team, price_id: month, ...columns });
+        await sub('q1', on({ quantity: 5 }));
+        await sub('q2', on({ quantity: 5 }));
+        // Fewer seats that wait for the end of the period: the seats it pays now count
+        await sub('q3', on({ quantity: 3, scheduled_price_id: month, scheduled_quantity: 2 }));
+        await sub('q4', on({ price_id: year, quantity: 2 }));
+        await coupon('seats10', { percent_off: 10, duration: 'forever' }, user('q3'));
+        // None of these pays: paused, in its trial, and a gift with seats
+        await sub('q5', on({ quantity: 40, paused_at: day(-2) }));
+        await sub('q6', on({ quantity: 40, status: 'trialing' }));
+        await sub('q7', on({ quantity: 40, complimentary: true }));
+
+        const after = await metrics();
+        const mine = after.plans.find(plan => plan.plan_code === team);
+        // 2 x 35.00 + (21.00 - 2.10) + 2 x 72.00 / 12
+        expect(mine).toEqual({ plan_code: team, plan_name: 'Team', subscribers: 4, paid_seats: 15, mrr: { [CUR_SEATS]: 7000 + 1890 + 1200 } });
+        expect(after.mrr[CUR_SEATS]).toBe(10090);
+        expect(after.paid_seats - before.paid_seats).toBe(15);
     });
 
     it('the answer says what it is: the range, the tenancy and what a count counts', async () => {

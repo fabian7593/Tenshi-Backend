@@ -96,7 +96,7 @@ class OrganizationMemberRoutes extends GenericRoutes {
         this.describe("put", `${base}/edit`, {
             summary: "Change the role or the state of a member (its sessions in the organization end)",
             description: "Needs organization.member_manage. A suspended member gives its seat back, so bringing it back (status active) needs a free one in the plan: " +
-                "402 with reason seats_limit, metric members, limit, used (members and invitations), plan and upgrade_available when there is none (TENANCY.SEATS with the module billing).",
+                "402 with reason seats_limit, metric members, limit, used (members and invitations), plan, upgrade_available and per_seat (true: more seats can be bought, POST /me/subscription/seats) when there is none (TENANCY.SEATS with the module billing).",
             errors: [402],
             body: {
                 type: "object", minProperties: 1,

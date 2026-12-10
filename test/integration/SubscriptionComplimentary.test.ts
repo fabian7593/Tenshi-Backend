@@ -99,7 +99,7 @@ describeWithDb('Complimentary plans: never charged, forever / until a date / one
         const answer = subscriptionToResponse(await row(subscription.id));
         expect(answer).toEqual(expect.objectContaining({ complimentary: true, ends_at: null, renewal_notice_at: null, renews_automatically: false }));
         let refusal: string | null = null;
-        try { assertChangeAllowed(subscription, null, { id: 1 } as any); } catch (error: any) { refusal = error.code; }
+        try { assertChangeAllowed(subscription, null, { id: 1 } as any, null); } catch (error: any) { refusal = error.code; }
         expect(refusal).toBe('complimentary');
 
         // Inside the window of the notice to pay (and with a method Tenshi could charge): no notice
@@ -175,7 +175,7 @@ describeWithDb('Complimentary plans: never charged, forever / until a date / one
         expect(during.plans.find(plan => plan.plan_code === planCode)).toBeUndefined();
 
         const paid = await subscriptions.applyFreeCharge({ ownerId: user('buyer'), tenantId: null, userId: user('buyer') }, planCode, (await getPrice(prices.monthly))!,
-            'subscription', 900, null, undefined, null, { key: `${run}:buy`, hash: 'h', userId: user('buyer') });
+            null, 'subscription', 900, null, undefined, null, { key: `${run}:buy`, hash: 'h', userId: user('buyer') });
         await paid.events.publish();
         expect(paid.subscription!.id).not.toBe(gift.id);
         expect(paid.subscription).toEqual(expect.objectContaining({ complimentary: false, replaces_subscription_id: gift.id, status: 'active' }));

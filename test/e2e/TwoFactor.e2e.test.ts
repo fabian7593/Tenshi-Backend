@@ -130,15 +130,17 @@ describeWithDb('e2e: two-factor authentication with TOTP (setup, login challenge
         expect(wrong.status).toBe(401);
         // The next code of the app (the current one was used by the confirm: never twice)
         expect((await verify(first.body.data.challenge, used)).status).toBe(401);
-        const ok = await verify(first.body.data.challenge, codeAt(secret, 1));
+        // Kept, like [used]: computed again after the 30 s period rolls over, it would be a new and valid code
+        const next = codeAt(secret, 1);
+        const ok = await verify(first.body.data.challenge, next);
         expect(ok.status).toBe(200);
         expect(ok.body.data.access_token).toEqual(expect.any(String));
 
         // The challenge works once, and the same code never works again
-        expect((await verify(first.body.data.challenge, codeAt(secret, 1))).status).toBe(401);
+        expect((await verify(first.body.data.challenge, next)).status).toBe(401);
         const second = await login('login');
-        expect((await verify(second.body.data.challenge, codeAt(secret, 1))).status).toBe(401);
-        expect((await verify('not-a-challenge', codeAt(secret, 1))).status).toBe(401);
+        expect((await verify(second.body.data.challenge, next)).status).toBe(401);
+        expect((await verify('not-a-challenge', next)).status).toBe(401);
         expect((await api().post('/auth/2fa/verify').set('x-api-key', apiKey).send({ code: '123456' })).status).toBe(400);
         expect((await api().post('/auth/2fa/verify').set('x-api-key', apiKey).send({ challenge: 'x' })).status).toBe(400);
     });

@@ -3,6 +3,7 @@ import { Subscription } from "tenshi/entity/Subscription";
 import { SubscriptionChange } from "tenshi/entity/BillingRecords";
 import { CatalogPrice } from "tenshi/billing/PlanCatalog";
 import { getPrice } from "tenshi/billing/Plans";
+import { chargedSeats } from "tenshi/billing/SeatPricing";
 import { SubscriptionError } from "tenshi/billing/SubscriptionService";
 import { SubscriptionRepository } from "tenshi/billing/SubscriptionRepository";
 
@@ -15,6 +16,7 @@ import { SubscriptionRepository } from "tenshi/billing/SubscriptionRepository";
 
         plan_code, price_id   the plan it is on now (until the old end)
         scheduled_price_id    the price it already paid for the next period, and that takes the place of price_id at the old end
+        scheduled_quantity    the seats it already paid for (2.1r, a per-seat price), that take the place of quantity at the old end
         current_period_start  the old end (the change row "scheduled" has it as effective_at)
         current_period_end    the end of the paid period
 
@@ -33,10 +35,11 @@ export function scheduledChangePaid(subscription: Subscription, change: Pick<Sub
 
 /** What a subscription that paid its next period already has when a change of plan "now" asks for its credit. */
 export interface PaidAhead {
-    /** The period in course (the one that ends where the paid one starts): its price and its dates */
-    inCourse: { price: CatalogPrice; start: Date; end: Date };
-    /** The price of the period that is already paid */
+    /** The period in course (the one that ends where the paid one starts): its price, its seats (null: not per seat) and its dates */
+    inCourse: { price: CatalogPrice; quantity: number | null; start: Date; end: Date };
+    /** The price of the period that is already paid, and its seats (null: not per seat) */
     paid: CatalogPrice;
+    paidQuantity: number | null;
     /** The paid period is the one of a scheduled downgrade (a change waits for its start) */
     scheduledPaid: boolean;
 }
@@ -56,5 +59,8 @@ export async function paidAheadOf(subscription: Subscription, now: Date, reposit
     const scheduledPaid = scheduledChangePaid(subscription, await repository.scheduledChangeOf(subscription.id, manager));
     const paid = await getPrice(scheduledPaid ? subscription.scheduled_price_id : subscription.price_id);
     if (!paid || paid.type !== "recurring") throw refuse();
-    return { inCourse: { price, start: new Date(inCourse.period_start), end: new Date(inCourse.period_end) }, paid, scheduledPaid };
+    return {
+        inCourse: { price, quantity: chargedSeats(price, inCourse.quantity), start: new Date(inCourse.period_start), end: new Date(inCourse.period_end) },
+        paid, paidQuantity: chargedSeats(paid, scheduledPaid ? subscription.scheduled_quantity : subscription.quantity), scheduledPaid,
+    };
 }

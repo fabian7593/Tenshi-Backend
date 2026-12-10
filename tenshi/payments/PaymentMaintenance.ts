@@ -148,7 +148,7 @@ export class PaymentMaintenance {
         const periodEnd = new Date(subscription.current_period_end).toISOString();
         if (amount <= 0) {
             // The key is the end it renews: two runs of the job renew that period once
-            const { events } = await this.service.subscriptions.applyFreeCharge(owner, next.planCode, price, "renewal", discount, next.redemptionId, undefined, subscription.id,
+            const { events } = await this.service.subscriptions.applyFreeCharge(owner, next.planCode, price, next.quantity, "renewal", discount, next.redemptionId, undefined, subscription.id,
                 { key: `renewal:${subscription.id}:${periodEnd}`, hash: requestHash({ renewal: subscription.id, periodEnd }), userId: null });
             await events.publish();
             return;
@@ -156,7 +156,7 @@ export class PaymentMaintenance {
         await this.service.startPayment({
             userId: subscription.user_id, customer: { id: subscription.user_id, email: null },
             amount, currency: price.currency, description: `${plan.name} renewal`,
-            provider: subscription.provider, flow: "direct", purpose: "renewal", planCode: next.planCode, priceId: price.id,
+            provider: subscription.provider, flow: "direct", purpose: "renewal", planCode: next.planCode, priceId: price.id, quantity: next.quantity,
             organizationId: owner.tenantId, couponRedemptionId: next.redemptionId, discountAmount: discount,
             subscriptionId: subscription.id, paymentMethodToken: subscription.payment_method_ref, offSession: true,
             // A retry of a past_due subscription (B9) has its own key: renewal_attempts is the number of the retry

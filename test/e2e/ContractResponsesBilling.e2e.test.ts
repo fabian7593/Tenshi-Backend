@@ -383,7 +383,7 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
         const document: any = JSON.parse(require('fs').readFileSync(require('path').resolve(__dirname, '../../openapi.json'), 'utf8'));
         const typed: Array<[string, string]> = [
             ['get', '/plans'], ['get', '/me/subscription'], ['post', '/me/subscription'], ['post', '/me/subscription/cancel'], ['post', '/me/subscription/resume'], ['post', '/me/subscription/change/cancel'],
-            ['post', '/me/subscription/change'], ['get', '/me/subscription/change/quote'], ['get', '/me/usage'],
+            ['post', '/me/subscription/change'], ['get', '/me/subscription/change/quote'], ['post', '/me/subscription/seats'], ['get', '/me/subscription/seats/quote'], ['get', '/me/usage'],
             ['get', '/me/coupons'], ['get', '/me/coupons/quote'], ['post', '/me/coupons/redeem'],
             ['get', '/me/billing_details'], ['put', '/me/billing_details'],
             ['get', '/me/payments'], ['get', '/me/payments/{id}'], ['post', '/me/payments/{id}/confirm'], ['post', '/me/payments/{id}/cancel'], ['post', '/me/payments/{id}/proof'],

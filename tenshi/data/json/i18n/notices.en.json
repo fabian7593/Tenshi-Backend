@@ -54,6 +54,12 @@
     "changeScheduled.message": "You keep the {from} plan until {date}; then the {to} plan starts.",
     "changeScheduled.undo": "Changed your mind? You can undo the change on your billing page before that day.",
 
+    "seatsChanged.subject": "Seats on your {plan} plan: now {to}",
+    "seatsChanged.message": "The seats on your {plan} plan went from {from} to {to}.",
+    "seatsChanged.applies": "It applies from today.",
+    "seatsScheduled.subject": "Seats on your {plan} plan: {to} from {date}",
+    "seatsScheduled.message": "You keep {from} seats until {date}; then your {plan} plan has {to}.",
+
     "canceled.subject": "You canceled {plan}: it stays active until {date}",
     "canceled.message": "You canceled the {plan} plan. It stays active until {date}.",
     "canceled.messageThen": "You canceled the {plan} plan. It stays active until {date}; then your account moves to the {next} plan.",

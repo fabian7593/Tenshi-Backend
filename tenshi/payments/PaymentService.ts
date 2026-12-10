@@ -9,6 +9,7 @@ import { createHash, randomBytes } from "crypto";
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { User } from "tenshi/entity/User";
 import { isDuplicateKeyError } from "tenshi/queue/JobRepository";
+import { chargedSeats, periodTotal } from "tenshi/billing/SeatPricing";
 import { PendingEvents } from "tenshi/billing/BillingEvents";
 import { SubscriptionService } from "tenshi/billing/SubscriptionService";
 import { getPlan, getPrice, purchasePrice } from "tenshi/billing/Plans";
@@ -57,6 +58,8 @@ export interface StartPaymentInput {
     planCode?: string | null;
     /** The price of plan_prices it charges (its amount is [amount], set by the server) */
     priceId?: number | null;
+    /** 2.1r: the seats it pays, when that price is per seat ([amount] already is the total: see periodTotal) */
+    quantity?: number | null;
     /** B1, multi-tenant: the organization whose subscription it pays (the webhooks and jobs run inside it) */
     organizationId?: string | null;
     /** The coupon redemption applied, and what it took off the price (minor units) */
@@ -184,12 +187,21 @@ export class PaymentService {
     //   Start
     //*************************************** */
 
+    /** The name of the provider a request asks for: [asked], or PAYMENTS.DEFAULT_PROVIDER. */
+    private providerNameOf(asked: string | null | undefined): string {
+        const name = String(asked || ConfigManager.getInstance().getConfig().PAYMENTS.DEFAULT_PROVIDER || "").toLowerCase();
+        if (name === "") throw new PaymentError("invalid_request", "Name a payment provider (provider) or set PAYMENTS.DEFAULT_PROVIDER");
+        return name;
+    }
+
+    /** Whether the provider a request asks for renews its own subscriptions, always at its full price (Stripe, PayPal "automatic"). */
+    renewsByItself(asked: string | null | undefined): boolean {
+        return this.provider(this.providerNameOf(asked)).capabilities().subscriptions;
+    }
+
     async startPayment(input: StartPaymentInput): Promise<StartedPayment> {
         const config = ConfigManager.getInstance().getConfig().PAYMENTS;
-        const providerName = String(input.provider || config.DEFAULT_PROVIDER || "").toLowerCase();
-        if (providerName === "") {
-            throw new PaymentError("invalid_request", "Name a payment provider (provider) or set PAYMENTS.DEFAULT_PROVIDER");
-        }
+        const providerName = this.providerNameOf(input.provider);
         const provider = this.provider(providerName);
         const capabilities = provider.capabilities();
         // A renewal charged with a saved method has no checkout: its flow is "direct" whatever the flows of the provider (Tilopay has none)
@@ -238,7 +250,7 @@ export class PaymentService {
                 reference: newPaymentReference(), user_id: input.userId, amount: input.amount, currency: input.currency,
                 status: "pending", flow, provider: providerName, provider_payment_id: null, idempotency_key: key, request_hash: hash,
                 purpose: input.purpose, subscription_id: input.subscriptionId ?? null, plan_code: input.planCode ?? null,
-                price_id: input.priceId ?? null, organization_id: input.organizationId ?? null,
+                price_id: input.priceId ?? null, quantity: input.quantity ?? null, organization_id: input.organizationId ?? null,
                 coupon_redemption_id: input.couponRedemptionId ?? null, discount_amount: input.discountAmount ?? 0,
                 amount_refunded: 0, failure_reason: null, next_action: null,
                 metadata: input.metadata ? JSON.stringify(input.metadata) : null, succeeded_at: null,
@@ -258,6 +270,12 @@ export class PaymentService {
         const priceId = price?.providerPriceIds[providerName.toUpperCase()] || null;
         // Only the providers' own monthly or yearly subscriptions are renewed by them
         const interval = price?.interval === "month" || price?.interval === "year" ? price.interval : null;
+        // The seats the provider multiplies by its price (null: not a per-seat price)
+        const quantity = chargedSeats(price, input.quantity);
+        // A subscription of the provider charges ITS price (times the seats) now and every period: it is only opened when that is exactly this
+        // charge. With a coupon, a credit or the prorated part of a change the customer pays this amount once, and Tenshi renews the plan
+        const buysPlan = input.purpose === "subscription" || input.purpose === "renewal";
+        const atListPrice = price !== null && buysPlan && input.amount === periodTotal(price, quantity);
         let result;
         try {
             const request = {
@@ -266,11 +284,11 @@ export class PaymentService {
                 returnUrl: withReference(config.RETURN_URL, payment.reference), cancelUrl: withReference(config.CANCEL_URL, payment.reference),
                 paymentMethodToken: input.paymentMethodToken ?? null, manualMethod: input.manualMethod ?? null,
                 idempotencyKey: `payment:${payment.id}`, offSession: input.offSession === true,
-                setup: input.purpose === "trial_setup" ? { trialDays: price?.trialDays ?? 0, providerPriceId: priceId } : null,
-                subscription: plan && input.planCode && capabilities.subscriptions && priceId && interval && flow === "redirect"
-                    ? { planCode: input.planCode, providerPriceId: priceId, interval, trialDays: price?.trialDays ?? 0 } : null,
+                setup: input.purpose === "trial_setup" ? { trialDays: price?.trialDays ?? 0, providerPriceId: priceId, quantity } : null,
+                subscription: plan && input.planCode && capabilities.subscriptions && atListPrice && priceId && interval && flow === "redirect"
+                    ? { planCode: input.planCode, providerPriceId: priceId, interval, trialDays: price?.trialDays ?? 0, quantity } : null,
                 // What is bought renews: a provider that renews by itself needs its plan id, one that saves the card saves it first
-                recurring: price?.type === "recurring" && interval && (input.purpose === "subscription" || input.purpose === "renewal") && !input.offSession
+                recurring: price?.type === "recurring" && interval && buysPlan && (atListPrice || !capabilities.subscriptions) && !input.offSession
                     ? { interval } : null,
                 metadata: { ...(input.metadata ?? {}), tenshi_reference: payment.reference },
             };
@@ -396,7 +414,11 @@ export class PaymentService {
         await events.publish();
         if (outcome.changed && outcome.payment.purpose === "change" && outcome.payment.status === "succeeded" && outcome.payment.subscription_id) {
             // An upgrade was paid: a subscription the provider renews by itself must not go on charging the old price (PayPal: ended there)
-            await (await this.subscriptions.releaseProviderForChange(outcome.payment.subscription_id, context)).publish();
+            await (await this.subscriptions.releaseProviderForChange(outcome.payment.subscription_id, outcome.payment.id, context)).publish();
+        }
+        if (outcome.changed && state.providerSubscriptionId && outcome.payment.status === "succeeded" && outcome.payment.subscription_id) {
+            // A coupon redeemed while the checkout of the provider was open: its subscription would charge the full price next time
+            await (await this.subscriptions.releaseProviderForDiscount(await this.subscriptions.find(outcome.payment.subscription_id), context)).publish();
         }
         if (rejectedProviderSubscription !== null) {
             const rejected = rejectedProviderSubscription as { provider: string; id: string };

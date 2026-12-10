@@ -18,6 +18,7 @@ export interface ApiErrorData {
     metric: string;
     limit: number | null;
     resets_at: string | null;
+    per_seat: boolean;
     errors: Array<FieldError>;
 }
 
@@ -348,7 +349,7 @@ export interface SessionContext {
     tenancy: string;
     preferences: { locale: string; theme: string };
     sessions: { max_per_user: number; on_limit: string };
-    plan_intent: { plan_code: string; price_id: number | null; plan_name: string; created_date: string } | null;
+    plan_intent: { plan_code: string; price_id: number | null; quantity: number | null; plan_name: string; created_date: string } | null;
     consents_missing: Array<{ type: string; version: string }>;
 }
 
@@ -359,6 +360,7 @@ export interface MyCoupons {
 export interface CouponQuote {
     code: string;
     currency: string;
+    quantity: number | null;
     price: number;
     discount_amount: number;
     total: number;
@@ -457,6 +459,7 @@ export interface PaymentDetail {
     provider: string;
     purpose: string;
     plan_code: string | null;
+    quantity: number | null;
     subscription_id: number | null;
     amount_refunded: number;
     failure_reason: string | null;
@@ -478,6 +481,7 @@ export interface BillingPayment {
     provider: string;
     purpose: string;
     plan_code: string | null;
+    quantity: number | null;
     subscription_id: number | null;
     amount_refunded: number;
     failure_reason: string | null;
@@ -502,6 +506,7 @@ export interface PaymentProof {
 export interface PlanIntent {
     plan_code: string;
     price_id: number | null;
+    quantity: number | null;
     plan_name: string;
     created_date: string;
 }
@@ -532,6 +537,7 @@ export interface Receipt {
 export interface MySubscription {
     plan: Plan | null;
     subscription: CurrentSubscription | null;
+    seats: SeatUse | null;
     trial_available: boolean;
     complimentary: boolean;
     covered_by_agency: boolean;
@@ -547,6 +553,7 @@ export interface Subscription {
     id: number;
     user_id: string;
     plan_code: string;
+    quantity: number | null;
     status: string;
     current_period_start: string;
     current_period_end: string;
@@ -578,6 +585,7 @@ export interface CurrentSubscription {
     id: number;
     user_id: string;
     plan_code: string;
+    quantity: number | null;
     status: string;
     current_period_start: string;
     current_period_end: string;
@@ -596,9 +604,9 @@ export interface CurrentSubscription {
     complimentary: boolean;
     ends_at: string | null;
     created_date: string;
-    price: { price_id: number; amount: number; amount_display: string; currency: string; type: string; interval: string | null; interval_count: number } | null;
-    next_charge: { price_id: number; plan_code: string; amount: number; discount: number; credit: number; total: number; total_display: string; currency: string; interval: string | null; interval_count: number } | null;
-    scheduled_change: { price_id: number; plan_code: string; plan_name: string; amount: number; amount_display: string; currency: string; interval: string | null; applies_at: string } | null;
+    price: { price_id: number; amount: number; amount_display: string; per_seat: boolean; total: number; total_display: string; currency: string; type: string; interval: string | null; interval_count: number } | null;
+    next_charge: { price_id: number; plan_code: string; quantity: number | null; amount: number; discount: number; credit: number; total: number; total_display: string; currency: string; interval: string | null; interval_count: number } | null;
+    scheduled_change: { price_id: number; plan_code: string; plan_name: string; quantity: number | null; amount: number; amount_display: string; currency: string; interval: string | null; applies_at: string } | null;
     payment_method: { brand: string; last4: string | null; type: string } | null;
 }
 
@@ -611,6 +619,8 @@ export interface ChangeQuote {
     to_price_id: number;
     to_plan_code: string;
     currency: string;
+    from_quantity: number | null;
+    to_quantity: number | null;
     current_amount: number;
     new_amount: number;
     credit: number;
@@ -621,18 +631,21 @@ export interface ChangeQuote {
     effective_at: string;
     new_period_start: string;
     new_period_end: string;
+    added_seats_until: string | null;
 }
 
 export interface PlanFit {
     plan_code: string;
     fits: boolean;
     over: Array<PlanFitOver>;
+    quantity: number;
 }
 
 export interface ResumeResult {
     id: number;
     user_id: string;
     plan_code: string;
+    quantity: number | null;
     status: string;
     current_period_start: string;
     current_period_end: string;
@@ -656,6 +669,7 @@ export interface ResumeResult {
 
 export interface Usage {
     plan: string;
+    seats: SeatUse | null;
     metrics: Array<{ metric: string; period: string; limit: number | null; used: number; remaining: number | null; resets_at: string | null }>;
 }
 
@@ -877,6 +891,7 @@ export interface OrganizationListRow {
     plan_code: string | null;
     plan_name: string | null;
     subscription_status: string | null;
+    seats: number | null;
     credit_balance: number | null;
     owner: { id: string; name: string; email: string } | null;
     owners_count: number;
@@ -933,6 +948,7 @@ export interface PaymentAdminDetail {
     provider: string;
     purpose: string;
     plan_code: string | null;
+    quantity: number | null;
     subscription_id: number | null;
     amount_refunded: number;
     failure_reason: string | null;
@@ -953,6 +969,7 @@ export interface PlanPriceAdmin {
     type: string;
     amount: number;
     amount_display: string;
+    per_seat: boolean;
     currency: string;
     interval: string | null;
     interval_count: number;
@@ -976,6 +993,7 @@ export interface PlanAdmin {
     description: string | null;
     price: number;
     price_display: string;
+    per_seat: boolean;
     currency: string;
     interval: string | null;
     trial_days: number;
@@ -1013,6 +1031,7 @@ export interface SubscriptionRow {
     id: number;
     user_id: string;
     plan_code: string;
+    quantity: number | null;
     status: string;
     current_period_start: string;
     current_period_end: string;
@@ -1047,7 +1066,8 @@ export interface SubscriptionMetrics {
     arr: Record<string, unknown>;
     counts: { active: number; trialing: number; past_due: number; cancel_scheduled: number; paused: number };
     complimentary_active: number;
-    plans: Array<{ plan_code: string; plan_name: string | null; subscribers: number; mrr: Record<string, unknown> }>;
+    paid_seats: number;
+    plans: Array<{ plan_code: string; plan_name: string | null; subscribers: number; paid_seats: number; mrr: Record<string, unknown> }>;
     new_subscriptions: number;
     trials_started: number;
     trials_converted: number;
@@ -1067,6 +1087,7 @@ export interface Plan {
     description: string | null;
     price: number;
     price_display: string;
+    per_seat: boolean;
     currency: string;
     interval: string | null;
     trial_days: number;
@@ -1082,6 +1103,7 @@ export interface PlanPrice {
     type: string;
     amount: number;
     amount_display: string;
+    per_seat: boolean;
     currency: string;
     interval: string | null;
     interval_count: number;
@@ -1118,6 +1140,14 @@ export interface OrganizationCustomDomain {
     failed_checks: number;
 }
 
+export interface SeatUse {
+    per_seat: boolean;
+    quantity: number | null;
+    limit: number | null;
+    used: number;
+    available: number | null;
+}
+
 export interface PlanFitOver {
     metric: string;
     limit: number;
@@ -1131,11 +1161,14 @@ export interface SubscriptionChange {
     subscription_id: number;
     from_price_id: number | null;
     to_price_id: number;
+    from_quantity: number | null;
+    to_quantity: number | null;
     kind: string;
     status: string;
     effective_at: string;
     credit: number;
     charge: number;
+    added_seats_until: string | null;
     payment_id: number | null;
     created_date: string;
 }
@@ -1335,9 +1368,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/structured", options);
     }
 
-    /** GET /ai/usage */
-    getAiUsage(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/ai/usage");
+    /** My use of the AI, the newest first (the super admin sees every user, or one with user_id) */
+    getAiUsage(options?: { query?: { user_id?: string; page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/usage", options);
     }
 
     /** What the backend offers (before the sign-in) */
@@ -1451,7 +1484,7 @@ export class TenshiClient {
     }
 
     /** Create an account (the answer is the same whether the email already has one) */
-    postAuthRegister(options: { body: { email?: string; card_id?: number | null; first_name?: string; last_name?: string; user_name?: string | null; phone_number?: string | null; bio?: string | null; password?: string; gender?: string | null; birth_date?: string | null; country_iso_code?: string | null; city_name?: string | null; postal_code?: string | null; latitude?: number | null; longitude?: number | null; role_code?: string; language?: string | null; profile_picture_url?: string | null; is_active_from_email?: boolean; account_status?: string; is_deleted?: boolean; fail_login_number?: number; consents?: Array<{ type: string; version: string }>; plan_intent?: { plan_code: string; price_id: number | null } } }): Promise<ApiEnvelope<{ email: string }>> {
+    postAuthRegister(options: { body: { email?: string; card_id?: number | null; first_name?: string; last_name?: string; user_name?: string | null; phone_number?: string | null; bio?: string | null; password?: string; gender?: string | null; birth_date?: string | null; country_iso_code?: string | null; city_name?: string | null; postal_code?: string | null; latitude?: number | null; longitude?: number | null; role_code?: string; language?: string | null; profile_picture_url?: string | null; is_active_from_email?: boolean; account_status?: string; is_deleted?: boolean; fail_login_number?: number; consents?: Array<{ type: string; version: string }>; plan_intent?: { plan_code: string; price_id: number | null; quantity: number | null } } }): Promise<ApiEnvelope<{ email: string }>> {
         return this.request<ApiEnvelope<{ email: string }>>("POST", "/auth/register", options);
     }
 
@@ -1506,7 +1539,7 @@ export class TenshiClient {
     }
 
     /** Every coupon */
-    getCouponGetAll(options?: { query?: { sort?: string; order?: string; q?: string; status?: string; discount_type?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Coupon>> {
+    getCouponGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; status?: string; discount_type?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<Coupon>> {
         return this.request<ApiEnvelope<Coupon>>("GET", "/coupon/get_all", options);
     }
 
@@ -1665,9 +1698,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/examples/quota/export");
     }
 
-    /** GET /extractions */
-    getExtractions(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/extractions");
+    /** My text extractions, the newest first */
+    getExtractions(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/extractions", options);
     }
 
     /** Extract the text of a finished upload (PDF, DOCX, plain text) */
@@ -1695,9 +1728,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/health");
     }
 
-    /** GET /imports */
-    getImports(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/imports");
+    /** My CSV imports with their progress, the newest first */
+    getImports(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/imports", options);
     }
 
     /** Import the rows of a finished CSV upload with a registered importer */
@@ -1716,7 +1749,7 @@ export class TenshiClient {
     }
 
     /** The jobs of the queue, the newest first */
-    getJobs(options?: { query?: { sort?: string; order?: string; q?: string; status?: string; type?: string; queue?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
+    getJobs(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; status?: string; type?: string; queue?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/jobs", options);
     }
 
@@ -1836,7 +1869,7 @@ export class TenshiClient {
     }
 
     /** What a coupon would do to the first charge of a price or a pack of credits, changing nothing */
-    getMeCouponsQuote(options?: { query?: { code?: string; price_id?: number; pack_id?: number } }): Promise<ApiEnvelope<CouponQuote>> {
+    getMeCouponsQuote(options?: { query?: { code?: string; price_id?: number; quantity?: number; pack_id?: number } }): Promise<ApiEnvelope<CouponQuote>> {
         return this.request<ApiEnvelope<CouponQuote>>("GET", "/me/coupons/quote", options);
     }
 
@@ -1916,7 +1949,7 @@ export class TenshiClient {
     }
 
     /** My payments */
-    getMePayments(options?: { query?: { sort?: string; order?: string; q?: string; status?: string; provider?: string; flow?: string; currency?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<PaymentsList>> {
+    getMePayments(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; status?: string; provider?: string; flow?: string; currency?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<PaymentsList>> {
         return this.request<ApiEnvelope<PaymentsList>>("GET", "/me/payments", options);
     }
 
@@ -1951,7 +1984,7 @@ export class TenshiClient {
     }
 
     /** Keep the plan the person chose before paying (it replaces the one there was) */
-    putMePlanIntent(options: { body: { plan_code: string; price_id: number | null } }): Promise<ApiEnvelope<PlanIntent>> {
+    putMePlanIntent(options: { body: { plan_code: string; price_id: number | null; quantity: number | null } }): Promise<ApiEnvelope<PlanIntent>> {
         return this.request<ApiEnvelope<PlanIntent>>("PUT", "/me/plan_intent", options);
     }
 
@@ -1981,8 +2014,8 @@ export class TenshiClient {
     }
 
     /** My receipts (the organization's in multi-tenant mode), newest first */
-    getMeReceipts(): Promise<ApiEnvelope<ReceiptsList>> {
-        return this.request<ApiEnvelope<ReceiptsList>>("GET", "/me/receipts");
+    getMeReceipts(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<ReceiptsList>> {
+        return this.request<ApiEnvelope<ReceiptsList>>("GET", "/me/receipts", options);
     }
 
     /** One receipt in full: the seller, the buyer (the billing details when it was issued), the lines, the discount and the refunds made after */
@@ -1995,9 +2028,9 @@ export class TenshiClient {
         return this.request<unknown>("GET", "/me/receipts/pdf", options);
     }
 
-    /** GET /me/sessions */
-    getMeSessions(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/me/sessions");
+    /** My sessions, the newest first (current marks the one of this request) */
+    getMeSessions(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/me/sessions", options);
     }
 
     /** DELETE /me/sessions/{id} */
@@ -2011,7 +2044,7 @@ export class TenshiClient {
     }
 
     /** Start the payment of a plan (or its free trial) */
-    postMeSubscription(options: { headers: { "Idempotency-Key": string }; body: { plan_code: string; price_id: number; coupon_code: string; trial: boolean; provider: string; flow: string; payment_method_token: string; manual_method: string } }): Promise<ApiEnvelope<SubscribeResult>> {
+    postMeSubscription(options: { headers: { "Idempotency-Key": string }; body: { plan_code: string; price_id: number; quantity: number; coupon_code: string; trial: boolean; provider: string; flow: string; payment_method_token: string; manual_method: string } }): Promise<ApiEnvelope<SubscribeResult>> {
         return this.request<ApiEnvelope<SubscribeResult>>("POST", "/me/subscription", options);
     }
 
@@ -2021,7 +2054,7 @@ export class TenshiClient {
     }
 
     /** Change the plan: upgrade now (prorated charge) or downgrade at the end of the period */
-    postMeSubscriptionChange(options: { headers: { "Idempotency-Key": string }; body: { price_id: number; provider: string; flow: string; payment_method_token: string; manual_method: string } }): Promise<ApiEnvelope<ChangeResult>> {
+    postMeSubscriptionChange(options: { headers: { "Idempotency-Key": string }; body: { price_id: number; quantity: number; provider: string; flow: string; payment_method_token: string; manual_method: string } }): Promise<ApiEnvelope<ChangeResult>> {
         return this.request<ApiEnvelope<ChangeResult>>("POST", "/me/subscription/change", options);
     }
 
@@ -2031,12 +2064,12 @@ export class TenshiClient {
     }
 
     /** What a change of plan would do (up or down, what is charged now, the credit, the dates), changing nothing */
-    getMeSubscriptionChangeQuote(options?: { query?: { price_id?: number } }): Promise<ApiEnvelope<ChangeQuote>> {
+    getMeSubscriptionChangeQuote(options?: { query?: { price_id?: number; quantity?: number } }): Promise<ApiEnvelope<ChangeQuote>> {
         return this.request<ApiEnvelope<ChangeQuote>>("GET", "/me/subscription/change/quote", options);
     }
 
     /** Whether what the company has active fits a plan (its members and pending invitations, its client workspaces), changing nothing */
-    getMeSubscriptionFit(options?: { query?: { plan_code?: string } }): Promise<ApiEnvelope<PlanFit>> {
+    getMeSubscriptionFit(options?: { query?: { plan_code?: string; quantity?: number } }): Promise<ApiEnvelope<PlanFit>> {
         return this.request<ApiEnvelope<PlanFit>>("GET", "/me/subscription/fit", options);
     }
 
@@ -2048,6 +2081,16 @@ export class TenshiClient {
     /** Undo the scheduled cancel of the subscription (while its period has not ended); no payment is made */
     postMeSubscriptionResume(): Promise<ApiEnvelope<ResumeResult>> {
         return this.request<ApiEnvelope<ResumeResult>>("POST", "/me/subscription/resume");
+    }
+
+    /** Change the number of seats of a plan paid per seat: more now (prorated charge), fewer at the end of the period */
+    postMeSubscriptionSeats(options: { headers: { "Idempotency-Key": string }; body: { quantity: number; provider: string; flow: string; payment_method_token: string; manual_method: string } }): Promise<ApiEnvelope<ChangeResult>> {
+        return this.request<ApiEnvelope<ChangeResult>>("POST", "/me/subscription/seats", options);
+    }
+
+    /** What buying or giving back seats would do (what is charged now, the credit, the dates), changing nothing */
+    getMeSubscriptionSeatsQuote(options: { query: { quantity: number } }): Promise<ApiEnvelope<ChangeQuote>> {
+        return this.request<ApiEnvelope<ChangeQuote>>("GET", "/me/subscription/seats/quote", options);
     }
 
     /** The quotas of the plan: the limit, what is used, what is left and when it resets */
@@ -2291,12 +2334,12 @@ export class TenshiClient {
     }
 
     /** Assign a person of the agency to a client workspace */
-    postOrganizationClientsByIdAssignments(options: { params: { id: string }; body: { user_id: string } }): Promise<ApiEnvelope<Array<ClientAssignment>>> {
+    postOrganizationClientsByIdAssignments(options: { params: { id: string }; query?: { page?: number; size?: number }; body: { user_id: string } }): Promise<ApiEnvelope<Array<ClientAssignment>>> {
         return this.request<ApiEnvelope<Array<ClientAssignment>>>("POST", "/organization/clients/{id}/assignments", options);
     }
 
     /** Remove the assignment of a person: their sessions in that workspace end at once */
-    deleteOrganizationClientsByIdAssignments(options: { params: { id: string }; query: { user_id: string } }): Promise<ApiEnvelope<Array<ClientAssignment>>> {
+    deleteOrganizationClientsByIdAssignments(options: { params: { id: string }; query: { user_id: string; page?: number; size?: number } }): Promise<ApiEnvelope<Array<ClientAssignment>>> {
         return this.request<ApiEnvelope<Array<ClientAssignment>>>("DELETE", "/organization/clients/{id}/assignments", options);
     }
 
@@ -2381,7 +2424,7 @@ export class TenshiClient {
     }
 
     /** Every payment (the admin) */
-    getPayments(options?: { query?: { sort?: string; order?: string; q?: string; status?: string; provider?: string; flow?: string; currency?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<PaymentsList>> {
+    getPayments(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; status?: string; provider?: string; flow?: string; currency?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<PaymentsList>> {
         return this.request<ApiEnvelope<PaymentsList>>("GET", "/payments", options);
     }
 
@@ -2456,7 +2499,7 @@ export class TenshiClient {
     }
 
     /** Create a price of a plan (amounts in minor units) */
-    postPlanPriceAdd(options: { body: { plan_id: number; type: string; amount: number; currency: string; interval: string; interval_count: number; period_count: number; trial_days: number; provider_price_ids: Record<string, unknown> | null; sort_order: number } }): Promise<ApiEnvelope<PlanPriceAdmin>> {
+    postPlanPriceAdd(options: { body: { plan_id: number; type: string; amount: number; per_seat: boolean; currency: string; interval: string; interval_count: number; period_count: number; trial_days: number; provider_price_ids: Record<string, unknown> | null; sort_order: number } }): Promise<ApiEnvelope<PlanPriceAdmin>> {
         return this.request<ApiEnvelope<PlanPriceAdmin>>("POST", "/plan_price/add", options);
     }
 
@@ -2471,7 +2514,7 @@ export class TenshiClient {
     }
 
     /** Edit a price nobody used yet (409 otherwise: archive it and create another) */
-    putPlanPriceEdit(options: { body: { type: string; amount: number; currency: string; interval: string; interval_count: number; period_count: number; trial_days: number; provider_price_ids: Record<string, unknown> | null; sort_order: number } }): Promise<ApiEnvelope<PlanPriceAdmin>> {
+    putPlanPriceEdit(options: { body: { type: string; amount: number; per_seat: boolean; currency: string; interval: string; interval_count: number; period_count: number; trial_days: number; provider_price_ids: Record<string, unknown> | null; sort_order: number } }): Promise<ApiEnvelope<PlanPriceAdmin>> {
         return this.request<ApiEnvelope<PlanPriceAdmin>>("PUT", "/plan_price/edit", options);
     }
 
@@ -2501,7 +2544,7 @@ export class TenshiClient {
     }
 
     /** Every plan (also archived and private ones) with its prices and how many subscriptions use it */
-    getPlanGetAll(options?: { query?: { sort?: string; order?: string; q?: string; status?: string; is_public?: boolean } }): Promise<ApiEnvelope<Array<PlanAdmin>>> {
+    getPlanGetAll(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; status?: string; is_public?: boolean } }): Promise<ApiEnvelope<Array<PlanAdmin>>> {
         return this.request<ApiEnvelope<Array<PlanAdmin>>>("GET", "/plan/get_all", options);
     }
 
@@ -2655,9 +2698,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<{ access_token: string; refresh_token: string }>>("GET", "/refresh_token/{refreshToken}", options);
     }
 
-    /** GET /reports/logins */
-    getReportsLogins(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/reports/logins");
+    /** The logins by user and day: first, last, how many and the time connected (session.report) */
+    getReportsLogins(options?: { query?: { from?: string; to?: string; user_id?: string; organization_id?: string; page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/reports/logins", options);
     }
 
     /** Set a new password with the token of the forgot password email */
@@ -2671,7 +2714,7 @@ export class TenshiClient {
     }
 
     /** The global roles of a level lower than the caller's */
-    getRoles(options?: { query?: { sort?: string; order?: string; q?: string; level?: number; is_public?: boolean; is_default?: boolean; system_key?: string } }): Promise<ApiEnvelope<unknown>> {
+    getRoles(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; level?: number; is_public?: boolean; is_default?: boolean; system_key?: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/roles", options);
     }
 
@@ -2716,17 +2759,17 @@ export class TenshiClient {
     }
 
     /** Every subscription (admin), filtered by user_id, status, plan_code, organization_id or a text */
-    getSubscriptions(options?: { query?: { user_id?: string; status?: string; plan_code?: string; organization_id?: string; q?: string } }): Promise<ApiEnvelope<Array<SubscriptionRow>>> {
+    getSubscriptions(options?: { query?: { user_id?: string; status?: string; plan_code?: string; organization_id?: string; q?: string; page?: number; size?: number } }): Promise<ApiEnvelope<Array<SubscriptionRow>>> {
         return this.request<ApiEnvelope<Array<SubscriptionRow>>>("GET", "/subscriptions", options);
     }
 
     /** Give a complimentary plan to a company (multi-tenant) or a user (single): no payment, ever (admin) */
-    postSubscriptions(options: { body: { plan_code: string; organization_id: string; user_id: string; current_period_end: string; forever: boolean } }): Promise<ApiEnvelope<SubscriptionRow>> {
+    postSubscriptions(options: { body: { plan_code: string; organization_id: string; user_id: string; current_period_end: string; forever: boolean; quantity: number } }): Promise<ApiEnvelope<SubscriptionRow>> {
         return this.request<ApiEnvelope<SubscriptionRow>>("POST", "/subscriptions", options);
     }
 
     /** Change the plan, the end of the period, the cancel at period end or the status of a subscription (admin) */
-    putSubscriptionsById(options: { params: { id: string }; body: { plan_code: string; current_period_end: string; cancel_at_period_end: boolean; status: string } }): Promise<ApiEnvelope<SubscriptionRow>> {
+    putSubscriptionsById(options: { params: { id: string }; body: { plan_code: string; current_period_end: string; cancel_at_period_end: boolean; quantity: number | null; status: string } }): Promise<ApiEnvelope<SubscriptionRow>> {
         return this.request<ApiEnvelope<SubscriptionRow>>("PUT", "/subscriptions/{id}", options);
     }
 
@@ -2785,9 +2828,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/udc/types");
     }
 
-    /** GET /uploads */
-    getUploads(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/uploads");
+    /** My uploads with their progress, the newest first */
+    getUploads(options?: { query?: { status?: string; page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/uploads", options);
     }
 
     /** GET /uploads/{id} */
@@ -2890,9 +2933,9 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("PUT", "/usernotification/mark_read");
     }
 
-    /** GET /usernotification/mine */
-    getUsernotificationMine(): Promise<ApiEnvelope<unknown>> {
-        return this.request<ApiEnvelope<unknown>>("GET", "/usernotification/mine");
+    /** My notifications (the bell of the front end), the newest first */
+    getUsernotificationMine(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/usernotification/mine", options);
     }
 
     /** Mark all my notifications as read */
@@ -2910,8 +2953,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("PUT", "/users/{id}/role", options);
     }
 
-    /** GET /users/{id}/sessions */
-    getUsersByIdSessions(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+    /** The sessions of a user, the newest first (session.read) */
+    getUsersByIdSessions(options: { params: { id: string }; query?: { page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/users/{id}/sessions", options);
     }
 
@@ -2936,7 +2979,7 @@ export class TenshiClient {
     }
 
     /** The webhook endpoints */
-    getWebhooksEndpoints(options?: { query?: { sort?: string; order?: string; q?: string; is_active?: boolean; user_id?: string } }): Promise<ApiEnvelope<unknown>> {
+    getWebhooksEndpoints(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; is_active?: boolean; user_id?: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/webhooks/endpoints", options);
     }
 
@@ -2960,8 +3003,8 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("DELETE", "/webhooks/endpoints/{id}", options);
     }
 
-    /** GET /webhooks/endpoints/{id}/deliveries */
-    getWebhooksEndpointsByIdDeliveries(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+    /** The deliveries of an endpoint, the newest first */
+    getWebhooksEndpointsByIdDeliveries(options: { params: { id: string }; query?: { page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/webhooks/endpoints/{id}/deliveries", options);
     }
 

@@ -17,7 +17,7 @@ import { BillingRuleError, parsePlanBody, parsePriceBody, rowIdOf } from "@Tensh
 function adminPrice(price: CatalogPrice): Record<string, unknown> {
     return {
         id: price.id, plan_id: price.planId, type: price.type, amount: price.amount, amount_display: toDecimalString(price.amount, price.currency),
-        currency: price.currency, interval: price.interval, interval_count: price.intervalCount, period_count: price.periodCount,
+        per_seat: price.perSeat, currency: price.currency, interval: price.interval, interval_count: price.intervalCount, period_count: price.periodCount,
         trial_days: price.trialDays, provider_price_ids: price.providerPriceIds, status: price.status, sort_order: price.sortOrder,
     };
 }

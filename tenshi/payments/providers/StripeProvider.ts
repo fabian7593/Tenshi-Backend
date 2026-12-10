@@ -18,6 +18,9 @@ import {
                  webhook payment_intent.succeeded confirms it.
       redirect   a Checkout Session (Stripe's hosted page). With a plan that has PROVIDER_PRICE_IDS.STRIPE
                  it is a Checkout Session in subscription mode: Stripe renews it by itself (invoice.paid).
+                 A per-seat price (2.1r) sends its seats as the quantity of the line: Stripe charges unit price x quantity every period
+                 ("10 uses incurs a cost of 10 times the base price", https://docs.stripe.com/billing/subscriptions/quantities, read on
+                 2026-12-09).
                  To save a card for a free trial without charging (PLANS.TRIAL_PAYMENT_METHOD "start") the same session
                  gets subscription_data[trial_period_days] and payment_method_collection=always: it completes with
                  payment_status "no_payment_required", and Stripe charges the first period when the trial ends.
@@ -213,7 +216,8 @@ export class StripeProvider implements IPaymentProvider {
             success_url: input.returnUrl,
             cancel_url: input.cancelUrl,
             client_reference_id: input.reference,
-            "line_items[0][quantity]": "1",
+            // In subscription mode Stripe multiplies its price by the seats; in payment mode the amount already is the total
+            "line_items[0][quantity]": String((priceId ? (input.setup ?? input.subscription)?.quantity : null) ?? 1),
             ...this.metadata(input),
         };
         if (input.customer.email) form.customer_email = input.customer.email;
@@ -482,7 +486,8 @@ export class StripeProvider implements IPaymentProvider {
     /**
      * Phase 2.1n, a change of plan of a subscription Stripe renews. Without it Stripe would go on charging the OLD price at the end of the
      * period (more than the customer chose after a downgrade, less after an upgrade).
-     *   Same interval: the item is re-priced in place, POST /v1/subscriptions/:id { items[0][id], items[0][price], proration_behavior=none }.
+     *   Same interval: the item is re-priced in place, POST /v1/subscriptions/:id { items[0][id], items[0][price], items[0][quantity],
+     *     proration_behavior=none }. A change of seats (2.1r) is the same call with another quantity: Stripe would prorate it too.
      *     "If you don't want to prorate, set the proration_behavior option to none": nothing is charged or credited now (Tenshi charges the
      *     difference of an upgrade itself; a downgrade starts at the end of the period) and the next invoice is the new price. With the same
      *     interval the billing date does not move. No approval of the customer is needed.
@@ -491,7 +496,7 @@ export class StripeProvider implements IPaymentProvider {
      *   Another interval (monthly to yearly, or the other way), a price with no Stripe price, or a subscription without its item: Stripe
      *     would reset the billing date and charge the whole new price at once, even with proration_behavior=none, so the subscription is
      *     ENDED at Stripe and Tenshi renews by hand at the new price (never charged twice for the same days).
-     * https://docs.stripe.com/billing/subscriptions/change-price and https://docs.stripe.com/api/subscriptions/update (read on 2026-12-07)
+     * https://docs.stripe.com/billing/subscriptions/change-price and https://docs.stripe.com/api/subscriptions/update (read on 2026-12-07; the quantity on 2026-12-09)
      */
     async changeRecurringPlan(input: ChangeRecurringInput): Promise<ChangeRecurringResult> {
         const path = `/v1/subscriptions/${encodeURIComponent(input.providerSubscriptionId)}`;
@@ -508,9 +513,9 @@ export class StripeProvider implements IPaymentProvider {
             && Math.max(1, Number(recurring.interval_count) || 1) === Math.max(1, input.interval.count);
         if (!item?.id || !sameInterval) return ended();
         const form: Record<string, string> = {};
-        // Already on that price (a retry, or an undo that finds it unchanged): the item is left as it is
-        if (item.price?.id !== input.providerPlanId) {
-            Object.assign(form, { "items[0][id]": String(item.id), "items[0][price]": input.providerPlanId, "items[0][quantity]": "1" });
+        // Already on that price with those seats (a retry, or an undo that finds it unchanged): the item is left as it is
+        if (item.price?.id !== input.providerPlanId || (Number(item.quantity) || 1) !== input.quantity) {
+            Object.assign(form, { "items[0][id]": String(item.id), "items[0][price]": input.providerPlanId, "items[0][quantity]": String(input.quantity) });
         }
         const at = input.nextBillingAt ? Math.floor(input.nextBillingAt.getTime() / 1000) : 0;
         if (at > Math.floor(this.now() / 1000) + 60) form.trial_end = String(at);

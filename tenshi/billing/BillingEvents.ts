@@ -47,6 +47,7 @@ export function subscriptionEvent(subscription: Subscription, context: EventCont
         status: subscription.status,
         periodEnd: new Date(subscription.current_period_end).toISOString(),
         ...(subscription.complimentary ? { complimentary: true } : {}),
+        ...(subscription.quantity !== null && subscription.quantity !== undefined ? { quantity: Number(subscription.quantity) } : {}),
         context,
     };
 }

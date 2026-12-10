@@ -184,7 +184,7 @@ describeSandbox(`sandbox: ${name}`, () => {
             // Stripe re-prices in place when the second price renews like the first (same interval); otherwise it ends the subscription
             const second = env('TENSHI_SANDBOX_STRIPE_PRICE_ID_2');
             if (second === '') { say('SKIPPED: needs TENSHI_SANDBOX_STRIPE_PRICE_ID_2 (a monthly price, like the first)'); return; }
-            const changed = await provider.changeRecurringPlan!({ providerSubscriptionId: state.subscriptionId, providerPlanId: second, when: 'next_cycle',
+            const changed = await provider.changeRecurringPlan!({ providerSubscriptionId: state.subscriptionId, providerPlanId: second, quantity: 1, when: 'next_cycle',
                 interval: { unit: 'month', count: 1 }, nextBillingAt: null, returnUrl: `${BASE}/return`, cancelUrl: `${BASE}/cancel` });
             say(`Stripe answered ended=${changed.ended} (expected false: the item now has ${second}; look at the subscription in the dashboard)`);
             expect(changed.ended).toBe(false);
@@ -192,7 +192,7 @@ describeSandbox(`sandbox: ${name}`, () => {
         }
         // PayPal: every change of plan ends its subscription (Tenshi renews by hand from then on). Step 5 already ended it, so this
         // also proves that ending one already over at PayPal is a success (PayPal refuses the second cancel; the provider reads it)
-        const ended = await provider.changeRecurringPlan!({ providerSubscriptionId: state.subscriptionId, providerPlanId: null, when: 'next_cycle',
+        const ended = await provider.changeRecurringPlan!({ providerSubscriptionId: state.subscriptionId, providerPlanId: null, quantity: 1, when: 'next_cycle',
             interval: { unit: 'month', count: 1 }, nextBillingAt: null, returnUrl: `${BASE}/return`, cancelUrl: `${BASE}/cancel` });
         say('PayPal answered ended=true: the subscription shows CANCELLED in the dashboard');
         expect(ended).toEqual({ approvalUrl: null, ended: true });

@@ -51,5 +51,9 @@ export function problemsOf(value: unknown, schema: any, where = '$'): string[] {
 export function responseProblems(body: unknown, pathName: string, method: string, status = '200'): string[] {
     const schema = document.paths?.[pathName]?.[method]?.responses?.[status]?.content?.['application/json']?.schema;
     if (!schema) return [`openapi.json has no schema for ${method.toUpperCase()} ${pathName} ${status}`];
-    return problemsOf(body, schema);
+    const problems = problemsOf(body, schema);
+    // The pagination block of a list is in the answer and in the contract, or in neither
+    const answered = (body as any)?.pagination !== undefined;
+    if (answered !== (schema.properties?.pagination !== undefined)) problems.push(`$.pagination: ${answered ? 'answered, and the contract does not say it' : 'the contract says it and the answer has none'}`);
+    return problems;
 }

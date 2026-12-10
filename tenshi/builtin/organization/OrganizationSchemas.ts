@@ -35,13 +35,14 @@ export const ORGANIZATION = namedSchema("OrganizationDetail", {
 export const ORGANIZATION_LIST_ROW = namedSchema("OrganizationListRow", {
     type: "object",
     required: ["id", "name", "status", "created_by", "closed_date", "closing_at", "suspended_at", "suspended_reason", "created_date", "updated_date",
-               "members_count", "plan_code", "plan_name", "subscription_status", "owner", "owners_count", "kind", "agency", "paused"],
+               "members_count", "plan_code", "plan_name", "subscription_status", "seats", "owner", "owners_count", "kind", "agency", "paused"],
     properties: {
         ...ORGANIZATION_FIELDS,
         members_count: { type: "integer", description: "Active members" },
         plan_code: maybeText("The plan it is on (the default plan when it has no subscription)"),
         plan_name: maybeText(),
         subscription_status: { type: ["string", "null"], enum: ["trialing", "active", "past_due", null], description: "null: no current subscription" },
+        seats: { type: ["integer", "null"], description: "2.1r: the seats of its subscription (bought on a plan per seat, or given with a complimentary one): how many people fit. null: the limit members of the plan applies" },
         credit_balance: { type: ["integer", "null"], description: "Credits left; only present when the credits module is on (null: it never had a wallet)" },
         owner: {
             type: ["object", "null"], required: ["id", "name", "email"],

@@ -87,10 +87,11 @@ const FIELD_ERROR_SCHEMA: JsonSchema = {
 const ERROR_DATA_SCHEMA: JsonSchema = {
     type: "object",
     properties: {
-        reason: { type: "string", description: "The stable code of a business rule that refused the request (invitation_used, last_owner...). Every 402 and every 429 of a quota or a rate limit has one: insufficient_credits (buy credits), quota_exceeded (402: change plan; 429: wait), rate_limited and provider_rate_limited (wait), seats_limit, feature_not_in_plan, client_workspaces_limit (change plan)" },
+        reason: { type: "string", description: "The stable code of a business rule that refused the request (invitation_used, last_owner...). Every 402 and every 429 of a quota or a rate limit has one: insufficient_credits (buy credits), quota_exceeded (402: change plan; 429: wait), rate_limited and provider_rate_limited (wait), seats_limit (change plan, or buy seats when per_seat is true), feature_not_in_plan, client_workspaces_limit (change plan)" },
         metric: { type: "string", description: "The quota that was spent (reason quota_exceeded, seats_limit, client_workspaces_limit)" },
         limit: { type: ["integer", "null"], description: "The limit of that quota in the plan" },
         resets_at: { type: ["string", "null"], format: "date-time", description: "When the quota starts again (reason quota_exceeded); null when it never resets" },
+        per_seat: { type: "boolean", description: "Reason seats_limit: the plan is paid per seat, so more seats can be bought without changing it (POST /me/subscription/seats)" },
         errors: { type: "array", items: { $ref: "#/components/schemas/FieldError" }, description: "One entry per field that is wrong, for a validation" },
     },
     additionalProperties: true,
@@ -346,7 +347,7 @@ function operationOf(route: DocumentedRoute, context: BuildContext): Record<stri
     if (route.creditAction !== null) operation["x-credit-action"] = route.creditAction;
     if (route.transactional) operation["x-transactional"] = true;
     // What the route says its answer looks like (describe({ responseExample })); the rest of the examples are made at the end
-    context.responseExamples.set(operationId, { data: route.description?.responseExample, paged: route.paged || route.listSpec !== null });
+    context.responseExamples.set(operationId, { data: route.description?.responseExample, paged: route.paged });
     return operation;
 }
 

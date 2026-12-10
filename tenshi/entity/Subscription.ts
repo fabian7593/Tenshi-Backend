@@ -49,6 +49,13 @@ export class Subscription {
   @Column({ type: "int", unsigned: true, nullable: true, default: null })
   price_id: number | null;
 
+  /**
+   * 2.1r: the seats of the company: what it bought on a per-seat price, or what the platform gave with a complimentary plan. This number is
+   * its limit of members (the one of the plan does not count). null = the plan is not sold by seat (tenshi/billing/SeatPricing.ts)
+   */
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  quantity: number | null;
+
   /** A prepaid subscription ends here (it does not renew by itself); null for the others */
   @Column({ type: "datetime", nullable: true, default: null })
   expires_at: Date | null;
@@ -76,6 +83,10 @@ export class Subscription {
   /** A change to a cheaper price that waits for the end of the period */
   @Column({ type: "int", unsigned: true, nullable: true, default: null })
   scheduled_price_id: number | null;
+
+  /** 2.1r: the seats of that change (fewer seats keep scheduled_price_id on the same price); null = its price is not per seat */
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  scheduled_quantity: number | null;
 
   /** What is left of a prorated credit, in minor units of its price (used on the next charges) */
   @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })

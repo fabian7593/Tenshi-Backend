@@ -23,6 +23,10 @@ export class PlanIntent {
   @Column({ type: "int", unsigned: true, nullable: true, default: null })
   price_id: number | null;
 
+  /** 2.1r: the seats the person chose, for a per-seat price (null: it chose none, or the price is not per seat) */
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  quantity: number | null;
+
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
   created_date: Date;
 

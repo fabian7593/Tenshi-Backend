@@ -99,7 +99,7 @@ describe('migration files', () => {
         // loaded only when the module is on or installed
         expect(loadMigrationClasses(coreModuleMigrationsDir('payments')).map(m => m.name))
             .toEqual(['Payments1795478400820', 'PaymentIdempotency1795478401100', 'PaymentPrices1795478401505', 'Receipts1795478403740', 'RevenueIndexes1795478403790',
-                'ReceiptLanguage1795478404410']);
+                'ReceiptLanguage1795478404410', 'PaymentSeats1795478404510']);
         expect(loadMigrationClasses(coreModuleMigrationsDir('udc')).map(m => m.name))
             .toEqual(['UnitDynamicCentral1795478400130', 'UdcTypesAndMetadata1795478401200']);
         expect(loadMigrationClasses(VECTOR_SAMPLE_MIGRATIONS_DIR).map(m => m.name)).toEqual(['SemanticNotesSample1795478400300']);

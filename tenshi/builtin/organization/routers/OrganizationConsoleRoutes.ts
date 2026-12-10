@@ -57,7 +57,7 @@ class OrganizationConsoleRoutes extends GenericRoutes {
             responseExample: {
                 id, name: "Example Inc.", status: "suspended", created_by: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", closed_date: null, closing_at: null,
                 suspended_at: "2026-12-10T08:00:00.000Z", suspended_reason: "Chargeback under review", created_date: "2026-01-15T10:30:00.000Z", updated_date: "2026-12-10T08:00:00.000Z",
-                members_count: 4, plan_code: "pro", plan_name: "Pro", subscription_status: "active", credit_balance: 120,
+                members_count: 4, plan_code: "pro", plan_name: "Pro", subscription_status: "active", seats: null, credit_balance: 120,
                 owner: { id: "7d1b0a52-3c1e-4f5a-9d1e-0a1b2c3d4e5f", name: "Ana Rojas", email: "ana.rojas@example.com" }, owners_count: 1, kind: "standard", agency: null, paused: false,
             },
         });

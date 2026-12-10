@@ -2,7 +2,7 @@
  * Feature flags (FEATURE_FLAGS and the features of the plans), the requireFeature middleware, the
  * registry of user preferences, and the defaults of the 2c-2 sections for older configuration files.
  */
-import ConfigManager, { applyEnvOverrides, normalizeConfig, DEFAULT_WEBHOOK_EVENTS } from '@TenshiJS/config/ConfigManager';
+import ConfigManager, { applyEnvOverrides, normalizeConfig, DEFAULT_MIN_PRORATED_CHARGE, DEFAULT_WEBHOOK_EVENTS } from '@TenshiJS/config/ConfigManager';
 import { enabledFeatures, isFeatureEnabled, isFeatureEnabledForUser, planCodeOf, rolloutBucket, setPlanFeaturesSource, setPlanResolver } from '@TenshiJS/features/FeatureFlags';
 import { requireFeature } from '@TenshiJS/middlewares/FeatureFlagMiddleware';
 import { channelAllowed, checkPreference, PreferenceRegistry, preferenceRegistry, registerPreference } from '@TenshiJS/preferences/PreferenceRegistry';
@@ -157,7 +157,10 @@ describe('2c-2 configuration: safe defaults for older files, and the environment
         expect(old.FEATURE_FLAGS).toEqual({});
         expect(old.PREFERENCES).toEqual({ LANGUAGES: ['en', 'es', 'pt-BR', 'zh-CN', 'ja'], THEMES: ['system', 'light', 'dark'] });
         // The plans live in the database; PLANS keeps only the policies of billing
-        expect(old.PLANS).toEqual({ GRACE_DAYS: 3, CACHE_CHECK_SECONDS: 1, DOWNGRADE_AT_PERIOD_END: true, EXPIRY_NOTICE_DAYS: 7, TIMEZONE: 'UTC', RETRY_DAYS: [1, 2], TRIAL_NOTICE_DAYS: 3, TRIAL_PER_OWNER_ACCOUNT: true, TRIAL_PAYMENT_METHOD: 'end', RENEWAL_NOTICE_DAYS: 7, MAINTENANCE_INTERVAL_MINUTES: 60, INTENT_TTL_DAYS: 7 });
+        expect(old.PLANS).toEqual({ GRACE_DAYS: 3, CACHE_CHECK_SECONDS: 1, DOWNGRADE_AT_PERIOD_END: true, EXPIRY_NOTICE_DAYS: 7, TIMEZONE: 'UTC', RETRY_DAYS: [1, 2], TRIAL_NOTICE_DAYS: 3, TRIAL_PER_OWNER_ACCOUNT: true, TRIAL_PAYMENT_METHOD: 'end', RENEWAL_NOTICE_DAYS: 7, MAINTENANCE_INTERVAL_MINUTES: 60, INTENT_TTL_DAYS: 7,
+            MIN_PRORATED_CHARGE: DEFAULT_MIN_PRORATED_CHARGE });
+        // The minimum of Stripe where it is more than 50 minor units; every other currency takes DEFAULT
+        expect(DEFAULT_MIN_PRORATED_CHARGE).toEqual(expect.objectContaining({ DEFAULT: 50, MXN: 1000, AED: 200 }));
         expect(old.PAYMENTS).toEqual(expect.objectContaining({ PROVIDERS: {}, DEFAULT_CURRENCY: 'USD', ALLOW_TEST_MODE: false }));
         expect(old.HTTP_REQUEST.REQUEST_WITHOUT_JWT).toEqual(expect.arrayContaining(['/plans', '/payments/webhooks/:provider']));
         expect(old.HTTP_REQUEST.REQUEST_WITHOUT_API_KEY).toContain('/payments/webhooks/:provider');
@@ -170,7 +173,8 @@ describe('2c-2 configuration: safe defaults for older files, and the environment
             WEBHOOKS: { BLOCK_PRIVATE_NETWORKS: 'false', ALLOWED_HOSTS: 'A.example.com, b.example.com', EVENTS: 'payment.succeeded' },
             FEATURE_FLAGS: { on: true, off: false, big: { ENABLED: 'yes', PERCENTAGE: 150 }, bad: { ENABLED: true, PERCENTAGE: 'x' }, list: 'nonsense' },
             PREFERENCES: { LANGUAGES: [], THEMES: [] },
-            PLANS: { CATALOG: { pro: { PRICE: '700' } }, GRACE_DAYS: '5', DOWNGRADE_AT_PERIOD_END: 'false', TIMEZONE: 'Mars/Olympus' },
+            PLANS: { CATALOG: { pro: { PRICE: '700' } }, GRACE_DAYS: '5', DOWNGRADE_AT_PERIOD_END: 'false', TIMEZONE: 'Mars/Olympus',
+                     MIN_PRORATED_CHARGE: { default: 0, crc: '30000', MXN: -5, dollars: 10, GBP: 30.9 } },
             MODULES: { payments: true }, PAYMENTS: { DEFAULT_PROVIDER: ' FAKE ', DEFAULT_CURRENCY: 'crc', PROVIDERS: { stripe: { ENABLED: 1, SECRET_KEY: 'k' } } },
         });
         expect(config2.QUEUE).toEqual(expect.objectContaining({ CONCURRENCY: 50, POLL_INTERVAL_MS: 50, LEASE_SECONDS: 5 }));
@@ -184,7 +188,9 @@ describe('2c-2 configuration: safe defaults for older files, and the environment
         expect(config2.FEATURE_FLAGS.list.ENABLED).toBe(false);
         expect(config2.PREFERENCES).toEqual({ LANGUAGES: ['en'], THEMES: ['system'] });
         // An old CATALOG is not part of the configuration any more (the start imports it once); an unknown time zone is UTC
-        expect(config2.PLANS).toEqual({ GRACE_DAYS: 5, CACHE_CHECK_SECONDS: 1, DOWNGRADE_AT_PERIOD_END: false, EXPIRY_NOTICE_DAYS: 7, TIMEZONE: 'UTC', RETRY_DAYS: [1, 2], TRIAL_NOTICE_DAYS: 3, TRIAL_PER_OWNER_ACCOUNT: true, TRIAL_PAYMENT_METHOD: 'end', RENEWAL_NOTICE_DAYS: 7, MAINTENANCE_INTERVAL_MINUTES: 60, INTENT_TTL_DAYS: 7 });
+        expect(config2.PLANS).toEqual({ GRACE_DAYS: 5, CACHE_CHECK_SECONDS: 1, DOWNGRADE_AT_PERIOD_END: false, EXPIRY_NOTICE_DAYS: 7, TIMEZONE: 'UTC', RETRY_DAYS: [1, 2], TRIAL_NOTICE_DAYS: 3, TRIAL_PER_OWNER_ACCOUNT: true, TRIAL_PAYMENT_METHOD: 'end', RENEWAL_NOTICE_DAYS: 7, MAINTENANCE_INTERVAL_MINUTES: 60, INTENT_TTL_DAYS: 7,
+            // What the project says goes over the built-in minimums; what is not a currency or an amount is left out
+            MIN_PRORATED_CHARGE: { ...DEFAULT_MIN_PRORATED_CHARGE, DEFAULT: 0, CRC: 30000, GBP: 30 } });
         expect(config2.PAYMENTS).toEqual(expect.objectContaining({ DEFAULT_PROVIDER: 'fake', DEFAULT_CURRENCY: 'CRC' }));
         expect(config2.MODULES.payments).toBe(true);
         expect(config2.PAYMENTS).not.toHaveProperty('ENABLED');

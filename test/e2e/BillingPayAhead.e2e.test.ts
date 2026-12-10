@@ -32,6 +32,7 @@ import { requiredConsents } from '../support/consents';
       - pay early with a scheduled downgrade (another plan, and the same plan with another interval): what is charged, the plan and
         the price stay until the old end, and the job applies the downgrade then, with no charge, once, giving the credits of the new plan;
       - undoing a downgrade that is already paid answers 409 next_period_paid; one scheduled after paying early waits for the new end;
+      - buying one more period of the plan it has, with a downgrade waiting, moves the downgrade to the end of what was paid;
       - /renew with credit, with a coupon, with both, with a coupon of 100 % and with credit that covers everything charges the
         same as the notice; the charge Tenshi makes by itself too;
       - next_charge in every case, null included; a repeated renewal with the same key charges once;
@@ -47,7 +48,7 @@ const apiKey = config.SERVER.SECRET_API_KEY;
 const PASSWORD = 'Valid#Pass1';
 const DAY = 86_400_000;
 const emailOf = (who: string) => `${run}-${who}@example.com`;
-const PEOPLE = ['other', 'interval', 'undo', 'later', 'credit', 'coupon', 'free', 'covered', 'auto', 'nc', 'life', 'plain', 'idem', 'edge', 'edge2', 'contract'];
+const PEOPLE = ['other', 'interval', 'undo', 'later', 'again', 'credit', 'coupon', 'free', 'covered', 'auto', 'nc', 'life', 'plain', 'idem', 'edge', 'edge2', 'contract'];
 /** A date at a whole second (the columns keep no fraction). */
 const whole = (ms: number) => new Date(Math.floor(ms / 1000) * 1000);
 
@@ -196,7 +197,7 @@ describeWithDb('e2e: paying the next period charges what the notice says; next_c
         expect(down.body.data.change).toEqual(expect.objectContaining({ kind: 'downgrade', status: 'scheduled', charge: 0 }));
 
         // What it will charge, before paying
-        const next = { price_id: price.basicMonth, plan_code: code('basic'), amount: 1000, discount: 0, credit: 0, total: 1000, total_display: '10.00', currency: 'USD', interval: 'month', interval_count: 1 };
+        const next = { price_id: price.basicMonth, plan_code: code('basic'), quantity: null, amount: 1000, discount: 0, credit: 0, total: 1000, total_display: '10.00', currency: 'USD', interval: 'month', interval_count: 1 };
         const before = await mine('other');
         expect(before.next_charge).toEqual(next);
         expect(before.plan_code).toBe(code('pro'));
@@ -284,6 +285,27 @@ describeWithDb('e2e: paying the next period charges what the notice says; next_c
         expect((await subscriptionOf('later')).scheduled_price_id).toBeNull();
     });
 
+    it('buying one more period of the plan it has, with a downgrade waiting: it pays that plan, and the downgrade moves to the end of what was paid', async () => {
+        const id = await start('again', 'pro', 'proMonth');
+        const { to: oldEnd } = await age('again', 25 * DAY, 5 * DAY);
+        expect((await change('again', 'basicMonth')).status).toBe(200);
+        const bought = await post('/me/subscription', 'again', { plan_code: code('pro'), price_id: price.proMonth, ...card });
+        expect(bought.status).toBe(200);
+        expect(bought.body.data.payment).toEqual(expect.objectContaining({ amount: 2000, status: 'succeeded' }));
+        const row = await subscriptionOf('again');
+        expect(row).toEqual(expect.objectContaining({ id, plan_code: code('pro'), price_id: price.proMonth, scheduled_price_id: price.basicMonth }));
+        expect(new Date(row.current_period_start).getTime()).toBe(oldEnd.getTime());
+        const newEnd = new Date(row.current_period_end).toISOString();
+        expect((await mine('again')).scheduled_change).toEqual(expect.objectContaining({ price_id: price.basicMonth, applies_at: newEnd }));
+
+        // The old end arrives: the paid period of Pro starts, and the downgrade keeps waiting for its end
+        await sql('UPDATE subscriptions SET current_period_start = ? WHERE id = ?', [whole(Date.now() - 60_000), id]);
+        await maintenance();
+        expect(await subscriptionOf('again')).toEqual(expect.objectContaining({ plan_code: code('pro'), price_id: price.proMonth, scheduled_price_id: price.basicMonth }));
+        expect(startedOf('again', event => event.planCode === code('basic'))).toHaveLength(0);
+        expect((await mine('again')).scheduled_change).toEqual(expect.objectContaining({ applies_at: newEnd }));
+    });
+
     it('/renew charges the same as the notice: with credit, with a coupon, with both, and what Tenshi charges by itself is the same', async () => {
         // Credit
         await start('credit', 'pro', 'proMonth');
@@ -357,7 +379,7 @@ describeWithDb('e2e: paying the next period charges what the notice says; next_c
 
     it('next_charge: the next price in every case, and null when cancelled at the end, on a lifetime price, with no price, or renewed by the provider', async () => {
         const id = await start('nc', 'pro', 'proMonth');
-        expect((await mine('nc')).next_charge).toEqual({ price_id: price.proMonth, plan_code: code('pro'), amount: 2000, discount: 0, credit: 0, total: 2000, total_display: '20.00', currency: 'USD', interval: 'month', interval_count: 1 });
+        expect((await mine('nc')).next_charge).toEqual({ price_id: price.proMonth, plan_code: code('pro'), quantity: null, amount: 2000, discount: 0, credit: 0, total: 2000, total_display: '20.00', currency: 'USD', interval: 'month', interval_count: 1 });
         // A scheduled downgrade is the next price
         expect((await change('nc', 'basicMonth')).status).toBe(200);
         expect((await mine('nc')).next_charge).toEqual(expect.objectContaining({ price_id: price.basicMonth, total: 1000 }));

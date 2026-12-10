@@ -3,7 +3,8 @@ import { runWithTenant, withoutTenant } from "tenshi/tenancy/TenantContext";
 import { jobQueue } from "tenshi/queue/JobQueue";
 import { PermanentJobError } from "tenshi/queue/JobErrors";
 import { PendingEvents } from "tenshi/billing/BillingEvents";
-import { getPlan, purchasePrice } from "tenshi/billing/Plans";
+import { nextPriceOf } from "tenshi/billing/NextCharge";
+import { periodTotal } from "tenshi/billing/SeatPricing";
 import { PaymentError } from "tenshi/payments/PaymentErrors";
 import { PaymentEventRepository } from "tenshi/payments/PaymentRecordsRepository";
 import { PaymentService, newPaymentReference } from "tenshi/payments/PaymentService";
@@ -136,17 +137,17 @@ export class PaymentWebhookService {
         }
         if (kind === "renewed") {
             // The charge of the provider becomes a payment of the history (succeeded, purpose renewal)
-            const plan = await getPlan(subscription.plan_code);
-            const price = plan ? purchasePrice(plan) : null;
+            // What it paid is the period that starts: the price and the seats of the subscription, or of the downgrade that starts with it
+            const paid = await nextPriceOf(subscription);
             const key = `${subscription.user_id}:provider-renewal:${event.eventId}`.slice(0, 150);
             const receiptEvents = new PendingEvents();
             await withTransaction(async (manager) => {
                 let renewal = await this.service.payments.savePayment({
                     reference: newPaymentReference(), user_id: subscription.user_id, organization_id: subscription.tenant_id ?? null,
-                    amount: Number(event.amount ?? price?.amount ?? 0), currency: String(event.currency ?? price?.currency ?? "USD").toUpperCase(),
+                    amount: Number(event.amount ?? (paid ? periodTotal(paid.price, paid.quantity) : 0)), currency: String(event.currency ?? paid?.price.currency ?? "USD").toUpperCase(),
                     status: "succeeded", flow: "redirect", provider, provider_payment_id: event.providerPaymentId ?? null,
-                    idempotency_key: key, purpose: "renewal", price_id: subscription.price_id ?? null,
-                    subscription_id: subscription.id, plan_code: subscription.plan_code, amount_refunded: 0, failure_reason: null,
+                    idempotency_key: key, purpose: "renewal", price_id: paid?.price.id ?? subscription.price_id ?? null, quantity: paid?.quantity ?? null,
+                    subscription_id: subscription.id, plan_code: paid?.plan.code ?? subscription.plan_code, amount_refunded: 0, failure_reason: null,
                     next_action: null, metadata: null, succeeded_at: new Date(),
                 }, manager).catch((error) => {
                     // The job ran before for this event (same idempotency key): the payment is already there

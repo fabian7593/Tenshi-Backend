@@ -54,6 +54,12 @@
     "changeScheduled.message": "{date}までは {from} プランをご利用いただけます。その後、{to} プランに切り替わります。",
     "changeScheduled.undo": "変更を取りやめたい場合は、切り替え日の前日まで、請求ページで取り消せます。",
 
+    "seatsChanged.subject": "{plan} プランのシート数が {to} になりました",
+    "seatsChanged.message": "{plan} プランのシート数が {from} から {to} に変更されました。",
+    "seatsChanged.applies": "変更は本日から適用されます。",
+    "seatsScheduled.subject": "{date}から {plan} プランのシート数が {to} になります",
+    "seatsScheduled.message": "{date}までは {from} シートをご利用いただけます。その後、{plan} プランのシート数は {to} になります。",
+
     "canceled.subject": "{plan} プランの解約を受け付けました（{date}まで有効）",
     "canceled.message": "{plan} プランの解約を受け付けました。{date}まではそのままご利用いただけます。",
     "canceled.messageThen": "{plan} プランの解約を受け付けました。{date}まではそのままご利用いただけます。その後、アカウントは {next} プランに移行します。",

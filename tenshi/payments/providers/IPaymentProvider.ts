@@ -135,8 +135,9 @@ export interface IPaymentProvider {
     /**
      * Phase 2.1n. Whether the plan of the provider has the trial cycle [trialDays] days long that the Tenshi price says (PayPal: the
      * plan is read from GET /v1/billing/plans/:id). null = it matches (or nothing to compare); a text = what differs.
+     * [perSeat] (2.1r): the plan must also take a quantity (the seats).
      */
-    trialCycleProblem?(providerPlanId: string, trialDays: number): Promise<string | null>;
+    trialCycleProblem?(providerPlanId: string, trialDays: number, perSeat?: boolean): Promise<string | null>;
 }
 
 /** The constructor every adapter has. */

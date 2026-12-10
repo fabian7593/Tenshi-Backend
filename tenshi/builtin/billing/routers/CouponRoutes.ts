@@ -37,7 +37,7 @@ class CouponRoutes extends GenericRoutes {
         const controller = () => this.getController() as CouponController;
 
         this.router.get(`${base}/get_all`, (req: Request, res: Response) => controller().list(this.handler(req, res, "getCoupons")));
-        this.describe("get", `${base}/get_all`, { summary: "Every coupon", list: COUPON_LIST });
+        this.describe("get", `${base}/get_all`, { summary: "Every coupon", paged: true, list: COUPON_LIST });
         this.router.get(`${base}/get`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getCouponById")));
         this.describe("post", `${base}/add`, { summary: "Create a coupon", body: COUPON_CREATE_BODY, example: { code: "WELCOME10", name: "Welcome 10 %", discount_type: "percent", percent_off: 10, duration: "once", max_redemptions: 100 } });
         this.describe("put", `${base}/edit`, { summary: "Edit a coupon (the name, the limits, the dates and the targets)", body: COUPON_EDIT_BODY, example: { name: "Welcome 10 %", max_redemptions: 200 } });

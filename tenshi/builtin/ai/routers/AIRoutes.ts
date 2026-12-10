@@ -135,6 +135,10 @@ class AIRoutes extends GenericRoutes {
 
         this.router.get(`${base}/usage`, limit, (req: Request, res: Response) =>
             controller().usage(this.handler(req, res, "aiUsage")));
+        this.describe("get", `${base}/usage`, {
+            summary: "My use of the AI, the newest first (the super admin sees every user, or one with user_id)",
+            paged: true, query: { user_id: { type: "string", description: "Only this user (the super admin)" } },
+        });
     }
 }
 

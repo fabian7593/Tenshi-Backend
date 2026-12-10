@@ -1,5 +1,5 @@
 import { ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
-import { RuleAnswer, RuleTable } from "@TenshiJS/errors/answerRuleError";
+import { RuleAnswer, RuleTable, dataOf } from "@TenshiJS/errors/answerRuleError";
 import { PaymentError } from "@TenshiJS/payments/PaymentErrors";
 import { SubscriptionError } from "@TenshiJS/billing/SubscriptionService";
 import { PlanOverLimitError } from "@TenshiJS/billing/PlanFit";
@@ -22,6 +22,7 @@ import { PlanIntentError } from "@TenshiJS/billing/PlanIntent";
       next_period_paid 409 with data { reason: "next_period_paid" } (the next period is already paid with the new plan: undoing the downgrade, or a change of plan now that cannot be priced exactly)
       plan_over_limit 409 with data { reason: "plan_over_limit", over: [{ metric, limit, used, members?, invitations? }] } (what is active does not fit the plan: adjust first)
       complimentary 409 with data { reason: "complimentary" } (2.1p.2: renew or change a plan the platform gave: buy a plan instead, it replaces the gift)
+      paid_subscription 409 with data { reason: "paid_subscription", errors } (2.1r: PUT /subscriptions/:id with the plan or the seats of a paid one: its owner changes them, and they are charged)
       payment_being_verified 409 with data { reason: "payment_being_verified" } (a payment of the user is "unknown": do not pay again)
       not_configured                              503  (which key is missing goes only to the log)
       provider_error / provider_unavailable       502  (the details of the provider only to the log)
@@ -56,6 +57,8 @@ export const PAYMENT_RULES: RuleTable[] = [
                 { reason: "plan_over_limit", over: error instanceof PlanOverLimitError ? error.fit.over : [] }),
             // 2.1p.2: a complimentary plan has nothing to renew nor to change with proration: the owner buys a plan (it replaces the gift)
             complimentary: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.CONFLICT, (error as SubscriptionError).message, { reason: "complimentary" }),
+            // 2.1r: the platform does not change the plan nor the seats of a paid subscription by hand; the message names the route that does
+            paid_subscription: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.CONFLICT, (error as SubscriptionError).message, dataOf(error, { reason: "paid_subscription" }) as object),
             idempotency_key_reused: KEY_REUSED,
         },
         otherwise: ConstStatusJson.VALIDATIONS,

@@ -484,7 +484,7 @@ Public (the API key, no JWT) and kept for 5 seconds, so a front end can show bef
 ```
 
 - **`consents`**: when `PRIVACY.REQUIRED_CONSENTS` is not empty, every required `type` must come with exactly the current `version`. If not: `400` with `data: { "reason": "consents_required", "missing": [{ "type": "terms", "version": "2026-01" }] }` and **nothing is created**. `GET /app/capabilities` has `required_consents` so the form knows what to ask before the first try.
-- **`plan_intent`**: the plan the visitor picked on the pricing page. It is saved for the account **after** the registration is committed and it never fails it: an unknown, archived or private plan, or a price that is not of that plan or is archived, is ignored (and logged). The front end reads it back from `GET /me/context` after the login and sends the person to pay. See [Billing](billing.md).
+- **`plan_intent`**: the plan the visitor picked on the pricing page (and, on a per-seat price, how many seats: `quantity`, optional). It is saved for the account **after** the registration is committed and it never fails it: an unknown, archived or private plan, a price that is not of that plan or is archived, or seats on a price that is not per seat, is ignored (and logged). The front end reads it back from `GET /me/context` after the login and sends the person to pay. See [Billing](billing.md).
 
 Both are the usual practice of SaaS products: recording which version of the terms a person accepted, at the moment they accepted it, and remembering the plan across the sign-up are **industry standard**. See [Privacy](privacy.md) for the consents and what to do when a text changes.
 

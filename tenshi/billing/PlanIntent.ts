@@ -4,14 +4,15 @@ import { Database } from "tenshi/persistance/TypeORMConnection";
 import { PlanIntent } from "tenshi/entity/PlanIntent";
 import { FieldError, fieldError } from "tenshi/errors/FieldErrors";
 import { getPlan } from "tenshi/billing/Plans";
+import { MAX_SEATS, isSeatQuantity } from "tenshi/billing/SeatPricing";
 import { RuleError } from "tenshi/errors/RuleError";
 
 /*
     The plan a person chose before paying (the "plan intent"). A visitor picks a plan on the public price page, registers (maybe with
     Google, maybe confirming the email on another device) and only later pays: the server keeps the choice so it is not lost.
 
-        validatePlanIntent(raw)             { planCode, priceId } or the problems (the plan exists, is active and public; the price is
-                                            one of its prices and is not archived)
+        validatePlanIntent(raw)             { planCode, priceId, quantity } or the problems (the plan exists, is active and public; the price
+                                            is one of its prices and is not archived; the seats, only for a per-seat price)
         planIntents.set(userId, raw)        puts or replaces the choice (throws PlanIntentError when it is not valid)
         planIntents.saveAtRegistration(...)  the same for a registration, which never fails because of it: an invalid choice is ignored
         planIntents.get(userId)             what GET /me/context shows, or null (none, expired, or its plan is gone)
@@ -29,6 +30,8 @@ export class PlanIntentError extends RuleError<"invalid_request"> {}
 export interface PlanIntentData {
     plan_code: string;
     price_id: number | null;
+    /** 2.1r: the seats chosen for a per-seat price (null: none, or it is not per seat) */
+    quantity: number | null;
     plan_name: string;
     created_date: string;
 }
@@ -37,19 +40,27 @@ export interface PlanIntentData {
 export interface ValidPlanIntent {
     planCode: string;
     priceId: number | null;
+    quantity: number | null;
 }
 
-/** The checks of a choice [raw] ({ plan_code, price_id? }) against the plans in use. */
+/** The checks of a choice [raw] ({ plan_code, price_id?, quantity? }) against the plans in use. */
 export async function validatePlanIntent(raw: unknown): Promise<{ intent: ValidPlanIntent } | { errors: FieldError[] }> {
     const body = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
     if (typeof body.plan_code !== "string" || body.plan_code.trim() === "") return { errors: [fieldError("plan_code", "required")] };
     const plan = await getPlan(body.plan_code.trim());
     if (plan === null || plan.status !== "active" || !plan.isPublic) return { errors: [fieldError("plan_code", "not_found")] };
-    if (body.price_id === undefined || body.price_id === null) return { intent: { planCode: plan.code, priceId: null } };
-    if (typeof body.price_id !== "number" || !Number.isInteger(body.price_id) || body.price_id <= 0) return { errors: [fieldError("price_id", "invalid")] };
-    const price = plan.prices.find(item => item.id === body.price_id);
-    if (price === undefined || price.status !== "active") return { errors: [fieldError("price_id", "not_found")] };
-    return { intent: { planCode: plan.code, priceId: price.id } };
+    const prices = plan.prices.filter(price => price.status === "active");
+    let priceId: number | null = null;
+    if (body.price_id !== undefined && body.price_id !== null) {
+        if (typeof body.price_id !== "number" || !Number.isInteger(body.price_id) || body.price_id <= 0) return { errors: [fieldError("price_id", "invalid")] };
+        priceId = prices.find(price => price.id === body.price_id)?.id ?? null;
+        if (priceId === null) return { errors: [fieldError("price_id", "not_found")] };
+    }
+    if (body.quantity === undefined || body.quantity === null) return { intent: { planCode: plan.code, priceId, quantity: null } };
+    // 2.1r: the same rule as the purchase: only a per-seat price has seats, from 1 to MAX_SEATS
+    if (!prices.some(price => price.perSeat && (priceId === null || price.id === priceId))) return { errors: [fieldError("quantity", "invalid")] };
+    if (!isSeatQuantity(body.quantity)) return { errors: [fieldError("quantity", "out_of_range", { min: 1, max: MAX_SEATS })] };
+    return { intent: { planCode: plan.code, priceId, quantity: body.quantity } };
 }
 
 /** What a registration did with the choice it carried. */
@@ -77,14 +88,15 @@ export class PlanIntentService {
         const manager = await this.manager();
         await this.purgeExpired(now);
         const current = await manager.findOne(PlanIntent, { where: { user_id: userId } });
-        const row = Object.assign(current ?? new PlanIntent(), { user_id: userId, plan_code: intent.planCode, price_id: intent.priceId, created_date: now });
+        const chosen = { user_id: userId, plan_code: intent.planCode, price_id: intent.priceId, quantity: intent.quantity, created_date: now };
+        const row = Object.assign(current ?? new PlanIntent(), chosen);
         try {
             await manager.save(PlanIntent, row);
         } catch (error) {
             // Two saves at the same moment: the second one replaces the first
             if ((error as { code?: string }).code !== "ER_DUP_ENTRY") throw error;
             const raced = await manager.findOne(PlanIntent, { where: { user_id: userId } });
-            await manager.save(PlanIntent, Object.assign(raced ?? new PlanIntent(), { plan_code: intent.planCode, price_id: intent.priceId, created_date: now }));
+            await manager.save(PlanIntent, Object.assign(raced ?? new PlanIntent(), chosen));
         }
     }
 
@@ -115,7 +127,10 @@ export class PlanIntentService {
             await manager.delete(PlanIntent, { id: row.id });
             return null;
         }
-        return { plan_code: plan.code, price_id: row.price_id === null ? null : Number(row.price_id), plan_name: plan.name, created_date: new Date(row.created_date).toISOString() };
+        return {
+            plan_code: plan.code, price_id: row.price_id === null ? null : Number(row.price_id), quantity: row.quantity === null ? null : Number(row.quantity),
+            plan_name: plan.name, created_date: new Date(row.created_date).toISOString(),
+        };
     }
 
     /** DELETE /me/plan_intent: removes the choice of [userId]; true when there was one. */

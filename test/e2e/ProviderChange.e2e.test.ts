@@ -25,6 +25,8 @@ import { deleteBillingRecordsOf, deleteNoticesOf } from '../support/billing';
         scheduled): PayPal would charge the old price, and its revise needs an approval the buyer may never give;
       - a change of plan with Stripe re-prices its subscription (nothing charged now): a scheduled downgrade and its undo, an upgrade
         whose next charge moves to the end of the new period; when Stripe fails, its subscription is ended instead;
+      - a purchase opens the PayPal subscription only when it charges the whole price: with a coupon it is a payment of what was quoted (2.1r);
+        a free trial with a coupon is not given to a provider that renews, and a coupon redeemed later ends the subscription it holds;
       - GET /me/subscription shows the brand and the last 4 digits (or the wallet) that Stripe and PayPal answer;
       - GET /plans shows the public keys of the providers (public_config) and never a secret.
     It only removes the rows it created.
@@ -37,7 +39,8 @@ const apiKey = config.SERVER.SECRET_API_KEY;
 const PASSWORD = 'Valid#Pass1';
 const emailOf = (who: string) => `${run}-${who}@example.com`;
 const DAY = 86_400_000;
-const PEOPLE = ['tilopay', 'declined', 'paypalUp', 'paypalDown', 'stripeDown', 'stripeUp', 'stripeFail', 'stripeCard', 'paypalWallet'];
+const PEOPLE = ['tilopay', 'declined', 'paypalUp', 'paypalDown', 'stripeDown', 'stripeUp', 'stripeFail', 'stripeCard', 'paypalWallet', 'paypalFull', 'paypalCoupon',
+                'trialStripe', 'trialPaypal', 'trialPlain', 'couponStripe', 'couponDown'];
 
 const SECRETS = { stripe: 'sk_test_SECRET_NOT_REAL', webhook: 'whsec_SECRET_NOT_REAL', paypal: 'PAYPAL_SECRET_NOT_REAL', tilopay: 'TILOPAY_SECRET_NOT_REAL' };
 
@@ -50,6 +53,7 @@ describeWithDb('e2e 2.1n: change of plan with Tilopay, PayPal and Stripe, card b
     let keySequence = 0;
     const newKey = () => `${run}-key-${++keySequence}`;
     const created: number[] = [];
+    const coupons: number[] = [];
     const savedProviders = { ...config.PAYMENTS.PROVIDERS };
     let smallPrice = 0;
     let bigPrice = 0;
@@ -131,6 +135,7 @@ describeWithDb('e2e 2.1n: change of plan with Tilopay, PayPal and Stripe, card b
         await ds.query('DELETE FROM refunds WHERE payment_id IN (SELECT id FROM payments WHERE user_id IN (?))', [userIds]);
         await ds.getRepository(Payment).delete({ user_id: In(userIds) });
         await ds.getRepository(Subscription).delete({ user_id: In(userIds) });
+        if (coupons.length > 0) await ds.query('DELETE FROM coupons WHERE id IN (?)', [coupons]);
         if (created.length > 0) {
             await ds.query('DELETE FROM plan_features WHERE plan_id IN (?)', [created]);
             await ds.query('DELETE FROM plan_credits WHERE plan_id IN (?)', [created]);
@@ -218,6 +223,92 @@ describeWithDb('e2e 2.1n: change of plan with Tilopay, PayPal and Stripe, card b
             if (audits === 0) await new Promise(resolve => setTimeout(resolve, 100));
         }
         expect(audits).toBeGreaterThan(0);
+    });
+
+    it('PayPal automatic: a purchase at the full price opens its subscription; with a coupon it is one payment of what was quoted, and Tenshi renews', async () => {
+        const buy = (who: string, body: Record<string, unknown> = {}) => api().post('/me/subscription').set(as(who)).set('Idempotency-Key', newKey())
+            .send({ plan_code: `small-${run}`, price_id: smallPrice, provider: 'paypal', flow: 'redirect', ...body });
+        const sentFor = (amount: number) => paypal.createPayment.mock.calls.map((call: any[]) => call[0]).filter((input: any) => input.amount === amount && input.flow === 'redirect');
+
+        expect((await buy('paypalFull')).status).toBe(200);
+        expect(sentFor(1000)).toEqual([expect.objectContaining({ subscription: expect.objectContaining({ providerPriceId: 'P-SMALL', quantity: null }) })]);
+
+        const admin = { authorization: `Bearer ${adminToken}`, 'x-api-key': apiKey };
+        const code = `PP${run}`.toUpperCase().slice(0, 40);
+        const coupon = await api().post('/coupon/add').set(admin).send({ code, name: 'Ten', discount_type: 'percent', percent_off: 10, duration: 'once' });
+        expect(coupon.status).toBe(200);
+        coupons.push(coupon.body.data.id);
+        const bought = await buy('paypalCoupon', { coupon_code: code });
+        expect(bought.status).toBe(200);
+        // The subscription of PayPal would charge its own price (10.00): what was quoted is 9.00
+        expect(bought.body.data.payment).toEqual(expect.objectContaining({ amount: 900, status: 'succeeded' }));
+        expect(sentFor(900)).toEqual([expect.objectContaining({ subscription: null })]);
+        expect(await subscriptionOf('paypalCoupon')).toEqual(expect.objectContaining({ status: 'active', price_id: smallPrice, provider_subscription_id: null }));
+    });
+
+    it('a free trial that asks for the method at the start, with a coupon: a provider that renews by itself is not given the trial (it would charge the full price)', async () => {
+        const admin = { authorization: `Bearer ${adminToken}`, 'x-api-key': apiKey };
+        const plan = await api().post('/plan/add').set(admin).send({ code: `trial-${run}`, name: 'Trial' });
+        created.push(plan.body.data.id);
+        const price = (await api().post('/plan_price/add').set(admin).send({ plan_id: plan.body.data.id, amount: 1000, currency: 'USD', interval: 'month', trial_days: 14,
+                                                                             provider_price_ids: { paypal: 'P-TRIAL', stripe: 'price_trial' } })).body.data.id;
+        const code = `TRIAL${run}`.toUpperCase().slice(0, 40);
+        coupons.push((await api().post('/coupon/add').set(admin).send({ code, name: 'Twenty', discount_type: 'percent', percent_off: 20, duration: 'forever' })).body.data.id);
+        const mode = config.PLANS.TRIAL_PAYMENT_METHOD;
+        config.PLANS.TRIAL_PAYMENT_METHOD = 'start';
+        // Both adapters renew by themselves and save a method with a trial of their own
+        const holds = { refunds: true, partialRefunds: true, subscriptions: true, recurringCharges: false, setupPaymentMethod: true, webhooks: 'signed' };
+        const spies = [jest.spyOn(stripe, 'capabilities').mockReturnValue({ flows: ['direct', 'embedded'], ...holds }), jest.spyOn(paypal, 'capabilities').mockReturnValue({ flows: ['direct', 'redirect'], ...holds })];
+        const start = (who: string, body: Record<string, unknown>) => api().post('/me/subscription').set(as(who)).set('Idempotency-Key', newKey())
+            .send({ plan_code: `trial-${run}`, price_id: price, trial: true, flow: 'direct', payment_method_token: 'pm_not_real', ...body });
+        try {
+            for (const [who, provider, double] of [['trialStripe', 'stripe', stripe], ['trialPaypal', 'paypal', paypal]] as const) {
+                const before = double.createPayment.mock.calls.length;
+                const trial = await start(who, { provider, coupon_code: code });
+                expect(trial.status).toBe(200);
+                expect(trial.body.data).toEqual(expect.objectContaining({ payment: null, next_action: { type: 'none' }, subscription: expect.objectContaining({ status: 'trialing' }) }));
+                expect(double.createPayment).toHaveBeenCalledTimes(before);
+                // What the screen promises is what Tenshi asks for when the trial ends: 10.00 - 20 %
+                const mine = (await api().get('/me/subscription').set(as(who))).body.data.subscription;
+                expect(mine).toEqual(expect.objectContaining({ renews_automatically: false, next_charge: expect.objectContaining({ amount: 1000, discount: 200, total: 800 }) }));
+                await sql('UPDATE subscriptions SET current_period_end = ? WHERE user_id = ?', [new Date(Date.now() - 60_000), ids[who]]);
+                const paid = await api().post('/me/subscription/renew').set(as(who)).set('Idempotency-Key', newKey()).send({ provider, flow: 'direct', payment_method_token: 'pm_not_real' });
+                expect(paid.body.data.payment).toEqual(expect.objectContaining({ amount: 800, status: 'succeeded' }));
+                expect(double.createPayment.mock.calls.at(-1)[0]).toEqual(expect.objectContaining({ amount: 800, subscription: null }));
+            }
+            // Without a coupon the trial asks for the method, as always
+            const plain = await start('trialPlain', { provider: 'stripe' });
+            expect(plain.body.data.payment).toEqual(expect.objectContaining({ purpose: 'trial_setup', amount: 0 }));
+        } finally {
+            for (const spy of spies) spy.mockRestore();
+            config.PLANS.TRIAL_PAYMENT_METHOD = mode;
+        }
+    });
+
+    it('a coupon redeemed while the provider holds the subscription (a trial too): its subscription is ended and Tenshi asks for the discounted price', async () => {
+        const admin = { authorization: `Bearer ${adminToken}`, 'x-api-key': apiKey };
+        const code = `LATER${run}`.toUpperCase().slice(0, 40);
+        coupons.push((await api().post('/coupon/add').set(admin).send({ code, name: 'Ten', discount_type: 'percent', percent_off: 10, duration: 'forever' })).body.data.id);
+        const redeem = (who: string) => api().post('/me/coupons/redeem').set(as(who)).set('Idempotency-Key', newKey()).send({ code });
+        const mine = async (who: string) => (await api().get('/me/subscription').set(as(who))).body.data.subscription;
+
+        await subscribedToSmall('couponStripe', 'stripe', `sub_${run}_coupon`, null);
+        await sql("UPDATE subscriptions SET status = 'trialing' WHERE user_id = ?", [ids.couponStripe]);
+        const before = await subscriptionOf('couponStripe');
+        expect((await redeem('couponStripe')).status).toBe(200);
+        expect(stripeCalls).toContainEqual(['cancel', `sub_${run}_coupon`]);
+        const after = await subscriptionOf('couponStripe');
+        // Nothing is charged now and no day is lost: only who charges the next period changed
+        expect(after).toEqual(expect.objectContaining({ status: 'trialing', price_id: smallPrice, provider_subscription_id: null, current_period_end: before.current_period_end }));
+        expect((await mine('couponStripe')).next_charge).toEqual(expect.objectContaining({ amount: 1000, discount: 100, total: 900 }));
+
+        // The provider is down: it still holds the subscription and charges its full price, so no discount is promised
+        await subscribedToSmall('couponDown', 'paypal', `I-${run}-DOWN`, null);
+        paypal.cancelSubscription.mockRejectedValueOnce(new Error('PayPal is down (test)'));
+        expect((await redeem('couponDown')).status).toBe(200);
+        expect((await subscriptionOf('couponDown')).provider_subscription_id).toBe(`I-${run}-DOWN`);
+        const shown = await mine('couponDown');
+        expect(shown).toEqual(expect.objectContaining({ next_charge: null, price: expect.objectContaining({ total: 1000 }) }));
     });
 
     it('Stripe: a scheduled downgrade re-prices the Stripe subscription (nothing charged now), and undoing it re-prices it back', async () => {

@@ -65,6 +65,7 @@ class UploadRoutes extends GenericRoutes {
 
         this.router.get(`${base}/settings`, (req: Request, res: Response) => controller().settings(this.handler(req, res, "getUploadSettings")));
         this.router.get(base, (req: Request, res: Response) => controller().list(this.handler(req, res, "getMyUploads")));
+        this.describe("get", base, { summary: "My uploads with their progress, the newest first", paged: true, query: { status: { type: "string", description: "Only the uploads in this state" } } });
         this.router.get(`${base}/:id`, (req: Request, res: Response) => controller().get(this.handler(req, res, "getUpload")));
         for (const what of ["pause", "resume", "cancel"] as const) {
             this.router.post(`${base}/:id/${what}`, (req: Request, res: Response) => controller().change(this.handler(req, res, `${what}Upload`), what));
@@ -85,6 +86,7 @@ class UploadRoutes extends GenericRoutes {
             example: { importer: "products", upload_id: 12 },
         });
         this.router.get("/imports", (req: Request, res: Response) => controller().listImports(this.handler(req, res, "getCsvImports")));
+        this.describe("get", "/imports", { summary: "My CSV imports with their progress, the newest first", paged: true });
         this.router.get("/imports/:id", (req: Request, res: Response) => controller().getImport(this.handler(req, res, "getCsvImport")));
 
         this.router.post("/extractions", (req: Request, res: Response) => controller().createExtraction(this.handler(req, res, "createTextExtraction")));
@@ -97,6 +99,7 @@ class UploadRoutes extends GenericRoutes {
             example: { upload_id: 12 },
         });
         this.router.get("/extractions", (req: Request, res: Response) => controller().listExtractions(this.handler(req, res, "getTextExtractions")));
+        this.describe("get", "/extractions", { summary: "My text extractions, the newest first", paged: true });
         this.router.get("/extractions/:id", (req: Request, res: Response) => controller().getExtraction(this.handler(req, res, "getTextExtraction")));
     }
 }

@@ -83,9 +83,12 @@ export class SubscriptionRepository extends GenericRepository {
         return rows.length > 0 ? subscriptionOf(rows[0]) : null;
     }
 
+    /** The subscription a provider knows as [providerSubscriptionId], or null. With [manager] its row is read with the lock, so a change made at the same moment is never written over. */
     async findByProvider(provider: string, providerSubscriptionId: string, manager?: EntityManager): Promise<Subscription | null> {
         const target = await this.target(manager);
-        return target.findOne(Subscription, { where: { provider, provider_subscription_id: providerSubscriptionId }, order: { id: "DESC" } });
+        const found = await target.findOne(Subscription, { where: { provider, provider_subscription_id: providerSubscriptionId }, order: { id: "DESC" } });
+        if (!found || !manager) return found;
+        return subscriptionOf((await manager.query("SELECT * FROM subscriptions WHERE id = ? LIMIT 1 FOR UPDATE", [found.id]))[0]);
     }
 
     async saveSubscription(subscription: Partial<Subscription>, manager?: EntityManager): Promise<Subscription> {
@@ -387,7 +390,7 @@ export class SubscriptionRepository extends GenericRepository {
             return await manager.save(SubscriptionPeriod, Object.assign(new SubscriptionPeriod(), {
                 subscription_id: subscription.id, tenant_id: subscription.tenant_id ?? null,
                 owner_id: subscription.current_owner ?? subscription.tenant_id ?? subscription.user_id,
-                plan_code: subscription.plan_code, price_id: subscription.price_id ?? null,
+                plan_code: subscription.plan_code, price_id: subscription.price_id ?? null, quantity: subscription.quantity ?? null,
                 period_start: start, period_end: new Date(subscription.current_period_end),
             }));
         } catch (error) {
@@ -411,6 +414,11 @@ export class SubscriptionRepository extends GenericRepository {
         const linked = payment.id ? await manager.findOne(SubscriptionChange, { where: { payment_id: payment.id } }) : null;
         if (linked || !payment.subscription_id || !payment.price_id) return linked;
         return manager.findOne(SubscriptionChange, { where: { subscription_id: payment.subscription_id, to_price_id: payment.price_id, status: "pending_payment" } });
+    }
+
+    /** The change that payment [paymentId] paid, or null. */
+    async changeOfPaymentId(paymentId: number, manager?: EntityManager): Promise<SubscriptionChange | null> {
+        return (await this.target(manager)).findOne(SubscriptionChange, { where: { payment_id: paymentId } });
     }
 
     /** The status of change [id], only while it is [from] (a change already applied is never moved back). */
@@ -512,6 +520,16 @@ export class SubscriptionRepository extends GenericRepository {
         const rows = await target.query(
             "SELECT * FROM subscription_periods WHERE subscription_id = ? AND period_start <= ? AND period_end > ? ORDER BY period_start DESC LIMIT 1", [subscriptionId, now, now]);
         return rows.length > 0 ? Object.assign(new SubscriptionPeriod(), rows[0]) : null;
+    }
+
+    /** 2.1r: the recorded period of [subscriptionId] that is running at [now] has [quantity] seats from now on (seats added in the middle of it: its dates stay). */
+    async setSeatsInCourse(subscriptionId: number, now: Date, quantity: number | null, manager: EntityManager): Promise<void> {
+        await manager.query("UPDATE subscription_periods SET quantity = ? WHERE subscription_id = ? AND period_start <= ? AND period_end > ?", [quantity, subscriptionId, now, now]);
+    }
+
+    /** The change that waits for the end of the period now waits for [effectiveAt]: the owner paid one more period of the plan it has. */
+    async moveScheduledChanges(subscriptionId: number, effectiveAt: Date, manager: EntityManager): Promise<void> {
+        await manager.query("UPDATE subscription_changes SET effective_at = ? WHERE subscription_id = ? AND status = 'scheduled'", [effectiveAt, subscriptionId]);
     }
 
     /** The scheduled changes of a subscription are canceled (another change replaces them). */

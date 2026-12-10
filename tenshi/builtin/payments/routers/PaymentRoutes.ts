@@ -17,7 +17,7 @@ const DATE = "2026-01-15T12:00:00.000Z";
 
 const PAYMENT_EXAMPLE = {
     id: 41, reference: "PAY-7F3K9Q2M", user_id: "5b9f2f0e-3c1a-4a52-9d0e-1f7a6a2f8c11", amount: 700, amount_display: "7.00", currency: "USD", status: "succeeded",
-    flow: "direct", provider: "stripe", purpose: "subscription", plan_code: "pro", subscription_id: 12, amount_refunded: 0, failure_reason: null,
+    flow: "direct", provider: "stripe", purpose: "subscription", plan_code: "pro", quantity: null, subscription_id: 12, amount_refunded: 0, failure_reason: null,
     created_date: DATE, succeeded_at: DATE,
 };
 
@@ -150,8 +150,8 @@ class PaymentRoutes extends GenericRoutes {
         this.router.get("/me/receipts/pdf", (req: Request, res: Response) => receipts().myReceiptPdf(this.handler(req, res, "getMyReceiptPdf")));
 
         this.router.get(base, (req: Request, res: Response) => controller().list(this.handler(req, res, "listPayments", true)));
-        this.describe("get", base, { summary: "Every payment (the admin)", list: PAYMENT_LIST, response: PAYMENTS, responseExample: [PAYMENT_EXAMPLE] });
-        this.describe("get", "/me/payments", { summary: "My payments", list: PAYMENT_LIST, response: PAYMENTS, responseExample: [PAYMENT_EXAMPLE] });
+        this.describe("get", base, { summary: "Every payment (the admin)", paged: true, list: PAYMENT_LIST, response: PAYMENTS, responseExample: [PAYMENT_EXAMPLE] });
+        this.describe("get", "/me/payments", { summary: "My payments", paged: true, list: PAYMENT_LIST, response: PAYMENTS, responseExample: [PAYMENT_EXAMPLE] });
         this.describe("get", "/me/payments/:id", {
             summary: "One of my payments, with its next_action while it is not finished and the proofs of a manual payment",
             response: PAYMENT_DETAIL, responseExample: { ...PAYMENT_EXAMPLE, next_action: { type: "none" }, proofs: [] },
@@ -169,7 +169,7 @@ class PaymentRoutes extends GenericRoutes {
         this.describe("get", "/me/receipts", {
             summary: "My receipts (the organization's in multi-tenant mode), newest first",
             description: "One receipt per succeeded payment that charged something, numbered <PREFIX><YEAR>-<6 digits> (PAYMENTS.RECEIPTS.PREFIX) with no gaps. Multi-tenant: needs organization.billing.",
-            response: RECEIPTS_LIST, responseExample: [RECEIPT_SUMMARY_EXAMPLE],
+            paged: true, response: RECEIPTS_LIST, responseExample: [RECEIPT_SUMMARY_EXAMPLE],
         });
         this.describe("get", "/me/receipts/get", {
             summary: "One receipt in full: the seller, the buyer (the billing details when it was issued), the lines, the discount and the refunds made after",

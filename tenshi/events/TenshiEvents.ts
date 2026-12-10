@@ -168,12 +168,13 @@ export interface TenshiEventMap {
     // Phase 2.1n: what Tenshi did at the provider that renews a subscription by itself: paused it (the company was suspended), resumed it
     // (the next charge moved to nextBillingAt when the provider can) or ended it there (it cannot move its date: Tenshi renews by hand)
     "subscription.provider_changed": SubscriptionEventPayload & { provider: string; action: "paused" | "resumed" | "ended"; providerSubscriptionId: string; nextBillingAt: string | null };
-    "subscription.change_canceled":SubscriptionEventPayload & { changeId: number; fromPriceId: number | null; toPriceId: number };
+    "subscription.change_canceled":SubscriptionEventPayload & { changeId: number; fromPriceId: number | null; toPriceId: number; fromQuantity?: number | null; toQuantity?: number | null };
 
     // A change of plan (upgrade now, downgrade scheduled or applied), the notice before a prepaid
     // subscription ends, and one event per period that starts (gives the credits on it)
     // 2.1p.2: fromSchedule is true when a downgrade scheduled before took effect at its date (its notice went when it was scheduled)
-    "subscription.changed": SubscriptionEventPayload & { changeId: number; fromPriceId: number | null; toPriceId: number; kind: string;
+    // 2.1r: fromQuantity and toQuantity are the seats before and after (a change of seats keeps the price: fromPriceId is toPriceId)
+    "subscription.changed": SubscriptionEventPayload & { changeId: number; fromPriceId: number | null; toPriceId: number; fromQuantity?: number | null; toQuantity?: number | null; kind: string;
                                                           status: string; credit: number; charge: number; effectiveAt: string; fromSchedule?: boolean };
     "subscription.expiring": SubscriptionEventPayload & { expiresAt: string };
     // B9: a renewal charge failed (the first one or a retry): when the next retry is (null = none left) and when it expires
@@ -316,6 +317,8 @@ export interface SubscriptionEventPayload {
     via?: "platform";
     /** 2.1p.2: present (true) only when the platform gave the plan: nothing is charged and no notice talks of payments */
     complimentary?: boolean;
+    /** 2.1r: the seats of the company, only when its plan has them (a per-seat price, or a gift with seats) */
+    quantity?: number;
     context: EventContext;
 }
 

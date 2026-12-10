@@ -4,7 +4,7 @@ import { DELETED, PLAN_PRICE_ADMIN, PRICE_CREATE_BODY, PRICE_EDIT_BODY } from "@
 
 /* The examples of the answers of these routes (the mock servers and the contract tests of a client use them). Amounts are minor units. */
 const PRICE = {
-    id: 12, plan_id: 3, type: "recurring", amount: 700, amount_display: "7.00", currency: "USD", interval: "month", interval_count: 1, period_count: null,
+    id: 12, plan_id: 3, type: "recurring", amount: 700, amount_display: "7.00", per_seat: false, currency: "USD", interval: "month", interval_count: 1, period_count: null,
     trial_days: 7, provider_price_ids: { stripe: "price_1Abc" }, status: "active", sort_order: 0,
 };
 
@@ -19,7 +19,8 @@ export const PLAN_PRICE_MODULE = "PLAN_PRICE";
  *
  *   POST   /plan_price/add        { plan_id, type: recurring | lifetime | prepaid, amount, currency,
  *                                   interval?: day | week | month | year, interval_count?, period_count?
- *                                   (prepaid), trial_days?, provider_price_ids?, sort_order? }      (plan_price.create)
+ *                                   (prepaid), per_seat? (2.1r: the amount is of one person), trial_days?,
+ *                                   provider_price_ids?, sort_order? }                              (plan_price.create)
  *   PUT    /plan_price/edit?id=   the same fields, only while nobody used it (409 otherwise)        (plan_price.update)
  *   POST   /plan_price/archive?id=  not sold any more                                               (plan_price.update)
  *   DELETE /plan_price/delete?id=   only a price nobody used                                        (plan_price.delete)
@@ -47,6 +48,8 @@ class PlanPriceRoutes extends GenericRoutes {
         this.router.delete(`${base}/delete`, (req: Request, res: Response) => controller().removePrice(this.handler(req, res, "deletePlanPrice")));
 
         this.describe("post", `${base}/add`, { summary: "Create a price of a plan (amounts in minor units)", body: PRICE_CREATE_BODY,
+                                               description: "per_seat: true makes the amount the price of ONE person each period: the company buys a number of seats and pays amount x seats (2.1r). It needs multi-tenant mode " +
+                                                   "with TENANCY.SEATS on, is never a lifetime price, and answers 400 with data.errors (per_seat) otherwise. With it, the limit members of the plan is the number of seats bought.",
                                                example: { plan_id: 3, type: "recurring", amount: 700, currency: "USD", interval: "month", interval_count: 1, trial_days: 7 },
                                                response: PLAN_PRICE_ADMIN, responseExample: PRICE });
         this.describe("put", `${base}/edit`, { summary: "Edit a price nobody used yet (409 otherwise: archive it and create another)", body: PRICE_EDIT_BODY,

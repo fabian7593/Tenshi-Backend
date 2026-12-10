@@ -43,6 +43,12 @@ class SessionRoutes extends GenericRoutes {
             controller().revokeAllUserSessions(this.handler(req, res, "revokeAllUserSessions", SESSION_PERMISSIONS.REVOKE)));
         this.router.get(`/reports/logins`, (req: Request, res: Response) =>
             controller().loginReport(this.handler(req, res, "loginReport", SESSION_PERMISSIONS.REPORT)));
+
+        this.describe("get", this.getRouterName(), { summary: "My sessions, the newest first (current marks the one of this request)", paged: true });
+        this.describe("get", `/users/:id/sessions`, { summary: "The sessions of a user, the newest first (session.read)", paged: true });
+        this.describe("get", `/reports/logins`, { summary: "The logins by user and day: first, last, how many and the time connected (session.report)", paged: true,
+            query: { from: { type: "string", description: "Start of the range (ISO 8601)" }, to: { type: "string", description: "End of the range (ISO 8601)" },
+                     user_id: { type: "string", description: "Only this user" }, organization_id: { type: "string", description: "Multi-tenant mode: only the sessions of this company" } } });
     }
 }
 

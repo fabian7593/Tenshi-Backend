@@ -17,6 +17,8 @@ import { runWithTenant } from "@TenshiJS/tenancy/TenantContext";
 import { EnterableClient, agencyAccessOf, agencyEnabled, enterableClientsOf, isAgencyTeamOf, subAccountBilling } from "@TenshiJS/tenancy/AgencyAccess";
 import { markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
 import { getPlan, isPurchasable, planCatalog } from "@TenshiJS/billing/Plans";
+import { ownerPlanOf } from "@TenshiJS/billing/OwnerPlan";
+import { SEATS_METRIC, limitsWithSeats } from "@TenshiJS/billing/SeatPricing";
 import { registerLiveUsage } from "@TenshiJS/billing/LiveUsage";
 import { registerPlanFit } from "@TenshiJS/billing/PlanFit";
 import { pauseWorkspace, reconcilePlanFit, resumeWorkspace } from "@TenshiJS/builtin/organization/services/PlanFitEnforcement";
@@ -302,7 +304,9 @@ export class AgencyService {
         await this.agencyRow(null, agencyId, false);
         const manager = await this.db();
         const billing = isModuleActive("billing");
-        const agencyPlan = billing ? await planOf(agencyId) : null;
+        // Its plan and its seats (2.1r): the ones of every workspace it pays for
+        const ownPlan = billing ? await ownerPlanOf(agencyId) : null;
+        const agencyPlan = ownPlan?.code ?? null;
 
         // Each workspace counts once: "active" is only the ones that work (the stored status of a paused one is active too)
         const byStatus: Record<string, number> = { active: 0, paused: 0, suspended: 0, closed: 0 };
@@ -342,7 +346,7 @@ export class AgencyService {
             items.push({
                 id: String(row.id), name: String(row.name), status: String(row.status), transferred: !(row.transferred_at === null || row.transferred_at === undefined),
                 covered_by_agency: billing && covered,
-                members: { used: own?.members_count ?? 0, limit: plan?.limits.members ?? null },
+                members: { used: own?.members_count ?? 0, limit: limitsWithSeats(plan?.limits ?? {}, covered ? ownPlan?.quantity : own?.seats)[SEATS_METRIC] ?? null },
                 plan: { code, name: plan?.name ?? null },
                 subscription_status: covered ? null : (own?.subscription_status ?? null),
                 paused: row.paused_at !== null && row.paused_at !== undefined, paused_reason: row.paused_reason ?? null,

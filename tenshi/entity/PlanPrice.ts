@@ -42,6 +42,10 @@ export class PlanPrice {
   @Column({ type: "bigint", unsigned: true, transformer: bigintAsNumber })
   amount: number;
 
+  /** 2.1r: true = the amount is per person and period; the company buys a number of seats (subscriptions.quantity). Never a lifetime price */
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
+  per_seat: boolean;
+
   /** ISO 4217 ("USD", "CRC") */
   @Column({ type: "char", length: 3 })
   currency: string;

@@ -59,7 +59,7 @@ export function paymentServices(): PaymentServices {
             webhooks: new PaymentWebhookService(payments),
             manual: new ManualPaymentService(payments),
             maintenance: new PaymentMaintenance(payments, coupons),
-            quotas: new QuotaService(undefined, (userId) => subscriptions.planCodeOf(userId)),
+            quotas: new QuotaService(undefined, (userId) => subscriptions.planCodeOf(userId), async (userId) => (await subscriptions.planOf(userId)).quantity),
         };
     }
     return services;

@@ -2,6 +2,7 @@ import ConfigManager from "tenshi/config/ConfigManager";
 import { toDecimalString } from "tenshi/payments/Money";
 import { metricPeriod } from "tenshi/billing/Periods";
 import { CatalogPlan, CatalogPrice, CatalogSnapshot, getPlanCatalog } from "tenshi/billing/PlanCatalog";
+import { SEATS_METRIC, seatPricingAvailable } from "tenshi/billing/SeatPricing";
 
 /*
     The plans as the rest of billing asks for them (: they live in the database, read through
@@ -38,9 +39,14 @@ export async function defaultPlanCode(): Promise<string | null> {
     return (await planCatalog()).defaultPlan?.code ?? null;
 }
 
+/** Whether [price] can be sold now: it is active and, when it is per seat, the app has seats (multi-tenant mode with TENANCY.SEATS). */
+export function isPriceOnSale(price: CatalogPrice): boolean {
+    return price.status === "active" && (!price.perSeat || seatPricingAvailable());
+}
+
 /** The prices of [plan] that are still sold. */
 export function activePrices(plan: CatalogPlan): CatalogPrice[] {
-    return plan.prices.filter(price => price.status === "active");
+    return plan.prices.filter(isPriceOnSale);
 }
 
 /**
@@ -65,18 +71,22 @@ export async function limitOf(code: string | null, metric: string): Promise<numb
     return limit === undefined ? null : limit;
 }
 
-/** Whether another plan for sale allows more of [metric] than [code] (then a 402 says "upgrade"). */
-export async function hasBetterPlan(code: string | null, metric: string): Promise<boolean> {
-    const current = await limitOf(code, metric);
+/**
+ * Whether another plan for sale allows more of [metric] than [code] (then a 402 says "upgrade"). [limit]: the limit the owner has when it
+ * is not the one of its plan (the seats a company bought). A plan sold by seat allows as many members as the company buys.
+ */
+export async function hasBetterPlan(code: string | null, metric: string, limit: number | null = null): Promise<boolean> {
+    const current = limit ?? await limitOf(code, metric);
     if (current === null) return false;
     return (await planCatalog()).plans.some(other => other.code !== code && isPurchasable(other) &&
-        (other.limits[metric] === undefined || other.limits[metric] > current));
+        (other.limits[metric] === undefined || other.limits[metric] > current ||
+         (metric === SEATS_METRIC && activePrices(other).some(price => price.perSeat && price.amount > 0))));
 }
 
-/** A price as the API answers it (never the ids of the providers). */
+/** A price as the API answers it (never the ids of the providers). per_seat: the amount is of one person per period. */
 export function priceToResponse(price: CatalogPrice): Record<string, unknown> {
     return {
-        id: price.id, type: price.type, amount: price.amount, amount_display: toDecimalString(price.amount, price.currency),
+        id: price.id, type: price.type, amount: price.amount, amount_display: toDecimalString(price.amount, price.currency), per_seat: price.perSeat,
         currency: price.currency, interval: price.interval, interval_count: price.intervalCount, period_count: price.periodCount,
         trial_days: price.trialDays, status: price.status,
     };
@@ -84,7 +94,7 @@ export function priceToResponse(price: CatalogPrice): Record<string, unknown> {
 
 /**
  * A plan as GET /plans answers it: its active prices, and (as before 2.0) the fields of its
- * first price at the top (price, currency, interval, trial_days; 0 for a free plan without prices).
+ * first price at the top (price, per_seat, currency, interval, trial_days; 0 for a free plan without prices).
  */
 export function planToResponse(plan: CatalogPlan): Record<string, unknown> {
     const prices = activePrices(plan);
@@ -97,6 +107,7 @@ export function planToResponse(plan: CatalogPlan): Record<string, unknown> {
         description: plan.description,
         price: main?.amount ?? 0,
         price_display: toDecimalString(main?.amount ?? 0, currency),
+        per_seat: main?.perSeat ?? false,
         currency,
         interval: main?.interval ?? null,
         trial_days: main?.trialDays ?? 0,

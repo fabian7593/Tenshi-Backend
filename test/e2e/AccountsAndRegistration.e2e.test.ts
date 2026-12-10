@@ -244,7 +244,7 @@ describeWithDb('e2e: plan chosen before paying, required consents and the free t
         expect(res.status).toBe(200);
         expect(res.body.data).toEqual({ email: emailOf('intent') });
         expect((await contextOf('intent')).plan_intent).toEqual({
-            plan_code: plans.plain.code, price_id: prices.plainYearly, plan_name: 'Plan plain', created_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+            plan_code: plans.plain.code, price_id: prices.plainYearly, quantity: null, plan_name: 'Plan plain', created_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
         });
         // Only the plan, no price
         await register('intentPlan', { plan_intent: { plan_code: plans.trial.code } });
@@ -263,6 +263,7 @@ describeWithDb('e2e: plan chosen before paying, required consents and the free t
             otherPlansPrice: { plan_code: plans.plain.code, price_id: prices.trialMonthly },
             archivedPrice: { plan_code: plans.trial.code, price_id: prices.trialOld },
             textPrice: { plan_code: plans.plain.code, price_id: 'cheap' },
+            seatsOfAPlanWithoutThem: { plan_code: plans.plain.code, price_id: prices.plainMonthly, quantity: 5 },
             notAnObject: 'pro',
         };
         for (const [who, body] of Object.entries(invalid)) {
@@ -279,7 +280,7 @@ describeWithDb('e2e: plan chosen before paying, required consents and the free t
         const put = await api().put('/me/plan_intent').set(as('putter')).send({ plan_code: plans.trial.code, price_id: prices.trialMonthly });
         expect(put.status).toBe(200);
         expect(responseProblems(put.body, '/me/plan_intent', 'put')).toEqual([]);
-        expect(put.body.data).toEqual({ plan_code: plans.trial.code, price_id: prices.trialMonthly, plan_name: 'Plan trial', created_date: expect.any(String) });
+        expect(put.body.data).toEqual({ plan_code: plans.trial.code, price_id: prices.trialMonthly, quantity: null, plan_name: 'Plan trial', created_date: expect.any(String) });
         // A second one replaces the first: one row per person
         const replaced = await api().put('/me/plan_intent').set(as('putter')).send({ plan_code: plans.plain.code });
         expect(replaced.status).toBe(200);
@@ -295,6 +296,8 @@ describeWithDb('e2e: plan chosen before paying, required consents and the free t
         expect(fields(await bad({ plan_code: plans.plain.code, price_id: prices.trialMonthly }))).toEqual(['price_id:not_found']);
         expect(fields(await bad({ plan_code: plans.trial.code, price_id: prices.trialOld }))).toEqual(['price_id:not_found']);
         expect(fields(await bad({ plan_code: plans.plain.code, price_id: '1' }))).toEqual(['price_id:invalid']);
+        // Only a per-seat price has seats (2.1r; with one: SeatBilling.e2e.test.ts)
+        expect(fields(await bad({ plan_code: plans.plain.code, price_id: prices.plainMonthly, quantity: 5 }))).toEqual(['quantity:invalid']);
         // The refused ones left the choice as it was
         expect((await contextOf('putter')).plan_intent).toEqual(expect.objectContaining({ plan_code: plans.plain.code }));
         expect((await api().put('/me/plan_intent').set({ 'x-api-key': apiKey }).send({ plan_code: plans.plain.code })).status).not.toBe(200);
@@ -362,8 +365,8 @@ describeWithDb('e2e: plan chosen before paying, required consents and the free t
         // The yearly price costs less per month, so the change waits for the end of the period: subscription.price is still the price
         // it is on (what a renewal charges now) and scheduled_change the one it moves to
         const mine = (await api().get('/me/subscription').set(as('payer'))).body.data;
-        expect(mine.subscription.price).toEqual({ price_id: prices.plainMonthly, amount: 1000, amount_display: '10.00', currency: 'USD',
-                                                  type: 'recurring', interval: 'month', interval_count: 1 });
+        expect(mine.subscription.price).toEqual({ price_id: prices.plainMonthly, amount: 1000, amount_display: '10.00', currency: 'USD', per_seat: false,
+                                                  total: 1000, total_display: '10.00', type: 'recurring', interval: 'month', interval_count: 1 });
         expect(mine.subscription.scheduled_change).toEqual(expect.objectContaining({ price_id: prices.plainYearly, amount: 10000, interval: 'year' }));
 
         // Bought on the yearly price: "plan" shows the first price the plan sells (monthly), subscription.price the yearly one a renewal charges
@@ -373,8 +376,8 @@ describeWithDb('e2e: plan chosen before paying, required consents and the free t
         expect(yearly.status).toBe(200);
         const onYearly = (await api().get('/me/subscription').set(as('yearly'))).body.data;
         expect(onYearly.plan).toEqual(expect.objectContaining({ price: 1000, interval: 'month' }));
-        expect(onYearly.subscription.price).toEqual({ price_id: prices.plainYearly, amount: 10000, amount_display: '100.00', currency: 'USD',
-                                                      type: 'recurring', interval: 'year', interval_count: 1 });
+        expect(onYearly.subscription.price).toEqual({ price_id: prices.plainYearly, amount: 10000, amount_display: '100.00', currency: 'USD', per_seat: false,
+                                                      total: 10000, total_display: '100.00', type: 'recurring', interval: 'year', interval_count: 1 });
     });
 
     //*************************************** */

@@ -19,8 +19,9 @@ import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validation
       TenantRequiredError     403: no organization chosen
 */
 
-/** The numbers of a seats refusal, as the answer shows them. */
-const seatsData = (seats: SeatsInfo) => ({ limit: seats.limit, used: seats.used, members: seats.members, invitations: seats.invitations, plan: seats.plan, upgrade_available: seats.upgrade_available });
+/** The numbers of a seats refusal, as the answer shows them (per_seat: the way out is to buy more seats, POST /me/subscription/seats). */
+const seatsData = (seats: SeatsInfo) => ({ limit: seats.limit, used: seats.used, members: seats.members, invitations: seats.invitations, plan: seats.plan,
+                                           upgrade_available: seats.upgrade_available, per_seat: seats.per_seat });
 
 /** The answer of a rule of the organizations: [status], the text of the error and data { reason: code }. */
 const withReason = (status: string): RuleAnswer => (error, httpExec) =>

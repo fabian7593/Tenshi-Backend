@@ -157,7 +157,8 @@ describeWithDb('e2e: payments with the fake provider (4 flows, webhooks once, su
         expect(answer.body.data.subscription).toEqual(expect.objectContaining({ plan_code: 'pro', status: 'active', has_saved_payment_method: true }));
         expect((await mySubscription('direct')).plan.code).toBe('pro');
         const usage = await api().get('/me/usage').set(as('direct'));
-        expect(usage.body.data).toEqual({ plan: 'pro', metrics: expect.arrayContaining([expect.objectContaining({ metric: 'exports_per_month', limit: 100, used: 0 })]) });
+        // Single mode: there is no company, so there are no seats to count
+        expect(usage.body.data).toEqual({ plan: 'pro', seats: null, metrics: expect.arrayContaining([expect.objectContaining({ metric: 'exports_per_month', limit: 100, used: 0 })]) });
         expect(published.map(event => event.name)).toEqual(expect.arrayContaining(['payment.succeeded', 'subscription.activated']));
         // The amount always comes from the plan: an amount in the body changes nothing
         const ignored = await subscribe('other', { flow: 'direct', payment_method_token: FAKE_TOKENS.DECLINE, amount: 1 });
@@ -427,6 +428,8 @@ describeWithDb('e2e: payments with the fake provider (4 flows, webhooks once, su
         const extended = await api().put(`/subscriptions/${id}`).set(as('admin')).send({ current_period_end: '2030-01-01T00:00:00Z', cancel_at_period_end: true });
         expect(extended.body.data).toEqual(expect.objectContaining({ cancel_at_period_end: true, current_period_end: '2030-01-01T00:00:00.000Z' }));
         expect((await api().put(`/subscriptions/${id}`).set(as('admin')).send({ plan_code: 'nope' })).status).toBe(400);
+        // It is paid: its plan goes with what is charged (2.1r; the complimentary ones: SubscriptionComplimentary.e2e.test.ts)
+        expect((await api().put(`/subscriptions/${id}`).set(as('admin')).send({ plan_code: 'free' })).body.data).toEqual(expect.objectContaining({ reason: 'paid_subscription' }));
         expect((await api().put(`/subscriptions/${id}`).set(as('admin')).send({ status: 'active' })).status).toBe(400);
         expect((await api().put(`/subscriptions/${id}`).set(as('admin')).send({ current_period_end: 'not a date' })).status).toBe(400);
         expect((await api().put(`/subscriptions/${id}`).set(as('admin')).send({ cancel_at_period_end: 'yes' })).status).toBe(400);

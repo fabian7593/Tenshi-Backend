@@ -104,15 +104,19 @@ export interface CreatePaymentInput {
     manualMethod?: string | null;
     /** Sent to the provider so a repeated call never charges twice */
     idempotencyKey: string;
-    /** Set when the payment buys a plan that the provider should renew by itself */
-    subscription?: { planCode: string; providerPriceId: string | null; interval: "month" | "year"; trialDays?: number } | null;
+    /**
+     * Set when the payment buys a plan that the provider should renew by itself. [quantity] (2.1r): the seats of a per-seat price, which the
+     * provider multiplies by its own price every period; null when the price is not per seat.
+     */
+    subscription?: { planCode: string; providerPriceId: string | null; interval: "month" | "year"; trialDays?: number; quantity?: number | null } | null;
     /** true = a renewal charged without the customer (a saved method) */
     offSession?: boolean;
     /**
      * Set for a payment of purpose "trial_setup" (amount 0): save the payment method and charge nothing, because a free trial of
      * [trialDays] days starts. [providerPriceId] is the id of the price (Stripe) or of the plan with the trial cycle (PayPal) at the provider.
+     * [quantity]: the seats the provider charges when the trial ends (null: the price is not per seat).
      */
-    setup?: { trialDays: number; providerPriceId: string | null } | null;
+    setup?: { trialDays: number; providerPriceId: string | null; quantity?: number | null } | null;
     /**
      * Set when the price bought renews (a monthly or yearly recurring price; purposes subscription and renewal). A provider that renews
      * by itself with its own subscription (PayPal "automatic") needs [subscription]: without it, it refuses with a clear error. A
@@ -160,6 +164,8 @@ export interface ChangeRecurringInput {
     providerSubscriptionId: string;
     /** The plan (or price) of the new Tenshi price at the provider; null when the provider has none for it */
     providerPlanId: string | null;
+    /** 2.1r: how many times the provider charges that price each period: the seats of a per-seat price, 1 for the others */
+    quantity: number;
     /**
      * How often the new Tenshi price renews (null: unknown). Stripe re-prices in place only when it is the interval its subscription already
      * has: a new interval would move the billing date and charge the whole new price at once, on top of what Tenshi charged.

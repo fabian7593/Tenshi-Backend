@@ -54,6 +54,12 @@
     "changeScheduled.message": "你可以继续使用 {from} 套餐至{date}，之后 {to} 套餐开始生效。",
     "changeScheduled.undo": "改变主意了？在此之前，你可以在账单页面撤销更改。",
 
+    "seatsChanged.subject": "你的 {plan} 套餐席位数现为 {to}",
+    "seatsChanged.message": "你的 {plan} 套餐席位数已从 {from} 更改为 {to}。",
+    "seatsChanged.applies": "更改从今天起生效。",
+    "seatsScheduled.subject": "你的 {plan} 套餐席位数将于{date}更改为 {to}",
+    "seatsScheduled.message": "你可以继续使用 {from} 个席位至{date}，之后 {plan} 套餐的席位数为 {to}。",
+
     "canceled.subject": "你已取消 {plan} 套餐，仍可使用至{date}",
     "canceled.message": "你已取消 {plan} 套餐，仍可使用至{date}。",
     "canceled.messageThen": "你已取消 {plan} 套餐，仍可使用至{date}；之后你的账户将转为 {next} 套餐。",

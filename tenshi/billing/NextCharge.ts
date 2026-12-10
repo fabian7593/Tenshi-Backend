@@ -3,6 +3,7 @@ import { CatalogPlan, CatalogPrice } from "tenshi/billing/PlanCatalog";
 import { getPlan, getPrice, planCatalog, purchasePrice } from "tenshi/billing/Plans";
 import { ownerOfSubscription } from "tenshi/billing/BillingOwner";
 import { CouponService } from "tenshi/billing/CouponService";
+import { chargedSeats, periodTotal } from "tenshi/billing/SeatPricing";
 
 /*
     The next charge of a subscription, calculated in ONE place. Three things read it, so they can never disagree:
@@ -11,8 +12,13 @@ import { CouponService } from "tenshi/billing/CouponService";
       - the payment the customer makes by hand (POST /me/subscription/renew) and GET /me/subscription next_charge.
 
     The price of the next period is the scheduled downgrade when one waits (scheduled_price_id), else the price the subscription is on.
+    2.1r: the list price of a per-seat price is the total of the period (periodTotal): the seats it has, or the ones of the change that waits.
     From the list price of that price: minus the coupon of the owner that applies to that plan and price, minus the credit the owner has
     (credit_balance, never more than what is left to pay). The total is never below 0.
+
+    A subscription its provider renews by itself (Stripe, PayPal "automatic") is charged by the provider, at its own full price: there the
+    coupon and the credit take nothing off, because what is shown must be what is charged. In practice a coupon or a credit that applies
+    ends the provider's subscription first (SubscriptionService.releaseProviderForDiscount), so Tenshi charges the lower amount.
 */
 
 export interface NextCharge {
@@ -20,7 +26,9 @@ export interface NextCharge {
     price: CatalogPrice;
     plan: CatalogPlan;
     planCode: string;
-    /** The list price, in minor units */
+    /** 2.1r: the seats it charges (a per-seat price), or null */
+    quantity: number | null;
+    /** The list price of the whole period (every seat), in minor units */
     amount: number;
     /** What the coupon of the owner takes off */
     discount: number;
@@ -33,16 +41,16 @@ export interface NextCharge {
     redemptionId: number | null;
 }
 
-/** The price and the plan of the next period of [subscription], or null when it has none (a plan an admin assigned, a price that is gone). */
-export async function nextPriceOf(subscription: Subscription): Promise<{ price: CatalogPrice; plan: CatalogPlan } | null> {
+/** The price, the plan and the seats of the next period of [subscription], or null when it has none (a plan an admin assigned, a price that is gone). */
+export async function nextPriceOf(subscription: Subscription): Promise<{ price: CatalogPrice; plan: CatalogPlan; quantity: number | null } | null> {
     const catalog = await planCatalog();
     const scheduled = subscription.scheduled_price_id ? await getPrice(subscription.scheduled_price_id) : null;
     const scheduledPlan = scheduled ? catalog.byId.get(scheduled.planId) : undefined;
-    if (scheduled && scheduledPlan) return { price: scheduled, plan: scheduledPlan };
+    if (scheduled && scheduledPlan) return { price: scheduled, plan: scheduledPlan, quantity: chargedSeats(scheduled, subscription.scheduled_quantity) };
     const plan = await getPlan(subscription.plan_code);
     // The price it is on, or the price to sell of its plan (subscriptions made before 2.0)
     const price = (await getPrice(subscription.price_id)) ?? (plan ? purchasePrice(plan) : null);
-    return plan && price ? { price, plan } : null;
+    return plan && price ? { price, plan, quantity: chargedSeats(price, subscription.quantity) } : null;
 }
 
 /** What the next period of [subscription] costs the owner (see the top); null when there is no price to charge (a complimentary plan never has one). */
@@ -50,12 +58,14 @@ export async function nextChargeOf(subscription: Subscription, coupons: Pick<Cou
     if (subscription.complimentary) return null;
     const next = await nextPriceOf(subscription);
     if (!next) return null;
-    const { price, plan } = next;
-    const coupon = await coupons.discountFor(ownerOfSubscription(subscription).ownerId, plan, price);
-    const discount = Math.min(coupon?.discount ?? 0, price.amount);
-    const credit = Math.max(0, Math.min(Number(subscription.credit_balance ?? 0), price.amount - discount));
+    const { price, plan, quantity } = next;
+    const amount = periodTotal(price, quantity);
+    const byProvider = Boolean(subscription.provider_subscription_id) && !subscription.cancel_at_period_end;
+    const coupon = byProvider ? null : await coupons.discountFor(ownerOfSubscription(subscription).ownerId, plan, price, quantity);
+    const discount = Math.min(coupon?.discount ?? 0, amount);
+    const credit = byProvider ? 0 : Math.max(0, Math.min(Number(subscription.credit_balance ?? 0), amount - discount));
     return {
-        price, plan, planCode: plan.code, amount: price.amount, discount, credit, total: Math.max(0, price.amount - discount - credit),
+        price, plan, planCode: plan.code, quantity, amount, discount, credit, total: Math.max(0, amount - discount - credit),
         currency: price.currency, redemptionId: coupon?.redemptionId ?? null,
     };
 }

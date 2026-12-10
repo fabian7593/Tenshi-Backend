@@ -250,7 +250,7 @@ describeWithDb('e2e: plans, prices and coupons in the database; trials, changes 
         expect(down.body.data.change.status).toBe('scheduled');
         now = await mine();
         expect(now.subscription.scheduled_change).toEqual({
-            price_id: smallPrice, plan_code: `starter-${run}`, plan_name: 'Starter', amount: 1000, amount_display: '10.00', currency: 'USD', interval: 'month',
+            price_id: smallPrice, plan_code: `starter-${run}`, plan_name: 'Starter', quantity: null, amount: 1000, amount_display: '10.00', currency: 'USD', interval: 'month',
             applies_at: new Date(now.subscription.current_period_end).toISOString(),
         });
         // A subscription that ends at the period end has no downgrade to wait for; resumed, it shows again

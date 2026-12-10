@@ -1,6 +1,7 @@
 import { namedSchema } from "@TenshiJS/openapi/NamedSchemas";
 import { CANCEL_REASONS } from "@TenshiJS/events/TenshiEvents";
 import { CHURN_REASON_KEYS } from "@TenshiJS/billing/BusinessMetrics";
+import { MAX_SEATS, MAX_SEAT_AMOUNT } from "@TenshiJS/billing/SeatPricing";
 
 /*
     The contract of the answers of billing (B6, part 2): plans and prices, the subscription of the user (with its dates), the
@@ -16,6 +17,8 @@ const maybeDate = (description?: string) => ({ type: ["string", "null"], format:
 const integer = (description?: string) => ({ type: "integer", ...(description ? { description } : {}) });
 const money = (description?: string) => ({ type: "integer", description: description ?? "Minor units of the currency (700 = 7.00)" });
 const nullable = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
+const maybeSeats = (description: string) => ({ type: ["integer", "null"], description });
+const seatsBody = (description: string) => ({ type: "integer", minimum: 1, maximum: MAX_SEATS, description });
 
 const PRICE_TYPES = ["recurring", "prepaid", "lifetime"];
 const INTERVALS = ["day", "week", "month", "year"];
@@ -25,8 +28,9 @@ const QUOTA_PERIOD = { type: "string", enum: ["day", "week", "month", "lifetime"
 const PRICE_FIELDS = {
     id: integer(),
     type: { type: "string", enum: PRICE_TYPES },
-    amount: money(),
+    amount: money("Minor units of the currency (700 = 7.00). With per_seat true it is what ONE person costs each period: the charge is amount x seats"),
     amount_display: text("The amount as a decimal text (\"7.00\")"),
+    per_seat: { type: "boolean", description: "true: the price is per person; the company buys a number of seats (quantity) and that many people fit. Added in 2.1r" },
     currency: text("ISO 4217, upper case"),
     interval: { type: ["string", "null"], enum: [...INTERVALS, null], description: "null for a lifetime price" },
     interval_count: integer("Every how many intervals it renews"),
@@ -34,7 +38,7 @@ const PRICE_FIELDS = {
     trial_days: integer("Days of free trial (0 = none)"),
     status: { type: "string", enum: ["active", "archived"] },
 };
-const PRICE_REQUIRED = ["id", "type", "amount", "amount_display", "currency", "interval", "interval_count", "trial_days", "status"];
+const PRICE_REQUIRED = ["id", "type", "amount", "amount_display", "per_seat", "currency", "interval", "interval_count", "trial_days", "status"];
 
 /** A price of a plan as GET /plans shows it. */
 export const PLAN_PRICE = namedSchema("PlanPrice", { type: "object", required: PRICE_REQUIRED, properties: PRICE_FIELDS });
@@ -52,6 +56,7 @@ const PLAN_FIELDS = {
     description: maybeText(),
     price: money("The first price to sell (0 for a free plan)"),
     price_display: text(),
+    per_seat: { type: "boolean", description: "Whether that first price is per person (see per_seat of each price)" },
     currency: text(),
     interval: { type: ["string", "null"], enum: [...INTERVALS, null] },
     trial_days: integer(),
@@ -60,7 +65,7 @@ const PLAN_FIELDS = {
     credits: { type: "array", items: { type: "object", required: ["type", "credits"], properties: { type: text(), credits: integer() } }, description: "Credits the plan gives at the start of each period" },
     is_default: { type: "boolean", description: "The plan of whoever has no subscription" },
 };
-const PLAN_REQUIRED = ["id", "code", "name", "price", "price_display", "currency", "trial_days", "prices", "features", "limits", "credits", "is_default"];
+const PLAN_REQUIRED = ["id", "code", "name", "price", "price_display", "per_seat", "currency", "trial_days", "prices", "features", "limits", "credits", "is_default"];
 
 /** A plan as GET /plans and /me/subscription show it: its active prices (the fields of the first one are at the top). */
 export const PLAN = namedSchema("Plan", {
@@ -101,7 +106,8 @@ export const PLAN_EDIT_BODY = { type: "object", properties: PLAN_BODY_FIELDS };
 
 const PRICE_BODY_FIELDS = {
     type: { type: "string", enum: PRICE_TYPES, default: "recurring", description: "recurring renews each period; prepaid pays period_count periods at once; lifetime is one payment" },
-    amount: { type: "integer", minimum: 1, description: "Minor units of the currency (700 = 7.00), never a decimal number" },
+    amount: { type: "integer", minimum: 1, description: `Minor units of the currency (700 = 7.00), never a decimal number. With per_seat true: of one person, at most ${MAX_SEAT_AMOUNT}` },
+    per_seat: { type: "boolean", default: false, description: "true: the amount is per person and period (amount x seats is charged). Only in multi-tenant mode with TENANCY.SEATS on, and never for a lifetime price. Added in 2.1r" },
     currency: text("ISO 4217 such as USD or CRC (any case; kept upper case)"),
     interval: { type: "string", enum: INTERVALS, description: "Required for recurring and prepaid; a lifetime price has none" },
     interval_count: { type: "integer", minimum: 1, maximum: 366, default: 1, description: "Every how many intervals it renews" },
@@ -167,13 +173,14 @@ export const PLANS_LIST = namedSchema("PlansList", {
 });
 
 /** A subscription: the plan of a user (single mode) or of an organization (multi-tenant mode), with its dates. */
-const SUBSCRIPTION_REQUIRED = ["id", "user_id", "plan_code", "status", "current_period_start", "current_period_end", "cancel_at_period_end", "canceled_at",
+const SUBSCRIPTION_REQUIRED = ["id", "user_id", "plan_code", "quantity", "status", "current_period_start", "current_period_end", "cancel_at_period_end", "canceled_at",
                "trial_ends_at", "past_due_since", "next_retry_at", "grace_ends_at", "renewal_attempts", "ended_at", "provider", "has_saved_payment_method", "renews_automatically", "renewal_notice_at",
                "complimentary", "ends_at", "created_date"];
 const SUBSCRIPTION_FIELDS = {
         id: integer(),
         user_id: text("The user that owns it (the payer)"),
         plan_code: text(),
+        quantity: maybeSeats("The seats of the company: the ones it bought on a per-seat price, or the ones the platform gave with a complimentary plan. That many people fit (the limit members of the plan does not count). null: the plan is not by seat and its limit members applies. Added in 2.1r"),
         status: { type: "string", enum: ["trialing", "active", "past_due", "canceled", "expired"] },
         current_period_start: date(),
         current_period_end: date("When the period ends; the renewal is charged then"),
@@ -198,10 +205,11 @@ export const SUBSCRIPTION = namedSchema("Subscription", { type: "object", requir
 
 const SCHEDULED_CHANGE = {
     type: "object",
-    required: ["price_id", "plan_code", "plan_name", "amount", "amount_display", "currency", "interval", "applies_at"],
+    required: ["price_id", "plan_code", "plan_name", "quantity", "amount", "amount_display", "currency", "interval", "applies_at"],
     properties: {
-        price_id: integer("The price the subscription moves to"), plan_code: text(), plan_name: text(),
-        amount: money("What the new price charges each period"), amount_display: text("The amount as a decimal text (\"7.00\")"), currency: text(),
+        price_id: integer("The price the subscription moves to (the one it has when only the seats change)"), plan_code: text(), plan_name: text(),
+        quantity: maybeSeats("The seats it will have (null: the price is not per seat). Added in 2.1r"),
+        amount: money("What it will charge each period (on a per-seat price: the total of those seats)"), amount_display: text("The amount as a decimal text (\"7.00\")"), currency: text(),
         interval: { type: ["string", "null"], enum: [...INTERVALS, null] },
         applies_at: date("When it applies: the end of the current period (current_period_end). When the owner already paid the next period at this lower price, it is the start of that paid period (the plan changes then, with no charge)"),
     },
@@ -209,11 +217,12 @@ const SCHEDULED_CHANGE = {
 
 const NEXT_CHARGE = {
     type: "object",
-    required: ["price_id", "plan_code", "amount", "discount", "credit", "total", "total_display", "currency", "interval", "interval_count"],
+    required: ["price_id", "plan_code", "quantity", "amount", "discount", "credit", "total", "total_display", "currency", "interval", "interval_count"],
     properties: {
         price_id: integer("The price of the next period: the downgrade's when one waits, else the price the subscription is on"),
         plan_code: text("The plan of that price"),
-        amount: money("The list price of the next period"),
+        quantity: maybeSeats("The seats of the next period (null: the price is not per seat). Added in 2.1r"),
+        amount: money("The list price of the next period (on a per-seat price: the total of its seats)"),
         discount: money("What the coupon of the owner takes off"),
         credit: money("What the credit of the owner takes off (never more than what is left to pay)"),
         total: money("What POST /me/subscription/renew charges: amount - discount - credit, never below 0. The notice to pay and the renewal Tenshi makes by itself charge the same"),
@@ -225,11 +234,14 @@ const NEXT_CHARGE = {
 
 const CURRENT_PRICE = {
     type: "object",
-    required: ["price_id", "amount", "amount_display", "currency", "type", "interval", "interval_count"],
+    required: ["price_id", "amount", "amount_display", "per_seat", "total", "total_display", "currency", "type", "interval", "interval_count"],
     properties: {
         price_id: integer("The price the subscription is on"),
-        amount: money("What one more period costs at this price, before a coupon. What the next period charges is subscription.next_charge (it can be the price of a downgrade that waits, minus the coupon and the credit)"),
-        amount_display: text("The amount as a decimal text (\"190.00\")"), currency: text(),
+        amount: money("The amount of the price: with per_seat true, of one person each period"),
+        amount_display: text("The amount as a decimal text (\"190.00\")"),
+        per_seat: { type: "boolean", description: "true: the price is per person. Added in 2.1r" },
+        total: money("What one more period costs at this price (amount x the seats on a per-seat price, else the amount), before a coupon. What the next period charges is subscription.next_charge (it can be the price of a downgrade that waits, minus the coupon and the credit). Added in 2.1r"),
+        total_display: text("The total as a decimal text"), currency: text(),
         type: { type: "string", enum: PRICE_TYPES },
         interval: { type: ["string", "null"], enum: [...INTERVALS, null], description: "null for a lifetime price" },
         interval_count: integer("Every how many intervals it renews"),
@@ -254,11 +266,24 @@ export const CURRENT_SUBSCRIPTION = namedSchema("CurrentSubscription", {
     },
 });
 
+/** 2.1r: the seats of a company, in GET /me/subscription and GET /me/usage. */
+export const SEATS = namedSchema("SeatUse", {
+    type: "object", required: ["per_seat", "quantity", "limit", "used", "available"],
+    properties: {
+        per_seat: { type: "boolean", description: "true: the plan is paid per seat, so more can be bought (POST /me/subscription/seats)" },
+        quantity: maybeSeats("The seats bought (or given with a complimentary plan); null: the plan is not by seat"),
+        limit: { type: ["integer", "null"], description: "How many people fit: quantity, or the limit members of the plan (null: no limit)" },
+        used: integer("The seats in use now: active members plus pending invitations"),
+        available: { type: ["integer", "null"], description: "The free ones (null: no limit)" },
+    },
+});
+const MAYBE_SEATS = { ...nullable(SEATS), description: "The seats of the company; null when the app has no seats (single mode, or TENANCY.SEATS is off). Added in 2.1r" };
+
 /** GET /me/subscription. */
 export const MY_SUBSCRIPTION = namedSchema("MySubscription", {
-    type: "object", required: ["plan", "subscription", "trial_available", "complimentary"],
+    type: "object", required: ["plan", "subscription", "seats", "trial_available", "complimentary"],
     properties: {
-        plan: nullable(PLAN), subscription: nullable(CURRENT_SUBSCRIPTION),
+        plan: nullable(PLAN), subscription: nullable(CURRENT_SUBSCRIPTION), seats: MAYBE_SEATS,
         trial_available: { type: "boolean", description: "true: the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription, so a plan with a trial starts it" },
         complimentary: { type: "boolean", description: "true: the plan was given by the platform (subscription.complimentary; in a client workspace covered by its agency, the plan of the agency is). The web shows \"Complimentary plan\" and subscription.ends_at. Added in 2.1p.2" },
         covered_by_agency: { type: "boolean", description: "Only present (true) in a client workspace whose subscription is paid by its agency (TENANCY.SUB_ACCOUNT_BILLING = parent): plan is the plan of the agency, subscription is null and nothing can be bought here. It never shows anything of the payment of the agency" },
@@ -290,6 +315,7 @@ export const ASSIGN_SUBSCRIPTION_BODY = {
         user_id: text("Single mode (required there): the user that gets the plan"),
         current_period_end: date("The day the complimentary plan ends (a future date). Not with forever. Without both: it ends at the end of one period of the plan"),
         forever: { type: "boolean", description: "true: the complimentary plan has no end: a free period starts by itself after each one until the platform ends it (PUT /subscriptions/{id} status). Not with current_period_end. Added in 2.1p.2" },
+        quantity: seatsBody("The seats given with the plan: that many people fit, whatever its limit members says. Without it the limit of the plan applies. Added in 2.1r"),
     },
 };
 
@@ -297,9 +323,10 @@ export const ASSIGN_SUBSCRIPTION_BODY = {
 export const UPDATE_SUBSCRIPTION_BODY = {
     type: "object",
     properties: {
-        plan_code: text("Another plan, by its code"),
+        plan_code: text("Only for a complimentary subscription: another plan, by its code. The plan of a paid one changes with POST /me/subscription/change, which charges it: here it is a 409 paid_subscription"),
         current_period_end: date("A new end of the period"),
         cancel_at_period_end: { type: "boolean", description: "true: it ends at current_period_end instead of renewing" },
+        quantity: { type: ["integer", "null"], minimum: 1, maximum: MAX_SEATS, description: "Only for a complimentary subscription: the seats given with it (null: the limit members of the plan applies). The seats of a paid one change with POST /me/subscription/seats, which charges them: here it is a 409 paid_subscription. Added in 2.1r" },
         status: { type: "string", enum: ["canceled", "expired"], description: "Ends the subscription now" },
     },
 };
@@ -319,6 +346,7 @@ export const SUBSCRIBE_BODY = {
     properties: {
         plan_code: text("The plan to buy (GET /plans)"),
         price_id: { type: "integer", description: "One of the active prices of the plan (for example the yearly one); without it, the first price to sell" },
+        quantity: seatsBody("On a per-seat price: how many seats to buy. Without it, the seats in use now (active members plus pending invitations), 1 at least. Fewer than the ones in use answers 409 plan_over_limit. Paying one more period of the plan it has keeps its seats (POST /me/subscription/seats changes them). Added in 2.1r"),
         coupon_code: text("A coupon to redeem with this request (GET /me/coupons/quote shows what it does); the same Idempotency-Key never redeems twice"),
         trial: { type: "boolean", description: "true = the request only asks for the free trial: when the owner cannot have it (it was used, or the price has none) the answer is 409 trial_not_available and no payment is made. Without it (or false) a plan whose trial is not available is paid" },
         provider: text("The payment provider (GET /plans payment_providers)"), flow: text("direct, redirect..."),
@@ -334,7 +362,8 @@ export const PAYMENT = namedSchema("BillingPayment", {
     properties: {
         id: integer(), reference: text(), user_id: text(), amount: money(), amount_display: text(), currency: text(),
         status: { type: "string", enum: ["pending", "requires_action", "processing", "succeeded", "failed", "canceled", "expired", "partially_refunded", "refunded", "unknown"] },
-        flow: maybeText(), provider: text(), purpose: text("subscription, renewal, change, credits..."), plan_code: maybeText(), subscription_id: { type: ["integer", "null"] },
+        flow: maybeText(), provider: text(), purpose: text("subscription, renewal, change, credits..."), plan_code: maybeText(),
+        quantity: maybeSeats("The seats it pays (amount is already the total); null when what it pays is not per seat. Added in 2.1r"), subscription_id: { type: ["integer", "null"] },
         amount_refunded: money(), failure_reason: maybeText(), created_date: date(), succeeded_at: maybeDate(),
         next_action: { type: "object", description: "What the client must do next (type: none, redirect, 3ds, manual...)", additionalProperties: true },
     },
@@ -350,29 +379,41 @@ export const SUBSCRIBE_RESULT = namedSchema("SubscribeResult", {
 
 /** A change of plan (upgrade now, downgrade scheduled). */
 export const SUBSCRIPTION_CHANGE = namedSchema("SubscriptionChange", {
-    type: "object", required: ["id", "subscription_id", "from_price_id", "to_price_id", "kind", "status", "effective_at", "credit", "charge"],
+    type: "object", required: ["id", "subscription_id", "from_price_id", "to_price_id", "from_quantity", "to_quantity", "kind", "status", "effective_at", "credit", "charge", "added_seats_until"],
     properties: {
-        id: integer(), subscription_id: integer(), from_price_id: { type: ["integer", "null"] }, to_price_id: integer(),
+        id: integer(), subscription_id: integer(), from_price_id: { type: ["integer", "null"] }, to_price_id: integer("The same as from_price_id when only the seats change"),
+        from_quantity: maybeSeats("The seats before (null: that price is not per seat). Added in 2.1r"), to_quantity: maybeSeats("The seats after (null: that price is not per seat). Added in 2.1r"),
         kind: { type: "string", enum: ["upgrade", "downgrade"] },
         status: { type: "string", enum: ["pending_payment", "applied", "scheduled", "canceled", "failed"] },
-        effective_at: date(), credit: money("The unused part of the current period"), charge: money("What is charged now"),
+        effective_at: date(), credit: money("The unused part of the current period (0 when only seats are added)"), charge: money("What is charged now"),
+        added_seats_until: maybeDate("Only when seats are added on the same price: charge pays the added seats until this date, and the dates of the period do not move. null for any other change. Added in 2.1r"),
         payment_id: { type: ["integer", "null"] }, created_date: date(),
     },
 });
 
-/** POST /me/subscription/change. */
+/** POST /me/subscription/change and POST /me/subscription/seats. */
 export const CHANGE_RESULT = namedSchema("ChangeResult", {
     type: "object", required: ["change", "subscription", "payment", "next_action"],
     properties: { change: SUBSCRIPTION_CHANGE, subscription: SUBSCRIPTION, payment: nullable(PAYMENT), next_action: NEXT_ACTION },
 });
 
-/** GET /me/subscription/change/quote. */
+/** The body of POST /me/subscription/seats (2.1r). */
+export const SEATS_BODY = {
+    type: "object", required: ["quantity"],
+    properties: {
+        quantity: seatsBody("The seats the company will have in total (not how many to add)"),
+        provider: text("The payment provider of the prorated charge (GET /plans payment_providers)"), flow: text("direct, redirect..."),
+        payment_method_token: text("The token of the payment method from the provider's client library (never card data)"),
+        manual_method: text("For a provider that is paid by hand (a bank transfer)"),
+    },
+};
+
 /** 2.1p: one metric over the limit of a plan (the plan fit). */
 export const PLAN_FIT_OVER = namedSchema("PlanFitOver", {
     type: "object", required: ["metric", "limit", "used"],
     properties: {
         metric: { type: "string", description: "members (with TENANCY.SEATS: active members plus pending invitations) or client_workspaces (with TENANCY.SUB_ACCOUNTS: the workspaces the agency owns, not paused, handed over nor closed)" },
-        limit: integer("The limit of the plan"), used: integer("What is active now"),
+        limit: integer("The limit of the plan (the seats to buy, on a per-seat price)"), used: integer("What is active now"),
         members: integer("Only for members: the active members in used"), invitations: integer("Only for members: the pending invitations in used"),
     },
 });
@@ -384,24 +425,30 @@ export const PLAN_FIT = namedSchema("PlanFit", {
         plan_code: text(),
         fits: { type: "boolean", description: "false: a move to this plan answers 409 plan_over_limit until what is over is adjusted" },
         over: { type: "array", items: PLAN_FIT_OVER, description: "Empty when it fits. The quotas of a period (*_per_month) never count" },
+        quantity: integer("2.1r: the seats it was measured with, when the request sent them: they take the place of the limit members of the plan"),
     },
 });
 
+/** GET /me/subscription/change/quote and GET /me/subscription/seats/quote. */
 export const CHANGE_QUOTE = namedSchema("ChangeQuote", {
     type: "object",
-    required: ["kind", "applies", "in_trial", "from_price_id", "to_price_id", "to_plan_code", "currency", "current_amount", "new_amount", "credit", "charge_now",
-               "leftover_credit", "charge_now_display", "credit_display", "effective_at", "new_period_start", "new_period_end", "over"],
+    required: ["kind", "applies", "in_trial", "from_price_id", "to_price_id", "to_plan_code", "from_quantity", "to_quantity", "currency", "current_amount", "new_amount", "credit", "charge_now",
+               "leftover_credit", "charge_now_display", "credit_display", "effective_at", "new_period_start", "new_period_end", "added_seats_until", "over"],
     properties: {
         over: { type: "array", items: PLAN_FIT_OVER, description: "2.1p: what the company has active over the limits of the new plan (the same as GET /me/subscription/fit); empty: it fits. Not empty: the change answers 409 plan_over_limit" },
         kind: { type: "string", enum: ["upgrade", "downgrade"] },
         applies: { type: "string", enum: ["now", "period_end"], description: "now, or at the end of the current period (a downgrade)" },
         in_trial: { type: "boolean", description: "true: no credit and no charge, the trial keeps its end" },
         from_price_id: integer(), to_price_id: integer(), to_plan_code: text(), currency: text(),
-        current_amount: money("The price it is on"), new_amount: money("The new price"),
-        credit: money("The unused part of the current period"), charge_now: money("What the change charges at once (the same code as the change)"),
+        from_quantity: maybeSeats("The seats it has now (null: its price is not per seat). Added in 2.1r"), to_quantity: maybeSeats("The seats it would have (null: the new price is not per seat). Added in 2.1r"),
+        current_amount: money("What each period costs now (with its seats, on a per-seat price)"), new_amount: money("What each period would cost (with the new seats, on a per-seat price)"),
+        credit: money("The unused part of the current period (0 when only seats are added: that period goes on)"),
+        charge_now: money("What the change charges at once (the same code as the change). 0 also when it would be under PLANS.MIN_PRORATED_CHARGE, which no provider accepts"),
         leftover_credit: money("Credit that stays with the owner when it is more than the new price"),
         charge_now_display: text(), credit_display: text(),
-        effective_at: date(), new_period_start: date(), new_period_end: date(),
+        effective_at: date(), new_period_start: date("The period the subscription has after the change (the same one when only seats are added)"),
+        new_period_end: date("When new_amount is charged next"),
+        added_seats_until: maybeDate("Only for more seats on the same price: charge_now pays the added seats until this date, and the billing date does not move. null for any other change. Added in 2.1r"),
     },
 });
 
@@ -419,7 +466,7 @@ const MONEY_BY_CURRENCY = (description: string) => ({
 /** GET /subscriptions/metrics (the platform). */
 export const SUBSCRIPTION_METRICS = namedSchema("SubscriptionMetrics", {
     type: "object",
-    required: ["generated_at", "tenancy", "counted_by", "range", "mrr_past_due", "mrr", "arr", "counts", "complimentary_active", "plans", "new_subscriptions", "trials_started", "trials_converted",
+    required: ["generated_at", "tenancy", "counted_by", "range", "mrr_past_due", "mrr", "arr", "counts", "complimentary_active", "paid_seats", "plans", "new_subscriptions", "trials_started", "trials_converted",
                "conversion_rate", "churned", "churned_by_reason", "active_at_start", "churn_rate", "revenue", "series"],
     properties: {
         generated_at: date("When it was calculated (the answer is kept 60 seconds when the module cache is on)"),
@@ -427,7 +474,7 @@ export const SUBSCRIPTION_METRICS = namedSchema("SubscriptionMetrics", {
         counted_by: { type: "string", enum: ["organization", "user"], description: "What a count counts: a company (multi-tenant mode) or an account (single mode). Every owner has at most one current subscription" },
         range: { type: "object", required: ["from", "to"], description: "The range the \"in the range\" fields are about: from included, to excluded", properties: { from: date(), to: date() } },
         mrr_past_due: { type: "string", enum: ["include", "exclude"], description: "Whether a past_due subscription still in its grace days is in mrr (the query mrr_past_due)" },
-        mrr: MONEY_BY_CURRENCY("Monthly recurring revenue now: the price the next renewal charges (the current price minus the recurring discount of the coupon, never minus the credit), normalized to a month, of every active subscription and, with mrr_past_due include, every past_due one in its grace days. No trials, no paused ones, no prepaid or lifetime prices."),
+        mrr: MONEY_BY_CURRENCY("Monthly recurring revenue now: the price the next renewal charges (the current price, times its seats when it is per seat, minus the recurring discount of the coupon, never minus the credit), normalized to a month, of every active subscription and, with mrr_past_due include, every past_due one in its grace days. No trials, no paused ones, no prepaid or lifetime prices."),
         arr: MONEY_BY_CURRENCY("Annual recurring revenue: mrr x 12."),
         counts: {
             type: "object", required: ["active", "trialing", "past_due", "cancel_scheduled", "paused"],
@@ -435,10 +482,11 @@ export const SUBSCRIPTION_METRICS = namedSchema("SubscriptionMetrics", {
             properties: { active: integer(), trialing: integer(), past_due: integer(), cancel_scheduled: integer(), paused: integer() },
         },
         complimentary_active: integer("The current complimentary subscriptions now (plans the platform gave with POST /subscriptions), not paused. They are not in counts, plans, mrr, new_subscriptions nor churn. Added in 2.1p.2"),
+        paid_seats: integer("The seats paid now: the sum of the seats of the subscriptions on a per-seat price (active and past_due, not paused, not complimentary). 0 when no plan is sold per seat. Added in 2.1r"),
         plans: {
-            type: "array", description: "By plan: the subscribers (active and past_due, not paused) and their mrr",
-            items: { type: "object", required: ["plan_code", "plan_name", "subscribers", "mrr"], properties: {
-                plan_code: text(), plan_name: maybeText("null when the plan no longer exists"), subscribers: integer(), mrr: MONEY_BY_CURRENCY("The mrr of the plan."),
+            type: "array", description: "By plan: the subscribers (active and past_due, not paused), their paid seats and their mrr",
+            items: { type: "object", required: ["plan_code", "plan_name", "subscribers", "paid_seats", "mrr"], properties: {
+                plan_code: text(), plan_name: maybeText("null when the plan no longer exists"), subscribers: integer(), paid_seats: integer("The paid_seats of the plan. Added in 2.1r"), mrr: MONEY_BY_CURRENCY("The mrr of the plan."),
             } },
         },
         new_subscriptions: integer("New paid subscriptions in the range: not a complimentary one, not one that started as a free trial (those are trials_started and, when they pay, trials_converted) and not one that replaces another because the owner bought another plan (unless the one replaced was complimentary: then it is a new paying customer). New customers that pay in the range = new_subscriptions + trials_converted"),
@@ -481,10 +529,11 @@ export const MY_COUPONS = namedSchema("MyCoupons", { type: "array", items: COUPO
 
 /** GET /me/coupons/quote. */
 export const COUPON_QUOTE = namedSchema("CouponQuote", {
-    type: "object", required: ["code", "currency", "price", "discount_amount", "total", "discount"],
+    type: "object", required: ["code", "currency", "quantity", "price", "discount_amount", "total", "discount"],
     properties: {
         code: text("The coupon, upper case"), currency: text(),
-        price: money("The price before the coupon"), discount_amount: money("What the coupon takes off the first charge"),
+        quantity: maybeSeats("The seats it was calculated with, on a per-seat price (null for the others). Added in 2.1r"),
+        price: money("The price before the coupon (on a per-seat price: the total of the seats)"), discount_amount: money("What the coupon takes off the first charge: once over the total, never per seat"),
         total: money("What the first charge is: price minus discount_amount"),
         discount: {
             type: "object", required: ["type", "percent_off", "amount_off", "duration", "charges"],
@@ -505,14 +554,15 @@ export const PLAN_INTENT_BODY = {
     properties: {
         plan_code: text("The code of an active, public plan (GET /plans)"),
         price_id: { type: ["integer", "null"], description: "One of the active prices of that plan; null or missing = the plan only" },
+        quantity: { type: ["integer", "null"], minimum: 1, maximum: MAX_SEATS, description: "The seats chosen, only for a price per seat (per_seat in GET /plans); null or missing = none chosen. The checkout sends it in POST /me/subscription. Added in 2.1r" },
     },
 };
 
 /** plan_intent of GET /me/context and the answer of PUT /me/plan_intent: the plan a person chose before paying. */
 export const PLAN_INTENT = namedSchema("PlanIntent", {
-    type: "object", required: ["plan_code", "price_id", "plan_name", "created_date"],
+    type: "object", required: ["plan_code", "price_id", "quantity", "plan_name", "created_date"],
     properties: {
-        plan_code: text(), price_id: { type: ["integer", "null"] }, plan_name: text("The name of the plan"),
+        plan_code: text(), price_id: { type: ["integer", "null"] }, quantity: maybeSeats("The seats the person chose (null: none, or the price is not per seat). Added in 2.1r"), plan_name: text("The name of the plan"),
         created_date: { type: "string", format: "date-time", description: "When it was chosen; it expires PLANS.INTENT_TTL_DAYS days later" },
     },
 });
@@ -530,9 +580,10 @@ export const BILLING_DETAILS = namedSchema("BillingDetails", {
 
 /** GET /me/usage. */
 export const USAGE = namedSchema("Usage", {
-    type: "object", required: ["plan", "metrics"],
+    type: "object", required: ["plan", "seats", "metrics"],
     properties: {
         plan: text("The code of the plan"),
+        seats: MAYBE_SEATS,
         metrics: {
             type: "array",
             items: {
