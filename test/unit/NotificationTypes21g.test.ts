@@ -1,5 +1,6 @@
 import { normalizeNotificationsConfig, notificationTypesProblems, DEFAULT_NOTIFICATION_TYPES } from '@TenshiJS/config/ConfigManager';
-import { apiDocsOf, fieldsOf } from '@TenshiJS/openapi/EntitySchema';
+import { apiDocsOf, fieldsOf, resourceNames } from '@TenshiJS/openapi/EntitySchema';
+import { UnitDynamicCentral } from '@TenshiJS/entity/UnitDynamicCentral';
 import { availableHtmlTemplates } from '@TenshiJS/utils/htmlTemplateUtils';
 import { Notification } from '@TenshiJS/entity/Notification';
 import { UserNotification } from '@TenshiJS/entity/UserNotification';
@@ -49,6 +50,18 @@ describe('static apiDocs of the entities', () => {
             if (name === 'is_deleted' || name === 'updated_date') continue;
             expect(field.schema.description).toBeTruthy();
         }
+    });
+
+    it('a boolean column that may be null is a boolean or null', () => {
+        expect(fieldsOf(Notification).get('customized')!.schema.type).toEqual(['boolean', 'null']);
+    });
+
+    it('a resource is called what its entity says, else its class in words, with its plural', () => {
+        expect(resourceNames(Notification)).toEqual({ one: 'Notification', many: 'Notifications' });
+        expect(resourceNames(UnitDynamicCentral)).toEqual({ one: 'Value of a list', many: 'Values of the lists' });
+        expect(resourceNames(class AiCreditRate {})).toEqual({ one: 'AI credit rate', many: 'AI credit rates' });
+        expect(resourceNames(class ProductCategory {})).toEqual({ one: 'Product category', many: 'Product categories' });
+        expect(resourceNames(class GiftBox {})).toEqual({ one: 'Gift box', many: 'Gift boxes' });
     });
 
     it('UserNotification has examples and a plain class has no docs', () => {

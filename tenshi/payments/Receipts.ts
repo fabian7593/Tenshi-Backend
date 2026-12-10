@@ -6,7 +6,7 @@ import { Receipt } from "tenshi/entity/Receipt";
 import { SubscriptionChange } from "tenshi/entity/BillingRecords";
 import { BillingDetails } from "tenshi/entity/BillingDetails";
 import { PendingEvents } from "tenshi/billing/BillingEvents";
-import { getPlan, getPrice } from "tenshi/billing/Plans";
+import { getPrice, planNameOf } from "tenshi/billing/Plans";
 import { chargedSeats, periodTotal } from "tenshi/billing/SeatPricing";
 import { EventContext } from "tenshi/events/TenshiEvents";
 import { systemContext } from "tenshi/events/EventContext";
@@ -35,8 +35,10 @@ export type ReceiptLanguage = Language;
 /** What a line is, so the PDF can write it again in another language (a receipt in a language without a font). */
 export interface ReceiptLineKind {
     kind: "plan" | "change" | "credits" | "other";
-    /** The name of the plan, as it was when the receipt was issued */
+    /** The name of the plan in the language of the receipt, as it was when the receipt was issued */
     name: string | null;
+    /** 2.1r.2: the name the plan has without a translation, only when it is another one: for the PDF in another language */
+    originalName?: string;
     interval: string | null;
     credits: number | null;
     /** 2.1r: the seats of a per-seat price and what one costs each period, in minor units (only on those lines) */
@@ -236,7 +238,9 @@ export class ReceiptService {
         }
 
         const metadata = parseMetadata(payment.metadata);
-        const plan = payment.plan_code ? await getPlan(payment.plan_code) : null;
+        // The name of the plan in the language of the receipt, as it is now: the receipt keeps it
+        const [planName, originalName] = [await planNameOf(payment.plan_code, language), await planNameOf(payment.plan_code, null)];
+        const named = { name: planName, ...(originalName !== null && originalName !== planName ? { originalName } : {}) };
         const price = (await getPrice(payment.price_id)) ?? null;
         const total = Number(payment.amount);
         const discount = Number(payment.discount_amount ?? 0);
@@ -245,16 +249,16 @@ export class ReceiptService {
         const change = payment.purpose === "change" ? await manager.findOne(SubscriptionChange, { where: { payment_id: payment.id } }) : null;
         const seats = price && count !== null ? { seats: { count, unitAmount: price.amount, currency: price.currency } } : {};
         let line: ReceiptLine;
-        if ((payment.purpose === "subscription" || payment.purpose === "renewal") && plan && price) {
-            line = lineOf(language, { kind: "plan", name: plan.name, interval: price.interval ?? null, credits: null, ...seats }, periodTotal(price, payment.quantity), count ?? 1);
+        if ((payment.purpose === "subscription" || payment.purpose === "renewal") && planName !== null && price) {
+            line = lineOf(language, { kind: "plan", ...named, interval: price.interval ?? null, credits: null, ...seats }, periodTotal(price, payment.quantity), count ?? 1);
         } else if (change?.added_seats_until && change.status === "applied" && price) {
             // More seats on the same price: the line says the ones that were added and until when this payment pays them
             const added = { count: Number(change.to_quantity) - Number(change.from_quantity), unitAmount: price.amount, currency: price.currency };
-            line = lineOf(language, { kind: "change", name: plan?.name ?? null, interval: null, credits: null, seats: added,
+            line = lineOf(language, { kind: "change", ...named, interval: null, credits: null, seats: added,
                                       seatsUntil: new Date(change.added_seats_until).toISOString() }, total + discount);
         } else if (payment.purpose === "change" && !change?.added_seats_until) {
             // The charge of a change is prorated: the seats are said in its text, and the line is one amount (not seats x price)
-            line = lineOf(language, { kind: "change", name: plan?.name ?? null, interval: null, credits: null, ...seats }, total + discount);
+            line = lineOf(language, { kind: "change", ...named, interval: null, credits: null, ...seats }, total + discount);
         } else if (payment.purpose === "credit_pack") {
             line = lineOf(language, { kind: "credits", name: null, interval: null, credits: Number(metadata.credits) || null }, total + discount);
         } else {

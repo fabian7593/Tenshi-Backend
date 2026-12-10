@@ -28,10 +28,10 @@ const brandButton = (url: string): Pick<SystemNotice, "button"> =>
 
 /** The domain [domain] of [name] stopped working: its TXT record has been missing for [days] days in a row. */
 export function domainFailedNotice(name: string, domain: string, days: number, organizationId: string, brandUrl: string): SystemNotice {
-    const values = { name, domain, days, record: verifyRecordName(domain) };
+    const variables = { name, domain, days: String(days), record: verifyRecordName(domain) };
     return {
         code: CUSTOM_DOMAIN_NOTICES.FAILED, type: "SYSTEM",
-        texts: inEveryLanguage(language => ({ subject: say(language, "domainFailed.subject", { domain }), message: say(language, "domainFailed.message", values) })),
+        texts: inEveryLanguage(language => ({ subject: say(language, "domainFailed.subject", variables), message: say(language, "domainFailed.message", variables), variables })),
         payload: { organization_id: organizationId, domain },
         ...brandButton(brandUrl),
     };
@@ -39,9 +39,10 @@ export function domainFailedNotice(name: string, domain: string, days: number, o
 
 /** The domain [domain] of [name] works again. */
 export function domainRecoveredNotice(name: string, domain: string, organizationId: string, brandUrl: string): SystemNotice {
+    const variables = { name, domain };
     return {
         code: CUSTOM_DOMAIN_NOTICES.RECOVERED, type: "SYSTEM",
-        texts: inEveryLanguage(language => ({ subject: say(language, "domainRecovered.subject", { domain }), message: say(language, "domainRecovered.message", { name, domain }) })),
+        texts: inEveryLanguage(language => ({ subject: say(language, "domainRecovered.subject", variables), message: say(language, "domainRecovered.message", variables), variables })),
         payload: { organization_id: organizationId, domain },
         ...brandButton(brandUrl),
     };

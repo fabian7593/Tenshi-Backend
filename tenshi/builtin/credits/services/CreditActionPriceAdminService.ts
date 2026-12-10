@@ -5,13 +5,14 @@ import { eventBus } from "@TenshiJS/events/EventBus";
 import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { bumpStamp } from "@TenshiJS/cache/VersionStamps";
 import { CreditError } from "@TenshiJS/credits/CreditErrors";
+import { translationsAfter } from "@TenshiJS/i18n/Translations";
 import { creditActionPrices } from "@TenshiJS/credits/CreditActions";
 import { ActionPriceInput } from "@TenshiJS/builtin/credits/validations/CreditValidations";
 
 /*
     Phase 2.1p.2: the admin side of the prices of the actions (credit_action_prices). The code declares the actions
-    (declareCreditAction) and the start adds their rows: the platform only edits the price, the name, the description and
-    whether the action is active. There is no route to add or delete one: an action exists while the code charges it.
+    (declareCreditAction) and the start adds their rows: the platform only edits the price, the name, the description (and
+    their translations) and whether the action is active. There is no route to add or delete one: an action exists while the code charges it.
     Every edit is one transaction, an event the audit always writes (credit_action_price.updated) and a bump of the version
     stamp "cache:credit_action_prices", so the next charge in every process uses the new price.
 */
@@ -36,7 +37,7 @@ export class CreditActionPriceAdminService {
     async update(id: number, input: ActionPriceInput, context: EventContext): Promise<void> {
         await withTransaction(async (manager) => {
             const price = await this.lock(manager, id);
-            await manager.save(CreditActionPrice, Object.assign(price, input));
+            await manager.save(CreditActionPrice, Object.assign(price, { ...input, translations: translationsAfter(price.translations, input.translations) }));
             await bumpStamp("cache:credit_action_prices", manager);
             await eventBus.publish("credit_action_price.updated", { id, changes: { code: price.code, ...input }, context });
         });

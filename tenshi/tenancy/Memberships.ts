@@ -22,6 +22,8 @@ export interface MyMembership extends ActiveMembership {
     status: "active" | "suspended";
     /** Why the company is suspended (null when it is not); only the owner of the company may be told */
     suspendedReason: string | null;
+    /** 2.1r.2: the agency of a client workspace and when it was handed over. For the rules of the server: no answer carries it to the person */
+    agencyLink: { parent_id: string | null; transferred_at: Date | null };
 }
 
 const ACTIVE_MEMBERSHIPS =
@@ -41,12 +43,13 @@ async function managerOf(manager: EntityManager | null): Promise<EntityManager> 
 /** The memberships of [userId] in companies that are active or suspended, the one used last first (then the oldest). */
 export async function myMembershipsOf(userId: string, manager: EntityManager | null = null): Promise<MyMembership[]> {
     const rows = await (await managerOf(manager)).query(
-        "SELECT m.organization_id, m.role_code, m.last_used_at, o.name, o.status, o.suspended_reason, o.paused_at FROM organization_members m " +
+        "SELECT m.organization_id, m.role_code, m.last_used_at, o.name, o.status, o.suspended_reason, o.paused_at, o.parent_id, o.transferred_at FROM organization_members m " +
         "INNER JOIN organizations o ON o.id = m.organization_id AND o.status IN ('active', 'suspended') AND o.is_deleted = 0 " +
         "WHERE m.user_id = ? AND m.status = 'active' AND m.is_deleted = 0 " +
         "ORDER BY m.last_used_at IS NULL, m.last_used_at DESC, m.created_date ASC, m.id ASC LIMIT 500", [userId]);
     return rows.map((row: any): MyMembership => ({
         ...toMembership(row), status: row.status === "suspended" ? "suspended" : "active", suspendedReason: row.suspended_reason ?? null,
+        agencyLink: { parent_id: row.parent_id ?? null, transferred_at: row.transferred_at ?? null },
     }));
 }
 

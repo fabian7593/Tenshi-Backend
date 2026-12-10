@@ -11,6 +11,7 @@ import { registerBillingNotices } from "@TenshiJS/builtin/notification/subscribe
 import { registerPlanFitNotices } from "@TenshiJS/builtin/notification/subscribers/PlanFitNotices";
 import { registerCustomDomainNotices } from "@TenshiJS/builtin/notification/subscribers/CustomDomainNotices";
 import { registerSubscriptionNotices } from "@TenshiJS/builtin/notification/subscribers/SubscriptionNotices";
+import { seedSystemNotices } from "@TenshiJS/builtin/notification/utils/NoticeTexts";
 import { notificationPrivacyHandler } from "@TenshiJS/builtin/notification/privacy/NotificationPrivacy";
 
 /** Sample module notification: the notifications and what each user received (with the welcome one). */
@@ -34,6 +35,8 @@ export const notificationModule = defineModule({
         // 2.1p.2: a plan active, changed, canceled, resumed or ended, and a refund (NOTIFICATIONS.BILLING_UPDATES_ENABLED)
         registerSubscriptionNotices(bus);
     },
+    // 2.1r.2: the text of each notice in each active language, for the owner of the SaaS to read and change (see NoticeTexts.ts)
+    seed: (dataSource) => seedSystemNotices(dataSource),
     privacy: [notificationPrivacyHandler],
     permissions: [
         { module: "NOTIFICATION", actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the notifications" },

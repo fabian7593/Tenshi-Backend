@@ -1,5 +1,6 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
 import { booleanTinyint } from "tenshi/entity/booleanTinyint";
+import type { Translations } from "tenshi/i18n/Translations";
 
 /**
  * A plan of the platform (table plans, module billing): what a subscription gives (its
@@ -27,6 +28,10 @@ export class Plan {
 
   @Column({ type: "varchar", length: 500, nullable: true, default: null })
   description: string | null;
+
+  /** name and description in other languages (tenshi/i18n/Translations.ts); null = only the original */
+  @Column({ type: "json", nullable: true })
+  translations: Translations | null;
 
   /** false = not listed by GET /plans and cannot be bought (an admin can still assign it) */
   @Column({ type: "tinyint", default: 1, transformer: booleanTinyint })

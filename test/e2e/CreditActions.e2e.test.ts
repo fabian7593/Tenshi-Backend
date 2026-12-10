@@ -110,9 +110,11 @@ describeWithDb('e2e: credits for any action (prices, spendCredits, 402, the plat
 
         const refused = await exportNow('spender');
         expect(refused.status).toBe(402);
-        expect(refused.body.data).toEqual({ reason: 'insufficient_credits', action: 'export_pdf', credits: 5 });
+        expect(refused.body.data).toEqual({ reason: 'insufficient_credits', action: 'export_pdf', credits: 5, available: 0 });
+        await give('spender', 2);
+        expect((await exportNow('spender')).body.data).toEqual({ reason: 'insufficient_credits', action: 'export_pdf', credits: 5, available: 2 });
 
-        await give('spender', 12);
+        await give('spender', 10);
         const done = await exportNow('spender');
         expect(done.status).toBe(200);
         expect(done.body.data).toEqual({ done: true, action: 'export_pdf', credits: 5 });

@@ -1,0 +1,11 @@
+{
+    "super_admin.name": "Super administrator",
+    "super_admin.description": "Every permission, always. Manages the roles, the permissions and the other administrators.",
+    "admin.name": "Administrator",
+    "admin.description": "Manages the application below the super admin.",
+    "admin.organization.description": "Manages an organization: its members, invitations, roles inside it, billing and settings.",
+    "client.name": "Client",
+    "client.description": "The role of the accounts that register.",
+    "owner.name": "Organization owner",
+    "owner.description": "Owns an organization: what a client does, plus its members, invitations and settings."
+}

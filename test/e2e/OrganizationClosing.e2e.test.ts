@@ -108,7 +108,6 @@ describeWithDb('e2e B7: closing an organization on the last paid day', () => {
         await ds.getRepository(Payment).delete({ user_id: In(userIds) });
         await ds.getRepository(Subscription).delete({ user_id: In(userIds) });
         await ds.query('DELETE FROM user_notifications WHERE user_receive IN (?)', [userIds]);
-        await ds.query("DELETE FROM notifications WHERE code IN ('ORGANIZATION_CLOSING_SCHEDULED', 'ORGANIZATION_CLOSING_CANCELED', 'ORGANIZATION_CLOSED') AND created_date >= ?", [startedAt]);
         await ds.query('DELETE FROM organization_members WHERE organization_id IN (?)', [orgIds]);
         await ds.query('DELETE FROM organizations WHERE id IN (?)', [orgIds]);
         await ds.query('DELETE FROM jobs WHERE created_date >= ? AND type IN (?)', [startedAt, ['payments.process_event', 'billing.charge_renewal', 'webhook.deliver']]);

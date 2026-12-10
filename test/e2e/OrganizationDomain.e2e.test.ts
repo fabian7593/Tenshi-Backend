@@ -303,10 +303,13 @@ describeWithDb('e2e: the custom domain of a company', () => {
         fits(shown.body, '/public/branding/by-domain', 'get');
         expect(shown.headers['cache-control']).toBe('public, max-age=30');
         const [{ slug }] = await sql('SELECT slug FROM organizations WHERE id = ?', [orgs.A]);
-        expect(shown.body.data).toEqual({ display_name: 'Acme', logo_url: null, accent_color: '#0369a1', hide_powered_by: true, slug });
-        // The same brand as by its slug, and nothing private
-        expect((await api().get(`/organization/branding/public?slug=${slug}`).set('x-api-key', apiKey)).body.data).toEqual(expect.objectContaining({ display_name: 'Acme', accent_color: '#0369a1' }));
-        expect(JSON.stringify(shown.body)).not.toContain(orgs.A);
+        // 2.1r.2: with the id of the company, the same one its people see in GET /me/organizations
+        expect(shown.body.data).toEqual({ display_name: 'Acme', logo_url: null, accent_color: '#0369a1', hide_powered_by: true, slug, organization_id: orgs.A });
+        expect(ok(await api().get('/me/organizations').set(as('ownerA'))).map((company: any) => company.organization_id)).toContain(shown.body.data.organization_id);
+        // The same brand as by its slug, which never says the id
+        const bySlug = await api().get(`/organization/branding/public?slug=${slug}`).set('x-api-key', apiKey);
+        expect(bySlug.body.data).toEqual({ display_name: 'Acme', logo_url: null, accent_color: '#0369a1', hide_powered_by: true });
+        expect(JSON.stringify(bySlug.body)).not.toContain(orgs.A);
         // The Host header as a browser writes it, and the question of the proxy
         expect((await byDomain(`${A_DOMAIN.toUpperCase()}:443`)).status).toBe(200);
         const allowed = await tlsAllowed(A_DOMAIN);
@@ -426,6 +429,78 @@ describeWithDb('e2e: the custom domain of a company', () => {
             await sql("UPDATE organizations SET parent_id = NULL, transferred_at = NULL, paused_at = NULL, paused_reason = NULL, custom_domain_status = 'verified' WHERE id = ?", [orgs.B]);
         }
         expect(await service.linkDomainOf(orgs.B)).toBe(ownDomain);
+    });
+
+    it('my companies at a host: the company of the domain and the workspaces its brand covers, never a word about the agency', async () => {
+        const mineAt = (who: string, host: string) => api().get(`/me/organizations/by-domain?host=${encodeURIComponent(host)}`).set(as(who));
+        const mine = async (who: string) => ok(await api().get('/me/organizations').set(as(who)));
+        const rowIn = (rows: any[], organization: string) => rows.find(row => row.organization_id === orgs[organization]);
+        /** The 404 of every host that opens nothing: the same body as the public read by domain */
+        const closedDoor = async (who: string, host: string) => {
+            const res = await mineAt(who, host);
+            const publicRead = await byDomain(host);
+            expect({ status: res.status, body: res.body }).toEqual({ status: 404, body: publicRead.body });
+            expect(res.headers['cache-control']).toBe('private, no-store');
+        };
+        const subAccounts = config.TENANCY.SUB_ACCOUNTS;
+        const ownDomain = (await rowOf('B')).custom_domain;
+
+        // A direct member of the company of the domain: the same row as the list without a host, the port apart
+        const direct = await mineAt('memberA', `${A_DOMAIN.toUpperCase()}:443`);
+        fits(direct.body, '/me/organizations/by-domain', 'get');
+        expect(direct.headers['cache-control']).toBe('private, no-store');
+        expect(ok(direct)).toEqual([rowIn(await mine('memberA'), 'A')]);
+        // A person of another company: the domain works and they have nothing there
+        expect(ok(await mineAt('ownerB', A_DOMAIN))).toEqual([]);
+        // Without a token it is refused like the list without a host, and a host that opens nothing is the same 404 for everybody
+        const stranger = await api().get(`/me/organizations/by-domain?host=${A_DOMAIN}`).set('x-api-key', apiKey);
+        expect(stranger.status).toBe(400);
+        expect(stranger.body).toEqual((await api().get('/me/organizations').set('x-api-key', apiKey)).body);
+        for (const host of [`app.unknown-${zone}`, '']) await closedDoor('memberA', host);
+
+        config.TENANCY.SUB_ACCOUNTS = true;
+        try {
+            await sql('UPDATE organizations SET parent_id = ? WHERE id = ?', [orgs.A, orgs.B]);
+            // Its workspace opens at the domain of the agency and at its own; its people see an ordinary company and nothing of the agency
+            const atAgency = await mineAt('ownerB', A_DOMAIN);
+            expect(ok(atAgency)).toEqual([expect.objectContaining({ organization_id: orgs.B, kind: 'standard', agency: null, paused: false })]);
+            expect(ok(atAgency)).toEqual([rowIn(await mine('ownerB'), 'B')]);
+            for (const fact of [orgs.A, `Dominio A ${run}`]) expect(JSON.stringify(atAgency.body)).not.toContain(fact);
+            expect(ok(await mineAt('ownerB', ownDomain)).map((row: any) => row.organization_id)).toEqual([orgs.B]);
+            // The agency is not a workspace of its client, and its team sees the agency itself here (the workspaces: GET /me/client_workspaces)
+            expect(ok(await mineAt('ownerA', ownDomain))).toEqual([]);
+            expect(ok(await mineAt('ownerA', A_DOMAIN)).map((row: any) => row.organization_id)).toEqual([orgs.A]);
+
+            // Paused: listed like in GET /me/organizations, and its own domain opens nothing
+            await sql("UPDATE organizations SET paused_at = NOW(), paused_reason = 'manual' WHERE id = ?", [orgs.B]);
+            expect(ok(await mineAt('ownerB', A_DOMAIN))).toEqual([rowIn(await mine('ownerB'), 'B')]);
+            expect(ok(await mineAt('ownerB', A_DOMAIN))[0].paused).toBe(true);
+            await closedDoor('ownerB', ownDomain);
+            await sql('UPDATE organizations SET paused_at = NULL, paused_reason = NULL WHERE id = ?', [orgs.B]);
+
+            // With the agency shape off, or once it is handed over, the brand of the agency does not cover it
+            config.TENANCY.SUB_ACCOUNTS = false;
+            expect(ok(await mineAt('ownerB', A_DOMAIN))).toEqual([]);
+            config.TENANCY.SUB_ACCOUNTS = true;
+            await sql('UPDATE organizations SET transferred_at = NOW() WHERE id = ?', [orgs.B]);
+            expect(ok(await mineAt('ownerB', A_DOMAIN))).toEqual([]);
+            expect(ok(await mineAt('ownerB', ownDomain)).map((row: any) => row.organization_id)).toEqual([orgs.B]);
+        } finally {
+            config.TENANCY.SUB_ACCOUNTS = subAccounts;
+            await sql('UPDATE organizations SET parent_id = NULL, transferred_at = NULL, paused_at = NULL, paused_reason = NULL WHERE id = ?', [orgs.B]);
+        }
+
+        for (const status of ['pending', 'failed']) {
+            await sql('UPDATE organizations SET custom_domain_status = ? WHERE id = ?', [status, orgs.A]);
+            await closedDoor('memberA', A_DOMAIN);
+        }
+        await sql("UPDATE organizations SET custom_domain_status = 'verified', status = 'closed' WHERE id = ?", [orgs.A]);
+        await closedDoor('memberA', A_DOMAIN);
+        await sql("UPDATE organizations SET status = 'active' WHERE id = ?", [orgs.A]);
+        switchDomains(false);
+        await closedDoor('memberA', A_DOMAIN);
+        switchDomains(true);
+        expect(ok(await mineAt('memberA', A_DOMAIN))).toHaveLength(1);
     });
 
     it('the daily check: three days in a row without the record turn it off and tell the owner; the record back turns it on and tells them', async () => {

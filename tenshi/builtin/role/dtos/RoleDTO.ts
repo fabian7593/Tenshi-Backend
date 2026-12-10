@@ -1,15 +1,17 @@
 import { PermissionInfo, RoleInfo } from "@TenshiJS/rbac/PermissionService";
 import { PermissionScope, isUiKey } from "@TenshiJS/rbac/PermissionCatalog";
+import { roleNameIn, roleTextIn } from "@TenshiJS/rbac/RoleTexts";
 import type { PermissionTexts } from "@TenshiJS/modules/defineModule";
 import type { Language } from "@TenshiJS/i18n/Languages";
 import { activeLanguages } from "@TenshiJS/i18n/ActiveLanguages";
 
-/** A role as the API answers it (with its permissions when [withPermissions]). */
-export function roleToResponse(role: RoleInfo, withPermissions: boolean = false): any {
+/** A role as the API answers it to a person who reads [language] (with its permissions when [withPermissions]). */
+export function roleToResponse(role: RoleInfo, language: Language, withPermissions: boolean = false): any {
+    const text = roleTextIn(role, language);
     const answer: any = {
         code: role.code,
-        name: role.name,
-        description: role.description,
+        name: text.name,
+        description: text.description,
         level: role.level,
         system_key: role.systemKey,
         is_public: role.isPublic,
@@ -54,9 +56,9 @@ export function permissionToResponse(permission: PermissionInfo, texts: Permissi
 
 /** GET /me/permissions: the role, every permission with its scope, and the "ui.*" keys apart (for the front end). */
 export function myPermissionsToResponse(role: RoleInfo | null, roleCode: string, level: number,
-                                        permissions: Array<{ key: string; scope: PermissionScope }>): any {
+                                        permissions: Array<{ key: string; scope: PermissionScope }>, language: Language): any {
     return {
-        role: { code: roleCode, name: role?.name ?? null, level, system_key: role?.systemKey ?? null },
+        role: { code: roleCode, name: roleNameIn(role, language), level, system_key: role?.systemKey ?? null },
         permissions: permissions.filter(permission => !isUiKey(permission.key)),
         ui: permissions.filter(permission => isUiKey(permission.key)).map(permission => permission.key),
     };

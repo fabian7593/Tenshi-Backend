@@ -40,6 +40,7 @@ export const SUPPORT_DENIED_PERMISSIONS: ReadonlyArray<string> = Object.freeze([
 const SWITCH_OUT_ROUTES: ReadonlyArray<{ method: string; path: string }> = Object.freeze([
     { method: "GET", path: "/me/context" },
     { method: "GET", path: "/me/organizations" },
+    { method: "GET", path: "/me/organizations/by-domain" },
     { method: "POST", path: "/me/organization" },
 ]);
 

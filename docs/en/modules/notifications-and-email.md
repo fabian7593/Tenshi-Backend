@@ -252,7 +252,7 @@ Important: `POST /usernotification/add` only **stores** the row; it does not sen
 
 | Route | Permission (role module) |
 |---|---|
-| `/notification/get`, `get_by_code`, `get_all`, `versions`, `add`, `edit`, `delete`, `send_test` | `NOTIFICATION` (administrator) |
+| `/notification/get`, `get_by_code`, `get_all`, `versions`, `add`, `edit`, `restore`, `delete`, `send_test` | `NOTIFICATION` (administrator) |
 | `/usernotification/add` | `USER_NOTIFICATION` create (administrator) |
 | `/usernotification/get`, `get_all`, `is_read`, `delete` | `USER_NOTIFICATION` (administrator and client; a client only reaches its own rows) |
 | `POST /email/send_email`, `/email/send_email_all_users` | `SEND_MAIL` (administrator) |
@@ -288,7 +288,8 @@ The code already existed in English, so this adds its Japanese version. When you
 
 - **Types:** `type` must be one of `NOTIFICATIONS.TYPES` (default `GENERAL`, `SYSTEM`, `SECURITY`, `BILLING`); otherwise `400` with `data: { reason: "invalid_type", field: "type" }`.
 - **Fixed code:** an edit with another `code` answers `400` `code_immutable`; the edit body of the contract has no `code`.
-- **System notifications:** `is_system = 1` (the migration marks `WELCOME`) keeps at least one version: deleting the last one answers `400` `system_notification`. Its texts can be edited. `is_system` is read only.
+- **System notifications:** `is_system = 1` is read only. `WELCOME` keeps at least one version: deleting the last one answers `400` `system_notification`. A notice that Tenshi sends by itself is never deleted nor added: its text is edited and restored ([your own text](#the-system-notices-with-your-own-text-21r2)).
+- **What a screen asks of each version (2.1r.2):** `customized` (`null`: a template; `false`: the text of Tenshi; `true`: yours), `editable` and `variables`.
 - **The bell:** `GET /usernotification/mine` (only the caller's, newest first, paginated, with `notification_message`, `action_url`, `action_text`, `type` and `is_read`), `GET /usernotification/unread_count`, `PUT /usernotification/mark_read?id=` and `PUT /usernotification/read_all`. Another user's id is a `404`.
 - **Send me a test:** `POST /notification/send_test { code, language? }` (permission `NOTIFICATION` update, limit `NOTIFICATIONS.TEST_RATE_LIMIT`) sends it to the caller and answers `{ code, language, channels }`.
 - **Lists for the screens:** `GET /app/capabilities` has `notifications { types, email_templates, languages }`.
@@ -312,7 +313,60 @@ A field without docs gets the example the schema makes up. The examples of the b
 
 ### 3.1 System notices (2.1i)
 
-A module that has to tell people something calls `noticeUsers(userIds, notice)` (`tenshi/builtin/notification/utils/SystemNotice.ts`). A `SystemNotice` has a `code`, a `type` and the texts in the five languages, built with `inEveryLanguage(language => ...)` from `tenshi/data/json/i18n/notices.<language>.json` ([Languages](i18n.md)). The first time a code is used the notification definition is created (`is_system = 1`, so nobody deletes it); each person gets the notice in their language, only on the channels they did not turn off (`in_app`, `email`), and the email uses `notificationEmail`. It never throws: a notice that fails is logged and the work that caused it goes on. Used by the closing of an organization (`ORGANIZATION_CLOSING_SCHEDULED`, `..._CANCELED`, `ORGANIZATION_CLOSED`) and by billing (`SUBSCRIPTION_TRIAL_ENDING`, `SUBSCRIPTION_PAYMENT_FAILED` and, since 2.1p.2, the life of a plan: `SUBSCRIPTION_ACTIVATED`, `SUBSCRIPTION_CHANGED`, `SUBSCRIPTION_CANCELED`, `SUBSCRIPTION_RESUMED`, `SUBSCRIPTION_ENDED`, `PAYMENT_REFUNDED`; see [billing 3.11](billing.md#311-complimentary-plans-and-the-billing-emails-21p2)), by the plan fit (`PLAN_FIT_PAUSED`, `PLAN_FIT_MEMBER_PAUSED`) and by the custom domain of a company (`CUSTOM_DOMAIN_FAILED`, `CUSTOM_DOMAIN_RECOVERED`, [multi-tenant 3.9](multi-tenant.md#39-custom-domain-21q)). The subscribers live in `tenshi/builtin/notification/subscribers/`.
+A module that has to tell people something calls `noticeUsers(userIds, notice)` (`tenshi/builtin/notification/utils/SystemNotice.ts`). A `SystemNotice` has a `code`, a `type` and the texts in the five languages, built with `inEveryLanguage(language => ...)` from `tenshi/data/json/i18n/notices.<language>.json` ([Languages](i18n.md)). There is one row of `notifications` per notice and active language, created at every start (`is_system = 1`, so nobody deletes it), and the owner of the SaaS can rewrite it ([below](#the-system-notices-with-your-own-text-21r2)). Each person gets the notice in their language, only on the channels they did not turn off (`in_app`, `email`), and the email uses `notificationEmail`. It never throws: a notice that fails is logged and the work that caused it goes on. Used by the closing of an organization (`ORGANIZATION_CLOSING_SCHEDULED`, `..._CANCELED`, `ORGANIZATION_CLOSED`) and by billing (`SUBSCRIPTION_TRIAL_ENDING`, `SUBSCRIPTION_PAYMENT_FAILED` and, since 2.1p.2, the life of a plan: `SUBSCRIPTION_ACTIVATED`, `SUBSCRIPTION_CHANGED`, `SUBSCRIPTION_CANCELED`, `SUBSCRIPTION_RESUMED`, `SUBSCRIPTION_ENDED`, `PAYMENT_REFUNDED`; see [billing 3.11](billing.md#311-complimentary-plans-and-the-billing-emails-21p2)), by the plan fit (`PLAN_FIT_PAUSED`, `PLAN_FIT_MEMBER_PAUSED`) and by the custom domain of a company (`CUSTOM_DOMAIN_FAILED`, `CUSTOM_DOMAIN_RECOVERED`, [multi-tenant 3.9](multi-tenant.md#39-custom-domain-21q)). The subscribers live in `tenshi/builtin/notification/subscribers/`.
+
+### The system notices with your own text (2.1r.2)
+
+Tenshi writes "Your Pro plan is active". You want "Welcome aboard! Pro is yours". Open the notification, change the text, save. From then on that is what people get, with their data in place. It is what Shopify does with its order notifications: a good text from the first day, yours when you want it.
+
+```bash
+curl -X PUT "http://localhost:3000/notification/edit?id=31" ... \
+  -d '{ "subject": "Welcome aboard! {plan} is yours", "email_message": "Thank you for trusting us. {details}" }'
+```
+
+Ana (English, plan Pro) gets: *"Welcome aboard! Pro is yours"* and *"Thank you for trusting us. Your Pro plan is active from today. Your next payment, $7.00, is on January 10, 2027. You can see or change your plan on your billing page."* Yui keeps the Japanese text of Tenshi: you changed only the English one.
+
+**The variables.** `{plan}` is replaced by the plan of each person, in their language. Every version answers the ones it may have, with an example, so the editor can show them as buttons:
+
+```json
+{ "code": "SUBSCRIPTION_ACTIVATED", "language": "en", "customized": false, "editable": true,
+  "subject": "{title}", "email_message": "{details}", "notification_message": "{short}",
+  "variables": [
+    { "name": "plan", "example": "Pro" },
+    { "name": "title", "example": "Your Pro plan is active" },
+    { "name": "details", "example": "Your Pro plan is active from today. Your next payment, ..." },
+    { "name": "short", "example": "Your Pro plan is active. Next payment: ..." } ] }
+```
+
+`{title}`, `{details}` and `{short}` are in every notice: they are **the whole text of Tenshi for what happened**. A change of plan may be an upgrade today or a downgrade at the end of the month; with `{details}` your text stays true in both. That is why some notices start as `{title}` and `{details}`: write around them.
+
+| What you do | What happens |
+|---|---|
+| Nothing | People get the text of Tenshi. A better text of a new version arrives by itself |
+| Save the form without a change | Nothing: it is still the text of Tenshi |
+| Change the subject, the message or the short text | `customized: true`: yours goes out in that language, and no new version of Tenshi touches it |
+| Write a variable that the notice does not have | `400` per field, with the valid ones (`unknown_variable`, `allowed`) |
+| Change the type, the button or the template | `400` `not_editable`: the code decides them, so a change would do nothing |
+| `POST /notification/restore?id=` | Back to the text of Tenshi in that language |
+| `POST /notification/send_test { code, language }` | The notice with sample data, with the text of today, to you |
+| Delete it | `400` `system_notification`: restore it instead. To stop the billing ones, `NOTIFICATIONS.BILLING_UPDATES_ENABLED`; each person also turns off what they do not want |
+
+**Which one do I choose: `{details}` or my own words?** Keep `{details}` when the notice talks about money or dates: Tenshi already says the right amount and day in each case. Write everything yourself when the notice always says the same, for example "your plan is still active".
+
+**A notice of your own module.** `noticeUsers` sends it as your code wrote it. To let the owner rewrite it too, declare it once with sample data, when the module loads:
+
+```ts
+import { declareSystemNotice } from "@TenshiJS/builtin/notification/utils/NoticeTexts";
+
+declareSystemNotice("ORDER_SHIPPED", () => orderShippedNotice({ order: "1042", date: new Date("2027-01-10") }));
+```
+
+Its variables are the ones of `NoticeText.variables` (`variables: { order }`). Without this line the API answers `editable: false` and refuses the edit: a screen never lets somebody change a text that nobody would read. `WELCOME` is not a system notice: it is a template of the list above, and it always went out with the text of its row.
+
+| File | What to look at |
+|---|---|
+| `test/unit/SystemNoticeTexts.test.ts` | the variables of every notice, the same in the five languages; which text goes out |
+| `test/e2e/SystemNoticeTexts.e2e.test.ts` | edited in Spanish and not in Japanese, a wrong variable, the test, the restore, and a start that never writes over your text |
 
 **The button of a system notice (2.1q).** The button of the email is also in the bell: `action_url` and `action_text` of `GET /usernotification/mine`. When the page is one of your front end, `action_url` is only its path (`/billing`, `/billing/plans`, `/account/companies`, `/org/brand`), so the person stays on the domain they are in. The button is kept in the `payload` of each notification, in the language of the person; the one of a template (a notification you wrote) wins over it.
 

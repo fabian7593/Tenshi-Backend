@@ -31,8 +31,11 @@ import { PermissionArea, PermissionScope, ROLE_LEVELS, SystemRoleKey, isUiKey, s
 export interface RoleInfo {
     id: number | null;
     code: string;
+    /** The texts of the row. What a person reads is roleTextIn(role, language) (tenshi/rbac/RoleTexts.ts) */
     name: string;
     description: string | null;
+    /** The texts of Tenshi the role shows (roles.texts_key); null or undefined: the ones of the row, somebody wrote them */
+    textsKey?: SystemRoleKey | null;
     level: number;
     systemKey: SystemRoleKey | null;
     isPublic: boolean;
@@ -102,7 +105,7 @@ export function systemKeyOfCode(code: string, config: AppConfig = ConfigManager.
 async function databaseSnapshot(): Promise<Snapshot> {
     const dataSource = await Database.getInstance();
     const roleRows = await dataSource.query(
-        "SELECT id, code, name, description, level, system_key, is_public, is_default, is_org_assignable, org_editable FROM roles WHERE is_deleted = 0 AND organization_id IS NULL");
+        "SELECT id, code, name, description, texts_key, level, system_key, is_public, is_default, is_org_assignable, org_editable FROM roles WHERE is_deleted = 0 AND organization_id IS NULL");
     const grantRows = await dataSource.query(
         "SELECT rp.role_id, p.code, rp.scope FROM role_permissions rp " +
         "INNER JOIN roles r ON r.id = rp.role_id AND r.organization_id IS NULL " +
@@ -124,6 +127,7 @@ async function databaseSnapshot(): Promise<Snapshot> {
             code: String(row.code),
             name: String(row.name),
             description: row.description ?? null,
+            textsKey: row.texts_key ?? null,
             level: Number(row.level) || 0,
             systemKey: (row.system_key ?? null) as SystemRoleKey | null,
             isPublic: Number(row.is_public) === 1,
@@ -146,7 +150,7 @@ async function databaseSnapshot(): Promise<Snapshot> {
 async function organizationSnapshot(organizationId: string): Promise<Map<string, RoleInfo>> {
     const dataSource = await Database.getInstance();
     const roleRows = await dataSource.query(
-        "SELECT id, code, name, description, level, system_key, is_public, is_default, is_org_assignable, org_editable, based_on FROM roles WHERE is_deleted = 0 AND organization_id = ?",
+        "SELECT id, code, name, description, texts_key, level, system_key, is_public, is_default, is_org_assignable, org_editable, based_on FROM roles WHERE is_deleted = 0 AND organization_id = ?",
         [organizationId]);
     const grantRows = roleRows.length === 0 ? [] : await dataSource.query(
         "SELECT rp.role_id, p.code, rp.scope FROM role_permissions rp " +
@@ -161,7 +165,7 @@ async function organizationSnapshot(organizationId: string): Promise<Map<string,
     const roles = new Map<string, RoleInfo>();
     for (const row of roleRows) {
         roles.set(String(row.code), {
-            id: Number(row.id), code: String(row.code), name: String(row.name), description: row.description ?? null,
+            id: Number(row.id), code: String(row.code), name: String(row.name), description: row.description ?? null, textsKey: row.texts_key ?? null,
             level: Number(row.level) || 0, systemKey: null, isPublic: false, isDefault: false,
             isOrgAssignable: Number(row.is_org_assignable) === 1, orgEditable: false, organizationId, basedOn: row.based_on ?? null,
             permissions: grantsByRole.get(Number(row.id)) ?? new Map(),

@@ -1161,7 +1161,7 @@ const CLASS_PREFIX = (spec: ModuleSpec, endpoint: EndpointSpec) => `${pascalOf(e
 /** The functions of the generic controllers: an endpoint cannot be named like one (Spec.ts checks it). */
 export const RESERVED_ENDPOINT_NAMES = [
     'insert', 'insertMultiple', 'update', 'updateMultiple', 'updateMultipleByIds', 'delete', 'deleteMultiple', 'getById', 'getAll',
-    'run', 'runAction', 'answerError', 'answerRules', 'httpExec', 'validateRole', 'updateAndNotify', 'getService', 'getRepository', 'setRepository',
+    'run', 'runAction', 'answerError', 'answerRules', 'textLanguage', 'httpExec', 'validateRole','updateAndNotify', 'getService', 'getRepository', 'setRepository',
     'getEntityName', 'getControllerName', 'codeResponse', 'getByCode', 'constructor',
 ];
 

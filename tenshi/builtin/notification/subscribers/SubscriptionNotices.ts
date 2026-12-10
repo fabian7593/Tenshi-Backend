@@ -5,13 +5,14 @@ import { TenshiEventMap } from "@TenshiJS/events/TenshiEvents";
 import { emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
 import { Subscription } from "@TenshiJS/entity/Subscription";
 import { subscriptionOf } from "@TenshiJS/billing/SubscriptionRepository";
-import { defaultPlanCode, getPlan, getPrice, planCatalog } from "@TenshiJS/billing/Plans";
+import { defaultPlanCode, getPrice, planCatalog } from "@TenshiJS/billing/Plans";
 import { nextChargeOf } from "@TenshiJS/billing/NextCharge";
 import { formatMoney, formatNumber } from "@TenshiJS/i18n/Formats";
 import { joinSentences } from "@TenshiJS/i18n/Languages";
+import { defaultLanguage } from "@TenshiJS/i18n/ActiveLanguages";
 import { textsFor } from "@TenshiJS/i18n/Texts";
-import { billingRecipients } from "@TenshiJS/builtin/notification/subscribers/BillingNotices";
-import { SystemNotice, inEveryLanguage, noticeDate, noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
+import { billingRecipients, planNames } from "@TenshiJS/builtin/notification/subscribers/BillingNotices";
+import { NoticeName, SystemNotice, inEveryLanguage, nameIn, noticeDate, noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
 
 /*
     2.1p.2 (A13): the people who pay are told, in the app and by email, about each step of the life of their plan, like the customer
@@ -46,6 +47,9 @@ export const SUBSCRIPTION_NOTICES = Object.freeze({
 
 const say = textsFor("notices");
 
+/** The name a payload carries (data for a program, the same for everybody): the one of the default language. */
+const inDefault = (name: NoticeName): string => nameIn(name, defaultLanguage());
+
 /** The button of the billing page of the front end (EMAIL.LINKS.BILLING), when there is one: [key] is its text in notices.json. */
 function billingButton(url: string, key: "button.openBilling" | "button.resumePlan" | "button.seePlans"): Pick<SystemNotice, "button"> {
     return url !== "" ? { button: { label: inEveryLanguage(language => say(language, key)), url } } : {};
@@ -64,20 +68,24 @@ export interface NextPayment {
  * "Your plan {plan} is active" and the next payment. [complimentary]: the plan the platform gave, with its end ([endsAt]; null = no end)
  * and the plan the account goes to then ([defaultPlan]); never a word about payments.
  */
-export function activatedNotice(planName: string, subscriptionId: number, timeZone: string, billingUrl: string,
-                                details: { complimentary?: boolean; next?: NextPayment | null; endsAt?: string | null; defaultPlan?: string | null } = {}): SystemNotice {
+export function activatedNotice(planName: NoticeName, subscriptionId: number, timeZone: string, billingUrl: string,
+                                details: { complimentary?: boolean; next?: NextPayment | null; endsAt?: string | null; defaultPlan?: NoticeName | null } = {}): SystemNotice {
     const { next, endsAt, defaultPlan } = details;
     if (details.complimentary) {
         return {
             code: SUBSCRIPTION_NOTICES.ACTIVATED, type: "BILLING",
-            texts: inEveryLanguage(language => ({
-                subject: say(language, "gift.subject", { plan: planName }),
-                message: joinSentences(language, [
-                    say(language, "gift.message", { plan: planName }),
-                    endsAt ? say(language, "gift.until", { date: noticeDate(endsAt, language, timeZone) }) : say(language, "gift.noEnd"),
-                    endsAt && defaultPlan ? say(language, "gift.then", { next: defaultPlan }) : null,
-                ]),
-            })),
+            texts: inEveryLanguage(language => {
+                const variables = { plan: nameIn(planName, language) };
+                return {
+                    subject: say(language, "gift.subject", variables),
+                    message: joinSentences(language, [
+                        say(language, "gift.message", variables),
+                        endsAt ? say(language, "gift.until", { date: noticeDate(endsAt, language, timeZone) }) : say(language, "gift.noEnd"),
+                        endsAt && defaultPlan ? say(language, "gift.then", { next: nameIn(defaultPlan, language) }) : null,
+                    ]),
+                    variables,
+                };
+            }),
             payload: { subscription_id: subscriptionId, complimentary: true, ends_at: endsAt ?? null },
             ...billingButton(billingUrl, "button.openBilling"),
         };
@@ -85,15 +93,17 @@ export function activatedNotice(planName: string, subscriptionId: number, timeZo
     return {
         code: SUBSCRIPTION_NOTICES.ACTIVATED, type: "BILLING",
         texts: inEveryLanguage(language => {
+            const variables = { plan: nameIn(planName, language) };
             const date = next ? noticeDate(next.at, language, timeZone) : null;
             return {
-                subject: say(language, "activated.subject", { plan: planName }),
+                subject: say(language, "activated.subject", variables),
                 message: joinSentences(language, [
-                    say(language, "activated.message", { plan: planName }),
+                    say(language, "activated.message", variables),
                     next && date ? say(language, "activated.nextPayment", { amount: formatMoney(next.total, next.currency, language), date }) : null,
                     say(language, "activated.seeBilling"),
                 ]),
-                ...(date ? { short: say(language, "activated.shortNext", { plan: planName, date }) } : {}),
+                ...(date ? { short: say(language, "activated.shortNext", { ...variables, date }) } : {}),
+                variables,
             };
         }),
         payload: { subscription_id: subscriptionId, next_payment_at: next?.at ?? null },
@@ -102,40 +112,42 @@ export function activatedNotice(planName: string, subscriptionId: number, timeZo
 }
 
 /** An upgrade (or a change) applied today: the new plan [toPlan] from today ([fromPlan] "" when the old one is not known). */
-export function changeAppliedNotice(fromPlan: string, toPlan: string, subscriptionId: number, billingUrl: string): SystemNotice {
+export function changeAppliedNotice(fromPlan: NoticeName, toPlan: NoticeName, subscriptionId: number, billingUrl: string): SystemNotice {
     return {
         code: SUBSCRIPTION_NOTICES.CHANGED, type: "BILLING",
-        texts: inEveryLanguage(language => ({
-            subject: say(language, "changed.subject", { to: toPlan }),
-            message: joinSentences(language, [
-                fromPlan ? say(language, "changed.message", { from: fromPlan, to: toPlan }) : say(language, "changed.messageNoFrom", { to: toPlan }),
-                say(language, "changed.applies", { to: toPlan }),
-            ]),
-        })),
-        payload: { subscription_id: subscriptionId, status: "applied", from_plan: fromPlan, to_plan: toPlan },
+        texts: inEveryLanguage(language => {
+            const names = { from: nameIn(fromPlan, language), to: nameIn(toPlan, language) };
+            return {
+                subject: say(language, "changed.subject", names),
+                message: joinSentences(language, [say(language, names.from ? "changed.message" : "changed.messageNoFrom", names), say(language, "changed.applies", names)]),
+                variables: { plan: names.to },
+            };
+        }),
+        payload: { subscription_id: subscriptionId, status: "applied", from_plan: inDefault(fromPlan), to_plan: inDefault(toPlan) },
         ...billingButton(billingUrl, "button.openBilling"),
     };
 }
 
 /** A downgrade scheduled: [fromPlan] stays until [effectiveAt], then [toPlan] starts; it can be undone before that day. */
-export function changeScheduledNotice(fromPlan: string, toPlan: string, effectiveAt: string, timeZone: string, subscriptionId: number, billingUrl: string): SystemNotice {
+export function changeScheduledNotice(fromPlan: NoticeName, toPlan: NoticeName, effectiveAt: string, timeZone: string, subscriptionId: number, billingUrl: string): SystemNotice {
     return {
         code: SUBSCRIPTION_NOTICES.CHANGED, type: "BILLING",
         texts: inEveryLanguage(language => {
-            const date = noticeDate(effectiveAt, language, timeZone);
+            const values = { from: nameIn(fromPlan, language), to: nameIn(toPlan, language), date: noticeDate(effectiveAt, language, timeZone) };
             return {
-                subject: say(language, "changeScheduled.subject", { to: toPlan, date }),
-                message: joinSentences(language, [say(language, "changeScheduled.message", { from: fromPlan, to: toPlan, date }), say(language, "changeScheduled.undo")]),
+                subject: say(language, "changeScheduled.subject", values),
+                message: joinSentences(language, [say(language, "changeScheduled.message", values), say(language, "changeScheduled.undo")]),
+                variables: { plan: values.to },
             };
         }),
-        payload: { subscription_id: subscriptionId, status: "scheduled", from_plan: fromPlan, to_plan: toPlan, effective_at: effectiveAt },
+        payload: { subscription_id: subscriptionId, status: "scheduled", from_plan: inDefault(fromPlan), to_plan: inDefault(toPlan), effective_at: effectiveAt },
         ...billingButton(billingUrl, "button.openBilling"),
     };
 }
 
 /** 2.1r: the seats of the plan [planName] before and after a change that keeps the price. */
 export interface SeatsChange {
-    planName: string;
+    planName: NoticeName;
     from: number;
     to: number;
 }
@@ -145,21 +157,22 @@ export function seatsChangedNotice(seats: SeatsChange, effectiveAt: string | nul
     return {
         code: SUBSCRIPTION_NOTICES.CHANGED, type: "BILLING",
         texts: inEveryLanguage(language => {
-            const variables = { plan: seats.planName, from: formatNumber(seats.from, language), to: formatNumber(seats.to, language) };
+            const variables = { plan: nameIn(seats.planName, language) };
+            const values = { ...variables, from: formatNumber(seats.from, language), to: formatNumber(seats.to, language) };
             if (effectiveAt === null) {
                 return {
-                    subject: say(language, "seatsChanged.subject", variables),
-                    message: joinSentences(language, [say(language, "seatsChanged.message", variables), say(language, "seatsChanged.applies")]),
+                    subject: say(language, "seatsChanged.subject", values),
+                    message: joinSentences(language, [say(language, "seatsChanged.message", values), say(language, "seatsChanged.applies")]), variables,
                 };
             }
             const date = noticeDate(effectiveAt, language, timeZone);
             return {
-                subject: say(language, "seatsScheduled.subject", { ...variables, date }),
-                message: joinSentences(language, [say(language, "seatsScheduled.message", { ...variables, date }), say(language, "changeScheduled.undo")]),
+                subject: say(language, "seatsScheduled.subject", { ...values, date }),
+                message: joinSentences(language, [say(language, "seatsScheduled.message", { ...values, date }), say(language, "changeScheduled.undo")]), variables,
             };
         }),
         payload: {
-            subscription_id: subscriptionId, status: effectiveAt === null ? "applied" : "scheduled", from_plan: seats.planName, to_plan: seats.planName,
+            subscription_id: subscriptionId, status: effectiveAt === null ? "applied" : "scheduled", from_plan: inDefault(seats.planName), to_plan: inDefault(seats.planName),
             from_quantity: seats.from, to_quantity: seats.to, ...(effectiveAt === null ? {} : { effective_at: effectiveAt }),
         },
         ...billingButton(billingUrl, "button.openBilling"),
@@ -167,21 +180,22 @@ export function seatsChangedNotice(seats: SeatsChange, effectiveAt: string | nul
 }
 
 /** Canceled at the end of the period: active until [endsAt], then [defaultPlan]; how to undo it. [complimentary]: no word about payments. */
-export function canceledNotice(planName: string, endsAt: string, timeZone: string, subscriptionId: number, billingUrl: string,
-                               details: { complimentary?: boolean; defaultPlan?: string | null } = {}): SystemNotice {
+export function canceledNotice(planName: NoticeName, endsAt: string, timeZone: string, subscriptionId: number, billingUrl: string,
+                               details: { complimentary?: boolean; defaultPlan?: NoticeName | null } = {}): SystemNotice {
     return {
         code: SUBSCRIPTION_NOTICES.CANCELED, type: "BILLING",
         texts: inEveryLanguage(language => {
-            const date = noticeDate(endsAt, language, timeZone);
+            const variables = { plan: nameIn(planName, language), date: noticeDate(endsAt, language, timeZone) };
             return {
-                subject: say(language, "canceled.subject", { plan: planName, date }),
+                subject: say(language, "canceled.subject", variables),
                 message: joinSentences(language, [
-                    details.defaultPlan ? say(language, "canceled.messageThen", { plan: planName, date, next: details.defaultPlan })
-                        : say(language, "canceled.message", { plan: planName, date }),
+                    details.defaultPlan ? say(language, "canceled.messageThen", { ...variables, next: nameIn(details.defaultPlan, language) })
+                        : say(language, "canceled.message", variables),
                     details.complimentary ? null : say(language, "canceled.noMoreCharges"),
-                    say(language, "canceled.undo", { date }),
+                    say(language, "canceled.undo", variables),
                 ]),
-                short: say(language, "canceled.short", { plan: planName, date }),
+                short: say(language, "canceled.short", variables),
+                variables,
             };
         }),
         payload: { subscription_id: subscriptionId, ends_at: endsAt },
@@ -190,32 +204,35 @@ export function canceledNotice(planName: string, endsAt: string, timeZone: strin
 }
 
 /** The cancel was undone: the plan goes on after [periodEnd]. */
-export function resumedNotice(planName: string, periodEnd: string, timeZone: string, subscriptionId: number, billingUrl: string): SystemNotice {
+export function resumedNotice(planName: NoticeName, periodEnd: string, timeZone: string, subscriptionId: number, billingUrl: string): SystemNotice {
     return {
         code: SUBSCRIPTION_NOTICES.RESUMED, type: "BILLING",
-        texts: inEveryLanguage(language => ({
-            subject: say(language, "resumed.subject", { plan: planName }),
-            message: say(language, "resumed.message", { plan: planName, date: noticeDate(periodEnd, language, timeZone) }),
-        })),
+        texts: inEveryLanguage(language => {
+            const variables = { plan: nameIn(planName, language), date: noticeDate(periodEnd, language, timeZone) };
+            return { subject: say(language, "resumed.subject", variables), message: say(language, "resumed.message", variables), variables };
+        }),
         payload: { subscription_id: subscriptionId },
         ...billingButton(billingUrl, "button.openBilling"),
     };
 }
 
 /** The plan [planName] ended: the account is on [defaultPlan] now (null: no plan), nothing was deleted. */
-export function endedNotice(planName: string, defaultPlan: string | null, subscriptionId: number, billingUrl: string): SystemNotice {
+export function endedNotice(planName: NoticeName, defaultPlan: NoticeName | null, subscriptionId: number, billingUrl: string): SystemNotice {
     return {
         code: SUBSCRIPTION_NOTICES.ENDED, type: "BILLING",
-        texts: inEveryLanguage(language => ({
-            subject: say(language, "ended.subject", { plan: planName }),
-            message: joinSentences(language, [
-                say(language, "ended.message", { plan: planName }),
-                defaultPlan ? say(language, "ended.nowOn", { next: defaultPlan }) : null,
-                say(language, "ended.nothingDeleted"),
-            ]),
-            ...(defaultPlan ? { short: say(language, "ended.shortNext", { plan: planName, next: defaultPlan }) } : {}),
-        })),
-        payload: { subscription_id: subscriptionId, default_plan: defaultPlan },
+        texts: inEveryLanguage(language => {
+            const variables = { plan: nameIn(planName, language) };
+            const next = defaultPlan ? nameIn(defaultPlan, language) : null;
+            return {
+                subject: say(language, "ended.subject", variables),
+                message: joinSentences(language, [
+                    say(language, "ended.message", variables), next ? say(language, "ended.nowOn", { next }) : null, say(language, "ended.nothingDeleted"),
+                ]),
+                ...(next ? { short: say(language, "ended.shortNext", { ...variables, next }) } : {}),
+                variables,
+            };
+        }),
+        payload: { subscription_id: subscriptionId, default_plan: defaultPlan ? inDefault(defaultPlan) : null },
         ...billingButton(billingUrl, "button.seePlans"),
     };
 }
@@ -235,16 +252,16 @@ export function refundedNotice(refunded: number, full: boolean, payment: Refunde
     return {
         code: SUBSCRIPTION_NOTICES.REFUNDED, type: "BILLING",
         texts: inEveryLanguage(language => {
-            const amount = formatMoney(refunded, payment.currency, language);
-            const date = noticeDate(payment.paidAt, language, timeZone);
-            const which = payment.receipt ? say(language, "refunded.receipt", { number: payment.receipt }) : say(language, "refunded.reference", { number: payment.reference });
+            const variables = {
+                amount: formatMoney(refunded, payment.currency, language), total: formatMoney(payment.total, payment.currency, language),
+                date: noticeDate(payment.paidAt, language, timeZone),
+                payment: payment.receipt ? say(language, "refunded.receipt", { number: payment.receipt }) : say(language, "refunded.reference", { number: payment.reference }),
+            };
             return {
-                subject: say(language, "refunded.subject", { amount }),
-                message: joinSentences(language, [
-                    say(language, full ? "refunded.messageAll" : "refunded.message", { amount, total: formatMoney(payment.total, payment.currency, language), date, which }),
-                    say(language, "refunded.days"),
-                ]),
-                short: say(language, "refunded.short", { amount, date }),
+                subject: say(language, "refunded.subject", variables),
+                message: joinSentences(language, [say(language, full ? "refunded.messageAll" : "refunded.message", variables), say(language, "refunded.days")]),
+                short: say(language, "refunded.short", variables),
+                variables,
             };
         }),
         payload: { payment_id: payment.paymentId, refunded_amount: refunded, currency: payment.currency, full, receipt: payment.receipt },
@@ -268,22 +285,17 @@ async function hasCurrent(ownerId: string): Promise<boolean> {
     return (await dataSource.query("SELECT id FROM subscriptions WHERE current_owner = ? LIMIT 1", [ownerId])).length > 0;
 }
 
-/** The name of the plan [code] (its code when it is gone). */
-async function planName(code: string | null | undefined): Promise<string> {
-    return (await getPlan(code))?.name ?? String(code ?? "");
-}
-
-/** The name of the plan of the price [priceId], or [fallback]. */
-async function planNameOfPrice(priceId: number | null | undefined, fallback: string): Promise<string> {
+/** The name of the plan of the price [priceId] as each person reads it, or [fallback]. */
+async function planNamesOfPrice(priceId: number | null | undefined, fallback: NoticeName): Promise<NoticeName> {
     const price = await getPrice(priceId);
     const plan = price ? (await planCatalog()).byId.get(price.planId) : undefined;
-    return plan?.name ?? fallback;
+    return plan ? planNames(plan.code) : fallback;
 }
 
 /** The name of the plan every owner without a subscription is on, or null. */
-async function defaultPlanName(): Promise<string | null> {
+async function defaultPlanNames(): Promise<NoticeName | null> {
     const code = await defaultPlanCode();
-    return code ? planName(code) : null;
+    return code ? planNames(code) : null;
 }
 
 /** The next payment of a paid plan that renews (null: a complimentary plan, a prepaid or lifetime one, or a free price). */
@@ -319,11 +331,11 @@ export function registerSubscriptionNotices(bus: Pick<EventBus<TenshiEventMap>, 
         const subscription = await subscriptionById(event.subscriptionId);
         if (!subscription) return;
         const complimentary = Boolean(subscription.complimentary);
-        await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null), activatedNotice(await planName(subscription.plan_code), subscription.id, timeZone(), emailLink("billing"), {
+        await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null), activatedNotice(await planNames(subscription.plan_code), subscription.id, timeZone(), emailLink("billing"), {
             complimentary,
             next: complimentary ? null : await nextPaymentOf(subscription),
             endsAt: complimentary && subscription.expires_at ? new Date(subscription.expires_at).toISOString() : null,
-            defaultPlan: complimentary ? await defaultPlanName() : null,
+            defaultPlan: complimentary ? await defaultPlanNames() : null,
         }));
     };
 
@@ -343,15 +355,15 @@ export function registerSubscriptionNotices(bus: Pick<EventBus<TenshiEventMap>, 
         if (!enabled() || event.fromSchedule === true || (event.status !== "applied" && event.status !== "scheduled")) return;
         // Scheduled: the subscription is still on the old plan; applied: it is on the new one
         const scheduled = event.status === "scheduled";
-        const current = await planName(event.planCode);
+        const current = await planNames(event.planCode);
         // 2.1r: the same price with another number of seats: the notice talks of the seats, the plan did not change
         if (event.fromPriceId === event.toPriceId && typeof event.fromQuantity === "number" && typeof event.toQuantity === "number") {
             await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
                 seatsChangedNotice({ planName: current, from: event.fromQuantity, to: event.toQuantity }, scheduled ? event.effectiveAt : null, timeZone(), event.subscriptionId, emailLink("billing")));
             return;
         }
-        const fromPlan = await planNameOfPrice(event.fromPriceId, scheduled ? current : "");
-        const toPlan = await planNameOfPrice(event.toPriceId, scheduled ? "" : current);
+        const fromPlan = await planNamesOfPrice(event.fromPriceId, scheduled ? current : "");
+        const toPlan = await planNamesOfPrice(event.toPriceId, scheduled ? "" : current);
         if (toPlan === "") return;
         const notice = scheduled
             ? changeScheduledNotice(fromPlan, toPlan, event.effectiveAt, timeZone(), event.subscriptionId, emailLink("billing"))
@@ -366,15 +378,15 @@ export function registerSubscriptionNotices(bus: Pick<EventBus<TenshiEventMap>, 
         // The closing of the organization says it in its own notice
         if (!subscription || subscription.cancel_reason === "organization_closed") return;
         await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
-            canceledNotice(await planName(subscription.plan_code), new Date(subscription.current_period_end).toISOString(), timeZone(), subscription.id, emailLink("billing"),
-                { complimentary: Boolean(subscription.complimentary), defaultPlan: await defaultPlanName() }));
+            canceledNotice(await planNames(subscription.plan_code), new Date(subscription.current_period_end).toISOString(), timeZone(), subscription.id, emailLink("billing"),
+                { complimentary: Boolean(subscription.complimentary), defaultPlan: await defaultPlanNames() }));
     }, { mode: "async", name: "notification:subscription-canceled" });
 
     bus.on("subscription.resumed", async (event) => {
         // Undoing a closing: the notice of the closing that was canceled says it
         if (!enabled() || event.closingCanceled === true) return;
         await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
-            resumedNotice(await planName(event.planCode), event.periodEnd, timeZone(), event.subscriptionId, emailLink("billing")));
+            resumedNotice(await planNames(event.planCode), event.periodEnd, timeZone(), event.subscriptionId, emailLink("billing")));
     }, { mode: "async", name: "notification:subscription-resumed" });
 
     bus.on("subscription.expired", async (event) => {
@@ -384,7 +396,7 @@ export function registerSubscriptionNotices(bus: Pick<EventBus<TenshiEventMap>, 
         // Another plan replaced it (a purchase, a gift of the platform): the new plan is the news
         if (await hasCurrent(event.organizationId ?? event.userId)) return;
         await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
-            endedNotice(await planName(subscription.plan_code), await defaultPlanName(), subscription.id, emailLink("billing")));
+            endedNotice(await planNames(subscription.plan_code), await defaultPlanNames(), subscription.id, emailLink("billing")));
     }, { mode: "async", name: "notification:subscription-ended" });
 
     bus.on("payment.refunded", async (event) => {

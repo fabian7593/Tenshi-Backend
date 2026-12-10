@@ -1,4 +1,5 @@
 import { getMetadataArgsStorage } from "typeorm";
+import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 import type { JsonSchema } from "tenshi/openapi/RouteRegistry";
 
 /*
@@ -40,6 +41,30 @@ export interface EntityApiDocs {
     fields: Record<string, FieldApiDoc>;
     /** Fields the edit body does not carry */
     editExcludes?: string[];
+    /** The fields of the answers that are not columns (the DTO works them out): their whole schema */
+    computed?: Record<string, JsonSchema>;
+    /** What a person calls its rows, when the name of the class does not say it well (see resourceNames) */
+    names?: ResourceNames;
+}
+
+/** The name of a resource in the contract, in English: one row and a list of them. */
+export interface ResourceNames {
+    one: string;
+    many: string;
+}
+
+function pluralOf(name: string): string {
+    if (/[^aeiou]y$/.test(name)) return `${name.slice(0, -1)}ies`;
+    return /(s|x|ch|sh)$/.test(name) ? `${name}es` : `${name}s`;
+}
+
+/** What a person calls the rows of [entity]: the names it declares, else its class in words ("SemanticNote": "Semantic note", "Semantic notes"). */
+export function resourceNames(entity: Function): ResourceNames {
+    const declared = apiDocsOf(entity)?.names;
+    if (declared) return declared;
+    const words = entity.name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().replace(/\bai\b/g, "AI");
+    const one = words.charAt(0).toUpperCase() + words.slice(1);
+    return { one, many: pluralOf(one) };
 }
 
 /** The docs an entity declares (its own `apiDocs`), or null. */
@@ -115,7 +140,9 @@ export function fieldsOf(entity: Function): Map<string, FieldInfo> {
             const designType = typeof Reflect !== "undefined" && (Reflect as any).getMetadata
                 ? (Reflect as any).getMetadata("design:type", owner.prototype, column.propertyName) : undefined;
             const nullable = options.nullable === true;
-            const base = withDoc(typeSchema(options.type, designType, options.length), docs?.fields[column.propertyName]);
+            // "boolean | null" reaches here as Object: the transformer says it is a boolean
+            const own = options.transformer === booleanTinyint ? { type: "boolean" } : typeSchema(options.type, designType, options.length);
+            const base = withDoc(own, docs?.fields[column.propertyName]);
             fields.set(column.propertyName, {
                 schema: nullable ? orNull(base) : base,
                 required: !nullable && options.default === undefined && !generated.has(column.propertyName)

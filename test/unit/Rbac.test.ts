@@ -360,12 +360,12 @@ describe('The bodies and answers of the role routes', () => {
     it('the answers: roles, permissions, /me/permissions and the rules mapped to their status', async () => {
         useRoles(FAKE_ROLES);
         const customer = (await getPermissionService().roleOf('CUSTOMER'))!;
-        expect(roleToResponse(customer)).toEqual(expect.objectContaining({ code: 'CUSTOMER', system_key: 'client', permission_count: 4 }));
-        expect(roleToResponse(customer, true).permissions.map((p: any) => p.key)).toContain('ui.products');
+        expect(roleToResponse(customer, 'en')).toEqual(expect.objectContaining({ code: 'CUSTOMER', system_key: 'client', permission_count: 4 }));
+        expect(roleToResponse(customer, 'en', true).permissions.map((p: any) => p.key)).toContain('ui.products');
         expect(permissionToResponse({ key: 'ui.x', module: 'm', description: null, scoped: false })).toEqual({ key: 'ui.x', module: 'm', name: null, description: null, texts: null, scoped: false, scope: 'platform', is_ui: true });
-        const mine = myPermissionsToResponse(customer, 'CUSTOMER', 10, [{ key: 'doc.read', scope: 'own' }, { key: 'ui.home', scope: 'all' }]);
+        const mine = myPermissionsToResponse(customer, 'CUSTOMER', 10, [{ key: 'doc.read', scope: 'own' }, { key: 'ui.home', scope: 'all' }], 'es');
         expect(mine).toEqual({ role: { code: 'CUSTOMER', name: 'Customer', level: 10, system_key: 'client' }, permissions: [{ key: 'doc.read', scope: 'own' }], ui: ['ui.home'] });
-        expect(myPermissionsToResponse(null, 'GONE', 0, []).role).toEqual({ code: 'GONE', name: null, level: 0, system_key: null });
+        expect(myPermissionsToResponse(null, 'GONE', 0, [], 'es').role).toEqual({ code: 'GONE', name: null, level: 0, system_key: null });
 
         const statusOf = async (code: any) => {
             const res = fakeResponse();

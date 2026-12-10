@@ -2,6 +2,8 @@ import { namedSchema } from "@TenshiJS/openapi/NamedSchemas";
 import { CANCEL_REASONS } from "@TenshiJS/events/TenshiEvents";
 import { CHURN_REASON_KEYS } from "@TenshiJS/billing/BusinessMetrics";
 import { MAX_SEATS, MAX_SEAT_AMOUNT } from "@TenshiJS/billing/SeatPricing";
+import { IN_LANGUAGE, TRANSLATIONS, translationsBody } from "@TenshiJS/i18n/TranslationSchemas";
+import { PLAN_TEXTS } from "@TenshiJS/builtin/billing/validations/PlanValidations";
 
 /*
     The contract of the answers of billing (B6, part 2): plans and prices, the subscription of the user (with its dates), the
@@ -52,8 +54,8 @@ export const PLAN_PRICE_ADMIN = namedSchema("PlanPriceAdmin", {
 const PLAN_FIELDS = {
     id: integer(),
     code: text("Never changes"),
-    name: text(),
-    description: maybeText(),
+    name: text(IN_LANGUAGE),
+    description: maybeText(IN_LANGUAGE),
     price: money("The first price to sell (0 for a free plan)"),
     price_display: text(),
     per_seat: { type: "boolean", description: "Whether that first price is per person (see per_seat of each price)" },
@@ -73,11 +75,11 @@ export const PLAN = namedSchema("Plan", {
     properties: { ...PLAN_FIELDS, prices: { type: "array", items: PLAN_PRICE } },
 });
 
-/** A plan as the admin sees it: every price, whether it is public, archived, its order and how many use it. */
+/** A plan as the admin sees it: the original texts and their translations, every price, whether it is public, archived, its order and how many use it. */
 export const PLAN_ADMIN = namedSchema("PlanAdmin", {
-    type: "object", required: [...PLAN_REQUIRED, "is_public", "status", "sort_order"],
+    type: "object", required: [...PLAN_REQUIRED, "translations", "is_public", "status", "sort_order"],
     properties: {
-        ...PLAN_FIELDS, prices: { type: "array", items: PLAN_PRICE_ADMIN },
+        ...PLAN_FIELDS, name: text("The original name"), description: maybeText("The original description"), translations: TRANSLATIONS, prices: { type: "array", items: PLAN_PRICE_ADMIN },
         is_public: { type: "boolean" }, status: { type: "string", enum: ["active", "archived"] }, sort_order: integer(),
         active_subscribers: integer("Only in the lists: current subscriptions that are active"),
         trial_subscribers: integer("Only in the lists: current subscriptions in a free trial"),
@@ -85,8 +87,9 @@ export const PLAN_ADMIN = namedSchema("PlanAdmin", {
 });
 
 const PLAN_BODY_FIELDS = {
-    name: { type: "string", minLength: 1, maxLength: 150, description: "The name people see" },
-    description: { type: ["string", "null"], maxLength: 500 },
+    name: { type: "string", minLength: 1, maxLength: PLAN_TEXTS.name, description: "The name people see (the original: the one of who has no translation)" },
+    description: { type: ["string", "null"], maxLength: PLAN_TEXTS.description },
+    translations: translationsBody(PLAN_TEXTS),
     is_public: { type: "boolean", description: "true: it is listed in GET /plans" },
     is_default: { type: "boolean", description: "true: the plan of whoever has no subscription (only one plan is)" },
     sort_order: { type: "integer", minimum: -1000000, maximum: 1000000 },
@@ -207,7 +210,7 @@ const SCHEDULED_CHANGE = {
     type: "object",
     required: ["price_id", "plan_code", "plan_name", "quantity", "amount", "amount_display", "currency", "interval", "applies_at"],
     properties: {
-        price_id: integer("The price the subscription moves to (the one it has when only the seats change)"), plan_code: text(), plan_name: text(),
+        price_id: integer("The price the subscription moves to (the one it has when only the seats change)"), plan_code: text(), plan_name: text(IN_LANGUAGE),
         quantity: maybeSeats("The seats it will have (null: the price is not per seat). Added in 2.1r"),
         amount: money("What it will charge each period (on a per-seat price: the total of those seats)"), amount_display: text("The amount as a decimal text (\"7.00\")"), currency: text(),
         interval: { type: ["string", "null"], enum: [...INTERVALS, null] },
@@ -302,7 +305,7 @@ export const SUBSCRIPTION_ROW = namedSchema("SubscriptionRow", {
             description: "The owner of the company (the active member with the owner role); the user itself in single mode",
             properties: { id: text(), first_name: maybeText(), last_name: maybeText(), email: maybeText() },
         },
-        plan_name: maybeText("The name of the plan (null when the plan no longer exists)"),
+        plan_name: maybeText("The original name of the plan (null when the plan no longer exists)"),
     },
 });
 
@@ -340,6 +343,10 @@ export const CANCEL_SUBSCRIPTION_BODY = {
     },
 };
 
+/** return_host (2.1r.2): the same field in the body of every route that may open the page of a provider. */
+export const RETURN_HOST = text("Where the customer comes back after the provider's page: the address the app is open at (location.host), when it is the custom domain of the company. " +
+    "It only counts while that domain opens the active company (the rule of GET /me/organizations/by-domain); any other text is ignored, never an error, and the customer comes back to the main domain. Added in 2.1r.2");
+
 /** The body of POST /me/subscription. */
 export const SUBSCRIBE_BODY = {
     type: "object", required: ["plan_code"],
@@ -351,7 +358,7 @@ export const SUBSCRIBE_BODY = {
         trial: { type: "boolean", description: "true = the request only asks for the free trial: when the owner cannot have it (it was used, or the price has none) the answer is 409 trial_not_available and no payment is made. Without it (or false) a plan whose trial is not available is paid" },
         provider: text("The payment provider (GET /plans payment_providers)"), flow: text("direct, redirect..."),
         payment_method_token: text("The token of the payment method from the provider's client library (never card data)"),
-        manual_method: text("For a provider that is paid by hand (a bank transfer)"),
+        manual_method: text("For a provider that is paid by hand (a bank transfer)"), return_host: RETURN_HOST,
     },
 };
 
@@ -404,7 +411,7 @@ export const SEATS_BODY = {
         quantity: seatsBody("The seats the company will have in total (not how many to add)"),
         provider: text("The payment provider of the prorated charge (GET /plans payment_providers)"), flow: text("direct, redirect..."),
         payment_method_token: text("The token of the payment method from the provider's client library (never card data)"),
-        manual_method: text("For a provider that is paid by hand (a bank transfer)"),
+        manual_method: text("For a provider that is paid by hand (a bank transfer)"), return_host: RETURN_HOST,
     },
 };
 
@@ -562,7 +569,7 @@ export const PLAN_INTENT_BODY = {
 export const PLAN_INTENT = namedSchema("PlanIntent", {
     type: "object", required: ["plan_code", "price_id", "quantity", "plan_name", "created_date"],
     properties: {
-        plan_code: text(), price_id: { type: ["integer", "null"] }, quantity: maybeSeats("The seats the person chose (null: none, or the price is not per seat). Added in 2.1r"), plan_name: text("The name of the plan"),
+        plan_code: text(), price_id: { type: ["integer", "null"] }, quantity: maybeSeats("The seats the person chose (null: none, or the price is not per seat). Added in 2.1r"), plan_name: text(`The name of the plan. ${IN_LANGUAGE}`),
         created_date: { type: "string", format: "date-time", description: "When it was chosen; it expires PLANS.INTENT_TTL_DAYS days later" },
     },
 });

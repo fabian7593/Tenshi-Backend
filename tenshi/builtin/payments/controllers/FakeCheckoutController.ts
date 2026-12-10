@@ -3,10 +3,13 @@ import { Request, Response } from "@TenshiJS/modules/index";
 import { config } from "@TenshiJS/index";
 import { Payment } from "@TenshiJS/entity/Payment";
 import { withoutTenant } from "@TenshiJS/tenancy/TenantContext";
-import { getPlan } from "@TenshiJS/billing/Plans";
+import { planNameOf } from "@TenshiJS/billing/Plans";
+import { requestLanguage } from "@TenshiJS/i18n/ActiveLanguages";
 import { paymentServices } from "@TenshiJS/payments";
 import { PaymentError } from "@TenshiJS/payments/PaymentErrors";
-import { withReference } from "@TenshiJS/payments/PaymentService";
+import { parseMetadata } from "@TenshiJS/payments/PaymentMetadata";
+import { returnUrlsOf } from "@TenshiJS/payments/ReturnUrls";
+import { organizationDomainService } from "@TenshiJS/builtin/organization/services/OrganizationDomain";
 import { FakeProvider } from "@TenshiJS/payments/providers/FakeProvider";
 import {
     CHECKOUT_RESULTS, CheckoutPageData, CheckoutResult, CheckoutView, checkoutEvent, checkoutPage, checkoutToken, checkoutTokenMatches,
@@ -26,6 +29,8 @@ import {
 
     Everything answers 404 while the fake provider is off (PAYMENTS.PROVIDERS.FAKE.ENABLED, read on every request); the production
     guard refuses it to start, so in production these routes do not exist.
+
+    A payment made at the custom domain of a company (return_host, 2.1r.2) goes back to that domain, which is checked again on every page.
 */
 
 const VIEWS: ReadonlyArray<CheckoutView> = ["checkout", "embedded", "3ds"];
@@ -59,23 +64,29 @@ function pageHeaders(res: Response): void {
     res.setHeader("Referrer-Policy", "no-referrer");
 }
 
+/** The custom domain the customer of [payment] comes back to, checked again now: the company may have lost it meanwhile. null: the main domain. */
+async function returnDomainOf(payment: Payment | null): Promise<string | null> {
+    if (payment === null) return null;
+    return organizationDomainService().returnDomainOf(parseMetadata(payment.metadata).return_domain, payment.organization_id ?? null);
+}
+
 /**
- * Only the embedded page may be framed, and only by SERVER.CORS.ALLOWED_ORIGINS (frame-ancestors); its script (the message to the
- * page that opened the iframe) has a nonce. The other pages keep the headers of Helmet; their form may only post to this server and
- * to where the customer comes back (a form-action that follows redirects).
+ * Only the embedded page may be framed, and only by SERVER.CORS.ALLOWED_ORIGINS and the custom domain of the payment ([domain]); its script
+ * (the message to the page that opened the iframe) has a nonce. The other pages keep the headers of Helmet; their form may only post to this
+ * server and to where the customer comes back (a form-action that follows redirects).
  */
-function pageSecurity(res: Response, embedded: boolean, nonce: string): void {
+function pageSecurity(res: Response, embedded: boolean, nonce: string, domain: string | null): void {
     if (embedded) {
         res.removeHeader("X-Frame-Options");
         res.setHeader("Content-Security-Policy", [
             "default-src 'none'", "style-src 'unsafe-inline'", `script-src 'nonce-${nonce}'`, "form-action 'self'", "base-uri 'none'",
-            `frame-ancestors ${["'self'", ...allowedOrigins()].join(" ")}`,
+            `frame-ancestors ${["'self'", ...allowedOrigins(), ...(domain !== null ? [`https://${domain}`] : [])].join(" ")}`,
         ].join("; "));
         return;
     }
     const current = res.getHeader("Content-Security-Policy");
     if (typeof current !== "string") return;
-    const targets = [originOf(config.PAYMENTS?.RETURN_URL), originOf(config.PAYMENTS?.CANCEL_URL)].filter((origin): origin is string => origin !== null);
+    const targets = Object.values(returnUrlsOf(domain)).map(originOf).filter((origin): origin is string => origin !== null);
     const directives = current.split(";").map(item => item.trim()).filter(item => item !== "" && !/^form-action\s/i.test(item));
     directives.push(`form-action ${["'self'", ...new Set(targets)].join(" ")}`);
     res.setHeader("Content-Security-Policy", directives.join("; "));
@@ -96,23 +107,21 @@ export default class FakeCheckoutController {
         return kinds.includes(payment.flow) ? payment : null;
     }
 
-    private async dataOf(payment: Payment): Promise<CheckoutPageData> {
-        const plan = await getPlan(payment.plan_code);
+    /** What the page of [payment] shows (the plan named in the language of the browser). */
+    private async dataOf(req: Request, payment: Payment): Promise<CheckoutPageData> {
         return { providerPaymentId: String(payment.provider_payment_id), reference: payment.reference, amount: Number(payment.amount),
-                 currency: payment.currency, planName: plan?.name ?? null };
+                 currency: payment.currency, planName: await planNameOf(payment.plan_code, requestLanguage(req.headers["accept-language"])) };
     }
 
     /** GET of one of the three pages. */
     async page(req: Request, res: Response, view: CheckoutView): Promise<Response> {
-        const nonce = randomBytes(16).toString("base64");
         pageHeaders(res);
-        pageSecurity(res, view === "embedded", nonce);
         const settings = fakeSettings();
+        const payment = settings === null ? null : await this.find(String(req.query?.payment ?? ""), view);
+        pageSecurity(res, view === "embedded", randomBytes(16).toString("base64"), await returnDomainOf(payment));
         if (settings === null) return send(res, 404, messagePage("Not found", "The test provider is off."));
-        const id = String(req.query?.payment ?? "");
-        const payment = await this.find(id, view);
         if (!payment) return send(res, 404, messagePage("Not found", "There is no test payment with that id."));
-        const data = await this.dataOf(payment);
+        const data = await this.dataOf(req, payment);
         if (payment.status !== payableStatus(view)) return send(res, 200, closedPage(data, payment.status));
         return send(res, 200, checkoutPage(view, data, checkoutToken(settings.secret, data.providerPaymentId)));
     }
@@ -123,14 +132,13 @@ export default class FakeCheckoutController {
         const body = (req.body && typeof req.body === "object" ? req.body : {}) as Record<string, unknown>;
         const view = VIEWS.find(item => item === body.view) ?? "checkout";
         pageHeaders(res);
-        pageSecurity(res, view === "embedded", nonce);
         const settings = fakeSettings();
+        const payment = settings === null ? null : await this.find(String(req.params?.payment ?? ""), view);
+        const domain = await returnDomainOf(payment);
+        pageSecurity(res, view === "embedded", nonce, domain);
         if (settings === null) return send(res, 404, messagePage("Not found", "The test provider is off."));
-
-        const id = String(req.params?.payment ?? "");
-        const payment = await this.find(id, view);
         if (!payment) return send(res, 404, messagePage("Not found", "There is no test payment with that id."));
-        const data = await this.dataOf(payment);
+        const data = await this.dataOf(req, payment);
         if (!checkoutTokenMatches(settings.secret, data.providerPaymentId, body.token)) {
             return send(res, 403, messagePage("Not allowed", "This page does not belong to this payment or has expired. Open the checkout again."));
         }
@@ -150,8 +158,9 @@ export default class FakeCheckoutController {
             }
         }
 
-        if (view === "embedded") return send(res, 200, sentPage(data, result, originOf(config.COMPANY?.FRONT_END_HOST), nonce));
-        const back = withReference(String(result === "cancel" ? config.PAYMENTS.CANCEL_URL : config.PAYMENTS.RETURN_URL), payment.reference);
+        if (view === "embedded") return send(res, 200, sentPage(data, result, originOf(domain !== null ? `https://${domain}` : config.COMPANY?.FRONT_END_HOST), nonce));
+        const urls = returnUrlsOf(domain, payment.reference);
+        const back = result === "cancel" ? urls.cancelUrl : urls.returnUrl;
         if (back === "") return send(res, 200, messagePage(result === "cancel" ? "Payment canceled" : "Payment sent", "You can go back to the application."));
         res.setHeader("Location", back);
         return send(res, 303, messagePage("Redirecting", "Going back to the application."));

@@ -16,7 +16,9 @@ import {
 import { runWithTenant } from "@TenshiJS/tenancy/TenantContext";
 import { EnterableClient, agencyAccessOf, agencyEnabled, enterableClientsOf, isAgencyTeamOf, subAccountBilling } from "@TenshiJS/tenancy/AgencyAccess";
 import { markSessionsEnded } from "@TenshiJS/utils/nodeCacheUtils";
-import { getPlan, isPurchasable, planCatalog } from "@TenshiJS/billing/Plans";
+import { getPlan, isPurchasable, planCatalog, planNameOf } from "@TenshiJS/billing/Plans";
+import type { Language } from "@TenshiJS/i18n/Languages";
+import { textIn } from "@TenshiJS/i18n/Translations";
 import { ownerPlanOf } from "@TenshiJS/billing/OwnerPlan";
 import { SEATS_METRIC, limitsWithSeats } from "@TenshiJS/billing/SeatPricing";
 import { registerLiveUsage } from "@TenshiJS/billing/LiveUsage";
@@ -298,9 +300,9 @@ export class AgencyService {
 
     /**
      * GET /organization/clients/overview: the workspaces of the agency with their grouped numbers (members, state, plan, subscription), and
-     * the totals over all of them. Read only, and only the children of THIS agency: nothing of another agency, nothing of the agency itself.
+     * the totals over all of them (the plans named in [language]). Read only, and only the children of THIS agency: nothing of another agency, nothing of the agency itself.
      */
-    async overview(agencyId: string, page: number, size: number): Promise<{ totals: OverviewTotals; items: OverviewItem[]; total: number }> {
+    async overview(agencyId: string, page: number, size: number, language: Language): Promise<{ totals: OverviewTotals; items: OverviewItem[]; total: number }> {
         await this.agencyRow(null, agencyId, false);
         const manager = await this.db();
         const billing = isModuleActive("billing");
@@ -347,7 +349,7 @@ export class AgencyService {
                 id: String(row.id), name: String(row.name), status: String(row.status), transferred: !(row.transferred_at === null || row.transferred_at === undefined),
                 covered_by_agency: billing && covered,
                 members: { used: own?.members_count ?? 0, limit: limitsWithSeats(plan?.limits ?? {}, covered ? ownPlan?.quantity : own?.seats)[SEATS_METRIC] ?? null },
-                plan: { code, name: plan?.name ?? null },
+                plan: { code, name: plan ? textIn(plan, language).name : null },
                 subscription_status: covered ? null : (own?.subscription_status ?? null),
                 paused: row.paused_at !== null && row.paused_at !== undefined, paused_reason: row.paused_reason ?? null,
                 created_date: isoOf(row.created_date),
@@ -355,7 +357,7 @@ export class AgencyService {
         }
         // The name of each plan travels with its code: the screens show the name, never the code
         const byPlan = await Promise.all([...plans.entries()].map(async ([plan_code, count]) =>
-            ({ plan_code, plan_name: plan_code === null ? null : (await getPlan(plan_code))?.name ?? null, count })));
+            ({ plan_code, plan_name: await planNameOf(plan_code, language), count })));
         return {
             total: all.length, items,
             totals: {

@@ -1,6 +1,8 @@
 import { Request } from "express";
 import { CreditError } from "@TenshiJS/credits/CreditErrors";
 import { CreditOwner, organizationOwner, userOwner } from "@TenshiJS/credits/CreditOwner";
+import { CREDIT_ACTION_TEXTS } from "@TenshiJS/credits/CreditActions";
+import { TranslatedField, TranslationsChange, translationsChange, translationsMessage } from "@TenshiJS/i18n/Translations";
 import { isCurrencyCode, isMinorAmount } from "@TenshiJS/payments/Money";
 
 /*
@@ -8,9 +10,14 @@ import { isCurrencyCode, isMinorAmount } from "@TenshiJS/payments/Money";
     CreditError "invalid" (400) whose message says which field and what it must be.
 */
 
+/** The texts of a pack that can be translated, with how long each one may be (the ones of an action are CREDIT_ACTION_TEXTS). */
+export const CREDIT_PACK_TEXTS = { name: 150 } as const;
+
 /** What POST /credit_pack/add and PUT /credit_pack/edit may set. */
 export interface PackInput {
     name?: string;
+    /** What changes in the name in other languages (undefined: nothing) */
+    translations?: TranslationsChange;
     credits?: number;
     price?: number;
     currency?: string;
@@ -39,6 +46,13 @@ function field<T>(source: Record<string, unknown>, name: string, valid: (value: 
     return value as T;
 }
 
+/** The translations of [source] (undefined: not sent); CreditError "invalid" with one code per wrong field. */
+function translationsOf(source: Record<string, unknown>, limits: Partial<Record<TranslatedField, number>>): TranslationsChange | undefined {
+    const { change, errors } = translationsChange(source.translations, limits);
+    if (errors.length > 0) throw new CreditError("invalid", translationsMessage(limits)).withFields(...errors);
+    return change;
+}
+
 /** The fields that were sent (the ones left undefined are not changed). */
 function sent<T extends object>(input: T): T {
     return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined)) as T;
@@ -51,7 +65,7 @@ function bodyOf(body: unknown): Record<string, unknown> {
 
 /**
  * The body of a pack. Creating: name, credits, price (minor units) and currency are required.
- * Editing: name, is_active and sort_order only; what was sold (credits, price, currency) never
+ * Editing: name, translations, is_active and sort_order only; what was sold (credits, price, currency) never
  * changes (in_use: deactivate the pack and create another one).
  */
 export function parsePackBody(body: unknown, creating: boolean): PackInput {
@@ -61,7 +75,8 @@ export function parsePackBody(body: unknown, creating: boolean): PackInput {
             "deactivate it (is_active false) and create another one");
     }
     return sent<PackInput>({
-        name: field(source, "name", isText(150), "a text of 1 to 150 characters", creating),
+        name: field(source, "name", isText(CREDIT_PACK_TEXTS.name), "a text of 1 to 150 characters", creating),
+        translations: translationsOf(source, CREDIT_PACK_TEXTS),
         credits: field(source, "credits", isPositive, "a positive whole number", creating),
         price: field(source, "price", isPositive, "a positive whole number of minor units (700 = 7.00)", creating),
         currency: field(source, "currency", isCurrencyCode, "an ISO 4217 code such as USD", creating),
@@ -94,23 +109,26 @@ export interface ActionPriceInput {
     credits?: number;
     name?: string;
     description?: string | null;
+    /** What changes in the texts of the other languages (undefined: nothing) */
+    translations?: TranslationsChange;
     is_active?: boolean;
 }
 
 /**
- * The body of the price of an action: credits (0 or more), name, description (or null) and is_active. The code never changes: it is
- * the one the code charges (spendCredits). At least one field.
+ * The body of the price of an action: credits (0 or more), name, description (or null), translations and is_active. The code never
+ * changes: it is the one the code charges (spendCredits). At least one field.
  */
 export function parseActionPriceBody(body: unknown): ActionPriceInput {
     const source = bodyOf(body);
     if (source.code !== undefined) throw new CreditError("invalid", "The code of an action never changes: it is the one the code charges (spendCredits)");
     const input = sent<ActionPriceInput>({
         credits: field(source, "credits", isWhole, "a whole number of credits (0 or more; 0 = free)", false),
-        name: field(source, "name", isText(150), "a text of 1 to 150 characters", false),
-        description: field(source, "description", (value) => value === null || (typeof value === "string" && value.length <= 500), "a text of at most 500 characters, or null", false),
+        name: field(source, "name", isText(CREDIT_ACTION_TEXTS.name), "a text of 1 to 150 characters", false),
+        description: field(source, "description", (value) => value === null || (typeof value === "string" && value.length <= CREDIT_ACTION_TEXTS.description), "a text of at most 500 characters, or null", false),
+        translations: translationsOf(source, CREDIT_ACTION_TEXTS),
         is_active: field(source, "is_active", (value) => typeof value === "boolean", "true or false (false = the action is free)", false),
     });
-    if (Object.keys(input).length === 0) throw new CreditError("invalid", "Send at least one of credits, name, description or is_active");
+    if (Object.keys(input).length === 0) throw new CreditError("invalid", "Send at least one of credits, name, description, translations or is_active");
     if (typeof input.name === "string") input.name = input.name.trim();
     return input;
 }

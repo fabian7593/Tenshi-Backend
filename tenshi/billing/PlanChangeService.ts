@@ -62,6 +62,8 @@ export interface ChangeRequest {
     context: EventContext;
     /** How the prorated charge is paid (the route gives it: provider, flow, token); null = it cannot be charged */
     startPayment?: ChangePayment | null;
+    /** 2.1r.2: where the owner comes back when the provider asks for its approval (see StartPaymentInput.returnDomain); null = the main domain */
+    returnDomain?: string | null;
 }
 
 export interface ChangeResult {
@@ -174,8 +176,9 @@ export class PlanChangeService {
             // A subscription the provider renews by itself: its next charge must be the price chosen, never the old one (Stripe re-prices,
             // PayPal ends it and Tenshi renews by hand). A downgrade waits for the end of the period; a change with no charge applies now.
             // Added seats do not move its date
-            const atProvider = change.added_seats_until ? await this.subscriptions.seatsAddedAtProvider(subscription, request.context)
-                : await this.subscriptions.changeAtProvider(subscription, { price: target, quantity }, change.status === "scheduled" ? "next_cycle" : "now", request.context);
+            const back = request.returnDomain ?? null;
+            const atProvider = change.added_seats_until ? await this.subscriptions.seatsAddedAtProvider(subscription, request.context, back)
+                : await this.subscriptions.changeAtProvider(subscription, { price: target, quantity }, change.status === "scheduled" ? "next_cycle" : "now", request.context, back);
             events.addAll(atProvider.events);
             const approval = atProvider.approvalUrl;
             await events.publish();

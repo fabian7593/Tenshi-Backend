@@ -1,6 +1,7 @@
 import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
 import { bigintAsNumber } from "tenshi/entity/Payment";
 import { booleanTinyint } from "tenshi/entity/booleanTinyint";
+import type { Translations } from "tenshi/i18n/Translations";
 
 /**
  * A pack of credits sold with a one-time payment (table credit_packs). The price is in
@@ -14,6 +15,10 @@ export class CreditPack {
 
   @Column({ type: "varchar", length: 150 })
   name: string;
+
+  /** The name in other languages (tenshi/i18n/Translations.ts); null = only the original */
+  @Column({ type: "json", nullable: true })
+  translations: Translations | null;
 
   @Column({ type: "bigint", unsigned: true, transformer: bigintAsNumber })
   credits: number;

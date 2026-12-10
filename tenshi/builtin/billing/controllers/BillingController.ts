@@ -35,7 +35,9 @@ import { PAYMENT_PROVIDER_NAMES } from "@TenshiJS/payments/PaymentConfig";
 import { paymentServices } from "@TenshiJS/payments";
 import { paymentToResponse, subscriptionToResponse } from "@TenshiJS/builtin/payments/dtos/PaymentDTO";
 import { PAYMENT_RULES } from "@TenshiJS/builtin/payments/utils/PaymentErrorRules";
+import { organizationDomainService } from "@TenshiJS/builtin/organization/services/OrganizationDomain";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
+import { textIn } from "@TenshiJS/i18n/Translations";
 import ConfigManager from "@TenshiJS/config/ConfigManager";
 
 /** The longest comment a cancel keeps (what is longer is cut). */
@@ -61,7 +63,7 @@ function askedSeatsOfQuery(value: unknown): number | null {
     return askedSeats(value === undefined ? undefined : Number(textQuery(value, 20)));
 }
 
-/** What a charge of a plan says at the provider: "Pro (month)", "Team (month, 5 seats)". */
+/** What a charge of a plan says at the checkout of the provider, with the name of the plan as the person reads it: "Pro (month)", "Team (month, 5 seats)". */
 function chargeText(planName: string, price: CatalogPrice, quantity: number | null): string {
     return `${planName} (${price.interval ?? price.type}${quantity === null ? "" : `, ${quantity} seats`})`;
 }
@@ -98,7 +100,7 @@ export default class BillingController extends ActionController {
                     return [];
                 }
             });
-            return httpExec.successAction({ plans: await listPublicPlans(), default_plan: await defaultPlanCode(),
+            return httpExec.successAction({ plans: await listPublicPlans(this.textLanguage(reqHandler)), default_plan: await defaultPlanCode(),
                                             payment_providers: isModuleActive("payments") ? providers : [] }, ConstHTTPRequest.GET_ALL_SUCCESS);
         } catch (error) {
             return httpExec.generalError(error, reqHandler.getMethod(), this.getControllerName());
@@ -112,6 +114,7 @@ export default class BillingController extends ActionController {
      */
     async mySubscription(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            const language = this.textLanguage(reqHandler);
             // 2.1l.2: a workspace the agency pays for says so and shows nothing of the payment of the agency (no subscription, no method)
             const agency = typeof jwt.org === "string" ? await coveringAgencyOf(jwt.org) : null;
             if (agency !== null) {
@@ -119,7 +122,7 @@ export default class BillingController extends ActionController {
                 const covered = await getPlan(inForce.code);
                 // 2.1p.2: a complimentary plan of the agency covers its workspaces too (the web says so; nothing of its dates or payment shows)
                 const agencyPlan = await this.services.subscriptions.records.currentOf(agency);
-                return httpExec.successAction({ plan: covered ? planToResponse(covered) : null, subscription: null, seats: await seatUseOf(jwt.org as string, inForce),
+                return httpExec.successAction({ plan: covered ? planToResponse(covered, language) : null, subscription: null, seats: await seatUseOf(jwt.org as string, inForce),
                                                 trial_available: false, complimentary: Boolean(agencyPlan?.complimentary), covered_by_agency: true },
                 ConstHTTPRequest.GET_BY_ID_SUCCESS);
             }
@@ -127,8 +130,8 @@ export default class BillingController extends ActionController {
             const inForce = await this.services.subscriptions.planOf(viewer.userId);
             const plan = await getPlan(inForce.code);
             const method = subscription ? await this.services.subscriptions.records.paymentMethodSummaryOf(subscription.id) : null;
-            return httpExec.successAction({ plan: plan ? planToResponse(plan) : null,
-                                            subscription: subscription ? await currentSubscriptionToResponse(subscription, method) : null,
+            return httpExec.successAction({ plan: plan ? planToResponse(plan, language) : null,
+                                            subscription: subscription ? await currentSubscriptionToResponse(subscription, method, language) : null,
                                             seats: await seatUseOf(billingOwnerOf(viewer.userId).tenantId, inForce),
                                             trial_available: await this.services.subscriptions.trialAvailable(viewer.userId),
                                             complimentary: Boolean(subscription?.complimentary) }, ConstHTTPRequest.GET_BY_ID_SUCCESS);
@@ -154,10 +157,13 @@ export default class BillingController extends ActionController {
     }
 
     /**
-     * POST /me/subscription { plan_code, price_id?, quantity?, trial?, coupon_code?, provider?, flow?, payment_method_token?, manual_method? }
+     * POST /me/subscription { plan_code, price_id?, quantity?, trial?, coupon_code?, provider?, flow?, payment_method_token?, manual_method?,
+     * return_host? }
      * Header Idempotency-Key required (400 without it; the same key answers the first payment again and with another request 422). A plan with
      * a free trial the user never had starts at once; otherwise a payment of the plan's price starts and the answer has its next_action.
      * [quantity] (2.1r): the seats of a per-seat price; without it, the ones in use.
+     * [return_host] (2.1r.2, every route that pays): the custom domain to come back to; one that does not count is ignored, never an error
+     * (OrganizationDomainService.returnDomainOf).
      *
      * [renewCurrent] = POST /me/subscription/renew { provider?, flow?, payment_method_token?, manual_method?, coupon_code? } (Idempotency-Key
      * required): pays one more period of the CURRENT subscription before it ends, or while it is late (the web sends no plan nor price: see
@@ -213,6 +219,7 @@ export default class BillingController extends ActionController {
             }
 
             const provider = typeof body.provider === "string" ? body.provider : null;
+            const returnDomain = await organizationDomainService().returnDomainOf(body.return_host, owner.tenantId);
             // A provider that renews by itself charges its full price when the trial ends: with a coupon the customer would pay more than it was
             // told. That trial starts with no payment method (as in the mode "end") and Tenshi asks for the discounted amount before it ends
             if (ConfigManager.getInstance().getConfig().PLANS.TRIAL_PAYMENT_METHOD === "start" && await this.services.subscriptions.trialPriceFor(viewer.userId, planCode, price.id)
@@ -221,12 +228,12 @@ export default class BillingController extends ActionController {
                 // subscription) starts only when it is saved
                 const setup = await this.services.payments.startPayment({
                     userId: viewer.userId, customer: await this.customerOf(viewer.userId),
-                    amount: 0, currency: price.currency, description: `${plan.name} (free trial)`,
+                    amount: 0, currency: price.currency, description: `${textIn(plan, this.textLanguage(reqHandler)).name} (free trial)`,
                     provider, flow: typeof body.flow === "string" ? body.flow : null,
                     purpose: "trial_setup", planCode, priceId: price.id, quantity, organizationId: owner.tenantId,
                     paymentMethodToken: typeof body.payment_method_token === "string" ? body.payment_method_token : null,
                     idempotencyKey: key, context,
-                    requestFingerprint: fingerprint,
+                    requestFingerprint: fingerprint, returnDomain,
                 });
                 const started = await this.services.subscriptions.current(viewer.userId);
                 return httpExec.successAction({
@@ -260,7 +267,7 @@ export default class BillingController extends ActionController {
             }
             const started = await this.services.payments.startPayment({
                 userId: viewer.userId, customer: await this.customerOf(viewer.userId),
-                amount: listTotal - discount, currency: price.currency, description: chargeText(plan.name, price, quantity),
+                amount: listTotal - discount, currency: price.currency, description: chargeText(textIn(plan, this.textLanguage(reqHandler)).name, price, quantity),
                 provider, flow: typeof body.flow === "string" ? body.flow : null,
                 purpose: renewing ? "renewal" : "subscription", planCode, priceId: price.id, quantity,
                 organizationId: owner.tenantId, couponRedemptionId: coupon?.redemptionId ?? null, discountAmount: discount,
@@ -270,7 +277,7 @@ export default class BillingController extends ActionController {
                 idempotencyKey: key, context,
                 // The retry of the same request is compared with what the client sent, not with what
                 // the server derived (the purpose changes once the first payment started the plan)
-                requestFingerprint: fingerprint,
+                requestFingerprint: fingerprint, returnDomain,
             });
             const subscription = await this.services.subscriptions.current(viewer.userId);
             return httpExec.successAction({
@@ -350,7 +357,7 @@ export default class BillingController extends ActionController {
         }
         const started = await this.services.payments.startPayment({
             userId, customer: await this.customerOf(userId),
-            amount: total, currency: next.currency, description: chargeText(next.plan.name, next.price, next.quantity),
+            amount: total, currency: next.currency, description: chargeText(textIn(next.plan, this.textLanguage(reqHandler)).name, next.price, next.quantity),
             provider: typeof body.provider === "string" ? body.provider : null, flow: typeof body.flow === "string" ? body.flow : null,
             purpose: "renewal", planCode: next.planCode, priceId: next.price.id, quantity: next.quantity,
             organizationId: owner.tenantId, couponRedemptionId: next.redemptionId, discountAmount: prior ? Number(prior.discount_amount ?? 0) : next.discount,
@@ -358,7 +365,7 @@ export default class BillingController extends ActionController {
             paymentMethodToken: typeof body.payment_method_token === "string" ? body.payment_method_token : null,
             manualMethod: typeof body.manual_method === "string" ? body.manual_method : null,
             idempotencyKey: key, context,
-            requestFingerprint: fingerprint,
+            requestFingerprint: fingerprint, returnDomain: await organizationDomainService().returnDomainOf(body.return_host, owner.tenantId),
         });
         const subscription = await this.services.subscriptions.current(userId);
         return httpExec.successAction({
@@ -391,8 +398,9 @@ export default class BillingController extends ActionController {
             const fingerprint = { ...(onlySeats ? { seats: true } : { price_id: body.price_id }), ...(quantity !== null ? { quantity } : {}),
                                   provider: body.provider ?? null, flow: body.flow ?? null,
                                   payment_method_token: body.payment_method_token ?? null, manual_method: body.manual_method ?? null };
+            const returnDomain = await organizationDomainService().returnDomainOf(body.return_host, billingOwnerOf(viewer.userId).tenantId);
             const result = await this.services.changes.change({
-                userId: viewer.userId, toPriceId: onlySeats ? null : body.price_id, quantity, idempotencyKey: key, requestHash: requestHash(fingerprint), context,
+                userId: viewer.userId, toPriceId: onlySeats ? null : body.price_id, quantity, idempotencyKey: key, requestHash: requestHash(fingerprint), context, returnDomain,
                 // The prorated charge of an upgrade: a payment of purpose "change" (one per change)
                 startPayment: async (change, subscription) => {
                     const price = await getPrice(change.to_price_id);
@@ -410,7 +418,7 @@ export default class BillingController extends ActionController {
                         organizationId: subscription.tenant_id ?? null, subscriptionId: subscription.id,
                         paymentMethodToken: savedCard ? subscription.payment_method_ref : (typeof body.payment_method_token === "string" ? body.payment_method_token : null),
                         manualMethod: typeof body.manual_method === "string" ? body.manual_method : null,
-                        idempotencyKey: `change:${change.id}`, requestFingerprint: { change: change.id }, context,
+                        idempotencyKey: `change:${change.id}`, requestFingerprint: { change: change.id }, context, returnDomain,
                     });
                     await this.services.subscriptions.records.linkChangePayment(change.id, started.payment.id);
                     return { payment: started.payment, nextAction: started.nextAction };
@@ -543,7 +551,7 @@ export default class BillingController extends ActionController {
      */
     async putPlanIntent(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ viewer, httpExec }) =>
-            httpExec.successAction(await new PlanIntentService().set(viewer.userId, reqHandler.getRequest().body), "PLAN_INTENT_SAVED"));
+            httpExec.successAction(await new PlanIntentService().set(viewer.userId, reqHandler.getRequest().body, this.textLanguage(reqHandler)), "PLAN_INTENT_SAVED"));
     }
 
     /** DELETE /me/plan_intent: removes the plan the person chose; it does not fail when there was none (data.removed says which). */
@@ -597,8 +605,8 @@ export default class BillingController extends ActionController {
             if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
             const { subscription, events } = await this.services.subscriptions.cancelScheduledChange(billingOwnerOf(viewer.userId), eventContextOf(reqHandler.getResponse()));
             await events.publish();
-            return httpExec.successAction(await currentSubscriptionToResponse(subscription, await this.services.subscriptions.records.paymentMethodSummaryOf(subscription.id)),
-                "SUBSCRIPTION_CHANGE_CANCELED");
+            return httpExec.successAction(await currentSubscriptionToResponse(subscription, await this.services.subscriptions.records.paymentMethodSummaryOf(subscription.id),
+                this.textLanguage(reqHandler)), "SUBSCRIPTION_CHANGE_CANCELED");
         });
     }
 

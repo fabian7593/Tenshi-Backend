@@ -9,12 +9,15 @@ import { subscriptionToResponse } from "@TenshiJS/builtin/payments/dtos/PaymentD
 import { Coupon, CouponRedemption } from "@TenshiJS/entity/Coupon";
 import { ChangeQuote } from "@TenshiJS/billing/PlanChangeService";
 import { toDecimalString } from "@TenshiJS/payments/Money";
+import type { Language } from "@TenshiJS/i18n/Languages";
+import { textIn } from "@TenshiJS/i18n/Translations";
 
 /**
  * The downgrade that waits for the end of the period, as GET /me/subscription shows it, or null: none waits, or the subscription is set
  * to end at the period end (that end finishes it, so the downgrade would never apply; if it is resumed, the downgrade shows again).
+ * [language]: the one of the name of its plan.
  */
-export async function scheduledChangeOf(subscription: Subscription): Promise<Record<string, unknown> | null> {
+export async function scheduledChangeOf(subscription: Subscription, language: Language): Promise<Record<string, unknown> | null> {
     if (!subscription.scheduled_price_id || subscription.cancel_at_period_end) return null;
     const price = await getPrice(subscription.scheduled_price_id);
     const plan = price ? (await planCatalog()).byId.get(price.planId) : undefined;
@@ -26,7 +29,7 @@ export async function scheduledChangeOf(subscription: Subscription): Promise<Rec
     // 2.1r: what it will charge each period, with the seats it will have (a downgrade can be only of seats: the same price)
     const amount = periodTotal(price, subscription.scheduled_quantity);
     return {
-        price_id: price.id, plan_code: plan.code, plan_name: plan.name, amount, amount_display: toDecimalString(amount, price.currency),
+        price_id: price.id, plan_code: plan.code, plan_name: textIn(plan, language).name, amount, amount_display: toDecimalString(amount, price.currency),
         currency: price.currency, interval: price.interval, quantity: chargedSeats(price, subscription.scheduled_quantity), applies_at: new Date(appliesAt).toISOString(),
     };
 }
@@ -63,9 +66,13 @@ export async function currentPriceOf(subscription: Subscription): Promise<Record
     };
 }
 
-/** The subscription of the logged-in owner: its dates, its price, the downgrade that waits and the card that pays it (brand and last 4 digits, as the provider told; null when it did not). */
-export async function currentSubscriptionToResponse(subscription: Subscription, paymentMethod: { brand: string; last4: string | null; type: "card" | "wallet" } | null): Promise<Record<string, unknown>> {
-    return { ...subscriptionToResponse(subscription), price: await currentPriceOf(subscription), scheduled_change: await scheduledChangeOf(subscription),
+/**
+ * The subscription of the logged-in owner: its dates, its price, the downgrade that waits (its plan named in [language]) and the card that pays it
+ * (brand and last 4 digits, as the provider told; null when it did not).
+ */
+export async function currentSubscriptionToResponse(subscription: Subscription, paymentMethod: { brand: string; last4: string | null; type: "card" | "wallet" } | null,
+                                                    language: Language): Promise<Record<string, unknown>> {
+    return { ...subscriptionToResponse(subscription), price: await currentPriceOf(subscription), scheduled_change: await scheduledChangeOf(subscription, language),
              next_charge: await nextChargeToResponse(subscription),
              payment_method: paymentMethod ? { type: paymentMethod.type, brand: paymentMethod.brand, last4: paymentMethod.last4 } : null };
 }

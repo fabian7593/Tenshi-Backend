@@ -8,11 +8,12 @@ import { fieldError } from "@TenshiJS/errors/FieldErrors";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { DomainRecord, domainRecords, hostnameOf, ownDomainsOf } from "@TenshiJS/tenancy/CustomDomain";
+import { MyMembership } from "@TenshiJS/tenancy/Memberships";
 import { OrganizationRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
 import { OrganizationRuleError, organizationRule } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 import {
     AppliedBranding, BrandingAccess, BrandingPlanError, BrandingView, CustomDomainView, OrganizationBrandingService, brandingAccessOf, customDomainView, customDomainsOn,
-    domainApplies, upgradeAvailableFor,
+    brandAgencyIdOf, domainApplies, upgradeAvailableFor,
 } from "@TenshiJS/builtin/organization/services/OrganizationBranding";
 import { DomainCheck, checkDomainRecords } from "@TenshiJS/builtin/organization/services/DomainDns";
 
@@ -60,6 +61,12 @@ export interface DomainVerification {
 
 const notFound = () => new OrganizationRuleError("not_found", "The organization does not exist");
 const taken = () => new DomainTakenError(null);
+
+/** Whether the company [id] opens at the domain of [company]: it is that company, or a client workspace its brand covers now ([link]: see brandAgencyIdOf). */
+function opensAt(company: Organization, id: string, link: Pick<Organization, "parent_id" | "transferred_at">): boolean {
+    const owner = String(company.id);
+    return id === owner || brandAgencyIdOf(link) === owner;
+}
 
 /** The names of the SaaS itself: no company may use them nor a subdomain of them. */
 export function ownDomains(): string[] {
@@ -210,12 +217,38 @@ export class OrganizationDomainService {
         return domainApplies(row, await brandingAccessOf(row.id)) ? row : null;
     }
 
-    /** GET /public/branding/by-domain?host=: what a stranger may see of the company of that domain, and its slug. */
-    async publicByDomain(host: string): Promise<(AppliedBranding & { slug: string | null }) | null> {
+    /**
+     * GET /public/branding/by-domain?host=: what a stranger may see of the company of that domain, its slug and its id (2.1r.2: for the server
+     * of the front end; the read by slug never says it).
+     */
+    async publicByDomain(host: string): Promise<(AppliedBranding & { slug: string | null; organization_id: string }) | null> {
         const row = await this.companyAt(host);
         if (row === null) return null;
         const applied = await this.branding.publicOf(row);
-        return applied === null ? null : { ...applied, slug: row.slug ?? null };
+        return applied === null ? null : { ...applied, slug: row.slug ?? null, organization_id: String(row.id) };
+    }
+
+    /**
+     * GET /me/organizations/by-domain?host= (2.1r.2): which of the [memberships] of a person open at [host]: the company of the domain and the
+     * client workspaces its brand covers now. null: the host opens no company. The answer never says which of the two each one is.
+     */
+    async membershipsAt(host: string, memberships: MyMembership[]): Promise<MyMembership[] | null> {
+        const company = await this.companyAt(host);
+        return company === null ? null : memberships.filter(item => opensAt(company, item.id, item.agencyLink));
+    }
+
+    /**
+     * 2.1r.2: the custom domain where who pays for [organizationId] comes back from the page of the provider: the one of [host] (return_host of
+     * a body, whatever it is) while that company opens there now, the same rule as membershipsAt. null: the main domain, also for a host
+     * nobody knows, the domain of another company or with the switch off. It answers the domain the company saved, never the text received, so
+     * a payment can never send somebody to another site.
+     */
+    async returnDomainOf(host: unknown, organizationId: string | null): Promise<string | null> {
+        if (typeof host !== "string" || organizationId === null) return null;
+        const company = await this.companyAt(host);
+        if (company === null) return null;
+        const paying = String(company.id) === organizationId ? company : await this.organizations.findBranding(organizationId);
+        return paying !== null && opensAt(company, organizationId, paying) ? company.custom_domain ?? null : null;
     }
 
     /** GET /public/tls/allowed?domain=: whether the proxy may ask for an HTTPS certificate for [domain]. */

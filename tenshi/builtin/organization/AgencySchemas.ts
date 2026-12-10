@@ -1,4 +1,5 @@
 import { namedSchema } from "@TenshiJS/openapi/NamedSchemas";
+import { IN_LANGUAGE } from "@TenshiJS/i18n/TranslationSchemas";
 
 /*
     The contract of the answers of the agency shape (2.1l.2): every field of what the routes of the agencies answer, with its type.
@@ -65,7 +66,7 @@ export const OVERVIEW_ITEM = namedSchema("ClientOverviewItem", {
             description: "Its active members and the limit of members of its plan (null: no limit). It is the main usage: the limits are per workspace",
             properties: { used: { type: "integer" }, limit: { type: ["integer", "null"] } },
         },
-        plan: { type: "object", required: ["code", "name"], properties: { code: maybeText(), name: maybeText() } },
+        plan: { type: "object", required: ["code", "name"], properties: { code: maybeText(), name: maybeText(IN_LANGUAGE) } },
         subscription_status: { type: ["string", "null"], enum: ["trialing", "active", "past_due", null], description: "The own subscription of the workspace; null when the agency covers it or it has none" },
         paused, paused_reason: pausedReason,
         created_date: date(),
@@ -94,7 +95,7 @@ export const CLIENT_OVERVIEW = namedSchema("ClientOverview", {
                 },
                 paused: { type: "integer", description: "2.1p: how many workspaces are paused (the same number as by_status.paused)" },
                 members: { type: "integer", description: "Active members of all the workspaces together" },
-                by_plan: { type: "array", items: { type: "object", required: ["plan_code", "plan_name", "count"], properties: { plan_code: maybeText(), plan_name: maybeText("The name of the plan (null without a plan or when it no longer exists): show this, never the code"), count: { type: "integer" } } } },
+                by_plan: { type: "array", items: { type: "object", required: ["plan_code", "plan_name", "count"], properties: { plan_code: maybeText(), plan_name: maybeText(`The name of the plan (null without a plan or when it no longer exists): show this, never the code. ${IN_LANGUAGE}`), count: { type: "integer" } } } },
             },
         },
         items: { type: "array", items: OVERVIEW_ITEM },

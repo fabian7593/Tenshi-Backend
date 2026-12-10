@@ -13,6 +13,8 @@ import { CreditOwner, creditOwnerOf } from "@TenshiJS/credits/CreditOwner";
 import { CreditError } from "@TenshiJS/credits/CreditErrors";
 import { CREDIT_PACK_PURPOSE } from "@TenshiJS/credits/CreditPurchases";
 import { creditActionPrices, isDeclaredCreditAction } from "@TenshiJS/credits/CreditActions";
+import type { Language } from "@TenshiJS/i18n/Languages";
+import { textIn } from "@TenshiJS/i18n/Translations";
 import { paymentServices } from "@TenshiJS/payments";
 import { billingOwnerOf } from "@TenshiJS/billing/BillingOwner";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
@@ -20,8 +22,9 @@ import { requireIdempotencyKey } from "@TenshiJS/payments/PaymentService";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { BILLING_PERMISSION } from "@TenshiJS/builtin/billing/controllers/BillingController";
+import { organizationDomainService } from "@TenshiJS/builtin/organization/services/OrganizationDomain";
 import { paymentToResponse } from "@TenshiJS/builtin/payments/dtos/PaymentDTO";
-import CreditPackDTO from "@TenshiJS/builtin/credits/dtos/CreditPackDTO";
+import { packToResponse } from "@TenshiJS/builtin/credits/dtos/CreditPackDTO";
 import { balanceToResponse, entryToResponse } from "@TenshiJS/builtin/credits/dtos/CreditDTO";
 import { CreditPackAdminService } from "@TenshiJS/builtin/credits/services/CreditPackAdminService";
 import { parseAdjustBody, walletOwnerOf } from "@TenshiJS/builtin/credits/validations/CreditValidations";
@@ -48,11 +51,17 @@ export default class CreditController extends ActionController {
         return creditOwnerOf(userId) as CreditOwner;
     }
 
-    /** A page of the ledger of [owner] with its pagination block. */
-    private async historyOf(reqHandler: RequestHandler, owner: CreditOwner) {
+    /** A page of the ledger of [owner] with its pagination block ([names]: see entryToResponse). */
+    private async historyOf(reqHandler: RequestHandler, owner: CreditOwner, names: ReadonlyMap<string, string> | null = null) {
         const { page, size } = pageOf(reqHandler.getRequest());
         const { rows, total } = await creditService().history(owner, page, size, listQueryOf(reqHandler.getRequest(), CREDIT_LEDGER_LIST));
-        return { rows: rows.map(entryToResponse), pagination: paginationOf(total, page, size) };
+        return { rows: rows.map(row => entryToResponse(row, names)), pagination: paginationOf(total, page, size) };
+    }
+
+    /** code -> name of the actions that have a name of their own in [language]. */
+    private async actionNamesIn(language: Language): Promise<Map<string, string>> {
+        const rows = (await creditActionPrices().all()).filter(row => row.translations[language]?.name !== undefined);
+        return new Map(rows.map(row => [row.code, textIn(row, language).name]));
     }
 
     /** GET /me/credits -> { owner, balance, reserved, available, expiring_soon } */
@@ -63,23 +72,27 @@ export default class CreditController extends ActionController {
         });
     }
 
-    /** GET /me/credits/history?page=&size= (newest first) */
+    /** GET /me/credits/history?page=&size= (newest first; the actions named in the language of the request) */
     async myHistory(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ viewer, httpExec }) =>
-            httpExec.successAction(await this.historyOf(reqHandler, this.ownerOf(viewer.userId)), ConstHTTPRequest.GET_ALL_SUCCESS));
+            httpExec.successAction(await this.historyOf(reqHandler, this.ownerOf(viewer.userId), await this.actionNamesIn(this.textLanguage(reqHandler))),
+                ConstHTTPRequest.GET_ALL_SUCCESS));
     }
 
-    /** GET /me/credits/packs: the packs on sale */
+    /** GET /me/credits/packs: the packs on sale, in the language of the request */
     async packsOnSale(reqHandler: RequestHandler): Promise<any> {
-        return this.run(reqHandler, null, async ({ httpExec }) =>
-            httpExec.successAction(new CreditPackDTO(reqHandler.getRequest()).entitiesToResponse(await this.packs.list(true)), ConstHTTPRequest.GET_ALL_SUCCESS));
+        return this.run(reqHandler, null, async ({ httpExec }) => {
+            const language = this.textLanguage(reqHandler);
+            return httpExec.successAction((await this.packs.list(true)).map(pack => packToResponse(pack, language)), ConstHTTPRequest.GET_ALL_SUCCESS);
+        });
     }
 
-    /** 2.1p.2: GET /me/credits/prices: the active actions the code charges, with their price. */
+    /** 2.1p.2: GET /me/credits/prices: the active actions the code charges, with their price, in the language of the request. */
     async actionPrices(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ httpExec }) => {
+            const language = this.textLanguage(reqHandler);
             const rows = (await creditActionPrices().all()).filter(row => row.active && isDeclaredCreditAction(row.code));
-            return httpExec.successAction(rows.map(row => ({ code: row.code, name: row.name, description: row.description, credits: row.credits })), ConstHTTPRequest.GET_ALL_SUCCESS);
+            return httpExec.successAction(rows.map(row => ({ code: row.code, ...textIn(row, language), credits: row.credits })), ConstHTTPRequest.GET_ALL_SUCCESS);
         });
     }
 
@@ -92,7 +105,7 @@ export default class CreditController extends ActionController {
     }
 
     /**
-     * POST /me/credits/packs/:id/purchase { provider?, flow?, payment_method_token?, manual_method? }
+     * POST /me/credits/packs/:id/purchase { provider?, flow?, payment_method_token?, manual_method?, return_host? }
      * Header Idempotency-Key required (the same key answers the first payment again; with another
      * request 422). The price comes from the pack, never from the client. The credits are added when
      * the payment succeeds (see tenshi/credits/CreditPurchases.ts). Multi-tenant: they are of the
@@ -120,11 +133,11 @@ export default class CreditController extends ActionController {
             const started = await paymentServices().payments.startPayment({
                 userId: viewer.userId, customer: { id: viewer.userId, email: user.email, firstName: user.first_name, lastName: user.last_name },
                 amount: pack.price - (coupon?.discount ?? 0), currency: pack.currency,
-                couponRedemptionId: coupon?.redemptionId ?? null, discountAmount: coupon?.discount ?? 0, description: `${pack.name} (${pack.credits} AI credits)`,
+                couponRedemptionId: coupon?.redemptionId ?? null, discountAmount: coupon?.discount ?? 0, description: `${textIn(pack, this.textLanguage(reqHandler)).name} (${pack.credits} AI credits)`,
                 provider: how.provider, flow: how.flow, purpose: CREDIT_PACK_PURPOSE, organizationId: owner.tenantId,
                 paymentMethodToken: how.payment_method_token, manualMethod: how.manual_method,
                 idempotencyKey: key, context: eventContextOf(reqHandler.getResponse()),
-                requestFingerprint: { pack_id: pack.id, ...how },
+                requestFingerprint: { pack_id: pack.id, ...how }, returnDomain: await organizationDomainService().returnDomainOf(body.return_host, owner.tenantId),
                 // What the pack sells NOW is what the payment gives (a later change of the pack does not touch it)
                 metadata: { credit_pack_id: String(pack.id), credits: String(pack.credits) },
             });

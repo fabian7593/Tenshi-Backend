@@ -8,7 +8,6 @@ import { ROLE_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { permissionTextsByKey } from "@TenshiJS/rbac/PermissionCatalog";
 import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
-import { requestLanguage } from "@TenshiJS/i18n/PersonLanguage";
 import { RoleRuleError, actorOf } from "@TenshiJS/rbac/RoleGuard";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import UserDTO from "@TenshiJS/builtin/user/dtos/UserDTO";
@@ -37,7 +36,7 @@ export default class RbacController extends ActionController {
             const roleCode = String(jwt.role ?? "");
             const organizationId = typeof jwt.org === "string" && jwt.org !== "" ? jwt.org : null;
             const answer = myPermissionsToResponse(await service.roleOf(roleCode, organizationId), roleCode,
-                await service.levelOf(roleCode, organizationId), await service.permissionsOf(roleCode, organizationId));
+                await service.levelOf(roleCode, organizationId), await service.permissionsOf(roleCode, organizationId), this.textLanguage(reqHandler));
             return httpExec.successAction(answer, ConstMessagesJson.MY_PERMISSIONS);
         });
     }
@@ -45,14 +44,15 @@ export default class RbacController extends ActionController {
     /** GET /me/context: user, role, organization, permissions, modules, tenancy and preferences in one answer */
     async myContext(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) =>
-            httpExec.successAction(await this.context.contextOf(jwt), ConstMessagesJson.MY_CONTEXT));
+            httpExec.successAction(await this.context.contextOf(jwt, this.textLanguage(reqHandler)), ConstMessagesJson.MY_CONTEXT));
     }
 
     /** GET /roles: the global roles of a level lower than the caller's (the super admin sees all) */
     async listRoles(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
             const visible = await this.roles.visibleRoles(await actorOf(jwt));
-            const { rows, pagination } = memoryListOf(reqHandler.getRequest(), visible.map(role => roleToResponse(role)), ROLE_LIST);
+            const language = this.textLanguage(reqHandler);
+            const { rows, pagination } = memoryListOf(reqHandler.getRequest(), visible.map(role => roleToResponse(role, language)), ROLE_LIST);
             return httpExec.successAction(rows, ConstHTTPRequest.GET_ALL_SUCCESS, pagination);
         });
     }
@@ -60,14 +60,15 @@ export default class RbacController extends ActionController {
     /** GET /roles/:code (with its permissions): 404 for a role of the caller's level or higher */
     async getRole(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) =>
-            httpExec.successAction(roleToResponse(await this.roles.visibleRole(await actorOf(jwt), this.codeParam(reqHandler)), true), ConstHTTPRequest.GET_BY_ID_SUCCESS));
+            httpExec.successAction(roleToResponse(await this.roles.visibleRole(await actorOf(jwt), this.codeParam(reqHandler)), this.textLanguage(reqHandler), true),
+                ConstHTTPRequest.GET_BY_ID_SUCCESS));
     }
 
     /** GET /permissions: the catalog, with the name and description for people in the language of the request (Accept-Language) */
     async listPermissions(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ httpExec }) => {
             const texts = permissionTextsByKey(moduleRegistry.permissions());
-            const language = requestLanguage(reqHandler.getRequest().headers?.["accept-language"]);
+            const language = this.textLanguage(reqHandler);
             const catalog = (await getPermissionService().catalog()).map(permission => permissionToResponse(permission, texts.get(permission.key) ?? null, language));
             return httpExec.successAction(catalog, ConstHTTPRequest.GET_ALL_SUCCESS);
         });
@@ -78,7 +79,7 @@ export default class RbacController extends ActionController {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
             const input = parseRoleInput(reqHandler.getRequest().body, true);
             const role = await this.roles.createRole(await actorOf(jwt), input, eventContextOf(reqHandler.getResponse()));
-            return httpExec.successAction(roleToResponse(role, true), ConstMessagesJson.ROLE_CREATED);
+            return httpExec.successAction(roleToResponse(role, this.textLanguage(reqHandler), true), ConstMessagesJson.ROLE_CREATED);
         });
     }
 
@@ -86,8 +87,9 @@ export default class RbacController extends ActionController {
     async updateRole(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
             const input = parseRoleInput(reqHandler.getRequest().body, false);
-            const role = await this.roles.updateRole(await actorOf(jwt), this.codeParam(reqHandler), input, eventContextOf(reqHandler.getResponse()));
-            return httpExec.successAction(roleToResponse(role, true), ConstMessagesJson.ROLE_UPDATED);
+            const language = this.textLanguage(reqHandler);
+            const role = await this.roles.updateRole(await actorOf(jwt), this.codeParam(reqHandler), input, eventContextOf(reqHandler.getResponse()), language);
+            return httpExec.successAction(roleToResponse(role, language, true), ConstMessagesJson.ROLE_UPDATED);
         });
     }
 
@@ -105,7 +107,7 @@ export default class RbacController extends ActionController {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
             const grants = parsePermissionGrants(reqHandler.getRequest().body);
             const role = await this.roles.setPermissions(await actorOf(jwt), this.codeParam(reqHandler), grants, eventContextOf(reqHandler.getResponse()));
-            return httpExec.successAction(roleToResponse(role, true), ConstMessagesJson.ROLE_PERMISSIONS_UPDATED);
+            return httpExec.successAction(roleToResponse(role, this.textLanguage(reqHandler), true), ConstMessagesJson.ROLE_PERMISSIONS_UPDATED);
         });
     }
 

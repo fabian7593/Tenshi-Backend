@@ -6,7 +6,6 @@ import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { actorOf } from "@TenshiJS/rbac/RoleGuard";
 import { permissionTextsByKey } from "@TenshiJS/rbac/PermissionCatalog";
 import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
-import { requestLanguage } from "@TenshiJS/i18n/PersonLanguage";
 import { permissionToResponse } from "@TenshiJS/builtin/role/dtos/RoleDTO";
 import { OrganizationRoleService } from "@TenshiJS/builtin/organization/services/OrganizationRoleService";
 import { activeOrganizationOf } from "@TenshiJS/builtin/organization/controllers/OrganizationController";
@@ -15,7 +14,8 @@ import { parseCompanyRoleChange, parseNewCompanyRole, roleCodeOf } from "@Tenshi
 
 /*
     The roles of the active organization (see OrganizationRoleRoutes.ts): the list, the detail, and the changes (a
-    copy of a template, a role of its own, the reset to the template). The rules are in OrganizationRoleService.
+    copy of a template, a role of its own, the reset to the template). The rules are in OrganizationRoleService. The texts of the roles
+    Tenshi ships come in the language of the request (Accept-Language).
 */
 export default class OrganizationRoleController extends ActionController {
 
@@ -26,7 +26,7 @@ export default class OrganizationRoleController extends ActionController {
     /** GET /organization_role/get_all */
     async list(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ jwt, httpExec }) => {
-            const rows = await this.roles.list(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationRole"));
+            const rows = await this.roles.list(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationRole"), this.textLanguage(reqHandler));
             return httpExec.successAction(rows, ConstHTTPRequest.GET_ALL_SUCCESS);
         });
     }
@@ -35,7 +35,7 @@ export default class OrganizationRoleController extends ActionController {
     async permissions(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
             const texts = permissionTextsByKey(moduleRegistry.permissions());
-            const language = requestLanguage(reqHandler.getRequest().headers?.["accept-language"]);
+            const language = this.textLanguage(reqHandler);
             const rows = (await this.roles.givablePermissions(await actorOf(jwt)))
                 .map(({ permission, canGive }) => ({ ...permissionToResponse(permission, texts.get(permission.key) ?? null, language), can_give: canGive }));
             return httpExec.successAction(rows, ConstHTTPRequest.GET_ALL_SUCCESS);
@@ -45,7 +45,7 @@ export default class OrganizationRoleController extends ActionController {
     /** GET /organization_role/get?code= */
     async detail(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.GET_BY_ID, async ({ jwt, httpExec }) => {
-            const row = await this.roles.get(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationRole"), roleCodeOf(reqHandler.getRequest()));
+            const row = await this.roles.get(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationRole"), roleCodeOf(reqHandler.getRequest()), this.textLanguage(reqHandler));
             return httpExec.successAction(row, ConstHTTPRequest.GET_BY_ID_SUCCESS);
         });
     }
@@ -54,7 +54,8 @@ export default class OrganizationRoleController extends ActionController {
     async add(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.CREATE, async ({ jwt, httpExec }) => {
             const body = parseNewCompanyRole(reqHandler.getRequest().body);
-            const row = await this.roles.create(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationRole"), body, eventContextOf(reqHandler.getResponse()));
+            const row = await this.roles.create(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationRole"), body, eventContextOf(reqHandler.getResponse()),
+                this.textLanguage(reqHandler));
             return httpExec.successAction(row, ConstMessagesJson.ORGANIZATION_ROLE_CREATED);
         });
     }
@@ -64,7 +65,8 @@ export default class OrganizationRoleController extends ActionController {
         return this.run(reqHandler, ConstFunctions.UPDATE, async ({ jwt, httpExec }) => {
             const code = roleCodeOf(reqHandler.getRequest());
             const body = parseCompanyRoleChange(reqHandler.getRequest().body);
-            const row = await this.roles.update(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationRole"), code, body, eventContextOf(reqHandler.getResponse()));
+            const row = await this.roles.update(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationRole"), code, body, eventContextOf(reqHandler.getResponse()),
+                this.textLanguage(reqHandler));
             return httpExec.successAction(row, ConstMessagesJson.ORGANIZATION_ROLE_UPDATED);
         });
     }
@@ -73,7 +75,7 @@ export default class OrganizationRoleController extends ActionController {
     async reset(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
             const row = await this.roles.reset(await actorOf(jwt), activeOrganizationOf(jwt, "OrganizationRole"), roleCodeOf(reqHandler.getRequest()),
-                eventContextOf(reqHandler.getResponse()));
+                eventContextOf(reqHandler.getResponse()), this.textLanguage(reqHandler));
             return httpExec.successAction(row, ConstMessagesJson.ORGANIZATION_ROLE_RESET);
         });
     }

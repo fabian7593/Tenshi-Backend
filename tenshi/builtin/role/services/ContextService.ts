@@ -2,6 +2,7 @@ import ConfigManager from "@TenshiJS/config/ConfigManager";
 import JWTObject from "@TenshiJS/objects/JWTObject";
 import { isUiKey } from "@TenshiJS/rbac/PermissionCatalog";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
+import { roleNameIn } from "@TenshiJS/rbac/RoleTexts";
 import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { organizationSummaryOf } from "@TenshiJS/tenancy/Memberships";
@@ -10,7 +11,7 @@ import { kindOf } from "@TenshiJS/builtin/organization/utils/OrganizationKinds";
 import { supportOfToken } from "@TenshiJS/tenancy/PlatformGuard";
 import { PreferenceService } from "@TenshiJS/preferences/PreferenceService";
 import { Language } from "@TenshiJS/i18n/Languages";
-import { pickLanguage } from "@TenshiJS/i18n/PersonLanguage";
+import { defaultLanguage, pickLanguage } from "@TenshiJS/i18n/PersonLanguage";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import { creationDeniedFor } from "@TenshiJS/builtin/organization/services/OrganizationCreation";
 import { pendingInvitationCount } from "@TenshiJS/builtin/organization/services/PendingInvitations";
@@ -84,8 +85,8 @@ export class ContextService {
                 private readonly preferences: PreferenceService = new PreferenceService(),
                 private readonly branding: OrganizationBrandingService = new OrganizationBrandingService()) {}
 
-    /** The context of the user of [jwt] (the identity of the request: its role is the effective one). */
-    async contextOf(jwt: JWTObject): Promise<SessionContext> {
+    /** The context of the user of [jwt] (the identity of the request: its role is the effective one), with the names a person reads in [language]. */
+    async contextOf(jwt: JWTObject, language: Language = defaultLanguage()): Promise<SessionContext> {
         const config = ConfigManager.getInstance().getConfig();
         const permissions = getPermissionService();
         const roleCode = String(jwt.role ?? "");
@@ -121,7 +122,7 @@ export class ContextService {
                 email: String(account?.email ?? jwt.email ?? ""),
                 name: [account?.first_name, account?.last_name].filter(part => typeof part === "string" && part.trim() !== "").join(" ").trim(),
             },
-            role: { code: roleCode, name: role?.name ?? null, level: await permissions.levelOf(roleCode, organizationId), system_key: role?.systemKey ?? null },
+            role: { code: roleCode, name: roleNameIn(role, language), level: await permissions.levelOf(roleCode, organizationId), system_key: role?.systemKey ?? null },
             organization,
             agency_access: agencyAccess,
             branding: organizationId === null ? null : await this.branding.appliedOf(organizationId),
@@ -135,7 +136,7 @@ export class ContextService {
             tenancy: isMultiTenant() ? "multi" : "single",
             preferences: await this.preferencesOf(userId, pickLanguage(account?.language)),
             sessions: { max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT },
-            plan_intent: moduleRegistry.isActive("billing") ? await new PlanIntentService().get(userId) : null,
+            plan_intent: moduleRegistry.isActive("billing") ? await new PlanIntentService().get(userId, language) : null,
             consents_missing: await this.consentsMissingOf(userId, config.PRIVACY.REQUIRED_CONSENTS),
         };
     }

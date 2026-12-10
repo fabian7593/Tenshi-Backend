@@ -6,6 +6,8 @@ import { FieldError, fieldError } from "tenshi/errors/FieldErrors";
 import { getPlan } from "tenshi/billing/Plans";
 import { MAX_SEATS, isSeatQuantity } from "tenshi/billing/SeatPricing";
 import { RuleError } from "tenshi/errors/RuleError";
+import type { Language } from "tenshi/i18n/Languages";
+import { textIn } from "tenshi/i18n/Translations";
 
 /*
     The plan a person chose before paying (the "plan intent"). A visitor picks a plan on the public price page, registers (maybe with
@@ -13,9 +15,9 @@ import { RuleError } from "tenshi/errors/RuleError";
 
         validatePlanIntent(raw)             { planCode, priceId, quantity } or the problems (the plan exists, is active and public; the price
                                             is one of its prices and is not archived; the seats, only for a per-seat price)
-        planIntents.set(userId, raw)        puts or replaces the choice (throws PlanIntentError when it is not valid)
+        planIntents.set(userId, raw, language)  puts or replaces the choice (throws PlanIntentError when it is not valid)
         planIntents.saveAtRegistration(...)  the same for a registration, which never fails because of it: an invalid choice is ignored
-        planIntents.get(userId)             what GET /me/context shows, or null (none, expired, or its plan is gone)
+        planIntents.get(userId, language)   what GET /me/context shows, or null (none, expired, or its plan is gone)
         planIntents.clear(userId)           removes it (it does not fail when there is none)
 
     The choice belongs to the PERSON (a company may not exist yet). It lasts PLANS.INTENT_TTL_DAYS days from the moment it was chosen:
@@ -100,12 +102,12 @@ export class PlanIntentService {
         }
     }
 
-    /** PUT /me/plan_intent: puts or replaces the choice. A choice that is not valid is a PlanIntentError with the fields. */
-    async set(userId: string, raw: unknown, now: Date = new Date()): Promise<PlanIntentData> {
+    /** PUT /me/plan_intent: puts or replaces the choice (its plan named in [language]). A choice that is not valid is a PlanIntentError with the fields. */
+    async set(userId: string, raw: unknown, language: Language, now: Date = new Date()): Promise<PlanIntentData> {
         const checked = await validatePlanIntent(raw);
         if ("errors" in checked) throw new PlanIntentError("invalid_request", "The plan chosen is not valid").withFields(...checked.errors);
         await this.save(userId, checked.intent, now);
-        return (await this.get(userId, now))!;
+        return (await this.get(userId, language, now))!;
     }
 
     /** A registration: saves the choice [raw] when there is one and it is valid; an invalid one is ignored (the registration goes on). */
@@ -117,8 +119,8 @@ export class PlanIntentService {
         return { kind: "saved" };
     }
 
-    /** The choice of [userId], or null when there is none, it expired (its row is deleted) or its plan does not exist any more. */
-    async get(userId: string, now: Date = new Date()): Promise<PlanIntentData | null> {
+    /** The choice of [userId] (its plan named in [language]), or null when there is none, it expired (its row is deleted) or its plan does not exist any more. */
+    async get(userId: string, language: Language, now: Date = new Date()): Promise<PlanIntentData | null> {
         const manager = await this.manager();
         const row = await manager.findOne(PlanIntent, { where: { user_id: userId } });
         if (row === null) return null;
@@ -129,7 +131,7 @@ export class PlanIntentService {
         }
         return {
             plan_code: plan.code, price_id: row.price_id === null ? null : Number(row.price_id), quantity: row.quantity === null ? null : Number(row.quantity),
-            plan_name: plan.name, created_date: new Date(row.created_date).toISOString(),
+            plan_name: textIn(plan, language).name, created_date: new Date(row.created_date).toISOString(),
         };
     }
 

@@ -9,17 +9,17 @@ import { runDoctor } from '@TenshiJS/persistance/Doctor';
     is a function that answers by the kind of statement: no database in the unit tests.
 */
 
-interface Fake { exists: boolean; chunks: string[]; found: number | Error; statements: string[]; rebuilt: number }
+interface Fake { exists: boolean; chunks: string[]; found: number | Error | ((id: unknown) => number); statements: string[]; rebuilt: number }
 
 function fakeDatabase(options: Partial<Fake> = {}): { run: SqlRunner; state: Fake } {
     const state: Fake = { exists: true, chunks: ['The zebrafruit grows only here.'], found: 1, statements: [], rebuilt: 0, ...options };
-    const run: SqlRunner = async (sql) => {
+    const run: SqlRunner = async (sql, params) => {
         state.statements.push(sql);
         if (sql.includes('information_schema.tables')) return [{ total: state.exists ? 1 : 0 }];
-        if (sql.startsWith('SELECT content')) return state.chunks.map(content => ({ content }));
+        if (sql.startsWith('SELECT id, content')) return state.chunks.map((content, index) => ({ id: index + 1, content }));
         if (sql.includes('MATCH(content)')) {
             if (state.found instanceof Error) throw state.found;
-            return [{ total: state.found }];
+            return [{ total: typeof state.found === 'function' ? state.found(params?.[0]) : state.found }];
         }
         if (sql.startsWith('OPTIMIZE TABLE')) { state.rebuilt++; return [{ Msg_type: 'status', Msg_text: 'OK' }]; }
         if (sql.startsWith('SELECT COUNT(*)')) return [{ total: 3 }];
@@ -46,6 +46,15 @@ describe('the health of the FULLTEXT index of the RAG', () => {
         const missing = Object.assign(new Error("Can't find FULLTEXT index matching the column list"), { code: 'ER_FT_MATCHING_KEY_NOT_FOUND' });
         const health = await ragFulltextHealthWith(fakeDatabase({ found: missing }).run);
         expect(health).toEqual({ status: 'damaged', detail: 'the FULLTEXT index cannot be used (ER_FT_MATCHING_KEY_NOT_FOUND)' });
+    });
+
+    it('damaged when only one of the newest chunks is not found, even if another one has the same word', async () => {
+        const chunks = ['The zebrafruit grows here.', 'A zebrafruit for everybody.', 'x y z'];
+        const { run, state } = fakeDatabase({ chunks, found: id => id === 2 ? 0 : 1 });
+        expect((await ragFulltextHealthWith(run)).status).toBe('damaged');
+        // Each chunk is looked for by its own id
+        expect(state.statements.filter(sql => sql.includes('MATCH(content)')).every(sql => sql.includes('id = ?'))).toBe(true);
+        expect((await ragFulltextHealthWith(fakeDatabase({ chunks }).run)).status).toBe('ok');
     });
 
     it('nothing to check without the table, without chunks or without a word', async () => {

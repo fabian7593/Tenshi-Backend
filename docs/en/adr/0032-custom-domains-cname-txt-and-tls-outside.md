@@ -17,6 +17,7 @@ Three questions had to be answered: which names a company may use, how to know t
 - **HTTPS is not of the app.** The proxy in front issues the certificates (Caddy on demand, Cloudflare for SaaS, Vercel) and asks `GET /public/tls/allowed` first. Tenshi keeps no private key and speaks with no certificate authority.
 - **Nothing is erased.** A switch off or a lower plan (`custom_domain`) stops applying the domain and keeps it saved.
 - **The public answers say nothing.** The same `404` for a domain that does not exist, waits, failed, or whose company is closed, paused or on another plan.
+- **Who may enter at a host is answered by the backend, filtered** (`GET /me/organizations/by-domain`). A client workspace opens at the domain of its agency, and its people must never learn that there is an agency ([ADR 0030](0030-agency-access-is-resolved-not-copied.md)): giving the front end the id of the agency to compare would tell them.
 
 This is the standard of the industry: Vercel, Shopify, Cloudflare for SaaS and HighLevel ask for a CNAME and a TXT or an equal proof.
 
@@ -32,5 +33,5 @@ This is the standard of the industry: Vercel, Shopify, Cloudflare for SaaS and H
 
 - New columns in `organizations` (`custom_domain` and five more; migration `OrganizationCustomDomain`, nothing that exists changes) and the job `tenshi:custom-domains`.
 - The app needs a proxy that issues certificates on demand or an integration with one that has an API. [Deployment](../DEPLOYMENT.md#custom-domains-of-your-customers) has the file of Caddy.
-- The session, the sign-in with an external provider and the return of a payment stay in the main domain. The email address of the sender too: sending from the domain of the customer needs SPF and DKIM for each one, and is another decision.
+- The session and the sign-in with an external provider stay in the main domain. A payment comes back to the domain where it was made when that domain opens the company of the request (`return_host`, 2.1r.2); anything else comes back to the main domain, so it is never an open redirect. The email address of the sender too: sending from the domain of the customer needs SPF and DKIM for each one, and is another decision.
 - The list of endings of two parts (`co.uk`, `com.br`...) is short and kept by hand, without a dependency: a rare ending that is missing lets a main domain pass as a subdomain, and then its CNAME does not work. It harms nobody else.

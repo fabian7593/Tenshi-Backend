@@ -5,6 +5,7 @@ import { ConstFunctions, ConstHTTPRequest } from "@TenshiJS/consts/Const";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { actorOf, canManageLevel } from "@TenshiJS/rbac/RoleGuard";
 import { memoryListOf } from "@TenshiJS/helpers/RequestParams";
+import { requestLanguage } from "@TenshiJS/i18n/ActiveLanguages";
 import { ROLE_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { roleToResponse } from "@TenshiJS/builtin/role/dtos/RoleDTO";
 
@@ -29,7 +30,10 @@ export default class RoleController extends GenericController{
 
             const actor = await actorOf(jwtData);
             const visible = (await getPermissionService().roles()).filter(role => canManageLevel(actor, role.level));
-            const { rows, pagination } = memoryListOf(reqHandler.getRequest(), visible.map(role => roleToResponse(role)), ROLE_LIST);
+            // The names come in the language of the request, like in GET /roles
+            reqHandler.getResponse().vary("Accept-Language");
+            const language = requestLanguage(reqHandler.getRequest().headers?.["accept-language"]);
+            const { rows, pagination } = memoryListOf(reqHandler.getRequest(), visible.map(role => roleToResponse(role, language)), ROLE_LIST);
             return httpExec.successAction(rows.map(role => ({ id: role.id, name: role.name, code: role.code })), ConstHTTPRequest.GET_ALL_SUCCESS, pagination);
 
         }catch(error : any){

@@ -12,6 +12,8 @@ import { runWithTenant } from "@TenshiJS/tenancy/TenantContext";
 import { companyLink, emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
 import UserRepository from "@TenshiJS/builtin/user/repositories/UserRepository";
 import { displayName, sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails";
+import { roleNameIn } from "@TenshiJS/rbac/RoleTexts";
+import { Language } from "@TenshiJS/i18n/Languages";
 import { pickLanguage } from "@TenshiJS/i18n/PersonLanguage";
 import { OrganizationInvitationRepository, OrganizationMemberRepository } from "@TenshiJS/builtin/organization/repositories/OrganizationRepositories";
 import { OrganizationService } from "@TenshiJS/builtin/organization/services/OrganizationService";
@@ -195,9 +197,9 @@ export class InvitationService {
      * GET /me/invitations: the invitations waiting for [user] in any organization (pending, not expired, of an active
      * organization it is not in), with the names a person needs to decide. Only for an account whose email is proven
      * (verified_at): with AUTH.REQUIRE_EMAIL_CONFIRMATION off anybody may register any address, so an account that never
-     * proved its email gets an empty list (the link of the email still works: it carries the token).
+     * proved its email gets an empty list (the link of the email still works: it carries the token). The names of the roles come in [language].
      */
-    async pendingFor(user: { id: string; email: string; verified_at: Date | null }): Promise<MyInvitation[]> {
+    async pendingFor(user: { id: string; email: string; verified_at: Date | null }, language: Language): Promise<MyInvitation[]> {
         if (user.verified_at === null || user.verified_at === undefined) return [];
         const rows = await this.invitations.pendingForEmail(normalizedEmail(user.email), user.id);
         const roles = getPermissionService();
@@ -209,7 +211,7 @@ export class InvitationService {
                 organization_id: String(row.organization_id),
                 organization_name: String(row.organization_name),
                 role_code: row.role_code,
-                role_name: (await roles.roleOf(row.role_code, String(row.organization_id)))?.name ?? null,
+                role_name: roleNameIn(await roles.roleOf(row.role_code, String(row.organization_id)), language),
                 invited_by_name: inviter !== "" ? inviter : (row.inviter_email ?? null),
                 expires_at: new Date(row.expires_at).toISOString(),
             };

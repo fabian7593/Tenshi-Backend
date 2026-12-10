@@ -3,6 +3,7 @@ import { Database } from "tenshi/persistance/TypeORMConnection";
 import { isolatedNamespace } from "tenshi/cache/CacheFactory";
 import { ICacheStore } from "tenshi/cache/ICacheStore";
 import { quoteIdentifier } from "tenshi/persistance/MigrationHelpers";
+import { Translations, parseTranslations } from "tenshi/i18n/Translations";
 
 /*
     The plans of the database kept in a cache namespace with its own memory in the process
@@ -44,8 +45,10 @@ export interface CatalogPrice {
 export interface CatalogPlan {
     id: number;
     code: string;
+    /** The original name and description; a person reads them through textIn(plan, language) of tenshi/i18n/Translations.ts */
     name: string;
     description: string | null;
+    translations: Translations;
     isPublic: boolean;
     isDefault: boolean;
     sortOrder: number;
@@ -88,6 +91,7 @@ export function buildSnapshot(plans: any[], prices: any[], limits: any[], featur
     for (const row of plans) {
         byId.set(Number(row.id), {
             id: Number(row.id), code: String(row.code), name: String(row.name), description: row.description ?? null,
+            translations: parseTranslations(row.translations),
             isPublic: Number(row.is_public) === 1 || row.is_public === true, isDefault: Number(row.is_default) === 1 || row.is_default === true,
             sortOrder: Number(row.sort_order) || 0, status: row.status === "archived" ? "archived" : "active",
             prices: [], limits: {}, features: [], credits: {},

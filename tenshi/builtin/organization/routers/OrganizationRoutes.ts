@@ -16,6 +16,7 @@ import { CLOSE_PREVIEW, CLOSE_RESULT, CLOSE_UNDO, LEAVE_RESULT, MY_ORGANIZATION,
  *   GET    /organization/close_preview?id=  what closing would do, changing nothing    (organization.close)
  *   POST   /organization/close_undo?id=     undo a scheduled closing                    (organization.close)
  *   GET    /me/organizations              where the user is an active member            (any JWT)
+ *   GET    /me/organizations/by-domain?host=  the ones that open at a custom domain     (any JWT)
  *   POST   /me/organization               { organization_id | null }: new tokens there  (any JWT)
  */
 class OrganizationRoutes extends GenericRoutes {
@@ -89,6 +90,17 @@ class OrganizationRoutes extends GenericRoutes {
             responseExample: [{ organization_id: orgExample.id, name: "Example Inc.", role_code: "owner", role_name: "Owner", last_used_at: "2026-12-01T09:00:00.000Z", current: true,
                                 status: "active", suspended_reason: null, kind: "agency", agency: null, paused: false }],
         });
+        this.describe("get", `/me/organizations/by-domain`, {
+            summary: "The organizations of the user that open at a host (a custom domain)",
+            description: "The rows of GET /me/organizations, with the same values, of the company whose custom domain is host and of the client workspaces that company's brand covers now. " +
+                "An empty list: the domain works and the person has no company there (a workspace handed over has left it). The answer never says whose domain it is nor that there is an agency. " +
+                "The same 404 (reason not_found) as GET /public/branding/by-domain when the host opens no company, whatever the reason. The client workspaces an agency team enters are in " +
+                "GET /me/client_workspaces. A port in host is ignored. Never cached (Cache-Control: private, no-store).",
+            query: { host: { type: "string", description: "The host of the request (app.acme.com)" } }, queryRequired: ["host"],
+            response: { type: "array", items: MY_ORGANIZATION },
+            responseExample: [{ organization_id: orgExample.id, name: "Example Inc.", role_code: "member", role_name: "Member", last_used_at: "2026-12-01T09:00:00.000Z", current: true,
+                                status: "active", suspended_reason: null, kind: "standard", agency: null, paused: false }],
+        });
         this.describe("delete", `${base}/delete`, {
             summary: "Close the organization: on the last paid day when a period is paid ahead, at once otherwise",
             description: "With a paid period left the answer has status closing_scheduled and closes_at: the recurring charges stop now, " +
@@ -118,6 +130,8 @@ class OrganizationRoutes extends GenericRoutes {
 
         this.router.get(`/me/organizations`, (req: Request, res: Response) =>
             controller().myOrganizations(this.handler(req, res, "myOrganizations")));
+        this.router.get(`/me/organizations/by-domain`, (req: Request, res: Response) =>
+            controller().myOrganizationsByDomain(this.handler(req, res, "myOrganizationsByDomain")));
         this.router.post(`/me/organization`, (req: Request, res: Response) =>
             controller().switchOrganization(this.handler(req, res, "switchOrganization")));
         this.router.post(`/me/organization/leave`, (req: Request, res: Response) =>

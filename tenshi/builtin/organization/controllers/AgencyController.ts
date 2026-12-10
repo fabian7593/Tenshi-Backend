@@ -47,7 +47,7 @@ export default class AgencyController extends ActionController {
     async overview(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, httpExec }) => {
             const { page, size } = pageOf(reqHandler.getRequest());
-            const { totals, items, total } = await this.agency.overview(activeOrganizationOf(jwt, "Organization"), page, size);
+            const { totals, items, total } = await this.agency.overview(activeOrganizationOf(jwt, "Organization"), page, size, this.textLanguage(reqHandler));
             return httpExec.successAction({ totals, items }, ConstMessagesJson.AGENCY_OVERVIEW, paginationOf(total, page, size));
         });
     }

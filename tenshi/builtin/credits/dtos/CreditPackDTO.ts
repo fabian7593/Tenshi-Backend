@@ -1,8 +1,25 @@
 import { CreditPack } from "@TenshiJS/entity/CreditPack";
 import { Request, IAdapterFromBody } from "@TenshiJS/modules/index";
+import type { Language } from "@TenshiJS/i18n/Languages";
+import { editableTranslations, textIn } from "@TenshiJS/i18n/Translations";
+
+/** A pack with its name in [language] (null: the original): what GET /me/credits/packs answers to a person. */
+export function packToResponse(pack: CreditPack, language: Language | null): Record<string, unknown> {
+    return {
+        id: pack.id,
+        name: textIn(pack, language).name,
+        credits: pack.credits,
+        price: pack.price,
+        currency: pack.currency,
+        is_active: Boolean(pack.is_active),
+        sort_order: pack.sort_order,
+        created_date: pack.created_date,
+        updated_date: pack.updated_date,
+    };
+}
 
 /**
- * The pack of credits as the routes answer it (made with the generator of automation/, then
+ * The pack of credits as the admin routes answer it (made with the generator of automation/, then
  * adapted: the body is checked by CreditValidations.parsePackBody; the dates and is_deleted are the
  * server's).
  */
@@ -22,19 +39,9 @@ export default class CreditPackDTO implements IAdapterFromBody {
         return Object.assign(new CreditPack(), this.req.body);
     }
 
-    // GET
+    // GET of the admin: the original name and, apart, its translations
     entityToResponse(entity: CreditPack): any {
-        return {
-            id: entity.id,
-            name: entity.name,
-            credits: entity.credits,
-            price: entity.price,
-            currency: entity.currency,
-            is_active: Boolean(entity.is_active),
-            sort_order: entity.sort_order,
-            created_date: entity.created_date,
-            updated_date: entity.updated_date,
-        };
+        return { ...packToResponse(entity, null),translations: editableTranslations(entity) };
     }
 
     entitiesToResponse(entities: CreditPack[]): any[] {

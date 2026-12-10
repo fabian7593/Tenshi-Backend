@@ -9,6 +9,7 @@ import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { planCatalog, planToResponse } from "@TenshiJS/billing/Plans";
 import { CatalogPlan, CatalogPrice } from "@TenshiJS/billing/PlanCatalog";
 import { toDecimalString } from "@TenshiJS/payments/Money";
+import { editableTranslations } from "@TenshiJS/i18n/Translations";
 import { PlanAdminService } from "@TenshiJS/builtin/billing/services/PlanAdminService";
 import { BILLING_ADMIN_RULES } from "@TenshiJS/builtin/billing/utils/BillingErrorRules";
 import { BillingRuleError, parsePlanBody, parsePriceBody, rowIdOf } from "@TenshiJS/builtin/billing/validations/PlanValidations";
@@ -22,9 +23,9 @@ function adminPrice(price: CatalogPrice): Record<string, unknown> {
     };
 }
 
-/** A plan as the admin sees it: every price (also the archived ones), its state and whether it is public. */
+/** A plan as the admin sees it: the original texts with their translations, every price (also the archived ones), its state and whether it is public. */
 function adminPlan(plan: CatalogPlan): Record<string, unknown> {
-    return { ...planToResponse(plan), is_public: plan.isPublic, status: plan.status, sort_order: plan.sortOrder, prices: plan.prices.map(adminPrice) };
+    return { ...planToResponse(plan, null), translations: editableTranslations(plan), is_public: plan.isPublic, status: plan.status, sort_order: plan.sortOrder, prices: plan.prices.map(adminPrice) };
 }
 
 /*
@@ -73,7 +74,7 @@ export default class PlanController extends ActionController {
             httpExec.successAction(await this.view(rowIdOf(reqHandler.getRequest())), ConstHTTPRequest.GET_BY_ID_SUCCESS));
     }
 
-    /** POST /plan/add { code, name, description?, is_public?, is_default?, sort_order?, limits?, features?, credits? } */
+    /** POST /plan/add { code, name, description?, translations?, is_public?, is_default?, sort_order?, limits?, features?, credits? } */
     async create(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.CREATE, async ({ httpExec }) => {
             const id = await this.plans.createPlan(parsePlanBody(reqHandler.getRequest().body, true), eventContextOf(reqHandler.getResponse()));
@@ -81,7 +82,7 @@ export default class PlanController extends ActionController {
         });
     }
 
-    /** PUT /plan/edit?id= { name?, description?, is_public?, is_default?, sort_order?, limits?, features?, credits? } */
+    /** PUT /plan/edit?id= { name?, description?, translations?, is_public?, is_default?, sort_order?, limits?, features?, credits? } */
     async update(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.UPDATE, async ({ httpExec }) => {
             const id = rowIdOf(reqHandler.getRequest());

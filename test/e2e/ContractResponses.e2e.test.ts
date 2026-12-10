@@ -68,7 +68,8 @@ describeWithDb('e2e: the answers keep the contract of openapi.json (booleans are
         expect(one.body.data.text_from_email_message_json).toBe(false);
         expect(responseProblems(one.body, '/Notification/get', 'get')).toEqual([]);
 
-        const all = await api().get('/notification/get_all').set(as('admin'));
+        // The system notices have a version per language, so the new one is not on the first page
+        const all = await api().get('/notification/get_all?sort=id&order=desc').set(as('admin'));
         expect(all.status).toBe(200);
         const mine = all.body.data.find((row: any) => row.code === code);
         expect(typeof mine.required_send_email).toBe('boolean');

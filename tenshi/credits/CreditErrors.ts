@@ -13,4 +13,13 @@ import { RuleError } from "@TenshiJS/errors/RuleError";
 
 export type CreditErrorCode = "insufficient_credits" | "not_found" | "invalid" | "in_use" | "below_zero" | "idempotency_key_reused";
 
-export class CreditError extends RuleError<CreditErrorCode> {}
+export class CreditError extends RuleError<CreditErrorCode> {
+    /** insufficient_credits: what the owner had available when the action was refused (null: not known). */
+    public available: number | null = null;
+
+    /** Says what the owner had available; returns the same error so it can be thrown. */
+    withAvailable(available: number): this {
+        this.available = available;
+        return this;
+    }
+}

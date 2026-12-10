@@ -5,6 +5,7 @@ import { PLAN_CODE } from "@TenshiJS/billing/Plans";
 import { MAX_SEAT_AMOUNT, seatPricingAvailable } from "@TenshiJS/billing/SeatPricing";
 import { RuleError } from "@TenshiJS/errors/RuleError";
 import { invalidFactory } from "@TenshiJS/errors/FieldErrors";
+import { TranslationsChange, translationsChange, translationsMessage } from "@TenshiJS/i18n/Translations";
 
 /*
     The rules and the bodies of the admin routes of the plans and their prices. A mistake
@@ -22,6 +23,9 @@ export type BillingRuleCode =
 export class BillingRuleError extends RuleError<BillingRuleCode> {}
 
 const invalid = invalidFactory(message => new BillingRuleError("invalid", message));
+
+/** The texts of a plan that can have a version per language, with the longest one (the same of the original). */
+export const PLAN_TEXTS = { name: 150, description: 500 } as const;
 
 /** A metric, a feature or a credit type: letters, digits, "_" and "." (at most 100): "uploads.max_file_mb" is a metric of the module uploads. */
 const KEY = /^[A-Za-z][A-Za-z0-9_.]{0,99}$/;
@@ -53,6 +57,8 @@ export interface PlanInput {
     code?: string;
     name?: string;
     description?: string | null;
+    /** What changes in the texts of the other languages (undefined: nothing) */
+    translations?: TranslationsChange;
     isPublic?: boolean;
     isDefault?: boolean;
     sortOrder?: number;
@@ -100,6 +106,9 @@ export function parsePlanBody(body: any, creating: boolean): PlanInput {
         }
         input.description = body.description;
     }
+    const { change, errors } = translationsChange(body?.translations, PLAN_TEXTS);
+    if (errors.length > 0) throw new BillingRuleError("invalid", translationsMessage(PLAN_TEXTS)).withFields(...errors);
+    input.translations = change;
     input.isPublic = optionalFlag(body?.is_public, "is_public");
     input.isDefault = optionalFlag(body?.is_default, "is_default");
     input.sortOrder = wholeNumber(body?.sort_order, "sort_order", -1_000_000, 1_000_000);

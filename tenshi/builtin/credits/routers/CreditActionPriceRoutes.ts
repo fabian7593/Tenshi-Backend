@@ -7,7 +7,8 @@ import { CREDIT_ACTION_PRICE, CREDIT_ACTION_PRICE_EDIT_BODY, CREDIT_ACTION_PRICE
 export const CREDIT_ACTION_PRICE_MODULE = "CREDIT_ACTION_PRICE";
 
 const PRICE_EXAMPLE = {
-    id: 1, code: "export_pdf", name: "Export to PDF", description: "A report as a PDF file", credits: 5, is_active: true, declared: true,
+    id: 1, code: "export_pdf", name: "Export to PDF", description: "A report as a PDF file",
+    translations: { es: { name: "Exportar a PDF", description: "Un informe en un archivo PDF" } }, credits: 5, is_active: true, declared: true,
     created_date: "2026-01-01T00:00:00.000Z", updated_date: "2026-01-01T00:00:00.000Z",
 };
 
@@ -18,7 +19,7 @@ const PRICE_EXAMPLE = {
  *
  *   GET /credit_action_price/get_all    every action with its price              (credit_action_price.get_all)
  *   GET /credit_action_price/get?id=    one                                       (credit_action_price.get_by_id)
- *   PUT /credit_action_price/edit?id=   { credits?, name?, description?, is_active? }   (credit_action_price.update)
+ *   PUT /credit_action_price/edit?id=   { credits?, name?, description?, translations?, is_active? }   (credit_action_price.update)
  */
 class CreditActionPriceRoutes extends GenericRoutes {
 
@@ -40,7 +41,7 @@ class CreditActionPriceRoutes extends GenericRoutes {
         this.describe("get", `${base}/get_all`, { summary: "Every action that costs credits, with its price (admin)", response: CREDIT_ACTION_PRICES, responseExample: [PRICE_EXAMPLE] });
         this.describe("get", `${base}/get`, { summary: "The price of one action (admin)", response: CREDIT_ACTION_PRICE, responseExample: PRICE_EXAMPLE });
         this.describe("put", `${base}/edit`, {
-            summary: "Change the price, the name or whether an action is active (its code never changes)",
+            summary: "Change the price, the texts or whether an action is active (its code never changes)",
             description: "The next charge of the action uses the new price, in every process. is_active false makes the action free (nothing is reserved nor charged). " +
                 "A charge that is already reserved keeps the price it reserved.",
             body: CREDIT_ACTION_PRICE_EDIT_BODY, example: { credits: 8, name: "Export to PDF" },

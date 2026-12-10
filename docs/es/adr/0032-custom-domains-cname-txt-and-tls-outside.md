@@ -19,6 +19,7 @@ Había que responder tres preguntas: qué nombres puede usar una empresa, cómo 
 - **El HTTPS no es de la aplicación.** El proxy que está delante emite los certificados (Caddy a pedido, Cloudflare for SaaS, Vercel) y primero pregunta `GET /public/tls/allowed`. Tenshi no guarda ninguna llave privada ni habla con ninguna autoridad de certificados.
 - **No se borra nada.** Un interruptor apagado o un plan más bajo (`custom_domain`) deja de aplicar el dominio y lo conserva.
 - **Las respuestas públicas no dicen nada.** El mismo `404` para un dominio que no existe, que espera, que falló, o cuya empresa está cerrada, en pausa o en otro plan.
+- **Quién puede entrar en un host lo responde el backend, ya filtrado** (`GET /me/organizations/by-domain`). Un espacio de cliente abre en el dominio de su agencia, y su gente nunca debe saber que hay una agencia ([ADR 0030](0030-agency-access-is-resolved-not-copied.md)): darle al front end el id de la agencia para que compare se lo diría.
 
 Es el estándar de la industria: Vercel, Shopify, Cloudflare for SaaS y HighLevel piden un CNAME y un TXT o una prueba equivalente.
 
@@ -34,5 +35,5 @@ Es el estándar de la industria: Vercel, Shopify, Cloudflare for SaaS y HighLeve
 
 - Columnas nuevas en `organizations` (`custom_domain` y cinco más; migración `OrganizationCustomDomain`, nada de lo que existe cambia) y el job `tenshi:custom-domains`.
 - La aplicación necesita un proxy que emita certificados a pedido o una integración con uno que tenga API. [Despliegue](../DEPLOYMENT.md#dominios-propios-de-tus-clientes) trae el archivo de Caddy.
-- La sesión, el ingreso con un proveedor externo y el regreso de un pago siguen en el dominio principal. La dirección del remitente de los correos también: enviar desde el dominio del cliente necesita SPF y DKIM de cada uno, y es otra decisión.
+- La sesión y el ingreso con un proveedor externo siguen en el dominio principal. Un pago vuelve al dominio donde se hizo si ese dominio abre la empresa de la petición (`return_host`, 2.1r.2); cualquier otro vuelve al dominio principal, así que nunca es una redirección abierta. La dirección del remitente de los correos también: enviar desde el dominio del cliente necesita SPF y DKIM de cada uno, y es otra decisión.
 - La lista de terminaciones de dos partes (`co.uk`, `com.br`...) es corta y se mantiene a mano, sin dependencia: una terminación rara que falte deja pasar un dominio principal como si fuera un subdominio, y entonces su CNAME no funciona. No daña a nadie más.

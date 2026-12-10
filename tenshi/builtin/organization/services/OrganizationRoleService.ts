@@ -9,6 +9,8 @@ import { PermissionInfo, PermissionService, RoleInfo, getPermissionService } fro
 import {
     PermissionGrant, RoleActor, RoleRuleError, assertCanGrant, assertCanManageLevel, permissionsHeldBy,
 } from "@TenshiJS/rbac/RoleGuard";
+import { roleTextChange, roleTextIn } from "@TenshiJS/rbac/RoleTexts";
+import { Language } from "@TenshiJS/i18n/Languages";
 import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 import { COMPANY_ROLES_MAX, CompanyRoleBody } from "@TenshiJS/builtin/organization/validations/OrganizationRoleValidations";
@@ -86,11 +88,11 @@ export class OrganizationRoleService {
         return actor.isSuperAdmin || role.level < actor.level || role.code === actor.roleCode;
     }
 
-    private view(role: RoleInfo, kind: CompanyRoleView["kind"], actor: RoleActor, members: Map<string, number>, withPermissions: boolean): CompanyRoleView {
+    private view(role: RoleInfo, kind: CompanyRoleView["kind"], actor: RoleActor, members: Map<string, number>, language: Language, withPermissions: boolean): CompanyRoleView {
         const enabled = this.enabled();
         const editable = enabled && kind !== "template" ? true : enabled && role.orgEditable === true;
         const view: CompanyRoleView = {
-            code: role.code, name: role.name, description: role.description, level: role.level, kind, based_on: role.basedOn ?? null,
+            code: role.code, ...roleTextIn(role, language), level: role.level, kind, based_on: role.basedOn ?? null,
             assignable: role.isOrgAssignable === true,
             // Only what the actor may manage (the level rule) is editable for it
             editable: editable && (actor.isSuperAdmin || role.level < actor.level),
@@ -106,9 +108,9 @@ export class OrganizationRoleService {
 
     /**
      * GET /organization_role/get_all: the roles the company can give (its own version of each template, and its own roles)
-     * that the actor may see: the ones below its level, and its own (rule 0).
+     * that the actor may see: the ones below its level, and its own (rule 0). The texts of the roles Tenshi ships come in [language].
      */
-    async list(actor: RoleActor, organizationId: string): Promise<CompanyRoleView[]> {
+    async list(actor: RoleActor, organizationId: string, language: Language): Promise<CompanyRoleView[]> {
         const members = await this.memberCounts(organizationId);
         const own = new Map((await this.permissions.organizationRoles(organizationId)).map(role => [role.code, role]));
         const views: CompanyRoleView[] = [];
@@ -116,22 +118,22 @@ export class OrganizationRoleService {
             // The templates a company can give, and the ones it can edit
             if (template.isOrgAssignable !== true && template.orgEditable !== true) continue;
             const copy = own.get(template.code);
-            if (copy !== undefined && this.enabled()) views.push(this.view(copy, "customized", actor, members, false));
-            else views.push(this.view(template, "template", actor, members, false));
+            if (copy !== undefined && this.enabled()) views.push(this.view(copy, "customized", actor, members, language, false));
+            else views.push(this.view(template, "template", actor, members, language, false));
             own.delete(template.code);
         }
         // What is left are roles of its own (and the copies when the switch is off: they stay stored, the template works)
-        for (const role of own.values()) views.push(this.view(role, role.basedOn ? "customized" : "own", actor, members, false));
+        for (const role of own.values()) views.push(this.view(role, role.basedOn ? "customized" : "own", actor, members, language, false));
         return views.filter(view => this.visible(actor, view)).sort((a, b) => b.level - a.level || a.code.localeCompare(b.code));
     }
 
     /** GET /organization_role/get?code=: one role with its permissions. */
-    async get(actor: RoleActor, organizationId: string, code: string): Promise<CompanyRoleView> {
+    async get(actor: RoleActor, organizationId: string, code: string, language: Language): Promise<CompanyRoleView> {
         const role = await this.permissions.roleOf(code, organizationId);
         if (role === null || (role.systemKey === "super_admin") || (role.organizationId == null && role.isOrgAssignable !== true && role.orgEditable !== true)) throw notFound();
         if (!this.visible(actor, role)) throw notFound();
         const kind = role.organizationId ? (role.basedOn ? "customized" : "own") : "template";
-        return this.view(role, kind, actor, await this.memberCounts(organizationId), true);
+        return this.view(role, kind, actor, await this.memberCounts(organizationId), language, true);
     }
 
     //*************************************** */
@@ -203,7 +205,7 @@ export class OrganizationRoleService {
     //*************************************** */
 
     /** POST /organization_role/add: a role of the company's own (levels 11 to 59, below the actor). */
-    async create(actor: RoleActor, organizationId: string, body: CompanyRoleBody, context: EventContext): Promise<CompanyRoleView> {
+    async create(actor: RoleActor, organizationId: string, body: CompanyRoleBody, context: EventContext, language: Language): Promise<CompanyRoleView> {
         this.assertEnabled();
         const { input, grants } = body;
         const code = input.code as string;
@@ -226,7 +228,7 @@ export class OrganizationRoleService {
             await eventBus.publish("organization.role_created", { organizationId, roleCode: code, level: input.level as number, basedOn: null, context });
         });
         this.changed(organizationId);
-        return this.get(actor, organizationId, code);
+        return this.get(actor, organizationId, code, language);
     }
 
     private async globalCodeTaken(code: string): Promise<boolean> {
@@ -237,9 +239,9 @@ export class OrganizationRoleService {
 
     /**
      * PUT /organization_role/edit?code=: a role of the company's own, or the copy of a template (made now when it does not
-     * exist yet). A copy keeps the level of its template.
+     * exist yet). A copy keeps the level of its template, and its texts by language until somebody writes another one in [language].
      */
-    async update(actor: RoleActor, organizationId: string, code: string, body: CompanyRoleBody, context: EventContext): Promise<CompanyRoleView> {
+    async update(actor: RoleActor, organizationId: string, code: string, body: CompanyRoleBody, context: EventContext, language: Language): Promise<CompanyRoleView> {
         this.assertEnabled();
         const { input, grants } = body;
         const template = (await this.permissions.roles()).find(role => role.code === code) ?? null;
@@ -261,17 +263,16 @@ export class OrganizationRoleService {
         const current: ReadonlyMap<string, PermissionScope> = (existing ?? template!).permissions;
         if (grants !== null) await this.assertGrants(actor, current, grants);
 
-        const changes: Record<string, { from: unknown; to: unknown }> = {};
         const source = existing ?? template!;
-        if (input.name !== undefined && input.name !== source.name) changes.name = { from: source.name, to: input.name };
-        if (input.description !== undefined && input.description !== source.description) changes.description = { from: source.description, to: input.description };
+        const texts = roleTextChange(source, input, language);
+        const changes: Record<string, { from: unknown; to: unknown }> = { ...texts.changes };
         if (input.level !== undefined && input.level !== source.level) changes.level = { from: source.level, to: input.level };
         const after = grants === null ? null : new Map(grants.map(grant => [grant.key, grant.scope]));
         const added = after === null ? [] : [...after.keys()].filter(key => !current.has(key)).sort();
         const removed = after === null ? [] : [...current.keys()].filter(key => !after.has(key)).sort();
         const rescoped = after === null ? [] : [...after.keys()].filter(key => current.has(key) && current.get(key) !== after.get(key));
         if (Object.keys(changes).length === 0 && added.length + removed.length + rescoped.length === 0 && existing !== null) {
-            return this.get(actor, organizationId, code);
+            return this.get(actor, organizationId, code, language);
         }
 
         await withTransaction(async (manager) => {
@@ -281,8 +282,8 @@ export class OrganizationRoleService {
             if (row === null) {
                 if (template === null) throw notFound();
                 const result: any = await manager.query(
-                    "INSERT INTO roles (code, name, description, level, system_key, is_public, is_default, is_org_assignable, org_editable, organization_id, based_on) VALUES (?, ?, ?, ?, NULL, 0, 0, ?, 0, ?, ?)",
-                    [code, template.name, template.description, template.level, template.isOrgAssignable ? 1 : 0, organizationId, template.code]);
+                    "INSERT INTO roles (code, name, description, texts_key, level, system_key, is_public, is_default, is_org_assignable, org_editable, organization_id, based_on) VALUES (?, ?, ?, ?, ?, NULL, 0, 0, ?, 0, ?, ?)",
+                    [code, template.name, template.description, template.textsKey ?? null, template.level, template.isOrgAssignable ? 1 : 0, organizationId, template.code]);
                 row = { id: Number(result.insertId), level: template.level, based_on: template.code, is_org_assignable: template.isOrgAssignable ? 1 : 0 };
                 // The copy starts with exactly the permissions of the template
                 await this.replaceGrants(manager, row.id, [...template.permissions.entries()].map(([key, scope]) => ({ key, scope })));
@@ -290,8 +291,10 @@ export class OrganizationRoleService {
             }
             const sets: string[] = [];
             const values: unknown[] = [];
-            if (changes.name) { sets.push("name = ?"); values.push(input.name); }
-            if (changes.description) { sets.push("description = ?"); values.push(input.description); }
+            const { columns } = texts;
+            if (columns.name !== undefined) { sets.push("name = ?"); values.push(columns.name); }
+            if (columns.description !== undefined) { sets.push("description = ?"); values.push(columns.description); }
+            if (columns.texts_key !== undefined) sets.push("texts_key = NULL");
             if (changes.level) { sets.push("level = ?"); values.push(input.level); }
             if (sets.length > 0) await manager.query(`UPDATE roles SET ${sets.join(", ")} WHERE id = ?`, [...values, row.id]);
             if (grants !== null) await this.replaceGrants(manager, row.id, grants);
@@ -299,11 +302,11 @@ export class OrganizationRoleService {
             await eventBus.publish("organization.role_updated", { organizationId, roleCode: code, changes, added, removed, context });
         });
         this.changed(organizationId);
-        return this.get(actor, organizationId, code);
+        return this.get(actor, organizationId, code, language);
     }
 
     /** POST /organization_role/reset?code=: the copy of the company goes back to the template (its members keep the role). */
-    async reset(actor: RoleActor, organizationId: string, code: string, context: EventContext): Promise<CompanyRoleView> {
+    async reset(actor: RoleActor, organizationId: string, code: string, context: EventContext, language: Language): Promise<CompanyRoleView> {
         this.assertEnabled();
         await withTransaction(async (manager) => {
             await this.lock(manager, organizationId);
@@ -317,7 +320,7 @@ export class OrganizationRoleService {
             await eventBus.publish("organization.role_reset", { organizationId, roleCode: code, context });
         });
         this.changed(organizationId);
-        return this.get(actor, organizationId, code);
+        return this.get(actor, organizationId, code, language);
     }
 
     /** DELETE /organization_role/delete?code=: a role of the company's own that nobody has and no invitation offers. */

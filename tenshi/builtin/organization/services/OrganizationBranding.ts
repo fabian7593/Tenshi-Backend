@@ -129,6 +129,15 @@ export function customDomainsOn(): boolean {
     return brandingMode() === "white_label" && config.TENANCY.CUSTOM_DOMAINS === true;
 }
 
+/**
+ * The agency the client workspace [row] takes its brand from: the one it still belongs to (not handed over), with the agency shape on and the
+ * switch white_label. null: it uses its own. Whether that agency has white label itself is for the caller (providerOf, companyAt).
+ */
+export function brandAgencyIdOf(row: Pick<Organization, "parent_id" | "transferred_at">): string | null {
+    if (!agencyEnabled() || brandingMode() !== "white_label") return null;
+    return row.parent_id && (row.transferred_at === null || row.transferred_at === undefined) ? String(row.parent_id) : null;
+}
+
 /** Whether the custom domain of [row] opens the app now: proved, of a company that works, and allowed by the switch and the plan ([access]). */
 export function domainApplies(row: Organization, access: BrandingAccess): boolean {
     return customDomainsOn() && access.level === "white_label" && access.features.custom_domain && row.custom_domain !== null && row.custom_domain_status === "verified" &&
@@ -479,13 +488,13 @@ export class OrganizationBrandingService {
     }
 
     /**
-     * The agency whose brand covers the client workspace [row]: the workspace has an agency that it still belongs to (not handed over), the
-     * switch is white_label and the agency itself has white label by its plan. null: the workspace uses its own branding.
+     * The agency whose brand covers the client workspace [row]: the one of brandAgencyIdOf while it has white label by its plan. null: the
+     * workspace uses its own branding.
      */
     async providerOf(row: Organization): Promise<Organization | null> {
-        if (!agencyEnabled() || brandingMode() !== "white_label") return null;
-        if (!row.parent_id || (row.transferred_at !== null && row.transferred_at !== undefined)) return null;
-        const agency = await this.organizations.findBranding(row.parent_id);
+        const agencyId = brandAgencyIdOf(row);
+        if (agencyId === null) return null;
+        const agency = await this.organizations.findBranding(agencyId);
         if (agency === null || agency.status === "closed") return null;
         return (await brandingAccessOf(agency.id)).level === "white_label" ? agency : null;
     }

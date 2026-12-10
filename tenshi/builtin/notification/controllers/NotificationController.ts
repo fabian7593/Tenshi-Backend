@@ -6,12 +6,18 @@ import { jwtUserId } from "@TenshiJS/generics/Controller/GenericController";
 import { PreferenceService } from "@TenshiJS/preferences/PreferenceService";
 import { sendEmailAndUserNotification } from "@TenshiJS/builtin/notification/utils/NotificationUtils";
 import { SHARED_SETTINGS, inheritedSettings, pickVersion, versionLanguage, versionsOf } from "@TenshiJS/builtin/notification/utils/NotificationVersions";
+import { isDeclaredNotice, noticeEdit, originalNoticeText, sampleNotice } from "@TenshiJS/builtin/notification/utils/NoticeTexts";
+import { noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
+import { fieldErrorsData } from "@TenshiJS/errors/FieldErrors";
 import { runRequestTransaction } from "@TenshiJS/generics/RequestHandler/RequestTransaction";
 import { Language, resolveLanguage } from "@TenshiJS/i18n/Languages";
 import { activeLanguages, languageOfUser } from "@TenshiJS/i18n/PersonLanguage";
 
 /** Why a notification request is refused: goes to the client in data.reason, with data.field when a field is to blame. */
-export type NotificationRefusal = "invalid_type" | "invalid_language" | "version_exists" | "code_immutable" | "system_notification";
+export const NOTIFICATION_REFUSALS = [
+    "invalid_type", "invalid_language", "version_exists", "code_immutable", "system_notification", "not_editable", "no_original_text",
+] as const;
+export type NotificationRefusal = typeof NOTIFICATION_REFUSALS[number];
 
 /**
  * The notification templates (table notifications) with the rules of 2.1:
@@ -22,6 +28,9 @@ export type NotificationRefusal = "invalid_type" | "invalid_language" | "version
  *  - what is not a text (type, required_send_email, email_template) is the same in every version: an edit changes all of them;
  *  - the notifications of the system (is_system = 1) keep at least one version, their texts can be edited. Deleting the last version
  *    of any other template deletes the template (logically, as always).
+ *
+ * A notice of the system (customized is not null, 2.1r.2) is sent by the code: the start makes its versions, only its three texts can
+ * change, with the variables it has (NoticeTexts.ts), and instead of deleting a version its original text comes back (restore).
  */
 export default class NotificationController extends GenericController {
 
@@ -37,6 +46,11 @@ export default class NotificationController extends GenericController {
 
     private refuseLanguage(httpExec: any) {
         return this.refuse(httpExec, "invalid_language", "language", "language must be one of: " + activeLanguages().join(", "));
+    }
+
+    /** A notice of the code of the project that nobody declared: its text only lives in the code. */
+    private refuseUndeclared(httpExec: any, code: string) {
+        return this.refuse(httpExec, "not_editable", null, `The text of ${code} comes from the code of the project: declare the notice with declareSystemNotice to change it here`);
     }
 
     private refuseRepeated(httpExec: any, code: string, language: Language) {
@@ -72,6 +86,9 @@ export default class NotificationController extends GenericController {
             try {
                 const versions = (await versionsOf([body.code])).get(body.code) ?? [];
                 if (versions.some(version => resolveLanguage(version.language) === language)) return this.refuseRepeated(httpExec, body.code, language);
+                if (versions.some(version => version.customized !== null)) {
+                    return this.refuse(httpExec, "system_notification", "code", "A notice of the system has a version per active language since the start: edit that one");
+                }
                 const created = await this.addVersion(versions.length > 0 ? inheritedSettings(body, sent, versions[0]) : body);
                 await this.getService().notifyCreated?.(reqHandler, created);
                 return httpExec.successAction(reqHandler.getAdapter().entityToResponse(created), this.codeResponse(reqHandler, ConstHTTPRequest.INSERT_SUCCESS));
@@ -98,6 +115,7 @@ export default class NotificationController extends GenericController {
                 if (body.code !== undefined && body.code !== null && body.code !== current.code) {
                     return this.refuse(httpExec, "code_immutable", "code", "The code of a notification cannot change after it was created");
                 }
+                if (current.customized !== null) return await this.updateNotice(reqHandler, httpExec, current);
                 const others = ((await versionsOf([current.code])).get(current.code) ?? []).filter(version => version.id !== current.id);
                 if (body.language === undefined || body.language === null || body.language === "") {
                     delete (body as Partial<Notification>).language;
@@ -117,6 +135,38 @@ export default class NotificationController extends GenericController {
                     for (const version of others) await this.getRepository().update(version.id, shared, true);
                 }
                 return httpExec.successAction(reqHandler.getAdapter().entityToResponse(changed.after), this.codeResponse(reqHandler, ConstHTTPRequest.UPDATE_SUCCESS));
+            } catch (error: any) {
+                return await httpExec.databaseError(error, jwtUserId(jwtData), reqHandler.getMethod(), this.getControllerName());
+            }
+        }));
+    }
+
+    /** The edit of [current], a version of a notice of the system: the text of the owner from now on, when it says something else. */
+    private async updateNotice(reqHandler: RequestHandler, httpExec: any, current: Notification): Promise<any> {
+        if (!isDeclaredNotice(current.code)) return this.refuseUndeclared(httpExec, current.code);
+        const { change, errors } = noticeEdit(current, reqHandler.getRequest().body ?? {});
+        if (errors.length > 0) {
+            return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.VALIDATIONS,
+                "Only the texts of a notice of the system can change, with the variables it has", fieldErrorsData(errors));
+        }
+        const saved = Object.keys(change).length > 0 ? (await this.updateAndNotify(reqHandler, current.id, change))?.after : current;
+        return httpExec.successAction(reqHandler.getAdapter().entityToResponse(saved ?? current), this.codeResponse(reqHandler, ConstHTTPRequest.UPDATE_SUCCESS));
+    }
+
+    /** POST /notification/restore?id=: this version of a notice of the system goes out with the text of Tenshi again. */
+    async restore(reqHandler: RequestHandler): Promise<any> {
+        return runRequestTransaction(reqHandler, () => this.getService().updateService(reqHandler, async (jwtData, httpExec, id) => {
+            if (id === null || id === undefined) return httpExec.paramsError();
+            try {
+                const current: Notification | null = await this.getRepository().findById(id, reqHandler.getLogicalDelete(), reqHandler.getFilters());
+                if (!current) return httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.DONT_EXISTS);
+                if (current.customized === null) {
+                    return this.refuse(httpExec, "no_original_text", null, "Only a notice of the system has an original text: this notification is what somebody wrote");
+                }
+                if (!isDeclaredNotice(current.code)) return this.refuseUndeclared(httpExec, current.code);
+                const saved = current.customized
+                    ? (await this.updateAndNotify(reqHandler, current.id, { ...originalNoticeText(current.code, current.language), customized: false }))?.after : current;
+                return httpExec.successAction(reqHandler.getAdapter().entityToResponse(saved ?? current), this.codeResponse(reqHandler, ConstHTTPRequest.UPDATE_SUCCESS));
             } catch (error: any) {
                 return await httpExec.databaseError(error, jwtUserId(jwtData), reqHandler.getMethod(), this.getControllerName());
             }
@@ -190,6 +240,14 @@ export default class NotificationController extends GenericController {
                 }
                 const preferences = new PreferenceService();
                 const emailAllowed = await preferences.allowsChannel(userId, notification.code, "email");
+                if (notification.customized !== null) {
+                    // A notice of the system: the real one with sample data, with the text that goes out today in that language
+                    const sample = sampleNotice(notification.code);
+                    if (sample === null) return this.refuseUndeclared(httpExec, notification.code);
+                    const noticed = await noticeUsers([userId], sample, language);
+                    return httpExec.successAction({ code: notification.code, language, channels: [...(emailAllowed ? ["email"] : []), ...(noticed > 0 ? ["in_app"] : [])] },
+                        ConstHTTPRequest.INSERT_SUCCESS);
+                }
                 const stored = await sendEmailAndUserNotification({
                     notification: { code: notification.code }, user_receive: { id: userId }, user_send: null,
                 }, {}, language);
@@ -207,6 +265,9 @@ export default class NotificationController extends GenericController {
         return runRequestTransaction(reqHandler, () => this.getService().deleteService(reqHandler, async (jwtData, httpExec, id) => {
             try {
                 const current: Notification | null = await this.getRepository().findById(id, reqHandler.getLogicalDelete(), reqHandler.getFilters());
+                if (current && current.customized !== null) {
+                    return this.refuse(httpExec, "system_notification", null, "A notice of the system cannot be deleted: POST /notification/restore puts its original text back");
+                }
                 if (current && current.is_system && ((await versionsOf([current.code])).get(current.code) ?? []).length < 2) {
                     return this.refuse(httpExec, "system_notification", null, "A notification of the system cannot be deleted: it keeps at least one version");
                 }

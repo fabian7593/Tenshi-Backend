@@ -116,7 +116,7 @@ class PaymentRoutes extends GenericRoutes {
         });
         this.describe("get", `${fakePath}/embedded`, {
             summary: "Checkout page of the fake provider for an iframe (embedded flow, test mode)",
-            description: `${fakeNote} The only page that may be framed, and only by SERVER.CORS.ALLOWED_ORIGINS (frame-ancestors). After a button it tells the parent with postMessage { type: "tenshi:fake-payment", payment, status } to COMPANY.FRONT_END_HOST.`,
+            description: `${fakeNote} The only page that may be framed, and only by SERVER.CORS.ALLOWED_ORIGINS (frame-ancestors). After a button it tells the parent with postMessage { type: "tenshi:fake-payment", payment, status } to COMPANY.FRONT_END_HOST. A payment started with a valid return_host: that domain may frame it and gets the message.`,
             query: { payment: { type: "string", description: "The provider_payment_id of the payment (fake_pay_...)" } }, queryRequired: ["payment"], response: { type: "string" },
         });
         this.describe("get", `${fakePath}/3ds`, {
@@ -126,7 +126,7 @@ class PaymentRoutes extends GenericRoutes {
         this.describe("post", `${fakePath}/:payment/:result`, {
             summary: "A button of the fake checkout: sends the signed webhook and goes back to the application",
             description: `${fakeNote} result: pay_save (pays and saves the card), pay_once (pays, no saved method), decline, cancel (sends nothing) on the checkout pages; approve, fail on the 3-D Secure screen. ` +
-                "The event goes through POST /payments/webhooks/fake's own path (signature, stored once, queue). 303 to PAYMENTS.RETURN_URL (CANCEL_URL for cancel); the embedded page answers HTML. " +
+                "The event goes through POST /payments/webhooks/fake's own path (signature, stored once, queue). 303 to PAYMENTS.RETURN_URL (CANCEL_URL for cancel), at the custom domain of the company when the payment started with a valid return_host (checked again here); the embedded page answers HTML. " +
                 "403 without the token of the page, 409 when the payment is no longer waiting.",
             contentType: "application/x-www-form-urlencoded",
             body: { type: "object", required: ["token"], properties: { token: { type: "string", description: "The token of the page (hidden field)" },

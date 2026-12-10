@@ -582,11 +582,13 @@ export interface PlansConfig {
 
 /**
  * The minimum charge of Stripe in the minor units of each currency (https://docs.stripe.com/currencies#minimum-and-maximum-charge-amounts,
- * read on 2026-12-09): 50 covers USD, EUR, JPY and the others of that page, whose minimum is 50 minor units or less. A currency that is not on it (CRC, COP)
- * uses 50 too: the project sets its own amount.
+ * read on 2026-12-09): 50 covers USD, EUR, JPY and the others of that page, whose minimum is 50 minor units or less. CRC and COP are NOT on that
+ * page: 300 colones and 2,000 pesos, about 0.50 USD, are the choice of Tenshi (decided on 2026-12-09), because 50 minor units of them are worth
+ * less than a cent. Another currency that is not on it uses 50: the project sets its own amount.
  */
 export const DEFAULT_MIN_PRORATED_CHARGE: Readonly<Record<string, number>> = Object.freeze({
-    DEFAULT: 50, AED: 200, CZK: 1500, DKK: 250, HKD: 400, HUF: 17500, MXN: 1000, MYR: 200, NOK: 300, PLN: 200, RON: 200, SEK: 300, THB: 1000,
+    DEFAULT: 50, AED: 200, COP: 200000, CRC: 30000, CZK: 1500, DKK: 250, HKD: 400, HUF: 17500, MXN: 1000, MYR: 200, NOK: 300, PLN: 200, RON: 200,
+    SEK: 300, THB: 1000,
 });
 
 /**

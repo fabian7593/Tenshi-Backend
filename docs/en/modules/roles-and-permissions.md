@@ -220,11 +220,23 @@ flowchart TD
 
 A permission of `defineModule` can carry `texts: { en: { name, description }, es: { name, description }, "pt-BR": ... }`, one entry per language (name up to 80 characters, description up to 500; the start fails if it is longer). `GET /permissions` answers for each permission `name` and `description` (in the language of `Accept-Language` when it is [active](i18n.md), else the default one), the whole `texts` (every active language; what is missing has the English text), its `scope` and `is_ui`, so the screen that edits roles shows words instead of keys. The texts are never in the table `permissions`: the 131 permissions of Tenshi have theirs in `tenshi/data/json/i18n/permissions.<language>.json`, and the ones of your modules are in their `defineModule`, where the generator writes them ([Names for people](../core/modules-and-generator.md#names-for-people-labels-and-texts)). What a module declares wins over the files. A permission without any text answers `name: null` and the screen shows the key.
 
+**The roles Tenshi ships (2.1r.2).** The super admin, the admin, the client and the owner of a company also answer their `name` and `description` in the language of the request, wherever a role appears (`GET /roles`, the members, the invitations, `GET /me/context`, the platform console). Their texts are in `tenshi/data/json/i18n/roles.<language>.json`. An example with the owner role:
+
+| What happened | A person in Spanish reads | A person in English reads |
+|---|---|---|
+| Nobody changed it | Dueño de la empresa | Organization owner |
+| The super admin renamed it to "Founder" | Founder | Founder |
+
+- **The first text you write makes the role yours.** The column `roles.texts_key` says which texts of Tenshi a role shows; a change empties it and from then on the role comes as you wrote it, the same for everybody. If you change only the name, the description stays as you were reading it.
+- **Saving the form without a change does not count**, in any language: the screen can send back what it showed.
+- **A role you made** always comes as you wrote it. So does a role imported from a `roles.json` of 1.x ("Customer"): those are your words, not the ones of Tenshi.
+- The codes (`admin`, `owner`...) never change with the language: your code compares codes, never names.
+
 ### 3.2 Roles per company (2.1j)
 
 In `multi` mode with `TENANCY.ORG_CUSTOM_ROLES` on, each company can change **its own copy** of the roles and make roles of its own. Off (the default), the members work with the templates and **nothing is deleted**: turning it on again brings the company's roles back.
 
-- **Templates and copies.** A global role marked `org_editable` (the `client` and `admin` roles at first; only the super admin changes the mark; the owner role never) is a *template*. The first edit of a company makes **its copy**: same `code` (so its members keep their role and simply get the company's version), `based_on` = the template. `POST /organization_role/reset?code=` deletes the copy: the template is back.
+- **Templates and copies.** A global role marked `org_editable` (the `client` and `admin` roles at first; only the super admin changes the mark; the owner role never) is a *template*. The first edit of a company makes **its copy**: same `code` (so its members keep their role and simply get the company's version), `based_on` = the template. Its name and description start like the ones of the template, also in the language of each person, until the company writes its own. `POST /organization_role/reset?code=` deletes the copy: the template is back.
 - **Own roles.** `POST /organization_role/add { code, name, level, description?, permissions? }`: level **11 to 59** (below the admin, above the member), up to 50 per company (`409 roles_limit`; the copies of the templates do not count), a code that is not a global code (`409 code_taken`). A role of its own can be given to members and invitations.
 - **One code per company.** The unique index is `(scope_key, code)`, where `scope_key` is a generated column: the company id, or `''` for the global roles (MariaDB treats `NULL` as different values, so the column makes the rule real).
 - **Effective role.** `PermissionService.effectiveRole(code, organizationId)`: the company's version when the switch is on, else the template; a company role that has no template falls back to `based_on` or `TENANCY.MEMBER_ROLE`. Each company's roles are cached (LRU of 500) and follow the stamp `roles:<id>` (and `permissions`): a change in one company moves only its stamp, in the same transaction.
@@ -279,6 +291,7 @@ New permissions (module `organizations`): `organization.client_read` and `organi
 | `test/integration/RbacAndSessions.test.ts` | `the start seeded the system roles and the permissions of the modules; a second seed adds nothing`, `a permission of a module installed later goes to the admin role, and a permission taken away is never given back`, `the last super admin: two demotions at the same time leave one`, `the cache of the permissions: another process sees a change when the stamp "permissions" moves`, and `roles:import adds the roles and permissions of a 1.x roles.json once...`. |
 | `test/unit/RolesFromModules.test.ts` | A new database gets the same roles and permissions from the modules (no `roles.json`). |
 | `test/e2e/OrganizationRoles.e2e.test.ts` | Roles per company: the copy of a template and the reset, roles of its own (levels 11 to 59), `organization.role_manage` (the owner gives it to the admin, who edits only below 60), the escalation attempts (the owner, other admins, a permission it lacks, a permission of the platform), what each person sees (the roles above answer 404), two edits at the same moment, and the switch off. |
+| `test/unit/RoleTexts.test.ts`, `test/e2e/RoleTexts.e2e.test.ts` | The roles Tenshi ships in the language of the request; a text written by a person comes the same for everybody; saving without a change does not count; the copy of a company. |
 
 ## 7. For interviews
 

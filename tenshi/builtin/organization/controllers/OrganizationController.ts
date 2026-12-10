@@ -6,10 +6,14 @@ import { eventContextOf } from "@TenshiJS/events/EventContext";
 import JWTObject from "@TenshiJS/objects/JWTObject";
 import { actorOf } from "@TenshiJS/rbac/RoleGuard";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
+import { roleNameIn } from "@TenshiJS/rbac/RoleTexts";
+import { Language } from "@TenshiJS/i18n/Languages";
 import { TenantRequiredError } from "@TenshiJS/tenancy/TenantContext";
+import { MyMembership } from "@TenshiJS/tenancy/Memberships";
 import OrganizationDTO from "@TenshiJS/builtin/organization/dtos/OrganizationDTO";
 import { OrganizationService } from "@TenshiJS/builtin/organization/services/OrganizationService";
 import { OrganizationClosingService } from "@TenshiJS/builtin/organization/services/OrganizationClosingService";
+import { OrganizationDomainService } from "@TenshiJS/builtin/organization/services/OrganizationDomain";
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
 import { ORGANIZATION_RULES } from "@TenshiJS/builtin/organization/utils/OrganizationErrorRules";
 import { OrganizationKindCode, kindsOf } from "@TenshiJS/builtin/organization/utils/OrganizationKinds";
@@ -36,7 +40,8 @@ export function activeOrganizationOf(jwt: JWTObject, entity: string): string {
 export default class OrganizationController extends ActionController {
 
     constructor(private readonly organizations: OrganizationService = new OrganizationService(),
-                private readonly closing: OrganizationClosingService = new OrganizationClosingService()) {
+                private readonly closing: OrganizationClosingService = new OrganizationClosingService(),
+                private readonly domains: OrganizationDomainService = new OrganizationDomainService()) {
         super(Organization);
     }
 
@@ -138,16 +143,32 @@ export default class OrganizationController extends ActionController {
 
     /** GET /me/organizations: where the user is an active member ("current" marks the one of the token) */
     async myOrganizations(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) =>
+            httpExec.successAction(await this.companyRows(jwt, viewer.userId, await this.organizations.mine(viewer.userId), this.textLanguage(reqHandler)), ConstMessagesJson.MY_ORGANIZATIONS));
+    }
+
+    /**
+     * GET /me/organizations/by-domain?host=: the rows of GET /me/organizations that open at that host (2.1r.2). [] when the person has none
+     * there; the same 404 as GET /public/branding/by-domain when the host opens no company.
+     */
+    async myOrganizationsByDomain(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
-            const memberships = await this.organizations.mine(viewer.userId);
-            // The name of each role as that company sees it (a role of its own included): the screens show it, never the code
-            const roles = getPermissionService();
-            const names = await Promise.all(memberships.map(async item => (await roles.roleOf(item.roleCode, item.id))?.name ?? null));
-            // 2.1p: the kind of each company for this person (agency, client or standard), from the one place every route uses
-            const kinds = await kindsOf(viewer.userId, memberships.map(item => item.id));
-            return httpExec.successAction(memberships.map((item, index) => OrganizationService.toResponse(item, jwt.org ?? null, names[index], kinds.get(item.id))),
-                ConstMessagesJson.MY_ORGANIZATIONS);
+            reqHandler.getResponse().setHeader("Cache-Control", "private, no-store");
+            const host = reqHandler.getRequest().query?.host;
+            const here = typeof host === "string" ? await this.domains.membershipsAt(host, await this.organizations.mine(viewer.userId)) : null;
+            if (here === null) throw new OrganizationRuleError("not_found", "The organization does not exist");
+            return httpExec.successAction(await this.companyRows(jwt, viewer.userId, here, this.textLanguage(reqHandler)), ConstMessagesJson.MY_ORGANIZATIONS);
         });
+    }
+
+    /** The [memberships] of [userId] as the answers show them to a person who reads [language]. */
+    private async companyRows(jwt: JWTObject, userId: string, memberships: MyMembership[], language: Language): Promise<any[]> {
+        // The name of each role as that company sees it (a role of its own included): the screens show it, never the code
+        const roles = getPermissionService();
+        const names = await Promise.all(memberships.map(async item => roleNameIn(await roles.roleOf(item.roleCode, item.id), language)));
+        // 2.1p: the kind of each company for this person (agency, client or standard), from the one place every route uses
+        const kinds = await kindsOf(userId, memberships.map(item => item.id));
+        return memberships.map((item, index) => OrganizationService.toResponse(item, jwt.org ?? null, names[index], kinds.get(item.id)));
     }
 
     /** POST /me/organization { organization_id }: new tokens for that organization (null = none) */

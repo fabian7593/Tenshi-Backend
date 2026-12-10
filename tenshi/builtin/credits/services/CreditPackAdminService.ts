@@ -4,6 +4,7 @@ import { EventContext } from "@TenshiJS/events/TenshiEvents";
 import { eventBus } from "@TenshiJS/events/EventBus";
 import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { CreditError } from "@TenshiJS/credits/CreditErrors";
+import { translationsAfter } from "@TenshiJS/i18n/Translations";
 import { PackInput } from "@TenshiJS/builtin/credits/validations/CreditValidations";
 
 /*
@@ -33,17 +34,17 @@ export class CreditPackAdminService {
 
     async create(input: PackInput, context: EventContext): Promise<number> {
         return withTransaction(async (manager) => {
-            const pack = await manager.save(CreditPack, Object.assign(new CreditPack(), { is_active: true, sort_order: 0, ...input }));
+            const pack = await manager.save(CreditPack, Object.assign(new CreditPack(), { is_active: true, sort_order: 0, ...input, translations: translationsAfter(null, input.translations) }));
             await eventBus.publish("credit_pack.created", { id: pack.id, changes: { ...input }, context });
             return pack.id;
         });
     }
 
-    /** The name, is_active and sort_order (what it sells never changes). */
+    /** The name, its translations, is_active and sort_order (what it sells never changes). */
     async update(id: number, input: PackInput, context: EventContext): Promise<void> {
         await withTransaction(async (manager) => {
             const pack = await this.lock(manager, id);
-            await manager.save(CreditPack, Object.assign(pack, input));
+            await manager.save(CreditPack, Object.assign(pack, { ...input, translations: translationsAfter(pack.translations, input.translations) }));
             await eventBus.publish("credit_pack.updated", { id, changes: { ...input }, context });
         });
     }

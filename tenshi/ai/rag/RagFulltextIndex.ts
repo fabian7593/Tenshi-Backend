@@ -47,29 +47,33 @@ export async function ragTableExists(run: SqlRunner): Promise<boolean> {
 }
 
 /**
- * Whether the FULLTEXT index of rag_chunks finds what the table holds: it takes a word of the newest chunks and looks for it with
- * MATCH ... AGAINST. A word that is in a row and that the index does not find means the index is damaged (an abrupt shutdown of
- * MariaDB, or the index was dropped). It only reads; it never changes a row.
+ * Whether the FULLTEXT index of rag_chunks finds what the table holds: it takes a word of each of the newest chunks and looks for that
+ * very chunk with MATCH ... AGAINST. A chunk the index does not find by its own word means the index is damaged (an abrupt shutdown of
+ * MariaDB, or the index was dropped). The word in some other chunk proves nothing: after an abrupt shutdown the old rows can still be
+ * found while the new ones are not (they get the numbers of rows the index holds as deleted). It only reads; it never changes a row.
  */
 export async function ragFulltextHealthWith(run: SqlRunner): Promise<RagFulltextHealth> {
     if (!(await ragTableExists(run))) return { status: "no-table", detail: `the table ${RAG_CHUNKS_TABLE} does not exist` };
 
-    const rows: Array<{ content: string }> = await run(`SELECT content FROM \`${RAG_CHUNKS_TABLE}\` ORDER BY id DESC LIMIT 25`);
+    const rows: Array<{ id: string | number; content: string }> = await run(`SELECT id, content FROM \`${RAG_CHUNKS_TABLE}\` ORDER BY id DESC LIMIT 25`);
+    let checked = 0;
     for (const row of rows) {
         const word = wordToLookFor(row.content);
         if (word === null) continue;
         try {
-            const found = await run(`SELECT COUNT(*) AS total FROM \`${RAG_CHUNKS_TABLE}\` WHERE MATCH(content) AGAINST (? IN BOOLEAN MODE)`, [`"${word}"`]);
+            const found = await run(`SELECT COUNT(*) AS total FROM \`${RAG_CHUNKS_TABLE}\` WHERE id = ? AND MATCH(content) AGAINST (? IN BOOLEAN MODE)`, [row.id, `"${word}"`]);
             if (Number(found?.[0]?.total) === 0) {
                 return { status: "damaged", detail: "a word that is in a chunk is not found by the FULLTEXT index" };
             }
-            return { status: "ok", detail: "the FULLTEXT index finds the words of the chunks" };
+            checked++;
         } catch (error: any) {
             // "Can't find FULLTEXT index matching the column list": the index is not there
             return { status: "damaged", detail: `the FULLTEXT index cannot be used (${String(error?.code ?? error?.errno ?? "error")})` };
         }
     }
-    return { status: "no-data", detail: "there is no chunk with a word to check" };
+    return checked > 0
+        ? { status: "ok", detail: "the FULLTEXT index finds the words of the chunks" }
+        : { status: "no-data", detail: "there is no chunk with a word to check" };
 }
 
 /** Rebuilds the FULLTEXT index (OPTIMIZE TABLE) and proves with the row count that no row was lost. */

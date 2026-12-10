@@ -76,7 +76,7 @@ export default  class GenericValidation{
             await startCreditSpend(reqHandler.getResponse(), userId, action);
             return true;
         } catch (error) {
-            if (error instanceof CreditError && (error as { code?: string }).code === "insufficient_credits") return answerInsufficientCredits(httpAction, action);
+            if (error instanceof CreditError && (error as { code?: string }).code === "insufficient_credits") return answerInsufficientCredits(httpAction, action, error);
             throw error;
         }
     }

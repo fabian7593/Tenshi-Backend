@@ -20,6 +20,9 @@ import { newPaymentReference, paymentEvent, storedNextAction } from '@TenshiJS/p
 import { Subscription } from '@TenshiJS/entity/Subscription';
 import { Payment } from '@TenshiJS/entity/Payment';
 import { eventBus } from '@TenshiJS/events/EventBus';
+import { SUPPORTED_LANGUAGES } from '@TenshiJS/i18n/Languages';
+import { translationsChange } from '@TenshiJS/i18n/Translations';
+import { PLAN_TEXTS } from '@TenshiJS/builtin/billing/validations/PlanValidations';
 import { fakeRequest, fakeResponse } from '../support/http';
 
 
@@ -92,7 +95,7 @@ describe('plans of the database (B1, through the catalog)', () => {
         expect(await hasBetterPlan('free', 'exports_per_month')).toBe(true);
         expect(await hasBetterPlan('pro', 'exports_per_month')).toBe(false);
         expect(await hasBetterPlan('free', 'unknown_metric')).toBe(false);
-        const listed = await listPublicPlans();
+        const listed = await listPublicPlans(null);
         expect(listed.map(plan => plan.code)).toEqual(['free', 'pro']);
         expect(listed[1]).toEqual(expect.objectContaining({ price: 700, price_display: '7.00', is_default: false, interval: 'month',
             limits: [{ metric: 'exports_per_month', limit: 50, period: 'month' }], credits: [{ type: 'ai', credits: 1000 }] }));
@@ -113,11 +116,11 @@ describe('plans of the database (B1, through the catalog)', () => {
         expect(await hasBetterPlan('pro', 'exports_per_month')).toBe(true);
         unlimited.isPublic = false;
         expect(await hasBetterPlan('pro', 'exports_per_month')).toBe(false);
-        expect((await listPublicPlans()).map(plan => plan.code)).not.toContain('unlimited');
+        expect((await listPublicPlans(null)).map(plan => plan.code)).not.toContain('unlimited');
         unlimited.isPublic = true;
         unlimited.status = 'archived';
         expect(isPurchasable(unlimited)).toBe(false);
-        expect((await listPublicPlans()).map(plan => plan.code)).not.toContain('unlimited');
+        expect((await listPublicPlans(null)).map(plan => plan.code)).not.toContain('unlimited');
         // An archived price is not sold; the plan is not purchasable without an active paid price
         snapshot.byCode.get('pro')!.prices[0].status = 'archived';
         expect(isPurchasable(snapshot.byCode.get('pro')!)).toBe(false);
@@ -152,6 +155,15 @@ describe('plans of the database (B1, through the catalog)', () => {
         expect(agency).toEqual(expect.objectContaining({ PRICE: 2900, FEATURES: ['branding', 'white_label'],
             LIMITS: { members: 10, client_workspaces: 3, exports_per_month: 500 } }));
         expect(JSON.stringify(samplePlans({ multiTenant: true, subAccounts: true }))).not.toMatch(/matches|priority_matching/);
+    });
+
+    it('the sample plans come in the five languages (the original is in English; "Pro" is the same word in all of them)', () => {
+        for (const [code, plan] of Object.entries(samplePlans({ multiTenant: true, subAccounts: true }))) {
+            const others = SUPPORTED_LANGUAGES.filter(language => language !== 'en');
+            expect({ code, languages: Object.keys(plan.TRANSLATIONS).sort() }).toEqual({ code, languages: [...others].sort() });
+            for (const language of others) expect(plan.TRANSLATIONS[language]?.description).toBeTruthy();
+            expect(translationsChange(plan.TRANSLATIONS, PLAN_TEXTS).errors).toEqual([]);
+        }
     });
 });
 describe('the payment state machine (one place for every transition)', () => {

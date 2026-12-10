@@ -13,9 +13,9 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | oauth | optional | - | 7 | 1 |
 | users | core | - | 11 | 1 |
 | roles | core | - | 11 | 3 |
-| organizations | optional, on by default | - | 64 | 7 |
+| organizations | optional, on by default | - | 65 | 7 |
 | udc | optional, on by default | - | 10 | 1 |
-| notification | optional, on by default | - | 17 | 2 |
+| notification | optional, on by default | - | 18 | 2 |
 | logs | core | - | 2 | 1 |
 | email | optional, on by default | - | 6 | 0 |
 | document | optional, on by default | - | 9 | 1 |
@@ -200,6 +200,7 @@ Organizations, members and invitations (multi-tenant: TENANCY.MODE = multi)
   - POST /me/organization [login]
   - POST /me/organization/leave [login]
   - GET /me/organizations [login]
+  - GET /me/organizations/by-domain [login]
   - POST /organization_invitation/{id}/resend [organization.invite]
   - POST /organization_invitation/accept [login]
   - POST /organization_invitation/add [organization.invite]
@@ -301,6 +302,7 @@ Notifications and the notifications of each user
   - GET /Notification/get [notification.get_by_id]
   - GET /Notification/get_all [notification.get_all]
   - GET /Notification/get_by_code [role:NOTIFICATION]
+  - POST /Notification/restore [role:NOTIFICATION]
   - POST /Notification/send_test [role:NOTIFICATION]
   - GET /Notification/versions [role:NOTIFICATION]
   - POST /usernotification/add [user_notification.create]

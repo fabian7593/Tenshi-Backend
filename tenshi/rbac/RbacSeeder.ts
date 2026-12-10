@@ -6,6 +6,7 @@ import { bumpStamp } from "tenshi/cache/VersionStamps";
 import { debuggingMessage } from "tenshi/utils/logsUtils";
 import { CatalogEntry, SystemRoleKey, permissionCatalog } from "tenshi/rbac/PermissionCatalog";
 import { systemRoleLevel } from "tenshi/rbac/PermissionService";
+import { factoryRoleText } from "tenshi/rbac/RoleTexts";
 import { tenancyModeIn } from "tenshi/tenancy/Tenancy";
 import { adminRoleProblems } from "tenshi/rbac/AdminRole";
 
@@ -53,21 +54,17 @@ export function desiredRoles(config: AppConfig): DesiredRole[] {
     const add = (role: DesiredRole) => {
         if (role.code !== "" && !roles.some(existing => existing.code === role.code)) roles.push(role);
     };
-    const system = (code: string, systemKey: SystemRoleKey, name: string, description: string, isPublic: boolean) => {
-        add({ code: cut(code, 100) ?? "", name, description, level: systemRoleLevel(systemKey, tenancyModeIn(config)) as number, systemKey, isPublic });
+    const mode = tenancyModeIn(config);
+    // The row keeps the English texts; what a person reads comes in their language while nobody changes them (texts_key, RoleTexts.ts)
+    const system = (code: string, systemKey: SystemRoleKey, isPublic: boolean) => {
+        add({ code: cut(code, 100) ?? "", ...factoryRoleText(systemKey, "en", mode), level: systemRoleLevel(systemKey, mode) as number, systemKey, isPublic });
     };
-    system(getSuperAdminRole() ?? "super_admin", "super_admin", "Super administrator",
-        "Every permission, always. Manages the roles, the permissions and the other administrators.", false);
+    system(getSuperAdminRole() ?? "super_admin", "super_admin", false);
     // Multi-tenant: the administrator of an organization (level 60, below its owner); single: the helper of the super admin
-    system(config.ROLES.ADMIN_ROLE, "admin", "Administrator", tenancyModeIn(config) === "multi"
-        ? "Manages an organization: its members, invitations, roles inside it, billing and settings."
-        : "Manages the application below the super admin.", false);
-    system(config.ROLES.CLIENT_ROLE, "client", "Client", "The role of the accounts that register.", true);
+    system(config.ROLES.ADMIN_ROLE, "admin", false);
+    system(config.ROLES.CLIENT_ROLE, "client", true);
     // The owner of an organization, only in multi-tenant mode (what a client can do, and manage its organization)
-    if (tenancyModeIn(config) === "multi") {
-        system(config.TENANCY.OWNER_ROLE, "owner", "Organization owner",
-            "Owns an organization: what a client does, plus its members, invitations and settings.", false);
-    }
+    if (mode === "multi") system(config.TENANCY.OWNER_ROLE, "owner", false);
     return roles;
 }
 
@@ -125,7 +122,7 @@ async function seedRoles(dataSource: DataSource, desired: DesiredRole[], mode: "
         const row = existing.get(role.code);
         const systemFree = role.systemKey !== null && !systemTaken.has(role.systemKey);
         if (row) {
-            // A role that already exists (made by hand, or imported) becomes the system role once
+            // A role that already exists (made by hand, or imported) becomes the system role once, with the texts somebody gave it
             if (systemFree && row.system_key === null) {
                 await dataSource.query("UPDATE roles SET system_key = ?, level = ?, is_org_assignable = ? WHERE id = ? AND system_key IS NULL",
                     [role.systemKey, role.level, orgAssignable(role.systemKey, mode) ? 1 : 0, row.id]);
@@ -141,8 +138,8 @@ async function seedRoles(dataSource: DataSource, desired: DesiredRole[], mode: "
         }
         const isDefault = role.systemKey === "client" && !hasDefault;
         const result = await dataSource.query(
-            "INSERT IGNORE INTO roles (code, name, description, level, system_key, is_public, is_default, is_org_assignable, org_editable) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [role.code, role.name, role.description, role.level, role.systemKey, role.isPublic ? 1 : 0, isDefault ? 1 : 0,
+            "INSERT IGNORE INTO roles (code, name, description, texts_key, level, system_key, is_public, is_default, is_org_assignable, org_editable) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [role.code, role.name, role.description, role.systemKey, role.level, role.systemKey, role.isPublic ? 1 : 0, isDefault ? 1 : 0,
              orgAssignable(role.systemKey, mode) ? 1 : 0, role.systemKey === "client" || role.systemKey === "admin" ? 1 : 0]);
         if (Number(result?.affectedRows ?? 0) === 1) {
             created.add(role.code);

@@ -113,7 +113,7 @@ export default class OrganizationInvitationController extends ActionController {
             if (!user) {
                 return httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.DONT_EXISTS);
             }
-            const list = await this.invitations.pendingFor({ id: String(user.id), email: user.email, verified_at: user.verified_at ?? null });
+            const list = await this.invitations.pendingFor({ id: String(user.id), email: user.email, verified_at: user.verified_at ?? null }, this.textLanguage(reqHandler));
             return httpExec.successAction(list, ConstMessagesJson.MY_INVITATIONS);
         });
     }

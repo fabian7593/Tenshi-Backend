@@ -9,7 +9,7 @@ const PRICE = {
     trial_days: 7, provider_price_ids: { stripe: "price_1Abc" }, status: "active", sort_order: 0,
 };
 const PLAN = {
-    id: 3, code: "pro", name: "Pro", description: "For small teams", price: 700, price_display: "7.00", per_seat: false, currency: "USD", interval: "month", trial_days: 7,
+    id: 3, code: "pro", name: "Pro", description: "For small teams", translations: { es: { description: "Para equipos pequeños" }, ja: { name: "プロ", description: "小さなチーム向け" } }, price: 700, price_display: "7.00", per_seat: false, currency: "USD", interval: "month", trial_days: 7,
     prices: [PRICE], features: ["branding"], limits: [{ metric: "members", limit: 10, period: "lifetime" }, { metric: "exports_per_month", limit: 100, period: "month" }], credits: [{ type: "ai", credits: 100 }],
     is_default: false, is_public: true, status: "active", sort_order: 1,
 };
@@ -24,7 +24,7 @@ export const PLAN_MODULE = "PLAN";
  *
  *   GET    /plan/get_all          every plan (also archived and private) with every price   (plan.get_all)
  *   GET    /plan/get?id=          one plan                                                   (plan.get_by_id)
- *   POST   /plan/add              { code, name, description?, is_public?, is_default?, sort_order?,
+ *   POST   /plan/add              { code, name, description?, translations?, is_public?, is_default?, sort_order?,
  *                                   limits?: { metric: n }, features?: [..], credits?: { ai: n } }  (plan.create)
  *   PUT    /plan/edit?id=         the same fields but the code (which never changes)         (plan.update)
  *   POST   /plan/archive?id=      not sold any more; its subscriptions keep it                (plan.update)
@@ -56,7 +56,7 @@ class PlanRoutes extends GenericRoutes {
         this.describe("get", `${base}/get`, { summary: "One plan with every price", response: PLAN_ADMIN, responseExample: { ...PLAN, active_subscribers: 12, trial_subscribers: 3 } });
         this.describe("post", `${base}/add`, { summary: "Create a plan", body: PLAN_CREATE_BODY, example: { code: "pro", name: "Pro", description: "For small teams", is_public: true, limits: { members: 10, exports_per_month: 100 }, features: ["branding"], credits: { ai: 100 } },
                                                response: PLAN_ADMIN, responseExample: PLAN });
-        this.describe("put", `${base}/edit`, { summary: "Edit a plan (its code never changes)", body: PLAN_EDIT_BODY, example: { name: "Pro", is_public: true },
+        this.describe("put", `${base}/edit`, { summary: "Edit a plan (its code never changes)", body: PLAN_EDIT_BODY, example: { name: "Pro", translations: { es: { description: "Para equipos pequeños" } }, is_public: true },
                                               response: PLAN_ADMIN, responseExample: PLAN });
         this.describe("post", `${base}/archive`, { noBody: true, summary: "Stop selling a plan (its subscriptions keep it)", response: PLAN_ADMIN, responseExample: { ...PLAN, status: "archived" } });
         this.describe("delete", `${base}/delete`, { summary: "Delete a plan nobody used (409 otherwise: archive it)", response: DELETED, responseExample: { id: 3, deleted: true } });

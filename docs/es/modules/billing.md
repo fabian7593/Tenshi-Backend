@@ -639,6 +639,8 @@ En modo multi-tenant el cuerpo nombra la empresa (`organization_id`) en lugar de
 
 **¿Cuál elijo?** Deja `NOTIFICATIONS.BILLING_UPDATES_ENABLED` en `true` (por defecto) cuando el proveedor de pagos no manda correos propios sobre el plan (Tilopay, una transferencia manual, el proveedor falso). Ponla en `false` cuando el proveedor de pagos ya manda estos correos a tus clientes (Stripe Billing puede, desde su panel), para que nadie reciba dos. Es live: sin reiniciar. `npm run tenshi email preview` muestra cada aviso de cobro en los cinco idiomas, claro y oscuro.
 
+**Con tus palabras (2.1r.2).** Cada uno de estos textos puede ser tuyo, idioma por idioma: «¡Te damos la bienvenida! {plan} ya es tuyo» en vez de «Tu plan {plan} está activo». Cómo, con las variables de cada uno: [avisos del sistema](notifications-and-email.md#los-avisos-del-sistema-con-tu-propio-texto-21r2).
+
 | Archivo | Qué mirar |
 |------|-----------------|
 | `test/integration/SubscriptionComplimentary.test.ts` | las tres formas, nunca se cobra, el fin al plan por defecto, el caso de la agencia |
@@ -738,6 +740,31 @@ Los dos son estándar de la industria: GitHub, Slack, Notion y Google Workspace 
 | `test/unit/SeatPricing.test.ts` | el total, el cupón sobre el total, cuándo un precio puede ser por asiento, la línea del recibo en los cinco idiomas |
 | `test/unit/ChangeDecision.test.ts` | el ejemplo de los asientos agregados (7.00 hoy, misma fecha), subir dos veces, el último minuto de un periodo, los meses de 28 y 31 días, una moneda sin decimales y el periodo siguiente ya pagado |
 | `test/e2e/SeatBilling.e2e.test.ts` | toda la vida: comprar 3, la 4.ª persona recibe `402`, subir a 5, bajar (`409`, programado, deshecho), las renovaciones, los recibos, el cupón, las métricas, una prueba, una cortesía, una agencia |
+
+### 3.13 Los planes en el idioma de cada cliente, y la vuelta a su dominio (2.1r.2)
+
+**Los planes.** Escribes el plan una vez. Si vendes en más idiomas, agrega los otros en el mismo plan:
+
+```bash
+curl -X POST http://localhost:3000/plan/add ... \
+  -d '{ "code": "team", "name": "Team", "description": "For teams that grow.",
+        "translations": { "es": { "name": "Equipo", "description": "Para equipos que crecen." } } }'
+```
+
+Un cliente que lee en español ve **Equipo** en la lista de precios, en su suscripción, en la página donde paga, en los correos y en el recibo. Los demás ven **Team**. El cliente nunca recibe `translations`, solo el texto ya elegido; la consola recibe los dos, para editarlos. Los tres planes de ejemplo vienen en los cinco idiomas. Las reglas de una edición, y cuándo vale la pena traducir: [Idiomas](i18n.md#tus-planes-paquetes-y-acciones-en-varios-idiomas-21r2).
+
+**La vuelta.** Un cliente que trabaja en su propio dominio (`app.acme.com`) paga en la página de Stripe. Sin ayuda volvería a tu dominio principal, donde no tiene sesión. El front end dice dónde está con `return_host`:
+
+```json
+{ "plan_code": "team", "provider": "stripe", "flow": "redirect", "return_host": "app.acme.com" }
+```
+
+Es opcional al comprar, renovar, cambiar el plan, los asientos y los paquetes de créditos. Solo cuenta si ese host abre la empresa activa en ese momento; si no, el cliente paga igual y vuelve al dominio principal. Los detalles: [multi-tenant 3.9](multi-tenant.md#39-dominio-propio-21q).
+
+| Archivo | Qué mirar |
+|------|-----------------|
+| `test/e2e/Translations.e2e.test.ts` | los planes, paquetes y acciones en cada idioma, la consola con el original, el recibo que conserva su texto |
+| `test/e2e/ReturnHost.e2e.test.ts` | cada pago vuelve al dominio de la empresa; al de otra empresa, a uno inventado o a uno que dejó de funcionar, nunca |
 
 ## 4. Por qué se hizo así
 

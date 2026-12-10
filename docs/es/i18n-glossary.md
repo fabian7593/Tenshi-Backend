@@ -2,7 +2,7 @@
 
 > English: [original](../en/i18n-glossary.md) · Guía: [Idiomas (i18n)](modules/i18n.md)
 
-Las palabras del producto, las mismas en la web, los correos, los recibos y los avisos. Quien traduce (persona o IA) usa estas y nunca inventa otra palabra para la misma cosa. Los nombres de los planes y los textos que escribe un SaaS (sus notificaciones, sus páginas legales) son datos: Tenshi nunca los traduce.
+Las palabras del producto, las mismas en la web, los correos, los recibos y los avisos. Quien traduce (persona o IA) usa estas y nunca inventa otra palabra para la misma cosa. Los nombres de los planes y los textos que escribe un SaaS (sus notificaciones, sus páginas legales) son datos: Tenshi nunca los traduce. El dueño del SaaS escribe las versiones que quiere ([cómo](modules/i18n.md#tus-planes-paquetes-y-acciones-en-varios-idiomas-21r2)). Los roles que trae Tenshi sí están en este glosario: se llaman igual en todas las pantallas.
 
 **Tono**
 

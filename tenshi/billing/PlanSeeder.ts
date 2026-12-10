@@ -10,6 +10,7 @@ import { isCurrencyCode, isMinorAmount } from "tenshi/payments/Money";
 import { getPlanCatalog } from "tenshi/billing/PlanCatalog";
 import { PLAN_CODE } from "tenshi/billing/Plans";
 import { isMultiTenant } from "tenshi/tenancy/Tenancy";
+import type { Translations } from "tenshi/i18n/Translations";
 
 /*
     The plans the database starts with (module billing). It runs at every start (and in
@@ -35,6 +36,11 @@ export interface LegacyPlan {
     FEATURES?: unknown; LIMITS?: unknown; PROVIDER_PRICE_IDS?: unknown; PUBLIC?: unknown;
 }
 
+/** A sample plan: the shape of the old catalog, and its texts in the other languages (the original is in English). */
+export interface SamplePlan extends LegacyPlan {
+    TRANSLATIONS: Translations;
+}
+
 /** What the seed did. */
 export interface PlanSeedResult {
     imported: string[];
@@ -53,25 +59,44 @@ export interface SamplePlanOptions {
 
 /**
  * The sample plans of a new database: neutral examples a project renames or replaces (exports_per_month is a sample quota, see
- * POST /examples/quota/export). The members limit (the seats) only in multi-tenant mode; the plan "agency" only with the agency shape.
+ * POST /examples/quota/export), with their texts in the five languages (the name "Pro" is the same word in all of them). The members limit
+ * (the seats) only in multi-tenant mode; the plan "agency" only with the agency shape.
  */
-export function samplePlans(options: SamplePlanOptions): Record<string, LegacyPlan> {
+export function samplePlans(options: SamplePlanOptions): Record<string, SamplePlan> {
     const seats = (members: number): Record<string, number> => (options.multiTenant ? { members } : {});
-    const plans: Record<string, LegacyPlan> = {
+    const plans: Record<string, SamplePlan> = {
         free: { NAME: "Free", DESCRIPTION: "Try it for free", PRICE: 0, CURRENCY: "USD", INTERVAL: "month",
-                LIMITS: { ...seats(2), exports_per_month: 5 } },
+                LIMITS: { ...seats(2), exports_per_month: 5 },
+                TRANSLATIONS: {
+                    es: { name: "Gratis", description: "Pruébalo sin pagar" },
+                    "pt-BR": { name: "Grátis", description: "Experimente sem pagar" },
+                    "zh-CN": { name: "免费版", description: "免费试用，无需付款" },
+                    ja: { name: "無料", description: "無料でお試しください" },
+                } },
         pro: { NAME: "Pro", DESCRIPTION: "For a growing team, with your brand", PRICE: 700, CURRENCY: "USD", INTERVAL: "month",
-               FEATURES: ["branding"], LIMITS: { ...seats(10), exports_per_month: 100 } },
+               FEATURES: ["branding"], LIMITS: { ...seats(10), exports_per_month: 100 },
+               TRANSLATIONS: {
+                   es: { description: "Para un equipo que crece, con tu marca" },
+                   "pt-BR": { description: "Para uma equipe em crescimento, com a sua marca" },
+                   "zh-CN": { description: "适合成长中的团队，使用你自己的品牌" },
+                   ja: { description: "成長中のチーム向け。自社ブランドで使えます" },
+               } },
     };
     if (options.multiTenant && options.subAccounts) {
         plans.agency = { NAME: "Agency", DESCRIPTION: "Client workspaces under your own brand", PRICE: 2900, CURRENCY: "USD", INTERVAL: "month",
-                         FEATURES: ["branding", "white_label"], LIMITS: { members: 10, client_workspaces: 3, exports_per_month: 500 } };
+                         FEATURES: ["branding", "white_label"], LIMITS: { members: 10, client_workspaces: 3, exports_per_month: 500 },
+                         TRANSLATIONS: {
+                             es: { name: "Agencia", description: "Espacios de cliente con tu propia marca" },
+                             "pt-BR": { name: "Agência", description: "Espaços do cliente com a sua própria marca" },
+                             "zh-CN": { name: "代理机构", description: "以你自己的品牌管理客户空间" },
+                             ja: { name: "エージェンシー", description: "自社ブランドのクライアントスペース" },
+                         } };
     }
     return plans;
 }
 
 /** The sample plans for the configuration that runs now. */
-function samplePlansNow(): Record<string, LegacyPlan> {
+function samplePlansNow(): Record<string, SamplePlan> {
     const multiTenant = isMultiTenant();
     return samplePlans({ multiTenant, subAccounts: multiTenant && ConfigManager.getInstance().getConfig().TENANCY.SUB_ACCOUNTS === true });
 }
@@ -106,10 +131,10 @@ export function readConfigFile(file: string = ConfigManager.getInstance().getCon
     }
 }
 
-/** Writes one plan (with its price, limits and features) of the old shape. */
-async function insertPlan(manager: EntityManager, code: string, plan: LegacyPlan, isDefault: boolean, order: number): Promise<void> {
+/** Writes one plan (with its price, limits and features) of the old shape; [translations] only for a sample plan. */
+async function insertPlan(manager: EntityManager, code: string, plan: LegacyPlan, isDefault: boolean, order: number, translations: Translations | null = null): Promise<void> {
     const saved = await manager.save(Plan, Object.assign(new Plan(), {
-        code, name: String(plan.NAME ?? code).slice(0, 150) || code, description: plan.DESCRIPTION ? String(plan.DESCRIPTION).slice(0, 500) : null,
+        code, name: String(plan.NAME ?? code).slice(0, 150) || code, description: plan.DESCRIPTION ? String(plan.DESCRIPTION).slice(0, 500) : null, translations,
         is_public: plan.PUBLIC !== false && plan.PUBLIC !== "false", is_default: isDefault, sort_order: order, status: "active",
     }));
     const amount = Number(plan.PRICE ?? 0);
@@ -161,7 +186,7 @@ export async function seedPlans(dataSource: DataSource, rawConfig: any = readCon
                 }
             } else if (existing.size === 0) {
                 for (const [code, plan] of Object.entries(samplePlansNow())) {
-                    await insertPlan(runner.manager, code, plan, code === "free", order++);
+                    await insertPlan(runner.manager, code, plan, code === "free", order++, plan.TRANSLATIONS);
                     result.sample.push(code);
                 }
             }

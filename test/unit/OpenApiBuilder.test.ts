@@ -102,7 +102,8 @@ class ItemRoutes extends GenericRoutes {
 
         // A route without a DTO that names the fields it requires
         this.router.post('/items/tag', (req: Request, res: Response) => {
-            controller().tag(new RequestHandlerBuilder(res, req).setMethod('tag').setRequiredFiles([req.body.label]).build());
+            controller().tag(new RequestHandlerBuilder(res, req).setMethod('tag').setRequiredFiles([req.body.label])
+                .setRegexValidation([['LANGUAGE_MAX_LENGHT_REGEX', req.body.language as string]]).build());
         });
         this.router.get('/items/public', (_req: Request, _res: Response) => undefined);
         this.router.get('/items/:id', (req: Request, res: Response) => { controller().one(new RequestHandlerBuilder(res, req).setMethod('one').build()); });
@@ -243,6 +244,17 @@ describe('the OpenAPI document of made-up routes', () => {
         expect(doc.paths['/items/delete'].delete['x-permission']).toBe('item.delete');
     });
 
+    it('names the resource for people: the schema, its plural and the summary of the generic routes', () => {
+        expect(doc.components.schemas.TestItem).toEqual(expect.objectContaining({ title: 'Test item', 'x-title-plural': 'Test items' }));
+        expect(doc.paths['/items/get_all'].get.summary).toBe('List the test items');
+        expect(doc.paths['/items/get'].get.summary).toBe('Get one test item by its id');
+        expect(doc.paths['/items/add'].post.summary).toBe('Create a new test item');
+        expect(doc.paths['/items/edit_multiple_by_ids'].patch.summary).toBe('Edit several test items with the same changes');
+        // What the route says wins, and a route without a resource keeps its method and path
+        expect(doc.paths['/items/upload'].post.summary).toBe('Upload');
+        expect(doc.paths['/items/tag'].post.summary).toBe('POST /items/tag');
+    });
+
     it('types the entity schemas from the columns: required, nullable, lengths, only the fields the DTO reads or answers', () => {
         const entity = doc.components.schemas.TestItem;
         expect(entity.properties.code).toEqual({ type: 'string', maxLength: 100 });
@@ -316,7 +328,8 @@ describe('the OpenAPI document of made-up routes', () => {
 
     it('documents the fields a route requires even when it has no DTO, and a route with nothing declared', () => {
         expect(doc.paths['/items/tag'].post.requestBody.content['application/json'].schema).toEqual({
-            type: 'object', properties: { label: {} }, required: ['label'],
+            // A field with a rule of regex.json is in the body, required or not
+            type: 'object', properties: { label: {}, language: { type: 'string', pattern: expect.any(String) } }, required: ['label'],
         });
         const open = doc.paths['/items/{id}'].get;
         expect(open).not.toHaveProperty('requestBody');

@@ -354,7 +354,7 @@
     "/ai_credit_rate/delete": {
       "delete": {
         "operationId": "deleteAiCreditRateDelete",
-        "summary": "DELETE /ai_credit_rate/delete",
+        "summary": "Delete one AI credit rate",
         "tags": [
           "credits"
         ],
@@ -406,7 +406,7 @@
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z"
                   },
-                  "info": "DELETE /ai_credit_rate/delete"
+                  "info": "Delete one AI credit rate"
                 }
               }
             }
@@ -560,7 +560,7 @@
     "/ai_credit_rate/get": {
       "get": {
         "operationId": "getAiCreditRateGet",
-        "summary": "GET /ai_credit_rate/get",
+        "summary": "Get one AI credit rate by its id",
         "tags": [
           "credits"
         ],
@@ -612,7 +612,7 @@
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z"
                   },
-                  "info": "GET /ai_credit_rate/get"
+                  "info": "Get one AI credit rate by its id"
                 }
               }
             }
@@ -636,7 +636,7 @@
     "/ai_credit_rate/get_all": {
       "get": {
         "operationId": "getAiCreditRateGetAll",
-        "summary": "GET /ai_credit_rate/get_all",
+        "summary": "List the AI credit rates",
         "tags": [
           "credits"
         ],
@@ -688,7 +688,7 @@
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z"
                   },
-                  "info": "GET /ai_credit_rate/get_all"
+                  "info": "List the AI credit rates"
                 }
               }
             }
@@ -5084,7 +5084,7 @@
     "/coupon/delete": {
       "delete": {
         "operationId": "deleteCouponDelete",
-        "summary": "DELETE /coupon/delete",
+        "summary": "Delete one coupon",
         "tags": [
           "billing"
         ],
@@ -5146,7 +5146,7 @@
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z"
                   },
-                  "info": "DELETE /coupon/delete"
+                  "info": "Delete one coupon"
                 }
               }
             }
@@ -5341,7 +5341,7 @@
     "/coupon/get": {
       "get": {
         "operationId": "getCouponGet",
-        "summary": "GET /coupon/get",
+        "summary": "Get one coupon by its id",
         "tags": [
           "billing"
         ],
@@ -5403,7 +5403,7 @@
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z"
                   },
-                  "info": "GET /coupon/get"
+                  "info": "Get one coupon by its id"
                 }
               }
             }
@@ -5626,7 +5626,7 @@
     "/credit_action_price/edit": {
       "put": {
         "operationId": "putCreditActionPriceEdit",
-        "summary": "Change the price, the name or whether an action is active (its code never changes)",
+        "summary": "Change the price, the texts or whether an action is active (its code never changes)",
         "tags": [
           "credits"
         ],
@@ -5661,7 +5661,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 150,
-                    "description": "What the screens show"
+                    "description": "What the screens show (the original: the one of who has no translation)"
                   },
                   "description": {
                     "type": [
@@ -5669,6 +5669,36 @@
                       "null"
                     ],
                     "maxLength": 500
+                  },
+                  "translations": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 150
+                        },
+                        "description": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 500
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "description": "language -> its texts, for example { \"es\": { \"name\": \"Equipo\" } }. Only what is sent changes: an empty text (or null) removes that translation, null in a language removes the language and null for everything removes them all. Only the languages that are on (GET /app/capabilities); anything else answers 400 with data.errors (translations.es.name)"
                   },
                   "is_active": {
                     "type": "boolean",
@@ -5726,13 +5756,19 @@
                     "code": "export_pdf",
                     "name": "Export to PDF",
                     "description": "A report as a PDF file",
+                    "translations": {
+                      "es": {
+                        "name": "Exportar a PDF",
+                        "description": "Un informe en un archivo PDF"
+                      }
+                    },
                     "credits": 8,
                     "is_active": true,
                     "declared": true,
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z"
                   },
-                  "info": "Change the price, the name or whether an action is active (its code never changes)"
+                  "info": "Change the price, the texts or whether an action is active (its code never changes)"
                 }
               }
             }
@@ -5810,6 +5846,12 @@
                     "code": "export_pdf",
                     "name": "Export to PDF",
                     "description": "A report as a PDF file",
+                    "translations": {
+                      "es": {
+                        "name": "Exportar a PDF",
+                        "description": "Un informe en un archivo PDF"
+                      }
+                    },
                     "credits": 5,
                     "is_active": true,
                     "declared": true,
@@ -5888,6 +5930,12 @@
                       "code": "export_pdf",
                       "name": "Export to PDF",
                       "description": "A report as a PDF file",
+                      "translations": {
+                        "es": {
+                          "name": "Exportar a PDF",
+                          "description": "Un informe en un archivo PDF"
+                        }
+                      },
                       "credits": 5,
                       "is_active": true,
                       "declared": true,
@@ -5940,7 +5988,30 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 150,
-                    "description": "The name people see"
+                    "description": "The name people see (the original: the one of who has no translation)"
+                  },
+                  "translations": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 150
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "description": "language -> its texts, for example { \"es\": { \"name\": \"Equipo\" } }. Only what is sent changes: an empty text (or null) removes that translation, null in a language removes the language and null for everything removes them all. Only the languages that are on (GET /app/capabilities); anything else answers 400 with data.errors (translations.es.name)"
                   },
                   "credits": {
                     "type": "integer",
@@ -5970,6 +6041,14 @@
               },
               "example": {
                 "name": "500 credits",
+                "translations": {
+                  "es": {
+                    "name": "500 créditos"
+                  },
+                  "ja": {
+                    "name": "500 クレジット"
+                  }
+                },
                 "credits": 500,
                 "price": 1500,
                 "currency": "USD",
@@ -6001,7 +6080,7 @@
                       "$ref": "#/components/schemas/ApiStatus"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/CreditPack"
+                      "$ref": "#/components/schemas/CreditPackAdmin"
                     },
                     "info": {
                       "type": [
@@ -6018,13 +6097,21 @@
                     "http_code": 200
                   },
                   "data": {
-                    "id": 0,
-                    "name": "<name>",
-                    "credits": 0,
-                    "price": 0,
-                    "currency": "<currency>",
-                    "is_active": false,
-                    "sort_order": 0,
+                    "id": 1,
+                    "name": "500 credits",
+                    "translations": {
+                      "es": {
+                        "name": "500 créditos"
+                      },
+                      "ja": {
+                        "name": "500 クレジット"
+                      }
+                    },
+                    "credits": 500,
+                    "price": 1500,
+                    "currency": "USD",
+                    "is_active": true,
+                    "sort_order": 1,
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z"
                   },
@@ -6055,7 +6142,7 @@
     "/credit_pack/delete": {
       "delete": {
         "operationId": "deleteCreditPackDelete",
-        "summary": "DELETE /credit_pack/delete",
+        "summary": "Delete one credit pack",
         "tags": [
           "credits"
         ],
@@ -6106,9 +6193,10 @@
                     "is_active": false,
                     "sort_order": 0,
                     "created_date": "2026-01-01T00:00:00.000Z",
-                    "updated_date": "2026-01-01T00:00:00.000Z"
+                    "updated_date": "2026-01-01T00:00:00.000Z",
+                    "translations": null
                   },
-                  "info": "DELETE /credit_pack/delete"
+                  "info": "Delete one credit pack"
                 }
               }
             }
@@ -6160,7 +6248,30 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 150,
-                    "description": "The name people see"
+                    "description": "The name people see (the original: the one of who has no translation)"
+                  },
+                  "translations": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 150
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "description": "language -> its texts, for example { \"es\": { \"name\": \"Equipo\" } }. Only what is sent changes: an empty text (or null) removes that translation, null in a language removes the language and null for everything removes them all. Only the languages that are on (GET /app/capabilities); anything else answers 400 with data.errors (translations.es.name)"
                   },
                   "is_active": {
                     "type": "boolean",
@@ -6174,7 +6285,11 @@
                 }
               },
               "example": {
-                "is_active": false
+                "translations": {
+                  "es": {
+                    "name": "500 créditos"
+                  }
+                }
               }
             }
           }
@@ -6201,7 +6316,7 @@
                       "$ref": "#/components/schemas/ApiStatus"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/CreditPack"
+                      "$ref": "#/components/schemas/CreditPackAdmin"
                     },
                     "info": {
                       "type": [
@@ -6218,13 +6333,21 @@
                     "http_code": 200
                   },
                   "data": {
-                    "id": 0,
-                    "name": "<name>",
-                    "credits": 0,
-                    "price": 0,
-                    "currency": "<currency>",
-                    "is_active": false,
-                    "sort_order": 0,
+                    "id": 1,
+                    "name": "500 credits",
+                    "translations": {
+                      "es": {
+                        "name": "500 créditos"
+                      },
+                      "ja": {
+                        "name": "500 クレジット"
+                      }
+                    },
+                    "credits": 500,
+                    "price": 1500,
+                    "currency": "USD",
+                    "is_active": true,
+                    "sort_order": 1,
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z"
                   },
@@ -6259,7 +6382,7 @@
     "/credit_pack/get": {
       "get": {
         "operationId": "getCreditPackGet",
-        "summary": "GET /credit_pack/get",
+        "summary": "One pack of credits (admin)",
         "tags": [
           "credits"
         ],
@@ -6285,7 +6408,7 @@
                       "$ref": "#/components/schemas/ApiStatus"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/CreditPack"
+                      "$ref": "#/components/schemas/CreditPackAdmin"
                     },
                     "info": {
                       "type": [
@@ -6302,17 +6425,25 @@
                     "http_code": 200
                   },
                   "data": {
-                    "id": 0,
-                    "name": "<name>",
-                    "credits": 0,
-                    "price": 0,
-                    "currency": "<currency>",
-                    "is_active": false,
-                    "sort_order": 0,
+                    "id": 1,
+                    "name": "500 credits",
+                    "translations": {
+                      "es": {
+                        "name": "500 créditos"
+                      },
+                      "ja": {
+                        "name": "500 クレジット"
+                      }
+                    },
+                    "credits": 500,
+                    "price": 1500,
+                    "currency": "USD",
+                    "is_active": true,
+                    "sort_order": 1,
                     "created_date": "2026-01-01T00:00:00.000Z",
                     "updated_date": "2026-01-01T00:00:00.000Z"
                   },
-                  "info": "GET /credit_pack/get"
+                  "info": "One pack of credits (admin)"
                 }
               }
             }
@@ -6336,7 +6467,7 @@
     "/credit_pack/get_all": {
       "get": {
         "operationId": "getCreditPackGetAll",
-        "summary": "GET /credit_pack/get_all",
+        "summary": "Every pack of credits, also the ones off sale (admin)",
         "tags": [
           "credits"
         ],
@@ -6362,7 +6493,10 @@
                       "$ref": "#/components/schemas/ApiStatus"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/CreditPack"
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CreditPackAdmin"
+                      }
                     },
                     "info": {
                       "type": [
@@ -6378,18 +6512,28 @@
                     "message": "Success",
                     "http_code": 200
                   },
-                  "data": {
-                    "id": 0,
-                    "name": "<name>",
-                    "credits": 0,
-                    "price": 0,
-                    "currency": "<currency>",
-                    "is_active": false,
-                    "sort_order": 0,
-                    "created_date": "2026-01-01T00:00:00.000Z",
-                    "updated_date": "2026-01-01T00:00:00.000Z"
-                  },
-                  "info": "GET /credit_pack/get_all"
+                  "data": [
+                    {
+                      "id": 1,
+                      "name": "500 credits",
+                      "translations": {
+                        "es": {
+                          "name": "500 créditos"
+                        },
+                        "ja": {
+                          "name": "500 クレジット"
+                        }
+                      },
+                      "credits": 500,
+                      "price": 1500,
+                      "currency": "USD",
+                      "is_active": true,
+                      "sort_order": 1,
+                      "created_date": "2026-01-01T00:00:00.000Z",
+                      "updated_date": "2026-01-01T00:00:00.000Z"
+                    }
+                  ],
+                  "info": "Every pack of credits, also the ones off sale (admin)"
                 }
               }
             }
@@ -7000,7 +7144,7 @@
     "/Document/delete": {
       "delete": {
         "operationId": "deleteDocumentDelete",
-        "summary": "DELETE /Document/delete",
+        "summary": "Delete one document",
         "tags": [
           "document"
         ],
@@ -7070,7 +7214,7 @@
                     "is_public": false,
                     "created_date": "2026-01-01T00:00:00.000Z"
                   },
-                  "info": "DELETE /Document/delete"
+                  "info": "Delete one document"
                 }
               }
             }
@@ -7310,7 +7454,7 @@
     "/Document/get_all": {
       "get": {
         "operationId": "getDocumentGetAll",
-        "summary": "GET /Document/get_all",
+        "summary": "List the documents",
         "tags": [
           "document"
         ],
@@ -7494,7 +7638,7 @@
                       "created_date": "2026-01-01T00:00:00.000Z"
                     }
                   ],
-                  "info": "GET /Document/get_all",
+                  "info": "List the documents",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -7528,7 +7672,7 @@
     "/Document/get_by_code": {
       "get": {
         "operationId": "getDocumentGetByCode",
-        "summary": "GET /Document/get_by_code",
+        "summary": "Get one document by its code",
         "tags": [
           "document"
         ],
@@ -7585,7 +7729,7 @@
                     "is_public": false,
                     "created_date": "2026-01-01T00:00:00.000Z"
                   },
-                  "info": "GET /Document/get_by_code"
+                  "info": "Get one document by its code"
                 }
               }
             }
@@ -7609,7 +7753,7 @@
     "/Document/get_by_filters": {
       "get": {
         "operationId": "getDocumentGetByFilters",
-        "summary": "GET /Document/get_by_filters",
+        "summary": "Find documents by filters",
         "tags": [
           "document"
         ],
@@ -7753,7 +7897,7 @@
                       "created_date": "2026-01-01T00:00:00.000Z"
                     }
                   ],
-                  "info": "GET /Document/get_by_filters",
+                  "info": "Find documents by filters",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -8745,7 +8889,7 @@
         "tags": [
           "credits"
         ],
-        "description": "The price is reserved before the work and charged when the answer is < 400; a failure gives it back. Answers 402 with data { reason: \"insufficient_credits\", action, credits } when the owner has not enough.",
+        "description": "The price is reserved before the work and charged when the answer is < 400; a failure gives it back. Answers 402 with data { reason: \"insufficient_credits\", action, credits, available } when the owner has not enough: credits is what the action costs, available what the owner has.",
         "security": [
           {
             "bearerAuth": [],
@@ -10161,7 +10305,7 @@
     "/Log/add": {
       "post": {
         "operationId": "postLogAdd",
-        "summary": "POST /Log/add",
+        "summary": "Create a new log",
         "tags": [
           "logs"
         ],
@@ -10251,7 +10395,7 @@
                     "ip_address": "<ip_address>",
                     "user_id": "<user_id>"
                   },
-                  "info": "POST /Log/add"
+                  "info": "Create a new log"
                 }
               }
             }
@@ -10279,7 +10423,7 @@
     "/Log/get_by_filters": {
       "get": {
         "operationId": "getLogGetByFilters",
-        "summary": "GET /Log/get_by_filters",
+        "summary": "Find logs by filters",
         "tags": [
           "logs"
         ],
@@ -10335,7 +10479,7 @@
                     "ip_address": "<ip_address>",
                     "user_id": "<user_id>"
                   },
-                  "info": "GET /Log/get_by_filters"
+                  "info": "Find logs by filters"
                 }
               }
             }
@@ -12687,6 +12831,10 @@
                   },
                   "manual_method": {
                     "type": "string"
+                  },
+                  "return_host": {
+                    "type": "string",
+                    "description": "Where the customer comes back after the provider's page: the address the app is open at (location.host), when it is the custom domain of the company. It only counts while that domain opens the active company (the rule of GET /me/organizations/by-domain); any other text is ignored, never an error, and the customer comes back to the main domain. Added in 2.1r.2"
                   }
                 }
               },
@@ -13679,6 +13827,101 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/organizations/by-domain": {
+      "get": {
+        "operationId": "getMeOrganizationsByDomain",
+        "summary": "The organizations of the user that open at a host (a custom domain)",
+        "tags": [
+          "organizations"
+        ],
+        "description": "The rows of GET /me/organizations, with the same values, of the company whose custom domain is host and of the client workspaces that company's brand covers now. An empty list: the domain works and the person has no company there (a workspace handed over has left it). The answer never says whose domain it is nor that there is an agency. The same 404 (reason not_found) as GET /public/branding/by-domain when the host opens no company, whatever the reason. The client workspaces an agency team enters are in GET /me/client_workspaces. A port in host is ignored. Never cached (Cache-Control: private, no-store).",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The host of the request (app.acme.com)"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MyOrganization"
+                      }
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": [
+                    {
+                      "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70",
+                      "name": "Example Inc.",
+                      "role_code": "member",
+                      "role_name": "Member",
+                      "last_used_at": "2026-12-01T09:00:00.000Z",
+                      "current": true,
+                      "status": "active",
+                      "suspended_reason": null,
+                      "kind": "standard",
+                      "agency": null,
+                      "paused": false
+                    }
+                  ],
+                  "info": "The organizations of the user that open at a host (a custom domain)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
           },
           "401": {
             "$ref": "#/components/responses/Error401"
@@ -15966,6 +16209,10 @@
                   "manual_method": {
                     "type": "string",
                     "description": "For a provider that is paid by hand (a bank transfer)"
+                  },
+                  "return_host": {
+                    "type": "string",
+                    "description": "Where the customer comes back after the provider's page: the address the app is open at (location.host), when it is the custom domain of the company. It only counts while that domain opens the active company (the rule of GET /me/organizations/by-domain); any other text is ignored, never an error, and the customer comes back to the main domain. Added in 2.1r.2"
                   }
                 }
               },
@@ -16266,6 +16513,10 @@
                   "manual_method": {
                     "type": "string",
                     "description": "For a provider that is paid by hand (a bank transfer)"
+                  },
+                  "return_host": {
+                    "type": "string",
+                    "description": "Where the customer comes back after the provider's page: the address the app is open at (location.host), when it is the custom domain of the company. It only counts while that domain opens the active company (the rule of GET /me/organizations/by-domain); any other text is ignored, never an error, and the customer comes back to the main domain. Added in 2.1r.2"
                   }
                 }
               },
@@ -16777,6 +17028,10 @@
                     "type": "string",
                     "description": "For a provider that is paid by hand (a bank transfer)"
                   },
+                  "return_host": {
+                    "type": "string",
+                    "description": "Where the customer comes back after the provider's page: the address the app is open at (location.host), when it is the custom domain of the company. It only counts while that domain opens the active company (the rule of GET /me/organizations/by-domain); any other text is ignored, never an error, and the customer comes back to the main domain. Added in 2.1r.2"
+                  },
                   "coupon_code": {
                     "type": "string",
                     "description": "A coupon to redeem with this request; the same Idempotency-Key never redeems twice"
@@ -17038,6 +17293,10 @@
                   "manual_method": {
                     "type": "string",
                     "description": "For a provider that is paid by hand (a bank transfer)"
+                  },
+                  "return_host": {
+                    "type": "string",
+                    "description": "Where the customer comes back after the provider's page: the address the app is open at (location.host), when it is the custom domain of the company. It only counts while that domain opens the active company (the rule of GET /me/organizations/by-domain); any other text is ignored, never an error, and the customer comes back to the main domain. Added in 2.1r.2"
                   }
                 }
               },
@@ -17365,7 +17624,7 @@
         "tags": [
           "notification"
         ],
-        "description": "A new code makes a notification, in language (the default one when it is missing). A code that exists makes its version in another language: each person gets the version of its language, else the one of the default language, else the oldest. A new version takes type, required_send_email and email_template from the notification (they are the same in every version), and action_url when it is not sent. 409 version_exists when the code already has that language; 400 invalid_language when the language is not an active one.",
+        "description": "A new code makes a notification, in language (the default one when it is missing). A code that exists makes its version in another language: each person gets the version of its language, else the one of the default language, else the oldest. A new version takes type, required_send_email and email_template from the notification (they are the same in every version), and action_url when it is not sent. The code of the refusal is in data.reason: 409 version_exists (the code already has that language: edit that version), 400 invalid_language (not an active language), 400 invalid_type (not one of NOTIFICATIONS.TYPES) and 400 system_notification (a notice of the system has its versions since the start).",
         "requestBody": {
           "required": true,
           "content": {
@@ -17389,6 +17648,7 @@
                 "code": "PASSWORD_CHANGED",
                 "subject": "Your password was changed",
                 "email_message": "We changed the password of your account.",
+                "language": "en",
                 "type": "SECURITY",
                 "notification_message": "Your password was changed",
                 "another_message": "If it was not you, contact support.",
@@ -17455,6 +17715,14 @@
                     "language": "en",
                     "text_from_email_message_json": false,
                     "is_system": false,
+                    "customized": false,
+                    "editable": false,
+                    "variables": [
+                      {
+                        "name": "plan",
+                        "example": "Pro"
+                      }
+                    ],
                     "created_date": "2026-01-15T10:30:00.000Z"
                   },
                   "info": "Write a notification, or add its version in another language"
@@ -17470,6 +17738,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
           },
           "429": {
             "$ref": "#/components/responses/Error429"
@@ -17489,7 +17760,7 @@
         "tags": [
           "notification"
         ],
-        "description": "Deleting the last version deletes the notification. A notification of the system keeps at least one version (400 system_notification).",
+        "description": "Deleting the last version deletes the notification. A notification of the system keeps at least one version, and a notice of the system is never deleted (400 system_notification): its original text comes back with POST /Notification/restore.",
         "parameters": [
           {
             "name": "id",
@@ -17556,6 +17827,14 @@
                     "language": "en",
                     "text_from_email_message_json": false,
                     "is_system": false,
+                    "customized": false,
+                    "editable": false,
+                    "variables": [
+                      {
+                        "name": "plan",
+                        "example": "Pro"
+                      }
+                    ],
                     "created_date": "2026-01-15T10:30:00.000Z"
                   },
                   "info": "Delete one version of a notification (?id=)"
@@ -17593,7 +17872,7 @@
         "tags": [
           "notification"
         ],
-        "description": "Only the fields sent change. type, required_send_email and email_template change in every version of the notification. The code never changes.",
+        "description": "Only the fields sent change. type, required_send_email and email_template change in every version of the notification. The code never changes (400 code_immutable). language moves the version to another language: 400 invalid_language when it is not an active one, 409 version_exists when another version has it; those codes come in data.reason. A notice of the system (customized is not null) only changes its subject, email_message and notification_message, with the variables of its field variables: from then on that text goes out to whoever reads that language. Any other change is a 400 with one entry per field in data.errors: params.reason not_editable (the code decides that field) or unknown_variable (params.variable is the wrong one, params.allowed the valid ones). With editable: false every change is a 400 not_editable.",
         "parameters": [
           {
             "name": "id",
@@ -17684,6 +17963,14 @@
                     "language": "en",
                     "text_from_email_message_json": false,
                     "is_system": false,
+                    "customized": false,
+                    "editable": false,
+                    "variables": [
+                      {
+                        "name": "plan",
+                        "example": "Pro"
+                      }
+                    ],
                     "created_date": "2026-01-15T10:30:00.000Z"
                   },
                   "info": "Edit one version of a notification (?id=)"
@@ -17703,6 +17990,9 @@
           "404": {
             "$ref": "#/components/responses/Error404"
           },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
           "429": {
             "$ref": "#/components/responses/Error429"
           },
@@ -17717,7 +18007,7 @@
     "/Notification/get": {
       "get": {
         "operationId": "getNotificationGet",
-        "summary": "GET /Notification/get",
+        "summary": "Get one notification by its id",
         "tags": [
           "notification"
         ],
@@ -17787,9 +18077,17 @@
                     "language": "en",
                     "text_from_email_message_json": false,
                     "is_system": false,
+                    "customized": false,
+                    "editable": false,
+                    "variables": [
+                      {
+                        "name": "plan",
+                        "example": "Pro"
+                      }
+                    ],
                     "created_date": "2026-01-15T10:30:00.000Z"
                   },
-                  "info": "GET /Notification/get"
+                  "info": "Get one notification by its id"
                 }
               }
             }
@@ -17820,7 +18118,7 @@
     "/Notification/get_all": {
       "get": {
         "operationId": "getNotificationGetAll",
-        "summary": "GET /Notification/get_all",
+        "summary": "List the notifications",
         "tags": [
           "notification"
         ],
@@ -17994,10 +18292,18 @@
                       "language": "en",
                       "text_from_email_message_json": false,
                       "is_system": false,
+                      "customized": false,
+                      "editable": false,
+                      "variables": [
+                        {
+                          "name": "plan",
+                          "example": "Pro"
+                        }
+                      ],
                       "created_date": "2026-01-15T10:30:00.000Z"
                     }
                   ],
-                  "info": "GET /Notification/get_all",
+                  "info": "List the notifications",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -18116,6 +18422,14 @@
                     "language": "en",
                     "text_from_email_message_json": false,
                     "is_system": false,
+                    "customized": false,
+                    "editable": false,
+                    "variables": [
+                      {
+                        "name": "plan",
+                        "example": "Pro"
+                      }
+                    ],
                     "created_date": "2026-01-15T10:30:00.000Z"
                   },
                   "info": "A notification by its code, in one language"
@@ -18142,6 +18456,117 @@
         "x-role-module": "NOTIFICATION"
       }
     },
+    "/Notification/restore": {
+      "post": {
+        "operationId": "postNotificationRestore",
+        "summary": "Put back the original text of a notice of the system (?id=)",
+        "tags": [
+          "notification"
+        ],
+        "description": "The version goes out with the text of Tenshi again, as if nobody had changed it. 400 no_original_text for a notification somebody wrote, 400 not_editable for a notice whose text comes from the code of the project (editable: false).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Notification"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": 3,
+                    "code": "PASSWORD_CHANGED",
+                    "type": "SECURITY",
+                    "subject": "Your password was changed",
+                    "email_message": "We changed the password of your account.",
+                    "notification_message": "Your password was changed",
+                    "another_message": "If it was not you, contact support.",
+                    "required_send_email": true,
+                    "email_template": "notification",
+                    "action_text": "Review my account",
+                    "action_url": "https://example.com/account/security",
+                    "language": "en",
+                    "text_from_email_message_json": false,
+                    "is_system": false,
+                    "customized": false,
+                    "editable": false,
+                    "variables": [
+                      {
+                        "name": "plan",
+                        "example": "Pro"
+                      }
+                    ],
+                    "created_date": "2026-01-15T10:30:00.000Z"
+                  },
+                  "info": "Put back the original text of a notice of the system (?id=)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "NOTIFICATION"
+      }
+    },
     "/Notification/send_test": {
       "post": {
         "operationId": "postNotificationSendTest",
@@ -18149,7 +18574,7 @@
         "tags": [
           "notification"
         ],
-        "description": "It goes to the user who calls, on the channels it has, in the version of its language; with language, in that version (404 when it does not exist).",
+        "description": "It goes to the user who calls, on the channels it has, in the version of its language; with language, in that version (404 when it does not exist). A notice of the system goes out with sample data and the text of today: yours if you changed it.",
         "requestBody": {
           "required": true,
           "content": {
@@ -18355,6 +18780,14 @@
                       "language": "en",
                       "text_from_email_message_json": false,
                       "is_system": false,
+                      "customized": false,
+                      "editable": false,
+                      "variables": [
+                        {
+                          "name": "plan",
+                          "example": "Pro"
+                        }
+                      ],
                       "created_date": "2026-01-15T10:30:00.000Z"
                     }
                   ],
@@ -27022,7 +27455,7 @@
         "tags": [
           "payments"
         ],
-        "description": "A page for a browser (HTML), not part of the JSON API. Public: the id of a pending payment of the fake provider is the key, and the buttons carry a token of the page. 404 while PAYMENTS.PROVIDERS.FAKE.ENABLED is false (the production guard refuses the fake provider). result: pay_save (pays and saves the card), pay_once (pays, no saved method), decline, cancel (sends nothing) on the checkout pages; approve, fail on the 3-D Secure screen. The event goes through POST /payments/webhooks/fake's own path (signature, stored once, queue). 303 to PAYMENTS.RETURN_URL (CANCEL_URL for cancel); the embedded page answers HTML. 403 without the token of the page, 409 when the payment is no longer waiting.",
+        "description": "A page for a browser (HTML), not part of the JSON API. Public: the id of a pending payment of the fake provider is the key, and the buttons carry a token of the page. 404 while PAYMENTS.PROVIDERS.FAKE.ENABLED is false (the production guard refuses the fake provider). result: pay_save (pays and saves the card), pay_once (pays, no saved method), decline, cancel (sends nothing) on the checkout pages; approve, fail on the 3-D Secure screen. The event goes through POST /payments/webhooks/fake's own path (signature, stored once, queue). 303 to PAYMENTS.RETURN_URL (CANCEL_URL for cancel), at the custom domain of the company when the payment started with a valid return_host (checked again here); the embedded page answers HTML. 403 without the token of the page, 409 when the payment is no longer waiting.",
         "parameters": [
           {
             "name": "payment",
@@ -27204,7 +27637,7 @@
         "tags": [
           "payments"
         ],
-        "description": "A page for a browser (HTML), not part of the JSON API. Public: the id of a pending payment of the fake provider is the key, and the buttons carry a token of the page. 404 while PAYMENTS.PROVIDERS.FAKE.ENABLED is false (the production guard refuses the fake provider). The only page that may be framed, and only by SERVER.CORS.ALLOWED_ORIGINS (frame-ancestors). After a button it tells the parent with postMessage { type: \"tenshi:fake-payment\", payment, status } to COMPANY.FRONT_END_HOST.",
+        "description": "A page for a browser (HTML), not part of the JSON API. Public: the id of a pending payment of the fake provider is the key, and the buttons carry a token of the page. 404 while PAYMENTS.PROVIDERS.FAKE.ENABLED is false (the production guard refuses the fake provider). The only page that may be framed, and only by SERVER.CORS.ALLOWED_ORIGINS (frame-ancestors). After a button it tells the parent with postMessage { type: \"tenshi:fake-payment\", payment, status } to COMPANY.FRONT_END_HOST. A payment started with a valid return_host: that domain may frame it and gets the message.",
         "parameters": [
           {
             "name": "payment",
@@ -28148,7 +28581,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 150,
-                    "description": "The name people see"
+                    "description": "The name people see (the original: the one of who has no translation)"
                   },
                   "description": {
                     "type": [
@@ -28156,6 +28589,36 @@
                       "null"
                     ],
                     "maxLength": 500
+                  },
+                  "translations": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 150
+                        },
+                        "description": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 500
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "description": "language -> its texts, for example { \"es\": { \"name\": \"Equipo\" } }. Only what is sent changes: an empty text (or null) removes that translation, null in a language removes the language and null for everything removes them all. Only the languages that are on (GET /app/capabilities); anything else answers 400 with data.errors (translations.es.name)"
                   },
                   "is_public": {
                     "type": "boolean",
@@ -28258,6 +28721,15 @@
                     "code": "pro",
                     "name": "Pro",
                     "description": "For small teams",
+                    "translations": {
+                      "es": {
+                        "description": "Para equipos pequeños"
+                      },
+                      "ja": {
+                        "name": "プロ",
+                        "description": "小さなチーム向け"
+                      }
+                    },
                     "price": 700,
                     "price_display": "7.00",
                     "per_seat": false,
@@ -28384,6 +28856,15 @@
                     "code": "pro",
                     "name": "Pro",
                     "description": "For small teams",
+                    "translations": {
+                      "es": {
+                        "description": "Para equipos pequeños"
+                      },
+                      "ja": {
+                        "name": "プロ",
+                        "description": "小さなチーム向け"
+                      }
+                    },
                     "price": 700,
                     "price_display": "7.00",
                     "per_seat": false,
@@ -28558,7 +29039,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 150,
-                    "description": "The name people see"
+                    "description": "The name people see (the original: the one of who has no translation)"
                   },
                   "description": {
                     "type": [
@@ -28566,6 +29047,36 @@
                       "null"
                     ],
                     "maxLength": 500
+                  },
+                  "translations": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 150
+                        },
+                        "description": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "maxLength": 500
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "description": "language -> its texts, for example { \"es\": { \"name\": \"Equipo\" } }. Only what is sent changes: an empty text (or null) removes that translation, null in a language removes the language and null for everything removes them all. Only the languages that are on (GET /app/capabilities); anything else answers 400 with data.errors (translations.es.name)"
                   },
                   "is_public": {
                     "type": "boolean",
@@ -28608,6 +29119,11 @@
               },
               "example": {
                 "name": "Pro",
+                "translations": {
+                  "es": {
+                    "description": "Para equipos pequeños"
+                  }
+                },
                 "is_public": true
               }
             }
@@ -28656,6 +29172,15 @@
                     "code": "pro",
                     "name": "Pro",
                     "description": "For small teams",
+                    "translations": {
+                      "es": {
+                        "description": "Para equipos pequeños"
+                      },
+                      "ja": {
+                        "name": "プロ",
+                        "description": "小さなチーム向け"
+                      }
+                    },
                     "price": 700,
                     "price_display": "7.00",
                     "per_seat": false,
@@ -28786,6 +29311,15 @@
                     "code": "pro",
                     "name": "Pro",
                     "description": "For small teams",
+                    "translations": {
+                      "es": {
+                        "description": "Para equipos pequeños"
+                      },
+                      "ja": {
+                        "name": "プロ",
+                        "description": "小さなチーム向け"
+                      }
+                    },
                     "price": 700,
                     "price_display": "7.00",
                     "per_seat": false,
@@ -28998,6 +29532,15 @@
                       "code": "pro",
                       "name": "Pro",
                       "description": "For small teams",
+                      "translations": {
+                        "es": {
+                          "description": "Para equipos pequeños"
+                        },
+                        "ja": {
+                          "name": "プロ",
+                          "description": "小さなチーム向け"
+                        }
+                      },
                       "price": 700,
                       "price_display": "7.00",
                       "per_seat": false,
@@ -29090,6 +29633,7 @@
         "tags": [
           "billing"
         ],
+        "description": "name and description come in the language of Accept-Language when the plan has a version in it (PUT /plan/edit, translations), else the original one (2.1r.2). GET /me/subscription and every other route that names a plan to a person do the same.",
         "security": [
           {
             "apiKeyAuth": []
@@ -31076,7 +31620,7 @@
         "tags": [
           "organizations"
         ],
-        "description": "Needs the API key, no JWT: the front end asks it when a request arrives at a host that is not its own. The same answer as GET /organization/branding/public, plus the slug. The same 404 (reason not_found) answers a domain nobody has, one that is pending or failed, a company that is not active, a plan without white_label and custom_domain, and TENANCY.CUSTOM_DOMAINS off. A port in host is ignored. Kept 30 seconds (Cache-Control: public, max-age=30).",
+        "description": "Needs the API key, no JWT: the front end asks it when a request arrives at a host that is not its own. The same answer as GET /organization/branding/public, plus the slug and organization_id. organization_id is for the server of the front end; do not print it in a public page. The companies of a signed person that open at the host: GET /me/organizations/by-domain. The same 404 (reason not_found) answers a domain nobody has, one that is pending or failed, a company that is not active, a plan without white_label and custom_domain, and TENANCY.CUSTOM_DOMAINS off. A port in host is ignored. Kept 30 seconds (Cache-Control: public, max-age=30).",
         "parameters": [
           {
             "name": "host",
@@ -31130,7 +31674,8 @@
                     "logo_url": "/organization/branding/logo_file/3f9a1c5e7b2d4a6c8e0f1a2b.png",
                     "accent_color": "#0369a1",
                     "hide_powered_by": true,
-                    "slug": "example"
+                    "slug": "example",
+                    "organization_id": "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70"
                   },
                   "info": "PUBLIC: what a stranger sees of a company, by its custom domain"
                 }
@@ -32224,7 +32769,7 @@
     "/role/get_all": {
       "get": {
         "operationId": "getRoleGetAll",
-        "summary": "GET /role/get_all",
+        "summary": "List the roles below yours (their id, name and code; GET /roles says more)",
         "tags": [
           "roles"
         ],
@@ -32366,7 +32911,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "GET /role/get_all",
+                  "info": "List the roles below yours (their id, name and code; GET /roles says more)",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -32404,7 +32949,7 @@
         "tags": [
           "roles"
         ],
-        "description": "Nobody sees the roles of their own level or higher (the super admin sees all). GET /roles/:code of one of those answers 404, as if it did not exist.",
+        "description": "Nobody sees the roles of their own level or higher (the super admin sees all). GET /roles/:code of one of those answers 404, as if it did not exist. name and description: In the language of Accept-Language for the roles Tenshi ships; as it was written when a person named the role.",
         "parameters": [
           {
             "name": "page",
@@ -32599,7 +33144,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 150,
-                    "description": "The name people see"
+                    "description": "The name people see, the same in every language. Sending back a text of Tenshi, in any language, is not a change"
                   },
                   "description": {
                     "type": [
@@ -32810,7 +33355,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 150,
-                    "description": "The name people see"
+                    "description": "The name people see, the same in every language. Sending back a text of Tenshi, in any language, is not a change"
                   },
                   "description": {
                     "type": [
@@ -33134,7 +33679,7 @@
     "/semantic_note/add": {
       "post": {
         "operationId": "postSemanticNoteAdd",
-        "summary": "POST /semantic_note/add",
+        "summary": "Create a new semantic note",
         "tags": [
           "semantic"
         ],
@@ -33212,7 +33757,7 @@
                     "user_id": "<user_id>",
                     "created_date": "2026-01-01T00:00:00.000Z"
                   },
-                  "info": "POST /semantic_note/add"
+                  "info": "Create a new semantic note"
                 }
               }
             }
@@ -33240,7 +33785,7 @@
     "/semantic_note/get_all": {
       "get": {
         "operationId": "getSemanticNoteGetAll",
-        "summary": "GET /semantic_note/get_all",
+        "summary": "List the semantic notes",
         "tags": [
           "semantic"
         ],
@@ -33320,7 +33865,7 @@
                       "created_date": "2026-01-01T00:00:00.000Z"
                     }
                   ],
-                  "info": "GET /semantic_note/get_all",
+                  "info": "List the semantic notes",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -34144,7 +34689,7 @@
     "/udc/add": {
       "post": {
         "operationId": "postUdcAdd",
-        "summary": "POST /udc/add",
+        "summary": "Create a new value of a list",
         "tags": [
           "udc"
         ],
@@ -34235,7 +34780,7 @@
                     "user_id": "<user_id>",
                     "user_updated_id": 0
                   },
-                  "info": "POST /udc/add"
+                  "info": "Create a new value of a list"
                 }
               }
             }
@@ -34263,7 +34808,7 @@
     "/udc/add_multiple": {
       "post": {
         "operationId": "postUdcAddMultiple",
-        "summary": "POST /udc/add_multiple",
+        "summary": "Create several values of the lists",
         "tags": [
           "udc"
         ],
@@ -34347,7 +34892,7 @@
                     "user_id": "<user_id>",
                     "user_updated_id": 0
                   },
-                  "info": "POST /udc/add_multiple"
+                  "info": "Create several values of the lists"
                 }
               }
             }
@@ -34375,7 +34920,7 @@
     "/udc/delete": {
       "delete": {
         "operationId": "deleteUdcDelete",
-        "summary": "DELETE /udc/delete",
+        "summary": "Delete one value of a list",
         "tags": [
           "udc"
         ],
@@ -34446,7 +34991,7 @@
                     "user_id": "<user_id>",
                     "user_updated_id": 0
                   },
-                  "info": "DELETE /udc/delete"
+                  "info": "Delete one value of a list"
                 }
               }
             }
@@ -34477,7 +35022,7 @@
     "/udc/delete_multiple": {
       "post": {
         "operationId": "postUdcDeleteMultiple",
-        "summary": "POST /udc/delete_multiple",
+        "summary": "Delete several values of the lists",
         "tags": [
           "udc"
         ],
@@ -34564,7 +35109,7 @@
                     "user_id": "<user_id>",
                     "user_updated_id": 0
                   },
-                  "info": "POST /udc/delete_multiple"
+                  "info": "Delete several values of the lists"
                 }
               }
             }
@@ -34592,7 +35137,7 @@
     "/udc/edit": {
       "put": {
         "operationId": "putUdcEdit",
-        "summary": "PUT /udc/edit",
+        "summary": "Edit one value of a list",
         "tags": [
           "udc"
         ],
@@ -34684,7 +35229,7 @@
                     "user_id": "<user_id>",
                     "user_updated_id": 0
                   },
-                  "info": "PUT /udc/edit"
+                  "info": "Edit one value of a list"
                 }
               }
             }
@@ -34715,7 +35260,7 @@
     "/udc/edit_multiple": {
       "patch": {
         "operationId": "patchUdcEditMultiple",
-        "summary": "PATCH /udc/edit_multiple",
+        "summary": "Edit several values of the lists, each with its changes",
         "tags": [
           "udc"
         ],
@@ -34799,7 +35344,7 @@
                     "user_id": "<user_id>",
                     "user_updated_id": 0
                   },
-                  "info": "PATCH /udc/edit_multiple"
+                  "info": "Edit several values of the lists, each with its changes"
                 }
               }
             }
@@ -34827,7 +35372,7 @@
     "/udc/edit_multiple_by_ids": {
       "patch": {
         "operationId": "patchUdcEditMultipleByIds",
-        "summary": "PATCH /udc/edit_multiple_by_ids",
+        "summary": "Edit several values of the lists with the same changes",
         "tags": [
           "udc"
         ],
@@ -34930,7 +35475,7 @@
                     "user_id": "<user_id>",
                     "user_updated_id": 0
                   },
-                  "info": "PATCH /udc/edit_multiple_by_ids"
+                  "info": "Edit several values of the lists with the same changes"
                 }
               }
             }
@@ -34958,7 +35503,7 @@
     "/udc/get": {
       "get": {
         "operationId": "getUdcGet",
-        "summary": "GET /udc/get",
+        "summary": "Get one value of a list by its id",
         "tags": [
           "udc"
         ],
@@ -35029,7 +35574,7 @@
                     "user_id": "<user_id>",
                     "user_updated_id": 0
                   },
-                  "info": "GET /udc/get"
+                  "info": "Get one value of a list by its id"
                 }
               }
             }
@@ -35060,7 +35605,7 @@
     "/udc/get_all": {
       "get": {
         "operationId": "getUdcGetAll",
-        "summary": "GET /udc/get_all",
+        "summary": "List the values of the lists",
         "tags": [
           "udc"
         ],
@@ -35181,7 +35726,7 @@
                       "user_updated_id": 0
                     }
                   ],
-                  "info": "GET /udc/get_all",
+                  "info": "List the values of the lists",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -36165,7 +36710,7 @@
     "/User/add": {
       "post": {
         "operationId": "postUserAdd",
-        "summary": "POST /User/add",
+        "summary": "Create a new user",
         "tags": [
           "users"
         ],
@@ -36276,7 +36821,7 @@
                     "profile_picture_url": "<profile_picture_url>",
                     "account_status": "<account_status>"
                   },
-                  "info": "POST /User/add"
+                  "info": "Create a new user"
                 }
               }
             }
@@ -36304,7 +36849,7 @@
     "/User/delete": {
       "delete": {
         "operationId": "deleteUserDelete",
-        "summary": "DELETE /User/delete",
+        "summary": "Delete one user",
         "tags": [
           "users"
         ],
@@ -36381,7 +36926,7 @@
                     "profile_picture_url": "<profile_picture_url>",
                     "account_status": "<account_status>"
                   },
-                  "info": "DELETE /User/delete"
+                  "info": "Delete one user"
                 }
               }
             }
@@ -36412,7 +36957,7 @@
     "/User/edit": {
       "put": {
         "operationId": "putUserEdit",
-        "summary": "PUT /User/edit",
+        "summary": "Edit one user",
         "tags": [
           "users"
         ],
@@ -36523,7 +37068,7 @@
                     "profile_picture_url": "<profile_picture_url>",
                     "account_status": "<account_status>"
                   },
-                  "info": "PUT /User/edit"
+                  "info": "Edit one user"
                 }
               }
             }
@@ -36554,7 +37099,7 @@
     "/User/get": {
       "get": {
         "operationId": "getUserGet",
-        "summary": "GET /User/get",
+        "summary": "Get one user by its id",
         "tags": [
           "users"
         ],
@@ -36631,7 +37176,7 @@
                     "profile_picture_url": "<profile_picture_url>",
                     "account_status": "<account_status>"
                   },
-                  "info": "GET /User/get"
+                  "info": "Get one user by its id"
                 }
               }
             }
@@ -36662,7 +37207,7 @@
     "/User/get_all": {
       "get": {
         "operationId": "getUserGetAll",
-        "summary": "GET /User/get_all",
+        "summary": "List the users",
         "tags": [
           "users"
         ],
@@ -36846,7 +37391,7 @@
                       "account_status": "<account_status>"
                     }
                   ],
-                  "info": "GET /User/get_all",
+                  "info": "List the users",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -37013,7 +37558,7 @@
     "/usernotification/delete": {
       "delete": {
         "operationId": "deleteUsernotificationDelete",
-        "summary": "DELETE /usernotification/delete",
+        "summary": "Delete one of the notifications sent to users",
         "tags": [
           "notification"
         ],
@@ -37067,7 +37612,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "DELETE /usernotification/delete"
+                  "info": "Delete one of the notifications sent to users"
                 }
               }
             }
@@ -37098,7 +37643,7 @@
     "/usernotification/get": {
       "get": {
         "operationId": "getUsernotificationGet",
-        "summary": "GET /usernotification/get",
+        "summary": "Get one of the notifications sent to users, by its id",
         "tags": [
           "notification"
         ],
@@ -37152,7 +37697,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "GET /usernotification/get"
+                  "info": "Get one of the notifications sent to users, by its id"
                 }
               }
             }
@@ -37183,7 +37728,7 @@
     "/usernotification/get_all": {
       "get": {
         "operationId": "getUsernotificationGetAll",
-        "summary": "GET /usernotification/get_all",
+        "summary": "List the notifications sent to users",
         "tags": [
           "notification"
         ],
@@ -37317,7 +37862,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "GET /usernotification/get_all",
+                  "info": "List the notifications sent to users",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -37725,7 +38270,7 @@
     "/usernotification/unread_count": {
       "get": {
         "operationId": "getUsernotificationUnreadCount",
-        "summary": "GET /usernotification/unread_count",
+        "summary": "How many notifications I have not read",
         "tags": [
           "notification"
         ],
@@ -37766,7 +38311,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "GET /usernotification/unread_count"
+                  "info": "How many notifications I have not read"
                 }
               }
             }
@@ -39334,6 +39879,24 @@
             "format": "date-time",
             "description": "When the quota starts again (reason quota_exceeded); null when it never resets"
           },
+          "action": {
+            "type": "string",
+            "description": "Reason insufficient_credits on a route that charges an action: its code (GET /me/credits/prices)"
+          },
+          "credits": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Reason insufficient_credits on such a route: what the action costs"
+          },
+          "available": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Reason insufficient_credits on such a route: what the owner has available"
+          },
           "per_seat": {
             "type": "boolean",
             "description": "Reason seats_limit: the plan is paid per seat, so more seats can be bought without changing it (POST /me/subscription/seats)"
@@ -39373,6 +39936,8 @@
       },
       "AiCreditRate": {
         "type": "object",
+        "title": "AI credit rate",
+        "x-title-plural": "AI credit rates",
         "properties": {
           "id": {
             "type": "integer"
@@ -39409,6 +39974,8 @@
       },
       "Coupon": {
         "type": "object",
+        "title": "Coupon",
+        "x-title-plural": "Coupons",
         "properties": {
           "id": {
             "type": "integer"
@@ -39501,6 +40068,8 @@
       },
       "CreditPack": {
         "type": "object",
+        "title": "Credit pack",
+        "x-title-plural": "Credit packs",
         "properties": {
           "id": {
             "type": "integer"
@@ -39532,11 +40101,14 @@
           "updated_date": {
             "type": "string",
             "format": "date-time"
-          }
+          },
+          "translations": {}
         }
       },
       "Document": {
         "type": "object",
+        "title": "Document",
+        "x-title-plural": "Documents",
         "properties": {
           "id": {
             "type": "integer"
@@ -39596,6 +40168,8 @@
       },
       "Log": {
         "type": "object",
+        "title": "Log",
+        "x-title-plural": "Logs",
         "properties": {
           "id": {
             "type": "integer"
@@ -39739,6 +40313,8 @@
       },
       "Notification": {
         "type": "object",
+        "title": "Notification",
+        "x-title-plural": "Notifications",
         "properties": {
           "id": {
             "type": "integer",
@@ -39823,8 +40399,15 @@
           "language": {
             "type": "string",
             "maxLength": 10,
-            "description": "Language of the texts of this version, one of the active languages (en, es, pt-BR, zh-CN, ja). Each person gets the version of its language, else the one of the default language.",
-            "example": "en"
+            "description": "Language of the texts of this version, one of the active languages (PREFERENCES.LANGUAGES). Without it, the default language. Each person gets the version of its language, else the one of the default language.",
+            "example": "en",
+            "enum": [
+              "en",
+              "es",
+              "pt-BR",
+              "zh-CN",
+              "ja"
+            ]
           },
           "text_from_email_message_json": {
             "type": "boolean",
@@ -39836,6 +40419,42 @@
             "description": "true = the framework needs it: its texts can be edited but it cannot be deleted.",
             "example": false,
             "readOnly": true
+          },
+          "customized": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Which text of a system notice goes out in this language: false = the one of Tenshi, true = the one somebody wrote (POST /notification/restore goes back). null = a template: what goes out is always what it says here.",
+            "example": false,
+            "readOnly": true
+          },
+          "editable": {
+            "type": "boolean",
+            "description": "false = a system notice of the code of the project that did not declare its variables (declareSystemNotice): its text comes from the code and an edit is refused (400 not_editable)."
+          },
+          "variables": {
+            "type": "array",
+            "description": "The variables the texts of a system notice may have, written {name}; any other one is refused when it is saved. [] in a template.",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "example"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Its name: {name} in the text",
+                  "example": "plan"
+                },
+                "example": {
+                  "type": "string",
+                  "description": "What a person would read, with sample data, in the language of the version",
+                  "example": "Pro"
+                }
+              }
+            }
           },
           "created_date": {
             "type": "string",
@@ -39920,8 +40539,15 @@
           "language": {
             "type": "string",
             "maxLength": 10,
-            "description": "Language of the texts of this version, one of the active languages (en, es, pt-BR, zh-CN, ja). Each person gets the version of its language, else the one of the default language.",
-            "example": "en"
+            "description": "Language of the texts of this version, one of the active languages (PREFERENCES.LANGUAGES). Without it, the default language. Each person gets the version of its language, else the one of the default language.",
+            "example": "en",
+            "enum": [
+              "en",
+              "es",
+              "pt-BR",
+              "zh-CN",
+              "ja"
+            ]
           },
           "text_from_email_message_json": {
             "type": "boolean",
@@ -39953,6 +40579,20 @@
             "maxLength": 800,
             "description": "Body of the email, or the name of a text of the email messages file.",
             "example": "We changed the password of your account."
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 10,
+            "description": "Language of the texts of this version, one of the active languages (PREFERENCES.LANGUAGES). Without it, the default language. Each person gets the version of its language, else the one of the default language.",
+            "example": "en",
+            "enum": [
+              "en",
+              "es",
+              "pt-BR",
+              "zh-CN",
+              "ja"
+            ],
+            "pattern": "^(aa|ab|ae|af|ak|am|an|ar|as|av|ay|az|ba|be|bg|bh|bi|bm|bn|bo|br|bs|ca|ce|ch|co|cr|cs|cu|cv|cy|da|de|dv|dz|ee|el|en|eo|es|et|eu|fa|ff|fi|fj|fo|fr|fy|ga|gd|gl|gn|gu|gv|ha|he|hi|ho|hr|ht|hu|hy|hz|ia|id|ie|ig|ii|ik|io|is|it|iu|ja|jv|ka|kg|ki|kj|kk|kl|km|kn|ko|kr|ks|ku|kv|kw|ky|la|lb|lg|li|ln|lo|lt|lu|lv|mg|mh|mi|mk|ml|mn|mr|ms|mt|my|na|nb|nd|ne|ng|nl|nn|no|nr|nv|ny|oc|oj|om|or|os|pa|pi|pl|ps|pt|qu|rm|rn|ro|ru|rw|sa|sc|sd|se|sg|si|sk|sl|sm|sn|so|sq|sr|ss|st|su|sv|sw|ta|te|tg|th|ti|tk|tl|tn|to|tr|ts|tt|tw|ty|ug|uk|ur|uz|ve|vi|vo|wa|wo|xh|yi|yo|za|zh|zu)([-_][A-Za-z0-9]{1,8}){0,4}$"
           },
           "type": {
             "type": "string",
@@ -40022,6 +40662,8 @@
       },
       "Organization": {
         "type": "object",
+        "title": "Organization",
+        "x-title-plural": "Organizations",
         "properties": {
           "id": {
             "type": "string",
@@ -40090,6 +40732,8 @@
       },
       "SemanticNote": {
         "type": "object",
+        "title": "Semantic note",
+        "x-title-plural": "Semantic notes",
         "properties": {
           "id": {
             "type": "integer"
@@ -40134,6 +40778,8 @@
       },
       "UnitDynamicCentral": {
         "type": "object",
+        "title": "Value of a list",
+        "x-title-plural": "Values of the lists",
         "properties": {
           "id": {
             "type": "integer"
@@ -40273,6 +40919,8 @@
       },
       "User": {
         "type": "object",
+        "title": "User",
+        "x-title-plural": "Users",
         "properties": {
           "id": {
             "type": "string"
@@ -40486,7 +41134,8 @@
               "string",
               "null"
             ],
-            "maxLength": 10
+            "maxLength": 10,
+            "pattern": "^(aa|ab|ae|af|ak|am|an|ar|as|av|ay|az|ba|be|bg|bh|bi|bm|bn|bo|br|bs|ca|ce|ch|co|cr|cs|cu|cv|cy|da|de|dv|dz|ee|el|en|eo|es|et|eu|fa|ff|fi|fj|fo|fr|fy|ga|gd|gl|gn|gu|gv|ha|he|hi|ho|hr|ht|hu|hy|hz|ia|id|ie|ig|ii|ik|io|is|it|iu|ja|jv|ka|kg|ki|kj|kk|kl|km|kn|ko|kr|ks|ku|kv|kw|ky|la|lb|lg|li|ln|lo|lt|lu|lv|mg|mh|mi|mk|ml|mn|mr|ms|mt|my|na|nb|nd|ne|ng|nl|nn|no|nr|nv|ny|oc|oj|om|or|os|pa|pi|pl|ps|pt|qu|rm|rn|ro|ru|rw|sa|sc|sd|se|sg|si|sk|sl|sm|sn|so|sq|sr|ss|st|su|sv|sw|ta|te|tg|th|ti|tk|tl|tn|to|tr|ts|tt|tw|ty|ug|uk|ur|uz|ve|vi|vo|wa|wo|xh|yi|yo|za|zh|zu)([-_][A-Za-z0-9]{1,8}){0,4}$"
           },
           "profile_picture_url": {
             "type": [
@@ -40516,6 +41165,7 @@
           "code",
           "name",
           "description",
+          "translations",
           "credits",
           "is_active",
           "declared",
@@ -40531,13 +41181,18 @@
             "description": "Declared in the code (declareCreditAction); it never changes"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "The original name"
           },
           "description": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The original description"
+          },
+          "translations": {
+            "$ref": "#/components/schemas/Translations"
           },
           "credits": {
             "type": "integer",
@@ -40565,6 +41220,55 @@
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/CreditActionPrice"
+        }
+      },
+      "CreditPackAdmin": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "credits",
+          "price",
+          "currency",
+          "is_active",
+          "sort_order",
+          "translations"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string",
+            "description": "The original name"
+          },
+          "credits": {
+            "type": "integer"
+          },
+          "price": {
+            "type": "integer",
+            "description": "Minor units of the currency (700 = 7.00)"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "sort_order": {
+            "type": "integer"
+          },
+          "created_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "translations": {
+            "$ref": "#/components/schemas/Translations"
+          }
         }
       },
       "CreditWallet": {
@@ -40893,7 +41597,8 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "description": "In the language of Accept-Language for the roles Tenshi ships; as it was written when a person named the role"
               },
               "level": {
                 "type": "integer"
@@ -41163,7 +41868,8 @@
                 "description": "The seats chosen, for a price per seat (2.1r); the checkout sends it as quantity"
               },
               "plan_name": {
-                "type": "string"
+                "type": "string",
+                "description": "In the language of Accept-Language; the original text when it has no version in that language"
               },
               "created_date": {
                 "type": "string",
@@ -41506,13 +42212,14 @@
             },
             "name": {
               "type": "string",
-              "description": "What the screens show"
+              "description": "What the screens show. In the language of Accept-Language; the original text when it has no version in that language"
             },
             "description": {
               "type": [
                 "string",
                 "null"
-              ]
+              ],
+              "description": "In the language of Accept-Language; the original text when it has no version in that language"
             },
             "credits": {
               "type": "integer",
@@ -41551,7 +42258,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "In the language of Accept-Language for the roles Tenshi ships; as it was written when a person named the role"
           },
           "invited_by_name": {
             "type": [
@@ -41645,7 +42353,7 @@
               "string",
               "null"
             ],
-            "description": "The name of that role, as that organization sees it (its own roles included); null when the role no longer exists. Show this, never the code"
+            "description": "The name of that role, as that organization sees it (its own roles included); null when the role no longer exists. Show this, never the code. In the language of Accept-Language for the roles Tenshi ships; as it was written when a person named the role"
           },
           "last_used_at": {
             "type": [
@@ -41996,7 +42704,7 @@
           },
           "plan_name": {
             "type": "string",
-            "description": "The name of the plan"
+            "description": "The name of the plan. In the language of Accept-Language; the original text when it has no version in that language"
           },
           "created_date": {
             "type": "string",
@@ -42901,7 +43609,8 @@
                     "type": "string"
                   },
                   "plan_name": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "In the language of Accept-Language; the original text when it has no version in that language"
                   },
                   "quantity": {
                     "type": [
@@ -43703,13 +44412,15 @@
             "type": "string"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "In the language of Accept-Language for the roles Tenshi ships; as it was written when a person named the role"
           },
           "description": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "In the language of Accept-Language for the roles Tenshi ships; as it was written when a person named the role"
           },
           "level": {
             "type": "integer"
@@ -44506,7 +45217,7 @@
                         "string",
                         "null"
                       ],
-                      "description": "The name of the plan (null without a plan or when it no longer exists): show this, never the code"
+                      "description": "The name of the plan (null without a plan or when it no longer exists): show this, never the code. In the language of Accept-Language; the original text when it has no version in that language"
                     },
                     "count": {
                       "type": "integer"
@@ -44681,7 +45392,7 @@
               "string",
               "null"
             ],
-            "description": "The name of the role as that company sees it; null when the role no longer exists"
+            "description": "The name of the role as that company sees it; null when the role no longer exists. In the language of Accept-Language for the roles Tenshi ships; as it was written when a person named the role"
           },
           "status": {
             "type": "string",
@@ -45516,6 +46227,7 @@
           "limits",
           "credits",
           "is_default",
+          "translations",
           "is_public",
           "status",
           "sort_order"
@@ -45529,13 +46241,15 @@
             "description": "Never changes"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "The original name"
           },
           "description": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The original description"
           },
           "price": {
             "type": "integer",
@@ -45625,6 +46339,9 @@
           "is_default": {
             "type": "boolean",
             "description": "The plan of whoever has no subscription"
+          },
+          "translations": {
+            "$ref": "#/components/schemas/Translations"
           },
           "prices": {
             "type": "array",
@@ -45729,7 +46446,8 @@
           "logo_url",
           "accent_color",
           "hide_powered_by",
-          "slug"
+          "slug",
+          "organization_id"
         ],
         "properties": {
           "display_name": {
@@ -45760,6 +46478,10 @@
               "null"
             ],
             "description": "The slug of the company (its sign-in page on the main domain is /o/{slug}/sign-in)"
+          },
+          "organization_id": {
+            "type": "string",
+            "description": "The id of the company, for the server of the front end (it filters the companies of the person); do not print it in a public page"
           }
         }
       },
@@ -45986,7 +46708,7 @@
               "string",
               "null"
             ],
-            "description": "The name of the plan (null when the plan no longer exists)"
+            "description": "The original name of the plan (null when the plan no longer exists)"
           }
         }
       },
@@ -46305,13 +47027,15 @@
             "description": "Never changes"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "In the language of Accept-Language; the original text when it has no version in that language"
           },
           "description": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "In the language of Accept-Language; the original text when it has no version in that language"
           },
           "price": {
             "type": "integer",
@@ -46490,6 +47214,21 @@
           }
         }
       },
+      "Translations": {
+        "type": "object",
+        "description": "The versions of the texts in other languages (en, es, pt-BR, zh-CN, ja; only the ones that are on). A text that is missing uses the original. {} when nothing is translated",
+        "additionalProperties": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "ClientOverviewItem": {
         "type": "object",
         "required": [
@@ -46563,7 +47302,8 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "description": "In the language of Accept-Language; the original text when it has no version in that language"
               }
             }
           },
@@ -46951,7 +47691,8 @@
             "type": "integer"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "In the language of Accept-Language; the original text when it has no version in that language"
           },
           "credits": {
             "type": "integer"
@@ -47017,7 +47758,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "Why. The charge of an action says its name: in /me/credits/history in the language of Accept-Language, when the action has a version in it"
           },
           "reference": {
             "type": [

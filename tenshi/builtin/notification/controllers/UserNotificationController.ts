@@ -34,10 +34,15 @@ export default  class UserNotificationController extends GenericController{
                 if (!notification) {
                     return httpExec.dynamicError(ConstStatusJson.NOT_FOUND, ConstMessagesJson.DONT_EXISTS);
                 }
+                if (notification.customized !== null && (!body.subject || !body.email_message)) {
+                    // A notice of the system goes out when something happens, with its data: here its variables would go out as they are
+                    return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.VALIDATIONS,
+                        `${code} is a notice of the system: send subject and email_message, because its text needs data this request does not have`, { reason: "system_notification" });
+                }
                 body.subject = body.subject ?? notification.subject;
                 body.email_message = body.email_message ?? notification.email_message;
                 body.another_message = body.another_message ?? notification.another_message ?? "";
-                body.notification_message = body.notification_message ?? notification.notification_message ?? "";
+                body.notification_message = body.notification_message ?? (notification.customized === null ? notification.notification_message : body.subject) ?? "";
 
                 const created = await this.getRepository().add(body);
                 await this.getService().notifyCreated?.(reqHandler, created);

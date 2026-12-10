@@ -3,6 +3,8 @@ import { toDecimalString } from "tenshi/payments/Money";
 import { metricPeriod } from "tenshi/billing/Periods";
 import { CatalogPlan, CatalogPrice, CatalogSnapshot, getPlanCatalog } from "tenshi/billing/PlanCatalog";
 import { SEATS_METRIC, seatPricingAvailable } from "tenshi/billing/SeatPricing";
+import type { Language } from "tenshi/i18n/Languages";
+import { textIn } from "tenshi/i18n/Translations";
 
 /*
     The plans as the rest of billing asks for them (: they live in the database, read through
@@ -93,18 +95,17 @@ export function priceToResponse(price: CatalogPrice): Record<string, unknown> {
 }
 
 /**
- * A plan as GET /plans answers it: its active prices, and (as before 2.0) the fields of its
- * first price at the top (price, per_seat, currency, interval, trial_days; 0 for a free plan without prices).
+ * A plan as GET /plans answers it: its name and description in [language] (null: the original, for the console), its active prices, and (as
+ * before 2.0) the fields of its first price at the top (price, per_seat, currency, interval, trial_days; 0 for a free plan without prices).
  */
-export function planToResponse(plan: CatalogPlan): Record<string, unknown> {
+export function planToResponse(plan: CatalogPlan, language: Language | null): Record<string, unknown> {
     const prices = activePrices(plan);
     const main = purchasePrice(plan) ?? prices[0] ?? null;
     const currency = main?.currency ?? ConfigManager.getInstance().getConfig().PAYMENTS.DEFAULT_CURRENCY;
     return {
         id: plan.id,
         code: plan.code,
-        name: plan.name,
-        description: plan.description,
+        ...textIn(plan, language),
         price: main?.amount ?? 0,
         price_display: toDecimalString(main?.amount ?? 0, currency),
         per_seat: main?.perSeat ?? false,
@@ -119,7 +120,13 @@ export function planToResponse(plan: CatalogPlan): Record<string, unknown> {
     };
 }
 
-/** The active, public plans (GET /plans). */
-export async function listPublicPlans(): Promise<Array<Record<string, unknown>>> {
-    return (await planCatalog()).plans.filter(plan => plan.isPublic && plan.status === "active").map(planToResponse);
+/** The active, public plans with their texts in [language] (GET /plans). */
+export async function listPublicPlans(language: Language | null): Promise<Array<Record<string, unknown>>> {
+    return (await planCatalog()).plans.filter(plan => plan.isPublic && plan.status === "active").map(plan => planToResponse(plan, language));
+}
+
+/** The name of the plan [code] in [language] (null: the original), or null when there is no such plan. */
+export async function planNameOf(code: string | null | undefined, language: Language | null): Promise<string | null> {
+    const plan = await getPlan(code);
+    return plan ? textIn(plan, language).name : null;
 }

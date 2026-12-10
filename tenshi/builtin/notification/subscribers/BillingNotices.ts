@@ -4,10 +4,12 @@ import { EventBus, eventBus } from "@TenshiJS/events/EventBus";
 import { TenshiEventMap } from "@TenshiJS/events/TenshiEvents";
 import { ownerRoleCode } from "@TenshiJS/rbac/RoleGuard";
 import { emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
+import { getPlan } from "@TenshiJS/billing/Plans";
 import { formatMoney } from "@TenshiJS/i18n/Formats";
-import { joinSentences } from "@TenshiJS/i18n/Languages";
+import { Language, joinSentences } from "@TenshiJS/i18n/Languages";
 import { textsFor } from "@TenshiJS/i18n/Texts";
-import { SystemNotice, inEveryLanguage, noticeDate, noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
+import { textIn } from "@TenshiJS/i18n/Translations";
+import { NoticeName, SystemNotice, inEveryLanguage, nameIn, noticeDate, noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
 
 /*
     B9: the people who pay are told about the dates that matter, with the date and the amounts in their language:
@@ -48,6 +50,12 @@ export async function billingRecipients(userId: string, organizationId: string |
     return members.length > 0 ? members : [userId];
 }
 
+/** The name of the plan [code] as each person reads it (its code when the plan is gone). */
+export async function planNames(code: string | null | undefined): Promise<NoticeName> {
+    const plan = await getPlan(code);
+    return plan ? inEveryLanguage(language => textIn(plan, language).name) : String(code ?? "");
+}
+
 /** The "pay now" button of the billing page, when there is one. */
 function payButton(payUrl: string): Pick<SystemNotice, "button"> {
     return payUrl !== "" ? { button: { label: inEveryLanguage(language => say(language, "button.payNow")), url: payUrl } } : {};
@@ -61,17 +69,20 @@ export interface TrialChargeInfo {
     card?: { brand: string | null; last4: string | null } | null;
 }
 
-export function trialEndingNotice(planCode: string, trialEndsAt: string, timeZone: string, subscriptionId: number, charge: TrialChargeInfo = {}): SystemNotice {
+export function trialEndingNotice(plan: NoticeName, trialEndsAt: string, timeZone: string, subscriptionId: number, charge: TrialChargeInfo = {}): SystemNotice {
     const start = charge.cardMode === "start";
     return {
         code: BILLING_NOTICES.TRIAL_ENDING, type: "BILLING",
         texts: inEveryLanguage(language => {
-            const date = noticeDate(trialEndsAt, language, timeZone);
-            const amount = typeof charge.chargeAmount === "number" && charge.currency ? formatMoney(charge.chargeAmount, charge.currency, language) : say(language, "trialEnding.priceOfPlan");
-            const card = charge.card?.last4 ? say(language, "trialEnding.cardEnding", { last4: charge.card.last4 }) : say(language, "trialEnding.savedMethod");
+            const variables = {
+                plan: nameIn(plan, language), date: noticeDate(trialEndsAt, language, timeZone),
+                amount: typeof charge.chargeAmount === "number" && charge.currency ? formatMoney(charge.chargeAmount, charge.currency, language) : say(language, "trialEnding.priceOfPlan"),
+                card: charge.card?.last4 ? say(language, "trialEnding.cardEnding", { last4: charge.card.last4 }) : say(language, "trialEnding.savedMethod"),
+            };
             return {
-                subject: say(language, "trialEnding.subject", { date }),
-                message: start ? say(language, "trialEnding.messageCharge", { plan: planCode, date, amount, card }) : say(language, "trialEnding.message", { plan: planCode, date }),
+                subject: say(language, "trialEnding.subject", variables),
+                message: say(language, start ? "trialEnding.messageCharge" : "trialEnding.message", variables),
+                variables,
             };
         }),
         payload: { subscription_id: subscriptionId, trial_ends_at: trialEndsAt, card_mode: start ? "start" : "end",
@@ -83,16 +94,17 @@ export function trialEndingNotice(planCode: string, trialEndsAt: string, timeZon
  * "Pay your next period": for an owner that pays each period by hand. [reminder] is the one of the last day. The amount already has the
  * coupon and the credit of the owner taken off. [payUrl] is the page of the front end that pays (EMAIL.LINKS.BILLING).
  */
-export function renewalDueNotice(planCode: string, dueAt: string, amount: number, currency: string, reminder: boolean, payUrl: string,
+export function renewalDueNotice(plan: NoticeName, dueAt: string, amount: number, currency: string, reminder: boolean, payUrl: string,
                                  timeZone: string, subscriptionId: number): SystemNotice {
     return {
         code: BILLING_NOTICES.RENEWAL_DUE, type: "BILLING",
         texts: inEveryLanguage(language => {
-            const values = { plan: planCode, date: noticeDate(dueAt, language, timeZone), amount: formatMoney(amount, currency, language) };
+            const variables = { plan: nameIn(plan, language), date: noticeDate(dueAt, language, timeZone), amount: formatMoney(amount, currency, language) };
             return {
-                subject: say(language, reminder ? "renewalDue.subjectLastDay" : "renewalDue.subject", values),
-                message: joinSentences(language, [say(language, reminder ? "renewalDue.messageLastDay" : "renewalDue.message", values), say(language, "renewalDue.ifNotPaid")]),
-                short: say(language, reminder ? "renewalDue.shortLastDay" : "renewalDue.short", values),
+                subject: say(language, reminder ? "renewalDue.subjectLastDay" : "renewalDue.subject", variables),
+                message: joinSentences(language, [say(language, reminder ? "renewalDue.messageLastDay" : "renewalDue.message", variables), say(language, "renewalDue.ifNotPaid")]),
+                short: say(language, reminder ? "renewalDue.shortLastDay" : "renewalDue.short", variables),
+                variables,
             };
         }),
         payload: { subscription_id: subscriptionId, due_at: dueAt, amount, currency, reminder, pay_url: payUrl },
@@ -100,17 +112,24 @@ export function renewalDueNotice(planCode: string, dueAt: string, amount: number
     };
 }
 
-export function paymentFailedNotice(planCode: string, nextRetryAt: string | null, graceEndsAt: string, timeZone: string, subscriptionId: number,
+/** {plan}, {date} (until when the plan keeps working) and {retry} (when the next try is, or that there is none). */
+export function paymentFailedNotice(plan: NoticeName, nextRetryAt: string | null, graceEndsAt: string, timeZone: string, subscriptionId: number,
                                     chargedByItself: boolean = true, payUrl: string = ""): SystemNotice {
+    const variablesIn = (language: Language) => ({
+        plan: nameIn(plan, language), date: noticeDate(graceEndsAt, language, timeZone),
+        retry: nextRetryAt && chargedByItself ? say(language, "paymentFailed.retry", { date: noticeDate(nextRetryAt, language, timeZone) }) : say(language, "paymentFailed.noRetry"),
+    });
     if (!chargedByItself) {
         // Nobody charges this plan: its period ended without a payment (the grace days run, then it ends)
         return {
             code: BILLING_NOTICES.PAYMENT_FAILED, type: "BILLING",
-            texts: inEveryLanguage(language => ({
-                subject: say(language, "periodEnded.subject", { plan: planCode }),
-                message: say(language, "periodEnded.message", { plan: planCode, date: noticeDate(graceEndsAt, language, timeZone) }),
-                short: say(language, "periodEnded.short", { plan: planCode }),
-            })),
+            texts: inEveryLanguage(language => {
+                const variables = variablesIn(language);
+                return {
+                    subject: say(language, "periodEnded.subject", variables), message: say(language, "periodEnded.message", variables),
+                    short: say(language, "periodEnded.short", variables), variables,
+                };
+            }),
             payload: { subscription_id: subscriptionId, next_retry_at: null, grace_ends_at: graceEndsAt, pay_url: payUrl },
             ...payButton(payUrl),
         };
@@ -118,15 +137,12 @@ export function paymentFailedNotice(planCode: string, nextRetryAt: string | null
     return {
         code: BILLING_NOTICES.PAYMENT_FAILED, type: "BILLING",
         texts: inEveryLanguage(language => {
-            const retry = nextRetryAt ? noticeDate(nextRetryAt, language, timeZone) : null;
+            const variables = variablesIn(language);
             return {
                 subject: say(language, "paymentFailed.subject"),
-                message: joinSentences(language, [
-                    say(language, "paymentFailed.message", { plan: planCode }),
-                    retry ? say(language, "paymentFailed.retry", { date: retry }) : say(language, "paymentFailed.noRetry"),
-                    say(language, "paymentFailed.until", { date: noticeDate(graceEndsAt, language, timeZone) }),
-                ]),
-                short: retry ? say(language, "paymentFailed.shortRetry", { date: retry }) : say(language, "paymentFailed.shortNoRetry"),
+                message: joinSentences(language, [say(language, "paymentFailed.message", variables), variables.retry, say(language, "paymentFailed.until", variables)]),
+                short: nextRetryAt ? say(language, "paymentFailed.shortRetry", { date: noticeDate(nextRetryAt, language, timeZone) }) : say(language, "paymentFailed.shortNoRetry"),
+                variables,
             };
         }),
         payload: { subscription_id: subscriptionId, next_retry_at: nextRetryAt, grace_ends_at: graceEndsAt },
@@ -137,19 +153,19 @@ export function registerBillingNotices(bus: Pick<EventBus<TenshiEventMap>, "on">
     bus.on("subscription.trial_ending", async (event) => {
         const timeZone = ConfigManager.getInstance().getConfig().PLANS.TIMEZONE;
         await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
-            trialEndingNotice(event.planCode, event.trialEndsAt, timeZone, event.subscriptionId,
+            trialEndingNotice(await planNames(event.planCode), event.trialEndsAt, timeZone, event.subscriptionId,
                 { cardMode: event.cardMode, chargeAmount: event.chargeAmount, currency: event.currency, card: event.card }));
     }, { mode: "async", name: "notification:subscription-trial-ending" });
 
     bus.on("subscription.renewal_failed", async (event) => {
         const timeZone = ConfigManager.getInstance().getConfig().PLANS.TIMEZONE;
         await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
-            paymentFailedNotice(event.planCode, event.nextRetryAt, event.graceEndsAt, timeZone, event.subscriptionId, event.chargedByItself !== false, emailLink("billing")));
+            paymentFailedNotice(await planNames(event.planCode), event.nextRetryAt, event.graceEndsAt, timeZone, event.subscriptionId, event.chargedByItself !== false, emailLink("billing")));
     }, { mode: "async", name: "notification:subscription-payment-failed" });
 
     bus.on("subscription.renewal_due", async (event) => {
         const timeZone = ConfigManager.getInstance().getConfig().PLANS.TIMEZONE;
         await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
-            renewalDueNotice(event.planCode, event.dueAt, event.amount, event.currency, event.reminder, emailLink("billing"), timeZone, event.subscriptionId));
+            renewalDueNotice(await planNames(event.planCode), event.dueAt, event.amount, event.currency, event.reminder, emailLink("billing"), timeZone, event.subscriptionId));
     }, { mode: "async", name: "notification:subscription-renewal-due" });
 }

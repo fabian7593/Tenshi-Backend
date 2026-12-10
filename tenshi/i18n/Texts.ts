@@ -16,8 +16,8 @@ import { Language, SUPPORTED_LANGUAGES, isSupportedLanguage } from "tenshi/i18n/
     and the same variables as English, or when a text is empty.
 */
 
-/** The areas of texts: the notices of the system, the receipts, the page of unsubscribe and the permissions. */
-export const TEXT_AREAS = ["notices", "receipts", "unsubscribe", "permissions"] as const;
+/** The areas of texts: the notices of the system, the receipts, the page of unsubscribe, the permissions and the roles Tenshi ships. */
+export const TEXT_AREAS = ["notices", "receipts", "unsubscribe", "permissions", "roles"] as const;
 export type TextArea = typeof TEXT_AREAS[number];
 
 /** The values of the variables of a text. */

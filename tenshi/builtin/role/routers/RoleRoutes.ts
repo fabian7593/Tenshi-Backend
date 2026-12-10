@@ -35,6 +35,7 @@ class RoleRoutes extends GenericRoutes {
 
             this.getController().getAll(requestHandler);
         });
+        this.describe("get", `${this.getRouterName()}/get_all`, { summary: "List the roles below yours (their id, name and code; GET /roles says more)" });
     }
 }
 

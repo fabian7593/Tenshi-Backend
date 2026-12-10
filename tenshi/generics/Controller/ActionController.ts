@@ -9,6 +9,8 @@ import { runRequestTransaction } from "tenshi/generics/RequestHandler/RequestTra
 import IGenericRepository from "tenshi/generics/Repository/IGenericRepository";
 import IGenericService from "tenshi/generics/Services/IGenericService";
 import { answerRuleErrorOrGeneral, RuleTable } from "tenshi/errors/answerRuleError";
+import type { Language } from "tenshi/i18n/Languages";
+import { requestLanguage } from "tenshi/i18n/ActiveLanguages";
 
 /** The user of the request, as the services of the modules see it. */
 export interface RequestViewer {
@@ -55,6 +57,15 @@ export default abstract class ActionController extends GenericController {
 
     protected httpExec(reqHandler: RequestHandler): HttpAction {
         return reqHandler.getResponse().locals.httpExec;
+    }
+
+    /**
+     * The language of the texts a person reads in this answer: the one of Accept-Language, as GET /permissions does. The answer says that it
+     * depends on it (Vary), so a browser or a proxy that keeps it has one copy per language.
+     */
+    protected textLanguage(reqHandler: RequestHandler): Language {
+        reqHandler.getResponse().vary("Accept-Language");
+        return requestLanguage(reqHandler.getRequest().headers?.["accept-language"]);
     }
 
     protected async run(reqHandler: RequestHandler, action: string | null, work: (context: ActionContext) => Promise<unknown>): Promise<any> {

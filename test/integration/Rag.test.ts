@@ -8,7 +8,7 @@ import { AiUsage } from '@TenshiJS/ai/entities';
 import { FakeProvider } from '@TenshiJS/ai/providers/FakeProvider';
 import { NOTHING_FOUND_ANSWER, RAG_INGEST_JOB, RagService, registerRagIngestJob } from '@TenshiJS/ai/rag/RagService';
 import { RAG_CHUNK_SOURCE, ragChunkSource, RagDocumentRepository } from '@TenshiJS/ai/rag/RagRepository';
-import { rebuildRagFulltext } from '@TenshiJS/ai/rag/RagMaintenance';
+import { ragFulltextHealth, rebuildRagFulltext } from '@TenshiJS/ai/rag/RagMaintenance';
 import { RagDocument } from '@TenshiJS/entity/RagDocument';
 import { RagChunk } from '@TenshiJS/entity/RagChunk';
 import { EmbeddingVector } from '@TenshiJS/entity/EmbeddingVector';
@@ -132,6 +132,8 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
             expect(result.messages.some(line => /^status: OK$/i.test(line))).toBe(true);
             const after = await rag.search(alice, 'zebrafruit', 3, context);
             expect(after.hits.map(hit => hit.source)).toEqual(['rebuild-source']);
+            // The check looks for each of the newest chunks by its own word: with a good index it raises no false alarm
+            expect((await ragFulltextHealth(dataSource)).status).toBe('ok');
         } finally {
             config.MODULES.embeddings = true;
         }

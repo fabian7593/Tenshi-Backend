@@ -13,6 +13,10 @@ import {
     assertKeepsAnActiveSuperAdmin, permissionsHeldBy,
 } from "@TenshiJS/rbac/RoleGuard";
 import { holdClientPermissions } from "@TenshiJS/rbac/RbacSeeder";
+import { roleTextChange } from "@TenshiJS/rbac/RoleTexts";
+import type { SystemRoleKey } from "@TenshiJS/rbac/PermissionCatalog";
+import { Language } from "@TenshiJS/i18n/Languages";
+import { defaultLanguage } from "@TenshiJS/i18n/ActiveLanguages";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { getMessage } from "@TenshiJS/utils/jsonUtils";
 import RoleDbRepository from "@TenshiJS/builtin/role/repositories/RoleDbRepository";
@@ -121,8 +125,11 @@ export class RoleService {
         return role;
     }
 
-    /** PUT /roles/:code: name, description, level, is_public, is_default. The super admin role keeps its level and flags. */
-    async updateRole(actor: RoleActor, code: string, input: RoleInput, context: EventContext): Promise<RoleInfo> {
+    /**
+     * PUT /roles/:code: name, description, level, is_public, is_default. The super admin role keeps its level and flags. [language]: the one
+     * the person read the role in (a role Tenshi ships keeps its texts by language until somebody writes another one, see RoleTexts.ts).
+     */
+    async updateRole(actor: RoleActor, code: string, input: RoleInput, context: EventContext, language: Language = defaultLanguage()): Promise<RoleInfo> {
         const role = await this.manageable(actor, code);
         const touchesRules = input.level !== undefined || input.is_public !== undefined || input.is_default !== undefined;
         if (role.system_key === "super_admin" && touchesRules) {
@@ -131,15 +138,16 @@ export class RoleService {
         if (input.level !== undefined) assertCanManageLevel(actor, input.level);
         assertMayMarkOrgAssignable(actor, input);
 
-        const changes: Record<string, { from: unknown; to: unknown }> = {};
-        const next: Record<string, unknown> = {};
         // The owner role is never editable by a company: its owners always hold everything of the organization
         if (input.org_editable === true && role.system_key === "owner") {
             throw new RoleRuleError("system_role", "The owner role cannot be edited by a company");
         }
-        for (const field of ["name", "description", "level", "is_public", "is_default", "is_org_assignable", "org_editable"] as const) {
+        const texts = roleTextChange({ name: role.name, description: role.description, textsKey: role.texts_key as SystemRoleKey | null }, input, language);
+        const changes: Record<string, { from: unknown; to: unknown }> = { ...texts.changes };
+        const next: Record<string, unknown> = { ...texts.columns };
+        for (const field of ["level", "is_public", "is_default", "is_org_assignable", "org_editable"] as const) {
             const value = input[field];
-            const current = field === "is_public" || field === "is_default" || field === "is_org_assignable" || field === "org_editable" ? Boolean(Number(role[field])) : role[field];
+            const current = field === "level" ? role.level : Boolean(Number(role[field]));
             if (value !== undefined && value !== current) {
                 changes[field] = { from: current, to: value };
                 next[field] = value;

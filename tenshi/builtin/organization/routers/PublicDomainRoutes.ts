@@ -7,7 +7,7 @@ import { BRANDING_BY_DOMAIN, TLS_ALLOWED } from "@TenshiJS/builtin/organization/
  * answer the same 404 for a domain that does not exist, is not proved, or belongs to a company that is not active or whose plan or switch
  * does not apply it.
  *
- *   GET /public/branding/by-domain?host=   the brand of the company of that domain and its slug
+ *   GET /public/branding/by-domain?host=   the brand of the company of that domain, its slug and its id
  *   GET /public/tls/allowed?domain=        200 = the proxy may get an HTTPS certificate for it (the "ask" of Caddy)
  */
 class PublicDomainRoutes extends GenericRoutes {
@@ -26,12 +26,14 @@ class PublicDomainRoutes extends GenericRoutes {
 
         this.describe("get", `${base}/branding/by-domain`, {
             summary: "PUBLIC: what a stranger sees of a company, by its custom domain",
-            description: "Needs the API key, no JWT: the front end asks it when a request arrives at a host that is not its own. The same answer as GET /organization/branding/public, plus the slug. " +
+            description: "Needs the API key, no JWT: the front end asks it when a request arrives at a host that is not its own. The same answer as GET /organization/branding/public, plus the slug and organization_id. " +
+                "organization_id is for the server of the front end; do not print it in a public page. The companies of a signed person that open at the host: GET /me/organizations/by-domain. " +
                 "The same 404 (reason not_found) answers a domain nobody has, one that is pending or failed, a company that is not active, a plan without white_label and custom_domain, and " +
                 "TENANCY.CUSTOM_DOMAINS off. A port in host is ignored. Kept 30 seconds (Cache-Control: public, max-age=30).",
             query: { host: { type: "string", description: "The host of the request (app.acme.com)" } }, queryRequired: ["host"],
             response: BRANDING_BY_DOMAIN,
-            responseExample: { display_name: "Example", logo_url: "/organization/branding/logo_file/3f9a1c5e7b2d4a6c8e0f1a2b.png", accent_color: "#0369a1", hide_powered_by: true, slug: "example" },
+            responseExample: { display_name: "Example", logo_url: "/organization/branding/logo_file/3f9a1c5e7b2d4a6c8e0f1a2b.png", accent_color: "#0369a1", hide_powered_by: true, slug: "example",
+                               organization_id: "0e6c1f0a-5b1d-4c0e-8f2a-9b3d4c5e6f70" },
         });
         this.describe("get", `${base}/tls/allowed`, {
             summary: "PUBLIC: whether a custom domain may get an HTTPS certificate",

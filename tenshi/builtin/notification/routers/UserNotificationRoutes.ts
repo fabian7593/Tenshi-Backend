@@ -165,6 +165,10 @@ class UserNotificationRoutes extends GenericRoutes {
         this.describe("put", `${this.getRouterName()}/is_read`, {
             summary: "Edit a notification (?id=); the same fields as when it is sent", body: { type: "object", properties: fields }, example: { is_read: true },
         });
+        this.describe("get", `${this.getRouterName()}/get`, { summary: "Get one of the notifications sent to users, by its id" });
+        this.describe("get", `${this.getRouterName()}/get_all`, { summary: "List the notifications sent to users" });
+        this.describe("get", `${this.getRouterName()}/unread_count`, { summary: "How many notifications I have not read" });
+        this.describe("delete", `${this.getRouterName()}/delete`, { summary: "Delete one of the notifications sent to users" });
         this.describe("put", `${this.getRouterName()}/mark_read`, { noBody: true, summary: "Mark one of my notifications as read (?id=)" });
         this.describe("put", `${this.getRouterName()}/read_all`, { noBody: true, summary: "Mark all my notifications as read" });
     }

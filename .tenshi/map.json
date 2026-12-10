@@ -658,6 +658,11 @@
           "access": "login"
         },
         {
+          "method": "GET",
+          "path": "/me/organizations/by-domain",
+          "access": "login"
+        },
+        {
           "method": "POST",
           "path": "/organization_invitation/{id}/resend",
           "access": "organization.invite"
@@ -1134,6 +1139,11 @@
         {
           "method": "GET",
           "path": "/Notification/get_by_code",
+          "access": "role:NOTIFICATION"
+        },
+        {
+          "method": "POST",
+          "path": "/Notification/restore",
           "access": "role:NOTIFICATION"
         },
         {

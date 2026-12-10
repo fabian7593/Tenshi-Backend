@@ -7,6 +7,7 @@ import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
 import ConfigManager from "tenshi/config/ConfigManager";
 import type { EntityApiDocs } from "tenshi/openapi/EntitySchema";
 import { booleanTinyint } from "tenshi/entity/booleanTinyint";
+import { SUPPORTED_LANGUAGES } from "tenshi/i18n/Languages";
 
 @Entity("notifications")
 @Index("IDX_notifications_code_language", ["code", "language"], { unique: true })
@@ -26,11 +27,25 @@ export class Notification {
       email_template: { description: "Name of the email template to use, or null for a plain text email.", example: "notification" },
       action_url: { description: "Address the user opens when clicking the notification or the button of the email.", example: "https://example.com/account/security" },
       action_text: { description: "Text of the button of the email.", example: "Review my account" },
-      language: { description: "Language of the texts of this version, one of the active languages (en, es, pt-BR, zh-CN, ja). Each person gets the version of its language, else the one of the default language.", example: "en" },
+      language: { description: "Language of the texts of this version, one of the active languages (PREFERENCES.LANGUAGES). Without it, the default language. Each person gets the version of its language, else the one of the default language.", example: "en", enum: [...SUPPORTED_LANGUAGES] },
       is_system: { description: "true = the framework needs it: its texts can be edited but it cannot be deleted.", example: false, readOnly: true },
+      customized: { description: "Which text of a system notice goes out in this language: false = the one of Tenshi, true = the one somebody wrote (POST /notification/restore goes back). null = a template: what goes out is always what it says here.", example: false, readOnly: true },
       created_date: { description: "When it was created.", example: "2026-01-15T10:30:00.000Z", readOnly: true },
     },
     editExcludes: ["code"],
+    computed: {
+      editable: { type: "boolean", description: "false = a system notice of the code of the project that did not declare its variables (declareSystemNotice): its text comes from the code and an edit is refused (400 not_editable)." },
+      variables: {
+        type: "array", description: "The variables the texts of a system notice may have, written {name}; any other one is refused when it is saved. [] in a template.",
+        items: {
+          type: "object", required: ["name", "example"],
+          properties: {
+            name: { type: "string", description: "Its name: {name} in the text", example: "plan" },
+            example: { type: "string", description: "What a person would read, with sample data, in the language of the version", example: "Pro" },
+          },
+        },
+      },
+    },
   };
 
   @PrimaryGeneratedColumn({ type: "int" })
@@ -89,6 +104,10 @@ export class Notification {
   // 1 = a notification the framework needs (WELCOME...): it cannot be deleted, its texts can be edited.
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_system: boolean;
+
+  // A notice the framework sends: 0 = with its own text, 1 = with the one of this row (somebody wrote it). null = a template, always the row.
+  @Column({ type: "tinyint", nullable: true, transformer: booleanTinyint })
+  customized: boolean | null;
 
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;

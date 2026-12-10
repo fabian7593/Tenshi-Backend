@@ -1,5 +1,6 @@
 // tenshi/entity/UnitDynamicCentral.ts
 import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
+import type { EntityApiDocs } from "tenshi/openapi/EntitySchema";
 import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 
 /**
@@ -9,6 +10,9 @@ import { booleanTinyint } from "tenshi/entity/booleanTinyint";
  */
 @Entity("units_dynamic_central")
 export class UnitDynamicCentral {
+  /** What the contract (OpenAPI) calls its rows: see EntityApiDocs. */
+  static readonly apiDocs: EntityApiDocs = { fields: {}, names: { one: "Value of a list", many: "Values of the lists" } };
+
   @PrimaryGeneratedColumn({ type: "int", unsigned: true })
   id: number;
 

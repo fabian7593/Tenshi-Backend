@@ -77,8 +77,8 @@
     "ended.shortNext": "Tu plan {plan} terminó. Ahora estás en {next}",
 
     "refunded.subject": "Te devolvimos {amount}",
-    "refunded.message": "Te devolvimos {amount} de tu pago de {total} del {date} ({which}).",
-    "refunded.messageAll": "Te devolvimos {amount}, todo de tu pago de {total} del {date} ({which}).",
+    "refunded.message": "Te devolvimos {amount} de tu pago de {total} del {date} ({payment}).",
+    "refunded.messageAll": "Te devolvimos {amount}, todo de tu pago de {total} del {date} ({payment}).",
     "refunded.receipt": "recibo {number}",
     "refunded.reference": "referencia {number}",
     "refunded.days": "Puede tardar unos días en verse en tu cuenta, según tu banco.",

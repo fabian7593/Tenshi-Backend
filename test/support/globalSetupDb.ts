@@ -1,5 +1,5 @@
 import mysql from 'mysql2/promise';
-import { repairRagFulltextIfDamagedWith } from '../../tenshi/ai/rag/RagFulltextIndex';
+import { ragFulltextHealthWith, rebuildRagFulltextWith } from '../../tenshi/ai/rag/RagFulltextIndex';
 import { testDatabaseSettings } from './testEnv';
 
 /*
@@ -25,7 +25,12 @@ export async function repairTestRagIndex(level: Level): Promise<boolean> {
             connectTimeout: 5000,
         });
         const open = connection;
-        return await repairRagFulltextIfDamagedWith(async (sql, params) => (await open.query(sql, params))[0]);
+        const run = async (sql: string, params?: unknown[]) => (await open.query(sql, params))[0];
+        const { status } = await ragFulltextHealthWith(run);
+        // The suites remove their rows, so the table is usually empty here and its index cannot prove anything: it is built again too
+        if (status !== 'damaged' && status !== 'no-data') return false;
+        await rebuildRagFulltextWith(run);
+        return status === 'damaged';
     } catch {
         return false;
     } finally {

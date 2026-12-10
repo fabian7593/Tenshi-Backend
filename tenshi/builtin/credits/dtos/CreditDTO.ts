@@ -23,8 +23,12 @@ export function actionOfEntry(entry: Pick<CreditLedgerEntry, "reason" | "referen
     return null;
 }
 
-/** One row of the ledger (GET /me/credits/history). */
-export function entryToResponse(entry: CreditLedgerEntry): any {
+/**
+ * One row of the ledger (GET /me/credits/history). The reason of a charge is the name the action had then; [names] (code of the action ->
+ * its name in the language of who reads) says it in that language. The admin gives none: it sees what was written.
+ */
+export function entryToResponse(entry: CreditLedgerEntry, names: ReadonlyMap<string, string> | null = null): any {
+    const action = actionOfEntry(entry);
     return {
         id: entry.id,
         type: entry.type,
@@ -32,9 +36,9 @@ export function entryToResponse(entry: CreditLedgerEntry): any {
         balance_after: entry.balance_after,
         reserved_after: entry.reserved_after,
         available_after: entry.balance_after - entry.reserved_after,
-        reason: entry.reason,
+        reason: (entry.type === "consume" && action !== null ? names?.get(action) : undefined) ?? entry.reason,
         reference: entry.reference,
-        action: actionOfEntry(entry),
+        action,
         created_date: entry.created_date,
     };
 }

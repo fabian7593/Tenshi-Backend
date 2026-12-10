@@ -77,8 +77,8 @@
     "ended.shortNext": "Your {plan} plan ended. You are on {next} now",
 
     "refunded.subject": "We refunded {amount}",
-    "refunded.message": "We refunded {amount} of your payment of {total} made on {date} ({which}).",
-    "refunded.messageAll": "We refunded {amount}, all of your payment of {total} made on {date} ({which}).",
+    "refunded.message": "We refunded {amount} of your payment of {total} made on {date} ({payment}).",
+    "refunded.messageAll": "We refunded {amount}, all of your payment of {total} made on {date} ({payment}).",
     "refunded.receipt": "receipt {number}",
     "refunded.reference": "reference {number}",
     "refunded.days": "It can take a few days to show in your account, depending on your bank.",

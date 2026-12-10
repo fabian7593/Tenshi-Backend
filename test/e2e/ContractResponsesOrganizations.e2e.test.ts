@@ -57,7 +57,6 @@ describeWithDb('e2e B6: the answers of the organizations keep the typed contract
     afterAll(async () => {
         const ds = await Database.getInstance();
         await ds.query('DELETE FROM user_notifications WHERE user_receive IN (?)', [Object.values(ids)]);
-        await ds.query("DELETE FROM notifications WHERE code IN ('ORGANIZATION_CLOSING_SCHEDULED', 'ORGANIZATION_CLOSING_CANCELED', 'ORGANIZATION_CLOSED') AND created_date >= ?", [startedAt]);
         await ds.query('DELETE FROM role_permissions WHERE role_id IN (SELECT id FROM roles WHERE organization_id = ?)', [orgId]);
         await ds.query('DELETE FROM roles WHERE organization_id = ?', [orgId]);
         await ds.query('DELETE FROM organization_invitations WHERE organization_id = ?', [orgId]);

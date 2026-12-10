@@ -7,6 +7,7 @@ import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { bumpStamp } from "@TenshiJS/cache/VersionStamps";
 import { getPlanCatalog } from "@TenshiJS/billing/PlanCatalog";
 import { isModuleLoaded } from "@TenshiJS/modules/ModuleRegistry";
+import { translationsAfter } from "@TenshiJS/i18n/Translations";
 import { BillingRuleError, PlanInput, PriceInput } from "@TenshiJS/builtin/billing/validations/PlanValidations";
 
 /*
@@ -32,7 +33,8 @@ export class PlanAdminService {
     private async lockPlan(manager: EntityManager, id: number): Promise<Plan> {
         const rows = await manager.query("SELECT * FROM plans WHERE id = ? AND is_deleted = 0 FOR UPDATE", [id]);
         if (rows.length === 0) throw notFound("plan");
-        return Object.assign(new Plan(), rows[0]);
+        // The driver may answer a JSON column as a text: kept parsed, so saving the plan writes it once
+        return Object.assign(new Plan(), rows[0], { translations: translationsAfter(rows[0].translations, undefined) });
     }
 
     /** The price [id] (not deleted) locked until the commit, or not_found. */
@@ -76,12 +78,13 @@ export class PlanAdminService {
             }
             if (input.isDefault) await manager.query("UPDATE plans SET is_default = 0 WHERE is_default = 1");
             const plan = await manager.save(Plan, Object.assign(new Plan(), {
-                code: input.code, name: input.name, description: input.description ?? null, is_public: input.isPublic ?? true,
+                code: input.code, name: input.name, description: input.description ?? null,
+                translations: translationsAfter(null, input.translations), is_public: input.isPublic ?? true,
                 is_default: input.isDefault ?? false, sort_order: input.sortOrder ?? 0, status: "active",
             }));
             await this.writeSets(manager, plan.id, input);
             await eventBus.publish("plan.created", { id: plan.id, planId: plan.id, planCode: plan.code,
-                changes: { name: plan.name, is_public: plan.is_public, is_default: plan.is_default, limits: input.limits ?? {}, features: input.features ?? [], credits: input.credits ?? {} }, context });
+                changes: { name: plan.name, ...(plan.translations ? { translations: plan.translations } : {}), is_public: plan.is_public, is_default: plan.is_default, limits: input.limits ?? {}, features: input.features ?? [], credits: input.credits ?? {} }, context });
             return plan.id;
         });
     }
@@ -96,6 +99,7 @@ export class PlanAdminService {
             };
             set("name", input.name);
             set("description", input.description);
+            if (input.translations !== undefined) set("translations", translationsAfter(plan.translations, input.translations));
             set("is_public", input.isPublic);
             set("is_default", input.isDefault);
             set("sort_order", input.sortOrder);

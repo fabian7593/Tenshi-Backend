@@ -21,6 +21,7 @@ import { PaymentRepository } from "tenshi/payments/PaymentRepository";
 import { paymentPurposeHandler } from "tenshi/payments/PaymentPurposes";
 import { parseMetadata } from "tenshi/payments/PaymentMetadata";
 import { ReceiptService } from "tenshi/payments/Receipts";
+import { returnUrlsOf } from "tenshi/payments/ReturnUrls";
 import { RefundRepository } from "tenshi/payments/PaymentRecordsRepository";
 import { IPaymentProvider } from "tenshi/payments/providers/IPaymentProvider";
 import {
@@ -81,6 +82,11 @@ export interface StartPaymentInput {
      * adds (the purpose, the current subscription) may change between a request and its retry.
      */
     requestFingerprint?: Record<string, unknown> | null;
+    /**
+     * 2.1r.2: the custom domain the customer comes back to, already checked (OrganizationDomainService.returnDomainOf, never the text of a
+     * request); null = the main domain. It is not part of the comparison of the key: the same payment from another domain is the same payment
+     */
+    returnDomain?: string | null;
     offSession?: boolean;
     metadata?: Record<string, string>;
     context?: EventContext;
@@ -148,18 +154,6 @@ export function paymentEvent(payment: Payment, context: EventContext = systemCon
     };
 }
 
-/** [url] with ?payment=<reference> (the front end knows which payment came back). */
-export function withReference(url: string, reference: string): string {
-    if (!url) return "";
-    try {
-        const parsed = new URL(url);
-        parsed.searchParams.set("payment", reference);
-        return parsed.toString();
-    } catch {
-        return url;
-    }
-}
-
 /** The next action stored with a payment (none when there is nothing to do). */
 export function storedNextAction(payment: Payment): NextAction {
     if (!payment.next_action || FINAL_PAYMENT_STATUSES.includes(payment.status as PaymentStatus) || payment.status === "succeeded") {
@@ -200,7 +194,6 @@ export class PaymentService {
     }
 
     async startPayment(input: StartPaymentInput): Promise<StartedPayment> {
-        const config = ConfigManager.getInstance().getConfig().PAYMENTS;
         const providerName = this.providerNameOf(input.provider);
         const provider = this.provider(providerName);
         const capabilities = provider.capabilities();
@@ -244,6 +237,8 @@ export class PaymentService {
                 "A payment of yours is being verified with the provider (it did not answer in time): wait a few minutes and check GET /me/payments");
         }
 
+        // The domain stays with the payment for the test page of the fake provider, which checks it again; no provider gets it
+        const metadata = { ...(input.metadata ?? {}), ...(input.returnDomain ? { return_domain: input.returnDomain } : {}) };
         let payment: Payment;
         try {
             payment = await this.payments.savePayment({
@@ -253,7 +248,7 @@ export class PaymentService {
                 price_id: input.priceId ?? null, quantity: input.quantity ?? null, organization_id: input.organizationId ?? null,
                 coupon_redemption_id: input.couponRedemptionId ?? null, discount_amount: input.discountAmount ?? 0,
                 amount_refunded: 0, failure_reason: null, next_action: null,
-                metadata: input.metadata ? JSON.stringify(input.metadata) : null, succeeded_at: null,
+                metadata: Object.keys(metadata).length > 0 ? JSON.stringify(metadata) : null, succeeded_at: null,
             });
         } catch (error) {
             // Two requests with the same key at the same moment: the second one gets the first payment
@@ -281,7 +276,7 @@ export class PaymentService {
             const request = {
                 paymentId: payment.id, reference: payment.reference, amount: payment.amount, currency: payment.currency, flow,
                 description: input.description, customer: input.customer,
-                returnUrl: withReference(config.RETURN_URL, payment.reference), cancelUrl: withReference(config.CANCEL_URL, payment.reference),
+                ...returnUrlsOf(input.returnDomain ?? null, payment.reference),
                 paymentMethodToken: input.paymentMethodToken ?? null, manualMethod: input.manualMethod ?? null,
                 idempotencyKey: `payment:${payment.id}`, offSession: input.offSession === true,
                 setup: input.purpose === "trial_setup" ? { trialDays: price?.trialDays ?? 0, providerPriceId: priceId, quantity } : null,

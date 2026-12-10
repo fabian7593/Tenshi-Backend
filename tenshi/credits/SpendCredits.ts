@@ -19,7 +19,8 @@ import { priceOfAction } from "tenshi/credits/CreditActions";
     or, in a route built with RequestHandlerBuilder, .spendCredits("export_pdf") (checked after the permission, like requireCredits).
 
       before the action   the price in use is RESERVED (a hold in the wallet, its own transaction: two requests at once never both
-                          pass with credits for one). Not enough: 402 with data { reason: "insufficient_credits", action, credits }.
+                          pass with credits for one). Not enough: 402 with data { reason: "insufficient_credits", action,
+                          credits (what it costs), available (what the owner has) }.
       the answer is < 400 the reservation is charged (a "consume" row of the ledger with reference "action:<code>" and the name of the action)
       the answer is >= 400, or the connection closed before the answer ended: the reservation is released (nothing is charged)
 
@@ -41,7 +42,7 @@ export async function startCreditSpend(res: Response, userId: string, code: stri
     if (price === null) throw new Error(`spendCredits("${code.slice(0, 100)}"): the action was never declared (declareCreditAction)`);
     if (!price.active || price.credits <= 0) return "free";
     const owner = creditOwnerOf(userId);
-    if (owner === null) throw new CreditError("insufficient_credits", "There is no wallet to charge this action to");
+    if (owner === null) throw new CreditError("insufficient_credits", "There is no wallet to charge this action to").withAvailable(0);
     // Its own transaction: the hold is visible to the other requests at once, and the work of the route can never roll it back
     const reservation = await outsideTransaction(() => creditService().reserve(owner, price.credits, `action:${code}`, null));
     let done = false;
@@ -62,11 +63,11 @@ export async function startCreditSpend(res: Response, userId: string, code: stri
     return "reserved";
 }
 
-/** The 402 of an action the owner cannot pay: data { reason: "insufficient_credits", action, credits }. */
-export async function answerInsufficientCredits(httpExec: HttpAction, code: string): Promise<any> {
+/** The 402 of an action the owner cannot pay ([refused]): data { reason: "insufficient_credits", action, credits (what it costs), available (what the owner has) }. */
+export async function answerInsufficientCredits(httpExec: HttpAction, code: string, refused: CreditError): Promise<any> {
     const price = await priceOfAction(code).catch(() => null);
     return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, httpExec.messageOf(ConstMessagesJson.CREDITS_INSUFFICIENT),
-        insufficientCreditsData({ action: code, credits: price?.credits ?? null }));
+        insufficientCreditsData({ action: code, credits: price?.credits ?? null, available: refused.available }));
 }
 
 /** The middleware (see the top). */
@@ -79,7 +80,7 @@ export function spendCredits(code: string): ExpressHandler {
             await startCreditSpend(res, String(userId), code);
             return next();
         } catch (error) {
-            if (error instanceof CreditError && error.code === "insufficient_credits") return answerInsufficientCredits(httpExec, code);
+            if (error instanceof CreditError && error.code === "insufficient_credits") return answerInsufficientCredits(httpExec, code, error);
             return httpExec.generalError(error, "spendCredits", "SpendCredits");
         }
     };

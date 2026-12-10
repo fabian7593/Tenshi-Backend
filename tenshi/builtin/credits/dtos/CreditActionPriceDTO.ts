@@ -1,9 +1,10 @@
 import { CreditActionPrice } from "@TenshiJS/entity/CreditActionPrice";
 import { Request, IAdapterFromBody } from "@TenshiJS/modules/index";
 import { isDeclaredCreditAction } from "@TenshiJS/credits/CreditActions";
+import { editableTranslations } from "@TenshiJS/i18n/Translations";
 
 /**
- * 2.1p.2: the price of an action as the admin routes answer it. declared = the code still charges it (false: the action left the
+ * 2.1p.2: the price of an action as the admin routes answer it: the original texts and, apart, their translations. declared = the code still charges it (false: the action left the
  * code; its row stays and nothing charges it). The body is checked by CreditValidations.parseActionPriceBody.
  */
 export default class CreditActionPriceDTO implements IAdapterFromBody {
@@ -29,6 +30,7 @@ export default class CreditActionPriceDTO implements IAdapterFromBody {
             code: entity.code,
             name: entity.name,
             description: entity.description,
+            translations: editableTranslations(entity),
             credits: entity.credits,
             is_active: entity.is_active,
             declared: isDeclaredCreditAction(entity.code),

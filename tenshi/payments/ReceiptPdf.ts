@@ -55,15 +55,18 @@ function partyLines(party: ReceiptParty, language: Language): string[] {
 }
 
 /**
- * The texts of [receipt] in [language]: the lines are written again when the PDF is not in the language of the receipt. The price of a seat
- * whose sign the font cannot print ([font] false: Helvetica) is written with the code of its currency, like the amounts.
+ * The texts of [receipt] in [language]: the lines are written again when the PDF is not in the language of the receipt, and then the plan
+ * has its original name (the translated one may need the font that is missing). The price of a seat whose sign the font cannot print
+ * ([font] false: Helvetica) is written with the code of its currency, like the amounts.
  */
 function linesIn(receipt: ReceiptView, language: Language, font: boolean): Array<{ description: string; quantity: number; amount: number }> {
     return receipt.lines.map(line => {
-        let description = line.what && language !== receipt.language ? receiptLineText(language, line.what) : line.description;
-        if (line.what?.seats && !font) {
-            const sign = formatMoney(line.what.seats.unitAmount, line.what.seats.currency, language);
-            if (printable(sign) !== sign) description = receiptLineText(language, line.what, "code");
+        const other = language !== receipt.language;
+        const what = line.what && other ? { ...line.what, name: line.what.originalName ?? line.what.name } : line.what;
+        let description = what && other ? receiptLineText(language, what) : line.description;
+        if (what?.seats && !font) {
+            const sign = formatMoney(what.seats.unitAmount, what.seats.currency, language);
+            if (printable(sign) !== sign) description = receiptLineText(language, what, "code");
         }
         return { description, quantity: line.quantity, amount: line.amount };
     });

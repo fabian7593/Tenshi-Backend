@@ -1,4 +1,5 @@
 import { namedSchema } from "@TenshiJS/openapi/NamedSchemas";
+import { ROLE_IN_LANGUAGE } from "@TenshiJS/i18n/TranslationSchemas";
 
 /*
     The contract of the answers of the organizations (B6): every field of what the routes answer, with its type, so a client
@@ -69,7 +70,7 @@ export const CONSOLE_MEMBER = namedSchema("ConsoleMember", {
         last_name: maybeText("From the account; null when it no longer exists"),
         email: maybeText("From the account; null when it no longer exists"),
         role_code: text(),
-        role_name: maybeText("The name of the role as that company sees it; null when the role no longer exists"),
+        role_name: maybeText(`The name of the role as that company sees it; null when the role no longer exists. ${ROLE_IN_LANGUAGE}`),
         status: { type: "string", enum: ["active", "suspended", "removed"] },
         suspended_reason: { type: ["string", "null"], enum: ["plan_limit", null], description: "plan_limit: the plan of the company shrank; null: a person suspended it, or it is not suspended" },
         joined_at: date("When the membership was made"),
@@ -86,7 +87,7 @@ export const MY_ORGANIZATION = namedSchema("MyOrganization", {
         suspended_reason: maybeText("Why it is suspended; only the owner of the company is told (null for everyone else and when it is not suspended)"),
         name: text(),
         role_code: text("Its role in that organization"),
-        role_name: maybeText("The name of that role, as that organization sees it (its own roles included); null when the role no longer exists. Show this, never the code"),
+        role_name: maybeText(`The name of that role, as that organization sees it (its own roles included); null when the role no longer exists. Show this, never the code. ${ROLE_IN_LANGUAGE}`),
         last_used_at: maybeDate(),
         current: { type: "boolean", description: "true: the organization of the token" },
         kind: { type: "string", enum: ["standard", "agency", "client"],
@@ -173,7 +174,7 @@ export const MY_INVITATION = namedSchema("MyInvitation", {
         organization_id: text(),
         organization_name: text(),
         role_code: text("The role it gives in that organization"),
-        role_name: maybeText(),
+        role_name: maybeText(ROLE_IN_LANGUAGE),
         invited_by_name: maybeText("The name of who invited (its email when the account has no name)"),
         expires_at: date(),
     },
@@ -229,8 +230,8 @@ export const COMPANY_ROLE = namedSchema("OrganizationRole", {
     required: ["code", "name", "description", "level", "kind", "based_on", "assignable", "editable", "in_effect", "permission_count", "members_count"],
     properties: {
         code: text(),
-        name: text(),
-        description: maybeText(),
+        name: text(ROLE_IN_LANGUAGE),
+        description: maybeText(ROLE_IN_LANGUAGE),
         level: { type: "integer" },
         kind: { type: "string", enum: ["template", "customized", "own"], description: "template: the platform's; customized: the company's copy of a template; own: made by the company" },
         based_on: maybeText("The template a copy comes from"),
@@ -311,10 +312,13 @@ export const BRANDING_APPLIED = namedSchema("OrganizationBrandingApplied", {
     type: "object", required: ["display_name", "logo_url", "accent_color", "hide_powered_by"], properties: APPLIED_FIELDS,
 });
 
-/** GET /public/branding/by-domain: the same, plus the slug of the company. */
+/** GET /public/branding/by-domain: the same, plus the slug and the id of the company. */
 export const BRANDING_BY_DOMAIN = namedSchema("OrganizationBrandingByDomain", {
-    type: "object", required: ["display_name", "logo_url", "accent_color", "hide_powered_by", "slug"],
-    properties: { ...APPLIED_FIELDS, slug: maybeText("The slug of the company (its sign-in page on the main domain is /o/{slug}/sign-in)") },
+    type: "object", required: ["display_name", "logo_url", "accent_color", "hide_powered_by", "slug", "organization_id"],
+    properties: {
+        ...APPLIED_FIELDS, slug: maybeText("The slug of the company (its sign-in page on the main domain is /o/{slug}/sign-in)"),
+        organization_id: text("The id of the company, for the server of the front end (it filters the companies of the person); do not print it in a public page"),
+    },
 });
 
 /** GET /public/tls/allowed: only its 200 says yes. */

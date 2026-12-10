@@ -3,6 +3,8 @@ import { Database } from '@TenshiJS/persistance/TypeORMConnection';
 import { NotificationTypesAndSystem1795478402260 } from '@TenshiJS/migrations/notification/1795478402260-NotificationTypesAndSystem';
 import { SeedWelcomeNotification1795478403000 } from '@TenshiJS/migrations/notification/1795478403000-SeedWelcomeNotification';
 import { NotificationVersions1795478404400 } from '@TenshiJS/migrations/notification/1795478404400-NotificationVersions';
+import { NoticeTexts1795478404550 } from '@TenshiJS/migrations/notification/1795478404550-NoticeTexts';
+import { seedSystemNotices } from '@TenshiJS/builtin/notification/utils/NoticeTexts';
 import { describeWithDb, newRunId } from '../support/testEnv';
 
 const run = newRunId();
@@ -113,6 +115,7 @@ describeWithDb('migration NotificationTypesAndSystem (up, down and up again)', (
 describeWithDb('migration NotificationVersions (up, down and up again)', () => {
     let dataSource: DataSource;
     const migration = new NotificationVersions1795478404400();
+    const noticeTexts = new NoticeTexts1795478404550();
     const insert = (code: string, language: string | null, subject = 's') => dataSource.query(
         "INSERT INTO notifications (code, type, subject, email_message, another_message, notification_message, language) VALUES (?, 'GENERAL', ?, 'm', '', '', ?)",
         [code, subject, language]);
@@ -128,9 +131,38 @@ describeWithDb('migration NotificationVersions (up, down and up again)', () => {
         await Database.closeConnection();
     });
 
+    it('2.1r.2: the start leaves each system notice in every language, and the down of NoticeTexts takes back what it added, never a text somebody wrote', async () => {
+        const runner = dataSource.createQueryRunner();
+        const code = 'ORGANIZATION_REACTIVATED';
+        const rows = () => dataSource.query('SELECT language, type, customized, is_system FROM notifications WHERE code = ? ORDER BY language', [code]);
+        try {
+            await noticeTexts.up(runner);
+            await seedSystemNotices(dataSource);
+            expect(await rows()).toEqual(['en', 'es', 'ja', 'pt-BR', 'zh-CN'].map(language => ({ language, type: 'SYSTEM', customized: 0, is_system: 1 })));
+            // Again: nothing to add
+            expect(await seedSystemNotices(dataSource)).toBe(0);
+            // The mark is there when the migration runs again
+            await dataSource.query("UPDATE notifications SET customized = 1 WHERE code = ? AND language = 'zh-CN'", [code]);
+            await noticeTexts.up(runner);
+            expect((await rows()).filter((row: any) => row.customized === 1).map((row: any) => row.language)).toEqual(['zh-CN']);
+
+            const oldest = (await dataSource.query('SELECT language FROM notifications WHERE code = ? ORDER BY id LIMIT 1', [code]))[0].language;
+            await noticeTexts.down(runner);
+            await noticeTexts.down(runner);
+            expect((await languagesOf(code)).sort()).toEqual([...new Set([oldest, 'zh-CN'])].sort());
+        } finally {
+            await dataSource.query("DELETE FROM notifications WHERE code = ? AND language = 'zh-CN'", [code]);
+            await noticeTexts.up(runner);
+            await seedSystemNotices(dataSource);
+            await runner.release();
+        }
+    });
+
     it('down refuses while a code has several versions (nothing is deleted for anybody) and up keeps every row', async () => {
         const runner = dataSource.createQueryRunner();
         const welcome = await dataSource.query("SELECT language, subject FROM notifications WHERE code = 'WELCOME' ORDER BY language");
+        // The order of a real revert: the newest migration first
+        await noticeTexts.down(runner);
         try {
             await insert(`${run}V`, 'en');
             await insert(`${run}V`, 'es');
@@ -162,6 +194,8 @@ describeWithDb('migration NotificationVersions (up, down and up again)', () => {
             expect(await dataSource.query("SELECT language, subject FROM notifications WHERE code = 'WELCOME' ORDER BY language")).toEqual(welcome);
         } finally {
             await migration.up(runner);
+            await noticeTexts.up(runner);
+            await seedSystemNotices(dataSource);
             await runner.release();
         }
     });

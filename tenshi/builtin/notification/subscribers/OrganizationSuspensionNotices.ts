@@ -31,7 +31,7 @@ async function ownersOf(organizationId: string): Promise<{ name: string; ids: st
 export function organizationSuspendedNotice(name: string, reason: string, organizationId: string): SystemNotice {
     return {
         code: ORGANIZATION_SUSPENSION_NOTICES.SUSPENDED, type: "SYSTEM",
-        texts: inEveryLanguage(language => ({ subject: say(language, "suspended.subject", { name }), message: say(language, "suspended.message", { name, reason }) })),
+        texts: inEveryLanguage(language => ({ subject: say(language, "suspended.subject", { name }), message: say(language, "suspended.message", { name, reason }), variables: { name, reason } })),
         payload: { organization_id: organizationId, reason },
     };
 }
@@ -40,7 +40,7 @@ export function organizationSuspendedNotice(name: string, reason: string, organi
 export function organizationReactivatedNotice(name: string, organizationId: string): SystemNotice {
     return {
         code: ORGANIZATION_SUSPENSION_NOTICES.REACTIVATED, type: "SYSTEM",
-        texts: inEveryLanguage(language => ({ subject: say(language, "reactivated.subject", { name }), message: say(language, "reactivated.message", { name }) })),
+        texts: inEveryLanguage(language => ({ subject: say(language, "reactivated.subject", { name }), message: say(language, "reactivated.message", { name }), variables: { name } })),
         payload: { organization_id: organizationId },
     };
 }

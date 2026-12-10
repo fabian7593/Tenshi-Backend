@@ -358,7 +358,7 @@ describe('which roles can be given (giving a role is giving its permissions)', (
         // The client role is the one an organization gives
         expect((await getPermissionService().roleOf('CUSTOMER'))?.isOrgAssignable).toBe(true);
         expect((await permissionsHeldBy({ ...actor(10), roleCode: 'CUSTOMER' })).size).toBeGreaterThan(0);
-        expect(roleToResponse(role([], false)).is_org_assignable).toBe(false);
+        expect(roleToResponse(role([], false), 'en').is_org_assignable).toBe(false);
         expect(parseRoleInput({ is_org_assignable: true }, false)).toEqual({ is_org_assignable: true });
         expect(() => parseRoleInput({ is_org_assignable: 'yes' }, false)).toThrow(/is_org_assignable/);
     });
@@ -542,8 +542,11 @@ describe('the answers and the bodies of the routes of the organizations', () => 
         expect(invitations.entitiesToResponse([{ id: 1, token_hash: 'h' } as any])[0].token_hash).toBeUndefined();
         expect(invitations.entitiesToResponse(null)).toEqual([]);
         expect(new OrganizationInvitationDTO(fakeRequest({ body: undefined as any })).entityFromPostBody()).toEqual({ email: undefined, role_code: undefined, send_email: undefined });
-        const listed = OrganizationService.toResponse({ id: ORG, roleCode: 'r', name: 'n', lastUsedAt: null, status: 'active', suspendedReason: null }, null, 'Reader');
+        const listed = OrganizationService.toResponse({ id: ORG, roleCode: 'r', name: 'n', lastUsedAt: null, status: 'active', suspendedReason: null,
+                                                       agencyLink: { parent_id: 'the-agency', transferred_at: null } }, null, 'Reader');
         expect(listed.current).toBe(false);
+        // The agency of a workspace is for the rules of the server: the answer never carries it
+        expect(JSON.stringify(listed)).not.toContain('the-agency');
         expect(listed).toEqual(expect.objectContaining({ role_code: 'r', role_name: 'Reader' }));
     });
 

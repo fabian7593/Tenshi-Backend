@@ -165,7 +165,7 @@ export class CreditService {
             }
             if (amount > available) {
                 throw new CreditError("insufficient_credits", `This needs ${amount} AI credits and ${available} are available: ` +
-                    "buy a pack (GET /me/credits/packs) or wait for the next period of the plan");
+                    "buy a pack (GET /me/credits/packs) or wait for the next period of the plan").withAvailable(available);
             }
             const minutes = ConfigManager.getInstance().getConfig().CREDITS.RESERVATION_MINUTES;
             const reservation = await this.repository.insertReservation(manager, {

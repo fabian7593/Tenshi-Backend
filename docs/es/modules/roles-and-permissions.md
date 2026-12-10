@@ -221,11 +221,23 @@ flowchart TD
 
 Un permiso de `defineModule` puede llevar `texts: { en: { name, description }, es: { name, description }, "pt-BR": ... }`, una entrada por idioma (nombre de hasta 80 caracteres, descripción de hasta 500; el arranque falla si es más largo). `GET /permissions` responde por cada permiso `name` y `description` (en el idioma de `Accept-Language` cuando está [activo](i18n.md), si no en el de por defecto), el `texts` completo (cada idioma activo; lo que falta lleva el texto en inglés), su `scope` y `is_ui`, para que la pantalla que edita roles muestre palabras en vez de claves. Los textos nunca están en la tabla `permissions`: los 131 permisos de Tenshi tienen los suyos en `tenshi/data/json/i18n/permissions.<language>.json`, y los de tus módulos están en su `defineModule`, donde los escribe el generador ([Nombres para las personas](../core/modules-and-generator.md#nombres-para-las-personas-labels-y-texts)). Lo que declara un módulo gana sobre los archivos. Un permiso sin ningún texto responde `name: null` y la pantalla muestra la clave.
 
+**Los roles que trae Tenshi (2.1r.2).** El super admin, el admin, el cliente y el dueño de una empresa también responden su `name` y su `description` en el idioma de la petición, en cada lugar donde aparece un rol (`GET /roles`, los miembros, las invitaciones, `GET /me/context`, la consola de la plataforma). Sus textos están en `tenshi/data/json/i18n/roles.<language>.json`. Un ejemplo con el rol de dueño:
+
+| Qué pasó | Una persona en español lee | Una persona en inglés lee |
+|---|---|---|
+| Nadie lo cambió | Dueño de la empresa | Organization owner |
+| El super admin lo renombró «Founder» | Founder | Founder |
+
+- **El primer texto que escribes hace tuyo el rol.** La columna `roles.texts_key` dice qué textos de Tenshi muestra un rol; un cambio la vacía y desde ahí el rol sale como lo escribiste, igual para todos. Si cambias solo el nombre, la descripción queda como la estabas leyendo.
+- **Guardar el formulario sin un cambio no cuenta**, en ningún idioma: la pantalla puede devolver lo que mostró.
+- **Un rol que creaste** siempre sale como lo escribiste. También uno importado de un `roles.json` de 1.x («Customer»): esas son tus palabras, no las de Tenshi.
+- Los códigos (`admin`, `owner`...) nunca cambian con el idioma: tu código compara códigos, nunca nombres.
+
 ### 3.2 Roles por empresa (2.1j)
 
 En modo `multi` con `TENANCY.ORG_CUSTOM_ROLES` encendido, cada empresa puede cambiar **su propia copia** de los roles y crear roles propios. Apagado (el valor por defecto), los miembros trabajan con las plantillas y **no se borra nada**: al encenderlo otra vez vuelven los roles de la empresa.
 
-- **Plantillas y copias.** Un rol global marcado `org_editable` (al principio los roles `client` y `admin`; solo el super admin cambia la marca; el rol owner nunca) es una *plantilla*. La primera edición de una empresa crea **su copia**: el mismo `code` (así sus miembros conservan el rol y reciben la versión de la empresa) y `based_on` = la plantilla. `POST /organization_role/reset?code=` borra la copia: vuelve la plantilla.
+- **Plantillas y copias.** Un rol global marcado `org_editable` (al principio los roles `client` y `admin`; solo el super admin cambia la marca; el rol owner nunca) es una *plantilla*. La primera edición de una empresa crea **su copia**: el mismo `code` (así sus miembros conservan el rol y reciben la versión de la empresa) y `based_on` = la plantilla. Su nombre y su descripción empiezan como los de la plantilla, también en el idioma de cada persona, hasta que la empresa escriba los suyos. `POST /organization_role/reset?code=` borra la copia: vuelve la plantilla.
 - **Roles propios.** `POST /organization_role/add { code, name, level, description?, permissions? }`: nivel **11 a 59** (debajo del admin, sobre el miembro), hasta 50 por empresa (`409 roles_limit`; las copias de las plantillas no cuentan), con un código que no sea uno global (`409 code_taken`). Un rol propio se puede dar a miembros e invitaciones.
 - **Un código por empresa.** El índice único es `(scope_key, code)`, donde `scope_key` es una columna generada: el id de la empresa, o `''` en los roles globales (MariaDB trata `NULL` como valores distintos, así que la columna hace real la regla).
 - **Rol efectivo.** `PermissionService.effectiveRole(code, organizationId)`: la versión de la empresa si el interruptor está encendido, si no la plantilla; un rol de empresa sin plantilla cae a `based_on` o a `TENANCY.MEMBER_ROLE`. Los roles de cada empresa se guardan en caché (LRU de 500) y siguen el sello `roles:<id>` (y `permissions`): un cambio en una empresa mueve solo su sello, en la misma transacción.
@@ -280,6 +292,7 @@ Permisos nuevos (módulo `organizations`): `organization.client_read` y `organiz
 | `test/integration/RbacAndSessions.test.ts` | `the start seeded the system roles and the permissions of the modules; a second seed adds nothing`, `a permission of a module installed later goes to the admin role, and a permission taken away is never given back`, `the last super admin: two demotions at the same time leave one`, `the cache of the permissions: another process sees a change when the stamp "permissions" moves`, y `roles:import adds the roles and permissions of a 1.x roles.json once...`. |
 | `test/unit/RolesFromModules.test.ts` | Una base de datos nueva recibe los mismos roles y permisos a partir de los módulos (sin `roles.json`). |
 | `test/e2e/OrganizationRoles.e2e.test.ts` | Roles por empresa: la copia de una plantilla y el reset, roles propios (niveles 11 a 59), `organization.role_manage` (el owner se lo da al admin, que edita solo por debajo de 60), los intentos de escalada (el owner, otros admins, un permiso que no tiene, un permiso de la plataforma), lo que ve cada persona (los roles de arriba responden 404), dos ediciones al mismo tiempo y el interruptor apagado. |
+| `test/unit/RoleTexts.test.ts`, `test/e2e/RoleTexts.e2e.test.ts` | Los roles que trae Tenshi en el idioma de la petición; un texto escrito por una persona sale igual para todos; guardar sin cambios no cuenta; la copia de una empresa. |
 
 ## 7. Para entrevistas
 

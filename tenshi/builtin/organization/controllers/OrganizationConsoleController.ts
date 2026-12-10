@@ -65,7 +65,7 @@ export default class OrganizationConsoleController extends ActionController {
             if (!UUID.test(id)) throw notFound();
             const { page, size } = pageOf(request);
             const text = (value: unknown): string | null => typeof value === "string" && value.trim() !== "" && value.trim().length <= 200 ? value.trim() : null;
-            const { rows, total } = await listConsoleMembers(id, text(request.query?.q), text(request.query?.status), page, size);
+            const { rows, total } = await listConsoleMembers(id, text(request.query?.q), text(request.query?.status), page, size, this.textLanguage(reqHandler));
             return httpExec.successAction(rows, ConstMessagesJson.ORGANIZATION_CONSOLE_MEMBERS, paginationOf(total, page, size));
         });
     }

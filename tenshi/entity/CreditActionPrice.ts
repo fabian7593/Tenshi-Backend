@@ -1,6 +1,7 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
 import { bigintAsNumber } from "tenshi/entity/Payment";
 import { booleanTinyint } from "tenshi/entity/booleanTinyint";
+import type { Translations } from "tenshi/i18n/Translations";
 
 /**
  * Phase 2.1p.2: what an action of the application costs in credits (table credit_action_prices). The action is declared in the
@@ -23,6 +24,10 @@ export class CreditActionPrice {
 
   @Column({ type: "varchar", length: 500, nullable: true, default: null })
   description: string | null;
+
+  /** name and description in other languages (tenshi/i18n/Translations.ts); null = only the original */
+  @Column({ type: "json", nullable: true })
+  translations: Translations | null;
 
   /** What one run of the action costs */
   @Column({ type: "bigint", unsigned: true, transformer: bigintAsNumber })

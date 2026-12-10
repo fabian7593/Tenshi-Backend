@@ -5,6 +5,7 @@ import { sendAccountEmail } from "@TenshiJS/builtin/auth/services/SecurityEmails
 import { Language, SUPPORTED_LANGUAGES } from "@TenshiJS/i18n/Languages";
 import { formatDate } from "@TenshiJS/i18n/Formats";
 import { languageOfPerson } from "@TenshiJS/i18n/PersonLanguage";
+import { fillVariables } from "@TenshiJS/i18n/Texts";
 import { inAppUrl } from "@TenshiJS/services/EmailServices/EmailLinks";
 import { debuggingMessage } from "@TenshiJS/utils/logsUtils";
 
@@ -12,12 +13,12 @@ import { debuggingMessage } from "@TenshiJS/utils/logsUtils";
     The notices the framework itself sends to people (a closing of the organization, a trial that ends, a charge that failed...):
     one notification of the module notification per user, in the language of the user, and the email of the same text.
 
-    Each kind has a notification definition (table notifications, is_system = 1, in English) that is created the first time it is
-    used, so a project does not have to seed anything; an admin can read it in GET /notification/get_all. The texts of the person
-    are not in that row: they come from tenshi/data/json/i18n/notices.<language>.json, built in every language by the caller
-    (inEveryLanguage), and each person gets the one of its language (its preference, else users.language, else the default one). The
-    channels the user turned off (notification_channels) are respected, per code. Nothing here ever throws: a notice is a courtesy,
-    the thing that caused it is never undone because it failed.
+    The text: the one of Tenshi (tenshi/data/json/i18n/notices.<language>.json, built in every language by the caller with
+    inEveryLanguage) until the owner of the SaaS writes theirs for that notice and language (notifications.customized = 1, see
+    NoticeTexts.ts). Then theirs goes out, with the variables of the notice: the same values, plus {title}, {details} and {short}, which are
+    the whole text of Tenshi for what happened. Each person gets the one of its language (its preference, else users.language, else the
+    default one). The channels the user turned off (notification_channels) are respected, per code. Nothing here ever throws: a notice is
+    a courtesy, the thing that caused it is never undone because it failed.
 */
 
 /** The text of a notice in one language. */
@@ -28,6 +29,8 @@ export interface NoticeText {
     message: string;
     /** The short text the bell shows (the subject when missing) */
     short?: string;
+    /** What the owner of the SaaS may use in their own text: { plan: "Pro" } for {plan}. The same names in every language and every time */
+    variables?: Readonly<Record<string, string>>;
 }
 
 export interface SystemNotice {
@@ -42,6 +45,12 @@ export interface SystemNotice {
     /** The button of the email, and what the notification in the app opens (action_url and action_text, kept in its payload) */
     button?: { label: Readonly<Record<Language, string>>; url: string };
 }
+
+/** A name of a notice: the same for everybody, or what each person reads in its language (the plan). */
+export type NoticeName = string | Readonly<Record<Language, string>>;
+
+/** [name] as somebody who reads [language] gets it. */
+export const nameIn = (name: NoticeName, language: Language): string => typeof name === "string" ? name : name[language];
 
 /** The codes whose definition exists (the table is read once per process and code). */
 const known = new Set<string>();
@@ -59,35 +68,67 @@ export function payloadOf(notice: SystemNotice, language: Language): Record<stri
     return { ...notice.payload, action_url: inAppUrl(notice.button.url), action_text: notice.button.label[language] };
 }
 
-/** Creates the definition of [notice] when it does not exist yet (a race with another process is not an error). */
+/** Every variable a text of the owner may use in [text], with its value: the ones of the notice and the text of Tenshi itself. */
+export function noticeVariables(text: NoticeText): Record<string, string> {
+    return { ...text.variables, title: text.subject, details: text.message, short: text.short ?? text.subject };
+}
+
+/** A version the owner of the SaaS wrote, as the table has it. */
+export interface OwnNoticeText {
+    subject: string;
+    email_message: string;
+    notification_message: string;
+}
+
+/** What goes out: the text of the owner ([own]) filled with the variables of [text], else [text], the one of Tenshi. */
+export function noticeTextOf(text: NoticeText, own: OwnNoticeText | undefined): NoticeText {
+    if (own === undefined) return text;
+    const variables = noticeVariables(text);
+    const short = fillVariables(own.notification_message, variables).trim();
+    return { subject: fillVariables(own.subject, variables).trim(), message: fillVariables(own.email_message, variables).trim(), ...(short !== "" ? { short } : {}) };
+}
+
+/** The versions of the notice [code] somebody wrote, by language. */
+async function ownTextsOf(code: string): Promise<Map<string, OwnNoticeText>> {
+    const dataSource = await Database.getInstance();
+    const rows: Array<OwnNoticeText & { language: string }> = await dataSource.query(
+        "SELECT language, subject, email_message, notification_message FROM notifications WHERE code = ? AND customized = 1 AND is_deleted = 0", [code]);
+    return new Map(rows.map(row => [row.language, row]));
+}
+
+/**
+ * Creates the definition of [notice] when its code has none: a notice of a project that did not declare it (declareSystemNotice). The row has
+ * no text, because nothing would use it (a race with another process is not an error).
+ */
 async function ensureDefinition(notice: SystemNotice): Promise<void> {
     if (known.has(notice.code)) return;
     const dataSource = await Database.getInstance();
-    const en = notice.texts.en;
     await dataSource.query(
         "INSERT IGNORE INTO notifications (code, type, subject, email_message, another_message, notification_message, required_send_email, " +
-        "text_from_email_message_json, email_template, language, is_system) " +
-        "SELECT ?, ?, ?, ?, '', ?, 0, 0, NULL, 'en', 1 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM notifications AS existing WHERE existing.code = ?)",
-        [notice.code, notice.type, clip(en.subject, 100), clip(en.message, 800), clip(en.short ?? en.subject, 800), notice.code]);
+        "text_from_email_message_json, email_template, language, is_system, customized) " +
+        "SELECT ?, ?, ?, '', '', '', 1, 0, NULL, 'en', 1, 0 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM notifications AS existing WHERE existing.code = ?)",
+        [notice.code, notice.type, notice.code, notice.code]);
     known.add(notice.code);
 }
 
 /**
  * Sends [notice] to [userIds] (the module notification must be on; otherwise nothing is sent). Answers how many users got
  * the notification in the app. The emails go out too, to the ones who did not turn the email channel of this code off.
+ * [only]: in this language whoever reads it (the test of one version).
  */
-export async function noticeUsers(userIds: string[], notice: SystemNotice): Promise<number> {
+export async function noticeUsers(userIds: string[], notice: SystemNotice, only: Language | null = null): Promise<number> {
     try {
         if (userIds.length === 0 || !moduleRegistry.isActive("notification")) return 0;
         await ensureDefinition(notice);
         const dataSource = await Database.getInstance();
         const users: Array<{ id: string; email: string; first_name: string | null; last_name: string | null; language: string | null }> =
             await dataSource.query("SELECT id, email, first_name, last_name, language FROM users WHERE id IN (?) AND is_deleted = 0", [[...new Set(userIds)]]);
+        const own = await ownTextsOf(notice.code);
         const preferences = new PreferenceService();
         let stored = 0;
         for (const user of users) {
-            const language = languageOfPerson(await preferences.languageOf(user.id), user.language);
-            const text = notice.texts[language];
+            const language = only ?? languageOfPerson(await preferences.languageOf(user.id), user.language);
+            const text = noticeTextOf(notice.texts[language], own.get(language));
             if (await preferences.allowsChannel(user.id, notice.code, "in_app")) {
                 const payload = payloadOf(notice, language);
                 await dataSource.query(

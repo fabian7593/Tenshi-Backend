@@ -2,7 +2,7 @@
 
 > Español: [traducción](../es/i18n-glossary.md) · Guide: [Languages (i18n)](modules/i18n.md)
 
-The words of the product, the same in the web, the emails, the receipts and the notices. A translator (person or AI) uses these and never invents another word for the same thing. Plan names and the texts a SaaS writes (its notifications, its legal pages) are data: they are never translated by Tenshi.
+The words of the product, the same in the web, the emails, the receipts and the notices. A translator (person or AI) uses these and never invents another word for the same thing. Plan names and the texts a SaaS writes (its notifications, its legal pages) are data: Tenshi never translates them. The owner of the SaaS writes the versions they want ([how](modules/i18n.md#your-plans-packs-and-actions-in-several-languages-21r2)). The roles Tenshi ships are in this glossary: their names are the same in every screen.
 
 **Tone**
 

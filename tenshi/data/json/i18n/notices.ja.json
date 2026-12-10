@@ -77,8 +77,8 @@
     "ended.shortNext": "{plan} プランが終了しました。現在のプランは {next} です",
 
     "refunded.subject": "{amount} を返金しました",
-    "refunded.message": "{date}のお支払い {total}（{which}）のうち、{amount} を返金しました。",
-    "refunded.messageAll": "{date}のお支払い {total}（{which}）について、全額の {amount} を返金しました。",
+    "refunded.message": "{date}のお支払い {total}（{payment}）のうち、{amount} を返金しました。",
+    "refunded.messageAll": "{date}のお支払い {total}（{payment}）について、全額の {amount} を返金しました。",
     "refunded.receipt": "領収書 {number}",
     "refunded.reference": "参照番号 {number}",
     "refunded.days": "銀行によっては、返金が反映されるまで数日かかることがあります。",

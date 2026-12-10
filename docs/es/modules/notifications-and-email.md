@@ -253,7 +253,7 @@ Importante: `POST /usernotification/add` solo **guarda** la fila; no envía el c
 
 | Ruta | Permiso (módulo de rol) |
 |---|---|
-| `/notification/get`, `get_by_code`, `get_all`, `versions`, `add`, `edit`, `delete`, `send_test` | `NOTIFICATION` (administrador) |
+| `/notification/get`, `get_by_code`, `get_all`, `versions`, `add`, `edit`, `restore`, `delete`, `send_test` | `NOTIFICATION` (administrador) |
 | `/usernotification/add` | `USER_NOTIFICATION` crear (administrador) |
 | `/usernotification/get`, `get_all`, `is_read`, `delete` | `USER_NOTIFICATION` (administrador y cliente; un cliente solo alcanza sus propias filas) |
 | `POST /email/send_email`, `/email/send_email_all_users` | `SEND_MAIL` (administrador) |
@@ -289,7 +289,8 @@ El código ya existía en inglés, así que esto agrega su versión en japonés.
 
 - **Tipos:** `type` debe ser uno de `NOTIFICATIONS.TYPES` (por defecto `GENERAL`, `SYSTEM`, `SECURITY`, `BILLING`); si no, `400` con `data: { reason: "invalid_type", field: "type" }`.
 - **Código fijo:** una edición con otro `code` responde `400` `code_immutable`; el cuerpo de editar del contrato no trae `code`.
-- **Notificaciones del sistema:** `is_system = 1` (la migración marca `WELCOME`) conserva al menos una versión: borrar la última responde `400` `system_notification`. Sus textos sí se editan. `is_system` es solo lectura.
+- **Notificaciones del sistema:** `is_system = 1` es solo lectura. `WELCOME` conserva al menos una versión: borrar la última responde `400` `system_notification`. Un aviso que Tenshi manda solo nunca se borra ni se agrega: su texto se edita y se restaura ([tu propio texto](#los-avisos-del-sistema-con-tu-propio-texto-21r2)).
+- **Lo que una pantalla mira de cada versión (2.1r.2):** `customized` (`null`: una plantilla; `false`: el texto de Tenshi; `true`: el tuyo), `editable` y `variables`.
 - **La campana:** `GET /usernotification/mine` (solo las de quien llama, las más nuevas primero, paginada, con `notification_message`, `action_url`, `action_text`, `type` e `is_read`), `GET /usernotification/unread_count`, `PUT /usernotification/mark_read?id=` y `PUT /usernotification/read_all`. El id de otro usuario da `404`.
 - **Enviarme una de prueba:** `POST /notification/send_test { code, language? }` (permiso `NOTIFICATION` editar, límite `NOTIFICATIONS.TEST_RATE_LIMIT`) la envía a quien llama y responde `{ code, language, channels }`.
 - **Listas para las pantallas:** `GET /app/capabilities` trae `notifications { types, email_templates, languages }`.
@@ -313,7 +314,60 @@ Un campo sin docs recibe el ejemplo que inventa el esquema. Los ejemplos de los 
 
 ### 3.1 Avisos del sistema (2.1i)
 
-Un módulo que tiene que avisarle algo a la gente llama a `noticeUsers(userIds, notice)` (`tenshi/builtin/notification/utils/SystemNotice.ts`). Un `SystemNotice` tiene un `code`, un `type` y los textos en los cinco idiomas, armados con `inEveryLanguage(language => ...)` desde `tenshi/data/json/i18n/notices.<language>.json` ([Idiomas](i18n.md)). La primera vez que se usa un código se crea su definición de notificación (`is_system = 1`, para que nadie la borre); cada persona recibe el aviso en su idioma, solo por los canales que no apagó (`in_app`, `email`), y el correo usa `notificationEmail`. Nunca lanza error: un aviso que falla queda en el log y el trabajo que lo causó sigue. Lo usan el cierre de una organización (`ORGANIZATION_CLOSING_SCHEDULED`, `..._CANCELED`, `ORGANIZATION_CLOSED`) y la facturación (`SUBSCRIPTION_TRIAL_ENDING`, `SUBSCRIPTION_PAYMENT_FAILED` y, desde la 2.1p.2, la vida de un plan: `SUBSCRIPTION_ACTIVATED`, `SUBSCRIPTION_CHANGED`, `SUBSCRIPTION_CANCELED`, `SUBSCRIPTION_RESUMED`, `SUBSCRIPTION_ENDED`, `PAYMENT_REFUNDED`; ver [billing 3.11](billing.md#311-planes-de-cortesía-y-los-correos-de-cobro-21p2)), el ajuste al plan (`PLAN_FIT_PAUSED`, `PLAN_FIT_MEMBER_PAUSED`) y el dominio propio de una empresa (`CUSTOM_DOMAIN_FAILED`, `CUSTOM_DOMAIN_RECOVERED`, [multi-tenant 3.9](multi-tenant.md#39-dominio-propio-21q)). Los suscriptores viven en `tenshi/builtin/notification/subscribers/`.
+Un módulo que tiene que avisarle algo a la gente llama a `noticeUsers(userIds, notice)` (`tenshi/builtin/notification/utils/SystemNotice.ts`). Un `SystemNotice` tiene un `code`, un `type` y los textos en los cinco idiomas, armados con `inEveryLanguage(language => ...)` desde `tenshi/data/json/i18n/notices.<language>.json` ([Idiomas](i18n.md)). Hay una fila de `notifications` por aviso y por idioma activo, creada en cada arranque (`is_system = 1`, para que nadie la borre), y el dueño del SaaS puede reescribirla ([abajo](#los-avisos-del-sistema-con-tu-propio-texto-21r2)). Cada persona recibe el aviso en su idioma, solo por los canales que no apagó (`in_app`, `email`), y el correo usa `notificationEmail`. Nunca lanza error: un aviso que falla queda en el log y el trabajo que lo causó sigue. Lo usan el cierre de una organización (`ORGANIZATION_CLOSING_SCHEDULED`, `..._CANCELED`, `ORGANIZATION_CLOSED`) y la facturación (`SUBSCRIPTION_TRIAL_ENDING`, `SUBSCRIPTION_PAYMENT_FAILED` y, desde la 2.1p.2, la vida de un plan: `SUBSCRIPTION_ACTIVATED`, `SUBSCRIPTION_CHANGED`, `SUBSCRIPTION_CANCELED`, `SUBSCRIPTION_RESUMED`, `SUBSCRIPTION_ENDED`, `PAYMENT_REFUNDED`; ver [billing 3.11](billing.md#311-planes-de-cortesía-y-los-correos-de-cobro-21p2)), el ajuste al plan (`PLAN_FIT_PAUSED`, `PLAN_FIT_MEMBER_PAUSED`) y el dominio propio de una empresa (`CUSTOM_DOMAIN_FAILED`, `CUSTOM_DOMAIN_RECOVERED`, [multi-tenant 3.9](multi-tenant.md#39-dominio-propio-21q)). Los suscriptores viven en `tenshi/builtin/notification/subscribers/`.
+
+### Los avisos del sistema con tu propio texto (2.1r.2)
+
+Tenshi escribe «Tu plan Pro está activo». Tú quieres «¡Bienvenida a bordo! Pro es tuyo». Abre la notificación, cambia el texto y guarda. Desde ahí eso es lo que recibe la gente, con sus datos puestos. Es lo que hace Shopify con los avisos de sus pedidos: un buen texto desde el primer día, y el tuyo cuando quieras.
+
+```bash
+curl -X PUT "http://localhost:3000/notification/edit?id=32" ... \
+  -d '{ "subject": "¡Listo! {plan} es tuyo", "email_message": "Gracias por confiar en nosotros. {details}" }'
+```
+
+Ana (español, plan Pro) recibe: *«¡Listo! Pro es tuyo»* y *«Gracias por confiar en nosotros. Tu plan Pro está activo desde hoy. Tu próximo pago, USD 7.00, es el 10 de enero de 2027. Puedes ver o cambiar tu plan en tu página de facturación.»* Yui sigue con el texto de Tenshi en japonés: solo cambiaste el de español.
+
+**Las variables.** `{plan}` se cambia por el plan de cada persona, en su idioma. Cada versión responde las que puede llevar, con un ejemplo, así el editor las muestra como botones:
+
+```json
+{ "code": "SUBSCRIPTION_ACTIVATED", "language": "es", "customized": false, "editable": true,
+  "subject": "{title}", "email_message": "{details}", "notification_message": "{short}",
+  "variables": [
+    { "name": "plan", "example": "Pro" },
+    { "name": "title", "example": "Tu plan Pro está activo" },
+    { "name": "details", "example": "Tu plan Pro está activo desde hoy. Tu próximo pago, ..." },
+    { "name": "short", "example": "Tu plan Pro está activo. Próximo pago: ..." } ] }
+```
+
+`{title}`, `{details}` y `{short}` están en todos los avisos: son **el texto completo de Tenshi para lo que pasó**. Un cambio de plan puede ser una subida hoy o una bajada al final del mes; con `{details}` tu texto sigue siendo cierto en los dos casos. Por eso algunos avisos empiezan como `{title}` y `{details}`: escribe alrededor de ellos.
+
+| Lo que haces | Lo que pasa |
+|---|---|
+| Nada | La gente recibe el texto de Tenshi. Un texto mejorado de una versión nueva llega solo |
+| Guardar el formulario sin cambios | Nada: sigue siendo el texto de Tenshi |
+| Cambiar el asunto, el mensaje o el texto corto | `customized: true`: sale el tuyo en ese idioma, y ninguna versión nueva de Tenshi lo toca |
+| Escribir una variable que el aviso no tiene | `400` por campo, con las válidas (`unknown_variable`, `allowed`) |
+| Cambiar el tipo, el botón o la plantilla | `400` `not_editable`: los decide el código, así que el cambio no haría nada |
+| `POST /notification/restore?id=` | Vuelve el texto de Tenshi en ese idioma |
+| `POST /notification/send_test { code, language }` | El aviso con datos de ejemplo y el texto de hoy, para ti |
+| Borrarlo | `400` `system_notification`: restáuralo. Para apagar los de facturación, `NOTIFICATIONS.BILLING_UPDATES_ENABLED`; además cada persona apaga lo que no quiere |
+
+**¿Cuál elijo: `{details}` o mis propias palabras?** Deja `{details}` cuando el aviso habla de dinero o de fechas: Tenshi ya dice el monto y el día correctos en cada caso. Escríbelo todo tú cuando el aviso siempre dice lo mismo, por ejemplo «tu plan sigue activo».
+
+**Un aviso de tu propio módulo.** `noticeUsers` lo manda como lo escribió tu código. Para que el dueño también pueda reescribirlo, decláralo una vez con datos de ejemplo, cuando el módulo se carga:
+
+```ts
+import { declareSystemNotice } from "@TenshiJS/builtin/notification/utils/NoticeTexts";
+
+declareSystemNotice("ORDER_SHIPPED", () => orderShippedNotice({ order: "1042", date: new Date("2027-01-10") }));
+```
+
+Sus variables son las de `NoticeText.variables` (`variables: { order }`). Sin esta línea la API responde `editable: false` y rechaza la edición: una pantalla nunca deja cambiar un texto que nadie leería. `WELCOME` no es un aviso del sistema: es una plantilla de la lista de arriba, y siempre salió con el texto de su fila.
+
+| Archivo | Qué mirar |
+|---|---|
+| `test/unit/SystemNoticeTexts.test.ts` | las variables de cada aviso, iguales en los cinco idiomas; cuál texto sale |
+| `test/e2e/SystemNoticeTexts.e2e.test.ts` | editado en español y no en japonés, una variable equivocada, la prueba, la restauración y un arranque que nunca escribe sobre tu texto |
 
 **El botón de un aviso del sistema (2.1q).** El botón del correo también está en la campana: `action_url` y `action_text` de `GET /usernotification/mine`. Cuando la página es de tu front end, `action_url` es solo su ruta (`/billing`, `/billing/plans`, `/account/companies`, `/org/brand`), así la persona sigue en el dominio donde está. El botón se guarda en el `payload` de cada notificación, en el idioma de la persona; el de una plantilla (una notificación que escribiste tú) le gana.
 

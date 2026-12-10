@@ -1,0 +1,11 @@
+{
+    "super_admin.name": "Super admin",
+    "super_admin.description": "Todos los permisos, siempre. Administra los roles, los permisos y a los demás administradores.",
+    "admin.name": "Administrador",
+    "admin.description": "Administra la aplicación, por debajo del super admin.",
+    "admin.organization.description": "Administra una empresa: sus miembros, invitaciones, roles, facturación y configuración.",
+    "client.name": "Cliente",
+    "client.description": "El rol de las cuentas que se registran.",
+    "owner.name": "Dueño de la empresa",
+    "owner.description": "Es el dueño de una empresa: puede lo mismo que un cliente y además administra sus miembros, invitaciones y configuración."
+}

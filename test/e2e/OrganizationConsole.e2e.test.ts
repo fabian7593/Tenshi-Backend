@@ -129,7 +129,6 @@ describeWithDb('e2e: the platform console of the companies', () => {
         await ds.getRepository(Payment).delete({ user_id: In(userIds) });
         await ds.getRepository(Subscription).delete({ user_id: In(userIds) });
         await ds.query('DELETE FROM user_notifications WHERE user_receive IN (?)', [userIds]);
-        await ds.query("DELETE FROM notifications WHERE code IN ('ORGANIZATION_SUSPENDED', 'ORGANIZATION_REACTIVATED', 'ORGANIZATION_CLOSING_SCHEDULED', 'ORGANIZATION_CLOSING_CANCELED', 'ORGANIZATION_CLOSED') AND created_date >= ?", [startedAt]);
         await ds.query('DELETE FROM organization_support_visits WHERE organization_id IN (?)', [orgIds]);
         await ds.query('DELETE FROM organization_invitations WHERE organization_id IN (?)', [orgIds]);
         await ds.query('DELETE FROM organization_members WHERE organization_id IN (?)', [orgIds]);

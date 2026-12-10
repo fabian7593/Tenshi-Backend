@@ -31,8 +31,11 @@ export function closingScheduledNotice(name: string, closesAt: string, timeZone:
     return {
         code: ORGANIZATION_CLOSING_NOTICES.SCHEDULED, type: "SYSTEM",
         texts: inEveryLanguage(language => {
-            const values = { name, date: noticeDate(closesAt, language, timeZone) };
-            return { subject: say(language, "closingScheduled.subject", values), message: say(language, "closingScheduled.message", values), short: say(language, "closingScheduled.short", values) };
+            const variables = { name, date: noticeDate(closesAt, language, timeZone) };
+            return {
+                subject: say(language, "closingScheduled.subject", variables), message: say(language, "closingScheduled.message", variables),
+                short: say(language, "closingScheduled.short", variables), variables,
+            };
         }),
         payload: { organization_id: organizationId, closes_at: closesAt },
     };
@@ -42,7 +45,7 @@ export function closingScheduledNotice(name: string, closesAt: string, timeZone:
 export function closingCanceledNotice(name: string, organizationId: string): SystemNotice {
     return {
         code: ORGANIZATION_CLOSING_NOTICES.CANCELED, type: "SYSTEM",
-        texts: inEveryLanguage(language => ({ subject: say(language, "closingCanceled.subject", { name }), message: say(language, "closingCanceled.message", { name }) })),
+        texts: inEveryLanguage(language => ({ subject: say(language, "closingCanceled.subject", { name }), message: say(language, "closingCanceled.message", { name }), variables: { name } })),
         payload: { organization_id: organizationId },
     };
 }
@@ -51,7 +54,7 @@ export function closingCanceledNotice(name: string, organizationId: string): Sys
 export function organizationClosedNotice(name: string, organizationId: string): SystemNotice {
     return {
         code: ORGANIZATION_CLOSING_NOTICES.CLOSED, type: "SYSTEM",
-        texts: inEveryLanguage(language => ({ subject: say(language, "closed.subject", { name }), message: say(language, "closed.message", { name }) })),
+        texts: inEveryLanguage(language => ({ subject: say(language, "closed.subject", { name }), message: say(language, "closed.message", { name }), variables: { name } })),
         payload: { organization_id: organizationId },
     };
 }

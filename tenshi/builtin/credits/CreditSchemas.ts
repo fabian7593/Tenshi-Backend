@@ -1,5 +1,8 @@
 import { namedSchema } from "@TenshiJS/openapi/NamedSchemas";
 import { PAYMENT } from "@TenshiJS/builtin/billing/BillingSchemas";
+import { IN_LANGUAGE, TRANSLATIONS, translationsBody } from "@TenshiJS/i18n/TranslationSchemas";
+import { CREDIT_ACTION_TEXTS } from "@TenshiJS/credits/CreditActions";
+import { CREDIT_PACK_TEXTS } from "@TenshiJS/builtin/credits/validations/CreditValidations";
 
 /*
     The contract of the answers of the AI credits routes (module credits). test/e2e/ContractResponsesBilling.e2e.test.ts checks real
@@ -29,7 +32,8 @@ export const CREDIT_ENTRY = namedSchema("CreditLedgerEntry", {
     type: "object", required: ["id", "type", "amount", "balance_after", "reserved_after", "available_after", "reason", "reference", "action", "created_date"],
     properties: {
         id: integer(), type: text("grant, purchase, reserve, release, consume, expire, refund or adjust"), amount: integer(),
-        balance_after: integer(), reserved_after: integer(), available_after: integer(), reason: maybeText(), reference: maybeText(),
+        balance_after: integer(), reserved_after: integer(), available_after: integer(),
+        reason: maybeText("Why. The charge of an action says its name: in /me/credits/history in the language of Accept-Language, when the action has a version in it"), reference: maybeText(),
         action: maybeText("The action of spendCredits that held (reserve) or spent (consume) the credits, such as export_pdf; null for the rest (AI calls, plans, packs)"),
         created_date: date(),
     },
@@ -48,13 +52,18 @@ export const CREDIT_WALLET = namedSchema("CreditWallet", {
     type: "object", required: ["owner", "balance", "reserved", "available", "expiring_soon", "history"], properties: { ...BALANCE_FIELDS, history: HISTORY },
 });
 
+const PACK_ANSWER = {
+    id: integer(), name: text(IN_LANGUAGE), credits: integer(), price: integer("Minor units of the currency (700 = 7.00)"), currency: text(),
+    is_active: { type: "boolean" }, sort_order: integer(), created_date: date(), updated_date: date(),
+};
+const PACK_REQUIRED = ["id", "name", "credits", "price", "currency", "is_active", "sort_order"];
+
 /** A pack of credits on sale. */
-export const CREDIT_PACK = namedSchema("CreditPackOnSale", {
-    type: "object", required: ["id", "name", "credits", "price", "currency", "is_active", "sort_order"],
-    properties: {
-        id: integer(), name: text(), credits: integer(), price: integer("Minor units of the currency (700 = 7.00)"), currency: text(),
-        is_active: { type: "boolean" }, sort_order: integer(), created_date: date(), updated_date: date(),
-    },
+export const CREDIT_PACK = namedSchema("CreditPackOnSale", { type: "object", required: PACK_REQUIRED, properties: PACK_ANSWER });
+
+/** A pack as the admin routes answer it (GET /credit_pack/get_all, get, POST add, PUT edit): the original name and its translations. */
+export const CREDIT_PACK_ADMIN = namedSchema("CreditPackAdmin", {
+    type: "object", required: [...PACK_REQUIRED, "translations"], properties: { ...PACK_ANSWER, name: text("The original name"), translations: TRANSLATIONS },
 });
 
 /** GET /me/credits/packs. */
@@ -76,15 +85,16 @@ export const CREDIT_ACTION_PRICES_ON_SALE = namedSchema("CreditActionPricesList"
     type: "array",
     items: {
         type: "object", required: ["code", "name", "description", "credits"],
-        properties: { code: text("The action (export_pdf)"), name: text("What the screens show"), description: maybeText(), credits: integer("What one run costs") },
+        properties: { code: text("The action (export_pdf)"), name: text(`What the screens show. ${IN_LANGUAGE}`), description: maybeText(IN_LANGUAGE), credits: integer("What one run costs") },
     },
 });
 
 /** 2.1p.2: the price of an action as the admin routes answer it (GET /credit_action_price/get_all, get, PUT edit). */
 export const CREDIT_ACTION_PRICE = namedSchema("CreditActionPrice", {
-    type: "object", required: ["id", "code", "name", "description", "credits", "is_active", "declared", "created_date", "updated_date"],
+    type: "object", required: ["id", "code", "name", "description", "translations", "credits", "is_active", "declared", "created_date", "updated_date"],
     properties: {
-        id: integer(), code: text("Declared in the code (declareCreditAction); it never changes"), name: text(), description: maybeText(),
+        id: integer(), code: text("Declared in the code (declareCreditAction); it never changes"), name: text("The original name"), description: maybeText("The original description"),
+        translations: TRANSLATIONS,
         credits: integer("What one run costs (0 = free)"), is_active: { type: "boolean", description: "false = the action is free: nothing is reserved nor charged" },
         declared: { type: "boolean", description: "false = the code no longer declares the action: nothing charges it" },
         created_date: date(), updated_date: date(),
@@ -108,7 +118,8 @@ export const CREDIT_ACTION_EXAMPLE = namedSchema("CreditActionExampleResult", {
 //*************************************** */
 
 const PACK_FIELDS = {
-    name: { type: "string", minLength: 1, maxLength: 150, description: "The name people see" },
+    name: { type: "string", minLength: 1, maxLength: 150, description: "The name people see (the original: the one of who has no translation)" },
+    translations: translationsBody(CREDIT_PACK_TEXTS),
     credits: { type: "integer", minimum: 1, description: "How many credits the pack gives" },
     price: { type: "integer", minimum: 1, description: "Minor units of the currency (700 = 7.00), never a decimal number" },
     currency: { type: "string", pattern: "^[A-Za-z]{3}$", description: "ISO 4217 such as USD (any case; kept upper case)" },
@@ -121,7 +132,7 @@ export const CREDIT_PACK_CREATE_BODY = { type: "object", required: ["name", "cre
 
 /** PUT /credit_pack/edit (admin): what it sells (credits, price, currency) never changes: a pack may be sold already. */
 export const CREDIT_PACK_EDIT_BODY = {
-    type: "object", properties: { name: PACK_FIELDS.name, is_active: PACK_FIELDS.is_active, sort_order: PACK_FIELDS.sort_order },
+    type: "object", properties: { name: PACK_FIELDS.name, translations: PACK_FIELDS.translations, is_active: PACK_FIELDS.is_active, sort_order: PACK_FIELDS.sort_order },
 };
 
 const RATE_FIELDS = {
@@ -148,8 +159,9 @@ export const CREDIT_ACTION_PRICE_EDIT_BODY = {
     type: "object", minProperties: 1,
     properties: {
         credits: { type: "integer", minimum: 0, description: "What one run costs from now on (0 = free)" },
-        name: { type: "string", minLength: 1, maxLength: 150, description: "What the screens show" },
+        name: { type: "string", minLength: 1, maxLength: 150, description: "What the screens show (the original: the one of who has no translation)" },
         description: { type: ["string", "null"], maxLength: 500 },
+        translations: translationsBody(CREDIT_ACTION_TEXTS),
         is_active: { type: "boolean", description: "false = the action is free (nothing is reserved nor charged)" },
     },
 };

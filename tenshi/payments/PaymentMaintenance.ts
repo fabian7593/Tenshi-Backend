@@ -11,6 +11,8 @@ import { runWithTenant, withoutTenant } from "tenshi/tenancy/TenantContext";
 import { canTransition } from "tenshi/payments/PaymentStateMachine";
 import { PaymentService, requestHash } from "tenshi/payments/PaymentService";
 import { PaymentFlow } from "tenshi/payments/PaymentTypes";
+import { languageOfUser } from "tenshi/i18n/PersonLanguage";
+import { textIn } from "tenshi/i18n/Translations";
 
 /*
     The scheduled work of the payments:
@@ -155,7 +157,7 @@ export class PaymentMaintenance {
         }
         await this.service.startPayment({
             userId: subscription.user_id, customer: { id: subscription.user_id, email: null },
-            amount, currency: price.currency, description: `${plan.name} renewal`,
+            amount, currency: price.currency, description: `${textIn(plan, await languageOfUser(subscription.user_id)).name} renewal`,
             provider: subscription.provider, flow: "direct", purpose: "renewal", planCode: next.planCode, priceId: price.id, quantity: next.quantity,
             organizationId: owner.tenantId, couponRedemptionId: next.redemptionId, discountAmount: discount,
             subscriptionId: subscription.id, paymentMethodToken: subscription.payment_method_ref, offSession: true,

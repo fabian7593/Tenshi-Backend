@@ -2,7 +2,7 @@ import ConfigManager, { AppConfig } from "tenshi/config/ConfigManager";
 import { ModuleRegistry, moduleRegistry } from "tenshi/modules/ModuleRegistry";
 import { entryMatchesPattern } from "tenshi/middlewares/PublicRoutes";
 import { ConstFunctions } from "tenshi/consts/Const";
-import { apiDocsOf, fieldsOf } from "tenshi/openapi/EntitySchema";
+import { apiDocsOf, fieldsOf, resourceNames } from "tenshi/openapi/EntitySchema";
 import { regexFieldSchema } from "tenshi/openapi/RegexSchema";
 import { listQueryParameters } from "tenshi/generics/ListQuery";
 import { envelopeExample, exampleOf } from "tenshi/openapi/Examples";
@@ -91,6 +91,9 @@ const ERROR_DATA_SCHEMA: JsonSchema = {
         metric: { type: "string", description: "The quota that was spent (reason quota_exceeded, seats_limit, client_workspaces_limit)" },
         limit: { type: ["integer", "null"], description: "The limit of that quota in the plan" },
         resets_at: { type: ["string", "null"], format: "date-time", description: "When the quota starts again (reason quota_exceeded); null when it never resets" },
+        action: { type: "string", description: "Reason insufficient_credits on a route that charges an action: its code (GET /me/credits/prices)" },
+        credits: { type: ["integer", "null"], description: "Reason insufficient_credits on such a route: what the action costs" },
+        available: { type: ["integer", "null"], description: "Reason insufficient_credits on such a route: what the owner has available" },
         per_seat: { type: "boolean", description: "Reason seats_limit: the plan is paid per seat, so more seats can be bought without changing it (POST /me/subscription/seats)" },
         errors: { type: "array", items: { $ref: "#/components/schemas/FieldError" }, description: "One entry per field that is wrong, for a validation" },
     },
@@ -156,10 +159,13 @@ function entityResponseSchema(route: DocumentedRoute, context: BuildContext): Js
     const name = route.entity.name;
     if (!context.schemas[name]) {
         const known = fieldsOf(route.entity);
+        const computed = apiDocsOf(route.entity)?.computed ?? {};
         const names = route.responseFields ?? [...known.keys()];
+        const called = resourceNames(route.entity);
         context.schemas[name] = {
-            type: "object",
-            properties: Object.fromEntries(names.map(field => [field, known.get(field)?.schema ?? {}])),
+            // What a person calls it: a web titles its list with the plural
+            type: "object", title: called.one, "x-title-plural": called.many,
+            properties: Object.fromEntries(names.map(field => [field, known.get(field)?.schema ?? computed[field] ?? {}])),
         };
     }
     return { $ref: `#/components/schemas/${name}` };
@@ -313,8 +319,29 @@ function responsesOf(route: DocumentedRoute, secured: boolean, hasParameters: bo
     return Object.fromEntries(Object.entries(responses).sort((a, b) => Number(a[0]) - Number(b[0])));
 }
 
+/** The summary of each route of the generic controller, with the names of its resource. */
+const GENERIC_SUMMARIES: Readonly<Record<string, (one: string, many: string) => string>> = {
+    get: one => `Get one ${one} by its id`,
+    get_by_code: one => `Get one ${one} by its code`,
+    get_by_filters: (_one, many) => `Find ${many} by filters`,
+    get_all: (_one, many) => `List the ${many}`,
+    add: one => `Create a new ${one}`,
+    add_multiple: (_one, many) => `Create several ${many}`,
+    edit: one => `Edit one ${one}`,
+    edit_multiple: (_one, many) => `Edit several ${many}, each with its changes`,
+    edit_multiple_by_ids: (_one, many) => `Edit several ${many} with the same changes`,
+    delete: one => `Delete one ${one}`,
+    delete_multiple: (_one, many) => `Delete several ${many}`,
+};
+
 function summaryOf(route: DocumentedRoute): string {
     if (route.description?.summary) return route.description.summary;
+    const generic = GENERIC_SUMMARIES[/^\/[^/]+\/(\w+)$/.exec(route.path)?.[1] ?? ""];
+    if (generic !== undefined && route.entity !== null) {
+        const inSentence = (name: string) => /^[A-Z]{2}/.test(name) ? name : name.charAt(0).toLowerCase() + name.slice(1);
+        const { one, many } = resourceNames(route.entity);
+        return generic(inSentence(one), inSentence(many));
+    }
     return `${route.method.toUpperCase()} ${openApiPath(route.path)}`;
 }
 

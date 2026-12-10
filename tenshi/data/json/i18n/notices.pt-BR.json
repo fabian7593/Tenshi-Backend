@@ -77,8 +77,8 @@
     "ended.shortNext": "Seu plano {plan} terminou. Agora você está no plano {next}",
 
     "refunded.subject": "Reembolsamos {amount}",
-    "refunded.message": "Reembolsamos {amount} do seu pagamento de {total} feito em {date} ({which}).",
-    "refunded.messageAll": "Reembolsamos {amount}, o valor integral do seu pagamento de {total} feito em {date} ({which}).",
+    "refunded.message": "Reembolsamos {amount} do seu pagamento de {total} feito em {date} ({payment}).",
+    "refunded.messageAll": "Reembolsamos {amount}, o valor integral do seu pagamento de {total} feito em {date} ({payment}).",
     "refunded.receipt": "recibo {number}",
     "refunded.reference": "referência {number}",
     "refunded.days": "O valor pode levar alguns dias para aparecer, dependendo do seu banco.",

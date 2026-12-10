@@ -3,6 +3,7 @@ import CreditController from "@TenshiJS/builtin/credits/controllers/CreditContro
 import { IDEMPOTENCY_KEY_HEADERS } from "@TenshiJS/openapi/RouteRegistry";
 import { CREDIT_LEDGER_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { CREDIT_ACTION_EXAMPLE, CREDIT_ACTION_PRICES_ON_SALE, CREDIT_ADJUSTMENT, CREDIT_BALANCE, CREDIT_HISTORY, CREDIT_PACKS, CREDIT_PURCHASE, CREDIT_WALLET } from "@TenshiJS/builtin/credits/CreditSchemas";
+import { RETURN_HOST } from "@TenshiJS/builtin/billing/BillingSchemas";
 import { declareCreditAction } from "@TenshiJS/credits/CreditActions";
 
 /** Who sees the wallet of any owner, and who adjusts it (the admin gets them). */
@@ -16,6 +17,12 @@ export const CREDITS_ADJUST_PERMISSION = "credits.adjust";
 export const EXPORT_PDF_ACTION = declareCreditAction({
     code: "export_pdf", credits: 5, name: "Export to PDF",
     description: "The sample action of POST /examples/credits/export: replace it with the actions of your application",
+    translations: {
+        es: { name: "Exportar a PDF", description: "La acción de ejemplo de POST /examples/credits/export: cámbiala por las acciones de tu aplicación" },
+        "pt-BR": { name: "Exportar para PDF", description: "A ação de exemplo de POST /examples/credits/export: troque-a pelas ações da sua aplicação" },
+        "zh-CN": { name: "导出为 PDF", description: "POST /examples/credits/export 的示例操作：请换成你应用自己的操作" },
+        ja: { name: "PDF にエクスポート", description: "POST /examples/credits/export のサンプル操作です。アプリの操作に置き換えてください" },
+    },
 });
 
 const BALANCE_EXAMPLE = { owner: { type: "user", id: "42" }, balance: 1000, reserved: 0, available: 1000, expiring_soon: [] };
@@ -29,8 +36,8 @@ const PACK_EXAMPLE = { id: 1, name: "Small", credits: 1000, price: 700, currency
  *   GET  /me/credits/packs                    the packs on sale
  *   GET  /me/credits/prices                   2.1p.2: what each active action costs [{ code, name, description, credits }]
  *   POST /examples/credits/export             2.1p.2: a SAMPLE of spendCredits("export_pdf") (5 credits by default): replace it
- *                                             with your own routes; 402 { reason: "insufficient_credits", action, credits } without enough
- *   POST /me/credits/packs/:id/purchase { provider?, flow?, payment_method_token?, manual_method? }   (Idempotency-Key)
+ *                                             with your own routes; 402 { reason: "insufficient_credits", action, credits, available } without enough
+ *   POST /me/credits/packs/:id/purchase { provider?, flow?, payment_method_token?, manual_method?, return_host? }   (Idempotency-Key)
  *                                             { payment, next_action }: the credits come when the payment succeeds
  *                                             (multi-tenant: organization.billing)
  *   GET  /credits/wallets/:ownerType/:ownerId?page=&size=        admin (credits.read): a wallet and its ledger
@@ -73,7 +80,7 @@ class CreditRoutes extends GenericRoutes {
             noBody: true,
             summary: "A sample route that charges the action export_pdf (402 without enough credits)",
             description: "The price is reserved before the work and charged when the answer is < 400; a failure gives it back. " +
-                "Answers 402 with data { reason: \"insufficient_credits\", action, credits } when the owner has not enough.",
+                "Answers 402 with data { reason: \"insufficient_credits\", action, credits, available } when the owner has not enough: credits is what the action costs, available what the owner has.",
             response: CREDIT_ACTION_EXAMPLE,
             responseExample: { done: true, action: "export_pdf", credits: 5 },
         });
@@ -91,7 +98,8 @@ class CreditRoutes extends GenericRoutes {
                 "The credits are added when the payment succeeds (payment.status succeeded); next_action says what the client does for a payment that is not finished.",
             response: CREDIT_PURCHASE,
             headers: IDEMPOTENCY_KEY_HEADERS,
-            body: { type: "object", properties: { provider: { type: "string" }, flow: { type: "string" }, payment_method_token: { type: "string" }, manual_method: { type: "string" } } },
+            body: { type: "object", properties: { provider: { type: "string" }, flow: { type: "string" }, payment_method_token: { type: "string" }, manual_method: { type: "string" },
+                                                  return_host: RETURN_HOST } },
             example: { provider: "{{payment_provider}}", flow: "direct", payment_method_token: "{{payment_method_token}}" },
         });
         this.describe("post", `${admin}/adjust`, {

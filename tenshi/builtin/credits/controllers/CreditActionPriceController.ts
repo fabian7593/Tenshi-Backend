@@ -31,7 +31,7 @@ export default class CreditActionPriceController extends ActionController {
             httpExec.successAction(this.dto(reqHandler).entityToResponse(await this.prices.find(rowIdOf(reqHandler.getRequest()))), ConstHTTPRequest.GET_BY_ID_SUCCESS));
     }
 
-    /** PUT /credit_action_price/edit?id= { credits?, name?, description?, is_active? } */
+    /** PUT /credit_action_price/edit?id= { credits?, name?, description?, translations?, is_active? } */
     async update(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.UPDATE, async ({ httpExec }) => {
             const id = rowIdOf(reqHandler.getRequest());

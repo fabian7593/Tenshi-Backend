@@ -77,8 +77,8 @@
     "ended.shortNext": "你的 {plan} 套餐已终止，现已转为 {next}",
 
     "refunded.subject": "我们已向你退款 {amount}",
-    "refunded.message": "你于{date}支付的 {total}（{which}）已部分退款，退款金额为 {amount}。",
-    "refunded.messageAll": "你于{date}支付的 {total}（{which}）已全额退款，退款金额为 {amount}。",
+    "refunded.message": "你于{date}支付的 {total}（{payment}）已部分退款，退款金额为 {amount}。",
+    "refunded.messageAll": "你于{date}支付的 {total}（{payment}）已全额退款，退款金额为 {amount}。",
     "refunded.receipt": "收据 {number}",
     "refunded.reference": "参考号 {number}",
     "refunded.days": "退款可能需要几天才能到账，具体取决于你的银行。",

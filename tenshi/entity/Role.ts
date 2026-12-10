@@ -30,6 +30,13 @@ export class Role {
   @Column({ type: "varchar", length: 500, nullable: true, default: null })
   description: string | null;
 
+  /**
+   * Which texts of Tenshi the role shows (tenshi/rbac/RoleTexts.ts): they read in the language of each person. null: somebody wrote the name
+   * or the description (or made the role), and it comes as they wrote it
+   */
+  @Column({ type: "varchar", length: 30, nullable: true, default: null })
+  texts_key: string | null;
+
   @Column({ type: "int", unsigned: true, default: 10 })
   level: number;
 

@@ -21,6 +21,7 @@ import { graceEndsAt, nextRetryAt, renewsAutomatically, retryDaysOf } from "tens
 import { useCouponRedemption } from "tenshi/billing/CouponService";
 import { PaymentMethodSummary } from "tenshi/payments/PaymentTypes";
 import { PaymentProviderFactory } from "tenshi/payments/PaymentProviderFactory";
+import { returnUrlsOf } from "tenshi/payments/ReturnUrls";
 import { IPaymentProvider } from "tenshi/payments/providers/IPaymentProvider";
 import { insertLogBackend } from "tenshi/utils/logsUtils";
 import { SubscriptionChange, SubscriptionFreeCharge } from "tenshi/entity/BillingRecords";
@@ -712,8 +713,10 @@ export class SubscriptionService {
      * 2.1r: more seats on the same price, for the provider that renews [subscription]: the next charge is the one of the new seats, on the SAME
      * date as before ("next_cycle": Stripe only changes the quantity, with no proration of its own and without touching its billing anchor).
      */
-    async seatsAddedAtProvider(subscription: Subscription, context: EventContext = systemContext()): Promise<{ approvalUrl: string | null; events: PendingEvents }> {
-        return this.changeAtProvider(subscription, (await nextPriceOf(subscription)) ?? { price: await getPrice(subscription.price_id), quantity: subscription.quantity }, "next_cycle", context);
+    async seatsAddedAtProvider(subscription: Subscription, context: EventContext = systemContext(),
+                               returnDomain: string | null = null): Promise<{ approvalUrl: string | null; events: PendingEvents }> {
+        const next = (await nextPriceOf(subscription)) ?? { price: await getPrice(subscription.price_id), quantity: subscription.quantity };
+        return this.changeAtProvider(subscription, next, "next_cycle", context, returnDomain);
     }
 
     /**
@@ -724,9 +727,10 @@ export class SubscriptionService {
      * provider charges nothing more and Tenshi renews by hand at the price of the subscription (the notice to pay each period).
      * Never blocks the change: when the provider fails, its subscription is ENDED instead, so it can never charge a price the customer did
      * not choose; when that fails too, it is logged as an error. Nothing is done for a provider Tenshi charges itself (Tilopay, fake).
+     * [returnDomain]: where the owner comes back when the provider asks for its approval (see StartPaymentInput.returnDomain).
      */
     async changeAtProvider(subscription: Subscription, target: { price: CatalogPrice | null; quantity: number | null }, when: "now" | "next_cycle",
-                           context: EventContext = systemContext()): Promise<{ approvalUrl: string | null; events: PendingEvents }> {
+                           context: EventContext = systemContext(), returnDomain: string | null = null): Promise<{ approvalUrl: string | null; events: PendingEvents }> {
         const events = new PendingEvents();
         const { price } = target;
         const providerName = subscription.provider;
@@ -743,9 +747,8 @@ export class SubscriptionService {
         }
         if (!provider.changeRecurringPlan) return { approvalUrl: null, events };
         try {
-            const urls = ConfigManager.getInstance().getConfig().PAYMENTS;
             const result = await provider.changeRecurringPlan({
-                providerSubscriptionId, when, returnUrl: urls.RETURN_URL, cancelUrl: urls.CANCEL_URL,
+                providerSubscriptionId, when, ...returnUrlsOf(returnDomain),
                 // A change applied now started a new period (already charged by Tenshi): the provider's next charge moves to its end
                 nextBillingAt: when === "now" && subscription.current_period_end ? new Date(subscription.current_period_end) : null,
                 providerPlanId: price?.providerPriceIds[providerName.toUpperCase()] ?? null, quantity: chargedSeats(price, target.quantity) ?? 1,

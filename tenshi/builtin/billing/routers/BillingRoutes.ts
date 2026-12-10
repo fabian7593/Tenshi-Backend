@@ -6,7 +6,7 @@ import { routeRateLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
 import { MAX_SEATS } from "@TenshiJS/billing/SeatPricing";
 import {
     ASSIGN_SUBSCRIPTION_BODY, BILLING_DETAILS, CANCEL_SUBSCRIPTION_BODY, CHANGE_QUOTE, CHANGE_RESULT, COUPON_QUOTE, COUPON_REDEMPTION, CURRENT_SUBSCRIPTION, MY_COUPONS,
-    MY_SUBSCRIPTION, PLAN_FIT, PLAN_INTENT, PLAN_INTENT_BODY, PLANS_LIST, RESUME_RESULT, SEATS_BODY, SUBSCRIBE_BODY, SUBSCRIBE_RESULT, SUBSCRIPTION, SUBSCRIPTION_METRICS, SUBSCRIPTION_ROW, UPDATE_SUBSCRIPTION_BODY, USAGE,
+    MY_SUBSCRIPTION, PLAN_FIT, PLAN_INTENT, PLAN_INTENT_BODY, PLANS_LIST, RESUME_RESULT, RETURN_HOST, SEATS_BODY, SUBSCRIBE_BODY, SUBSCRIBE_RESULT, SUBSCRIPTION, SUBSCRIPTION_METRICS, SUBSCRIPTION_ROW, UPDATE_SUBSCRIPTION_BODY, USAGE,
 } from "@TenshiJS/builtin/billing/BillingSchemas";
 /*
     The examples of the answers (the mock servers and the contract tests of a client use them).
@@ -89,6 +89,7 @@ const METRICS_EXAMPLE = {
  *   GET  /me/subscription               the plan and the subscription of the logged-in user (with scheduled_change, payment_method and trial_available)
  *   POST /me/subscription { plan_code, price_id?, quantity?, trial?, provider?, flow?, payment_method_token?, manual_method? }   (Idempotency-Key; trial: true never becomes a payment)
  *                                       starts the payment of the plan (or its free trial): { payment, next_action }
+ *                                       return_host?, here and in renew, change and seats (2.1r.2): the custom domain the payment comes back to
  *   POST /me/subscription/cancel { reason?, comment? }   ends at the end of the current period
  *   POST /me/subscription/change/cancel  undoes the downgrade that waits for the end of the period; no payment; 409 if none waits
  *   POST /me/subscription/renew { provider?, flow?, ... }   (Idempotency-Key) pays the next charge (subscription.next_charge) of the current subscription, from its current end
@@ -172,6 +173,8 @@ class BillingRoutes extends GenericRoutes {
         const text = { type: "string" };
         this.describe("get", "/plans", {
             summary: "The public plans with their prices, and the payment providers that are on (no login needed)",
+            description: "name and description come in the language of Accept-Language when the plan has a version in it (PUT /plan/edit, translations), else the original one (2.1r.2). " +
+                "GET /me/subscription and every other route that names a plan to a person do the same.",
             response: PLANS_LIST,
             responseExample: { plans: [PLAN_EXAMPLE], default_plan: "free", payment_providers: [{ name: "stripe", flows: ["direct", "redirect"], renews_automatically: true, saves_card_for_trial: true, public_config: { publishable_key: "pk_test_51Nxxxx" } }] },
         });
@@ -239,6 +242,7 @@ class BillingRoutes extends GenericRoutes {
                     flow: { type: "string", description: "direct, redirect... (GET /plans payment_providers flows)" },
                     payment_method_token: { type: "string", description: "The token of the payment method from the provider's client library (never card data)" },
                     manual_method: { type: "string", description: "For a provider that is paid by hand (a bank transfer)" },
+                    return_host: RETURN_HOST,
                     coupon_code: { type: "string", description: "A coupon to redeem with this request; the same Idempotency-Key never redeems twice" },
                 },
             },
@@ -317,6 +321,7 @@ class BillingRoutes extends GenericRoutes {
                     flow: { type: "string", description: "direct, redirect... (GET /plans payment_providers flows)" },
                     payment_method_token: { type: "string", description: "The token of the payment method from the provider's client library (never card data)" },
                     manual_method: { type: "string", description: "For a provider that is paid by hand (a bank transfer)" },
+                    return_host: RETURN_HOST,
                 },
             },
             example: { price_id: "{{new_price_id}}", provider: "{{payment_provider}}", flow: "direct", payment_method_token: "{{payment_method_token}}" },

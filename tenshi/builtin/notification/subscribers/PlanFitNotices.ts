@@ -1,11 +1,11 @@
 import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { EventBus, eventBus } from "@TenshiJS/events/EventBus";
 import { TenshiEventMap } from "@TenshiJS/events/TenshiEvents";
-import { billingMembersOf } from "@TenshiJS/builtin/notification/subscribers/BillingNotices";
-import { getPlan } from "@TenshiJS/billing/Plans";
+import { billingMembersOf, planNames } from "@TenshiJS/builtin/notification/subscribers/BillingNotices";
 import { emailLink } from "@TenshiJS/services/EmailServices/EmailLinks";
+import { defaultLanguage } from "@TenshiJS/i18n/ActiveLanguages";
 import { textsFor } from "@TenshiJS/i18n/Texts";
-import { SystemNotice, inEveryLanguage, noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
+import { NoticeName, SystemNotice, inEveryLanguage, nameIn, noticeUsers } from "@TenshiJS/builtin/notification/utils/SystemNotice";
 
 /*
     2.1p (ADR 0031): when the plan of a company shrank and what did not fit was paused (PlanFitEnforcement), the people are told, in their
@@ -39,19 +39,20 @@ async function payersOf(organizationId: string, payerUserId: string | null): Pro
 }
 
 /** The notice of the people who pay: what did not fit the plan [planName] of [name] was paused, and how to bring it back ([plansUrl]: EMAIL.LINKS.PLANS). */
-export function planFitPausedNotice(name: string, planName: string, counts: PlanFitCounts, organizationId: string, plansUrl: string): SystemNotice {
+export function planFitPausedNotice(name: string, planName: NoticeName, counts: PlanFitCounts, organizationId: string, plansUrl: string): SystemNotice {
     const paused = [["people", counts.people], ["workspaces", counts.workspaces], ["invitations", counts.invitations]] as const;
     return {
         code: PLAN_FIT_NOTICES.PAUSED, type: "BILLING",
-        texts: inEveryLanguage(language => ({
-            subject: say(language, "planFit.subject", { plan: planName, name }),
-            message: say(language, "planFit.message", {
-                plan: planName, name,
+        texts: inEveryLanguage(language => {
+            const variables = {
+                plan: nameIn(planName, language), name,
                 what: paused.filter(([, count]) => count > 0).map(([what, count]) => say(language, `planFit.${what}${count === 1 ? "One" : "Other"}`, { count }))
                     .join(say(language, "planFit.separator")),
-            }),
-        })),
-        payload: { organization_id: organizationId, plan_name: planName, invitations_canceled: counts.invitations, people_paused: counts.people, workspaces_paused: counts.workspaces },
+            };
+            return { subject: say(language, "planFit.subject", variables), message: say(language, "planFit.message", variables), variables };
+        }),
+        payload: { organization_id: organizationId, plan_name: nameIn(planName, defaultLanguage()), invitations_canceled: counts.invitations, people_paused: counts.people,
+                   workspaces_paused: counts.workspaces },
         ...(plansUrl !== "" ? { button: { label: inEveryLanguage(language => say(language, "button.seePlans")), url: plansUrl } } : {}),
     };
 }
@@ -62,6 +63,7 @@ export function memberPausedNotice(name: string, organizationId: string, compani
         code: PLAN_FIT_NOTICES.MEMBER_PAUSED, type: "SYSTEM",
         texts: inEveryLanguage(language => ({
             subject: say(language, "memberPaused.subject", { name }), message: say(language, "memberPaused.message", { name }), short: say(language, "memberPaused.short", { name }),
+            variables: { name },
         })),
         payload: { organization_id: organizationId, reason: "plan_limit" },
         ...(companiesUrl !== "" ? { button: { label: inEveryLanguage(language => say(language, "button.myCompanies")), url: companiesUrl } } : {}),
@@ -73,8 +75,7 @@ export function registerPlanFitNotices(bus: Pick<EventBus<TenshiEventMap>, "on">
     bus.on("organization.plan_fit_enforced", async (event) => {
         const dataSource = await Database.getInstance();
         const names: Array<{ name: string }> = await dataSource.query("SELECT name FROM organizations WHERE id = ? LIMIT 1", [event.organizationId]);
-        const planName = (await getPlan(event.planCode))?.name ?? event.planCode ?? "";
-        await noticeUsers(await payersOf(event.organizationId, event.payerUserId), planFitPausedNotice(String(names[0]?.name ?? ""), planName,
+        await noticeUsers(await payersOf(event.organizationId, event.payerUserId), planFitPausedNotice(String(names[0]?.name ?? ""), await planNames(event.planCode),
             { invitations: event.invitationsCanceled, people: event.suspended.length, workspaces: event.workspacesPaused }, event.organizationId, emailLink("plans")));
         for (const person of event.suspended) {
             await noticeUsers([person.userId], memberPausedNotice(person.organizationName, person.organizationId, emailLink("companies")));

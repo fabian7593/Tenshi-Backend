@@ -18,7 +18,7 @@ export const creditPrivacyHandler: PrivacyHandler = {
         const wallet = await manager.findOne(CreditWallet, { where: { owner_type: "user", owner_id: userId } });
         if (wallet === null) return { wallet: null, ledger: [] };
         const rows = await manager.find(CreditLedgerEntry, { where: { wallet_id: wallet.id }, order: { id: "ASC" } });
-        return { wallet: { balance: wallet.balance, reserved: wallet.reserved, available: wallet.balance - wallet.reserved }, ledger: rows.map(entryToResponse) };
+        return { wallet: { balance: wallet.balance, reserved: wallet.reserved, available: wallet.balance - wallet.reserved }, ledger: rows.map(row => entryToResponse(row)) };
     },
 
     async erase({ userId, anonymousId, manager }) {

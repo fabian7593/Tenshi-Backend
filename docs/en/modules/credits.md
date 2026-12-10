@@ -187,7 +187,7 @@ Step by step:
 **Where credits come from**
 
 - **Plan credits.** When the billing module starts a period it publishes `billing.period_started`. The module gives `plan_credits.ai` once per period (the ledger key is `period:<id>`, so a repeated event adds nothing). It uses the durable queue when the module `queue` is on (see [Queue and jobs](queue-and-jobs.md)).
-- **Packs.** `credit_packs` are what the admin sells. A purchase starts a payment with the purpose `credit_pack`; the credits are added **inside the same transaction** that marks the payment as succeeded, whichever way it was confirmed (see [Payments](payments.md)).
+- **Packs.** `credit_packs` are what the admin sells. A purchase starts a payment with the purpose `credit_pack`; the credits are added **inside the same transaction** that marks the payment as succeeded, whichever way it was confirmed (see [Payments](payments.md)). Its name can have [one version per language](i18n.md#your-plans-packs-and-actions-in-several-languages-21r2), and `return_host` brings back who buys at the [domain of a company](multi-tenant.md#39-custom-domain-21q).
 - **Adjustments.** An admin adds or takes credits with a reason.
 
 **Lots and expiry.** Each period or pack becomes a `credit_lots` row with `remaining`. Consumption takes first from the lots that expire first. With `CREDITS.ROLLOVER = false` (default) the credits of a period end with the period: the job writes an `expire` row. Packs and adjustments never expire.
@@ -210,6 +210,8 @@ import { declareCreditAction } from "@TenshiJS/credits/CreditActions";
 export const EXPORT_REPORT = declareCreditAction({
     code: "export_report", credits: 5, name: "Export a report",
     description: "One PDF of the monthly report",
+    // Optional: who reads Spanish sees "Exportar un informe (5 créditos)"; everybody else, the texts above
+    translations: { es: { name: "Exportar un informe", description: "Un PDF del informe del mes" } },
 });
 ```
 
@@ -224,17 +226,19 @@ this.router.post("/reports/export", (req: Request, res: Response) =>
 3. **That is all.** Before the work the price is **reserved** (two requests at once never both pass with credits for one). An answer `< 400` **charges** it: a `consume` row of the ledger with the name of the action, and `GET /me/credits/history` says `action: "export_report"` on it. An answer `>= 400`, or a connection closed before the end, **releases** it: a failure never costs credits. Without enough credits the answer is `402` and the work never runs:
 
 ```json
-{ "status": 402, "data": { "reason": "insufficient_credits", "action": "export_report", "credits": 5 } }
+{ "status": 402, "data": { "reason": "insufficient_credits", "action": "export_report", "credits": 5, "available": 3 } }
 ```
 
-**The platform sets the price.** The start writes each declared action once in `credit_action_prices` and never overwrites it. The platform reads and edits prices with `GET /credit_action_price/get_all`, `GET /credit_action_price/get?id=` and `PUT /credit_action_price/edit?id=` `{ credits?, name?, description?, is_active? }` (permission `credit_action_price.*`, scope `platform`, audited `credit_action_price.updated`); the next request already uses the new price. An action turned off (`is_active: false`) or with price `0` is **free**. There is no add or delete: the code declares the actions. A code that was never declared answers `500` (it fails closed, it never gives the action away). The screens read what each action costs with `GET /me/credits/prices` (`[{ code, name, description, credits }]`, only active actions) to show "Export (5 credits)" before the click; the contract marks a charged route with `x-credit-action` and its `402`.
+`credits` is what it costs and `available` what the wallet has (2.1r.2), so the screen says "It costs 5 credits and you have 3" without another request.
+
+**The platform sets the price.** The start writes each declared action once in `credit_action_prices` and never overwrites it. The platform reads and edits prices with `GET /credit_action_price/get_all`, `GET /credit_action_price/get?id=` and `PUT /credit_action_price/edit?id=` `{ credits?, name?, description?, translations?, is_active? }` (permission `credit_action_price.*`, scope `platform`, audited `credit_action_price.updated`); the next request already uses the new price. An action turned off (`is_active: false`) or with price `0` is **free**. There is no add or delete: the code declares the actions. A code that was never declared answers `500` (it fails closed, it never gives the action away). The screens read what each action costs with `GET /me/credits/prices` (`[{ code, name, description, credits }]`, only active actions, in the language of the person) to show "Export (5 credits)" before the click; the contract marks a charged route with `x-credit-action` and its `402`.
 
 **Which one do I choose?**
 
 | You want | Use | Example | Answer when it is not possible |
 |---|---|---|---|
 | A number of uses **per period, included in the plan** ("100 exports a month on Pro") | `requireQuota(metric, n)` ([billing](billing.md)) | Zapier tasks, Vercel builds | `402` (a better plan exists) or `429`, `reason: "quota_exceeded"` |
-| A **price in credits per run**, paid from the wallet (plan credits or packs) | `spendCredits(code)` | Clay, Apollo, Midjourney | `402`, `reason: "insufficient_credits"`, with `action` and `credits` |
+| A **price in credits per run**, paid from the wallet (plan credits or packs) | `spendCredits(code)` | Clay, Apollo, Midjourney | `402`, `reason: "insufficient_credits"`, with `action`, `credits` and `available` |
 | Only to **check** there are `n` credits before work that charges by itself (an AI call charges its tokens) | `requireCredits(n)` | a long AI route | `402`, `reason: "insufficient_credits"` |
 
 They combine: a route may have a quota of the plan **and** a price in credits. Never put `spendCredits` on a route whose AI calls already charge their tokens, or the customer pays twice.
@@ -286,7 +290,7 @@ Common mistakes it avoids: charging an AI call twice after a retry, losing a cre
 | `test/e2e/Credits.e2e.test.ts` | `without credits the AI answers 402 and the model is never called`; `a pack confirmed by the answer, a webhook and the reconciliation gives its credits once`; `with MODULES.credits false the AI works as before`. |
 | `test/e2e/CreditsMulti.e2e.test.ts` | `A member of A spends the credits of A; B never sees nor spends them`. |
 | `test/integration/CreditActions.test.ts` | The price of an action (2.1p.2): the seed never overwrites a price; reserve then charge with the action in the ledger; released on a `500` and on a closed connection; turned off or `0` is free; two requests at once with credits for one: exactly one passes; an undeclared code fails closed. |
-| `test/e2e/CreditActions.e2e.test.ts` | `GET /me/credits/prices`, the `402` with `action` and `credits`, the charge in the history, and the platform editing a price that the next request already uses. |
+| `test/e2e/CreditActions.e2e.test.ts` | `GET /me/credits/prices`, the `402` with `action`, `credits` and `available`, the charge in the history, and the platform editing a price that the next request already uses. |
 
 ## 7. For interviews
 

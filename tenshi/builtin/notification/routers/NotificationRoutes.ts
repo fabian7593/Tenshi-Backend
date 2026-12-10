@@ -111,7 +111,19 @@ class NotificationRoutes extends GenericRoutes {
             this.getController().update(requestHandler);
         });
         
-        
+        // A version of a notice of the system goes back to the text of Tenshi
+        this.router.post(`${this.getRouterName()}/restore`, async (req: Request, res: Response) => {
+            const requestHandler : RequestHandler =
+                                    new RequestHandlerBuilder(res,req)
+                                    .setAdapter(new NotificationDTO(req))
+                                    .setMethod("restoreNotification")
+                                    .isValidateRole("NOTIFICATION")
+                                    .isLogicalDelete()
+                                    .build();
+
+            (this.getController() as NotificationController).restore(requestHandler);
+        });
+
         this.router.delete(`${this.getRouterName()}/delete`, async (req: Request, res: Response) => {
             const requestHandler : RequestHandler = 
                                     new RequestHandlerBuilder(res,req)
@@ -132,16 +144,31 @@ class NotificationRoutes extends GenericRoutes {
             summary: "Write a notification, or add its version in another language",
             description: "A new code makes a notification, in language (the default one when it is missing). A code that exists makes its version in another language: each " +
                          "person gets the version of its language, else the one of the default language, else the oldest. A new version takes type, required_send_email and " +
-                         "email_template from the notification (they are the same in every version), and action_url when it is not sent. 409 version_exists when the " +
-                         "code already has that language; 400 invalid_language when the language is not an active one.",
+                         "email_template from the notification (they are the same in every version), and action_url when it is not sent. The code of the refusal is in " +
+                         "data.reason: 409 version_exists (the code already has that language: edit that version), 400 invalid_language (not an active language), " +
+                         "400 invalid_type (not one of NOTIFICATIONS.TYPES) and 400 system_notification (a notice of the system has its versions since the start).",
+            errors: [409],
         });
         this.describe("put", `${base}/edit`, {
             summary: "Edit one version of a notification (?id=)",
-            description: "Only the fields sent change. type, required_send_email and email_template change in every version of the notification. The code never changes.",
+            description: "Only the fields sent change. type, required_send_email and email_template change in every version of the notification. The code never changes " +
+                         "(400 code_immutable). language moves the version to another language: 400 invalid_language when it is not an active one, 409 version_exists when " +
+                         "another version has it; those codes come in data.reason. A notice of the system (customized is not null) only changes its subject, email_message and " +
+                         "notification_message, with the variables of its field variables: from then on that text goes out to whoever reads that language. Any other change is a 400 " +
+                         "with one entry per field in data.errors: params.reason not_editable (the code decides that field) or unknown_variable (params.variable is the wrong one, " +
+                         "params.allowed the valid ones). With editable: false every change is a 400 not_editable.",
+            errors: [409],
+        });
+        this.describe("post", `${base}/restore`, {
+            summary: "Put back the original text of a notice of the system (?id=)",
+            description: "The version goes out with the text of Tenshi again, as if nobody had changed it. 400 no_original_text for a notification somebody wrote, " +
+                         "400 not_editable for a notice whose text comes from the code of the project (editable: false).",
+            query: { id: { type: ["string", "integer"] } }, queryRequired: ["id"], noBody: true, errors: [404],
         });
         this.describe("delete", `${base}/delete`, {
             summary: "Delete one version of a notification (?id=)",
-            description: "Deleting the last version deletes the notification. A notification of the system keeps at least one version (400 system_notification).",
+            description: "Deleting the last version deletes the notification. A notification of the system keeps at least one version, and a notice of the system is never " +
+                         "deleted (400 system_notification): its original text comes back with POST /Notification/restore.",
         });
         this.describe("get", `${base}/get_by_code`, {
             summary: "A notification by its code, in one language",
@@ -154,7 +181,8 @@ class NotificationRoutes extends GenericRoutes {
         });
         this.describe("post", `${base}/send_test`, {
             summary: "Send me a test of a notification",
-            description: "It goes to the user who calls, on the channels it has, in the version of its language; with language, in that version (404 when it does not exist).",
+            description: "It goes to the user who calls, on the channels it has, in the version of its language; with language, in that version (404 when it does not exist). " +
+                         "A notice of the system goes out with sample data and the text of today: yours if you changed it.",
             body: { type: "object", required: ["code"], properties: { code, language } }, example: { code: "PASSWORD_CHANGED", language: "ja" },
             response: {
                 type: "object", required: ["code", "language", "channels"],

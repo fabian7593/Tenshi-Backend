@@ -3,6 +3,7 @@ import RbacController from "@TenshiJS/builtin/role/controllers/RbacController";
 import { ROLE_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import { namedSchema } from "@TenshiJS/openapi/NamedSchemas";
 import { SUPPORTED_LANGUAGES } from "@TenshiJS/i18n/Languages";
+import { IN_LANGUAGE, ROLE_IN_LANGUAGE } from "@TenshiJS/i18n/TranslationSchemas";
 
 /** The permissions of the role routes (declared by the module roles, tenshi/builtin/role/RolesModule.ts). */
 export const ROLE_PERMISSIONS = Object.freeze({
@@ -71,7 +72,7 @@ const CONTEXT_SCHEMA = namedSchema("SessionContext", {
         user: { type: "object", required: ["id", "email", "name"], properties: { id: text(), email: { type: "string", format: "email" }, name: text() } },
         role: {
             type: "object", required: ["code", "name", "level", "system_key"],
-            properties: { code: text(), name: maybeText(), level: { type: "integer" }, system_key: { type: ["string", "null"], enum: ["super_admin", "admin", "client", "owner", null] } },
+            properties: { code: text(), name: { ...maybeText(), description: ROLE_IN_LANGUAGE }, level: { type: "integer" }, system_key: { type: ["string", "null"], enum: ["super_admin", "admin", "client", "owner", null] } },
         },
         organization: {
             type: ["object", "null"], required: ["id", "name", "role", "closes_at", "kind"],
@@ -128,7 +129,7 @@ const CONTEXT_SCHEMA = namedSchema("SessionContext", {
         plan_intent: {
             type: ["object", "null"], required: ["plan_code", "price_id", "quantity", "plan_name", "created_date"],
             description: "The plan this PERSON chose before paying (PUT /me/plan_intent, or plan_intent of POST /auth/register): after the company exists the web sends the person to pay it. It is the same in every company. null when there is none, it expired (PLANS.INTENT_TTL_DAYS days), or the module billing is off. It goes away by itself when a subscription is born or the person picks another plan.",
-            properties: { plan_code: text(), price_id: { type: ["integer", "null"] }, quantity: { type: ["integer", "null"], description: "The seats chosen, for a price per seat (2.1r); the checkout sends it as quantity" }, plan_name: text(), created_date: { type: "string", format: "date-time" } },
+            properties: { plan_code: text(), price_id: { type: ["integer", "null"] }, quantity: { type: ["integer", "null"], description: "The seats chosen, for a price per seat (2.1r); the checkout sends it as quantity" }, plan_name: text(IN_LANGUAGE), created_date: { type: "string", format: "date-time" } },
         },
         consents_missing: {
             type: "array",
@@ -192,7 +193,8 @@ class RbacRoutes extends GenericRoutes {
         this.router.get(`/me/context`, (req: Request, res: Response) => controller().myContext(this.handler(req, res, "myContext")));
         this.describe("get", base, {
             summary: "The global roles of a level lower than the caller's",
-            description: "Nobody sees the roles of their own level or higher (the super admin sees all). GET /roles/:code of one of those answers 404, as if it did not exist.",
+            description: "Nobody sees the roles of their own level or higher (the super admin sees all). GET /roles/:code of one of those answers 404, as if it did not exist. " +
+                         `name and description: ${ROLE_IN_LANGUAGE}.`,
             paged: true, list: ROLE_LIST,
         });
         this.describe("get", `/permissions`, {
@@ -227,7 +229,7 @@ class RbacRoutes extends GenericRoutes {
 
         // The bodies (RbacValidations checks them: the same limits)
         const roleFields = {
-            name: { type: "string", minLength: 1, maxLength: 150, description: "The name people see" },
+            name: { type: "string", minLength: 1, maxLength: 150, description: "The name people see, the same in every language. Sending back a text of Tenshi, in any language, is not a change" },
             description: { type: ["string", "null"], maxLength: 500 },
             level: { type: "integer", minimum: 1, maximum: 99, description: "Nobody manages a role or a user of their level or higher; 100 is the super admin and cannot be given" },
             is_public: { type: "boolean", description: "Whether the role may be chosen when an account is made" },

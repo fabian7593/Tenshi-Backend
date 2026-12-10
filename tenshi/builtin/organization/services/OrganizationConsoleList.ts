@@ -4,6 +4,8 @@ import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
 import { Database } from "@TenshiJS/persistance/TypeORMConnection";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { ownerRoleCode } from "@TenshiJS/rbac/RoleGuard";
+import { roleNameIn } from "@TenshiJS/rbac/RoleTexts";
+import { Language } from "@TenshiJS/i18n/Languages";
 import { agencyEnabled } from "@TenshiJS/tenancy/AgencyAccess";
 import { OrganizationKindCode, kindsOf } from "@TenshiJS/builtin/organization/utils/OrganizationKinds";
 import { OrganizationRuleError } from "@TenshiJS/builtin/organization/validations/OrganizationValidations";
@@ -137,9 +139,9 @@ export interface ConsoleMemberRow {
 /**
  * GET /organization/console/:id/members: the members of [organizationId] (any company; 404 when it does not exist). Without [status] the
  * active and suspended ones (like the members list of a company); [q] searches the first name, the last name and the email. The oldest
- * first. The platform sees everyone, the people of an agency inside its workspaces too.
+ * first. The platform sees everyone, the people of an agency inside its workspaces too. The names of the roles come in [language].
  */
-export async function listConsoleMembers(organizationId: string, q: string | null, status: string | null, page: number, size: number): Promise<{ rows: ConsoleMemberRow[]; total: number }> {
+export async function listConsoleMembers(organizationId: string, q: string | null, status: string | null, page: number, size: number, language: Language): Promise<{ rows: ConsoleMemberRow[]; total: number }> {
     const dataSource = await Database.getInstance();
     const found: any[] = await dataSource.query("SELECT id FROM organizations WHERE id = ? AND is_deleted = 0 LIMIT 1", [organizationId]);
     if (found.length === 0) throw new OrganizationRuleError("not_found", "The organization does not exist");
@@ -164,7 +166,7 @@ export async function listConsoleMembers(organizationId: string, q: string | nul
     for (const row of rows) {
         answer.push({
             id: Number(row.id), user_id: String(row.user_id), first_name: row.first_name ?? null, last_name: row.last_name ?? null, email: row.email ?? null,
-            role_code: String(row.role_code), role_name: (await permissions.roleOf(String(row.role_code), organizationId))?.name ?? null,
+            role_code: String(row.role_code), role_name: roleNameIn(await permissions.roleOf(String(row.role_code), organizationId), language),
             status: String(row.status), suspended_reason: row.status === "suspended" ? (row.suspended_reason ?? null) : null,
             joined_at: new Date(row.created_date).toISOString(),
         });

@@ -131,7 +131,8 @@ export async function documentRoute(route: RegisteredRoute): Promise<DocumentedR
     // "ids" of the bulk routes is the list of rows, not a field of the entity
     const bodyShape: BodyShape = call !== null && SHAPE_OF_CALL[call] ? SHAPE_OF_CALL[call] : "object";
     const isField = (field: string) => !(field === "ids" && (bodyShape === "ids" || bodyShape === "ids_and_fields"));
-    const bodyFields = [...new Set([...requiredFields, ...adapter.bodyFields])].filter(isField);
+    // A field with a regex rule was read before the DTO: it is a field of the body too
+    const bodyFields = [...new Set([...requiredFields, ...Object.keys(regexFields), ...adapter.bodyFields])].filter(isField);
 
     return {
         module: route.module,

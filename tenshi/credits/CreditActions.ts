@@ -2,6 +2,8 @@ import { DataSource } from "typeorm";
 import { Database } from "tenshi/persistance/TypeORMConnection";
 import { isolatedNamespace } from "tenshi/cache/CacheFactory";
 import { ICacheStore } from "tenshi/cache/ICacheStore";
+import { SUPPORTED_LANGUAGES, isSupportedLanguage } from "tenshi/i18n/Languages";
+import { TranslatedField, Translations, parseTranslations, storedTranslations } from "tenshi/i18n/Translations";
 
 /*
     Phase 2.1p.2: the price in credits of ANY action of the application, not only the AI (Clay, Apollo and Midjourney charge
@@ -9,11 +11,12 @@ import { ICacheStore } from "tenshi/cache/ICacheStore";
 
       1. Declare the action in the code, at the top level of a file your module imports (its routes file), so it exists before
          the start seeds the table:
-             declareCreditAction({ code: "export_pdf", credits: 5, name: "Export to PDF", description: "A report as a PDF file" });
+             declareCreditAction({ code: "export_pdf", credits: 5, name: "Export to PDF", description: "A report as a PDF file",
+                                   translations: { es: { name: "Exportar a PDF", description: "Un informe en un archivo PDF" } } });
       2. Charge it on a route: the middleware spendCredits("export_pdf") (tenshi/credits/SpendCredits.ts), or
          .spendCredits("export_pdf") of RequestHandlerBuilder.
-      3. The platform edits the price, the name and whether it is active (PUT /credit_action_price/edit); GET /me/credits/prices
-         shows the active ones to the person ("This action costs 5 credits").
+      3. The platform edits the price, the texts and whether it is active (PUT /credit_action_price/edit); GET /me/credits/prices
+         shows the active ones to the person ("This action costs 5 credits"), in its language when there is a translation.
 
     The start writes each declared action into credit_action_prices ONCE (INSERT IGNORE): a row that exists is never overwritten,
     because the platform may have changed its price. The price in use is read through a cache that follows the version stamp
@@ -30,6 +33,8 @@ export interface CreditActionDeclaration {
     /** What the screens show ("Export to PDF") */
     name: string;
     description?: string | null;
+    /** The name and the description in other languages (tenshi/i18n/Translations.ts) */
+    translations?: Translations;
 }
 
 /** The price of an action as the charge reads it (the row of the table). */
@@ -37,9 +42,13 @@ export interface CreditActionPriceRow {
     code: string;
     name: string;
     description: string | null;
+    translations: Translations;
     credits: number;
     active: boolean;
 }
+
+/** The texts of an action that can be translated, with how long each one may be. */
+export const CREDIT_ACTION_TEXTS = { name: 150, description: 500 } as const;
 
 const CODE = /^[a-z][a-z0-9_.-]{0,99}$/;
 const declared = new Map<string, CreditActionDeclaration>();
@@ -52,7 +61,14 @@ export function declareCreditAction(action: CreditActionDeclaration): CreditActi
     if (!Number.isSafeInteger(action.credits) || action.credits < 0) throw new Error(`declareCreditAction(${action.code}): credits must be a whole number, 0 or more`);
     const name = String(action.name ?? "").trim();
     if (name === "" || name.length > 150) throw new Error(`declareCreditAction(${action.code}): name is required (at most 150 characters)`);
-    const clean = { code: action.code, credits: action.credits, name, description: action.description ? String(action.description).slice(0, 500) : null };
+    for (const [language, texts] of Object.entries(action.translations ?? {})) {
+        if (!isSupportedLanguage(language)) throw new Error(`declareCreditAction(${action.code}): translations.${language} is not a language Tenshi has (${SUPPORTED_LANGUAGES.join(", ")})`);
+        for (const [field, max] of Object.entries(CREDIT_ACTION_TEXTS) as Array<[TranslatedField, number]>) {
+            if ((texts?.[field]?.length ?? 0) > max) throw new Error(`declareCreditAction(${action.code}): translations.${language}.${field} is too long (at most ${max} characters)`);
+        }
+    }
+    const clean = { code: action.code, credits: action.credits, name, description: action.description ? String(action.description).slice(0, 500) : null,
+                    translations: parseTranslations(action.translations) };
     declared.set(action.code, clean);
     return clean;
 }
@@ -76,9 +92,10 @@ export function forgetCreditActionForTests(code: string): void {
 export async function seedCreditActions(dataSource: DataSource): Promise<number> {
     let added = 0;
     for (const action of declaredCreditActions()) {
+        const translations = storedTranslations(action.translations ?? {});
         const result: any = await dataSource.query(
-            "INSERT IGNORE INTO credit_action_prices (code, name, description, credits, is_active) VALUES (?, ?, ?, ?, 1)",
-            [action.code, action.name, action.description ?? null, action.credits]);
+            "INSERT IGNORE INTO credit_action_prices (code, name, description, translations, credits, is_active) VALUES (?, ?, ?, ?, ?, 1)",
+            [action.code, action.name, action.description ?? null, translations === null ? null : JSON.stringify(translations), action.credits]);
         added += Number(result?.affectedRows ?? 0);
     }
     if (added > 0) await creditActionPrices().invalidate();
@@ -88,8 +105,9 @@ export async function seedCreditActions(dataSource: DataSource): Promise<number>
 /** Reads every row of credit_action_prices. */
 async function databasePrices(): Promise<CreditActionPriceRow[]> {
     const dataSource = await Database.getInstance();
-    const rows: any[] = await dataSource.query("SELECT code, name, description, credits, is_active FROM credit_action_prices ORDER BY code");
-    return rows.map(row => ({ code: String(row.code), name: String(row.name), description: row.description ?? null, credits: Number(row.credits), active: Number(row.is_active) === 1 }));
+    const rows: any[] = await dataSource.query("SELECT code, name, description, translations, credits, is_active FROM credit_action_prices ORDER BY code");
+    return rows.map(row => ({ code: String(row.code), name: String(row.name), description: row.description ?? null, translations: parseTranslations(row.translations),
+                              credits: Number(row.credits), active: Number(row.is_active) === 1 }));
 }
 
 /** The prices in use, cached until the stamp "cache:credit_action_prices" moves. */
@@ -129,5 +147,6 @@ export async function priceOfAction(code: string): Promise<CreditActionPriceRow 
     const row = await creditActionPrices().of(code);
     if (row !== null) return row;
     const declaration = declared.get(code);
-    return declaration ? { code, name: declaration.name, description: declaration.description ?? null, credits: declaration.credits, active: true } : null;
+    return declaration ? { code, name: declaration.name, description: declaration.description ?? null, translations: declaration.translations ?? {},
+                           credits: declaration.credits, active: true } : null;
 }
