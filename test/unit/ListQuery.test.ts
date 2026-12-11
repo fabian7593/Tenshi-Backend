@@ -206,6 +206,18 @@ describe('the checked query reaches the data without being pasted into a text', 
         expect(listRows(rows, parseListQuery({ created_date_to: '2026-01-31' }, SPEC)).map(row => row.name)).toEqual(['Bea']);
         // Equal values keep their place; a missing value goes last either way
         expect(listRows([{ name: 'x', level: 1 }, { name: 'x', level: 2 }] as any[], parseListQuery({ sort: 'name' }, SPEC)).map(row => row.level)).toEqual([1, 2]);
+    });
+
+    it('sorts dates by their time, not by their text, and the same value by id', () => {
+        // As text «Fri Dec 11» comes before «Wed Dec 09»: the newest coupon fell off the first page
+        const rows = [
+            { id: 1, name: 'wed', created_date: new Date('2026-12-09T10:00:00Z') },
+            { id: 2, name: 'fri', created_date: new Date('2026-12-11T10:00:00Z') },
+            { id: 3, name: 'fri too', created_date: new Date('2026-12-11T10:00:00Z') },
+            { id: 4, name: 'thu', created_date: new Date('2026-12-10T10:00:00Z') },
+        ];
+        expect(listRows(rows, parseListQuery({ sort: 'created_date', order: 'desc' }, SPEC)).map(row => row.id)).toEqual([3, 2, 4, 1]);
+        expect(listRows(rows, parseListQuery({ sort: 'created_date' }, SPEC)).map(row => row.id)).toEqual([1, 4, 2, 3]);
         expect(listRows([{ name: 'a' }, { name: null }] as any[], parseListQuery({ sort: 'name', order: 'desc' }, SPEC)).map(row => row.name)).toEqual(['a', null]);
         expect(listRows([{ name: null }, { name: 'a' }] as any[], parseListQuery({ sort: 'name' }, SPEC)).map(row => row.name)).toEqual(['a', null]);
     });

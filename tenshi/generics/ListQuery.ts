@@ -331,7 +331,19 @@ export function listSql(list: ListQuery, alias: string = ""): { where: string; p
 //   Rows already in memory (the roles, the catalogs)
 //*************************************** */
 
-/** The rows of [rows] that [list] keeps, in its order (a list that is small and already loaded). Values are compared as the row holds them. */
+/** A value as it is sorted: a date by its time (its text would put «Fri» before «Wed»), anything else as the row holds it. */
+function sortable(value: unknown): unknown {
+    if (!(value instanceof Date)) return value;
+    const time = value.getTime();
+    return Number.isFinite(time) ? time : null;
+}
+
+/** Rows with the same value keep the order of their ids, so a page never swaps two of them from one call to the next. */
+function byId(a: Record<string, any>, b: Record<string, any>): number {
+    return typeof a.id === "number" && typeof b.id === "number" ? a.id - b.id : 0;
+}
+
+/** The rows of [rows] that [list] keeps, in its order (a list that is small and already loaded). Values are compared as the row holds them, dates by their time. */
 export function listRows<T extends Record<string, any>>(rows: T[], list: ListQuery): T[] {
     const needle = list.q?.toLowerCase() ?? null;
     let kept = rows.filter(row => {
@@ -348,12 +360,13 @@ export function listRows<T extends Record<string, any>>(rows: T[], list: ListQue
         const { column, order } = list.sort;
         const direction = order === "desc" ? -1 : 1;
         kept = [...kept].sort((a, b) => {
-            const left = a[column];
-            const right = b[column];
-            if (left === right) return 0;
+            const left = sortable(a[column]);
+            const right = sortable(b[column]);
+            if (left === right) return byId(a, b) * direction;
             if (left === null || left === undefined) return 1;
             if (right === null || right === undefined) return -1;
-            return (typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right))) * direction;
+            const compared = typeof left === "number" && typeof right === "number" ? left - right : String(left).localeCompare(String(right));
+            return (compared === 0 ? byId(a, b) : compared) * direction;
         });
     }
     return kept;
