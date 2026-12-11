@@ -9,6 +9,7 @@
     "trialEnding.subject": "Your free trial ends on {date}",
     "trialEnding.message": "Your free trial of the {plan} plan ends on {date}. Add a payment method before {date} to keep the plan; nothing is charged by itself, and your data stays safe if you do not. You can cancel before that day.",
     "trialEnding.messageCharge": "Your free trial of the {plan} plan ends on {date}. We will charge {amount} on {date} to {card}. You can cancel before that day and nothing is charged.",
+    "trialEnding.messageFree": "Your free trial of the {plan} plan ends on {date}, and the plan goes on by itself. There is nothing to pay: your credit or your coupon covers the next period. You can cancel before that day.",
     "trialEnding.priceOfPlan": "the price of the plan",
     "trialEnding.cardEnding": "the card ending {last4}",
     "trialEnding.savedMethod": "your saved payment method",
@@ -20,6 +21,9 @@
     "renewalDue.ifNotPaid": "If you do not pay, your plan keeps working for a few more days and then it ends. If you do not want to renew, you can ignore this message.",
     "renewalDue.short": "Pay {amount} before {date} to keep {plan}",
     "renewalDue.shortLastDay": "Last day to pay your {plan} plan ({amount})",
+    "renewalDue.subjectFree": "Your {plan} plan renews by itself on {date}",
+    "renewalDue.messageFree": "The period of your {plan} plan ends on {date}, and the next one starts by itself. There is nothing to pay: your credit or your coupon covers it. If you do not want to renew, cancel before that day.",
+    "renewalDue.shortFree": "Your {plan} plan renews by itself on {date}: nothing to pay",
 
     "periodEnded.subject": "Your period ended: pay to keep {plan}",
     "periodEnded.message": "Your {plan} plan period ended and we have not received your payment. Pay to keep {plan}: your plan keeps working until {date}; after that it ends.",

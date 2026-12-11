@@ -268,12 +268,14 @@ export default class BillingController extends ActionController {
             const current = await this.services.subscriptions.current(viewer.userId);
             // 2.1p.2: buying while on a complimentary plan (even the same plan) is a new paid subscription that replaces the gift, never its renewal
             const renewing = await this.services.subscriptions.renewsCurrent(current, planCode, price);
+            // Another price of the plan on free trial goes on with it while the trial runs, but it is a purchase: its money may come in when the trial is over
+            const purpose = renewing && Number(current!.price_id) === price.id ? "renewal" : "subscription";
             // The same key again answers the payment it made, whatever the credit is now (one of 0 too: the card a trial saved never starts a free period)
             const prior = key ? await this.services.payments.payments.findByIdempotencyKey(`${viewer.userId}:${key}`) : null;
             const total = prior ? answeredAmount(prior) : charge.total;
             if (total <= 0) {
                 // A coupon of 100 %, or a credit that covers it: nothing to charge (it works as a payment that succeeded)
-                const free = await this.services.subscriptions.applyFreeCharge(owner, planCode, price, quantity, renewing ? "renewal" : "subscription", charge.discount,
+                const free = await this.services.subscriptions.applyFreeCharge(owner, planCode, price, quantity, purpose, charge.discount,
                     charge.redemptionId, context, null, { key: `${viewer.userId}:${requireIdempotencyKey(key)}`, hash: freeHash, userId: viewer.userId });
                 if (free.again) return this.freeChargeAgain(httpExec, viewer.userId);
                 await free.events.publish();
@@ -284,9 +286,9 @@ export default class BillingController extends ActionController {
                 userId: viewer.userId, customer: await this.customerOf(viewer.userId),
                 amount: total, currency: price.currency, description: chargeText(textIn(plan, this.textLanguage(reqHandler)).name, price, quantity),
                 provider, flow: typeof body.flow === "string" ? body.flow : null,
-                purpose: renewing ? "renewal" : "subscription", planCode, priceId: price.id, quantity,
+                purpose, planCode, priceId: price.id, quantity,
                 organizationId: owner.tenantId, couponRedemptionId: charge.redemptionId, discountAmount: charge.discount,
-                subscriptionId: renewing ? current!.id : null,
+                subscriptionId: purpose === "renewal" ? current!.id : null,
                 paymentMethodToken: typeof body.payment_method_token === "string" ? body.payment_method_token : null,
                 manualMethod: typeof body.manual_method === "string" ? body.manual_method : null,
                 idempotencyKey: key, context,

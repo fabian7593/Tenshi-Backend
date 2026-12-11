@@ -1,5 +1,5 @@
 import { PaymentError } from '@TenshiJS/payments/PaymentErrors';
-import { FakeProvider } from '@TenshiJS/payments/providers/FakeProvider';
+import { FAKE_REFUND_REASONS, FakeProvider } from '@TenshiJS/payments/providers/FakeProvider';
 import { describeWithDb, newRunId } from '../support/testEnv';
 import { CARD, DAY, MoneyWorld, TRANSFER, createMoneyWorld, useMoneyWorldMode } from '../support/moneyWorld';
 
@@ -18,7 +18,7 @@ const run = newRunId();
 describeWithDb('e2e: the forms of paying a plan, and refunds that were credit', () => {
     let world: MoneyWorld;
     const prices: Record<string, number> = {};
-    const PEOPLE = ['months', 'life', 'again', 'late', 'kept', 'used', 'yearly', 'covered', 'told', 'race', 'upgraded', 'waits', 'seats'];
+    const PEOPLE = ['months', 'life', 'again', 'late', 'kept', 'used', 'yearly', 'covered', 'told', 'race', 'upgraded', 'waits', 'seats', 'both', 'panel', 'one', 'twice', 'never', 'mute'];
     const team = (quantity: number) => ({ plan_code: world.plans.team, price_id: world.prices.month, quantity });
     const big = (price: 'big' | 'prepaid' | 'life' = 'big') => ({ plan_code: world.plans.big, price_id: prices[price] });
 
@@ -260,6 +260,74 @@ describeWithDb('e2e: the forms of paying a plan, and refunds that were credit', 
                 expect(await world.creditOf('race')).toBe(had + 5600 - total);
             }
             expect((await world.sql("SELECT COUNT(*) AS n FROM refunds WHERE payment_id = ? AND status <> 'succeeded'", [renewal.id]))[0].n).toBe('0');
+        });
+    });
+
+    describe('a refund counts once, whoever tells it', () => {
+        /** A renewal of 56.00 of the fake provider, kept as credit, and refunds of it that got no clear answer: [amount, whether the provider made it]. */
+        const unanswered = async (who: string, refunds: Array<[number, boolean]>) => {
+            await world.buy(who, team(8));
+            await world.byHand(who);
+            await world.age(who, 25 * DAY, 5 * DAY);
+            const renewal = await world.paymentOf(await world.post('/me/subscription/renew', who, { provider: 'fake', flow: 'redirect' }));
+            await world.buy(who, big());
+            const had = await world.creditOf(who);
+            await world.fakeSays('payment.succeeded', renewal);
+            expect(await world.creditOf(who)).toBe(had + 5600);
+            for (const [amount, made] of refunds) {
+                const answer = await world.post(`/payments/${renewal.id}/refund`, 'root', { amount, reason: made ? FAKE_REFUND_REASONS.TIMEOUT : FAKE_REFUND_REASONS.UNREACHABLE });
+                expect([answer.status, answer.body.data.refund.status]).toEqual([200, 'unknown']);
+            }
+            /** The refunds are [rows], [total] in all, and the credit has that much less: now, and after the reconciliation asked the provider a day later. */
+            const counts = async (total: number, rows: Array<[number, string]>, later: Array<[number, string]> = rows) => {
+                for (const expected of [rows, later]) {
+                    expect((await world.sql('SELECT amount, status FROM refunds WHERE payment_id = ? ORDER BY id', [renewal.id])).map((row: any) => [Number(row.amount), row.status])).toEqual(expected);
+                    expect(Number((await world.sql('SELECT amount_refunded FROM payments WHERE id = ?', [renewal.id]))[0].amount_refunded)).toBe(total);
+                    expect(await world.creditOf(who)).toBe(had + 5600 - total);
+                    await world.sql('UPDATE refunds SET created_date = created_date - INTERVAL 1 DAY WHERE payment_id = ?', [renewal.id]);
+                    await world.reconciliation();
+                }
+            };
+            return { renewal, counts, says: (total: number) => world.fakeSays('refund.succeeded', renewal, { refund_amount: total }) };
+        };
+
+        it('10.00 and 15.00 with no clear answer, and one notice with the total of 25.00', async () => {
+            const { says, counts } = await unanswered('both', [[1000, true], [1500, true]]);
+            await says(2500);
+            await counts(2500, [[1000, 'succeeded'], [1500, 'succeeded']]);
+        });
+
+        it('10.00 with no clear answer and 15.00 refunded in the panel of the provider: only the 15.00 are written', async () => {
+            const { says, counts } = await unanswered('panel', [[1000, true]]);
+            await says(2500);
+            await counts(2500, [[1000, 'succeeded'], [1500, 'succeeded']]);
+        });
+
+        it('the one that coincides is the one the provider tells', async () => {
+            const { says, counts } = await unanswered('one', [[1000, true]]);
+            await says(1000);
+            await says(1000);
+            await counts(1000, [[1000, 'succeeded']]);
+        });
+
+        it('two of 15.00, and the provider only made the second one: 15.00', async () => {
+            const { says, counts } = await unanswered('twice', [[1500, false], [1500, true]]);
+            await says(1500);
+            await counts(1500, [[1500, 'unknown'], [1500, 'succeeded']], [[1500, 'failed'], [1500, 'succeeded']]);
+        });
+
+        it('one that the provider says it did not make leaves what it refunded, never more', async () => {
+            const { says, counts } = await unanswered('never', [[1000, false]]);
+            await says(2500);
+            await counts(2500, [[1000, 'succeeded'], [1500, 'succeeded']]);
+        });
+
+        it('the provider cannot be asked at that moment: the ones that fit in what it tells are closed, and only the rest is written', async () => {
+            const { says, counts } = await unanswered('mute', [[1000, true], [1500, true]]);
+            const down = jest.spyOn(FakeProvider.prototype, 'findRefund').mockRejectedValue(new PaymentError('provider_unavailable', 'no answer'));
+            await says(3000);
+            down.mockRestore();
+            await counts(3000, [[1000, 'succeeded'], [1500, 'succeeded'], [500, 'succeeded']]);
         });
     });
 });

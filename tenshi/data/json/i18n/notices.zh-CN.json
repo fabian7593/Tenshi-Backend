@@ -9,6 +9,7 @@
     "trialEnding.subject": "你的免费试用将于{date}结束",
     "trialEnding.message": "你的 {plan} 套餐免费试用将于{date}结束。如需保留套餐，请在{date}之前添加付款方式。我们不会自动扣款；即使不添加，你的数据也会安全保留。你可以在此之前随时取消。",
     "trialEnding.messageCharge": "你的 {plan} 套餐免费试用将于{date}结束。我们将于{date}通过{card}扣款，金额：{amount}。在此之前取消，不会收取任何费用。",
+    "trialEnding.messageFree": "你的 {plan} 套餐免费试用将于{date}结束，套餐会自动继续。你的余额或优惠券足以支付下一个周期的全部费用，无需付款。你可以在此之前随时取消。",
     "trialEnding.priceOfPlan": "以套餐价格为准",
     "trialEnding.cardEnding": "尾号 {last4} 的银行卡",
     "trialEnding.savedMethod": "你保存的付款方式",
@@ -20,6 +21,9 @@
     "renewalDue.ifNotPaid": "如果未付款，套餐还可以继续使用几天，之后将终止。如果不想续费，可以忽略此消息。",
     "renewalDue.short": "请在{date}之前支付 {amount}，以保留 {plan} 套餐",
     "renewalDue.shortLastDay": "今天是 {plan} 套餐续费的最后一天（{amount}）",
+    "renewalDue.subjectFree": "你的 {plan} 套餐将于{date}自动续期",
+    "renewalDue.messageFree": "你的 {plan} 套餐当前周期将于{date}结束，新周期会自动开始。你的余额或优惠券足以支付全部费用，无需付款。如果不想续期，请在此之前取消。",
+    "renewalDue.shortFree": "你的 {plan} 套餐将于{date}自动续期，无需付款",
 
     "periodEnded.subject": "套餐周期已结束：付款后可继续使用 {plan}",
     "periodEnded.message": "你的 {plan} 套餐周期已结束，我们尚未收到你的付款。请付款以保留 {plan}：套餐可继续使用至{date}，之后将终止。",

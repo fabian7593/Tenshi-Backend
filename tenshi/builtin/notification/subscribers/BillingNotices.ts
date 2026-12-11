@@ -71,6 +71,8 @@ export interface TrialChargeInfo {
 
 export function trialEndingNotice(plan: NoticeName, trialEndsAt: string, timeZone: string, subscriptionId: number, charge: TrialChargeInfo = {}): SystemNotice {
     const start = charge.cardMode === "start";
+    // A coupon or a credit covers the first period: nobody has to pay it nor to add a card
+    const free = charge.chargeAmount === 0;
     return {
         code: BILLING_NOTICES.TRIAL_ENDING, type: "BILLING",
         texts: inEveryLanguage(language => {
@@ -81,25 +83,31 @@ export function trialEndingNotice(plan: NoticeName, trialEndsAt: string, timeZon
             };
             return {
                 subject: say(language, "trialEnding.subject", variables),
-                message: say(language, start ? "trialEnding.messageCharge" : "trialEnding.message", variables),
+                message: say(language, free ? "trialEnding.messageFree" : start ? "trialEnding.messageCharge" : "trialEnding.message", variables),
                 variables,
             };
         }),
         payload: { subscription_id: subscriptionId, trial_ends_at: trialEndsAt, card_mode: start ? "start" : "end",
-                   ...(start ? { charge_amount: charge.chargeAmount ?? null, currency: charge.currency ?? null, card_last4: charge.card?.last4 ?? null } : {}) },
+                   ...(start || free ? { charge_amount: charge.chargeAmount ?? null, currency: charge.currency ?? null, card_last4: charge.card?.last4 ?? null } : {}) },
     };
 }
 
 /**
  * "Pay your next period": for an owner that pays each period by hand. [reminder] is the one of the last day. The amount already has the
- * coupon and the credit of the owner taken off. [payUrl] is the page of the front end that pays (EMAIL.LINKS.BILLING).
+ * coupon and the credit of the owner taken off: with 0 there is nothing to pay, and it says that the plan renews by itself. [payUrl] is the page of
+ * the front end that pays (EMAIL.LINKS.BILLING).
  */
 export function renewalDueNotice(plan: NoticeName, dueAt: string, amount: number, currency: string, reminder: boolean, payUrl: string,
                                  timeZone: string, subscriptionId: number): SystemNotice {
+    const free = amount <= 0;
     return {
         code: BILLING_NOTICES.RENEWAL_DUE, type: "BILLING",
         texts: inEveryLanguage(language => {
             const variables = { plan: nameIn(plan, language), date: noticeDate(dueAt, language, timeZone), amount: formatMoney(amount, currency, language) };
+            if (free) {
+                return { subject: say(language, "renewalDue.subjectFree", variables), message: say(language, "renewalDue.messageFree", variables),
+                         short: say(language, "renewalDue.shortFree", variables), variables };
+            }
             return {
                 subject: say(language, reminder ? "renewalDue.subjectLastDay" : "renewalDue.subject", variables),
                 message: joinSentences(language, [say(language, reminder ? "renewalDue.messageLastDay" : "renewalDue.message", variables), say(language, "renewalDue.ifNotPaid")]),
@@ -107,8 +115,8 @@ export function renewalDueNotice(plan: NoticeName, dueAt: string, amount: number
                 variables,
             };
         }),
-        payload: { subscription_id: subscriptionId, due_at: dueAt, amount, currency, reminder, pay_url: payUrl },
-        ...payButton(payUrl),
+        payload: { subscription_id: subscriptionId, due_at: dueAt, amount, currency, reminder, pay_url: free ? "" : payUrl },
+        ...(free ? {} : payButton(payUrl)),
     };
 }
 

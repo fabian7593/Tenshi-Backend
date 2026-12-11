@@ -9,6 +9,7 @@
     "trialEnding.subject": "Seu teste grátis termina em {date}",
     "trialEnding.message": "Seu teste grátis do plano {plan} termina em {date}. Para manter o plano, adicione uma forma de pagamento antes de {date}. Nada é cobrado automaticamente e, se você não adicionar, seus dados continuam seguros. Você pode cancelar antes desse dia.",
     "trialEnding.messageCharge": "Seu teste grátis do plano {plan} termina em {date}. Nesse dia, vamos cobrar {amount} {card}. Se você cancelar antes, nada será cobrado.",
+    "trialEnding.messageFree": "Seu teste grátis do plano {plan} termina em {date}, e o plano continua automaticamente. Não há nada a pagar: seu saldo ou seu cupom cobre o próximo período. Você pode cancelar antes desse dia.",
     "trialEnding.priceOfPlan": "o preço do plano",
     "trialEnding.cardEnding": "no cartão com final {last4}",
     "trialEnding.savedMethod": "na sua forma de pagamento salva",
@@ -20,6 +21,9 @@
     "renewalDue.ifNotPaid": "Se você não pagar, seu plano continua funcionando por mais alguns dias e depois termina. Se não quiser renovar, pode ignorar esta mensagem.",
     "renewalDue.short": "Pague {amount} antes de {date} para manter o plano {plan}",
     "renewalDue.shortLastDay": "Último dia para pagar seu plano {plan} ({amount})",
+    "renewalDue.subjectFree": "Seu plano {plan} será renovado automaticamente em {date}",
+    "renewalDue.messageFree": "O período do seu plano {plan} termina em {date}, e o próximo começa automaticamente. Não há nada a pagar: seu saldo ou seu cupom cobre o valor. Se não quiser renovar, cancele antes desse dia.",
+    "renewalDue.shortFree": "Seu plano {plan} será renovado automaticamente em {date}: nada a pagar",
 
     "periodEnded.subject": "Seu período terminou: pague para manter o plano {plan}",
     "periodEnded.message": "O período do seu plano {plan} terminou e ainda não recebemos seu pagamento. Pague para manter o plano: ele continua funcionando até {date} e depois termina.",

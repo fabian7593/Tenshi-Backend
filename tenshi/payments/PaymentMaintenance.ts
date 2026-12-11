@@ -4,12 +4,13 @@ import { Refund } from "tenshi/entity/Refund";
 import { Subscription } from "tenshi/entity/Subscription";
 import { insertLogBackend } from "tenshi/utils/logsUtils";
 import { errorText } from "tenshi/queue/JobRepository";
+import { PendingEvents } from "tenshi/billing/BillingEvents";
 import { nextChargeOf } from "tenshi/billing/NextCharge";
 import { CouponService } from "tenshi/billing/CouponService";
 import { ownerOfSubscription } from "tenshi/billing/BillingOwner";
 import { runWithTenant, withoutTenant } from "tenshi/tenancy/TenantContext";
 import { canTransition } from "tenshi/payments/PaymentStateMachine";
-import { PaymentService, requestHash } from "tenshi/payments/PaymentService";
+import { PaymentService } from "tenshi/payments/PaymentService";
 import { PaymentWebhookService } from "tenshi/payments/PaymentWebhookService";
 import { PaymentFlow, ProviderPaymentState } from "tenshi/payments/PaymentTypes";
 import { languageOfUser } from "tenshi/i18n/PersonLanguage";
@@ -127,12 +128,7 @@ export class PaymentMaintenance {
     private async reconcileRefund(refund: Refund, olderThan: Date): Promise<boolean> {
         const payment = await this.service.payments.findPayment(refund.payment_id);
         if (!payment) return false;
-        const found = await this.service.provider(payment.provider).findRefund({
-            providerPaymentId: payment.provider_payment_id ?? payment.reference, providerRefundId: refund.provider_refund_id,
-            reference: payment.reference, idempotencyKey: `refund:${refund.id}`, amount: Number(refund.amount), currency: refund.currency,
-            full: Number(refund.amount) === Number(payment.amount) - Number(payment.amount_refunded), reason: refund.reason,
-            requestedAt: new Date(refund.created_date),
-        });
+        const found = await this.service.askRefund(payment, refund);
         if (!found.found) {
             if (new Date(refund.created_date) > olderThan) return false;
             return (await this.service.settleRefund(refund.id, { status: "failed", failureReason: "not_at_provider" })).changed;
@@ -185,25 +181,25 @@ export class PaymentMaintenance {
     }
 
     private async chargeRenewalOf(subscription: Subscription, now: Date): Promise<void> {
-        // A paused subscription (its company is suspended) is never charged
-        if (subscription.paused_at) return;
+        // A paused subscription (its company is suspended) is never charged, nor one its owner canceled while this job waited
+        if (subscription.paused_at || subscription.cancel_at_period_end) return;
         if (!subscription.provider || !subscription.payment_method_ref ||
             (subscription.status !== "active" && subscription.status !== "trialing" && subscription.status !== "past_due") || new Date(subscription.current_period_end) > now) {
+            return;
+        }
+        // Nothing to charge: the charge of 0 of the maintenance, with its same key
+        const events = new PendingEvents();
+        if (await this.service.subscriptions.renewFree(subscription, events)) {
+            await events.publish();
             return;
         }
         // What the notice to pay says and POST /me/subscription/renew charges: the next price minus the coupon of the owner and its credit (never below 0)
         const next = await nextChargeOf(subscription, this.coupons);
         if (!next) return;
         const { plan, price, discount, total: amount } = next;
+        if (amount <= 0) return;
         const owner = ownerOfSubscription(subscription);
         const periodEnd = new Date(subscription.current_period_end).toISOString();
-        if (amount <= 0) {
-            // The key is the end it renews: two runs of the job renew that period once
-            const { events } = await this.service.subscriptions.applyFreeCharge(owner, next.planCode, price, next.quantity, "renewal", discount, next.redemptionId, undefined, subscription.id,
-                { key: `renewal:${subscription.id}:${periodEnd}`, hash: requestHash({ renewal: subscription.id, periodEnd }), userId: null });
-            await events.publish();
-            return;
-        }
         await this.service.startPayment({
             userId: subscription.user_id, customer: { id: subscription.user_id, email: null },
             amount, currency: price.currency, description: `${textIn(plan, await languageOfUser(subscription.user_id)).name} renewal`,

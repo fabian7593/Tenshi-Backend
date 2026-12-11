@@ -232,7 +232,7 @@ const NEXT_CHARGE = {
         total_display: text("The total as a decimal text (\"9.00\")"), currency: text(),
         interval: { type: ["string", "null"], enum: [...INTERVALS, null] },
         interval_count: integer("Every how many intervals it renews"),
-        charged_by: { type: "string", enum: ["provider", "saved_method", "customer"], description: "Who charges it: provider (Stripe or PayPal renew by themselves, at the full price), saved_method (Tenshi charges the saved card) or customer (it pays by hand with POST /me/subscription/renew). Added in 2.1v" },
+        charged_by: { type: "string", enum: ["provider", "saved_method", "customer", "none"], description: "Who charges it: provider (Stripe or PayPal renew by themselves, at the full price), saved_method (Tenshi charges the saved card), customer (it pays by hand with POST /me/subscription/renew) or none (the coupon or the credit covers it all: total is 0, nobody has to pay and it renews by itself, whether it has a saved card or not). Added in 2.1v" },
     },
 };
 

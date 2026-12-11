@@ -391,7 +391,7 @@ Los recibos de cada pago están en la [guía de pagos](payments.md#32-recibos-y-
 | Si no se paga | el cobro se reintenta en `PLANS.RETRY_DAYS`, luego `past_due` | `past_due` de inmediato, el aviso «paga para seguir» |
 | Después | tras `PLANS.GRACE_DAYS` expira | tras `PLANS.GRACE_DAYS` expira |
 
-**El aviso de pago de cada periodo** (`PLANS.RENEWAL_NOTICE_DAYS`, en vivo, `0` = apagado). El job de las suscripciones busca las suscripciones activas de un precio recurrente de pago que nadie cobra solo y publica el evento `subscription.renewal_due` (el módulo de notificaciones lo convierte en una notificación y un correo con un botón «Pagar ahora» que lleva a `EMAIL.LINKS.BILLING`). Sale **una vez** cuando faltan `PLANS.RENEWAL_NOTICE_DAYS` días para el fin y **una vez más** el último día (las últimas 24 horas); cada uno se reclama una sola vez por fin de periodo (`renewal_notified_for`, `renewal_reminded_for`), así que dos corridas del job, o un job caído un día, nunca lo envían dos veces, y una renovación (un fin nuevo) empieza de nuevo. Un job que corre tarde (ya es el último día) envía solo el recordatorio. Una suscripción marcada para terminar al fin del periodo no recibe aviso. El monto es el precio siguiente menos el cupón y el crédito del dueño. `GET /me/subscription` muestra cuándo sale el aviso como `renewal_notice_at` (`null` cuando se renueva sola, termina al fin del periodo, o el aviso está apagado).
+**El aviso de pago de cada periodo** (`PLANS.RENEWAL_NOTICE_DAYS`, en vivo, `0` = apagado). El job de las suscripciones busca las suscripciones activas de un precio recurrente de pago que nadie cobra solo y publica el evento `subscription.renewal_due` (el módulo de notificaciones lo convierte en una notificación y un correo con un botón «Pagar ahora» que lleva a `EMAIL.LINKS.BILLING`). Sale **una vez** cuando faltan `PLANS.RENEWAL_NOTICE_DAYS` días para el fin y **una vez más** el último día (las últimas 24 horas); cada uno se reclama una sola vez por fin de periodo (`renewal_notified_for`, `renewal_reminded_for`), así que dos corridas del job, o un job caído un día, nunca lo envían dos veces, y una renovación (un fin nuevo) empieza de nuevo. Un job que corre tarde (ya es el último día) envía solo el recordatorio. Una suscripción marcada para terminar al fin del periodo no recibe aviso. El monto es el precio siguiente menos el cupón y el crédito del dueño. Cuando eso es 0, el aviso no pide nada: dice que el plan se renueva solo y que no hay nada que pagar, sin botón (mira [3.15](#315-el-dinero-cuadra-siempre-21v)). `GET /me/subscription` muestra cuándo sale el aviso como `renewal_notice_at` (`null` cuando se renueva sola, termina al fin del periodo, o el aviso está apagado).
 
 *Ejemplo, con los valores por defecto.* Un plan que se paga a mano termina el **30 de junio**. El **23 de junio** el dueño recibe «Paga tu plan pro antes del 30 de junio» y, si no hay pago, cuando faltan menos de 24 horas (durante el **29 de junio**) «Último día para pagar tu plan». Si nadie paga, el periodo termina y la suscripción pasa a `past_due` con el aviso «Tu periodo terminó: paga para seguir con pro» (dice que el plan sigue funcionando hasta el **3 de julio**, el fin de los días de gracia); el dueño todavía puede pagar hasta entonces, y el **3 de julio** expira. Una tarjeta que cobra Tenshi o el proveedor no tiene nada de esto: se cobra el **30 de junio**, un rechazo da `past_due`, y los reintentos de `PLANS.RETRY_DAYS` corren el 1 y el 2 de julio (los reintentos de una suscripción que renueva el proveedor son los del proveedor).
 
@@ -514,7 +514,7 @@ Los detalles, la tabla de lo que hace cada proveedor y las razones: [Pagos 3.4](
 
 *Ejemplo.* El 23 de junio un cliente en Pro (periodo del 1 al 30 de junio) paga julio por adelantado. No se escribe nada en `subscription_periods` y no se dan créditos. El 30 de junio el job arranca julio: una fila, un `billing.period_started`, los créditos de Pro. Si el cliente sube de plan el 25 de junio, julio nunca empieza: el mes pagado vuelve como crédito y no existe fila de él.
 
-**¿Cuál elijo? (¿cuándo debe una pantalla ofrecer «pagar ahora»?)** Muéstralo cuando `renews_automatically` es `false` y `next_charge` no es `null`: el cliente paga a mano y conoces el monto exacto. Con una tarjeta guardada o una suscripción del proveedor el plan se renueva solo y `next_charge` solo informa («tu próximo cobro es de 10.00 el 30 de junio»). La misma regla en un campo: ofrece pagar cuando `next_charge.charged_by` es `customer`. Pagar antes es lo que hace el portal de clientes de Stripe y casi todo botón «pagar factura ahora» de un SaaS, y agregar el periodo pagado desde el fin (no desde ahora) es el estándar de la industria: nadie pierde días.
+**¿Cuál elijo? (¿cuándo debe una pantalla ofrecer «pagar ahora»?)** Muéstralo cuando `renews_automatically` es `false` y `next_charge` no es `null`: el cliente paga a mano y conoces el monto exacto. Con una tarjeta guardada o una suscripción del proveedor el plan se renueva solo y `next_charge` solo informa («tu próximo cobro es de 10.00 el 30 de junio»). La misma regla en un campo: ofrece pagar cuando `next_charge.charged_by` es `customer` (nunca con `none`: no hay nada que pagar). Pagar antes es lo que hace el portal de clientes de Stripe y casi todo botón «pagar factura ahora» de un SaaS, y agregar el periodo pagado desde el fin (no desde ahora) es el estándar de la industria: nadie pierde días.
 
 **OpenAPI.** Los cuerpos de `POST /me/subscription/change` (`price_id` es un entero; `provider`, `flow`, `payment_method_token`, `manual_method`), `POST /privacy/consents/batch` (`{ consents: [{ type, version }] }`, de 1 a 20, todos o ninguno) y la administración de planes, precios y cupones están descritos; `nullable` (OpenAPI 3.0) se reemplazó en todas partes por `type: [..., "null"]` (3.1), por ejemplo `billing.paypal_renewal` de `GET /app/capabilities`.
 
@@ -632,7 +632,7 @@ En modo multi-tenant el cuerpo nombra la empresa (`organization_id`) en lugar de
 | `subscription.activated` (una compra), `subscription.renewed` con `fromTrial` (una prueba que pasó a pagada) | `SUBSCRIPTION_ACTIVATED` | «Tu plan {plan} está activo» y el próximo pago (monto y fecha) cuando lo hay. Un plan de cortesía: «Tienes el plan {plan}», hasta cuándo, y ni una palabra de pagos. |
 | `subscription.changed` | `SUBSCRIPTION_CHANGED` | Una mejora aplicada: el plan nuevo desde hoy. Una baja programada: «Tu plan cambia a {plan} el {fecha}» y cómo deshacerlo. Si solo cambian los asientos (2.1r): de cuántos a cuántos, y desde cuándo. |
 | `subscription.canceled` al final del periodo | `SUBSCRIPTION_CANCELED` | «Cancelaste {plan}; sigue activo hasta el {fecha}», el plan al que pasa la cuenta y cómo reactivarlo. |
-| `subscription.resumed` | `SUBSCRIPTION_RESUMED` | «Tu plan sigue activo», deshaga la cancelación quien la deshaga. Con `paidByHand` (nadie cobra solo el próximo periodo) también dice que hay que pagarlo antes de su fecha o guardar una tarjeta. |
+| `subscription.resumed` | `SUBSCRIPTION_RESUMED` | «Tu plan sigue activo», deshaga la cancelación quien la deshaga. Con `paidByHand` (nadie cobra solo el próximo periodo, y hay algo que pagar) también dice que hay que pagarlo antes de su fecha o guardar una tarjeta. |
 | `subscription.expired` | `SUBSCRIPTION_ENDED` | «Tu plan {plan} terminó; ahora estás en {plan por defecto}». No se borró nada. |
 | `payment.refunded` | `PAYMENT_REFUNDED` | Cuánto se devolvió, todo o una parte, y de qué pago (su número de recibo; si no, su referencia). |
 
@@ -881,6 +881,17 @@ La cotización y el cambio corren la misma función, así que la pantalla muestr
 | `provider` | Stripe o PayPal, por su cuenta | «Tu próximo cobro es de ... el ...» |
 | `saved_method` | Tenshi, con la tarjeta guardada | Lo mismo |
 | `customer` | Nadie: paga el dueño | «Paga ...» (`POST /me/subscription/renew`) |
+| `none` | Nadie, porque `total` es 0: lo cubre el saldo o el cupón | «Tu plan se renueva solo el ...: nada que pagar» |
+
+**Nada que pagar: se renueva solo.** Un plan de 200.00 al mes que se paga a mano, con 250.00 de saldo. Cuando termina el periodo, el job `tenshi:subscriptions` lo renueva con un cobro de 0 (su fila en `subscription_free_charges`, sin pago) y quedan 50.00 de saldo. El siguiente cuesta 150.00: se paga como siempre. Pedir un pago de 0.00, y terminarle el plan a un cliente que tiene 250.00 con nosotros, no tendría sentido.
+
+| El saldo o el cupón... | Qué pasa al final del periodo |
+|---|---|
+| lo cubre todo | Se renueva solo, y a la tarjeta guardada no se le cobra. También al final de una prueba gratis |
+| cubre una parte | Como siempre: el resto se paga a mano o con la tarjeta guardada |
+| lo cubre después, cuando el plan ya está `past_due` | Se renueva en la siguiente corrida del job |
+| lo cubre, y el dueño canceló | Termina en su día, y el saldo sigue siendo del dueño |
+| no importa: lo renueva el proveedor, o es un plan prepago | No cambia nada |
 
 **El mismo día en todas partes.** Un periodo que termina el 24 de diciembre a las 9 de la noche en Costa Rica ya es 25 en UTC. Los correos y los recibos escriben sus fechas en `PLANS.TIMEZONE`; una web que las escribe con la zona horaria de su servidor, o la del navegador, muestra otro día. `GET /app/capabilities` dice la zona en `billing.timezone` (pública: sin iniciar sesión), y todas las fechas de cobro se escriben con ella:
 
@@ -889,6 +900,17 @@ new Intl.DateTimeFormat("es", { dateStyle: "long", timeZone: capabilities.billin
 ```
 
 Un aviso de fallo que llega **después** de que ese periodo se pagó no cambia nada. El periodo y su pago se guardan juntos, y la misma factura extiende una sola vez, aunque se avise dos veces en el mismo instante.
+
+**Gana la última compra que se pidió.** Dos compras pueden estar esperando su dinero a la vez (dos transferencias). Cuenta el día en que se **pidió** cada una, nunca el día en que se aprobó:
+
+| Pedida el lunes | Pedida el martes | Se aprueban | Qué tiene la empresa | Saldo |
+|---|---|---|---|---|
+| Big, un mes (90.00) | Big, de por vida | en cualquier orden | Big de por vida | lo que no se usó del mes |
+| Big, un mes (90.00) | Team, 3 asientos (21.00) | en cualquier orden | Team con 3 asientos | lo que no se usó del mes |
+
+Una prueba gratis no es una compra, y una compra que cubrió un cupón (sin pago) sí lo es.
+
+**Otro precio del plan, comprado durante su prueba gratis.** En la prueba de Team por mes, la empresa compra Team por año con una transferencia. Aprobada **durante** la prueba, el año empieza cuando termina la prueba y no se pierde ningún día gratis. Aprobada **después** de que terminó, el año empieza de una vez. Si en medio se pagó el primer mes, también queda el año, y lo que no se usó del mes es saldo. Se guarda como una compra (`purpose: "subscription"`): solo es una `renewal` el pago del precio que la suscripción ya tiene. Uno que ya estaba esperando cuando actualizaste se lee igual.
 
 **Lo que se pagó tarde.** Un pago puede llegar cuando lo que compraba ya no es posible. Siempre se guarda, con su recibo, y compra lo que puede:
 
@@ -907,9 +929,9 @@ Un aviso de fallo que llega **después** de que ese periodo se pagó no cambia n
 | Cancelar al final del periodo | Se le dice que pare al final (Stripe), o se termina ya (PayPal, que no tiene «al final») | Sigue hasta el final de lo que se pagó |
 | Deshacerlo, y el proveedor sigue | Vuelve a renovar | No cambia nada más |
 | Deshacerlo, y el proveedor dice que no puede (ya la terminó) | Se deja | **Renueva Tenshi.** El aviso «tu plan sigue activo» dice que el próximo periodo no se cobra solo: hay que pagarlo o guardar una tarjeta |
-| Deshacerlo, y el proveedor no contesta | No se sabe | No cambia nada: se responde el error del proveedor y se intenta otra vez |
+| Deshacerlo, y el proveedor no contesta | No se sabe: pudo haberlo hecho | No cambia nada: se responde el error del proveedor y el dueño puede intentarlo otra vez. Si nadie insiste, el job le dice otra vez al proveedor que la termine, así los dos dicen lo mismo |
 
-Así nunca hay una suscripción que Tenshi cree viva y su proveedor termina.
+Así nunca hay una suscripción que Tenshi cree viva y su proveedor termina, ni una que Tenshi termina y su proveedor sigue cobrando.
 
 **Devolver un pago quita el saldo en que se convirtió.** `payment_credits` guarda, por cada pago, cuánto de él se volvió saldo. Devolver ese pago quita, en la misma transacción, el menor de tres números: lo que se devuelve, lo que se volvió saldo y el saldo que le queda al dueño. Vale igual para una devolución hecha en Tenshi y para una que avisa el proveedor (su panel), y un aviso que llega dos veces cuenta una.
 
@@ -920,6 +942,17 @@ Así nunca hay una suscripción que Tenshi cree viva y su proveedor termina.
 | 46.00 ya pagaron otra cosa | 10.00 | 56.00 | **0.00**, nunca menos; el registro de errores dice que 46.00 ya se habían usado |
 
 Lo que ya se usó no se vuelve a cobrar solo: la plataforma lee el error y decide. Lo mismo cuando el saldo pagó al momento un cambio de plan.
+
+**Una devolución se cuenta una vez, la avise quien la avise.** Un proveedor no dice «devolví 10.00»: dice «de este pago hay 25.00 devueltos». Antes de anotar algo nuevo, Tenshi cierra sus propias devoluciones que seguían sin respuesta, y solo el resto es una devolución hecha en el panel:
+
+| Abiertas en Tenshi | El proveedor dice | Qué se anota |
+|---|---|---|
+| 10.00 y 15.00 | 25.00 en total | Las dos se cierran como hechas. Nada nuevo: 25.00 |
+| 10.00 | 25.00 en total (15.00 se hicieron en su panel) | Se cierran los 10.00 y se agregan 15.00: 25.00 |
+| 10.00 | 10.00 en total | Se cierran los 10.00 |
+| 15.00 y 15.00 | 15.00 en total, y solo conoce la segunda | Se cierra la segunda. La primera sigue abierta, y la conciliación la cierra como no hecha: 15.00 |
+
+Cuando el número se puede leer de más de una forma, se le pregunta al proveedor por cada devolución abierta. Después de eso, o si no puede contestar, se cierran las más viejas que quepan. Lo devuelto del pago es siempre el total que dice el proveedor, nunca más, y una que ya se cerró no se vuelve a preguntar ni a contar.
 
 **Un cambio sin pagar no traba a nadie.** Cuando su pago falla, se cancela o vence, el cambio se libera y el dueño puede pedir otro. El job libera los que estaban trabados antes de la 2.1v.
 
@@ -948,9 +981,11 @@ Migración `MoneyRules`: las tablas `period_payments`, `payment_credits` y `prov
 | Archivo | Qué mirar |
 |---------|-----------|
 | `test/e2e/MoneyAtTheProvider.e2e.test.ts` | una tarjeta rechazada y luego otra que paga en la misma página, lo que no se puede entregar es saldo, el proveedor deja de cobrar en todos los finales, y se le pide hasta que confirme |
+| `test/e2e/MoneyPurchaseOrder.e2e.test.ts` | otro precio del plan comprado durante su prueba gratis (aprobado antes de que termine, después, y con un mes pagado en medio), y dos compras aprobadas en los dos órdenes |
+| `test/e2e/MoneyNothingToPay.e2e.test.ts` | el periodo siguiente que cubre un saldo o un cupón: se renueva solo, sus avisos no piden nada, y los casos que siguen como antes |
 | `test/e2e/MoneyLatePayments.e2e.test.ts` | la renovación pagada después de que la empresa subió, dos cambios pagados desde el mismo punto, un pago aprobado durante una suspensión |
 | `test/e2e/MoneyCancelAtTheProvider.e2e.test.ts` | cancelar al final y deshacerlo, por el dueño, la plataforma y el cierre: qué se le dice al proveedor, y quién renueva cuando él no puede |
-| `test/e2e/MoneyFormsAndRefunds.e2e.test.ts` | otra forma de pagar el mismo plan, un plan de por vida, y la devolución de un pago que se volvió saldo (en Tenshi, desde el proveedor, dos veces, en el mismo instante) |
+| `test/e2e/MoneyFormsAndRefunds.e2e.test.ts` | otra forma de pagar el mismo plan, un plan de por vida, y la devolución de un pago que se volvió saldo (en Tenshi, desde el proveedor, dos veces, en el mismo instante); las devoluciones sin respuesta y el total que dice el proveedor |
 | `test/e2e/MoneyOfTheOwner.e2e.test.ts` | el crédito con un cupón, una devolución, asientos y saldo usado; un cambio pagado tarde; el saldo que va con el dueño; veinte subidas chicas; el cambio sin pagar; los pagos manuales que decide la plataforma |
 | `test/e2e/PurchaseQuote.e2e.test.ts` | la cotización y el pago de la compra con el mismo número (asientos, cupón, saldo, prueba, otra moneda), los mismos errores, y `next_charge` cuando renueva el proveedor |
 | `test/e2e/MoneyRulesMigration.e2e.test.ts` | las filas que una versión anterior no escribía, rehechas por la migración iguales a las que escribe el código, y su saldo pasado una sola vez |

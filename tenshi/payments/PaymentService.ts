@@ -27,7 +27,7 @@ import { tellPlatform } from "tenshi/billing/TellPlatform";
 import { RefundRepository } from "tenshi/payments/PaymentRecordsRepository";
 import { IPaymentProvider } from "tenshi/payments/providers/IPaymentProvider";
 import {
-    NextAction, PaymentCustomer, PaymentFlow, PaymentMethodSummary, PaymentPurpose, PaymentStatus, ProviderPaymentState, PAYMENT_FLOWS,
+    NextAction, PaymentCustomer, PaymentFlow, PaymentMethodSummary, PaymentPurpose, PaymentStatus, ProviderPaymentState, ProviderRefundLookup, PAYMENT_FLOWS,
 } from "tenshi/payments/PaymentTypes";
 
 /*
@@ -666,26 +666,50 @@ export class PaymentService {
     }
 
     /**
-     * The provider says that [total] of [paymentId] is refunded (its webhook: also what was refunded from its dashboard). What Tenshi does not know yet
-     * is registered, with the payment locked: the same notice again, or two at the same moment, count once. A refund of Tenshi that is still open with
-     * that amount is the one the provider reports: it is closed instead of adding a second row for the same money.
+     * The provider says that [total] of [paymentId] is refunded (its webhook: also what was refunded from its dashboard). The money counts once, whoever
+     * tells it: the refunds of Tenshi that are still open are part of that total, so they are closed first, and only the rest is written as a new
+     * refund. One of them with exactly what is missing is the one it reports; with several, or another amount, the provider is asked about each one,
+     * and those it cannot tell are closed while they fit (the oldest first). A closed one is never asked nor counted again. With the payment locked:
+     * the same notice again, or two at the same moment, change nothing.
      */
     async registerProviderRefund(paymentId: number, total: number, providerRefundId: string | null, context: EventContext = systemContext()): Promise<void> {
+        const known = await this.payments.findPayment(paymentId);
+        const waiting = known && total > Number(known.amount_refunded) ? await this.refunds.openOf(paymentId) : [];
+        if (known && (waiting.length > 1 || waiting.some(item => Number(item.amount) !== total - Number(known.amount_refunded)))) {
+            // Never an HTTP call inside the transaction. One whose request is on its way right now is not asked: its answer comes by itself
+            for (const item of waiting.filter(refund => refund.status === "unknown" || refund.provider_refund_id)) {
+                const found = await this.askRefund(known, item).catch(() => null);
+                if (found?.found) await this.settleRefund(item.id, found, context);
+            }
+        }
         const events = new PendingEvents();
         await withTransaction(async (manager) => {
-            const payment = await this.payments.lockPayment(paymentId, manager);
-            const missing = payment ? total - Number(payment.amount_refunded) : 0;
+            let payment = await this.payments.lockPayment(paymentId, manager);
+            let missing = payment ? total - Number(payment.amount_refunded) : 0;
             if (!payment || missing <= 0) return;
-            const open = (await this.refunds.openOf(payment.id, manager)).find(item => Number(item.amount) === missing);
-            if (open) {
-                await this.settleRefund(open.id, { status: "succeeded", providerRefundId }, context);
-                return;
+            const open = await this.refunds.openOf(payment.id, manager);
+            const same = open.find(item => Number(item.amount) === missing);
+            for (const item of same ? [same] : open) {
+                if (Number(item.amount) > missing) continue;
+                payment = (await this.settleRefund(item.id, { status: "succeeded", providerRefundId: same ? providerRefundId : null }, context)).payment;
+                missing -= Number(item.amount);
             }
+            if (missing <= 0) return;
             const refund = await this.refunds.saveRefund({ payment_id: payment.id, amount: missing, currency: payment.currency, status: "succeeded",
                 provider_refund_id: providerRefundId, reason: "registered from a webhook of the provider", created_by: "provider" }, manager);
             await this.addRefundToPayment(payment, refund, manager, events, context);
         });
         await events.publish();
+    }
+
+    /** What the provider of [payment] knows of its [refund]: by its id, or by the key it was asked with ("refund:<id>"). It throws when it cannot tell. */
+    async askRefund(payment: Payment, refund: Refund): Promise<ProviderRefundLookup> {
+        return this.provider(payment.provider).findRefund({
+            providerPaymentId: payment.provider_payment_id ?? payment.reference, providerRefundId: refund.provider_refund_id,
+            reference: payment.reference, idempotencyKey: `refund:${refund.id}`, amount: Number(refund.amount), currency: refund.currency,
+            full: Number(refund.amount) === Number(payment.amount) - Number(payment.amount_refunded), reason: refund.reason,
+            requestedAt: new Date(refund.created_date),
+        });
     }
 
     /** The payment (locked by the caller) counts [refund]: partially_refunded or refunded, and payment.refunded. */

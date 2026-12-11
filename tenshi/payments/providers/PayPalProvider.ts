@@ -568,7 +568,8 @@ export class PayPalProvider implements IPaymentProvider {
         if (type === "PAYMENT.CAPTURE.REFUNDED") {
             // Tenshi registers its own refunds: this one only reports it
             return { ...base, kind: "refund", reference: resource.custom_id ?? resource.invoice_id ?? null,
-                     refundAmount: amountOf(resource.amount), currency: resource.amount?.currency_code ?? null,
+                     // What was refunded of the capture to date: resource.amount is only this refund
+                     refundAmount: amountOf(resource.seller_payable_breakdown?.total_refunded_amount ?? resource.amount), currency: resource.amount?.currency_code ?? null,
                      providerRefundId: resource.id ? String(resource.id) : null };
         }
         return base;

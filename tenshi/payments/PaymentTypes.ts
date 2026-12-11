@@ -299,7 +299,7 @@ export interface ProviderWebhookEvent {
     type: string;
     /**
      * payment                 the state of a payment changed (status)
-     * refund                  a refund was confirmed (refundAmount)
+     * refund                  a refund was confirmed (refundAmount: everything refunded of that payment to date, never only this refund)
      * subscription_renewed    the provider charged a renewal (provider-managed subscriptions)
      * subscription_failed     the provider could not charge a renewal
      * subscription_canceled   the subscription ended at the provider

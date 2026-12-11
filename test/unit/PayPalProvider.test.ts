@@ -248,7 +248,7 @@ describe('PayPalProvider: webhooks verified by PayPal', () => {
 
     it('maps the capture and refund events', async () => {
         const verified = (count: number) => [TOKEN, ...Array.from({ length: count }, () => ({ body: { verification_status: 'SUCCESS' } }))];
-        const { paypal } = provider(verified(7));
+        const { paypal } = provider(verified(8));
         const capture = (type: string, resource: Record<string, unknown> = {}) => request({ id: `E-${type}`, event_type: type, resource: {
             id: 'CAP-1', custom_id: 'PAY-PAYPAL01', amount: { value: '7.00', currency_code: 'USD' }, supplementary_data: { related_ids: { order_id: 'ORDER-1' } }, ...resource,
         } });
@@ -263,6 +263,9 @@ describe('PayPalProvider: webhooks verified by PayPal', () => {
         expect((await paypal.parseWebhook(capture('PAYMENT.CAPTURE.REFUNDED', { id: 'REF-9', amount: { value: '2.50', currency_code: 'USD' } })))[0])
             .toEqual({ eventId: 'E-PAYMENT.CAPTURE.REFUNDED', type: 'PAYMENT.CAPTURE.REFUNDED', kind: 'refund', reference: 'PAY-PAYPAL01',
                        refundAmount: 250, currency: 'USD', providerRefundId: 'REF-9' });
+        // The second refund of the same capture: what counts is the total refunded to date, never only this one
+        expect((await paypal.parseWebhook(capture('PAYMENT.CAPTURE.REFUNDED', { id: 'REF-10', amount: { value: '1.50', currency_code: 'USD' },
+            seller_payable_breakdown: { total_refunded_amount: { value: '4.00', currency_code: 'USD' } } })))[0]).toMatchObject({ refundAmount: 400, currency: 'USD', providerRefundId: 'REF-10' });
         expect((await paypal.parseWebhook(capture('PAYMENT.CAPTURE.REFUNDED', { id: undefined, custom_id: undefined, amount: undefined })))[0])
             .toMatchObject({ reference: null, refundAmount: null, currency: null, providerRefundId: null });
         expect((await paypal.parseWebhook(capture('BILLING.PLAN.CREATED')))[0].kind).toBe('ignored');

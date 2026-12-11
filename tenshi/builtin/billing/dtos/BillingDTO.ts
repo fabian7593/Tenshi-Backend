@@ -2,7 +2,7 @@ import { SubscriptionChange } from "@TenshiJS/entity/BillingRecords";
 import { Subscription } from "@TenshiJS/entity/Subscription";
 import { getPrice, planCatalog } from "@TenshiJS/billing/Plans";
 import { SubscriptionContext, SubscriptionRepository } from "@TenshiJS/billing/SubscriptionRepository";
-import { NextCharge, nextChargeOf } from "@TenshiJS/billing/NextCharge";
+import { NextCharge, nextChargeOf, renewsForFree } from "@TenshiJS/billing/NextCharge";
 import { renewsAutomatically } from "@TenshiJS/billing/RetrySchedule";
 import { PaymentProviderFactory } from "@TenshiJS/payments/PaymentProviderFactory";
 import { scheduledChangePaid } from "@TenshiJS/billing/PaidAhead";
@@ -41,7 +41,7 @@ export async function scheduledChangeOf(subscription: Subscription, language: La
  * What POST /me/subscription/renew charges for the next period, as GET /me/subscription shows it (subscription.next_charge): the price of the next
  * period (the downgrade's, when one waits), its plan, the list price and what the coupon and the credit of the owner take off, and the total.
  * charged_by says who charges it: "provider" (it renews by itself, at its full price: it knows no coupon and no credit), "saved_method" (Tenshi,
- * with the saved card) or "customer" (it pays by hand). null when there is no next charge (the subscription ends at the period end, its price is a
+ * with the saved card), "customer" (it pays by hand) or "none" (the coupon or the credit covers it: it renews by itself). null when there is no next charge (the subscription ends at the period end, its price is a
  * lifetime one or it has none), or when the provider renews one that has no price here: nobody here knows how much that is.
  */
 export async function nextChargeToResponse(subscription: Subscription): Promise<Record<string, unknown> | null> {
@@ -53,7 +53,7 @@ export async function nextChargeToResponse(subscription: Subscription): Promise<
     return {
         price_id: next.price.id, plan_code: next.planCode, quantity: next.quantity, amount: next.amount, discount: next.discount, credit: next.credit, total: next.total,
         total_display: toDecimalString(next.total, next.currency), currency: next.currency, interval: next.price.interval, interval_count: next.price.intervalCount,
-        charged_by: byProvider ? "provider" : renewsAutomatically(subscription, provider => PaymentProviderFactory.canChargeRecurring(provider)) ? "saved_method" : "customer",
+        charged_by: byProvider ? "provider" : renewsForFree(subscription, next) ? "none" : renewsAutomatically(subscription, provider => PaymentProviderFactory.canChargeRecurring(provider)) ? "saved_method" : "customer",
     };
 }
 

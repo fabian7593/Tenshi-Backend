@@ -9,6 +9,7 @@
     "trialEnding.subject": "無料トライアルは{date}に終了します",
     "trialEnding.message": "{plan} プランの無料トライアルは{date}に終了します。プランを継続するには、{date}までに支払い方法を追加してください。自動で請求されることはなく、追加しない場合もデータは安全に保管されます。終了日の前日までは、いつでも解約できます。",
     "trialEnding.messageCharge": "{plan} プランの無料トライアルは{date}に終了します。{date}に、{card}へ{amount}を請求します。前日までに解約すれば、請求は発生しません。",
+    "trialEnding.messageFree": "{plan} プランの無料トライアルは{date}に終了し、プランはそのまま継続します。次の期間は残高またはクーポンで全額がまかなわれるため、お支払いは必要ありません。終了日の前日までは、いつでも解約できます。",
     "trialEnding.priceOfPlan": "プランの料金",
     "trialEnding.cardEnding": "末尾 {last4} のカード",
     "trialEnding.savedMethod": "登録済みの支払い方法",
@@ -20,6 +21,9 @@
     "renewalDue.ifNotPaid": "お支払いがない場合、プランは数日間そのままご利用いただけますが、その後終了します。更新を希望されない場合は、このメッセージを無視してください。",
     "renewalDue.short": "{plan} プランを継続するには、{date}までに {amount} をお支払いください",
     "renewalDue.shortLastDay": "本日が {plan} プランのお支払い期限です（{amount}）",
+    "renewalDue.subjectFree": "{plan} プランは{date}に自動で更新されます",
+    "renewalDue.messageFree": "{plan} プランの利用期間は{date}に終了し、次の期間が自動で始まります。残高またはクーポンで全額がまかなわれるため、お支払いは必要ありません。更新を希望されない場合は、前日までに解約してください。",
+    "renewalDue.shortFree": "{plan} プランは{date}に自動で更新されます。お支払いは必要ありません",
 
     "periodEnded.subject": "利用期間が終了しました：{plan} プランの継続にはお支払いが必要です",
     "periodEnded.message": "{plan} プランの利用期間が終了しましたが、お支払いを確認できていません。プランを継続するには、お支払いをお願いします。{date}まではそのままご利用いただけますが、その後プランは終了します。",

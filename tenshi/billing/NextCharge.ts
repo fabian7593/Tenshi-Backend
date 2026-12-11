@@ -21,6 +21,9 @@ import { minProratedCharge } from "tenshi/billing/ChangeDecision";
     A purchase is the same sum over the price that is bought (purchaseChargeOf): POST /me/subscription charges it, and GET
     /me/subscription/quote says it before.
 
+    A total of 0 (the credit or the coupon covers the whole period) needs nobody: the job renews the subscription by itself when its period ends,
+    whether its owner pays by hand or has a saved card (renewsForFree, SubscriptionService.renewFree), so it is never late with its credit intact.
+
     A subscription its provider renews by itself (Stripe, PayPal "automatic") is charged by the provider, at its own full price: there the
     coupon and the credit take nothing off, because what is shown must be what is charged. In practice a coupon or a credit that applies
     ends the provider's subscription first (SubscriptionService.releaseProviderForDiscount), so Tenshi charges the lower amount.
@@ -91,6 +94,14 @@ export async function nextPriceOf(subscription: Subscription): Promise<{ price: 
     // The price it is on, or the price to sell of its plan (subscriptions made before 2.0)
     const price = (await getPrice(subscription.price_id)) ?? (plan ? purchasePrice(plan) : null);
     return plan && price ? { price, plan, quantity: chargedSeats(price, subscription.quantity) } : null;
+}
+
+/**
+ * Whether [subscription] renews by itself because [next] (its nextChargeOf) has nothing to charge. Never one its provider renews (it charges its own
+ * price), nor one its owner canceled, nor a prepaid one (it ends with the periods that were paid).
+ */
+export function renewsForFree(subscription: Pick<Subscription, "provider_subscription_id" | "cancel_at_period_end">, next: NextCharge | null): boolean {
+    return next !== null && next.total <= 0 && next.price.type === "recurring" && !subscription.provider_subscription_id && !subscription.cancel_at_period_end;
 }
 
 /** What the next period of [subscription] costs the owner (see the top); null when there is no price to charge (a complimentary plan never has one). */

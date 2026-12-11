@@ -17,7 +17,7 @@ describeWithDb('e2e: payments that arrive late', () => {
     let world: MoneyWorld;
     let hugePlan: string;
     const prices: Record<string, number> = {};
-    const PEOPLE = ['up', 'seatsup', 'more', 'yearly', 'other', 'cheaper', 'better', 'same', 'two', 'ten', 'plans', 'rest', 'ended', 'bought', 'frozen', 'plain'];
+    const PEOPLE = ['up', 'seatsup', 'more', 'yearly', 'other', 'cheaper', 'better', 'same', 'two', 'ten', 'plans', 'rest', 'ended', 'bought', 'frozen', 'plain', 'shifted'];
     const team = (quantity: number) => ({ plan_code: world.plans.team, price_id: world.prices.month, quantity });
     const big = () => ({ plan_code: world.plans.big, price_id: world.prices.big });
 
@@ -101,7 +101,7 @@ describeWithDb('e2e: payments that arrive late', () => {
             expect((await mine('yearly')).subscription.next_charge).toEqual(expect.objectContaining({ amount: 21000, credit: 2100, total: 18900 }));
         });
 
-        it('the same for a purchase that waited: never another price of the plan the company took since, never a cheaper plan; a better one starts', async () => {
+        it('the same for a purchase that waited: never another price of the plan the company took since, never a cheaper plan, nor a better one: the last one that was asked stays', async () => {
             const waits = async (who: string, body: Record<string, unknown>) => world.paymentOf(await world.post('/me/subscription', who, { ...TRANSFER, ...body }));
             const yearly = await waits('other', { plan_code: world.plans.team, price_id: world.prices.year, quantity: 2 });
             await world.sql('UPDATE payments SET created_date = created_date - INTERVAL 1 HOUR WHERE id = ?', [yearly.id]);
@@ -116,9 +116,8 @@ describeWithDb('e2e: payments that arrive late', () => {
             const better = await waits('better', big());
             await world.sql('UPDATE payments SET created_date = created_date - INTERVAL 1 HOUR WHERE id = ?', [better.id]);
             await world.buy('better', team(2));
-            await approved(better)();
-            expect((await mine('better')).plan.code).toBe(world.plans.big);
-            near(await world.creditOf('better'), 1400);
+            await isCredit('better', better, approved(better));
+            expect((await mine('better')).plan.code).toBe(world.plans.team);
         });
     });
 
@@ -266,6 +265,28 @@ describeWithDb('e2e: payments that arrive late', () => {
             expect(back.quantity).toBe(10);
             expect(await world.creditOf('frozen')).toBe(0);
             inDays(back.current_period_end, 15);
+        });
+
+        it('refunded while it was suspended, with a change that waited: what paid it is not there any more, and the platform is told', async () => {
+            const { payment } = await world.buy('shifted', team(10));
+            await world.byHand('shifted');
+            const asked = await world.paymentOf(await change('shifted', world.prices.big, TRANSFER));
+            near(Number(asked.amount), 2001);
+            await suspend('shifted');
+            // Five days of suspension; on the third one the 70.00 of Team were refunded
+            await passes('shifted', 5);
+            await world.sql('UPDATE subscription_changes SET effective_at = effective_at - INTERVAL 5 DAY, created_date = created_date - INTERVAL 5 DAY WHERE payment_id = ?', [asked.id]);
+            await world.sql('UPDATE payments SET created_date = created_date - INTERVAL 5 DAY WHERE organization_id = ?', [world.orgs.shifted]);
+            expect((await world.refund(payment.id)).status).toBe(200);
+            await world.sql('UPDATE refunds SET created_date = created_date - INTERVAL 2 DAY, updated_date = updated_date - INTERVAL 2 DAY WHERE payment_id = ?', [payment.id]);
+            await reactivate('shifted');
+            await world.enter('shifted');
+            await approved(asked)();
+            expect((await mine('shifted')).plan.code).toBe(world.plans.big);
+            expect(await world.errorsWith(asked.reference)).toBe(1);
+            // Only the 20.01 that came in and were not returned count for the next change
+            const quote = await world.api().get(`/me/subscription/change/quote?price_id=${prices.huge}`).set(world.as('shifted'));
+            near(quote.body.data.credit, 2001);
         });
 
         it('a suspension with no payment starts no period again (the credits of the plan come once), and the next one can still be changed', async () => {

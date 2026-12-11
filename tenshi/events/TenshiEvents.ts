@@ -161,7 +161,7 @@ export interface TenshiEventMap {
     "subscription.expired": SubscriptionEventPayload;
     // B2: the scheduled cancel was undone while the period was not over (cancel_at_period_end is false again).
     // 2.1p.2: closingCanceled is true when it was undone because the closing of the organization was canceled (that notice already says so)
-    // 2.1v.2: paidByHand is true when nobody charges the next period by itself (no card, or its provider cannot renew it any more)
+    // 2.1v.2: paidByHand is true when nobody charges the next period by itself (no card, or its provider cannot renew it any more) and there is something to pay
     "subscription.resumed": SubscriptionEventPayload & { closingCanceled?: boolean; paidByHand?: boolean };
     // The scheduled downgrade was undone before the period ended (scheduled_price_id is null again; the plan stays as it is)
     // An admin changed the plan, the end of the period or the cancel at the period end by hand (the names of the fields, not their values)
@@ -182,10 +182,11 @@ export interface TenshiEventMap {
     "subscription.renewal_failed": SubscriptionEventPayload & { attempt: number; nextRetryAt: string | null; graceEndsAt: string; canRetry: boolean;
                                                                  /** false = nobody charges this subscription (the customer pays by hand): the period ended without a payment */
                                                                  chargedByItself: boolean };
-    // The customer pays each period by hand: dueAt is the end of the period, amount what it costs now (coupon and credit applied), reminder the last-day one
+    // The customer pays each period by hand: dueAt is the end of the period, amount what it costs now (coupon and credit applied; 0: there is nothing
+    // to pay and it renews by itself), reminder the last-day one
     "subscription.renewal_due": SubscriptionEventPayload & { dueAt: string; amount: number; currency: string; reminder: boolean };
     // B9: the free trial ends at trialEndsAt (published once, PLANS.TRIAL_NOTICE_DAYS before)
-    /** cardMode: how the trial asks for the card (PLANS.TRIAL_PAYMENT_METHOD when it started); in "start", what will be charged and to which card. */
+    /** cardMode: how the trial asks for the card (PLANS.TRIAL_PAYMENT_METHOD when it started); in "start", what will be charged and to which card. chargeAmount 0: a coupon or a credit covers the first period, in both modes. */
     "subscription.trial_ending": SubscriptionEventPayload & {
         trialEndsAt: string; cardMode: "end" | "start"; chargeAmount: number | null; currency: string | null; card: { brand: string | null; last4: string | null } | null;
     };

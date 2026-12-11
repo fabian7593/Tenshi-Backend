@@ -14,7 +14,7 @@ const run = newRunId();
 
 describeWithDb('e2e: canceling at the end of the period, and undoing it, at the provider', () => {
     let world: MoneyWorld;
-    const PEOPLE = ['platform', 'undone', 'gone', 'twice', 'wrong', 'down', 'closing', 'charged'];
+    const PEOPLE = ['platform', 'undone', 'gone', 'twice', 'wrong', 'down', 'closing', 'charged', 'lost', 'insists'];
     const resumed: any[] = [];
     let stop: () => void;
     const sub = (who: string) => `sub_${run}_${who}`;
@@ -82,6 +82,29 @@ describeWithDb('e2e: canceling at the end of the period, and undoing it, at the 
         world.stripe.refusals.clear();
         expect((await platform('down', { cancel_at_period_end: false })).status).toBe(200);
         expect(await world.subscriptionOf('down')).toEqual(expect.objectContaining({ cancel_at_period_end: 0, provider_subscription_id: sub('down') }));
+    });
+
+    it('Stripe undid it but its answer was lost, and nobody insists: the job ends it there again, so both say the same', async () => {
+        for (const [who, undo] of [['lost', () => ownerResumes('lost')], ['insists', () => platform('insists', { cancel_at_period_end: false })]] as const) {
+            await ownerCancels(who);
+            world.stripe.refusals.set(`POST /v1/subscriptions/${sub(who)}`, 500);
+            expect((await undo()).status).toBeGreaterThanOrEqual(500);
+            world.stripe.refusals.clear();
+        }
+        // One of them is asked again before the job runs: it goes on, and the job leaves it as it is
+        expect((await ownerResumes('insists')).status).toBe(200);
+        await world.maintenance();
+        await world.maintenance();
+        expect(told('lost')).toEqual(['true', 'false', 'true']);
+        expect(await world.subscriptionOf('lost')).toEqual(expect.objectContaining({ cancel_at_period_end: 1, provider_subscription_id: sub('lost') }));
+        expect(told('insists')).toEqual(['true', 'false', 'false']);
+        expect(await world.subscriptionOf('insists')).toEqual(expect.objectContaining({ cancel_at_period_end: 0, provider_subscription_id: sub('insists') }));
+        // It was not ended there: it can still be undone, and Stripe goes on with it
+        expect((await ownerResumes('lost')).status).toBe(200);
+        await world.maintenance();
+        expect(told('lost')).toEqual(['true', 'false', 'true', 'false']);
+        expect([world.stripe.count('DELETE', sub('lost')), world.stripe.count('DELETE', sub('insists'))]).toEqual([0, 0]);
+        expect(await world.subscriptionOf('lost')).toEqual(expect.objectContaining({ status: 'active', cancel_at_period_end: 0, provider_subscription_id: sub('lost') }));
     });
 
     it('the platform sends something wrong with the undo: nothing changes, and Stripe still ends it', async () => {

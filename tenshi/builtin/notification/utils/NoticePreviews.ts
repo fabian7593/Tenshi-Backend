@@ -42,6 +42,7 @@ export function noticePreviews(links: NoticeLinks = EXAMPLE_LINKS): NoticePrevie
     return [
         { id: "notice-trial-ending", notice: trialEndingNotice("Pro", "2026-01-29T00:00:00.000Z", TIME_ZONE, 1) },
         { id: "notice-trial-ending-card", notice: trialEndingNotice("Pro", "2026-01-29T00:00:00.000Z", TIME_ZONE, 1, { cardMode: "start", chargeAmount: 1900, currency: "USD", card }) },
+        { id: "notice-trial-ending-free", notice: trialEndingNotice("Pro", "2026-01-29T00:00:00.000Z", TIME_ZONE, 1, { cardMode: "end", chargeAmount: 0, currency: "USD" }) },
         { id: "notice-subscription-activated", notice: activatedNotice("Pro", 1, TIME_ZONE, links.billing, { next: { at: IN_A_MONTH, total: 1900, currency: "USD" } }) },
         { id: "notice-subscription-activated-complimentary", notice: activatedNotice("Pro", 1, TIME_ZONE, links.billing, { complimentary: true, endsAt: "2026-06-30T00:00:00.000Z", defaultPlan: "Free" }) },
         { id: "notice-subscription-changed", notice: changeAppliedNotice("Starter", "Pro", 1, links.billing) },
@@ -49,6 +50,7 @@ export function noticePreviews(links: NoticeLinks = EXAMPLE_LINKS): NoticePrevie
         { id: "notice-subscription-seats-changed", notice: seatsChangedNotice({ planName: "Team", from: 3, to: 5 }, null, TIME_ZONE, 1, links.billing) },
         { id: "notice-subscription-seats-scheduled", notice: seatsChangedNotice({ planName: "Team", from: 5, to: 4 }, IN_A_MONTH, TIME_ZONE, 1, links.billing) },
         { id: "notice-renewal-due", notice: renewalDueNotice("Pro", IN_A_MONTH, 1900, "USD", false, links.billing, TIME_ZONE, 1) },
+        { id: "notice-renewal-due-free", notice: renewalDueNotice("Pro", IN_A_MONTH, 0, "USD", false, links.billing, TIME_ZONE, 1) },
         { id: "notice-payment-failed", notice: paymentFailedNotice("Pro", "2026-02-18T00:00:00.000Z", "2026-02-22T00:00:00.000Z", TIME_ZONE, 1) },
         { id: "notice-period-ended", notice: paymentFailedNotice("Pro", null, "2026-02-22T00:00:00.000Z", TIME_ZONE, 1, false, links.billing) },
         { id: "notice-subscription-canceled", notice: canceledNotice("Pro", IN_A_MONTH, TIME_ZONE, 1, links.billing, { defaultPlan: "Free" }) },

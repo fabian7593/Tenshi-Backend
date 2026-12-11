@@ -154,7 +154,7 @@ export class PlanChangeService {
                     return { change: await repository.saveChange({ ...base, status: "applied", effective_at: now, credit: 0, charge: 0 }, manager), subscription: raised };
                 }
                 // The credit covers it: refunding what paid it takes back what is left of it (a trial has none)
-                await this.subscriptions.creditOfChange(current, { credit: money.credit, left: money.leftover, asked: now, upTo: paid.upTo }, manager);
+                await this.subscriptions.creditOfChange(current, { credit: money.credit, left: money.leftover, asked: now, since: now, upTo: paid.upTo }, manager);
                 Object.assign(current, { plan_code: targetPlan.code, price_id: target.id, quantity, scheduled_price_id: null, scheduled_quantity: null,
                                          credit_balance: Number(current.credit_balance) + money.leftover });
                 if (!trial) Object.assign(current, { current_period_start: now, current_period_end: periodEndOf(target, now), status: "active" });

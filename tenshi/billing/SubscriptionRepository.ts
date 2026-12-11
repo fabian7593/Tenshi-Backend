@@ -9,6 +9,7 @@ import { isMultiTenant } from "tenshi/tenancy/Tenancy";
 import { ownerRoleCode } from "tenshi/rbac/RoleGuard";
 import { BillingOwner } from "tenshi/billing/BillingOwner";
 import { PaidPeriod, PaidRow, paidPeriodsOf } from "tenshi/billing/PaidPeriods";
+import type { DecidedSince } from "tenshi/billing/PaymentEffect";
 
 /** Filters of the admin listing (GET /subscriptions). */
 export interface SubscriptionFilters {
@@ -110,11 +111,11 @@ export class SubscriptionRepository extends GenericRepository {
         return rows.map(subscriptionOf);
     }
 
-    /** The past_due ones whose renewal is missing since before [before]. */
+    /** The past_due ones whose renewal is missing since before [before], the oldest first. */
     async pastDueSince(before: Date, limit: number = 500): Promise<Subscription[]> {
         const target = await this.target();
         const rows = await target.query(
-            "SELECT * FROM subscriptions WHERE status = 'past_due' AND past_due_since <= ? AND paused_at IS NULL ORDER BY id LIMIT ?", [before, limit]);
+            "SELECT * FROM subscriptions WHERE status = 'past_due' AND past_due_since <= ? AND paused_at IS NULL ORDER BY past_due_since, id LIMIT ?", [before, limit]);
         return rows.map(subscriptionOf);
     }
 
@@ -462,16 +463,24 @@ export class SubscriptionRepository extends GenericRepository {
     }
 
     /**
-     * Whether the owner of [current] took it, or changed it, after [payment] was asked: it started later, a payment asked after this one paid
-     * something of it, or a change of it was applied since.
+     * What the owner of [current] asked after [payment], and it has: a purchase (paid, or covered by a coupon or a credit), or a change. The day
+     * each one was ASKED counts, never the day it was paid or applied, so the last one asked stays in whatever order their money comes in. A free
+     * trial that started since is neither (nothing was bought).
      */
-    async decidedSince(current: Subscription, payment: Pick<Payment, "id" | "created_date">, manager: EntityManager): Promise<boolean> {
+    async decidedSince(current: Subscription, payment: Pick<Payment, "id" | "created_date">, manager: EntityManager): Promise<DecidedSince> {
         const asked = new Date(payment.created_date);
-        if (new Date(current.created_date) > asked) return true;
-        const rows = await manager.query(
-            "SELECT id FROM payments WHERE subscription_id = ? AND id > ? AND purpose IN ('subscription', 'change') AND status IN ('succeeded', 'partially_refunded', 'refunded') " +
-            "UNION ALL SELECT id FROM subscription_changes WHERE subscription_id = ? AND status = 'applied' AND effective_at > ? LIMIT 1", [current.id, payment.id, current.id, asked]);
-        return rows.length > 0;
+        const rows: Array<{ what: string }> = await manager.query(
+            "SELECT IF(purpose = 'change', 'change', 'purchase') AS what FROM payments WHERE subscription_id = ? AND id > ? AND purpose IN ('subscription', 'change') " +
+            "AND status IN ('succeeded', 'partially_refunded', 'refunded') " +
+            "UNION SELECT 'purchase' FROM subscription_free_charges WHERE subscription_id = ? AND purpose = 'subscription' AND created_date > ? " +
+            "UNION SELECT 'change' FROM subscription_changes WHERE subscription_id = ? AND status = 'applied' AND created_date > ?",
+            [current.id, payment.id, current.id, asked, current.id, asked]);
+        return rows.some(row => row.what === "purchase") ? "purchase" : rows.length > 0 ? "change" : null;
+    }
+
+    /** Whether [subscriptionId] ever changed to or from the price [priceId] (or was going to, at the end of a period). */
+    async hadPrice(subscriptionId: number, priceId: number, manager: EntityManager): Promise<boolean> {
+        return (await manager.query("SELECT id FROM subscription_changes WHERE subscription_id = ? AND ? IN (from_price_id, to_price_id) LIMIT 1", [subscriptionId, priceId])).length > 0;
     }
 
     /** The payment of change [id] (written after the payment started). */
@@ -696,10 +705,17 @@ export class SubscriptionRepository extends GenericRepository {
     }
 
     /** See ProviderEndings.require. */
-    async requireEnding(provider: string, providerSubscriptionId: string, subscriptionId: number | null, manager: EntityManager): Promise<void> {
-        await manager.query(
+    async requireEnding(provider: string, providerSubscriptionId: string, subscriptionId: number | null, manager?: EntityManager): Promise<void> {
+        await (await this.target(manager)).query(
             "INSERT INTO provider_subscription_endings (provider, provider_subscription_id, subscription_id) VALUES (?, ?, ?) " +
             "ON DUPLICATE KEY UPDATE ended_at = NULL, subscription_id = COALESCE(subscription_id, VALUES(subscription_id))", [provider, providerSubscriptionId, subscriptionId]);
+    }
+
+    /** The current subscription that [provider] renews as [providerSubscriptionId]: whether it is set to end at the end of its period. null: none. */
+    async renewedBy(provider: string, providerSubscriptionId: string): Promise<{ ends: boolean } | null> {
+        const rows = await (await this.target()).query(
+            "SELECT cancel_at_period_end AS ends FROM subscriptions WHERE provider = ? AND provider_subscription_id = ? AND current_owner IS NOT NULL LIMIT 1", [provider, providerSubscriptionId]);
+        return rows.length > 0 ? { ends: Boolean(Number(rows[0].ends)) } : null;
     }
 
     /** See ProviderEndings.confirm. With [subscriptionId] the row is written when there was none. */

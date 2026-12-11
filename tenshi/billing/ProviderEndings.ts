@@ -13,6 +13,9 @@ import { SubscriptionRepository } from "tenshi/billing/SubscriptionRepository";
         2. After the commit the provider is asked to end it (never an HTTP call inside a transaction).
         3. The job tenshi:subscriptions asks again (retry) until the provider confirms it. "It does not exist" and "it already ended" confirm it too.
 
+    The same job settles an undo of a cancel whose answer was lost (askAgain): the cancel stays in Tenshi, and the provider may be renewing it. It is
+    told again to end it at the end of its period, unless its owner undid the cancel after all in the meantime.
+
     A charge that arrives meanwhile (or that was already on its way) is never lost: it is a credit of the owner (see
     SubscriptionService.applyProviderSubscriptionEvent), and the row says whose it is.
 */
@@ -30,6 +33,14 @@ export class ProviderEndings {
     async require(provider: string, providerSubscriptionId: string, subscriptionId: number | null, manager: EntityManager): Promise<void> {
         await this.repository.requireEnding(provider, providerSubscriptionId, subscriptionId, manager);
         if (!runAfterCommit(() => this.ask(provider, providerSubscriptionId))) await this.ask(provider, providerSubscriptionId);
+    }
+
+    /**
+     * Nobody knows whether [providerSubscriptionId] renews at [provider]: it was told to go on with it and did not answer, so [subscriptionId] stays
+     * canceled in Tenshi. The job tells it what Tenshi says by then, so both say the same.
+     */
+    async askAgain(provider: string, providerSubscriptionId: string, subscriptionId: number): Promise<void> {
+        await this.repository.requireEnding(provider, providerSubscriptionId, subscriptionId);
     }
 
     /**
@@ -52,8 +63,12 @@ export class ProviderEndings {
     /** Never throws: a provider that is down (or was turned off) is asked again by the job. */
     private async ask(provider: string, providerSubscriptionId: string, attempts: number = 0): Promise<boolean> {
         try {
+            const adapter = PaymentProviderFactory.forName(provider);
+            // Only after askAgain a subscription of Tenshi still has it: canceled (it ends when its period does), or going on (nothing to end)
+            const running = await this.repository.renewedBy(provider, providerSubscriptionId);
+            if (running?.ends && adapter.cancelSubscriptionAtPeriodEnd) await adapter.cancelSubscriptionAtPeriodEnd(providerSubscriptionId);
             // A provider without cancelSubscription renews nothing by itself: there is nothing to end
-            await PaymentProviderFactory.forName(provider).cancelSubscription?.(providerSubscriptionId);
+            else if (!running || running.ends) await adapter.cancelSubscription?.(providerSubscriptionId);
             await this.confirm(provider, providerSubscriptionId);
             return true;
         } catch (error) {

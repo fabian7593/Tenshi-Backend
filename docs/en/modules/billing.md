@@ -389,7 +389,7 @@ The receipts of each payment are in the [payments guide](payments.md#32-receipts
 | If it is not paid | the charge is retried on `PLANS.RETRY_DAYS`, then `past_due` | `past_due` at once, the "pay to keep" notice |
 | Then | after `PLANS.GRACE_DAYS` it expires | after `PLANS.GRACE_DAYS` it expires |
 
-**The notice to pay each period** (`PLANS.RENEWAL_NOTICE_DAYS`, live, `0` = off). The job of the subscriptions finds the active subscriptions of a recurring paid price that nobody charges by themselves and publishes the event `subscription.renewal_due` (the notification module turns it into a notice and an email with a "Pay now" button that leads to `EMAIL.LINKS.BILLING`). It goes **once** when the end is `PLANS.RENEWAL_NOTICE_DAYS` days away and **once more** on the last day (the final 24 hours); each is claimed once per period end (`renewal_notified_for`, `renewal_reminded_for`), so two runs of the job, or a job that was down for a day, never send it twice, and a renewal (a new end) starts again. A job that runs late (the last day already) sends only the reminder. A subscription that is set to end at the period end gets no notice. The amount is the next price minus the coupon and the credit of the owner. `GET /me/subscription` shows when the notice goes as `renewal_notice_at` (`null` when it renews by itself, ends at the period, or the notice is off).
+**The notice to pay each period** (`PLANS.RENEWAL_NOTICE_DAYS`, live, `0` = off). The job of the subscriptions finds the active subscriptions of a recurring paid price that nobody charges by themselves and publishes the event `subscription.renewal_due` (the notification module turns it into a notice and an email with a "Pay now" button that leads to `EMAIL.LINKS.BILLING`). It goes **once** when the end is `PLANS.RENEWAL_NOTICE_DAYS` days away and **once more** on the last day (the final 24 hours); each is claimed once per period end (`renewal_notified_for`, `renewal_reminded_for`), so two runs of the job, or a job that was down for a day, never send it twice, and a renewal (a new end) starts again. A job that runs late (the last day already) sends only the reminder. A subscription that is set to end at the period end gets no notice. The amount is the next price minus the coupon and the credit of the owner. When that is 0 the notice asks for nothing: it says that the plan renews by itself and that there is nothing to pay, without a button (see [3.15](#315-the-money-always-adds-up-21v)). `GET /me/subscription` shows when the notice goes as `renewal_notice_at` (`null` when it renews by itself, ends at the period, or the notice is off).
 
 *Example, with the defaults.* A plan paid by hand ends on **June 30**. On **June 23** the owner gets "Pay your pro plan before June 30" and, if there is no payment, once the end is less than 24 hours away (during **June 29**) "Last day to pay your plan". If nobody pays, the period ends and the subscription becomes `past_due` with the notice "Your period ended: pay to keep pro" (it says the plan keeps working until **July 3**, the end of the grace days); the owner can still pay until then, and on **July 3** it expires. A card that Tenshi or the provider charges has none of this: it is charged on **June 30**, a refusal gives `past_due`, and the retries of `PLANS.RETRY_DAYS` run on July 1 and July 2 (the retries of a subscription the provider renews are the ones of the provider).
 
@@ -512,7 +512,7 @@ The details, the table of what each provider does and the reasons: [Payments 3.4
 
 *Example.* On June 23 a customer on Pro (period June 1 to June 30) pays July early. Nothing is written in `subscription_periods` and no credits are given. On June 30 the job starts July: one row, one `billing.period_started`, the credits of Pro. If the customer upgrades on June 25 instead, July never starts: the paid month comes back as credit and no row of it exists.
 
-**Which one do I choose? (when should a screen offer "pay now"?)** Show it when `renews_automatically` is `false` and `next_charge` is not `null`: the customer pays by hand and you know the exact amount. With a saved card or a provider subscription the plan renews by itself and `next_charge` is only informative ("your next charge is 10.00 on June 30"). The same rule in one field: offer to pay when `next_charge.charged_by` is `customer`. Paying early is what Stripe's customer portal and most SaaS "pay invoice now" buttons do, and adding the paid period from the end (not from now) is the industry standard: nobody loses days.
+**Which one do I choose? (when should a screen offer "pay now"?)** Show it when `renews_automatically` is `false` and `next_charge` is not `null`: the customer pays by hand and you know the exact amount. With a saved card or a provider subscription the plan renews by itself and `next_charge` is only informative ("your next charge is 10.00 on June 30"). The same rule in one field: offer to pay when `next_charge.charged_by` is `customer` (never with `none`: there is nothing to pay). Paying early is what Stripe's customer portal and most SaaS "pay invoice now" buttons do, and adding the paid period from the end (not from now) is the industry standard: nobody loses days.
 
 **OpenAPI.** The bodies of `POST /me/subscription/change` (`price_id` is an integer; `provider`, `flow`, `payment_method_token`, `manual_method`), `POST /privacy/consents/batch` (`{ consents: [{ type, version }] }`, from 1 to 20, all or none) and the admin of plans, prices and coupons are described; `nullable` (OpenAPI 3.0) is replaced everywhere by `type: [..., "null"]` (3.1), for example `billing.paypal_renewal` of `GET /app/capabilities`.
 
@@ -630,7 +630,7 @@ In multi-tenant mode the body names the company (`organization_id`) instead of t
 | `subscription.activated` (a purchase), `subscription.renewed` with `fromTrial` (a trial that became paid) | `SUBSCRIPTION_ACTIVATED` | "Your plan {plan} is active" and the next payment (amount and date) when there is one. A complimentary plan: "You have the {plan} plan", until when, and never a word about payments. |
 | `subscription.changed` | `SUBSCRIPTION_CHANGED` | An upgrade applied: the new plan from today. A downgrade scheduled: "Your plan changes to {plan} on {date}" and how to undo it. Only the seats changed (2.1r): from how many to how many, and from when. |
 | `subscription.canceled` at the end of the period | `SUBSCRIPTION_CANCELED` | "You canceled {plan}; it stays active until {date}", the plan the account moves to, and how to resume it. |
-| `subscription.resumed` | `SUBSCRIPTION_RESUMED` | "Your plan is still active", whoever undid the cancel. With `paidByHand` (nobody charges the next period by itself) it also says to pay it before its date, or to save a card. |
+| `subscription.resumed` | `SUBSCRIPTION_RESUMED` | "Your plan is still active", whoever undid the cancel. With `paidByHand` (nobody charges the next period by itself, and there is something to pay) it also says to pay it before its date, or to save a card. |
 | `subscription.expired` | `SUBSCRIPTION_ENDED` | "Your plan {plan} ended; you are now on {default plan}". Nothing was deleted. |
 | `payment.refunded` | `PAYMENT_REFUNDED` | How much was refunded, all or part, and of which payment (its receipt number, else its reference). |
 
@@ -836,6 +836,7 @@ The quote and the change run the same function, so the screen shows what is char
 
 - **Every charge uses it**: a renewal, a purchase and paying early. With 25.00 of credit, buying a plan of 90.00 charges **65.00**. With 120.00 nothing is charged (`payment: null`) and 30.00 stay.
 - **It never leaves less than a provider accepts.** A plan of 10.00 with 9.80 of credit would leave 0.20, which no card provider takes: 9.50 are used, **0.50** are charged and 0.30 stay (`PLANS.MIN_PRORATED_CHARGE`).
+- **When it covers the whole period, the plan renews by itself**, paid by hand or with a saved card (see "Nothing to pay" below).
 - **It pays once.** Two transfers of 2.00 opened with the same credit of 5.00 (the plan costs 7.00): the first one approved renews the plan; the second one, without that credit, does not pay another month, so its 2.00 are credit again.
 - **It moves with the owner**: another plan, a plan that ended and is bought again months later, a complimentary plan.
 - **Two currencies are never added up.** The credit in another currency stays with the owner and comes back when it buys in that currency.
@@ -879,6 +880,17 @@ The quote and the change run the same function, so the screen shows what is char
 | `provider` | Stripe or PayPal, by themselves | "Your next charge is ... on ..." |
 | `saved_method` | Tenshi, with the saved card | The same |
 | `customer` | Nobody: the owner pays | "Pay ..." (`POST /me/subscription/renew`) |
+| `none` | Nobody, because `total` is 0: the credit or the coupon covers it | "Your plan renews by itself on ...: nothing to pay" |
+
+**Nothing to pay: it renews by itself.** A plan of 200.00 a month paid by hand, with 250.00 of credit. When the period ends, the job `tenshi:subscriptions` renews it with a charge of 0 (its row in `subscription_free_charges`, no payment) and 50.00 of credit stay. The next one costs 150.00: it is paid as always. Asking for a payment of 0.00, and ending the plan of a customer that has 250.00 with us, would make no sense.
+
+| The credit or the coupon... | What happens at the end of the period |
+|---|---|
+| covers all of it | It renews by itself, and a saved card is not charged. Also at the end of a free trial |
+| covers a part | As always: the rest is paid by hand or with the saved card |
+| covers it later, when the plan is already `past_due` | It renews in the next run of the job |
+| covers it, and the owner canceled | It ends on its day, and the credit is still the owner's |
+| does not matter: the provider renews it, or it is a prepaid plan | Nothing changes |
 
 **The same day everywhere.** A period that ends on December 24 at 9 pm in Costa Rica is already the 25th in UTC. The emails and the receipts write their dates in `PLANS.TIMEZONE`; a web that writes them with the time zone of its server, or of the browser, shows another day. `GET /app/capabilities` says the zone in `billing.timezone` (public: no sign-in), and every billing date is written with it:
 
@@ -887,6 +899,17 @@ new Intl.DateTimeFormat("es", { dateStyle: "long", timeZone: capabilities.billin
 ```
 
 A notice of a failure that arrives **after** that period was paid changes nothing. The period and its payment are saved together, and the same invoice extends once, even if it is told twice at the same moment.
+
+**The last purchase that was asked stays.** Two purchases can wait for their money at the same time (two transfers). What counts is the day each one was **asked**, never the day it was approved:
+
+| Asked on Monday | Asked on Tuesday | Approved | What the company has | Credit |
+|---|---|---|---|---|
+| Big, a month (90.00) | Big, for life | in any order | Big for life | what was not used of the month |
+| Big, a month (90.00) | Team, 3 seats (21.00) | in any order | Team with 3 seats | what was not used of the month |
+
+A free trial is not a purchase, and a purchase that a coupon covered (no payment) is.
+
+**Another price of the plan, bought during its free trial.** In the trial of Team by the month, the company buys Team by the year by transfer. Approved **during** the trial, the year starts when the trial ends and no free day is lost. Approved **after** it ended, the year starts at once. If the first month was paid in between, the year stays too and what was not used of the month is credit. It is saved as a purchase (`purpose: "subscription"`): only a payment of the price the subscription has is a `renewal`. One that was already waiting when you updated is read in the same way.
 
 **What was paid late.** A payment can arrive after what it bought is not possible any more. It is always saved, with its receipt, and it buys what it can:
 
@@ -905,9 +928,9 @@ A notice of a failure that arrives **after** that period was paid changes nothin
 | Cancel at the end of the period | It is told to stop at the end (Stripe), or it is ended now (PayPal, which has no "at the end") | It runs until the end of what was paid |
 | Undo it, and the provider goes on | It renews again | Nothing else changes |
 | Undo it, and the provider says it cannot (it already ended it) | It is left | **Tenshi renews.** The notice "your plan is still active" says that the next period is not charged by itself: pay it, or save a card |
-| Undo it, and the provider does not answer | Unknown | Nothing changes: the answer is the error of the provider, and it is tried again |
+| Undo it, and the provider does not answer | Unknown: it may have done it | Nothing changes: the answer is the error of the provider, and the owner can try again. If nobody does, the job tells the provider to end it again, so both say the same |
 
-So there is never a subscription that Tenshi believes alive and its provider ends.
+So there is never a subscription that Tenshi believes alive and its provider ends, nor one that Tenshi ends and its provider goes on charging.
 
 **A refund takes back the credit that payment became.** `payment_credits` keeps, for each payment, how much of it became credit. A refund of that payment takes back, in the same transaction, the smallest of three numbers: what is refunded, what became credit, and the balance the owner has left. It is the same for a refund made in Tenshi and for one the provider reports (its dashboard), and a notice that comes twice counts once.
 
@@ -918,6 +941,17 @@ So there is never a subscription that Tenshi believes alive and its provider end
 | 46.00 already paid something else | 10.00 | 56.00 | **0.00**, never less; the log of errors says that 46.00 were already used |
 
 What was already used is not charged again by itself: the platform reads the error and decides. The same when the credit paid a change of plan at once.
+
+**A refund counts once, whoever tells it.** A provider does not say "I refunded 10.00": it says "25.00 of this payment are refunded". Before writing anything new, Tenshi closes its own refunds that were still without an answer, and only the rest is a refund of the panel:
+
+| Open in Tenshi | The provider says | What is written |
+|---|---|---|
+| 10.00 and 15.00 | 25.00 in total | Both are closed as done. Nothing new: 25.00 |
+| 10.00 | 25.00 in total (15.00 were made in its panel) | The 10.00 are closed, and 15.00 are added: 25.00 |
+| 10.00 | 10.00 in total | The 10.00 are closed |
+| 15.00 and 15.00 | 15.00 in total, and it knows only the second one | The second one is closed. The first one stays open, and the reconciliation closes it as not done: 15.00 |
+
+With more than one way to read the number, the provider is asked about each open refund. After that, or if it cannot answer, the oldest ones that fit are closed. What the payment has refunded is always the total the provider says, never more, and a refund that was closed is not asked nor counted again.
 
 **An unpaid change blocks nobody.** When its payment fails, is canceled or expires, the change is released and the owner can ask for another one. The job releases the ones that were stuck before 2.1v.
 
@@ -946,9 +980,11 @@ Migration `MoneyRules`: the tables `period_payments`, `payment_credits` and `pro
 | File | What to look at |
 |------|-----------------|
 | `test/e2e/MoneyAtTheProvider.e2e.test.ts` | a declined card and then one that pays in the same page, what cannot be delivered is credit, the provider stops charging in every ending, and is asked until it confirms |
+| `test/e2e/MoneyPurchaseOrder.e2e.test.ts` | another price of the plan bought during its free trial (approved before its end, after it, with a month paid in between), and two purchases approved in both orders |
+| `test/e2e/MoneyNothingToPay.e2e.test.ts` | the next period that a credit or a coupon covers: it renews by itself, its notices ask for nothing, and the cases that go on as before |
 | `test/e2e/MoneyLatePayments.e2e.test.ts` | the renewal paid after the company went up, two changes paid from the same point, a payment approved during a suspension |
 | `test/e2e/MoneyCancelAtTheProvider.e2e.test.ts` | canceling at the end and undoing it, by the owner, the platform and the closing: what the provider is told, and who renews when it cannot |
-| `test/e2e/MoneyFormsAndRefunds.e2e.test.ts` | another way to pay the same plan, a plan for life, and the refund of a payment that became credit (in Tenshi, from the provider, twice, at the same moment) |
+| `test/e2e/MoneyFormsAndRefunds.e2e.test.ts` | another way to pay the same plan, a plan for life, and the refund of a payment that became credit (in Tenshi, from the provider, twice, at the same moment); the refunds without an answer and the total the provider tells |
 | `test/e2e/MoneyOfTheOwner.e2e.test.ts` | the credit with a coupon, a refund, seats and credit used; a change paid late; the credit that moves with the owner; twenty small raises; the unpaid change; the manual payments the platform decides |
 | `test/e2e/PurchaseQuote.e2e.test.ts` | the quote and the payment of the purchase with the same number (seats, coupon, credit, trial, another currency), the same errors, and `next_charge` when the provider renews |
 | `test/e2e/MoneyRulesMigration.e2e.test.ts` | the rows an older version did not write, rebuilt by the migration exactly as the code writes them, and its credit moved once |
