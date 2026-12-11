@@ -210,6 +210,8 @@ export interface ProviderPaymentResult {
 export interface ProviderPaymentState {
     status: PaymentStatus;
     failureReason?: string | null;
+    /** With "failed": only this try failed and the customer may still pay on the same page (another card). The payment stays open (PaymentStateMachine.ts) */
+    mayRetry?: boolean;
     /** Minor units the provider says were paid (checked against ours when present) */
     amount?: number | null;
     currency?: string | null;
@@ -309,6 +311,8 @@ export interface ProviderWebhookEvent {
     reference?: string | null;
     status?: PaymentStatus | null;
     failureReason?: string | null;
+    /** See ProviderPaymentState.mayRetry */
+    mayRetry?: boolean;
     amount?: number | null;
     currency?: string | null;
     refundAmount?: number | null;
@@ -323,6 +327,14 @@ export interface ProviderWebhookEvent {
      * (PayPal "automatic": PAYMENT.SALE.COMPLETED).
      */
     mayBeOpeningCharge?: boolean;
+    /**
+     * subscription_renewed and subscription_failed: what the provider calls this charge (the invoice of Stripe, the sale of PayPal). It renews
+     * ONE period, whatever the number of events that tell it (and the answers of subscriptionNews): the same one is never applied twice.
+     */
+    chargeId?: string | null;
+    /** The period that charge pays, when the provider says it (ISO 8601): the dates of the provider are the ones Tenshi writes */
+    periodStart?: string | null;
+    periodEnd?: string | null;
     /** true = read the payment again from the provider's API before trusting this event */
     needsConfirmation?: boolean;
 }

@@ -19,7 +19,7 @@ import { FAKE_TOKENS } from '@TenshiJS/payments/providers/FakeProvider';
 import { eventBus } from '@TenshiJS/events/EventBus';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
-import { deleteBillingRecordsOf, deleteNoticesOf } from '../support/billing';
+import { deleteBillingRecordsOf, deleteNoticesOf, periodWasPaid } from '../support/billing';
 
 /*
     end to end (single mode): the admin of plans, prices and coupons (403 for a customer,
@@ -189,6 +189,7 @@ describeWithDb('e2e: plans, prices and coupons in the database; trials, changes 
         const now = Date.now();
         await ds.query('UPDATE subscriptions SET status = ?, current_period_start = ?, current_period_end = ? WHERE user_id = ? AND current_owner IS NOT NULL',
             ['active', new Date(now - 10 * 86_400_000), new Date(now + 20 * 86_400_000), ids.changer]);
+        await periodWasPaid(ds, first.body.data.subscription.id, 1000);
         // B1: the quote changes nothing and shows what the change then charges (same code)
         const quote = await api().get(`/me/subscription/change/quote?price_id=${bigPrice}`).set(as("changer"));
         expect(quote.status).toBe(200);

@@ -1,4 +1,6 @@
 import { EventEmitter } from 'events';
+import { request as httpRequest } from 'http';
+import express from 'express';
 import { DataSource, In, Like } from 'typeorm';
 import ConfigManager from '@TenshiJS/config/ConfigManager';
 import { Database } from '@TenshiJS/persistance/TypeORMConnection';
@@ -19,7 +21,7 @@ import { describeWithDb, newRunId } from '../support/testEnv';
 
 /*
     2.1p.2 against MariaDB: the price in credits of any action (declareCreditAction + spendCredits). The price is reserved before
-    the action and charged when the answer ends well; a failure or a closed connection gives it back; without enough credits
+    the action and charged when the work ends well, also when the person closed the page; a failure gives it back; without enough credits
     nothing is held; the price the platform edits is the one the next charge uses; an action it turned off is free; two requests
     at once with credits for one: only one passes. The start adds the declared actions once and never overwrites a price.
     It only removes the rows it created.
@@ -33,9 +35,9 @@ const code = (name: string) => `t${run.toLowerCase().replace(/[^a-z0-9]/g, '')}_
 const who = (name: string): CreditOwner => userOwner(`${run}-${name}`);
 let keySequence = 0;
 
-/** A response as Express gives it to a middleware: it emits finish (the answer was sent) and close. */
+/** A response as Express gives it to a middleware: end() sends the answer. */
 function fakeResponse(): any {
-    return Object.assign(new EventEmitter(), { statusCode: 200, locals: {} as Record<string, any> });
+    return Object.assign(new EventEmitter(), { statusCode: 200, locals: {} as Record<string, any>, end: jest.fn() });
 }
 
 describeWithDb('2.1p.2 credits for any action in MariaDB (reserve, charge, give back, prices of the platform)', () => {
@@ -107,7 +109,7 @@ describeWithDb('2.1p.2 credits for any action in MariaDB (reserve, charge, give 
         // Held while the work runs
         expect(await available(owner)).toBe(7);
         res.statusCode = 201;
-        res.emit('finish');
+        res.end('the report');
         res.emit('close');
         const reservation = await closed(res.locals.creditSpend.reservationId);
         expect(reservation).toMatchObject({ status: 'settled', consumed: 5, purpose: `action:${action}` });
@@ -119,22 +121,62 @@ describeWithDb('2.1p.2 credits for any action in MariaDB (reserve, charge, give 
         expect(actionOfEntry({ reason: 'plan pro', reference: 'period:1' })).toBeNull();
     });
 
-    it('gives the credits back when the answer fails (>= 400) or the connection closes before it ends', async () => {
+    it('gives the credits back when the answer fails (>= 400); a connection that closes decides nothing', async () => {
         const action = declare('fail', 4);
         const owner = who('fail');
         await give(owner, 10);
         const failed = fakeResponse();
         await startCreditSpend(failed, owner.id, action);
         failed.statusCode = 500;
-        failed.emit('finish');
+        failed.end();
         expect(await closed(failed.locals.creditSpend.reservationId)).toMatchObject({ status: 'released', consumed: 0 });
         const dropped = fakeResponse();
         await startCreditSpend(dropped, owner.id, action);
-        // The person closed the connection: only close, never finish
+        // The person closed the connection and the route never answered: the credits stay held until the job frees them (tenshi:credits)
         dropped.emit('close');
-        expect(await closed(dropped.locals.creditSpend.reservationId)).toMatchObject({ status: 'released', consumed: 0 });
+        await new Promise(resolve => setTimeout(resolve, 100));
+        expect(await creditService().balanceOf(owner)).toMatchObject({ balance: 10, reserved: 4, available: 6 });
+        await ds.getRepository(CreditReservation).update({ id: dropped.locals.creditSpend.reservationId }, { expires_at: new Date(Date.now() - 60_000) });
+        await creditService().runMaintenance();
+        expect((await closed(dropped.locals.creditSpend.reservationId)).consumed).toBe(0);
         expect(await creditService().balanceOf(owner)).toMatchObject({ balance: 10, reserved: 0, available: 10 });
         expect((await rowsOf(owner)).some(row => row.type === 'consume')).toBe(false);
+    });
+
+    it('2.1v, over HTTP: who closes the page while the work runs pays it when it ends well, and gets the credits back when it fails', async () => {
+        const action = declare('page', 5);
+        const owner = who('page');
+        await give(owner, 20);
+        const app = express();
+        const works: Array<{ reservationId: number; gone: boolean }> = [];
+        let closedByPerson: () => void = () => undefined;
+        app.get('/:outcome', async (req, res) => {
+            await startCreditSpend(res, owner.id, action);
+            const work = { reservationId: res.locals.creditSpend.reservationId, gone: false };
+            works.push(work);
+            await new Promise<void>(resolve => { res.once('close', () => { work.gone = true; resolve(); }); closedByPerson(); });
+            res.status(req.params.outcome === 'ok' ? 200 : 500).json({ outcome: req.params.outcome });
+        });
+        const server = app.listen(0, '127.0.0.1');
+        await new Promise(resolve => server.once('listening', resolve));
+        try {
+            /** Asks for the work and closes the page once it started */
+            const leave = async (outcome: string) => {
+                const started = new Promise<void>(resolve => { closedByPerson = resolve; });
+                const asked = httpRequest({ host: '127.0.0.1', port: (server.address() as { port: number }).port, path: `/${outcome}` });
+                asked.on('error', () => undefined);
+                asked.end();
+                await started;
+                asked.destroy();
+                return closed(works[works.length - 1].reservationId);
+            };
+            expect(await leave('ok')).toMatchObject({ status: 'settled', consumed: 5 });
+            expect(await leave('fail')).toMatchObject({ status: 'released', consumed: 0 });
+            expect(works.map(work => work.gone)).toEqual([true, true]);
+            expect(await creditService().balanceOf(owner)).toMatchObject({ balance: 15, reserved: 0, available: 15 });
+        } finally {
+            await new Promise(resolve => server.close(resolve));
+        }
     });
 
     it('without enough credits: CreditError insufficient_credits and nothing is held', async () => {
@@ -168,7 +210,7 @@ describeWithDb('2.1p.2 credits for any action in MariaDB (reserve, charge, give 
         const res = fakeResponse();
         await startCreditSpend(res, owner.id, action);
         expect(res.locals.creditSpend.credits).toBe(8);
-        res.emit('finish');
+        res.end();
         expect(await closed(res.locals.creditSpend.reservationId)).toMatchObject({ status: 'settled', consumed: 8 });
         expect((await rowsOf(owner)).find(row => row.type === 'consume')).toMatchObject({ amount: -8, reason: 'Edited' });
 
@@ -193,7 +235,7 @@ describeWithDb('2.1p.2 credits for any action in MariaDB (reserve, charge, give 
         expect(outcomes.filter(outcome => outcome.status === 'fulfilled')).toHaveLength(1);
         const refused = outcomes.find(outcome => outcome.status === 'rejected') as PromiseRejectedResult;
         expect((refused.reason as CreditError).code).toBe('insufficient_credits');
-        for (const res of attempts) res.emit('finish');
+        for (const res of attempts) res.end();
         const passed = attempts.find(res => res.locals.creditSpend !== undefined)!;
         expect(await closed(passed.locals.creditSpend.reservationId)).toMatchObject({ status: 'settled', consumed: 5 });
         expect(await creditService().balanceOf(owner)).toMatchObject({ balance: 2, reserved: 0 });

@@ -4,6 +4,7 @@ import { Like, MoreThanOrEqual } from 'typeorm';
 
 import ConfigManager from '@TenshiJS/config/ConfigManager';
 import { Database } from '@TenshiJS/persistance/TypeORMConnection';
+import { formatDate } from '@TenshiJS/i18n/Formats';
 import EmailService from '@TenshiJS/services/EmailServices/EmailService';
 import { LogTransporter } from '@TenshiJS/services/EmailServices/Transporters/LogTransporter';
 import { resetCapabilitiesCacheForTests } from '@TenshiJS/builtin/auth/services/CapabilitiesService';
@@ -102,7 +103,7 @@ describeWithDb('e2e: GET /app/capabilities', () => {
         const saved = config.PLANS.TRIAL_PAYMENT_METHOD;
         try {
             expect((await get()).body.data.billing).toEqual({
-                trial_payment_method: 'end', renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null, cancel_reasons: ['too_expensive', 'missing_features', 'not_using', 'switching', 'other'],
+                timezone: config.PLANS.TIMEZONE, trial_payment_method: 'end', renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null, cancel_reasons: ['too_expensive', 'missing_features', 'not_using', 'switching', 'other'],
                 proof_max_bytes: config.PAYMENTS.PROOF_MAX_MB * 1024 * 1024, proof_types: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'],
             });
             config.PLANS.TRIAL_PAYMENT_METHOD = 'start';
@@ -116,6 +117,26 @@ describeWithDb('e2e: GET /app/capabilities', () => {
             expect(off.billing).toBeNull();
         } finally {
             config.PLANS.TRIAL_PAYMENT_METHOD = saved;
+            resetCapabilitiesCacheForTests();
+        }
+    });
+
+    it('billing.timezone is the live time zone of the billing dates: with it a web writes the same day as the emails and the receipts', async () => {
+        const saved = config.PLANS.TIMEZONE;
+        // 9 at night of the 24th in Costa Rica, already the 25th in UTC
+        const end = '2026-12-25T03:00:00.000Z';
+        try {
+            for (const [zone, day] of [['America/Costa_Rica', '24'], ['UTC', '25']] as const) {
+                config.PLANS.TIMEZONE = zone;
+                resetCapabilitiesCacheForTests();
+                const timeZone = (await get()).body.data.billing.timezone;
+                expect(timeZone).toBe(zone);
+                // What a web does with it, next to what the emails and the receipts write
+                expect(new Intl.DateTimeFormat('en', { day: 'numeric', timeZone }).format(new Date(end))).toBe(day);
+                expect(formatDate(end, 'en', config.PLANS.TIMEZONE)).toContain(day);
+            }
+        } finally {
+            config.PLANS.TIMEZONE = saved;
             resetCapabilitiesCacheForTests();
         }
     });

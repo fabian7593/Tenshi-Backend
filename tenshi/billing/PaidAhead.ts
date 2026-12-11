@@ -6,6 +6,7 @@ import { getPrice } from "tenshi/billing/Plans";
 import { chargedSeats } from "tenshi/billing/SeatPricing";
 import { SubscriptionError } from "tenshi/billing/SubscriptionService";
 import { SubscriptionRepository } from "tenshi/billing/SubscriptionRepository";
+import { PaidPeriod } from "tenshi/billing/PaidPeriods";
 
 /*
     Paying the next period BEFORE the current one ends (POST /me/subscription/renew) moves the window of the subscription: the
@@ -62,5 +63,27 @@ export async function paidAheadOf(subscription: Subscription, now: Date, reposit
     return {
         inCourse: { price, quantity: chargedSeats(price, inCourse.quantity), start: new Date(inCourse.period_start), end: new Date(inCourse.period_end) },
         paid, paidQuantity: chargedSeats(paid, scheduledPaid ? subscription.scheduled_quantity : subscription.quantity), scheduledPaid,
+    };
+}
+
+/** What was paid for the time [subscription] has now: what a change of plan gives back, and the small raises of seats it still owes. */
+export interface PaidTime {
+    /** The next period is already paid: the one in course and the paid one (null: it is not) */
+    ahead: PaidAhead | null;
+    /** What was paid for the period in course, and for the one that is paid ahead (see PaidPeriods.ts). null: nothing was registered */
+    inCourse: PaidPeriod | null;
+    next: PaidPeriod | null;
+    /** The last row of period_payments read: what is paid after it was not counted (0: there is none) */
+    upTo: number;
+}
+
+/** The paid time of [subscription] at [now], for the change and for its quote (the same numbers). Throws like paidAheadOf. */
+export async function paidTimeOf(subscription: Subscription, now: Date, repository: SubscriptionRepository, manager?: EntityManager): Promise<PaidTime> {
+    const ahead = await paidAheadOf(subscription, now, repository, manager);
+    const periods = await repository.paidPeriods(subscription.id, manager);
+    const last = periods[periods.length - 1] ?? null;
+    return {
+        ahead, inCourse: ahead ? periods[periods.length - 2] ?? null : last, next: ahead ? last : null,
+        upTo: Math.max(0, ...periods.flatMap(period => period.map(part => part.id))),
     };
 }

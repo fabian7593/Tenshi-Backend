@@ -224,11 +224,18 @@ this.router.post("/reports/export", (req: Request, res: Response) =>
 // or: this.router.post("/reports/export", spendCredits("export_report"), handler);
 ```
 
-3. **Eso es todo.** Antes del trabajo se **reserva** el precio (dos pedidos a la vez nunca pasan los dos con créditos para uno). Una respuesta `< 400` lo **cobra**: una fila `consume` del ledger con el nombre de la acción, y `GET /me/credits/history` dice `action: "export_report"` en ella. Una respuesta `>= 400`, o una conexión cerrada antes del final, lo **libera**: un fallo nunca cuesta créditos. Sin créditos suficientes la respuesta es `402` y el trabajo nunca corre:
+3. **Eso es todo.** Antes del trabajo se **reserva** el precio (dos pedidos a la vez nunca pasan los dos con créditos para uno). Una respuesta `< 400` lo **cobra**: una fila `consume` del ledger con el nombre de la acción, y `GET /me/credits/history` dice `action: "export_report"` en ella. Una respuesta `>= 400` lo **libera**: un fallo nunca cuesta créditos. Lo que decide es **el trabajo, no la conexión** (2.1v): el cobro se hace cuando tu ruta responde, aunque el cliente ya haya cerrado la página. Sin créditos suficientes la respuesta es `402` y el trabajo nunca corre:
 
 ```json
 { "status": 402, "data": { "reason": "insufficient_credits", "action": "export_report", "credits": 5, "available": 3 } }
 ```
+
+| Qué pasa | Los créditos (la acción cuesta 5 y la billetera tiene 8) |
+|---|---|
+| El reporte se hace y la respuesta llega | 5 cobrados, quedan 3 |
+| El reporte se hace, y el cliente cerró la página un segundo antes | 5 cobrados, quedan 3: el trabajo se hizo |
+| El trabajo falla (`500`), con la página abierta o cerrada | 0 cobrados, quedan 8 |
+| El servidor se detiene a mitad y nadie responde | los 5 esperan reservados, y el job los devuelve después de `CREDITS.RESERVATION_MINUTES` |
 
 `credits` es lo que cuesta y `available` lo que tiene la billetera (2.1r.2), así la pantalla dice «Cuesta 5 créditos y tienes 3» sin otro pedido.
 
@@ -290,7 +297,7 @@ Errores comunes que evita: cobrar dos veces una llamada de IA después de un rei
 | `test/integration/Credits.test.ts` | `10 reservations at the same moment with credits for 3 give exactly 3`; `the same period twice gives its credits once`; `a refund of a pack takes back its share`; `two owners never share credits`. |
 | `test/e2e/Credits.e2e.test.ts` | `without credits the AI answers 402 and the model is never called`; `a pack confirmed by the answer, a webhook and the reconciliation gives its credits once`; `with MODULES.credits false the AI works as before`. |
 | `test/e2e/CreditsMulti.e2e.test.ts` | `A member of A spends the credits of A; B never sees nor spends them`. |
-| `test/integration/CreditActions.test.ts` | El precio de una acción (2.1p.2): la siembra nunca pisa un precio; reservar y luego cobrar con la acción en el ledger; liberado con un `500` y con una conexión cerrada; apagada o en `0` es gratis; dos pedidos a la vez con créditos para uno: pasa exactamente uno; un código no declarado falla cerrado. |
+| `test/integration/CreditActions.test.ts` | El precio de una acción (2.1p.2): la siembra nunca pisa un precio; reservar y luego cobrar con la acción en el ledger; liberado con un `500`; cobrado cuando el trabajo se hizo y la página se cerró, y guardado para el job cuando nadie responde (2.1v); apagada o en `0` es gratis; dos pedidos a la vez con créditos para uno: pasa exactamente uno; un código no declarado falla cerrado. |
 | `test/e2e/CreditActions.e2e.test.ts` | `GET /me/credits/prices`, el `402` con `action`, `credits` y `available`, el cobro en el historial, y la plataforma editando un precio que el siguiente pedido ya usa. |
 
 ## 7. Para entrevistas

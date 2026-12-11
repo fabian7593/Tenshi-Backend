@@ -324,31 +324,29 @@ describeWithDb('e2e: the notice to pay each period, paying early, and the renewa
         const sub = await subscriptionOf('opening');
         await sql('UPDATE subscriptions SET provider = ?, provider_subscription_id = ?, payment_method_ref = NULL, current_period_start = ?, current_period_end = ? WHERE id = ?',
             ['paypal', `I-${run}-open`, new Date(Date.now() - 3_600_000), new Date(Date.now() + 29 * DAY), sub.id]);
-        const apply = (kind: 'renewed' | 'failed', options: { mayBeOpeningCharge?: boolean }) =>
-            withTransaction(async (manager) => {
-                const answer = await paymentServices().subscriptions.applyProviderSubscriptionEvent('paypal', `I-${run}-open`, kind, manager, options);
-                await answer.events.publish();
-                return answer;
-            });
-        const opened = await apply('renewed', { mayBeOpeningCharge: true });
-        expect(opened.openingCharge).toBe(true);
+        let notices = 0;
+        const apply = (kind: 'subscription_renewed' | 'subscription_failed', options: { mayBeOpeningCharge?: boolean }) =>
+            paymentServices().webhooks.applySubscriptionEvent('paypal', { eventId: `evt-${run}-${++notices}`, type: kind, kind, providerSubscriptionId: `I-${run}-open`, ...options });
+        expect(await apply('subscription_renewed', { mayBeOpeningCharge: true })).toEqual({ status: 'ignored', why: 'the charge that opened the period: it renews nothing' });
         const stored = await subscriptionOf('opening');
         expect(new Date(stored.current_period_end).getTime()).toBeGreaterThan(Date.now() + 28 * DAY);
         expect(new Date(stored.current_period_end).getTime()).toBeLessThan(Date.now() + 30 * DAY);
 
         // The real renewal arrives when the period is over: the new period starts from the end
         await sql('UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?', [new Date(Date.now() - 30 * DAY), new Date(Date.now() + 60_000), sub.id]);
-        const renewed = await apply('renewed', { mayBeOpeningCharge: true });
-        expect(renewed.openingCharge).toBe(false);
+        expect((await apply('subscription_renewed', { mayBeOpeningCharge: true })).status).toBe('processed');
         expect(new Date((await subscriptionOf('opening')).current_period_end).getTime()).toBeGreaterThan(Date.now() + 28 * DAY);
 
         // A provider that does not mark its event (Stripe) renews in the first half too
         await sql('UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?', [new Date(Date.now() - 3_600_000), new Date(Date.now() + 29 * DAY), sub.id]);
         const before = new Date((await subscriptionOf('opening')).current_period_end).getTime();
-        expect((await apply('renewed', {})).openingCharge).toBe(false);
+        expect((await apply('subscription_renewed', {})).status).toBe('processed');
         expect(new Date((await subscriptionOf('opening')).current_period_end).getTime()).toBeGreaterThan(before);
-        // A failure marks it past_due as always
-        expect((await apply('failed', {})).subscription?.status).toBe('past_due');
+        // A failure of a period that is already paid is a late notice: it takes nothing from who paid. At the end of the period it is past_due
+        expect((await apply('subscription_failed', {})).status).toBe('ignored');
+        await sql('UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?', [new Date(Date.now() - 30 * DAY), new Date(Date.now() + 60_000), sub.id]);
+        expect((await apply('subscription_failed', {})).status).toBe('processed');
+        expect((await subscriptionOf('opening')).status).toBe('past_due');
     });
 
     it('the card that Tilopay keeps is removed there when the subscription ends, and forgotten here', async () => {

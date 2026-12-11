@@ -185,6 +185,18 @@ describe('the payment state machine (one place for every transition)', () => {
         expect(isPaymentStatus('toString')).toBe(false);
     });
 
+    it('2.1v, only a provider that confirms the charge opens a closed payment, and only to succeeded', () => {
+        expect(canTransition('failed', 'succeeded', true)).toBe(true);
+        expect(canTransition('canceled', 'succeeded', true)).toBe(true);
+        expect(() => assertTransition('canceled', 'succeeded', true)).not.toThrow();
+        // What was refunded stays refunded, and a closed one never waits again
+        expect(canTransition('refunded', 'succeeded', true)).toBe(false);
+        expect(canTransition('failed', 'pending', true)).toBe(false);
+        expect(canTransition('canceled', 'failed', true)).toBe(false);
+        expect(canTransition('succeeded', 'failed', true)).toBe(false);
+        expect(canTransition('pending', 'succeeded', true)).toBe(true);
+    });
+
     it('references are PAY- and 10 characters without look-alikes; events carry ids and amounts only', () => {
         const reference = newPaymentReference();
         expect(reference).toMatch(/^PAY-[2-9A-HJ-NP-Z]{10}$/);

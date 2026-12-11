@@ -259,9 +259,25 @@ stateDiagram-v2
     succeeded --> refunded
     partially_refunded --> partially_refunded
     partially_refunded --> refunded
+    failed --> succeeded: the provider confirms the charge
+    canceled --> succeeded: the provider confirms the charge
 ```
 
-`failed`, `canceled` and `refunded` are **final**. A late webhook that no longer fits (a "failed" after "succeeded") is refused by the machine and stored as `ignored` with the reason `A payment cannot go from succeeded to failed`. The same state again is not a change (providers repeat events). `unknown` ("to reconcile") can only be left by the **reconciliation**.
+`failed`, `canceled` and `refunded` are **final** for Tenshi, with one exception since 2.1v ([ADR 0033](../adr/0033-money-that-came-in-is-never-lost.md)): when **the provider** confirms that it charged (its signed webhook, or the reconciliation; never a person), a `failed` or `canceled` payment becomes `succeeded` and what was bought is delivered. Money that came in is never left in a closed payment. When it cannot be delivered any more it is credit of the owner ([Billing 3.15](billing.md#315-the-money-always-adds-up-21v)). A late webhook that no longer fits (a "failed" after "succeeded") is refused by the machine and stored as `ignored` with the reason `A payment cannot go from succeeded to failed`. The same state again is not a change (providers repeat events). `unknown` ("to reconcile") can only be left by the **reconciliation**.
+
+**A declined card is not the end of the payment (2.1v).** In the page of the provider (Stripe Checkout, the Payment Element) a customer whose card is declined tries another one. Stripe tells each try with `payment_intent.payment_failed`: the payment stays `pending`, and `failure_reason` says why the last try failed. What closes it is the end of that page: `checkout.session.expired` or `checkout.session.async_payment_failed` (a bank payment that was refused). Before, the first declined card closed the payment as `failed`, and the second one was charged and delivered nothing.
+
+*Example.* At 10:00 the customer opens the Checkout of US$90.00. At 10:01 its Visa is declined: `status: "pending"`, `failure_reason: "card_declined"`. At 10:02 its Mastercard pays: `status: "succeeded"`, and the plan is active. The screen may say "your card was declined" while the page is open, and must not offer another payment.
+
+**Canceling asks first (2.1v).** Tenshi asks the provider to cancel and reads what it has before it closes a payment: the one the customer cancels, and the abandoned ones the job closes.
+
+| What the provider says | The payment becomes |
+|---|---|
+| Nobody paid | `canceled` |
+| It was charged a moment before | `succeeded`, and what was bought is delivered |
+| Nothing (a timeout), or it refuses and the charge still waits | `unknown`: the reconciliation asks again and decides |
+
+So `POST /me/payments/:id/cancel` can answer `succeeded` or `unknown`: the screen shows the status that comes, never "canceled" by itself.
 
 **Adapter + Factory.** Every provider is a class that implements `IPaymentProvider` (`tenshi/payments/providers/`): `createPayment`, `retrievePayment`, `confirmPayment`, `cancelPayment`, `refund`, `findPayment`, `findRefund`, `parseWebhook` and `capabilities()` (which flows it supports). `PaymentProviderFactory.forName("stripe")` checks the configuration (a provider that is off answers `404` with the key that turns it on) and returns the adapter, reused while its settings do not change. `PaymentService` never knows which provider it talks to. To add one, write a class that implements the interface and add it to the `switch` of the factory (or use `PaymentProviderFactory.useProvider()` in tests).
 
@@ -294,11 +310,12 @@ stateDiagram-v2
 - Pending payments older than `PAYMENTS.RECONCILE_AFTER_MINUTES` (30) are asked to their provider (a webhook that never arrived, a customer who closed the tab).
 - Every `unknown` payment and refund is looked up with `findPayment` / `findRefund` by its id or by the idempotency key it sent. **What the provider knows is applied at once.** "It is not there" is believed only after `RECONCILE_AFTER_MINUTES` (the request might still be on its way), and then the payment becomes `failed` or the refund frees its amount.
 - A provider that cannot tell leaves it `unknown`. Tilopay cannot be asked about a refund; an admin decides with `POST /payments/:id/refunds/:refundId/resolve` (audited as `payment.refund_resolved`).
-- Pending payments older than `PAYMENTS.PENDING_EXPIRE_HOURS` (72) are canceled; manual ones with a receipt waiting are kept, and `unknown` ones are never abandoned.
+- Pending payments older than `PAYMENTS.PENDING_EXPIRE_HOURS` (72) are canceled, after asking their provider; manual ones with a receipt waiting are kept, and `unknown` ones are never abandoned.
+- The job `tenshi:subscriptions` asks about the **renewals** too: when a subscription that Stripe or PayPal renews by itself is 3 hours past its end with no news, it reads that subscription at the provider (`subscriptionNews`) and applies what its lost webhook would have said, once.
 
 **Refunds** (`PaymentService.refund`): in **one transaction**, with the payment locked (`FOR UPDATE`), it reads the refund of that key, computes what is left (counting pending and `unknown` refunds as spent) and creates a pending refund. The provider is called **after** the commit. When the provider answers, confirming the refund and adding it to the payment happens in the **same** transaction with the payment locked again. A refund has its own key `<admin>:<key>` with a unique index.
 
-**Manual approval** (approve and reject) also runs in one transaction with the payment locked: five admins pressing "approve" at once give one success and four `409`.
+**Manual approval** (approve and reject) also runs in one transaction with the payment locked: five admins pressing "approve" at once give one success and four `409`. The platform (the permission `payment.update` with scope `platform`) decides the transfers of every company without entering it: a purchase, a renewal and a change of plan, approved or rejected (2.1v).
 
 **Status codes of errors:** `404` provider off or unknown; `400` bad request, flow, amount or signature, and a missing `Idempotency-Key`; `409` invalid transition, a payment being verified (`data.reason: "payment_being_verified"`); `422` key reused; `503` provider not configured; `502` the provider failed (its details only go to the server log); anything else `500` with a reference.
 
@@ -406,7 +423,7 @@ Until 2.1n a suspended company stopped Tenshi's own jobs, but **the provider kep
 
 - **Why PayPal is ended and not revised.** PayPal's `revise` needs the buyer's approval at a PayPal page. A buyer who never approves keeps the **old** plan, so PayPal would charge the old price: more than the customer chose after a downgrade. It also cannot charge the difference of an upgrade or move a date. Ending it can never charge a wrong amount; the cost is that the customer pays each period with the notice (one click) instead of automatically.
 - **Stripe without a Stripe price** for the new Tenshi price (`provider_price_ids.STRIPE` empty), or a subscription whose item cannot be read: it is ended too, for the same reason.
-- **When the provider fails** during a change, the change still happens in Tenshi and the provider's subscription is **ended** instead, so it can never charge a price the customer did not choose (the failure goes to the log; if ending fails too, it is logged as an error to look at).
+- **When the provider fails** during a change, the change still happens in Tenshi and the provider's subscription is **ended** instead, so it can never charge a price the customer did not choose (the failure goes to the log). Since 2.1v the ending is written with the change and the job asks again until the provider confirms it: [Billing 3.15](billing.md#315-the-money-always-adds-up-21v).
 
 - **A failure at the provider never blocks the company.** Suspending, reactivating and closing finish in Tenshi; the failure goes to the log and the job tries again (`subscriptions.provider_paused_at` says what the provider already did, so a run only does what is missing and a second run does nothing).
 - **A provider without `pauseRecurring`** (or any capability) is **ended** and Tenshi renews by hand; when the company has no saved card the notice to pay asks for it.
@@ -551,6 +568,8 @@ Sending the number of seats as the quantity of the subscription is the **standar
 | `test/e2e/Payments.e2e.test.ts` | `flow 1, direct: the token of the front end pays at once; the plan starts and its quota grows`; `flow 1 with 3-D Secure: requires_action ... then the signed webhook finishes it (processed once)`; `flow 4, manual (SINPE Movil): instructions with the reference, a receipt, and the admin approves; another one is rejected`; `webhooks: a wrong signature, an unknown or disabled provider and a body without id are refused`; `the state machine refuses what does not fit...`; `refunds: partial, then the rest; more than what is left is refused; payment.refunded is published`. |
 | same file | The concurrency tests: `A1, no double charges: 10 identical requests at the same time give 1 payment, and 10 identical refunds give 1 refund`; `A1, no double refunds: 10 refunds of everything with different keys at the same time refund it once`; `A1, a manual payment approved by 5 admins at the same time succeeds once and starts the plan once`; and `A1, no double charges: without Idempotency-Key nothing is created (400); the same key with another request is 422`. |
 | `test/integration/Reconciliation.test.ts` | `a payment charged by the provider whose answer is lost stays unknown, cannot be canceled nor paid again, and is closed as succeeded`; `a refund done by the provider whose answer is lost stays unknown, blocks a second refund and is closed as done`; `a payment that never reached the provider fails only after RECONCILE_AFTER_MINUTES...`; `an admin resolves an open refund by hand...`. |
+| `test/e2e/MoneyAtTheProvider.e2e.test.ts` | 2.1v: `the first card is declined and the second one pays in the same Checkout: the payment stays open and Big is delivered`; `the reconciliation finds a closed payment that Stripe charged (its webhook never arrived)`. |
+| `test/e2e/MoneyRenewals.e2e.test.ts` | 2.1v: `canceling a payment that Stripe had charged a moment before delivers it: nothing is lost`; `Stripe does not answer: the payment is verified (unknown), and the reconciliation says what it was`. |
 | `test/unit/PaymentBasics.test.ts` | `Money: integers in minor units`; `HmacSignature: t=<timestamp>,v1=<HMAC-SHA256 of "<t>.<body>">`; `"to reconcile": the state unknown and the lookups of the providers` (`only a clear refusal is not ambiguous; a timeout, a network error, a 5xx or a bug are`); `FakeProvider: the four flows and signed webhooks, without network`. |
 | `test/unit/TransactionsAndPayments.test.ts` | `payments without double charges`: `requires an Idempotency-Key of 1 to 100 characters`, `the hash of a request does not depend on the order of its fields, and changes with any value`. |
 | `test/unit/StripeProvider.test.ts`, `PayPalProvider.test.ts`, `TilopayProvider.test.ts` | The adapters against a `fetch` double (never the real services): 3-D Secure, signature and tolerance, and how each one finds a payment whose answer was lost. |

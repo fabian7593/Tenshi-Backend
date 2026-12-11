@@ -10,7 +10,8 @@ import { ownerOfSubscription } from "tenshi/billing/BillingOwner";
 import { runWithTenant, withoutTenant } from "tenshi/tenancy/TenantContext";
 import { canTransition } from "tenshi/payments/PaymentStateMachine";
 import { PaymentService, requestHash } from "tenshi/payments/PaymentService";
-import { PaymentFlow } from "tenshi/payments/PaymentTypes";
+import { PaymentWebhookService } from "tenshi/payments/PaymentWebhookService";
+import { PaymentFlow, ProviderPaymentState } from "tenshi/payments/PaymentTypes";
 import { languageOfUser } from "tenshi/i18n/PersonLanguage";
 import { textIn } from "tenshi/i18n/Translations";
 
@@ -27,13 +28,25 @@ import { textIn } from "tenshi/i18n/Translations";
                         there" is only trusted after RECONCILE_AFTER_MINUTES (the request may still be
                         on its way), and then the payment fails / the refund frees its amount. A
                         provider that cannot tell leaves it unknown (an admin resolves a refund by hand).
+                        ADR 0033, the safety net: the ones closed in the last 2 hours are asked again (one charged at
+                        the moment it was closed, whose webhook never came, is delivered).
       expireAbandoned() pending payments older than PAYMENTS.PENDING_EXPIRE_HOURS are canceled
-                        (manual ones with a receipt waiting for an admin are kept; unknown ones never);
+                        (manual ones with a receipt waiting for an admin are kept; unknown ones never). The
+                        provider is asked first, as when a person cancels: one that was paid is paid;
+      askSilentProviders()  ADR 0033: the subscriptions a provider renews by itself whose period ended SILENT_HOURS ago with no
+                        notice from it (a webhook that never came): it is asked, and what it says is applied as its webhook would
+                        be (the renewal with its payment and receipt, the failure, the end). Only the ones it never answers for
+                        are late after GRACE_DAYS;
       chargeRenewal()   the job "billing.charge_renewal": the renewal of a subscription with its saved
                         payment method (providers with recurringCharges); a failure sets it past_due.
 */
 
 const HOUR_MS = 3_600_000;
+/** For how long after it was closed (failed, canceled) a payment is asked again, see reconcile() */
+const CLOSED_AGAIN_HOURS = 2;
+
+/** How long after the end of its period a provider that renews by itself may take to tell how it went (Stripe closes its invoice about an hour after) */
+const SILENT_HOURS = 3;
 
 /** What one run of the reconciliation did. */
 export interface ReconcileResult {
@@ -44,7 +57,8 @@ export interface ReconcileResult {
 }
 
 export class PaymentMaintenance {
-    constructor(private readonly service: PaymentService, private readonly coupons: CouponService = new CouponService()) {}
+    constructor(private readonly service: PaymentService, private readonly coupons: CouponService = new CouponService(),
+                private readonly webhooks: PaymentWebhookService = new PaymentWebhookService(service)) {}
 
     async reconcile(now: Date = new Date()): Promise<ReconcileResult> {
         const config = ConfigManager.getInstance().getConfig().PAYMENTS;
@@ -54,8 +68,14 @@ export class PaymentMaintenance {
         for (const payment of await this.service.payments.pendingBetween(newerThan, olderThan)) {
             await this.safely(result, `Payment ${payment.id}`, async () => {
                 const state = await this.service.provider(payment.provider).retrievePayment(payment.provider_payment_id as string, payment.reference);
-                return state.status !== payment.status && canTransition(payment.status, state.status) &&
-                    (await this.service.applyStatus(payment.id, state)).changed;
+                return state.status !== payment.status && canTransition(payment.status, state.status) && (await this.apply(payment, state)).changed;
+            });
+        }
+        // The safety net (ADR 0033): a payment that was closed a moment ago may have been charged at that same moment, and its webhook may never come
+        for (const payment of await this.service.payments.closedBetween(new Date(olderThan.getTime() - CLOSED_AGAIN_HOURS * HOUR_MS), olderThan, newerThan)) {
+            await this.safely(result, `Payment ${payment.id}`, async () => {
+                const state = await this.service.provider(payment.provider).retrievePayment(payment.provider_payment_id as string, payment.reference);
+                return state.status === "succeeded" && (await this.apply(payment, state)).changed;
             });
         }
         for (const payment of await this.service.payments.unknownPayments()) {
@@ -65,6 +85,11 @@ export class PaymentMaintenance {
             await this.safely(result, `Refund ${refund.id}`, () => this.reconcileRefund(refund, olderThan));
         }
         return result;
+    }
+
+    /** What the provider says of [payment], applied in its organization (a webhook or the reconciliation: the provider confirms it). */
+    private apply(payment: Payment, state: ProviderPaymentState): Promise<{ payment: Payment; changed: boolean }> {
+        return runWithTenant(payment.organization_id ?? null, () => this.service.applyStatus(payment.id, state, undefined, { confirmedByProvider: true }));
     }
 
     /** One check of the reconciliation; one provider down (or turned off) must not stop the others. */
@@ -89,13 +114,13 @@ export class PaymentMaintenance {
             if (new Date(payment.created_date) > olderThan) return false;
             // A charge being made right now (claimed by confirm, Tilopay): its request may not show at the provider yet
             if (payment.failure_reason === "confirming" && new Date(payment.updated_date) > olderThan) return false;
-            return (await this.service.applyStatus(payment.id, { status: "failed", failureReason: "not_at_provider" })).changed;
+            return (await this.apply(payment, { status: "failed", failureReason: "not_at_provider" })).changed;
         }
         if (found.providerPaymentId && found.providerPaymentId !== payment.provider_payment_id) {
             await this.service.payments.savePayment({ ...payment, provider_payment_id: found.providerPaymentId });
         }
         if (!canTransition("unknown", found.status)) return false;
-        return (await this.service.applyStatus(payment.id, found)).changed;
+        return (await this.apply(payment, found)).changed;
     }
 
     /** An open refund (unknown, or pending for too long): what its provider knows, by its id or by "refund:<id>". */
@@ -119,12 +144,36 @@ export class PaymentMaintenance {
         const hours = ConfigManager.getInstance().getConfig().PAYMENTS.PENDING_EXPIRE_HOURS;
         let canceled = 0;
         for (const payment of await this.service.payments.abandonedBefore(new Date(now.getTime() - hours * HOUR_MS))) {
-            if (payment.provider_payment_id) {
-                await Promise.resolve().then(() => this.service.provider(payment.provider).cancelPayment(payment.provider_payment_id as string)).catch(() => undefined);
-            }
-            if ((await this.service.applyStatus(payment.id, { status: "canceled", failureReason: "abandoned" })).changed) canceled++;
+            // One that cannot be closed now never stops the others: the next run tries it again
+            await this.safely({ checked: 0, changed: 0 }, `Payment ${payment.id}`, async () => {
+                const closed = await runWithTenant(payment.organization_id ?? null, () => this.service.close(payment, "abandoned"));
+                if (closed.changed && closed.payment.status === "canceled") canceled++;
+                return closed.changed;
+            });
         }
         return canceled;
+    }
+
+    /** See the top of the file. Answers how many subscriptions had news. */
+    async askSilentProviders(now: Date = new Date()): Promise<number> {
+        // Until the grace of one that is already late ends (late after GRACE_DAYS, over after GRACE_DAYS more)
+        const longest = (2 * ConfigManager.getInstance().getConfig().PLANS.GRACE_DAYS + 2) * 24 * HOUR_MS;
+        const result: ReconcileResult = { checked: 0, changed: 0 };
+        const silent = await this.service.subscriptions.records.silentAtProvider(new Date(now.getTime() - longest), new Date(now.getTime() - SILENT_HOURS * HOUR_MS));
+        for (const subscription of silent) {
+            await this.safely(result, `The provider's subscription of ${subscription.id}`, async () => {
+                const name = subscription.provider as string;
+                const provider = this.service.provider(name);
+                if (!provider.subscriptionNews) return false;
+                const since = new Date(new Date(subscription.current_period_end).getTime() - 24 * HOUR_MS);
+                let changed = false;
+                for (const news of await provider.subscriptionNews(subscription.provider_subscription_id as string, since)) {
+                    changed = (await this.webhooks.applySubscriptionEvent(name, news)).status === "processed" || changed;
+                }
+                return changed;
+            });
+        }
+        return result.changed;
     }
 
     /** Charges the renewal of [subscriptionId] with its saved method (nothing when it was renewed meanwhile). */

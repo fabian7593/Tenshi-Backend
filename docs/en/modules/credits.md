@@ -223,11 +223,18 @@ this.router.post("/reports/export", (req: Request, res: Response) =>
 // or: this.router.post("/reports/export", spendCredits("export_report"), handler);
 ```
 
-3. **That is all.** Before the work the price is **reserved** (two requests at once never both pass with credits for one). An answer `< 400` **charges** it: a `consume` row of the ledger with the name of the action, and `GET /me/credits/history` says `action: "export_report"` on it. An answer `>= 400`, or a connection closed before the end, **releases** it: a failure never costs credits. Without enough credits the answer is `402` and the work never runs:
+3. **That is all.** Before the work the price is **reserved** (two requests at once never both pass with credits for one). An answer `< 400` **charges** it: a `consume` row of the ledger with the name of the action, and `GET /me/credits/history` says `action: "export_report"` on it. An answer `>= 400` **releases** it: a failure never costs credits. What decides is **the work, not the connection** (2.1v): the charge is made when your route answers, also when the customer already closed the page. Without enough credits the answer is `402` and the work never runs:
 
 ```json
 { "status": 402, "data": { "reason": "insufficient_credits", "action": "export_report", "credits": 5, "available": 3 } }
 ```
+
+| What happens | The credits (the action costs 5 and the wallet has 8) |
+|---|---|
+| The report is made and the answer arrives | 5 charged, 3 left |
+| The report is made, and the customer closed the page a second before | 5 charged, 3 left: the work was done |
+| The work fails (`500`), with the page open or closed | 0 charged, 8 left |
+| The server stops in the middle and nobody answers | the 5 wait reserved, and the job gives them back after `CREDITS.RESERVATION_MINUTES` |
 
 `credits` is what it costs and `available` what the wallet has (2.1r.2), so the screen says "It costs 5 credits and you have 3" without another request.
 
@@ -289,7 +296,7 @@ Common mistakes it avoids: charging an AI call twice after a retry, losing a cre
 | `test/integration/Credits.test.ts` | `10 reservations at the same moment with credits for 3 give exactly 3`; `the same period twice gives its credits once`; `a refund of a pack takes back its share`; `two owners never share credits`. |
 | `test/e2e/Credits.e2e.test.ts` | `without credits the AI answers 402 and the model is never called`; `a pack confirmed by the answer, a webhook and the reconciliation gives its credits once`; `with MODULES.credits false the AI works as before`. |
 | `test/e2e/CreditsMulti.e2e.test.ts` | `A member of A spends the credits of A; B never sees nor spends them`. |
-| `test/integration/CreditActions.test.ts` | The price of an action (2.1p.2): the seed never overwrites a price; reserve then charge with the action in the ledger; released on a `500` and on a closed connection; turned off or `0` is free; two requests at once with credits for one: exactly one passes; an undeclared code fails closed. |
+| `test/integration/CreditActions.test.ts` | The price of an action (2.1p.2): the seed never overwrites a price; reserve then charge with the action in the ledger; released on a `500`; charged when the work was done and the page was closed, and held for the job when nobody answers (2.1v); turned off or `0` is free; two requests at once with credits for one: exactly one passes; an undeclared code fails closed. |
 | `test/e2e/CreditActions.e2e.test.ts` | `GET /me/credits/prices`, the `402` with `action`, `credits` and `available`, the charge in the history, and the platform editing a price that the next request already uses. |
 
 ## 7. For interviews

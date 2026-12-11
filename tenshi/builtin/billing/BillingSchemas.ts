@@ -232,6 +232,7 @@ const NEXT_CHARGE = {
         total_display: text("The total as a decimal text (\"9.00\")"), currency: text(),
         interval: { type: ["string", "null"], enum: [...INTERVALS, null] },
         interval_count: integer("Every how many intervals it renews"),
+        charged_by: { type: "string", enum: ["provider", "saved_method", "customer"], description: "Who charges it: provider (Stripe or PayPal renew by themselves, at the full price), saved_method (Tenshi charges the saved card) or customer (it pays by hand with POST /me/subscription/renew). Added in 2.1v" },
     },
 };
 
@@ -257,7 +258,7 @@ export const CURRENT_SUBSCRIPTION = namedSchema("CurrentSubscription", {
     properties: {
         ...SUBSCRIPTION_FIELDS,
         price: { ...nullable(CURRENT_PRICE), description: "The price the subscription is on now (it can be the yearly price while GET /me/subscription \"plan\" shows the first price the plan sells); null for a plan an admin assigned with no price, or a price that no longer exists. It is NOT what the next period charges: that is next_charge" },
-        next_charge: { ...nullable(NEXT_CHARGE), description: "What paying the next period charges (POST /me/subscription/renew): the price of the next period (a downgrade that waits changes it), minus the coupon and the credit of the owner. null when nobody asks the customer to pay it: the subscription ends at the period end, its price is lifetime or it has none, or the provider renews it by itself (Stripe, PayPal automatic: the provider charges and says how much). Added in 2.1n.2" },
+        next_charge: { ...nullable(NEXT_CHARGE), description: "What paying the next period charges (POST /me/subscription/renew): the price of the next period (a downgrade that waits changes it), minus the coupon and the credit of the owner. It is charged at current_period_end. When the provider renews it by itself (charged_by \"provider\") it is what the provider will charge: the price x the seats (since 2.1v; before it was null). Offer to pay it by hand only when charged_by is \"customer\" (renews_automatically false). null when there is no next charge (the subscription ends at the period end, its price is lifetime or it has none), and when the provider renews a subscription that has no price here: nobody here knows how much it charges. Added in 2.1n.2" },
         scheduled_change: { ...nullable(SCHEDULED_CHANGE), description: "The downgrade that waits for the end of the period (POST /me/subscription/change/cancel undoes it); null when none waits or the subscription is set to end at the period end" },
         payment_method: {
             ...nullable({ type: "object", required: ["brand", "last4"], properties: {
@@ -288,6 +289,10 @@ export const MY_SUBSCRIPTION = namedSchema("MySubscription", {
     properties: {
         plan: nullable(PLAN), subscription: nullable(CURRENT_SUBSCRIPTION), seats: MAYBE_SEATS,
         trial_available: { type: "boolean", description: "true: the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription, so a plan with a trial starts it" },
+        owner_credit: {
+            type: "array", description: "The credit of the owner in each currency (empty: none), in minor units. Its next purchase or renewal in that currency uses it by itself; it is there with no subscription too. Added in 2.1v",
+            items: { type: "object", required: ["currency", "amount", "amount_display"], properties: { currency: text("ISO 4217"), amount: integer("In minor units"), amount_display: text("With decimals") } },
+        },
         complimentary: { type: "boolean", description: "true: the plan was given by the platform (subscription.complimentary; in a client workspace covered by its agency, the plan of the agency is). The web shows \"Complimentary plan\" and subscription.ends_at. Added in 2.1p.2" },
         covered_by_agency: { type: "boolean", description: "Only present (true) in a client workspace whose subscription is paid by its agency (TENANCY.SUB_ACCOUNT_BILLING = parent): plan is the plan of the agency, subscription is null and nothing can be bought here. It never shows anything of the payment of the agency" },
     },
@@ -433,6 +438,32 @@ export const PLAN_FIT = namedSchema("PlanFit", {
         fits: { type: "boolean", description: "false: a move to this plan answers 409 plan_over_limit until what is over is adjusted" },
         over: { type: "array", items: PLAN_FIT_OVER, description: "Empty when it fits. The quotas of a period (*_per_month) never count" },
         quantity: integer("2.1r: the seats it was measured with, when the request sent them: they take the place of the limit members of the plan"),
+    },
+});
+
+/** GET /me/subscription/quote (2.1v). */
+export const PURCHASE_QUOTE = namedSchema("PurchaseQuote", {
+    type: "object",
+    required: ["plan_code", "price_id", "currency", "unit_amount", "unit_amount_display", "quantity", "subtotal", "subtotal_display", "discount", "discount_display", "coupon_code", "credit", "credit_display",
+               "total", "total_display", "renews_current", "period_start", "period_end", "trial"],
+    properties: {
+        plan_code: text(), price_id: integer("The price that would be bought"), currency: text(),
+        unit_amount: money("The amount of the price: of one seat, when it is per seat"), unit_amount_display: text("The amounts as decimal texts (\"7.00\")"),
+        quantity: maybeSeats("The seats (null: the price is not per seat)"),
+        subtotal: money("unit_amount x quantity"), subtotal_display: text(),
+        discount: money("What the coupon takes off: a coupon already redeemed, or else coupon_code"), discount_display: text(),
+        coupon_code: maybeText("The coupon that gives the discount, or null"),
+        credit: money("What the credit of the owner pays (GET /me/subscription owner_credit)"), credit_display: text(),
+        total: money("What POST /me/subscription charges now: subtotal - discount - credit, or 0 with a free trial. 0: it starts with no payment"), total_display: text(),
+        renews_current: { type: "boolean", description: "true: it is the plan the owner already has, so it pays one more period after the one in course; false: the subscription starts now" },
+        period_start: date("The start of the period this purchase pays (with a trial: the first one after it)"), period_end: maybeDate("Its end; null for a lifetime price"),
+        trial: {
+            ...nullable({ type: "object", required: ["days", "first_charge_at", "first_charge", "first_charge_display"], properties: {
+                days: integer("The days of the free trial"), first_charge_at: date("When the trial ends and the first charge comes"),
+                first_charge: money("How much it is, with the coupon and the credit the owner has today"), first_charge_display: text(),
+            } }),
+            description: "The free trial this purchase would start; null: there is none to start (the price has none, or it was already used)",
+        },
     },
 });
 

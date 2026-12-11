@@ -4,7 +4,7 @@
  * counts), the discounts of the coupons, and the checks of the admin bodies.
  */
 import ConfigManager from '@TenshiJS/config/ConfigManager';
-import { isUpgrade, prorate, unusedCredit } from '@TenshiJS/billing/Proration';
+import { isUpgrade, settleChange, unusedCredit } from '@TenshiJS/billing/Proration';
 import { addInterval, dateFromWallTime, wallTimeOf } from '@TenshiJS/billing/Periods';
 import { periodEndOf, prepaidEndOf } from '@TenshiJS/billing/SubscriptionService';
 import { couponApplies, couponDiscount, listOf } from '@TenshiJS/billing/CouponService';
@@ -41,11 +41,11 @@ describe('Proration of a change of plan (exact to the cent)', () => {
     });
 
     it('the charge is the new price minus the credit; a credit bigger than the price is left over', () => {
-        expect(prorate(3000, start, end, at('2026-11-11T00:00:00Z'), 6000)).toEqual({ credit: 2000, charge: 4000, leftover: 0 });
-        expect(prorate(1000, start, end, at('2026-11-02T00:00:00Z'), 2500)).toEqual({ credit: 966, charge: 1534, leftover: 0 });
-        expect(prorate(12000, start, end, start, 3000)).toEqual({ credit: 12000, charge: 0, leftover: 9000 });
+        expect(settleChange(unusedCredit(3000, start, end, at('2026-11-11T00:00:00Z')), 6000)).toEqual({ credit: 2000, charge: 4000, leftover: 0 });
+        expect(settleChange(unusedCredit(1000, start, end, at('2026-11-02T00:00:00Z')), 2500)).toEqual({ credit: 966, charge: 1534, leftover: 0 });
+        expect(settleChange(unusedCredit(12000, start, end, start), 3000)).toEqual({ credit: 12000, charge: 0, leftover: 9000 });
         // credit + charge = the new price whenever there is no leftover (nothing is lost nor invented)
-        const result = prorate(777, start, end, at('2026-11-17T13:14:15Z'), 1999);
+        const result = settleChange(unusedCredit(777, start, end, at('2026-11-17T13:14:15Z')), 1999);
         expect(result.credit + result.charge).toBe(1999);
     });
 

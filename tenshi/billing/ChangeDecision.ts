@@ -2,9 +2,10 @@ import { Subscription } from "tenshi/entity/Subscription";
 import { CatalogPrice } from "tenshi/billing/PlanCatalog";
 import ConfigManager from "tenshi/config/ConfigManager";
 import { addInterval } from "tenshi/billing/Periods";
-import { addedSeatsCharge, isUpgrade, prorate, prorateWithPaidPeriod } from "tenshi/billing/Proration";
+import { addedSeatsCharge, isUpgrade, settleChange } from "tenshi/billing/Proration";
+import { unusedPaid, waivedOf } from "tenshi/billing/PaidPeriods";
 import { SubscriptionError, periodEndOf } from "tenshi/billing/SubscriptionService";
-import type { PaidAhead } from "tenshi/billing/PaidAhead";
+import type { PaidTime } from "tenshi/billing/PaidAhead";
 import { chargedSeats, isSeatQuantity, periodTotal } from "tenshi/billing/SeatPricing";
 
 /*
@@ -18,6 +19,8 @@ import { chargedSeats, isSeatQuantity, periodTotal } from "tenshi/billing/SeatPr
       - more seats on the same price apply now and KEEP the dates of the period: only the added seats are charged, for the time left (rule 7
         of Proration.ts). addedSeatsUntil says until when that charge pays them.
       - fewer seats cost less, so it is a downgrade (it waits for the end of the period).
+
+    ADR 0033: what is given back is what was really paid (PaidTime: the rows of period_payments), never the list price.
 */
 
 /** The length of one period of a price that starts at [from], in milliseconds. */
@@ -56,10 +59,12 @@ export interface ChangeDecision {
     when: "now" | "period_end";
     /** In a free trial: no credit, no charge, the trial keeps its end */
     trial: boolean;
-    /** The unused part of the current period (0 for more seats on the same price: that period goes on) */
+    /** What was paid and not used (0 for more seats on the same price: that period goes on) */
     credit: number;
     /** What is charged now (minor units; 0 when nothing is, also when it would be under PLANS.MIN_PRORATED_CHARGE) */
     charge: number;
+    /** What the change costs before that minimum: the part that is not charged is remembered, and the next raise of seats of the period pays it */
+    owed: number;
     /** The credit left after the charge (it stays with the owner for the next charges) */
     leftover: number;
     /** From when the change is valid */
@@ -73,10 +78,12 @@ export interface ChangeDecision {
 
 /**
  * What changing [current] (on [from], with its own seats) to [target] with [toQuantity] seats (null: not per seat) at [now] does.
- * [downgradeAtPeriodEnd] is PLANS.DOWNGRADE_AT_PERIOD_END; [minCharge], the smallest charge worth making (see minProratedCharge).
+ * [downgradeAtPeriodEnd] is PLANS.DOWNGRADE_AT_PERIOD_END; [paid], what was paid for the time the subscription has (see paidTimeOf);
+ * [minCharge], the smallest charge worth making (see minProratedCharge).
  */
 export function decideChange(current: Subscription, from: CatalogPrice, target: CatalogPrice, toQuantity: number | null, now: Date, downgradeAtPeriodEnd: boolean,
-                             paidAhead: PaidAhead | null = null, minCharge: number = 0): ChangeDecision {
+                             paid: PaidTime, minCharge: number = 0): ChangeDecision {
+    const paidAhead = paid.ahead;
     const fromTotal = periodTotal(from, current.quantity);
     const newTotal = periodTotal(target, toQuantity);
     const upgrade = isUpgrade(fromTotal, periodMs(from, now), newTotal, periodMs(target, now));
@@ -84,7 +91,7 @@ export function decideChange(current: Subscription, from: CatalogPrice, target: 
     const periodStart = new Date(current.current_period_start);
     const periodEnd = new Date(current.current_period_end);
     if (!upgrade && downgradeAtPeriodEnd && !trial) {
-        return { kind: "downgrade", when: "period_end", trial: false, credit: 0, charge: 0, leftover: 0, effectiveAt: periodEnd,
+        return { kind: "downgrade", when: "period_end", trial: false, credit: 0, charge: 0, owed: 0, leftover: 0, effectiveAt: periodEnd,
                  newPeriodStart: periodEnd, newPeriodEnd: periodEndOf(target, periodEnd), addedSeatsUntil: null };
     }
     const worth = (charge: number) => (charge < minCharge ? 0 : charge);
@@ -96,17 +103,19 @@ export function decideChange(current: Subscription, from: CatalogPrice, target: 
         // too; one paid at another price (a downgrade that waits) or for as many seats keeps what was paid
         const paidTotal = paidAhead && paidAhead.paid.id === target.id ? periodTotal(paidAhead.paid, paidAhead.paidQuantity) : null;
         const nextToo = paidTotal !== null && paidTotal < newTotal;
-        const charge = addedSeatsCharge(periodTotal(inCourse.price, inCourse.quantity), newTotal, inCourse.start, inCourse.end, now) + (nextToo ? newTotal - paidTotal : 0);
-        return { kind: "upgrade", when: "now", trial: false, credit: 0, charge: worth(charge), leftover: 0, effectiveAt: now,
+        // The raises of these periods that were too small to be charged alone are paid now
+        const waived = waivedOf(paid.inCourse).amount + waivedOf(paid.next).amount;
+        const owed = addedSeatsCharge(periodTotal(inCourse.price, inCourse.quantity), newTotal, inCourse.start, inCourse.end, now) + (nextToo ? newTotal - paidTotal : 0) + waived;
+        return { kind: "upgrade", when: "now", trial: false, credit: 0, charge: worth(owed), owed, leftover: 0, effectiveAt: now,
                  newPeriodStart: periodStart, newPeriodEnd: periodEnd, addedSeatsUntil: nextToo ? periodEnd : inCourse.end };
     }
 
-    // The next period is already paid: what was paid and not used is the period in course (what is left of it) and the paid period (all of it)
-    const money = trial ? { credit: 0, charge: 0, leftover: 0 }
-        : paidAhead ? prorateWithPaidPeriod(periodTotal(inCourse.price, inCourse.quantity), inCourse.start, inCourse.end, now, periodTotal(paidAhead.paid, paidAhead.paidQuantity), newTotal)
-        : prorate(fromTotal, periodStart, periodEnd, now, newTotal);
+    // What was paid and not used: what is left of the period in course and, when the next one is already paid, all of it too
+    const credit = trial ? 0 : unusedPaid(paid.inCourse, periodTotal(inCourse.price, inCourse.quantity), inCourse.start, inCourse.end, now)
+        + (paidAhead ? unusedPaid(paid.next, periodTotal(paidAhead.paid, paidAhead.paidQuantity), periodStart, periodEnd, now) : 0);
+    const money = trial ? { credit: 0, charge: 0, leftover: 0 } : settleChange(credit, newTotal);
     return {
-        kind: upgrade ? "upgrade" : "downgrade", when: "now", trial, ...money, charge: worth(money.charge), effectiveAt: now,
+        kind: upgrade ? "upgrade" : "downgrade", when: "now", trial, ...money, charge: worth(money.charge), owed: money.charge, effectiveAt: now,
         // A trial keeps its dates; otherwise the new period starts now with the new price
         newPeriodStart: trial ? periodStart : now, newPeriodEnd: trial ? periodEnd : periodEndOf(target, now), addedSeatsUntil: null,
     };

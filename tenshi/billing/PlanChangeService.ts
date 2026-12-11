@@ -10,9 +10,9 @@ import { ChangeDecision, assertChangeAllowed, decideChange, minProratedCharge } 
 import { BillingOwner, billingOwnerOf } from "tenshi/billing/BillingOwner";
 import { PendingEvents, subscriptionEvent } from "tenshi/billing/BillingEvents";
 import { SubscriptionError, SubscriptionService, changedSeats, periodEndOf } from "tenshi/billing/SubscriptionService";
-import { PaidAhead, paidAheadOf } from "tenshi/billing/PaidAhead";
+import { PaidAhead, paidTimeOf } from "tenshi/billing/PaidAhead";
 import { FitOver, assertPlanFits, badQuantity, planFitOf, seatsToBuy } from "tenshi/billing/PlanFit";
-import { chargedSeats, isSeatQuantity } from "tenshi/billing/SeatPricing";
+import { chargedSeats, isSeatQuantity, periodTotal } from "tenshi/billing/SeatPricing";
 
 /*
     A change of plan (POST /me/subscription/change). The money rule is in Proration.ts:
@@ -20,7 +20,7 @@ import { chargedSeats, isSeatQuantity } from "tenshi/billing/SeatPricing";
       - upgrade (costs more per unit of time): NOW. The unused part of the current period is a credit;
         the new period starts now and its price minus the credit is charged at once (a payment of
         purpose "change": the change applies when it succeeds, see applySucceededPayment). When the credit covers it, it applies
-        with no payment and what is left stays as a credit of the owner (credit_balance).
+        with no payment and what is left stays as a credit of the owner (credit_balance). The credit is what was really paid (ADR 0033).
       - downgrade: at the END of the period (scheduled_price_id; the renewal charges the new price),
         or now like an upgrade when PLANS.DOWNGRADE_AT_PERIOD_END is false.
       - the next period already paid (before the end): a change now credits the unused part of the period in course plus the paid period;
@@ -30,7 +30,8 @@ import { chargedSeats, isSeatQuantity } from "tenshi/billing/SeatPricing";
       - 2.1r, the seats (POST /me/subscription/seats): the same change to the SAME price with another number of seats. More seats apply now
         and the billing date stays: only the added seats are charged, for the time left (no new period starts). Fewer seats are a
         downgrade: they wait for the end of the period (and must fit what is in use).
-      - a prorated charge too small for a payment provider (PLANS.MIN_PRORATED_CHARGE) is not made: the change applies at once.
+      - a prorated charge too small for a payment provider (PLANS.MIN_PRORATED_CHARGE) is not made: the change applies at once, and the next
+        raise of seats of the same period pays it.
 
     Exactly one change per request: the change row is unique per Idempotency-Key (10 identical
     requests give 1 change and at most 1 payment) and the current subscription is locked while it is
@@ -121,16 +122,16 @@ export class PlanChangeService {
 
                 const now = new Date();
                 const fromPrice = from as CatalogPrice;
-                const paidAhead = await paidAheadOf(current, now, repository, manager);
-                const decision = decideChange(current, fromPrice, target, quantity, now, ConfigManager.getInstance().getConfig().PLANS.DOWNGRADE_AT_PERIOD_END, paidAhead,
+                const paid = await paidTimeOf(current, now, repository, manager);
+                const decision = decideChange(current, fromPrice, target, quantity, now, ConfigManager.getInstance().getConfig().PLANS.DOWNGRADE_AT_PERIOD_END, paid,
                     minProratedCharge(target.currency));
-                assertNotOverPaidChange(decision, paidAhead);
+                assertNotOverPaidChange(decision, paid.ahead);
                 const upgrade = decision.kind === "upgrade";
                 const atPeriodEnd = decision.when === "period_end";
                 const base = { subscription_id: current.id, tenant_id: owner.tenantId, owner_id: owner.ownerId, user_id: request.userId,
                                from_price_id: fromPrice.id, to_price_id: target.id, from_quantity: chargedSeats(fromPrice, current.quantity), to_quantity: quantity,
                                added_seats_until: decision.addedSeatsUntil, kind: upgrade ? "upgrade" : "downgrade",
-                               idempotency_key: key, request_hash: request.requestHash };
+                               paid_up_to: paid.upTo, idempotency_key: key, request_hash: request.requestHash };
 
                 if (atPeriodEnd) {
                     await repository.cancelScheduledChanges(current.id, manager);
@@ -149,7 +150,7 @@ export class PlanChangeService {
                 }
                 if (decision.addedSeatsUntil) {
                     // More seats on the same price with nothing to charge: they apply now and the period goes on with its dates
-                    const raised = await this.subscriptions.addSeats(current, base, manager);
+                    const raised = await this.subscriptions.addSeats(current, base, manager, { paymentId: null, owed: decision.owed });
                     return { change: await repository.saveChange({ ...base, status: "applied", effective_at: now, credit: 0, charge: 0 }, manager), subscription: raised };
                 }
                 Object.assign(current, { plan_code: targetPlan.code, price_id: target.id, quantity, scheduled_price_id: null, scheduled_quantity: null,
@@ -157,6 +158,8 @@ export class PlanChangeService {
                 if (!trial) Object.assign(current, { current_period_start: now, current_period_end: periodEndOf(target, now), status: "active" });
                 await repository.cancelScheduledChanges(current.id, manager);
                 const saved = await repository.saveSubscription(current, manager);
+                // The credit paid for this period (all of it, but a part too small to be charged)
+                if (!trial) await this.subscriptions.periodPaid(saved, null, periodTotal(target, quantity) - decision.owed, manager, decision.owed);
                 const change = await repository.saveChange({ ...base, status: "applied", effective_at: now, credit: money.credit, charge: 0 }, manager);
                 if (!trial) await this.subscriptions.startPeriod(saved, manager, events, request.context);
                 return { change, subscription: saved };
@@ -210,10 +213,10 @@ export class PlanChangeService {
         const from = current ? await getPrice(current.price_id) : null;
         assertChangeAllowed(current, from, target, quantity);
         const fromPrice = from as CatalogPrice;
-        const paidAhead = await paidAheadOf(current, now, this.subscriptions.records);
-        const decision = decideChange(current, fromPrice, target, quantity, now, ConfigManager.getInstance().getConfig().PLANS.DOWNGRADE_AT_PERIOD_END, paidAhead,
+        const paid = await paidTimeOf(current, now, this.subscriptions.records);
+        const decision = decideChange(current, fromPrice, target, quantity, now, ConfigManager.getInstance().getConfig().PLANS.DOWNGRADE_AT_PERIOD_END, paid,
             minProratedCharge(target.currency));
-        assertNotOverPaidChange(decision, paidAhead);
+        assertNotOverPaidChange(decision, paid.ahead);
         // 2.1p: the same fit the change checks (empty: it fits; otherwise the change answers 409 plan_over_limit)
         const { over } = await planFitOf(owner.tenantId, targetPlan.code, quantity);
         return { decision, fromPrice, toPrice: target, toPlanCode: targetPlan.code, toQuantity: quantity, subscription: current, over };

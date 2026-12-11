@@ -276,16 +276,16 @@ Redeeming it again answers `409`: `"You already redeemed this coupon as many tim
 **Change of plan** (`PlanChangeService`, rules in `Proration.ts`, integers and `BigInt`, never floating point):
 1. Only between `recurring` prices of the **same currency**.
 2. It is an **upgrade** if the new price costs more *per unit of time* (compared by cross-multiplying, no division).
-3. Upgrade: applies now and the period starts again; `credit = floor(old price × unused time / period)`; `charge = new price − credit`. If the credit is bigger than the price, the rest is saved in `credit_balance` for the next charges. One exception: **more seats on the same price** do not start a period, they pay only the added seats for the time left ([3.12](#312-per-seat-billing-21r)). A prorated charge below `PLANS.MIN_PRORATED_CHARGE` (0.50 USD by default) is not charged and the change applies.
+3. Upgrade: applies now and the period starts again; `credit` is the unused part of **what was really paid** for the period (paid in full: `floor(old price × unused time / period)`; with a coupon, a refund or a credit: [3.15](#315-the-money-always-adds-up-21v)); `charge = new price − credit`. If the credit is bigger than the price, the rest is credit of the owner for the next charges. One exception: **more seats on the same price** do not start a period, they pay only the added seats for the time left ([3.12](#312-per-seat-billing-21r)). A prorated charge below `PLANS.MIN_PRORATED_CHARGE` (0.50 USD by default) is not charged and the change applies.
 4. Downgrade: scheduled at the end of the period (`PLANS.DOWNGRADE_AT_PERIOD_END`, true); the renewal charges the new price.
 5. In a free trial it changes without money.
 6. One change per request: a row in `subscription_changes` with the unique key `<owner>:<Idempotency-Key>`, the subscription locked (`FOR UPDATE`) and the key checked again under the lock. Ten identical requests make 1 change and 1 payment.
 
 **Coupons** (`CouponService`): redeeming locks the coupon row (`SELECT ... FOR UPDATE`) and checks the total limit and the per-owner limit **inside the same lock**, so the quota is exact under concurrency. A coupon lowers the **next** charge (signup or renewal); the use is counted when the payment succeeds. A coupon does not discount a prorated charge of a plan change (kept simple on purpose). On a price per seat it is taken off the total once, never once per seat.
 
-**A coupon and a provider that renews by itself** (Stripe, PayPal "automatic"). That provider charges **its** price in full and does not know the coupon, so it only holds a subscription whose next charge is the full price. With a coupon **Tenshi renews instead**, for the discounted amount: a purchase with a coupon is one payment; a coupon redeemed later (`POST /me/coupons/redeem`) ends the subscription at the provider, charges nothing and keeps the dates. From then on `renews_automatically` is `false`, `next_charge` says the discounted total and the owner gets the notice to pay. Nobody is charged more than what the screen said; the cost is that the owner pays each renewal by hand. If the provider does not answer at that moment it still holds the subscription, and no discount is shown, because it will charge the full price (it is logged).
+**A coupon and a provider that renews by itself** (Stripe, PayPal "automatic"). That provider charges **its** price in full and does not know the coupon, so it only holds a subscription whose next charge is the full price. With a coupon **Tenshi renews instead**, for the discounted amount: a purchase with a coupon is one payment; a coupon redeemed later (`POST /me/coupons/redeem`) ends the subscription at the provider, charges nothing and keeps the dates. From then on `renews_automatically` is `false`, `next_charge` says the discounted total and the owner gets the notice to pay. Nobody is charged more than what the screen said; the cost is that the owner pays each renewal by hand. If the provider does not answer at that moment, Tenshi renews all the same and the job asks it again until it ends its own ([3.15](#315-the-money-always-adds-up-21v)); a charge it makes meanwhile is credit of the owner.
 
-**Maintenance.** The job `tenshi:subscriptions` runs every `PLANS.MAINTENANCE_INTERVAL_MINUTES` (60 by default, live): it renews with a saved payment method (a queue job), sets `past_due` when the charge fails, expires after `PLANS.GRACE_DAYS` (3), cancels those marked `cancel_at_period_end`, rolls prepaid and lifetime periods, applies scheduled downgrades, and starts the periods paid ahead when their date comes (3.7). Each subscription runs inside `runWithTenant` of its organization.
+**Maintenance.** The job `tenshi:subscriptions` runs every `PLANS.MAINTENANCE_INTERVAL_MINUTES` (60 by default, live): it asks the providers to end what must not charge any more, releases the changes whose payment closed, renews with a saved payment method (a queue job), sets `past_due` when the charge fails (a subscription the provider renews waits for the provider: [3.15](#315-the-money-always-adds-up-21v)), expires after `PLANS.GRACE_DAYS` (3), cancels those marked `cancel_at_period_end`, rolls prepaid and lifetime periods, applies scheduled downgrades, and starts the periods paid ahead when their date comes (3.7). Each subscription runs inside `runWithTenant` of its organization.
 
 **The event `billing.period_started`** goes out **once** per period (unique row in `subscription_periods`), with `periodId`, plan, price, owner and organization. A listener, such as the AI credits module, uses `periodId` as its idempotency key.
 
@@ -314,7 +314,7 @@ The other answers of an AI call that fails (`limit`, `structured_output`, `unava
 |-------|-----|
 | `GET /plans` | API key only |
 | `GET /me/subscription`, `GET /me/usage`, `GET /me/coupons` | any user (in multi, of the organization) |
-| `GET /me/coupons/quote`, `GET` and `PUT /me/billing_details` | any user; in multi `organization.billing` |
+| `GET /me/subscription/quote` (2.1v), `GET /me/coupons/quote`, `GET` and `PUT /me/billing_details` | any user; in multi `organization.billing` |
 | `POST /me/subscription`, `/me/subscription/cancel`, `/me/subscription/change`, `/me/coupons/redeem` | any user; in multi `organization.billing` |
 | `POST /me/subscription/seats`, `GET /me/subscription/seats/quote` (2.1r, only in multi) | `organization.billing` |
 | `/plan/*`, `/plan_price/*`, `/coupon/*` | admin permissions `plan.*`, `plan_price.*`, `coupon.*` |
@@ -326,6 +326,7 @@ The other answers of an AI call that fails (`limit`, `structured_output`, `unava
 ### 3.1 What phase 2.1i added to billing
 
 - **Resume** (`POST /me/subscription/resume`; in multi-tenant mode it needs `organization.billing`). It undoes the cancel at the end of the period while the period has not ended; nothing is charged. `409` with `reason` `nothing_to_resume` (no current subscription, or its period is over) or `closing_scheduled` (the organization is set to close: undo that first). A subscription that was not set to end answers `200` with `resumed: false`, so a retry after a timeout is safe. The event `subscription.resumed` is audited.
+- **Quote a purchase** (`GET /me/subscription/quote?plan_code=&price_id=&quantity=&coupon_code=`, 2.1v). What `POST /me/subscription` would charge now, for someone who does not have the plan yet: see [3.15](#315-the-money-always-adds-up-21v).
 - **Quote a change** (`GET /me/subscription/change/quote?price_id=`). It writes nothing: no change, no payment, no subscription. It answers `kind`, `applies` (`now` or `period_end`), `in_trial`, the two prices, `credit`, `charge_now`, `leftover_credit`, the `*_display` texts, the dates of the new period and `added_seats_until` (only for more seats on the same price, 3.12). It runs the same function as the real change (`tenshi/billing/ChangeDecision.ts`, on top of `Proration.ts`), and a test checks that `charge_now` and `credit` equal what `POST /me/subscription/change` charges.
 - **Clear dates in `GET /me/subscription`:** `trial_ends_at` (a free trial), `past_due_since` (when the renewal charge first failed), `next_retry_at` (when it is tried again; `null` when no retry is left or Tenshi cannot charge it by itself: no saved method, or the provider renews it) and `grace_ends_at` (`past_due_since` + `PLANS.GRACE_DAYS`: the plan keeps working until then, then it expires), plus `renewal_attempts`. All of them are computed from stored dates.
 - **Retries of a failed charge.** Before, a failed renewal went to `past_due` and was never tried again. Now `PLANS.RETRY_DAYS` (default `[1, 2]`) lists the days after `past_due_since` on which the saved method is charged again; only days before `PLANS.GRACE_DAYS` count and `[]` turns the retries off. Retry number *i* is due when `past_due_since <= now - RETRY_DAYS[i]`; the job **claims** it with `UPDATE ... SET renewal_attempts = i + 1 WHERE renewal_attempts = i` (one process wins) and queues the charge with its own job key and payment key (`...:r<i+1>`). A job that runs late, or twice, makes the retry once. If a retry works the subscription renews and the late state is cleared.
@@ -390,7 +391,7 @@ The receipts of each payment are in the [payments guide](payments.md#32-receipts
 
 **The notice to pay each period** (`PLANS.RENEWAL_NOTICE_DAYS`, live, `0` = off). The job of the subscriptions finds the active subscriptions of a recurring paid price that nobody charges by themselves and publishes the event `subscription.renewal_due` (the notification module turns it into a notice and an email with a "Pay now" button that leads to `EMAIL.LINKS.BILLING`). It goes **once** when the end is `PLANS.RENEWAL_NOTICE_DAYS` days away and **once more** on the last day (the final 24 hours); each is claimed once per period end (`renewal_notified_for`, `renewal_reminded_for`), so two runs of the job, or a job that was down for a day, never send it twice, and a renewal (a new end) starts again. A job that runs late (the last day already) sends only the reminder. A subscription that is set to end at the period end gets no notice. The amount is the next price minus the coupon and the credit of the owner. `GET /me/subscription` shows when the notice goes as `renewal_notice_at` (`null` when it renews by itself, ends at the period, or the notice is off).
 
-*Example, with the defaults.* A plan paid by hand ends on **June 30**. On **June 23** the owner gets "Pay your pro plan before June 30" and, if there is no payment, once the end is less than 24 hours away (during **June 29**) "Last day to pay your plan". If nobody pays, the period ends and the subscription becomes `past_due` with the notice "Your period ended: pay to keep pro" (it says the plan keeps working until **July 3**, the end of the grace days); the owner can still pay until then, and on **July 3** it expires. A card that Tenshi or the provider charges has none of this: it is charged on **June 30**, a refusal gives `past_due`, and the retries of `PLANS.RETRY_DAYS` run on July 1 and July 2.
+*Example, with the defaults.* A plan paid by hand ends on **June 30**. On **June 23** the owner gets "Pay your pro plan before June 30" and, if there is no payment, once the end is less than 24 hours away (during **June 29**) "Last day to pay your plan". If nobody pays, the period ends and the subscription becomes `past_due` with the notice "Your period ended: pay to keep pro" (it says the plan keeps working until **July 3**, the end of the grace days); the owner can still pay until then, and on **July 3** it expires. A card that Tenshi or the provider charges has none of this: it is charged on **June 30**, a refusal gives `past_due`, and the retries of `PLANS.RETRY_DAYS` run on July 1 and July 2 (the retries of a subscription the provider renews are the ones of the provider).
 
 **Pay before the end** (`POST /me/subscription/renew`, header `Idempotency-Key`, the same body as a purchase without the plan: `provider`, `flow`, `payment_method_token`, `manual_method`, `coupon_code`). It pays one more period of the **current** subscription (the web sends no plan or price) for what the notice said and `subscription.next_charge` shows (3.7), and adds it **from the current end, never from now**, so paying on June 23 for a plan that ends on June 30 makes the next period run from June 30 to July 30 and loses nothing. It also works while the subscription is `past_due` (the grace days): it becomes `active` again. Answers: `404` without a subscription and `400` when the provider already renews it by itself (a provider subscription that is not set to cancel). Paying with a method that Tenshi can charge saves it, and from then on the plan renews by itself.
 
@@ -499,7 +500,7 @@ The details, the table of what each provider does and the reasons: [Payments 3.4
 
 **Pay the next period: it charges what the notice said.** Until now `POST /me/subscription/renew` charged the current price: a customer told "pay 10.00" was charged 20.00. A single function (`nextChargeOf`) now answers "what does the next period cost?" for the notice (`subscription.renewal_due`), the charge Tenshi makes by itself, `/renew` and `subscription.next_charge`: the next price (the scheduled downgrade, if any), minus the coupon, minus the credit of the owner (`total = max(0, amount - discount - credit)`). `/renew` charges `total`, with `discount_amount = discount`; a total of 0 (a coupon of 100 %, or credit that covers it all) renews with no payment and takes only the credit it used. `/renew` needs an `Idempotency-Key`: the same key charges once, and the same key with another body is `422`. That includes a total of 0 (see "A charge of 0 answers its Idempotency-Key" below).
 
-**`subscription.next_charge`** in `GET /me/subscription`: `{ price_id, plan_code, amount, discount, credit, total, total_display, currency, interval, interval_count }`, the same numbers `/renew` will charge. It is `null` when nothing is charged by hand: the subscription is set to end at the period end, the price is a lifetime one, there is no price, or the provider renews it by itself (`provider_subscription_id`). A screen shows "Pay 10.00" from `total_display` and the line "20.00 - 5.00 coupon - 3.00 credit" from `amount`, `discount` and `credit`.
+**`subscription.next_charge`** in `GET /me/subscription`: `{ price_id, plan_code, amount, discount, credit, total, total_display, currency, interval, interval_count, charged_by }`, the same numbers `/renew` will charge. It is `null` when there is no next charge: the subscription is set to end at the period end, the price is a lifetime one, or there is no price. Since 2.1v it is also there when the provider renews by itself (see [3.15](#315-the-money-always-adds-up-21v)): `charged_by` says who charges it. A screen shows "Pay 10.00" from `total_display` and the line "20.00 - 5.00 coupon - 3.00 credit" from `amount`, `discount` and `credit`.
 
 *Example.* A customer is on **Pro** (20.00 a month, the period ends on June 30) and scheduled a downgrade to **Basic** (10.00). On June 23 `next_charge` says `plan_code: "basic"`, `total: 1000`, and the notice says 10.00. Paying on June 23 charges **10.00** (not 20.00). The customer **keeps Pro until June 30** (`plan_code` and `price` do not change; `scheduled_change.applies_at` is June 30); the paid period starts on June 30. On June 30 the job applies the downgrade: no charge, plan Basic, the credits of Basic given once. The same happens when the downgrade is to the **same plan with another interval** (Pro monthly to Pro yearly): it charges the yearly price and Pro stays monthly until June 30. Undoing a downgrade that was already paid answers `409` with `data.reason: "next_period_paid"` (the plan and the paid price would be apart); a downgrade scheduled **after** paying waits for the new end and can be undone.
 
@@ -511,7 +512,7 @@ The details, the table of what each provider does and the reasons: [Payments 3.4
 
 *Example.* On June 23 a customer on Pro (period June 1 to June 30) pays July early. Nothing is written in `subscription_periods` and no credits are given. On June 30 the job starts July: one row, one `billing.period_started`, the credits of Pro. If the customer upgrades on June 25 instead, July never starts: the paid month comes back as credit and no row of it exists.
 
-**Which one do I choose? (when should a screen offer "pay now"?)** Show it when `renews_automatically` is `false` and `next_charge` is not `null`: the customer pays by hand and you know the exact amount. With a saved card or a provider subscription the plan renews by itself and `next_charge` is `null` (provider) or is only informative (saved card). Paying early is what Stripe's customer portal and most SaaS "pay invoice now" buttons do, and adding the paid period from the end (not from now) is the industry standard: nobody loses days.
+**Which one do I choose? (when should a screen offer "pay now"?)** Show it when `renews_automatically` is `false` and `next_charge` is not `null`: the customer pays by hand and you know the exact amount. With a saved card or a provider subscription the plan renews by itself and `next_charge` is only informative ("your next charge is 10.00 on June 30"). The same rule in one field: offer to pay when `next_charge.charged_by` is `customer`. Paying early is what Stripe's customer portal and most SaaS "pay invoice now" buttons do, and adding the paid period from the end (not from now) is the industry standard: nobody loses days.
 
 **OpenAPI.** The bodies of `POST /me/subscription/change` (`price_id` is an integer; `provider`, `flow`, `payment_method_token`, `manual_method`), `POST /privacy/consents/batch` (`{ consents: [{ type, version }] }`, from 1 to 20, all or none) and the admin of plans, prices and coupons are described; `nullable` (OpenAPI 3.0) is replaced everywhere by `type: [..., "null"]` (3.1), for example `billing.paypal_renewal` of `GET /app/capabilities`.
 
@@ -699,7 +700,7 @@ curl -X POST http://localhost:3000/me/subscription ... -H "Idempotency-Key: {{un
 
 - **To the cent.** The charge is what is left of the new total minus what is left of the current one, each rounded down: `floor(35.00 × 15/30) − floor(21.00 × 15/30) = 17.50 − 10.50 = 7.00`. Two raises on the same day cost what one does.
 - **The next period is already paid** (the company renewed early): it pays the added seats for what is left of this period and for the whole paid one. The dates stay.
-- **A charge too small to collect is free.** One more seat on the last day is 23 cents, and no card provider takes it (Stripe asks for at least 0.50 USD). Below `PLANS.MIN_PRORATED_CHARGE` nothing is charged and the seats are added at once: the purchase never fails because of some cents. The amount is per currency ([CONFIGURATION](../CONFIGURATION.md)); the same rule covers the prorated charge of any change of plan.
+- **A charge too small to collect is free.** One more seat on the last day is 23 cents, and no card provider takes it (Stripe asks for at least 0.50 USD). Below `PLANS.MIN_PRORATED_CHARGE` nothing is charged and the seats are added at once: the purchase never fails because of some cents. The amount is remembered and the next raise of the same period pays it too ([3.15](#315-the-money-always-adds-up-21v)), so many small raises are not a way to get seats for free. The amount is per currency ([CONFIGURATION](../CONFIGURATION.md)); the same rule covers the prorated charge of any change of plan.
 - **A payment that arrives late** (a bank transfer approved after that date) does not add the seats, because the days it paid are gone: the money stays as a credit for the next charge.
 - **A new period does start** when the change is to another plan, interval or price. The credit of that change is of all the seats the company has then, the added ones too.
 
@@ -809,10 +810,125 @@ A complete file to copy: `automation/specs/plans.example.json`. The keys are the
 | `test/e2e/PlanFile.e2e.test.ts` | creating everything, the second run without changes, the price somebody pays, the archived plan, the translations, all or nothing |
 | `test/unit/PlanFile.test.ts` | the options of the command and the secrets it refuses |
 
+### 3.15 The money always adds up (2.1v)
+
+One rule is above every other one of this module: **money that came in is never lost, and nobody pays for something they do not have.** Everything below is that rule in one case. Why: [ADR 0033](../adr/0033-money-that-came-in-is-never-lost.md).
+
+**What was really paid.** Each period keeps a row in `period_payments` with two amounts: what it is **worth** at the list price and what was **paid** for it (the charge plus the credit the owner used, which had been paid before). Seats added in the middle have their own row. What a payment refunded is subtracted when the row is read. A change of plan gives back the part that was not used **of what was paid**, never of the list price. It is never more than the list price, never more than what was paid, and 0 when nothing was paid.
+
+Moving from a plan of US$30.00 to one of US$90.00 on day 10 of 30 (20 days are left):
+
+| What was paid for the period | What is left of it | Charge of the change |
+|---|---|---|
+| 30.00, the list price | `30.00 × 20/30 = 20.00` | `90.00 − 20.00 = 70.00` |
+| 15.00, with a coupon of 50 % | `15.00 × 20/30 = 10.00` | 80.00 |
+| 30.00, and 12.00 was refunded | `18.00 × 20/30 = 12.00` | 78.00 |
+| 20.00, and 10.00 of credit of the owner | 20.00 (the credit was money too) | 70.00 |
+| nothing: a coupon of 100 %, everything refunded, a period the platform gave | 0.00 | 90.00 |
+
+The quote and the change run the same function, so the screen shows what is charged.
+
+**The credit belongs to the owner, not to a subscription.** What is left over, and what paid for something that could not be delivered, is the **credit of the owner**. `GET /me/subscription` shows it by currency, also without a subscription:
+
+```json
+"owner_credit": [{ "currency": "USD", "amount": 2500, "amount_display": "25.00" }]
+```
+
+- **Every charge uses it**: a renewal, a purchase and paying early. With 25.00 of credit, buying a plan of 90.00 charges **65.00**. With 120.00 nothing is charged (`payment: null`) and 30.00 stay.
+- **It never leaves less than a provider accepts.** A plan of 10.00 with 9.80 of credit would leave 0.20, which no card provider takes: 9.50 are used, **0.50** are charged and 0.30 stay (`PLANS.MIN_PRORATED_CHARGE`).
+- **It pays once.** Two transfers of 2.00 opened with the same credit of 5.00 (the plan costs 7.00): the first one approved renews the plan; the second one, without that credit, does not pay another month, so its 2.00 are credit again.
+- **It moves with the owner**: another plan, a plan that ended and is bought again months later, a complimentary plan.
+- **Two currencies are never added up.** The credit in another currency stays with the owner and comes back when it buys in that currency.
+- The time left of a plan that another **purchase** replaces becomes credit for the next charge. To use it in the same charge, change the plan (`POST /me/subscription/change`).
+- With credit (as with a coupon) **Tenshi renews, not the provider**: the subscription of Stripe or PayPal always charges its full price.
+
+**The total of a purchase, before buying.** With a credit the price of the plan is no longer what is charged, so the checkout asks `GET /me/subscription/quote`. It runs the **same code** as `POST /me/subscription` (`purchaseChargeOf`), so the number on the screen is the number of the payment, and it writes nothing: no coupon is redeemed and no trial starts. Team costs 7.00 per seat; a company with 10.00 of credit buys 5 seats with a coupon of 10 %:
+
+```json
+{ "plan_code": "team", "price_id": 14, "currency": "USD", "unit_amount": 700, "quantity": 5, "subtotal": 3500, "discount": 350, "coupon_code": "WELCOME10",
+  "credit": 1000, "total": 2150, "total_display": "21.50", "renews_current": false, "period_start": "2026-12-01T10:00:00.000Z", "period_end": "2027-01-01T10:00:00.000Z", "trial": null }
+```
+
+- `total: 0` with `trial: null`: the credit (or the coupon) covers it, and the purchase starts with no payment.
+- `total: 0` with `trial: { days: 14, first_charge_at, first_charge: 4500 }`: nothing today; 45.00 when the trial ends. `period_start` is that day.
+- `renews_current: true`: the owner already has this plan, so it pays one more month after the one in course.
+- The errors are the ones of the purchase, with the same texts: seats that do not fit answer `409 plan_over_limit`.
+
+*Which one do I choose?* To buy a plan: `/me/subscription/quote`. To go from one plan to another with a subscription running: `/me/subscription/change/quote` (it gives back what was not used). To explain why a coupon is not valid: `/me/coupons/quote`.
+
+**The same plan in another currency starts again.** Someone with Team in dollars who buys Team in euros gets a new subscription in euros, and what was left of the month in dollars is credit in dollars. Before, the two were one subscription and the dollars would have been given back as euros.
+
+**A charge too small to collect is remembered.** With seats of US$7 and 2 days left of 30, one more seat costs 46 cents: no provider takes it, so it is added and nothing is charged. The next seat of the same period costs its 47 cents **plus those 46**: 0.93. Twenty raises of one seat pay what one raise of twenty pays; at most one minimum is given away in each period.
+
+**When a subscription ends or is replaced, the provider stops charging it. Always.** It is one place (`ProviderEndings`): the ending is written in `provider_subscription_endings` in the same transaction that ends the subscription in Tenshi, the provider is asked after the commit, and the job asks again until the provider confirms it ("it does not exist" counts). It covers a complimentary plan on top of a paid one, another plan, the same plan with another provider, the cancel of the platform, the end of the grace days and the company that closes. A charge that was already on its way is kept: payment, receipt and credit of the owner.
+
+**When the provider renews, the provider rules.** A subscription Stripe or PayPal renews by itself:
+
+| When | What happens |
+|------|--------------|
+| The period ends | It stays `active`: the provider charges a little later (Stripe closes its invoice about an hour after) |
+| The provider says it charged | The next period starts, with **the dates of the provider**: a month that started on January 31 ends on February 28 and then on March 31, not on March 28 |
+| The provider says the charge failed | `past_due`, and the notice "we could not charge your plan" |
+| 3 hours without news | Tenshi asks the provider (a webhook that never came) and applies what it answers |
+| `PLANS.GRACE_DAYS` without an answer | `past_due`, and the notice asks to pay: it never says that a charge failed, because none did |
+
+**"Your next charge is US$35.00 on January 10", also when the provider renews.** `subscription.next_charge` has the price × the seats (or the ones of the downgrade that waits), with `charged_by: "provider"`; the date is `current_period_end`. There is never a discount nor a credit in it, because the provider knows neither: when one applies, Tenshi ends the subscription there and charges the lower amount. In **one case** it is still `null`: a subscription with no price of its own (`price_id` null, made before the prices existed) that a provider renews. The amount lives only at the provider, and the price the plan sells today may be another one: a number that can be wrong is worse than none.
+
+| `charged_by` | Who charges | What to show |
+|---|---|---|
+| `provider` | Stripe or PayPal, by themselves | "Your next charge is ... on ..." |
+| `saved_method` | Tenshi, with the saved card | The same |
+| `customer` | Nobody: the owner pays | "Pay ..." (`POST /me/subscription/renew`) |
+
+**The same day everywhere.** A period that ends on December 24 at 9 pm in Costa Rica is already the 25th in UTC. The emails and the receipts write their dates in `PLANS.TIMEZONE`; a web that writes them with the time zone of its server, or of the browser, shows another day. `GET /app/capabilities` says the zone in `billing.timezone` (public: no sign-in), and every billing date is written with it:
+
+```ts
+new Intl.DateTimeFormat("es", { dateStyle: "long", timeZone: capabilities.billing.timezone }).format(new Date(subscription.current_period_end)); // 24 de diciembre de 2026
+```
+
+A notice of a failure that arrives **after** that period was paid changes nothing. The period and its payment are saved together, and the same invoice extends once, even if it is told twice at the same moment.
+
+**What was paid late.** A payment can arrive after what it bought is not possible any more. It is always saved, with its receipt, and it buys what it can:
+
+- **A change asked on day 10 and paid on day 35, after the renewal was paid too:** the new plan starts when it is paid, and what is left of the renewal goes back to the owner as credit.
+- **Another plan took its place, the company closed, or the seats were for days that are gone:** the whole payment is credit of the owner, and an error in the log tells the platform which payment, why and how much.
+
+**An unpaid change blocks nobody.** When its payment fails, is canceled or expires, the change is released and the owner can ask for another one. The job releases the ones that were stuck before 2.1v.
+
+*Which one do I choose?*
+
+| If you want to... | Do this |
+|---|---|
+| Give a customer its money back | Refund the payment. What is refunded stops being credit in a later change |
+| Give a customer something for free | A coupon, or a complimentary plan ([3.11](#311-complimentary-plans-and-the-billing-emails-21p2)). Neither can be turned into credit |
+| Move a customer to another plan and keep what it paid | `POST /me/subscription/change`: the time left pays the new plan in the same charge |
+
+**A database that already had customers.** The migration `MoneyRules` writes what was paid for the periods that are not over, from the payments, the charges of 0, the changes and the recorded periods:
+
+- the period in course, minus its coupon (a refund is read from its payment);
+- **the next ones paid early, each one with its price**: a customer who paid January on December 20 keeps the credit of both months;
+- every period of a prepaid plan that is not over;
+- nothing for a gift or a free trial, because nobody paid.
+
+The credit an older version left on a subscription that ended (there it was never used) goes to the current one **in the same currency**; without a current one it waits for the next purchase. When a provider renews that subscription, the job `tenshi:subscriptions` ends it there, because the provider would charge the full price and never use the credit. It can run again: what is written is not written twice.
+
+**What it does not do.** A payment whose value already became credit can still be refunded by hand: look at `owner_credit` first. A refund the provider has not confirmed yet does not count until it does. A lifetime plan gives nothing back when it changes. Canceling from the platform, or giving a complimentary plan, does not turn the days left into credit: refund the payment when you mean to.
+
+Migration `MoneyRules`: the tables `period_payments` and `provider_subscription_endings` and the column `subscription_changes.paid_up_to`. It registers what was paid for the periods that are not over, moves the credit of the subscriptions that ended (see above) and deletes nothing.
+
+| File | What to look at |
+|------|-----------------|
+| `test/e2e/MoneyAtTheProvider.e2e.test.ts` | a declined card and then one that pays in the same page, what cannot be delivered is credit, the provider stops charging in every ending, and is asked until it confirms |
+| `test/e2e/MoneyOfTheOwner.e2e.test.ts` | the credit with a coupon, a refund, seats and credit used; a change paid late; the credit that moves with the owner; twenty small raises; the unpaid change; the manual payments the platform decides |
+| `test/e2e/PurchaseQuote.e2e.test.ts` | the quote and the payment of the purchase with the same number (seats, coupon, credit, trial, another currency), the same errors, and `next_charge` when the provider renews |
+| `test/e2e/MoneyRulesMigration.e2e.test.ts` | the rows an older version did not write, rebuilt by the migration exactly as the code writes them, and its credit moved once |
+| `test/e2e/MoneyRenewals.e2e.test.ts` | the period and its payment together, canceling a payment that was charged, the renewals of the provider, its dates, the late notice of a failure |
+| `test/unit/PaidPeriods.test.ts` | what was paid for a period and what is left of it |
+
 ## 4. Why it was built this way
 
 - **The catalog is data, not configuration.** A price change in a JSON file needs a deploy and cannot be audited or run by an admin. In tables it is audited and live. Cost: a cache with an invalidation stamp, and rules such as "a used price is never edited", because old customers must keep what they bought.
-- **Integers in minor units, `BigInt` in the middle.** `0.1 + 0.2` is not `0.3`. An amount times milliseconds can pass the safe range of a number. So the proration is exact to the cent and never gives a cent that was not paid (the credit is rounded **down**).
+- **Integers in minor units, `BigInt` in the middle.** `0.1 + 0.2` is not `0.3`. An amount times milliseconds can pass the safe range of a number. So the proration is exact to the cent and never gives a cent that was not paid (the credit is rounded **down**, and it comes from what was paid, not from the list price: [ADR 0033](../adr/0033-money-that-came-in-is-never-lost.md)).
 - **The owner is a concept, not a user.** `current_owner` is the user in `single` and the organization in `multi`, so the same tables work in both modes ([ADR 0003](../adr/0003-same-schema-single-and-multi-tenant.md)). A subscription per user would make "my team has the Pro plan" impossible.
 - **Quota inside the `UPDATE`.** "Read the counter, compare, then write" has a race: two requests read 49 and both write 50. Putting `used + n <= limit` in the `WHERE` of the `UPDATE` lets the database decide.
 - **One trial per owner, enforced by a unique key.** A check in code ("did this user have a trial?") is a race when requests are parallel; the unique index is not. Discarded: one trial per plan (a user could try every plan for free).
@@ -828,6 +944,7 @@ A complete file to copy: `automation/specs/plans.example.json`. The keys are the
 - **Cross-tenant leaks**: subscription, counters, trials, changes, periods and redemptions are tenant tables; another organization's subscription answers `404`, also through the admin routes.
 - **Orphan states**: a free trial, a failed renewal and an expired prepaid plan all have an explicit state (`trialing`, `past_due`, `expired`).
 - **Rounding disputes**: the credit is `floor`, so the company never refunds a cent it did not collect.
+- **Money without an owner**: a payment that cannot be delivered any more is credit of its owner, with its receipt and an error in the log; a subscription that ends in Tenshi ends at the provider too.
 - **Common mistake avoided**: storing prices as floating point numbers.
 
 ## 6. Study the tests
@@ -848,7 +965,7 @@ A complete file to copy: `automation/specs/plans.example.json`. The keys are the
 **A:** Floating point cannot represent most decimals exactly, and errors add up. Integers in the smallest unit (cents) are exact. Tenshi also uses `BigInt` in the proration because an amount times a time in milliseconds can exceed the safe integer range of a JavaScript number.
 
 **Q:** How do you charge fairly when a customer upgrades in the middle of a month?
-**A:** Compute the credit for the unused time of the old price (`floor(price × unused / period)`), start a new period now and charge `new price − credit`. The credit is rounded down so the company never returns money it did not collect; a credit larger than the price becomes balance for the next charge.
+**A:** Compute the credit for the unused time of what was **paid** (`floor(paid × unused / period)`: with the list price, a coupon or a refund would become money nobody paid), start a new period now and charge `new price − credit`. The credit is rounded down so the company never returns money it did not collect; a credit larger than the price becomes balance for the next charge.
 
 **Q:** Ten requests redeem a coupon with 3 places left. How do you make exactly 3 win?
 **A:** Lock the coupon row with `SELECT ... FOR UPDATE`, check both limits and insert the redemption in the same transaction. The other requests wait for the lock and then see that no places are left. Counting first and inserting later would let all of them pass.

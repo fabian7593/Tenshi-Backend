@@ -228,7 +228,7 @@ describe('StripeProvider: read, cancel, refund, subscriptions', () => {
         expect(await stripe.retrievePayment('pi_1')).toEqual({ status: 'succeeded', failureReason: null, amount: 700, currency: 'USD' });
         expect(calls[0]).toMatchObject({ url: 'https://api.stripe.com/v1/payment_intents/pi_1?expand[]=payment_method', method: 'GET' });
         expect(await stripe.retrievePayment('pi_1')).toEqual({ status: 'pending', failureReason: null, amount: 700, currency: null });
-        expect(await stripe.confirmPayment('pi_1')).toEqual({ status: 'failed', failureReason: 'expired_card', amount: null, currency: null });
+        expect(await stripe.confirmPayment('pi_1')).toEqual({ status: 'failed', failureReason: 'expired_card', mayRetry: true, amount: null, currency: null });
         expect(await stripe.retrievePayment('cs_1')).toEqual({ status: 'succeeded', amount: 700, currency: 'USD', providerSubscriptionId: 'sub_1' });
         expect(calls[3].url).toMatch(/^https:\/\/api\.stripe\.com\/v1\/checkout\/sessions\/cs_1\?expand/);
         expect((await stripe.retrievePayment('cs_1')).status).toBe('succeeded');
@@ -313,6 +313,35 @@ describe('StripeProvider: read, cancel, refund, subscriptions', () => {
         await stripe.cancelSubscription('sub_1');
         expect(calls[0]).toMatchObject({ method: 'DELETE', url: 'https://api.stripe.com/v1/subscriptions/sub_1' });
         expect(calls[0].body).toBeUndefined();
+    });
+
+    it('2.1v, a subscription that Stripe does not have is a cancel that worked; any other refusal is told', async () => {
+        const { stripe } = provider([{ status: 404, body: { error: { code: 'resource_missing' } } }, { status: 500, body: {} }]);
+        await expect(stripe.cancelSubscription('sub_gone')).resolves.toBeUndefined();
+        await expect(stripe.cancelSubscription('sub_1')).rejects.toBeInstanceOf(PaymentError);
+    });
+
+    it('2.1v, a renewal whose webhook never came is read: paid, refused, ended, and nothing while there is no new invoice', async () => {
+        const since = new Date(NOW_MS - 86_400_000);
+        const second = Math.floor(NOW_MS / 1000);
+        const invoice = (extra: Record<string, unknown>) => ({ id: 'in_7', billing_reason: 'subscription_cycle', currency: 'usd', amount_due: 9000, amount_paid: 9000, created: second,
+            lines: { data: [{ period: { start: second, end: second + 2_592_000 } }] }, ...extra });
+        const held = (latest_invoice: unknown, status = 'active') => ({ body: { id: 'sub_1', status, latest_invoice } });
+        const { stripe, calls } = provider([
+            held(invoice({ status: 'paid' })), held(invoice({ status: 'open', attempt_count: 1, amount_paid: 0 }), 'past_due'), held(invoice({ status: 'draft', attempt_count: 0 })),
+            held(invoice({ status: 'paid', created: second - 2_592_000 })), held(null, 'canceled'), { status: 404, body: { error: { code: 'resource_missing' } } }, { status: 503, body: {} },
+        ]);
+        const dates = { periodStart: new Date(second * 1000).toISOString(), periodEnd: new Date((second + 2_592_000) * 1000).toISOString() };
+        expect(await stripe.subscriptionNews('sub_1', since)).toEqual([expect.objectContaining({ kind: 'subscription_renewed', providerSubscriptionId: 'sub_1', chargeId: 'in_7', amount: 9000, currency: 'USD', ...dates })]);
+        expect(calls[0]).toMatchObject({ method: 'GET', url: 'https://api.stripe.com/v1/subscriptions/sub_1?expand[]=latest_invoice' });
+        expect(await stripe.subscriptionNews('sub_1', since)).toEqual([expect.objectContaining({ kind: 'subscription_failed', ...dates })]);
+        // Not charged yet, or the invoice of the period before
+        expect(await stripe.subscriptionNews('sub_1', since)).toEqual([]);
+        expect(await stripe.subscriptionNews('sub_1', since)).toEqual([]);
+        const ended = [expect.objectContaining({ kind: 'subscription_canceled', providerSubscriptionId: 'sub_1' })];
+        expect(await stripe.subscriptionNews('sub_1', since)).toEqual(ended);
+        expect(await stripe.subscriptionNews('sub_1', since)).toEqual(ended);
+        await expect(stripe.subscriptionNews('sub_1', since)).rejects.toBeInstanceOf(PaymentError);
     });
 
     it('cancels at the end of the period and resumes with cancel_at_period_end (a trial keeps its access and is charged nothing)', async () => {
@@ -401,6 +430,14 @@ describe('StripeProvider: Stripe-Signature and the meaning of the webhooks', () 
         expect((await stripe.parseWebhook(webhook(event('invoice.paid', {
             parent: { subscription_details: { subscription: 'sub_2' } }, billing_reason: 'subscription_cycle', amount_paid: 700,
         }))))[0]).toMatchObject({ kind: 'subscription_renewed', providerSubscriptionId: 'sub_2', currency: null });
+        // 2.1v: the charge and the period it pays (the line that ends last: invoice.period_end is of the period before)
+        const line = (start: string, end: string) => ({ period: { start: Date.parse(start) / 1000, end: Date.parse(end) / 1000 } });
+        expect((await stripe.parseWebhook(webhook(event('invoice.paid', { id: 'in_3', subscription: 'sub_1', billing_reason: 'subscription_cycle', amount_paid: 700, period_end: 5,
+            lines: { data: [line('2026-02-10T00:00:00Z', '2026-02-28T00:00:00Z'), line('2026-02-28T00:00:00Z', '2026-03-31T00:00:00Z')] } }))))[0])
+            .toMatchObject({ chargeId: 'in_3', periodStart: '2026-02-28T00:00:00.000Z', periodEnd: '2026-03-31T00:00:00.000Z' });
+        // A card that was declined is a try, not the end of the payment
+        expect((await stripe.parseWebhook(webhook(event('payment_intent.payment_failed', { id: 'pi_1' }))))[0]).toMatchObject({ kind: 'payment', status: 'failed', mayRetry: true });
+        expect((await stripe.parseWebhook(webhook(event('checkout.session.async_payment_failed', { id: 'cs_1' }))))[0].mayRetry).toBeUndefined();
         // The first invoice is the checkout itself (checkout.session.completed activates it)
         expect((await stripe.parseWebhook(webhook(event('invoice.paid', { subscription: 'sub_1', billing_reason: 'subscription_create' }))))[0].kind).toBe('ignored');
         expect((await stripe.parseWebhook(webhook(event('invoice.payment_failed', { subscription: 'sub_1', amount_due: 700 }))))[0])

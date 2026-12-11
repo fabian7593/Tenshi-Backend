@@ -14,7 +14,7 @@ import { eventBus } from '@TenshiJS/events/EventBus';
 import { systemContext } from '@TenshiJS/events/EventContext';
 import { applicationEntities } from '@TenshiJS/app/Entities';
 import { describeWithDb, newRunId } from '../support/testEnv';
-import { deleteBillingRecordsOf } from '../support/billing';
+import { deleteBillingRecordsOf, periodWasPaid } from '../support/billing';
 
 /*
     B1 against MariaDB: what the kinds of price do when a period ends (a prepaid one rolls to its next
@@ -64,7 +64,7 @@ describeWithDb('Prepaid and lifetime periods, the notice before the end, and the
     });
 
     const charge = async (who: string, price: string) => {
-        const { subscription, events } = await subscriptions.applyFreeCharge(owner(who), `kinds-${run}`, (await getPrice(prices[price]))!, null, 'subscription', 0, null, undefined, null, { key: `${run}:${who}:${price}:${Math.random()}`, hash: 'h', userId: who });
+        const { subscription, events } = await subscriptions.applyFreeCharge(owner(who), `kinds-${run}`, (await getPrice(prices[price]))!, null, 'subscription', (await getPrice(prices[price]))!.amount, null, undefined, null, { key: `${run}:${who}:${price}:${Math.random()}`, hash: 'h', userId: who });
         await events.publish();
         return subscription!;
     };
@@ -127,7 +127,8 @@ describeWithDb('Prepaid and lifetime periods, the notice before the end, and the
         await expect(request('lifetime', 'premium')).rejects.toThrow(/recurring price/);
         await expect(request('lifetime', 'prepaid')).rejects.toThrow(/active recurring price/);
 
-        await charge('changer', 'basic');
+        const basic = await charge('changer', 'basic');
+        await periodWasPaid(await ds(), basic.id, (await getPrice(prices.basic))!.amount);
         await expect(request('changer', 'basic')).rejects.toThrow(/already on that price/);
         await expect(request('changer', 'colones')).rejects.toThrow(/keeps the currency/);
         // An upgrade with a charge and no way to pay it (no payments): refused, and the change is marked failed

@@ -1,11 +1,13 @@
 import { EntityManager } from "typeorm";
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { Subscription, SubscriptionStatus } from "tenshi/entity/Subscription";
-import { BillingTrial, SubscriptionChange, SubscriptionFreeCharge, SubscriptionPeriod } from "tenshi/entity/BillingRecords";
+import { BillingTrial, ProviderSubscriptionEnding, SubscriptionChange, SubscriptionFreeCharge, SubscriptionPeriod } from "tenshi/entity/BillingRecords";
 import { isDuplicateKeyError } from "tenshi/queue/JobRepository";
 import { likePattern } from "tenshi/generics/ListQuery";
 import { isMultiTenant } from "tenshi/tenancy/Tenancy";
 import { ownerRoleCode } from "tenshi/rbac/RoleGuard";
+import { BillingOwner } from "tenshi/billing/BillingOwner";
+import { PaidPeriod, PaidRow, paidPeriodsOf } from "tenshi/billing/PaidPeriods";
 
 /** Filters of the admin listing (GET /subscriptions). */
 export interface SubscriptionFilters {
@@ -310,6 +312,14 @@ export class SubscriptionRepository extends GenericRepository {
         return rows.map(subscriptionOf);
     }
 
+    /** The subscriptions a provider renews by itself while their owner has credit: the provider would charge the full price (ADR 0033). */
+    async creditedAtProvider(limit: number = 200): Promise<Subscription[]> {
+        const rows = await (await this.target()).query(
+            "SELECT * FROM subscriptions WHERE status IN ('trialing', 'active') AND provider_subscription_id IS NOT NULL AND credit_balance > 0 " +
+            "AND cancel_at_period_end = 0 AND paused_at IS NULL ORDER BY id LIMIT ?", [limit]);
+        return rows.map(subscriptionOf);
+    }
+
     /**
      * Phase 2.1n: writes whether the provider holds the pause: [pausedAt] a date (it is paused there) or null (it is not). With
      * [forgetReference] the subscription also stops pointing at the provider's subscription (it was ended there). The reference is checked
@@ -407,11 +417,13 @@ export class SubscriptionRepository extends GenericRepository {
 
     /**
      * The change a payment of purpose "change" pays: by its payment_id, or (the payment succeeded
-     * while it was being created, before the change knew its id) the one change of its subscription
-     * waiting for a payment of that price (only one can wait at a time).
+     * while it was being created, before the change knew its id) by the key it was started with ("...change:<id>"), or the one change of
+     * its subscription waiting for a payment of that price (only one can wait at a time).
      */
-    async findChangeOfPayment(payment: { id: number; subscription_id: number | null; price_id: number | null }, manager: EntityManager): Promise<SubscriptionChange | null> {
-        const linked = payment.id ? await manager.findOne(SubscriptionChange, { where: { payment_id: payment.id } }) : null;
+    async findChangeOfPayment(payment: { id: number; subscription_id: number | null; price_id: number | null; idempotency_key?: string | null }, manager: EntityManager): Promise<SubscriptionChange | null> {
+        const keyed = /:change:(\d+)$/.exec(payment.idempotency_key ?? "")?.[1];
+        const linked = (payment.id ? await manager.findOne(SubscriptionChange, { where: { payment_id: payment.id } }) : null)
+            ?? (keyed && payment.subscription_id ? await manager.findOne(SubscriptionChange, { where: { id: Number(keyed), subscription_id: payment.subscription_id } }) : null);
         if (linked || !payment.subscription_id || !payment.price_id) return linked;
         return manager.findOne(SubscriptionChange, { where: { subscription_id: payment.subscription_id, to_price_id: payment.price_id, status: "pending_payment" } });
     }
@@ -425,6 +437,27 @@ export class SubscriptionRepository extends GenericRepository {
     async setChangeStatus(id: number, status: string, from: string, manager?: EntityManager): Promise<void> {
         const target = await this.target(manager);
         await target.query("UPDATE subscription_changes SET status = ? WHERE id = ? AND status = ?", [status, id, from]);
+    }
+
+    /**
+     * The changes that wait for a payment that will not come: it failed or was canceled (by its id, or by the key it was started with when the
+     * change never knew its id), or an hour later there is none. The maintenance releases them, so they block nobody. Never one whose payment
+     * waits or is being verified.
+     */
+    async changesOfClosedPayments(limit: number = 200): Promise<number[]> {
+        // The third part: its payment was never made (the process stopped between the two)
+        const rows = await (await this.target()).query(
+            "SELECT c.id FROM subscription_changes c JOIN payments p ON p.id = c.payment_id WHERE c.status = 'pending_payment' AND p.status IN ('failed', 'canceled') " +
+            "UNION SELECT c.id FROM subscription_changes c JOIN payments p ON p.idempotency_key = CONCAT(c.user_id, ':change:', c.id) " +
+            "WHERE c.status = 'pending_payment' AND c.payment_id IS NULL AND p.status IN ('failed', 'canceled') " +
+            "UNION SELECT c.id FROM subscription_changes c WHERE c.status = 'pending_payment' AND c.payment_id IS NULL AND c.created_date < ? " +
+            "AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.idempotency_key = CONCAT(c.user_id, ':change:', c.id)) LIMIT ?", [new Date(Date.now() - 3_600_000), limit]);
+        return rows.map((row: any) => Number(row.id));
+    }
+
+    /** Whether another change of [subscriptionId] was applied after the change [changeId]. */
+    async changedAfter(subscriptionId: number, changeId: number, manager: EntityManager): Promise<boolean> {
+        return (await manager.query("SELECT id FROM subscription_changes WHERE subscription_id = ? AND id > ? AND status = 'applied' LIMIT 1", [subscriptionId, changeId])).length > 0;
     }
 
     /** The payment of change [id] (written after the payment started). */
@@ -535,5 +568,120 @@ export class SubscriptionRepository extends GenericRepository {
     /** The scheduled changes of a subscription are canceled (another change replaces them). */
     async cancelScheduledChanges(subscriptionId: number, manager: EntityManager, status: "canceled" | "applied" = "canceled"): Promise<void> {
         await manager.query("UPDATE subscription_changes SET status = ? WHERE subscription_id = ? AND status = 'scheduled'", [status, subscriptionId]);
+    }
+
+    //*************************************** */
+    //   What was paid, the credit of the owner and the provider (ADR 0033)
+    //*************************************** */
+
+    /** What was paid for each period of [subscriptionId], less what was refunded (see PaidPeriods.ts). The last one is the period of its dates. */
+    async paidPeriods(subscriptionId: number, manager?: EntityManager): Promise<PaidPeriod[]> {
+        const rows = await (await this.target(manager)).query(
+            "SELECT x.id, x.period_payment_id, x.payment_id, x.amount, x.paid, x.period_start, x.period_end, COALESCE(p.amount_refunded, 0) AS refunded " +
+            "FROM period_payments x LEFT JOIN payments p ON p.id = x.payment_id WHERE x.subscription_id = ? ORDER BY x.id", [subscriptionId]);
+        return paidPeriodsOf(rows.map((row: any): PaidRow => ({
+            id: Number(row.id), period_payment_id: row.period_payment_id === null ? null : Number(row.period_payment_id), payment_id: row.payment_id === null ? null : Number(row.payment_id),
+            amount: Number(row.amount), paid: Number(row.paid), period_start: row.period_start, period_end: row.period_end, refunded: Number(row.refunded),
+        })));
+    }
+
+    /** Writes what was paid for a period ([periodPaymentId] null) or for seats added to the period of that row. Answers its id. */
+    async addPeriodPayment(row: { subscriptionId: number; periodPaymentId?: number | null; paymentId: number | null; amount: number; paid: number; start: Date; end: Date }, manager: EntityManager): Promise<number> {
+        const result: any = await manager.query(
+            "INSERT INTO period_payments (subscription_id, period_payment_id, payment_id, amount, paid, period_start, period_end) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [row.subscriptionId, row.periodPaymentId ?? null, row.paymentId, row.amount, Math.max(0, Math.min(row.paid, row.amount)), row.start, row.end]);
+        return Number(result.insertId);
+    }
+
+    /** The raises [ids], which were too small to be charged alone, were charged by payment [paymentId]. */
+    async payWaived(ids: number[], paymentId: number, manager: EntityManager): Promise<void> {
+        if (ids.length > 0) await manager.query("UPDATE period_payments SET payment_id = ?, paid = amount WHERE id IN (?) AND payment_id IS NULL", [paymentId, ids]);
+    }
+
+    /** The subscriptions of [owner] with credit in [currency] (the one of their price). Locked with [manager]. */
+    async creditRowsOf(owner: BillingOwner, currency: string, manager?: EntityManager): Promise<Array<{ id: number; credit: number }>> {
+        const target = await this.target(manager);
+        // The prices are read in a subquery: a FOR UPDATE does not lock them
+        const rows = owner.tenantId !== null
+            ? await target.query(`SELECT id, credit_balance FROM subscriptions WHERE tenant_id = ? AND credit_balance > 0
+                AND price_id IN (SELECT id FROM plan_prices WHERE currency = ?) ORDER BY id${manager ? " FOR UPDATE" : ""}`, [owner.ownerId, currency])
+            : await target.query(`SELECT id, credit_balance FROM subscriptions WHERE user_id = ? AND tenant_id IS NULL AND credit_balance > 0
+                AND price_id IN (SELECT id FROM plan_prices WHERE currency = ?) ORDER BY id${manager ? " FOR UPDATE" : ""}`, [owner.ownerId, currency]);
+        return rows.map((row: any) => ({ id: Number(row.id), credit: Number(row.credit_balance) }));
+    }
+
+    /** The credit of [owner] in each currency, added up. */
+    async creditsOf(owner: BillingOwner): Promise<Array<{ currency: string; amount: number }>> {
+        const target = await this.target();
+        const rows = owner.tenantId !== null
+            ? await target.query("SELECT p.currency AS currency, SUM(s.credit_balance) AS amount FROM subscriptions s JOIN plan_prices p ON p.id = s.price_id " +
+                "WHERE s.tenant_id = ? AND s.credit_balance > 0 GROUP BY p.currency ORDER BY p.currency", [owner.ownerId])
+            : await target.query("SELECT p.currency AS currency, SUM(s.credit_balance) AS amount FROM subscriptions s JOIN plan_prices p ON p.id = s.price_id " +
+                "WHERE s.user_id = ? AND s.tenant_id IS NULL AND s.credit_balance > 0 GROUP BY p.currency ORDER BY p.currency", [owner.ownerId]);
+        return rows.map((row: any) => ({ currency: String(row.currency), amount: Number(row.amount) }));
+    }
+
+    /** The subscription of [owner] that keeps its credit in [currency]: the current one when it is in it, else the last one that was. Never [notIn]. Null: none. */
+    async creditPlaceOf(owner: BillingOwner, currency: string, manager: EntityManager, notIn: number = 0): Promise<number | null> {
+        const rows = owner.tenantId !== null
+            ? await manager.query("SELECT id FROM subscriptions WHERE tenant_id = ? AND id <> ? AND price_id IN (SELECT id FROM plan_prices WHERE currency = ?) " +
+                "ORDER BY (current_owner IS NOT NULL) DESC, id DESC LIMIT 1 FOR UPDATE", [owner.ownerId, notIn, currency])
+            : await manager.query("SELECT id FROM subscriptions WHERE user_id = ? AND tenant_id IS NULL AND id <> ? AND price_id IN (SELECT id FROM plan_prices WHERE currency = ?) " +
+                "ORDER BY (current_owner IS NOT NULL) DESC, id DESC LIMIT 1 FOR UPDATE", [owner.ownerId, notIn, currency]);
+        return rows.length > 0 ? Number(rows[0].id) : null;
+    }
+
+    async addCredit(id: number, amount: number, manager: EntityManager): Promise<void> {
+        await manager.query("UPDATE subscriptions SET credit_balance = credit_balance + ? WHERE id = ?", [amount, id]);
+    }
+
+    async clearCredit(ids: number[], manager: EntityManager): Promise<void> {
+        await manager.query("UPDATE subscriptions SET credit_balance = 0 WHERE id IN (?)", [ids]);
+    }
+
+    /** See ProviderEndings.require. */
+    async requireEnding(provider: string, providerSubscriptionId: string, subscriptionId: number | null, manager: EntityManager): Promise<void> {
+        await manager.query(
+            "INSERT INTO provider_subscription_endings (provider, provider_subscription_id, subscription_id) VALUES (?, ?, ?) " +
+            "ON DUPLICATE KEY UPDATE ended_at = NULL, subscription_id = COALESCE(subscription_id, VALUES(subscription_id))", [provider, providerSubscriptionId, subscriptionId]);
+    }
+
+    /** See ProviderEndings.confirm. With [subscriptionId] the row is written when there was none. */
+    async confirmEnding(provider: string, providerSubscriptionId: string, subscriptionId: number | null, manager?: EntityManager): Promise<void> {
+        const target = await this.target(manager);
+        if (subscriptionId !== null) {
+            await target.query("INSERT INTO provider_subscription_endings (provider, provider_subscription_id, subscription_id) VALUES (?, ?, ?) " +
+                "ON DUPLICATE KEY UPDATE subscription_id = COALESCE(subscription_id, VALUES(subscription_id))", [provider, providerSubscriptionId, subscriptionId]);
+        }
+        await target.query(
+            "UPDATE provider_subscription_endings SET ended_at = ?, last_error = NULL WHERE provider = ? AND provider_subscription_id = ? AND ended_at IS NULL", [new Date(), provider, providerSubscriptionId]);
+    }
+
+    async endingFailed(provider: string, providerSubscriptionId: string, why: string): Promise<void> {
+        await (await this.target()).query(
+            "UPDATE provider_subscription_endings SET attempts = attempts + 1, last_error = ? WHERE provider = ? AND provider_subscription_id = ? AND ended_at IS NULL",
+            [why.slice(0, 500), provider, providerSubscriptionId]);
+    }
+
+    /** The ones the provider did not confirm yet, the least tried first (one that always fails never hides the others). */
+    async openEndings(limit: number = 200): Promise<ProviderSubscriptionEnding[]> {
+        return (await this.target()).query("SELECT * FROM provider_subscription_endings WHERE ended_at IS NULL ORDER BY attempts, id LIMIT ?", [limit]);
+    }
+
+    /** The subscription of Tenshi that [providerSubscriptionId] renewed before it was ended or replaced, or null. */
+    async endedByProvider(provider: string, providerSubscriptionId: string, manager: EntityManager): Promise<number | null> {
+        const rows = await manager.query("SELECT subscription_id FROM provider_subscription_endings WHERE provider = ? AND provider_subscription_id = ? LIMIT 1", [provider, providerSubscriptionId]);
+        return rows[0]?.subscription_id ? Number(rows[0].subscription_id) : null;
+    }
+
+    /**
+     * The subscriptions a provider renews whose period ended between [from] and [before] and whose renewal nobody told yet (the late ones too: their
+     * charge may have gone well at a retry of the provider): the provider is asked (PaymentMaintenance.askSilentProviders).
+     */
+    async silentAtProvider(from: Date, before: Date, limit: number = 200): Promise<Subscription[]> {
+        const rows = await (await this.target()).query(
+            "SELECT * FROM subscriptions WHERE status IN ('trialing', 'active', 'past_due') AND current_period_end > ? AND current_period_end <= ? AND provider IS NOT NULL AND provider_subscription_id IS NOT NULL " +
+            "AND paused_at IS NULL AND provider_paused_at IS NULL AND cancel_at_period_end = 0 ORDER BY current_period_end LIMIT ?", [from, before, limit]);
+        return rows.map(subscriptionOf);
     }
 }

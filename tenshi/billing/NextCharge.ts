@@ -1,9 +1,11 @@
 import { Subscription } from "tenshi/entity/Subscription";
 import { CatalogPlan, CatalogPrice } from "tenshi/billing/PlanCatalog";
 import { getPlan, getPrice, planCatalog, purchasePrice } from "tenshi/billing/Plans";
-import { ownerOfSubscription } from "tenshi/billing/BillingOwner";
-import { CouponService } from "tenshi/billing/CouponService";
+import { BillingOwner, ownerOfSubscription } from "tenshi/billing/BillingOwner";
+import { CouponDiscount, CouponService } from "tenshi/billing/CouponService";
+import type { OwnerCredit } from "tenshi/billing/OwnerCredit";
 import { chargedSeats, periodTotal } from "tenshi/billing/SeatPricing";
+import { minProratedCharge } from "tenshi/billing/ChangeDecision";
 
 /*
     The next charge of a subscription, calculated in ONE place. Three things read it, so they can never disagree:
@@ -15,6 +17,9 @@ import { chargedSeats, periodTotal } from "tenshi/billing/SeatPricing";
     2.1r: the list price of a per-seat price is the total of the period (periodTotal): the seats it has, or the ones of the change that waits.
     From the list price of that price: minus the coupon of the owner that applies to that plan and price, minus the credit the owner has
     (credit_balance, never more than what is left to pay). The total is never below 0.
+
+    A purchase is the same sum over the price that is bought (purchaseChargeOf): POST /me/subscription charges it, and GET
+    /me/subscription/quote says it before.
 
     A subscription its provider renews by itself (Stripe, PayPal "automatic") is charged by the provider, at its own full price: there the
     coupon and the credit take nothing off, because what is shown must be what is charged. In practice a coupon or a credit that applies
@@ -39,6 +44,41 @@ export interface NextCharge {
     currency: string;
     /** The redemption of the coupon that gave the discount (it counts one use when the charge succeeds), or null */
     redemptionId: number | null;
+    /** The code of that coupon, or null */
+    couponCode: string | null;
+}
+
+/**
+ * ADR 0033: how much of the credit [balance] pays a charge of [left] in [currency]. All it can, except when what is left to charge would be
+ * too small for a payment provider (PLANS.MIN_PRORATED_CHARGE): then that minimum is charged, and the difference stays in the credit.
+ */
+export function creditToUse(left: number, balance: number, currency: string): number {
+    const used = Math.max(0, Math.min(balance, left));
+    const rest = left - used;
+    const smallest = minProratedCharge(currency);
+    return rest > 0 && rest < smallest ? Math.max(0, used - (smallest - rest)) : used;
+}
+
+/** The charge of one period of [price]: its list price, minus [coupon], minus what [balance] (the credit of the owner in its currency) pays of the rest. */
+function chargeOf(plan: CatalogPlan, price: CatalogPrice, quantity: number | null, coupon: CouponDiscount | null, balance: number): NextCharge {
+    const amount = periodTotal(price, quantity);
+    const discount = Math.min(coupon?.discount ?? 0, amount);
+    const credit = creditToUse(amount - discount, balance, price.currency);
+    return {
+        price, plan, planCode: plan.code, quantity, amount, discount, credit, total: Math.max(0, amount - discount - credit),
+        currency: price.currency, redemptionId: coupon?.redemptionId ?? null, couponCode: coupon?.code ?? null,
+    };
+}
+
+/**
+ * What buying [price] charges [owner] (see the top): the credit it has in that currency pays first, whatever subscription it comes from.
+ * [code]: a coupon that is not redeemed yet (the quote asks; the purchase redeems it before).
+ */
+export async function purchaseChargeOf(owner: BillingOwner, what: { plan: CatalogPlan; price: CatalogPrice; quantity: number | null }, code: string | null,
+                                       services: { coupons: Pick<CouponService, "discountFor" | "discountWith">; credit: Pick<OwnerCredit, "of"> }): Promise<NextCharge> {
+    const { plan, price, quantity } = what;
+    const coupon = code ? await services.coupons.discountWith(owner, code, plan, price, quantity) : await services.coupons.discountFor(owner.ownerId, plan, price, quantity);
+    return chargeOf(plan, price, quantity, coupon, await services.credit.of(owner, price.currency));
 }
 
 /** The price, the plan and the seats of the next period of [subscription], or null when it has none (a plan an admin assigned, a price that is gone). */
@@ -59,13 +99,7 @@ export async function nextChargeOf(subscription: Subscription, coupons: Pick<Cou
     const next = await nextPriceOf(subscription);
     if (!next) return null;
     const { price, plan, quantity } = next;
-    const amount = periodTotal(price, quantity);
-    const byProvider = Boolean(subscription.provider_subscription_id) && !subscription.cancel_at_period_end;
-    const coupon = byProvider ? null : await coupons.discountFor(ownerOfSubscription(subscription).ownerId, plan, price, quantity);
-    const discount = Math.min(coupon?.discount ?? 0, amount);
-    const credit = byProvider ? 0 : Math.max(0, Math.min(Number(subscription.credit_balance ?? 0), amount - discount));
-    return {
-        price, plan, planCode: plan.code, quantity, amount, discount, credit, total: Math.max(0, amount - discount - credit),
-        currency: price.currency, redemptionId: coupon?.redemptionId ?? null,
-    };
+    if (subscription.provider_subscription_id && !subscription.cancel_at_period_end) return chargeOf(plan, price, quantity, null, 0);
+    const coupon = await coupons.discountFor(ownerOfSubscription(subscription).ownerId, plan, price, quantity);
+    return chargeOf(plan, price, quantity, coupon, Number(subscription.credit_balance ?? 0));
 }

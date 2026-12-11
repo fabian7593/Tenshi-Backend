@@ -235,6 +235,14 @@ Each line says: what it was, what replaces it, and what you do.
   - **A notice of your own modules** that the owner should be able to rewrite needs one line: `declareSystemNotice(...)`. Without it, it is sent as your code wrote it, as before.
   - **The roles Tenshi ships** answer their name in the language of the request. If your front end compared the name of a role ("Administrator"), compare its `code`. The roles that a `roles.json` of 1.x brought keep their texts.
   - **`GET /plans` and the other answers with those texts say `Vary: Accept-Language`.** If a CDN keeps them, check that it respects that header.
+- **The money always adds up (2.1v). Run `npm run migration:run`** (`MoneyRules` adds the tables `period_payments` and `provider_subscription_endings` and the column `subscription_changes.paid_up_to`). It registers what was paid for the periods that are not over, moves the credit left on a subscription that ended to the current one of its owner, and the next run of `tenshi:subscriptions` asks Stripe and PayPal to end the subscriptions that had ended only in Tenshi. What changes ([billing 3.15](modules/billing.md#315-the-money-always-adds-up-21v)):
+  - **The credit of a change of plan comes from what was paid.** A customer with a coupon or a refund gets less credit than before. The quote says the same amount.
+  - **`POST /me/payments/{id}/cancel` can answer `succeeded` or `unknown`**, and a `pending` payment can have a `failure_reason`. A screen that wrote "canceled" by itself has to show the status that comes.
+  - **`POST /me/subscription` can answer `payment: null`, or a payment lower than the price**, when the owner has credit. Ask `GET /me/subscription/quote` for the total to show before the payment.
+  - **`next_charge` is no longer `null` when the provider renews by itself.** A screen that offered "pay now" whenever `next_charge` came has to look at `charged_by` (`customer`) or `renews_automatically` (`false`); `POST /me/subscription/renew` still refuses the others.
+  - **Write the billing dates with `billing.timezone`** of `GET /app/capabilities`: it is the zone of the emails and the receipts.
+  - **A subscription that the provider renews stays `active` for some hours after its period ends**, until the provider answers.
+  - **If your own code called them**: `SubscriptionService.endAtProvider`, the third parameter of `endOwnerNow`, and `prorate` and `prorateWithPaidPeriod` of `Proration.ts` are gone. Ending a subscription ends it at the provider by itself.
 
 ---
 **Previous:** [Learning path](LEARNING-PATH.md) · **Next:** [Working with Claude](WORKING-WITH-CLAUDE.md) · **Index:** [Documentation index](README.md)

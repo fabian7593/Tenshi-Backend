@@ -22,18 +22,21 @@ import { priceOfAction } from "tenshi/credits/CreditActions";
                           pass with credits for one). Not enough: 402 with data { reason: "insufficient_credits", action,
                           credits (what it costs), available (what the owner has) }.
       the answer is < 400 the reservation is charged (a "consume" row of the ledger with reference "action:<code>" and the name of the action)
-      the answer is >= 400, or the connection closed before the answer ended: the reservation is released (nothing is charged)
+      the answer is >= 400: the reservation is released (nothing is charged)
+
+    What is charged is the WORK, not the connection (2.1v): it is decided when the route answers (res.end). A person who closes the page
+    while the work runs pays it when it ends well (it was done, and paid to whoever did it), and gets the credits back when it fails.
 
     An action the platform turned off (is_active false) or that costs 0 is FREE: nothing is reserved nor charged. While the module
     credits is off nothing is required either. A code that was never declared is a mistake of the code: 500 (it fails closed).
-    A reservation that is never settled (the process died) is freed by the job tenshi:credits after CREDITS.RESERVATION_MINUTES.
+    A reservation that is never settled (the route never answered, the process died) is freed by the job tenshi:credits after CREDITS.RESERVATION_MINUTES.
 */
 
-/** What happened before the action: "free" (nothing reserved) or "reserved" (charged or released when the answer ends). */
+/** What happened before the action: "free" (nothing reserved) or "reserved" (charged or released when the route answers). */
 export type CreditSpendStart = "free" | "reserved";
 
 /**
- * Reserves the price of [code] for the owner of [userId] and charges it, or releases it, when the answer [res] ends (see the top).
+ * Reserves the price of [code] for the owner of [userId] and charges it, or releases it, when the route answers [res] (see the top).
  * Throws CreditError "insufficient_credits" when the owner has not enough, and an Error when [code] was never declared.
  */
 export async function startCreditSpend(res: Response, userId: string, code: string): Promise<CreditSpendStart> {
@@ -52,13 +55,17 @@ export async function startCreditSpend(res: Response, userId: string, code: stri
         const work = async (): Promise<unknown> => charge
             ? creditService().settle(reservation.id, price.credits, price.name, `action:${code}`)
             : creditService().release(reservation.id, "released");
-        // The answer already left: a failure here is logged (the job frees a hold that is never closed)
+        // The answer does not wait for it: a failure here is logged (the job frees a hold that is never closed)
         void outsideTransaction(work).catch((error: unknown) => insertLogBackend("spendCredits", "SpendCredits",
             `The reservation ${reservation.id} of the action ${code} could not be ${charge ? "charged" : "released"}: ${error instanceof Error ? error.message : String(error)}`,
             500, "ERROR", userId, null).catch(() => undefined));
     };
-    res.once("finish", () => end(res.statusCode < 400));
-    res.once("close", () => end(false));
+    // Node calls "finish" only when the person is still there: the answer of the route is what says how the work went
+    const send = res.end as (...parts: unknown[]) => Response;
+    res.end = ((...parts: unknown[]) => {
+        end(res.statusCode < 400);
+        return send.apply(res, parts);
+    }) as Response["end"];
     res.locals.creditSpend = { action: code, credits: price.credits, reservationId: reservation.id };
     return "reserved";
 }

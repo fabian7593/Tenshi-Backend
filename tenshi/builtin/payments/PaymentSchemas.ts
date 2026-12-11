@@ -14,6 +14,7 @@ const maybeDate = (description?: string) => ({ type: ["string", "null"], format:
 const integer = (description?: string) => ({ type: "integer", ...(description ? { description } : {}) });
 const money = (description?: string) => ({ type: "integer", description: description ?? "Minor units of the currency (700 = 7.00)" });
 
+const LAST_FAILURE = maybeText("Why it failed. With status pending or requires_action (2.1v): why the last try failed, for example card_declined; the page of the provider is still open and another card can pay it");
 const QUANTITY = { type: ["integer", "null"], description: "2.1r: the seats it pays (amount is already the total); in a change (purpose change), the seats after it, so more seats on the same price say 5 when 2 were added to 3. null when what it pays is not per seat" };
 
 export { PAYMENT };
@@ -28,7 +29,7 @@ export const PAYMENT_DETAIL = namedSchema("PaymentDetail", {
     properties: {
         id: integer(), reference: text(), user_id: text(), amount: money(), amount_display: text(), currency: text(), status: text(), flow: maybeText(),
         provider: text(), purpose: text(), plan_code: maybeText(), quantity: QUANTITY, subscription_id: { type: ["integer", "null"] }, amount_refunded: money(),
-        failure_reason: maybeText(), created_date: date(), succeeded_at: maybeDate(),
+        failure_reason: LAST_FAILURE, created_date: date(), succeeded_at: maybeDate(),
         next_action: { type: "object", additionalProperties: true, description: "What the client does next (type: none, redirect, embedded, authenticate, manual_instructions)" },
         proofs: { type: "array", items: { type: "object", additionalProperties: true } },
     },
@@ -41,7 +42,7 @@ export const PAYMENT_ADMIN_DETAIL = namedSchema("PaymentAdminDetail", {
     properties: {
         id: integer(), reference: text(), user_id: text(), amount: money(), amount_display: text(), currency: text(), status: text(), flow: maybeText(),
         provider: text(), purpose: text(), plan_code: maybeText(), quantity: QUANTITY, subscription_id: { type: ["integer", "null"] }, amount_refunded: money(),
-        failure_reason: maybeText(), created_date: date(), succeeded_at: maybeDate(),
+        failure_reason: LAST_FAILURE, created_date: date(), succeeded_at: maybeDate(),
         refunds: { type: "array", items: { type: "object", required: ["id", "payment_id", "amount", "currency", "status"],
             properties: { id: integer(), payment_id: integer(), amount: money(), currency: text(), status: text(), reason: maybeText(), created_by: maybeText(),
                           failure_reason: maybeText(), created_date: date() } } },

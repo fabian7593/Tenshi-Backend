@@ -2,11 +2,12 @@
  * Without a database: the next charge of a subscription (one calculation for the notice to pay, the renewal Tenshi charges and POST
  * /me/subscription/renew), and the money of a change of plan "now" when the next period was already paid.
  */
-import { nextChargeOf } from '@TenshiJS/billing/NextCharge';
-import { decideChange } from '@TenshiJS/billing/ChangeDecision';
+import { creditToUse, nextChargeOf } from '@TenshiJS/billing/NextCharge';
 import { paidAheadOf, scheduledChangePaid } from '@TenshiJS/billing/PaidAhead';
-import { prorate, prorateWithPaidPeriod, unusedCredit } from '@TenshiJS/billing/Proration';
+import { unusedCredit } from '@TenshiJS/billing/Proration';
+import { decidePaidChange } from '../support/paidTime';
 import { getPlan, getPrice, planCatalog } from '@TenshiJS/billing/Plans';
+import ConfigManager from '@TenshiJS/config/ConfigManager';
 
 jest.mock('@TenshiJS/billing/Plans', () => ({
     ...jest.requireActual('@TenshiJS/billing/Plans'),
@@ -42,7 +43,7 @@ const subscription = (extra: Record<string, unknown> = {}) => ({
     id: 5, user_id: 'u1', current_owner: 'u1', tenant_id: null, plan_code: 'pro', price_id: 10, scheduled_price_id: null, credit_balance: 0,
     status: 'active', current_period_start: at('2026-11-01T00:00:00Z'), current_period_end: at('2026-12-01T00:00:00Z'), ...extra,
 }) as any;
-const coupons = (discount: number | null) => ({ discountFor: jest.fn(async () => (discount === null ? null : { redemptionId: 77, discount })) });
+const coupons = (discount: number | null) => ({ discountFor: jest.fn(async () => (discount === null ? null : { redemptionId: 77, code: 'TEN', discount })) });
 
 describe('nextChargeOf: what the next period costs the owner', () => {
     it('without coupon nor credit it is the price of the subscription', async () => {
@@ -53,7 +54,7 @@ describe('nextChargeOf: what the next period costs the owner', () => {
 
     it('takes the coupon and then the credit off, and keeps the redemption of the coupon', async () => {
         const next = await nextChargeOf(subscription({ credit_balance: 500 }), coupons(200));
-        expect(next).toEqual(expect.objectContaining({ amount: 2000, discount: 200, credit: 500, total: 1300, redemptionId: 77 }));
+        expect(next).toEqual(expect.objectContaining({ amount: 2000, discount: 200, credit: 500, total: 1300, redemptionId: 77, couponCode: 'TEN' }));
     });
 
     it('2.1r, a subscription its provider renews is charged at the full price of the provider: no coupon nor credit is promised', async () => {
@@ -105,8 +106,20 @@ describe('nextChargeOf: what the next period costs the owner', () => {
     });
 
     it('a credit that is just short charges the difference; the numbers can be strings (decimal columns)', async () => {
-        const next = await nextChargeOf(subscription({ credit_balance: '1999' }), coupons(null));
-        expect(next).toEqual(expect.objectContaining({ credit: 1999, total: 1 }));
+        const next = await nextChargeOf(subscription({ credit_balance: '1900' }), coupons(null));
+        expect(next).toEqual(expect.objectContaining({ credit: 1900, total: 100 }));
+    });
+
+    it('a provider refuses a charge of one cent: the smallest charge is made, and the rest of the credit stays with the owner', async () => {
+        const smallest = ConfigManager.getInstance().getConfig().PLANS.MIN_PRORATED_CHARGE.USD ?? ConfigManager.getInstance().getConfig().PLANS.MIN_PRORATED_CHARGE.DEFAULT;
+        expect(smallest).toBeGreaterThan(1);
+        const next = await nextChargeOf(subscription({ credit_balance: 1999 }), coupons(null));
+        expect(next).toEqual(expect.objectContaining({ credit: 2000 - smallest, total: smallest }));
+        expect(creditToUse(2000, 2000, 'USD')).toBe(2000);
+        // A price that is smaller than that by itself is charged whole
+        expect(creditToUse(1, 1, 'USD')).toBe(1);
+        expect(creditToUse(smallest - 1, 1, 'USD')).toBe(0);
+        expect(creditToUse(2000, 0, 'USD')).toBe(0);
     });
 
     it('a scheduled price that is gone falls back to the price the subscription is on; no price at all is the price to sell of the plan', async () => {
@@ -120,27 +133,27 @@ describe('the credit of a change of plan when the next period is already paid', 
     const start = at('2026-11-01T00:00:00Z');
     const end = at('2026-12-01T00:00:00Z');
 
+    /** A change "now" to a price of [amount], with Pro (20.00) in course and the next period paid at [next]. */
+    const changeTo = (amount: number, now: Date, next = proMonth, scheduledPaid = false) =>
+        decidePaidChange(subscription({ current_period_start: end, current_period_end: at('2026-12-31T00:00:00Z') }), proMonth, price(30, 4, amount), null, now, false,
+            { inCourse: { price: proMonth, quantity: null, start, end }, paid: next, paidQuantity: null, scheduledPaid });
+
     it('is what is left of the period in course plus the whole paid period', () => {
-        const now = at('2026-11-11T00:00:00Z');
         // 20 of 30 days left of 2000 = 1333 (rounded down), plus the paid 2000
-        expect(prorateWithPaidPeriod(2000, start, end, now, 2000, 5000)).toEqual({ credit: 1333 + 2000, charge: 5000 - 3333, leftover: 0 });
-        // The same without the paid period is the usual proration
-        expect(prorate(2000, start, end, now, 5000).credit).toBe(1333);
+        expect(changeTo(5000, at('2026-11-11T00:00:00Z'))).toEqual(expect.objectContaining({ credit: 1333 + 2000, charge: 5000 - 3333, leftover: 0 }));
     });
 
     it('at the edges of the period in course: its first instant gives everything back, its last millisecond only the paid period', () => {
-        expect(prorateWithPaidPeriod(2000, start, end, start, 2000, 5000).credit).toBe(4000);
-        expect(prorateWithPaidPeriod(2000, start, end, new Date(end.getTime() - 1), 2000, 5000).credit).toBe(2000);
-        expect(unusedCredit(2000, start, end, new Date(end.getTime() - 1))).toBe(0);
+        expect(changeTo(5000, start).credit).toBe(4000);
+        expect(changeTo(5000, new Date(end.getTime() - 1)).credit).toBe(2000);
     });
 
     it('a credit bigger than the new price leaves the rest, a paid period at a lower price counts at its price', () => {
         const now = at('2026-11-16T00:00:00Z');
-        const result = prorateWithPaidPeriod(2000, start, end, now, 1000, 1500);
+        const result = changeTo(1500, now, basicMonth, true);
         expect(result.credit).toBe(unusedCredit(2000, start, end, now) + 1000);
         expect(result.charge).toBe(0);
         expect(result.leftover).toBe(result.credit - 1500);
-        expect(prorateWithPaidPeriod(2000, start, end, now, 1000, 1500).charge + result.leftover).toBe(result.credit - 1500);
     });
 
     it('decideChange uses it: an upgrade now with the next period paid credits both', () => {
@@ -148,12 +161,12 @@ describe('the credit of a change of plan when the next period is already paid', 
         const current = subscription({ current_period_start: end, current_period_end: at('2026-12-31T00:00:00Z') });
         const target = price(30, 4, 5000);
         const paidAhead = { inCourse: { price: proMonth, quantity: null, start, end }, paid: proMonth, paidQuantity: null, scheduledPaid: false };
-        const decision = decideChange(current, proMonth, target, null, now, true, paidAhead);
+        const decision = decidePaidChange(current, proMonth, target, null, now, true, paidAhead);
         const credit = unusedCredit(2000, start, end, now) + 2000;
         expect(decision).toEqual(expect.objectContaining({ kind: 'upgrade', when: 'now', credit, charge: 5000 - credit, leftover: 0 }));
         expect(decision.newPeriodStart).toEqual(now);
         // Without it the credit would be the unused part of the paid period that has not started: the owner loses what it paid
-        expect(decideChange(current, proMonth, target, null, now, true).credit).toBeLessThan(credit);
+        expect(decidePaidChange(current, proMonth, target, null, now, true).credit).toBeLessThan(credit);
     });
 
     it('2.1r: with seats both credits are of the total each period was paid for', () => {
@@ -162,14 +175,14 @@ describe('the credit of a change of plan when the next period is already paid', 
         const paidAhead = { inCourse: { price: teamMonth, quantity: 3, start, end }, paid: teamMonth, paidQuantity: 4, scheduledPaid: false };
         const credit = unusedCredit(2100, start, end, now) + 2800;
         // To another plan; more seats on the same price keep the dates and have no credit (ChangeDecision.test.ts)
-        expect(decideChange(current, teamMonth, price(30, 4, 6300), null, now, true, paidAhead)).toEqual(expect.objectContaining({ kind: 'upgrade', credit, charge: 6300 - credit }));
+        expect(decidePaidChange(current, teamMonth, price(30, 4, 6300), null, now, true, paidAhead)).toEqual(expect.objectContaining({ kind: 'upgrade', credit, charge: 6300 - credit }));
     });
 
     it('a downgrade with the next period paid and nothing waiting still waits for the end (of the paid period)', () => {
         const now = at('2026-11-20T12:00:00Z');
         const current = subscription({ current_period_start: end, current_period_end: at('2026-12-31T00:00:00Z') });
         const paidAhead = { inCourse: { price: proMonth, quantity: null, start, end }, paid: proMonth, paidQuantity: null, scheduledPaid: false };
-        const decision = decideChange(current, proMonth, basicMonth, null, now, true, paidAhead);
+        const decision = decidePaidChange(current, proMonth, basicMonth, null, now, true, paidAhead);
         expect(decision).toEqual(expect.objectContaining({ kind: 'downgrade', when: 'period_end', credit: 0, charge: 0 }));
         expect(decision.effectiveAt).toEqual(at('2026-12-31T00:00:00Z'));
     });

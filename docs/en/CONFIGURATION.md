@@ -939,7 +939,7 @@ in the database (tables `plans`, `plan_prices`...) and you manage them with the 
 | `PLANS.CACHE_CHECK_SECONDS` | number | `1` (`0` allowed) | live | — | How often a process compares the stamp `plans` to refresh its cache of the plans. |
 | `PLANS.DOWNGRADE_AT_PERIOD_END` | boolean | `true` | live | — | `true` = a change to a cheaper plan waits for the end of the period. `false` = at once, with a credit. |
 | `PLANS.EXPIRY_NOTICE_DAYS` | number | `7` (`0` allowed) | live | — | Days before a prepaid subscription ends when `billing.subscription_expiring` is published. `0` = no notice. |
-| `PLANS.TIMEZONE` | string (IANA) | `"UTC"` | live | — | Time zone of the billing calendar: ends of month and 29 February. An unknown name becomes `UTC`. |
+| `PLANS.TIMEZONE` | string (IANA) | `"UTC"` | live | — | Time zone of the billing calendar: ends of month and 29 February. The emails and the receipts write their dates with it, and `GET /app/capabilities` says it in `billing.timezone` so the web does too. An unknown name becomes `UTC`. |
 | `PLANS.RETRY_DAYS` | list of numbers | `[1, 2]` | live | — | Days after a renewal charge failed (`past_due_since`) when the saved method is charged again. Only days before `PLANS.GRACE_DAYS` count. `[]` = no retries. |
 | `PLANS.TRIAL_NOTICE_DAYS` | number | `3` (`0` allowed) | live | — | Days before a free trial ends when the owner is told (once). `0` = no notice. |
 | `PLANS.TRIAL_PER_OWNER_ACCOUNT` | boolean | `true` | live | — | One free trial per owner account, not per company: creating more companies never gives more trials (a unique index on `billing_trials.owner_account_id` decides concurrent requests). `false` = one per company, as before. |

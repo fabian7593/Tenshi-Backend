@@ -522,11 +522,12 @@ describeWithDb('e2e: per-seat billing (buy, raise, lower, renew, coupon, receipt
         expect((await mine('twice')).seats).toEqual(expect.objectContaining({ quantity: 7, limit: 7 }));
         expect((await periodsOf('twice')).map(period => Number(period.quantity))).toEqual([7]);
 
-        // To a plan of 9.00 per seat: a new period from now, and the credit is of the 7 seats it has (49.00 x 15/30)
+        // To a plan of 9.00 per seat: a new period from now, and the credit is what was paid for the 7 seats it has: 49.00 x 15/30 minus the 0.23
+        // of the last one, which was never charged (ADR 0033)
         await age('twice', 15 * DAY, 15 * DAY);
         const upgraded = (await post('/me/subscription/change', 'twice', { ...card, price_id: prices.agency })).body.data;
         expect(upgraded.change).toEqual(expect.objectContaining({ kind: 'upgrade', status: 'applied', to_quantity: 7, added_seats_until: null }));
-        expect([2449, 2450]).toContain(upgraded.change.credit);
+        expect([2425, 2426, 2427]).toContain(upgraded.change.credit);
         expect(upgraded.payment.amount).toBe(7 * 900 - upgraded.change.credit);
         expect(new Date(upgraded.subscription.current_period_start).getTime()).toBeGreaterThan(Date.now() - 60_000);
     });
@@ -592,7 +593,7 @@ describeWithDb('e2e: per-seat billing (buy, raise, lower, renew, coupon, receipt
 
         expect((await setSeats('late', 2)).body.data.change.status).toBe('scheduled');
         await age('late', 30 * DAY, -60_000 * ++renewals);
-        await whileMaintenanceRuns((locked, manager) => paymentServices().subscriptions.addSeats(locked, { to_quantity: 6, added_seats_until: locked.current_period_end, user_id: ids.late }, manager));
+        await whileMaintenanceRuns((locked, manager) => paymentServices().subscriptions.addSeats(locked, { to_quantity: 6, added_seats_until: locked.current_period_end, user_id: ids.late }, manager, { paymentId: null, owed: 0 }));
         expect(await row()).toEqual(expect.objectContaining({ quantity: 6, scheduled_price_id: null, scheduled_quantity: null }));
 
         await age('late', 15 * DAY, 15 * DAY);
@@ -624,8 +625,8 @@ describeWithDb('e2e: per-seat billing (buy, raise, lower, renew, coupon, receipt
             expect(stub.changeRecurringPlan).toHaveBeenLastCalledWith(expect.objectContaining({ when: 'next_cycle', nextBillingAt: null, quantity: 6 }));
             expect(stub.cancelSubscription).not.toHaveBeenCalled();
             const after = (await mine('stripe')).subscription;
-            // Stripe charges the next period by itself (next_charge is what WE would ask for): the price says its total, 6 x 7.00
-            expect(after).toEqual(expect.objectContaining({ quantity: 6, renews_automatically: before.renews_automatically, next_charge: null, price: expect.objectContaining({ total: 4200 }) }));
+            // Stripe charges the next period by itself, and next_charge says how much (2.1v): 6 x 7.00
+            expect(after).toEqual(expect.objectContaining({ quantity: 6, renews_automatically: before.renews_automatically, next_charge: expect.objectContaining({ quantity: 6, total: 4200, charged_by: 'provider' }), price: expect.objectContaining({ total: 4200 }) }));
             expect((await subscriptionOf('stripe')).provider_subscription_id).toBe(`sub_${run}`);
         } finally {
             spy.mockRestore();

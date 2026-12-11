@@ -83,8 +83,8 @@ export async function callProvider(url: string, request: PaymentHttpRequest, fet
     if (!response.ok || json === null) {
         // A 4xx is a clear refusal; a 5xx, a 408 or a 2xx we cannot read leaves it unknown
         const clear = response.status >= 400 && response.status < 500 && response.status !== 408;
-        throw new PaymentError(clear ? "provider_error" : "provider_unavailable",
-            `${request.provider} at ${hostOf(url)} answered ${response.status}${providerErrorCode(json)}`);
+        throw Object.assign(new PaymentError(clear ? "provider_error" : "provider_unavailable",
+            `${request.provider} at ${hostOf(url)} answered ${response.status}${providerErrorCode(json)}`), { httpStatus: response.status });
     }
     return json;
 }

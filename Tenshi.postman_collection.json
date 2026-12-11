@@ -49,7 +49,7 @@
                 "capabilities"
               ]
             },
-            "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), billing (null when the module billing is off, otherwise trial_payment_method: \"end\" or \"start\", renewal_notice_days, paypal_renewal, cancel_reasons, proof_max_bytes and proof_types: the limit and the kinds of the receipt of a manual payment), required_consents (PRIVACY.REQUIRED_CONSENTS), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5)."
+            "description": "Public: it needs the API key but no JWT. Every value comes from the configuration and the modules that are on, so a front end can show only what works: registration (AUTH.REGISTRATION_ENABLED), require_email_confirmation (AUTH.REQUIRE_EMAIL_CONFIRMATION), password_recovery (the email provider sends or saves emails), two_factor (TWO_FACTOR.ENCRYPTION_KEY is set), oauth_providers (the providers that are on and configured), tenancy (\"single\" or \"multi\"), billing (null when the module billing is off, otherwise timezone: the time zone of the billing dates, trial_payment_method: \"end\" or \"start\", renewal_notice_days, paypal_renewal, cancel_reasons, proof_max_bytes and proof_types: the limit and the kinds of the receipt of a manual payment), required_consents (PRIVACY.REQUIRED_CONSENTS), sessions (AUTH.SESSIONS), news_emails (the module email is on) and languages (the languages of the emails). It never has a secret, an address of the server or data of a user. It is kept for 5 seconds (Cache-Control: public, max-age=5)."
           },
           "response": []
         },
@@ -3228,7 +3228,7 @@
                 "subscription"
               ]
             },
-            "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). subscription.price is the price the subscription is on NOW ({ price_id, amount, amount_display, currency, type, interval, interval_count }); it can differ from \"plan\", which shows the first price the plan sells (a yearly subscription of a plan sold monthly first); null for a plan an admin assigned with no price. It is not what the next period charges: that is subscription.next_charge. subscription.next_charge is what paying the next period charges (POST /me/subscription/renew, and what the notice to pay says): { price_id, plan_code, amount, discount, credit, total, total_display, currency, interval, interval_count }, the price of the next period (the one of the downgrade that waits, when one does) minus the coupon and the credit of the owner. The web shows total as \"Pay the next period: X\". It is null when nobody asks the customer for it: the subscription ends at the period end, its price is lifetime or it has none, or the provider renews it by itself (Stripe, PayPal automatic: the provider charges and says how much). subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. When the owner pays the next period before the end, the plan and price stay as they are (price and scheduled_change keep showing the downgrade) until applies_at, when the maintenance job applies it with no charge. POST /me/subscription/change/cancel undoes it. subscription.payment_method is { type, brand, last4 } of how the subscription was paid last (type \"card\": brand and last 4 digits; type \"wallet\": the PayPal account, brand \"paypal\" and last4 null), only what the provider told (the fake provider, Tilopay, Stripe and PayPal say it); null is normal (a bank transfer, a provider that tells nothing). trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization. A client workspace that its agency pays for (TENANCY.SUB_ACCOUNT_BILLING = parent) answers covered_by_agency: true, the plan of the agency, subscription null and no payment data; buying, changing or canceling there answers 409 covered_by_agency. complimentary (2.1p.2) is true when the platform gave the plan (POST /subscriptions; in a covered workspace, when the plan of the agency is complimentary): nothing is charged, subscription.next_charge and renewal_notice_at are null and subscription.ends_at is the day it ends (null: no end). Renewing or changing it answers 409 complimentary; buying a plan (POST /me/subscription) replaces it with the paid one. seats (2.1r) says how many people fit: per_seat (the plan is paid per seat), quantity (the seats bought, or given with a complimentary plan), limit, used (active members plus pending invitations) and available; null when the app has no seats. On a per-seat price subscription.price.amount is of one seat and subscription.price.total of all of them; next_charge and scheduled_change are always totals."
+            "description": "subscription is null when it is on the default plan. trial_ends_at is the end of a free trial; past_due_since, next_retry_at and grace_ends_at tell a late subscription when the charge failed, when it is tried again (PLANS.RETRY_DAYS) and until when it keeps working (PLANS.GRACE_DAYS). subscription.price is the price the subscription is on NOW ({ price_id, amount, amount_display, currency, type, interval, interval_count }); it can differ from \"plan\", which shows the first price the plan sells (a yearly subscription of a plan sold monthly first); null for a plan an admin assigned with no price. It is not what the next period charges: that is subscription.next_charge. subscription.next_charge is what paying the next period charges (POST /me/subscription/renew, and what the notice to pay says): { price_id, plan_code, amount, discount, credit, total, total_display, currency, interval, interval_count }, the price of the next period (the one of the downgrade that waits, when one does) minus the coupon and the credit of the owner. The web shows total as \"Pay the next period: X\". It is null when nobody asks the customer for it: the subscription ends at the period end, its price is lifetime or it has none, or the provider renews it by itself (Stripe, PayPal automatic: the provider charges and says how much). subscription.scheduled_change is the downgrade that waits for the end of the period ({ price_id, plan_code, plan_name, amount, amount_display, currency, interval, applies_at }), or null: none waits, PLANS.DOWNGRADE_AT_PERIOD_END is false (a downgrade then applies at once), or the subscription is set to end at the period end. When the owner pays the next period before the end, the plan and price stay as they are (price and scheduled_change keep showing the downgrade) until applies_at, when the maintenance job applies it with no charge. POST /me/subscription/change/cancel undoes it. subscription.payment_method is { type, brand, last4 } of how the subscription was paid last (type \"card\": brand and last 4 digits; type \"wallet\": the PayPal account, brand \"paypal\" and last4 null), only what the provider told (the fake provider, Tilopay, Stripe and PayPal say it); null is normal (a bank transfer, a provider that tells nothing). trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization. owner_credit (2.1v) is the credit of the owner in each currency, empty when it has none: its next purchase or renewal in that currency uses it by itself (what is charged is the price minus the coupon minus this credit). A client workspace that its agency pays for (TENANCY.SUB_ACCOUNT_BILLING = parent) answers covered_by_agency: true, the plan of the agency, subscription null and no payment data; buying, changing or canceling there answers 409 covered_by_agency. complimentary (2.1p.2) is true when the platform gave the plan (POST /subscriptions; in a covered workspace, when the plan of the agency is complimentary): nothing is charged, subscription.next_charge and renewal_notice_at are null and subscription.ends_at is the day it ends (null: no end). Renewing or changing it answers 409 complimentary; buying a plan (POST /me/subscription) replaces it with the paid one. seats (2.1r) says how many people fit: per_seat (the plan is paid per seat), quantity (the seats bought, or given with a complimentary plan), limit, used (active members plus pending invitations) and available; null when the app has no seats. On a per-seat price subscription.price.amount is of one seat and subscription.price.total of all of them; next_charge and scheduled_change are always totals."
           },
           "response": []
         },
@@ -3272,7 +3272,7 @@
                 }
               }
             },
-            "description": "A plan with a free trial starts it for the owner (once per user, or once per owner account when PLANS.TRIAL_PER_OWNER_ACCOUNT is on). With PLANS.TRIAL_PAYMENT_METHOD \"end\" (GET /app/capabilities billing.trial_payment_method) the trial starts with no payment method and the answer has payment null. With \"start\" the answer has a payment of purpose trial_setup (amount 0): the client follows payment.next_action to save a payment method, nothing is charged, and the subscription becomes trialing only when the method is saved (until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing. With \"start\", a coupon that applies and a provider that renews by itself (Stripe, PayPal \"automatic\": it would charge its full price when the trial ends), the trial starts with no payment method, as with \"end\" (payment null, 2.1r): the owner is asked to pay the discounted amount before it ends. Send trial: true when the person only asked for the free trial: if the owner cannot have it (it was used, even a second ago in another tab, or the price has none) the answer is 409 with data { reason: \"trial_not_available\" } and NO payment is made and no coupon is redeemed; without trial (or false) a plan whose trial is not available is paid. A plan the company does not fit (its members and invitations, its client workspaces: GET /me/subscription/fit) answers 409 with data { reason: \"plan_over_limit\", over } and nothing is charged. On a price per seat (per_seat in GET /plans) quantity says how many seats to buy and the charge is amount x quantity (2.1r); without it, the seats in use now; fewer than those answer the same 409 plan_over_limit. quantity on a price that is not per seat, or another number than the seats it has when it pays one more period of its own plan, answers 400 with data.errors (quantity). The same Idempotency-Key repeated after the trial started answers the trial again (200). While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it)."
+            "description": "A plan with a free trial starts it for the owner (once per user, or once per owner account when PLANS.TRIAL_PER_OWNER_ACCOUNT is on). With PLANS.TRIAL_PAYMENT_METHOD \"end\" (GET /app/capabilities billing.trial_payment_method) the trial starts with no payment method and the answer has payment null. With \"start\" the answer has a payment of purpose trial_setup (amount 0): the client follows payment.next_action to save a payment method, nothing is charged, and the subscription becomes trialing only when the method is saved (until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing. With \"start\", a coupon that applies and a provider that renews by itself (Stripe, PayPal \"automatic\": it would charge its full price when the trial ends), the trial starts with no payment method, as with \"end\" (payment null, 2.1r): the owner is asked to pay the discounted amount before it ends. Send trial: true when the person only asked for the free trial: if the owner cannot have it (it was used, even a second ago in another tab, or the price has none) the answer is 409 with data { reason: \"trial_not_available\" } and NO payment is made and no coupon is redeemed; without trial (or false) a plan whose trial is not available is paid. A plan the company does not fit (its members and invitations, its client workspaces: GET /me/subscription/fit) answers 409 with data { reason: \"plan_over_limit\", over } and nothing is charged. On a price per seat (per_seat in GET /plans) quantity says how many seats to buy and the charge is amount x quantity (2.1r); without it, the seats in use now; fewer than those answer the same 409 plan_over_limit. The credit of the owner (owner_credit in GET /me/subscription) pays first: the payment is lower than the price, and null when the credit covers all of it (2.1v). quantity on a price that is not per seat, or another number than the seats it has when it pays one more period of its own plan, answers 400 with data.errors (quantity). The same Idempotency-Key repeated after the trial started answers the trial again (200). While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it)."
           },
           "response": []
         },
@@ -3477,6 +3477,59 @@
               ]
             },
             "description": "Query plan_code is the plan. Only the limits that count what exists now are read: members (with TENANCY.SEATS: active members plus pending invitations) and client_workspaces (with TENANCY.SUB_ACCOUNTS: the workspaces the agency owns, not paused, handed over nor closed); the quotas of a period never count. When fits is false, POST /me/subscription and POST /me/subscription/change to that plan answer 409 plan_over_limit with the same data.over: adjust first (remove or suspend people, cancel invitations, pause, hand over or close workspaces). Multi-tenant: needs organization.billing. Single mode: it always fits."
+          },
+          "response": []
+        },
+        {
+          "name": "What buying a plan would charge now (the seats, the coupon, the credit of the owner, the free trial, the dates), changing nothing",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/subscription/quote",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "subscription",
+                "quote"
+              ],
+              "query": [
+                {
+                  "key": "plan_code",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "price_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "quantity",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "coupon_code",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Send plan_code (its first price to sell), price_id, or both, as POST /me/subscription takes them. It runs the same code as the purchase, so total is what the purchase charges now: subtotal - discount - credit. Nothing is written: no coupon is redeemed, no credit is used, no trial starts. With a free trial to start, total is 0 and trial says when the first charge comes and how much it is. It needs the same permission and answers the same errors as the purchase: the plan or the price does not exist or is not sold, the seats are wrong (400), what the company has active does not fit (409 with data { reason: \"plan_over_limit\", over }), a coupon_code that cannot be redeemed (404 or 409 with data { reason }). A coupon that is valid but does not apply to this price takes nothing off, as in the purchase (GET /me/coupons/quote says why). To change the plan of a running subscription ask GET /me/subscription/change/quote: that one gives back what was not used. With coupon_code it is rate limited per user together with the other routes that take a code (30 per minute). Added in 2.1v."
           },
           "response": []
         },
@@ -10531,7 +10584,8 @@
                 "{{payment_id}}",
                 "cancel"
               ]
-            }
+            },
+            "description": "The provider is asked before the payment is closed, so the status of the answer is the one to show: canceled; succeeded when it had been charged a moment before (what was bought is delivered); or unknown when the provider did not say (it is verified by itself in some minutes). 409 when it is already being verified."
           },
           "response": []
         },

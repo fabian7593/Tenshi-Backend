@@ -302,13 +302,17 @@ describeWithDb('e2e 2.1n: change of plan with Tilopay, PayPal and Stripe, card b
         expect(after).toEqual(expect.objectContaining({ status: 'trialing', price_id: smallPrice, provider_subscription_id: null, current_period_end: before.current_period_end }));
         expect((await mine('couponStripe')).next_charge).toEqual(expect.objectContaining({ amount: 1000, discount: 100, total: 900 }));
 
-        // The provider is down: it still holds the subscription and charges its full price, so no discount is promised
+        // 2.1v: the provider is down. Tenshi renews from now on, with the discount, and the provider is asked again until it ends its subscription
         await subscribedToSmall('couponDown', 'paypal', `I-${run}-DOWN`, null);
         paypal.cancelSubscription.mockRejectedValueOnce(new Error('PayPal is down (test)'));
         expect((await redeem('couponDown')).status).toBe(200);
-        expect((await subscriptionOf('couponDown')).provider_subscription_id).toBe(`I-${run}-DOWN`);
-        const shown = await mine('couponDown');
-        expect(shown).toEqual(expect.objectContaining({ next_charge: null, price: expect.objectContaining({ total: 1000 }) }));
+        expect((await subscriptionOf('couponDown')).provider_subscription_id).toBeNull();
+        expect((await mine('couponDown')).next_charge).toEqual(expect.objectContaining({ amount: 1000, discount: 100, total: 900 }));
+        const ending = async () => (await sql('SELECT ended_at, attempts FROM provider_subscription_endings WHERE provider_subscription_id = ?', [`I-${run}-DOWN`]))[0];
+        expect(await ending()).toEqual({ ended_at: null, attempts: 1 });
+        const { subscriptions } = require('@TenshiJS/payments').paymentServices();
+        await (await subscriptions.runMaintenance()).events.publish();
+        expect((await ending()).ended_at).not.toBeNull();
     });
 
     it('Stripe: a scheduled downgrade re-prices the Stripe subscription (nothing charged now), and undoing it re-prices it back', async () => {

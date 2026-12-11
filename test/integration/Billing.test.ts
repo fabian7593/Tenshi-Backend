@@ -285,6 +285,10 @@ describeWithDb('billing against MariaDB: subscriptions the provider renews by it
         expect(await ds.getRepository(Payment).findOneBy({ user_id: user('managed'), purpose: 'renewal' })).toEqual(
             expect.objectContaining({ status: 'succeeded', amount: 700, currency: 'USD', subscription_id: subscription.id }));
 
+        // 2.1v: a failure told while the period is paid is an old one: it takes nothing from who already paid
+        expect((await send('late', 'subscription.failed', { subscription_id: `fake_sub_${run}` })).status).toBe('ignored');
+        expect((await ds.getRepository(Subscription).findOneByOrFail({ id: subscription.id })).status).toBe('active');
+        await ds.query('UPDATE subscriptions SET current_period_start = ?, current_period_end = ? WHERE id = ?', [new Date(Date.now() - 30 * 86_400_000), new Date(), subscription.id]);
         expect((await send('failed', 'subscription.failed', { subscription_id: `fake_sub_${run}` })).status).toBe('processed');
         expect((await ds.getRepository(Subscription).findOneByOrFail({ id: subscription.id })).status).toBe('past_due');
         expect((await send('canceled', 'subscription.canceled', { subscription_id: `fake_sub_${run}` })).status).toBe('processed');

@@ -10,11 +10,22 @@ export async function deleteBillingRecordsOf(ds: DataSource, users: string[] | s
     const subscriptions = (await ds.query(`SELECT id FROM subscriptions WHERE ${byUser.sql}`, byUser.params)).map((row: any) => row.id);
     if (subscriptions.length > 0) {
         await ds.query('DELETE FROM subscription_periods WHERE subscription_id IN (?)', [subscriptions]);
+        await ds.query('DELETE FROM period_payments WHERE subscription_id IN (?)', [subscriptions]);
+        await ds.query('DELETE FROM provider_subscription_endings WHERE subscription_id IN (?)', [subscriptions]);
         await ds.query('DELETE FROM subscription_changes WHERE subscription_id IN (?)', [subscriptions]);
         await ds.query('DELETE FROM subscription_free_charges WHERE subscription_id IN (?)', [subscriptions]);
     }
     await ds.query(`DELETE FROM billing_trials WHERE ${byUser.sql}`, byUser.params);
     await ds.query(`DELETE FROM coupon_redemptions WHERE ${byUser.sql}`, byUser.params);
+}
+
+/**
+ * Says that the period in course of [subscriptionId] was paid with [amount] (minor units), for a subscription a test writes or moves by hand: what is
+ * left of a period comes from what was paid for it (ADR 0033), and nobody paid for one that was only written in the table.
+ */
+export async function periodWasPaid(ds: DataSource, subscriptionId: number, amount: number): Promise<void> {
+    await ds.query('INSERT INTO period_payments (subscription_id, amount, paid, period_start, period_end) SELECT id, ?, ?, current_period_start, current_period_end FROM subscriptions WHERE id = ?',
+        [amount, amount, subscriptionId]);
 }
 
 /** What the sample plans of a fresh database carry and the billing tests read (tenshi/billing/PlanSeeder.ts). */

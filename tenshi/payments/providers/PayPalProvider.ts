@@ -1,5 +1,5 @@
 import { PaymentProviderConfig } from "tenshi/config/ConfigManager";
-import { PaymentError } from "tenshi/payments/PaymentErrors";
+import { isNotAtProvider, PaymentError } from "tenshi/payments/PaymentErrors";
 import { callProvider, headerValue, parseJsonBody, PaymentFetch } from "tenshi/payments/PaymentHttp";
 import { fromDecimalString, toDecimalString } from "tenshi/payments/Money";
 import { IPaymentProvider, PaymentProviderOptions } from "tenshi/payments/providers/IPaymentProvider";
@@ -352,10 +352,41 @@ export class PayPalProvider implements IPaymentProvider {
         try {
             await this.request("POST", `${path}/cancel`, { reason: "Canceled by the customer" });
         } catch (error) {
+            if (isNotAtProvider(error)) return;
             const current = await this.request("GET", path).catch(() => null);
             if (current && ["CANCELLED", "EXPIRED"].includes(String(current.status))) return;
             throw error;
         }
+    }
+
+    /**
+     * A renewal whose webhook never came: its charges since then, told as PAYMENT.SALE.COMPLETED tells them (the id of a transaction is the id
+     * of its sale), or that the subscription ended or failed to be charged.
+     * GET /v1/billing/subscriptions/:id and /transactions, https://developer.paypal.com/docs/api/subscriptions/v1/ (read on 2026-12-10)
+     */
+    async subscriptionNews(providerSubscriptionId: string, since: Date): Promise<ProviderWebhookEvent[]> {
+        const path = `/v1/billing/subscriptions/${encodeURIComponent(providerSubscriptionId)}`;
+        const subscription = await this.request("GET", path).catch((error) => {
+            if (isNotAtProvider(error)) return { id: providerSubscriptionId, status: "CANCELLED" };
+            throw error;
+        });
+        const news: ProviderWebhookEvent[] = [];
+        if (subscription.status === "ACTIVE" || subscription.status === "SUSPENDED") {
+            const range = `start_time=${encodeURIComponent(since.toISOString())}&end_time=${encodeURIComponent(new Date(this.now()).toISOString())}`;
+            const answer = await this.request("GET", `${path}/transactions?${range}`);
+            for (const item of Array.isArray(answer.transactions) ? answer.transactions : []) {
+                if (String(item?.status) !== "COMPLETED" || !item.id) continue;
+                const paid = item.amount_with_breakdown?.gross_amount;
+                news.push(this.eventMeaning(`read:${String(item.id)}`, "PAYMENT.SALE.COMPLETED",
+                    { id: item.id, billing_agreement_id: providerSubscriptionId, amount: { total: paid?.value, currency: paid?.currency_code } }));
+            }
+        } else if (subscription.status === "CANCELLED" || subscription.status === "EXPIRED") {
+            news.push(this.eventMeaning(`read:${providerSubscriptionId}:ended`, "BILLING.SUBSCRIPTION.CANCELLED", { id: providerSubscriptionId }));
+        }
+        if (news.length === 0 && Number(subscription.billing_info?.failed_payments_count ?? 0) > 0) {
+            news.push(this.eventMeaning(`read:${providerSubscriptionId}:failed:${this.now()}`, "BILLING.SUBSCRIPTION.PAYMENT.FAILED", { id: providerSubscriptionId }));
+        }
+        return news;
     }
 
     async retrievePayment(providerPaymentId: string): Promise<ProviderPaymentState> {
@@ -517,6 +548,7 @@ export class PayPalProvider implements IPaymentProvider {
         if (type === "PAYMENT.SALE.COMPLETED" && resource.billing_agreement_id) {
             // A charge of a PayPal subscription (the first one after the trial, and every period)
             return { ...base, kind: "subscription_renewed", status: "succeeded", mayBeOpeningCharge: true, providerSubscriptionId: String(resource.billing_agreement_id),
+                     chargeId: resource.id ? String(resource.id) : null,
                      amount: amountOf({ value: resource.amount?.total, currency_code: resource.amount?.currency }), currency: resource.amount?.currency ?? null };
         }
         if (type === "CHECKOUT.ORDER.APPROVED") {

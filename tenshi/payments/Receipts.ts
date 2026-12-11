@@ -192,7 +192,7 @@ export class ReceiptService {
     }
 
     /** Gives a reserved number back (the receipt was not needed after all): the counter row is still locked by this transaction, so nobody took the next one. */
-    private async releaseNumber(manager: EntityManager, reserved: ReservedReceiptNumber): Promise<void> {
+    async releaseNumber(manager: EntityManager, reserved: ReservedReceiptNumber): Promise<void> {
         await manager.query("UPDATE receipt_counters SET last_number = last_number - 1 WHERE prefix = ? AND year = ? AND last_number = ?", [reserved.prefix, reserved.year, reserved.sequence]);
     }
 

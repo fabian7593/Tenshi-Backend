@@ -165,7 +165,9 @@ class PaymentRoutes extends GenericRoutes {
             example: { return: { token: "{{card_token}}", code: "1", brand: "VISA", "last-digits": "4242" } },
             response: PAYMENT, responseExample: PAYMENT_EXAMPLE,
         });
-        this.describe("post", "/me/payments/:id/cancel", { noBody: true, summary: "Cancel a payment that was not finished", response: PAYMENT, responseExample: { ...PAYMENT_EXAMPLE, status: "canceled" } });
+        this.describe("post", "/me/payments/:id/cancel", { noBody: true, summary: "Cancel a payment that was not finished",
+            description: "The provider is asked before the payment is closed, so the status of the answer is the one to show: canceled; succeeded when it had been charged a moment before (what was bought " +
+                "is delivered); or unknown when the provider did not say (it is verified by itself in some minutes). 409 when it is already being verified.", response: PAYMENT, responseExample: { ...PAYMENT_EXAMPLE, status: "canceled" } });
         this.describe("get", "/me/receipts", {
             summary: "My receipts (the organization's in multi-tenant mode), newest first",
             description: "One receipt per succeeded payment that charged something, numbered <PREFIX><YEAR>-<6 digits> (PAYMENTS.RECEIPTS.PREFIX) with no gaps. Multi-tenant: needs organization.billing.",

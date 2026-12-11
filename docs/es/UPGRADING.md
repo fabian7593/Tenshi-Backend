@@ -235,6 +235,14 @@ Cada línea dice: qué era, qué lo reemplaza y qué haces tú.
   - **Un aviso de tus propios módulos** que el dueño deba poder reescribir necesita una línea: `declareSystemNotice(...)`. Sin ella sale como lo escribió tu código, igual que antes.
   - **Los roles que trae Tenshi** responden su nombre en el idioma de la petición. Si tu front end comparaba el nombre de un rol («Administrator»), compara su `code`. Los roles que trajo un `roles.json` de 1.x conservan sus textos.
   - **`GET /plans` y las demás respuestas con esos textos dicen `Vary: Accept-Language`.** Si un CDN las guarda, revisa que respete esa cabecera.
+- **El dinero cuadra siempre (2.1v). Corre `npm run migration:run`** (`MoneyRules` agrega las tablas `period_payments` y `provider_subscription_endings` y la columna `subscription_changes.paid_up_to`). Registra lo que se pagó por los periodos que no han terminado, pasa el saldo que quedó en una suscripción terminada a la actual de su dueño, y la siguiente corrida de `tenshi:subscriptions` les pide a Stripe y PayPal que terminen las suscripciones que solo habían terminado en Tenshi. Lo que cambia ([cobros 3.15](modules/billing.md#315-el-dinero-cuadra-siempre-21v)):
+  - **El crédito de un cambio de plan sale de lo que se pagó.** Un cliente con un cupón o una devolución recibe menos crédito que antes. La cotización dice el mismo monto.
+  - **`POST /me/payments/{id}/cancel` puede responder `succeeded` o `unknown`**, y un pago `pending` puede traer un `failure_reason`. Una pantalla que escribía «cancelado» por su cuenta tiene que mostrar el estado que llega.
+  - **`POST /me/subscription` puede responder `payment: null`, o un pago menor que el precio**, cuando el dueño tiene saldo. Pídele a `GET /me/subscription/quote` el total que se muestra antes del pago.
+  - **`next_charge` ya no es `null` cuando renueva el proveedor.** Una pantalla que ofrecía «pagar ahora» siempre que venía `next_charge` tiene que mirar `charged_by` (`customer`) o `renews_automatically` (`false`); `POST /me/subscription/renew` sigue rechazando a los demás.
+  - **Escribe las fechas de cobro con `billing.timezone`** de `GET /app/capabilities`: es la zona de los correos y los recibos.
+  - **Una suscripción que renueva el proveedor sigue `active` unas horas después de que termina su periodo**, hasta que el proveedor contesta.
+  - **Si tu propio código las llamaba**: `SubscriptionService.endAtProvider`, el tercer parámetro de `endOwnerNow`, y `prorate` y `prorateWithPaidPeriod` de `Proration.ts` ya no existen. Terminar una suscripción la termina sola en el proveedor.
 
 ---
 **Anterior:** [Ruta de aprendizaje](LEARNING-PATH.md) · **Siguiente:** [Trabajar con Claude](WORKING-WITH-CLAUDE.md) · **Índice:** [Índice de la documentación](README.md)

@@ -1,11 +1,12 @@
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
+import type { NextFunction } from "express";
 import { requireQuota } from "@TenshiJS/billing/QuotaMiddleware";
 import BillingController from "@TenshiJS/builtin/billing/controllers/BillingController";
 import { IDEMPOTENCY_KEY_HEADERS } from "@TenshiJS/openapi/RouteRegistry";
 import { routeRateLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
 import { MAX_SEATS } from "@TenshiJS/billing/SeatPricing";
 import {
-    ASSIGN_SUBSCRIPTION_BODY, BILLING_DETAILS, CANCEL_SUBSCRIPTION_BODY, CHANGE_QUOTE, CHANGE_RESULT, COUPON_QUOTE, COUPON_REDEMPTION, CURRENT_SUBSCRIPTION, MY_COUPONS,
+    ASSIGN_SUBSCRIPTION_BODY, BILLING_DETAILS, CANCEL_SUBSCRIPTION_BODY, CHANGE_QUOTE, CHANGE_RESULT, COUPON_QUOTE, COUPON_REDEMPTION, CURRENT_SUBSCRIPTION, MY_COUPONS, PURCHASE_QUOTE,
     MY_SUBSCRIPTION, PLAN_FIT, PLAN_INTENT, PLAN_INTENT_BODY, PLANS_LIST, RESUME_RESULT, RETURN_HOST, SEATS_BODY, SUBSCRIBE_BODY, SUBSCRIBE_RESULT, SUBSCRIPTION, SUBSCRIPTION_METRICS, SUBSCRIPTION_ROW, UPDATE_SUBSCRIPTION_BODY, USAGE,
 } from "@TenshiJS/builtin/billing/BillingSchemas";
 /*
@@ -33,7 +34,7 @@ const CURRENT_SUBSCRIPTION_EXAMPLE = {
     ...SUBSCRIPTION_EXAMPLE, price: { price_id: 12, amount: 700, amount_display: "7.00", per_seat: false, total: 700, total_display: "7.00", currency: "USD", type: "recurring", interval: "month", interval_count: 1 },
     scheduled_change: SCHEDULED_CHANGE_EXAMPLE,
     // The next period is the one of the downgrade that waits (3.00) minus a coupon of 0.50 and 1.00 of credit
-    next_charge: { price_id: 11, plan_code: "starter", quantity: null, amount: 300, discount: 50, credit: 100, total: 150, total_display: "1.50", currency: "USD", interval: "month", interval_count: 1 },
+    next_charge: { price_id: 11, plan_code: "starter", quantity: null, amount: 300, discount: 50, credit: 100, total: 150, total_display: "1.50", currency: "USD", interval: "month", interval_count: 1, charged_by: "saved_method" },
     payment_method: { type: "card", brand: "visa", last4: "4242" },
 };
 /** 2.1r: the seats of a company on a plan of 10 members, and of one that pays 5 seats at 7.00 each. */
@@ -94,6 +95,7 @@ const METRICS_EXAMPLE = {
  *   POST /me/subscription/change/cancel  undoes the downgrade that waits for the end of the period; no payment; 409 if none waits
  *   POST /me/subscription/renew { provider?, flow?, ... }   (Idempotency-Key) pays the next charge (subscription.next_charge) of the current subscription, from its current end
  *   POST /me/subscription/resume       (B2) undoes that cancel while the period has not ended; no payment; 409 if there is nothing to resume
+ *   GET  /me/subscription/quote?plan_code=|price_id=&quantity=&coupon_code=   (2.1v) what buying a plan would charge now, with no side effect (same code as the purchase)
  *   GET  /me/subscription/change/quote?price_id=&quantity=   (B1) what a change would do, with no side effect (same code as the change); over: what does not fit
  *   GET  /me/subscription/fit?plan_code=&quantity=   (2.1p) whether the members, invitations and client workspaces fit the plan (no side effect)
  *   POST /me/subscription/change { price_id, quantity?, provider?, flow?, payment_method_token?, manual_method? }   (Idempotency-Key, B1)
@@ -151,6 +153,8 @@ class BillingRoutes extends GenericRoutes {
         this.router.post("/me/subscription/seats", (req: Request, res: Response) => controller().change(this.handler(req, res, "changeSubscriptionSeats"), true));
         // The routes that take a coupon code share one budget per user: a code cannot be guessed by trying many of them
         const codeLimit = routeRateLimit("coupon-codes", () => ({ ENABLED: true, MAX_REQUESTS: 30, WINDOW_SECONDS: 60 }));
+        const codeLimitWithCode = (req: Request, res: Response, next: NextFunction) => (req.query.coupon_code === undefined ? next() : codeLimit(req, res, next));
+        this.router.get("/me/subscription/quote", codeLimitWithCode, (req: Request, res: Response) => controller().quotePurchase(this.handler(req, res, "quoteSubscription")));
         this.router.post("/me/coupons/redeem", codeLimit, (req: Request, res: Response) => controller().redeemCoupon(this.handler(req, res, "redeemCoupon")));
         this.router.get("/me/coupons/quote", codeLimit, (req: Request, res: Response) => controller().quoteCoupon(this.handler(req, res, "quoteCoupon")));
         this.router.get("/me/coupons", (req: Request, res: Response) => controller().myCoupons(this.handler(req, res, "getMyCoupons")));
@@ -194,6 +198,7 @@ class BillingRoutes extends GenericRoutes {
                 "(the fake provider, Tilopay, Stripe and PayPal say it); null is normal (a bank transfer, a provider that tells nothing). " +
                 "trial_available is true when the owner never had a free trial (nor, with PLANS.TRIAL_PER_OWNER_ACCOUNT, any company of its account) and has no current subscription: " +
                 "a plan with a trial starts it. Multi-tenant: it is the subscription of the active organization. " +
+                "owner_credit (2.1v) is the credit of the owner in each currency, empty when it has none: its next purchase or renewal in that currency uses it by itself (what is charged is the price minus the coupon minus this credit). " +
                 "A client workspace that its agency pays for (TENANCY.SUB_ACCOUNT_BILLING = parent) answers covered_by_agency: true, the plan of the agency, subscription null and no payment data; buying, changing or canceling there answers 409 covered_by_agency. " +
                 "complimentary (2.1p.2) is true when the platform gave the plan (POST /subscriptions; in a covered workspace, when the plan of the agency is complimentary): nothing is charged, " +
                 "subscription.next_charge and renewal_notice_at are null and subscription.ends_at is the day it ends (null: no end). Renewing or changing it answers 409 complimentary; buying a plan " +
@@ -201,7 +206,7 @@ class BillingRoutes extends GenericRoutes {
                 "seats (2.1r) says how many people fit: per_seat (the plan is paid per seat), quantity (the seats bought, or given with a complimentary plan), limit, used (active members plus pending invitations) and available; " +
                 "null when the app has no seats. On a per-seat price subscription.price.amount is of one seat and subscription.price.total of all of them; next_charge and scheduled_change are always totals.",
             response: MY_SUBSCRIPTION,
-            responseExample: { plan: PLAN_EXAMPLE, subscription: CURRENT_SUBSCRIPTION_EXAMPLE, seats: SEATS_EXAMPLE, trial_available: false, complimentary: false },
+            responseExample: { plan: PLAN_EXAMPLE, subscription: CURRENT_SUBSCRIPTION_EXAMPLE, seats: SEATS_EXAMPLE, trial_available: false, owner_credit: [{ currency: "USD", amount: 500, amount_display: "5.00" }], complimentary: false },
         });
         this.describe("post", "/me/subscription", {
             summary: "Start the payment of a plan (or its free trial)",
@@ -215,6 +220,7 @@ class BillingRoutes extends GenericRoutes {
                 "{ reason: \"trial_not_available\" } and NO payment is made and no coupon is redeemed; without trial (or false) a plan whose trial is not available is paid. " +
                 "A plan the company does not fit (its members and invitations, its client workspaces: GET /me/subscription/fit) answers 409 with data { reason: \"plan_over_limit\", over } and nothing is charged. " +
                 "On a price per seat (per_seat in GET /plans) quantity says how many seats to buy and the charge is amount x quantity (2.1r); without it, the seats in use now; fewer than those answer the same 409 plan_over_limit. " +
+                "The credit of the owner (owner_credit in GET /me/subscription) pays first: the payment is lower than the price, and null when the credit covers all of it (2.1v). " +
                 "quantity on a price that is not per seat, or another number than the seats it has when it pays one more period of its own plan, answers 400 with data.errors (quantity). " +
                 "The same Idempotency-Key repeated after the trial started answers the trial again (200). " + BEING_VERIFIED,
             response: SUBSCRIBE_RESULT,
@@ -277,6 +283,26 @@ class BillingRoutes extends GenericRoutes {
             description: "The subscription renews as before. 409 when there is nothing to resume (no current subscription, or its period already ended) " +
                 "or the organization has a closing scheduled. A subscription that is not set to end answers 200 with resumed false (safe to retry). " +
                 "Multi-tenant: needs organization.billing.",
+        });
+        this.describe("get", "/me/subscription/quote", {
+            summary: "What buying a plan would charge now (the seats, the coupon, the credit of the owner, the free trial, the dates), changing nothing",
+            description: "Send plan_code (its first price to sell), price_id, or both, as POST /me/subscription takes them. It runs the same code as the purchase, so total is what the purchase charges now: " +
+                "subtotal - discount - credit. Nothing is written: no coupon is redeemed, no credit is used, no trial starts. With a free trial to start, total is 0 and trial says when the first charge comes and how much it is. " +
+                "It needs the same permission and answers the same errors as the purchase: the plan or the price does not exist or is not sold, the seats are wrong (400), what the company has active does not fit " +
+                "(409 with data { reason: \"plan_over_limit\", over }), a coupon_code that cannot be redeemed (404 or 409 with data { reason }). A coupon that is valid but does not apply to this price takes nothing off, as in the " +
+                "purchase (GET /me/coupons/quote says why). To change the plan of a running subscription ask GET /me/subscription/change/quote: that one gives back what was not used. " +
+                "With coupon_code it is rate limited per user together with the other routes that take a code (30 per minute). Added in 2.1v.",
+            query: {
+                plan_code: { type: "string", description: "The code of the plan (GET /plans); it can be left out when price_id is sent" },
+                price_id: { type: "integer", description: "The id of one of its prices; without it, the first price the plan sells" },
+                quantity: { type: "integer", description: "The seats, when the price is per seat; without it, the seats in use now" },
+                coupon_code: { type: "string", description: "A coupon that is not redeemed yet. The ones already redeemed count without sending them, and go first" },
+            },
+            response: PURCHASE_QUOTE,
+            responseExample: {
+                plan_code: "team", price_id: 14, currency: "USD", unit_amount: 700, unit_amount_display: "7.00", quantity: 5, subtotal: 3500, subtotal_display: "35.00", discount: 350, discount_display: "3.50",
+                coupon_code: "WELCOME10", credit: 1000, credit_display: "10.00", total: 2150, total_display: "21.50", renews_current: false, period_start: DATE, period_end: NEXT_MONTH, trial: null,
+            },
         });
         this.describe("get", "/me/subscription/change/quote", {
             summary: "What a change of plan would do (up or down, what is charged now, the credit, the dates), changing nothing",

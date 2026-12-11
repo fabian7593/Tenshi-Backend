@@ -1872,6 +1872,11 @@
           "access": "login"
         },
         {
+          "method": "GET",
+          "path": "/me/subscription/quote",
+          "access": "login"
+        },
+        {
           "method": "POST",
           "path": "/me/subscription/renew",
           "access": "login"
@@ -2004,12 +2009,14 @@
         "billing_trials",
         "coupon_redemptions",
         "coupons",
+        "period_payments",
         "plan_credits",
         "plan_features",
         "plan_intents",
         "plan_limits",
         "plan_prices",
         "plans",
+        "provider_subscription_endings",
         "subscription_changes",
         "subscription_free_charges",
         "subscription_periods",

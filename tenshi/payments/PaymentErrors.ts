@@ -24,7 +24,15 @@ export type PaymentErrorCode =
     | "provider_unavailable"; // No clear answer (timeout, network, 5xx, an answer that cannot be read):
                               // the provider may or may not have done it (502; the record stays "unknown")
 
-export class PaymentError extends RuleError<PaymentErrorCode> {}
+export class PaymentError extends RuleError<PaymentErrorCode> {
+    /** The HTTP status the provider answered with, when it answered (a 404 says that it does not have what was asked) */
+    public httpStatus?: number;
+}
+
+/** Whether the provider answered that it does not have it (404): for something that had to end there, that is the end. */
+export function isNotAtProvider(error: unknown): boolean {
+    return error instanceof PaymentError && error.httpStatus === 404;
+}
 
 /**
  * Whether [error] leaves it unknown if the provider did the operation. Only a clear

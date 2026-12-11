@@ -1,5 +1,5 @@
 import { PaymentProviderConfig } from "tenshi/config/ConfigManager";
-import { PaymentError } from "tenshi/payments/PaymentErrors";
+import { isNotAtProvider, PaymentError } from "tenshi/payments/PaymentErrors";
 import { callProvider, headerValue, parseJsonBody, PaymentFetch } from "tenshi/payments/PaymentHttp";
 import { timestampedSignatureProblem } from "tenshi/security/HmacSignature";
 import { IPaymentProvider, PaymentProviderOptions } from "tenshi/payments/providers/IPaymentProvider";
@@ -67,6 +67,22 @@ const INTENT_EVENTS: Record<string, PaymentStatus> = {
     "payment_intent.processing": "pending",
     "payment_intent.requires_action": "requires_action",
 };
+
+/** A moment of Stripe (seconds) as an ISO 8601 text, or null. */
+function dateOrNull(seconds: unknown): string | null {
+    return Number.isSafeInteger(seconds) && (seconds as number) > 0 ? new Date((seconds as number) * 1000).toISOString() : null;
+}
+
+/**
+ * The period an invoice of a renewal pays: the one of its line that ends last (invoice.period_start and period_end are of the period BEFORE it:
+ * "the period end is one month after the last invoice"). https://docs.stripe.com/api/invoices/line_item (read on 2026-12-10)
+ */
+function paidPeriodOf(invoice: any): { periodStart: string | null; periodEnd: string | null } {
+    const periods = (Array.isArray(invoice?.lines?.data) ? invoice.lines.data : []).map((line: any) => line?.period)
+        .filter((period: any) => Number.isSafeInteger(period?.start) && Number.isSafeInteger(period?.end) && period.end > period.start)
+        .sort((a: any, b: any) => b.end - a.end);
+    return { periodStart: dateOrNull(periods[0]?.start), periodEnd: dateOrNull(periods[0]?.end) };
+}
 
 /** An id of a Stripe object that may come expanded ({ id }) or as text. */
 function idOf(value: unknown): string | null {
@@ -288,6 +304,8 @@ export class StripeProvider implements IPaymentProvider {
         const result = this.intentResult(intent);
         return {
             status: result.status,
+            // requires_payment_method: the last card was declined (or none was tried yet) and the widget still takes another one
+            ...(result.status === "failed" ? { mayRetry: true } : {}),
             ...(result.paymentMethod ? { paymentMethod: result.paymentMethod } : {}),
             failureReason: result.failureReason ?? null,
             amount: minorOrNull(intent.amount_received) || minorOrNull(intent.amount),
@@ -437,10 +455,31 @@ export class StripeProvider implements IPaymentProvider {
         try {
             await this.request("DELETE", path);
         } catch (error) {
+            if (isNotAtProvider(error)) return;
             const current = await this.request("GET", path).catch(() => null);
             if (current && ["canceled", "incomplete_expired"].includes(String(current.status))) return;
             throw error;
         }
+    }
+
+    /**
+     * A renewal whose webhook never came: the subscription and its last invoice are read and told as that webhook would have told them.
+     * https://docs.stripe.com/api/subscriptions/retrieve (latest_invoice, expandable; read on 2026-12-10)
+     */
+    async subscriptionNews(providerSubscriptionId: string, since: Date): Promise<ProviderWebhookEvent[]> {
+        const path = `/v1/subscriptions/${encodeURIComponent(providerSubscriptionId)}?expand[]=latest_invoice`;
+        const subscription = await this.request("GET", path).catch((error) => {
+            if (isNotAtProvider(error)) return { id: providerSubscriptionId, status: "canceled" };
+            throw error;
+        });
+        if (["canceled", "incomplete_expired"].includes(String(subscription.status))) {
+            return [this.eventMeaning(`read:${providerSubscriptionId}:canceled`, "customer.subscription.deleted", { id: providerSubscriptionId })];
+        }
+        const invoice = subscription.latest_invoice;
+        if (!invoice || typeof invoice !== "object" || Number(invoice.created ?? 0) * 1000 < since.getTime()) return [];
+        const type = invoice.status === "paid" ? "invoice.paid" : Number(invoice.attempt_count ?? 0) > 0 ? "invoice.payment_failed" : null;
+        const event = type ? this.eventMeaning(`read:${String(invoice.id)}:${String(invoice.status)}`, type, { ...invoice, subscription: providerSubscriptionId }) : null;
+        return event && event.kind !== "ignored" ? [event] : [];
     }
 
     /**
@@ -567,6 +606,9 @@ export class StripeProvider implements IPaymentProvider {
                 reference: object.metadata?.tenshi_reference ?? null,
                 amount: minorOrNull(object.amount_received) || minorOrNull(object.amount), currency,
                 failureReason: type === "payment_intent.payment_failed" ? (object.last_payment_error?.code ?? "payment_failed") : null,
+                // A declined card inside an open Checkout (or the Payment Element): the same page takes another one. What ends that payment is
+                // checkout.session.expired or checkout.session.async_payment_failed
+                ...(type === "payment_intent.payment_failed" ? { mayRetry: true } : {}),
             };
         }
         if (type.startsWith("checkout.session.")) {
@@ -607,12 +649,12 @@ export class StripeProvider implements IPaymentProvider {
         // Newer API versions moved invoice.subscription to invoice.parent.subscription_details.subscription
         const subscriptionId = idOf(object.subscription) ?? idOf(object.parent?.subscription_details?.subscription);
         if (subscriptionId === null) return base;
-        const amount = minorOrNull(object.amount_paid) ?? minorOrNull(object.amount_due);
+        const charge = { providerSubscriptionId: subscriptionId, currency, chargeId: idOf(object.id), ...paidPeriodOf(object) };
         if (type === "invoice.paid" && object.billing_reason === "subscription_cycle") {
-            return { ...base, kind: "subscription_renewed", status: "succeeded", providerSubscriptionId: subscriptionId, amount, currency };
+            return { ...base, kind: "subscription_renewed", status: "succeeded", ...charge, amount: minorOrNull(object.amount_paid) ?? minorOrNull(object.amount_due) };
         }
         if (type === "invoice.payment_failed") {
-            return { ...base, kind: "subscription_failed", status: "failed", providerSubscriptionId: subscriptionId, amount, currency,
+            return { ...base, kind: "subscription_failed", status: "failed", ...charge, amount: minorOrNull(object.amount_due),
                      failureReason: "invoice_payment_failed" };
         }
         return base;

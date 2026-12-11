@@ -197,7 +197,7 @@ describeWithDb('e2e: paying the next period charges what the notice says; next_c
         expect(down.body.data.change).toEqual(expect.objectContaining({ kind: 'downgrade', status: 'scheduled', charge: 0 }));
 
         // What it will charge, before paying
-        const next = { price_id: price.basicMonth, plan_code: code('basic'), quantity: null, amount: 1000, discount: 0, credit: 0, total: 1000, total_display: '10.00', currency: 'USD', interval: 'month', interval_count: 1 };
+        const next = { price_id: price.basicMonth, plan_code: code('basic'), quantity: null, amount: 1000, discount: 0, credit: 0, total: 1000, total_display: '10.00', currency: 'USD', interval: 'month', interval_count: 1, charged_by: 'customer' };
         const before = await mine('other');
         expect(before.next_charge).toEqual(next);
         expect(before.plan_code).toBe(code('pro'));
@@ -377,9 +377,9 @@ describeWithDb('e2e: paying the next period charges what the notice says; next_c
         expect(Number((await subscriptionOf('covered')).credit_balance)).toBe(3000);
     });
 
-    it('next_charge: the next price in every case, and null when cancelled at the end, on a lifetime price, with no price, or renewed by the provider', async () => {
+    it('next_charge: the next price in every case, who charges it, and null when cancelled at the end, on a lifetime price, or with no price', async () => {
         const id = await start('nc', 'pro', 'proMonth');
-        expect((await mine('nc')).next_charge).toEqual({ price_id: price.proMonth, plan_code: code('pro'), quantity: null, amount: 2000, discount: 0, credit: 0, total: 2000, total_display: '20.00', currency: 'USD', interval: 'month', interval_count: 1 });
+        expect((await mine('nc')).next_charge).toEqual({ price_id: price.proMonth, plan_code: code('pro'), quantity: null, amount: 2000, discount: 0, credit: 0, total: 2000, total_display: '20.00', currency: 'USD', interval: 'month', interval_count: 1, charged_by: 'customer' });
         // A scheduled downgrade is the next price
         expect((await change('nc', 'basicMonth')).status).toBe(200);
         expect((await mine('nc')).next_charge).toEqual(expect.objectContaining({ price_id: price.basicMonth, total: 1000 }));
@@ -389,10 +389,12 @@ describeWithDb('e2e: paying the next period charges what the notice says; next_c
         expect((await mine('nc')).next_charge).toBeNull();
         expect((await post('/me/subscription/resume', 'nc', {})).status).toBe(200);
         expect((await mine('nc')).next_charge).not.toBeNull();
-        // The provider renews it: Tenshi does not charge it
+        // The provider renews it (2.1v): the same number, charged by the provider; with no price of its own nobody here knows how much
         await sql('UPDATE subscriptions SET provider_subscription_id = ? WHERE id = ?', [`sub_${run}`, id]);
+        expect((await mine('nc')).next_charge).toEqual(expect.objectContaining({ price_id: price.proMonth, total: 2000, charged_by: 'provider' }));
+        await sql('UPDATE subscriptions SET price_id = NULL WHERE id = ?', [id]);
         expect((await mine('nc')).next_charge).toBeNull();
-        await sql('UPDATE subscriptions SET provider_subscription_id = NULL WHERE id = ?', [id]);
+        await sql('UPDATE subscriptions SET price_id = ?, provider_subscription_id = NULL WHERE id = ?', [price.proMonth, id]);
         // No price at all (the plan has none)
         await sql('UPDATE subscriptions SET plan_code = ?, price_id = NULL WHERE id = ?', [code('empty'), id]);
         expect((await mine('nc')).next_charge).toBeNull();

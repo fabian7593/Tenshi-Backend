@@ -233,15 +233,14 @@ export class OrganizationClosingService {
      */
     private async closeNow(id: string, userId: string | null, context: EventContext, byJob: boolean, now: Date = new Date()): Promise<ClosingResult | null> {
         const billing = new PendingEvents();
-        let endedSubscription: Subscription | null = null;
         const done = await runWithTenant(id, () => withTransaction(async () => {
             const current = await this.organizations.lockOrganization(id);
             if (current === null || current.status === "closed") return null;
             if (byJob && (!isScheduled(current) || new Date(current.closing_at as Date) > now)) return null;
             if (this.billingOn()) {
-                // The provider that renews it by itself is ended after the commit (below): never an HTTP call inside the transaction
-                const ended = await this.subscriptions.endOwnerNow(id, context, false);
-                if (ended) { billing.addAll(ended.events); endedSubscription = ended.subscription; }
+                // A closing never leaves a charge behind: the provider that renews it by itself is ended after the commit, and again until it confirms it
+                const ended = await this.subscriptions.endOwnerNow(id, context);
+                if (ended) billing.addAll(ended.events);
             }
             const creditsLost = this.creditsOn()
                 ? await creditService().forfeit(organizationOwner(id), "the organization was closed", `closure:${id}`) : 0;
@@ -257,8 +256,6 @@ export class OrganizationClosingService {
         }));
         if (done === null) return null;
         forgetOrganizationStatus(id);
-        // A closing never leaves a charge behind: Stripe or PayPal stop renewing the subscription (a failure is logged, never blocks)
-        if (this.billingOn() && endedSubscription !== null) await this.subscriptions.endAtProvider(endedSubscription);
         await billing.publish();
         await markSessionsEnded(done.sessions);
         return { id, status: "closed", closes_at: null, sessions_ended: done.sessions.length, credits_lost: done.creditsLost };

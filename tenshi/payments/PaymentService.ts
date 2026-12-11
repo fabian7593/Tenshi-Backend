@@ -5,6 +5,7 @@ import { Refund } from "tenshi/entity/Refund";
 import { EventContext, PaymentEventPayload } from "tenshi/events/TenshiEvents";
 import { systemContext } from "tenshi/events/EventContext";
 import { withTransaction } from "tenshi/persistance/Transaction";
+import { runAfterCommit } from "tenshi/persistance/TransactionScope";
 import { createHash, randomBytes } from "crypto";
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { User } from "tenshi/entity/User";
@@ -22,6 +23,7 @@ import { paymentPurposeHandler } from "tenshi/payments/PaymentPurposes";
 import { parseMetadata } from "tenshi/payments/PaymentMetadata";
 import { ReceiptService } from "tenshi/payments/Receipts";
 import { returnUrlsOf } from "tenshi/payments/ReturnUrls";
+import { tellPlatform } from "tenshi/billing/TellPlatform";
 import { RefundRepository } from "tenshi/payments/PaymentRecordsRepository";
 import { IPaymentProvider } from "tenshi/payments/providers/IPaymentProvider";
 import {
@@ -37,7 +39,7 @@ import {
                        transaction with the row locked, together with its subscription; the events
                        (payment.succeeded...) are published after the commit
         confirm        read the payment again from the provider (PayPal: capture after the approval)
-        cancel         a payment that was not finished
+        cancel         a payment that was not finished (the provider is asked first: it may have been paid)
         refund         all or part of a succeeded payment
         chargeRenewal  the renewal of a subscription with its saved payment method
 
@@ -324,12 +326,13 @@ export class PaymentService {
     /**
      * Moves the payment [paymentId] to [state.status] (no change when it is already there). Throws
      * PaymentError("invalid_transition") when the state machine does not allow it. A provider that
-     * reports another amount than ours never makes the payment succeed (it fails as amount_mismatch).
+     * reports another amount than ours never makes the payment succeed (it fails as amount_mismatch, and the platform is told: money came in).
+     * [confirmedByProvider]: a signed webhook or the reconciliation says it, so a payment that was closed and turns out paid is delivered
+     * (the safety net of PaymentStateMachine.ts). Nobody else passes it.
      */
-    async applyStatus(paymentId: number, state: ProviderPaymentState, context: EventContext = systemContext()): Promise<{ payment: Payment; changed: boolean }> {
+    async applyStatus(paymentId: number, state: ProviderPaymentState, context: EventContext = systemContext(),
+                      { confirmedByProvider = false }: { confirmedByProvider?: boolean } = {}): Promise<{ payment: Payment; changed: boolean }> {
         const events = new PendingEvents();
-        // The subscription a provider made for a trial that was rejected (it was taken meanwhile): ended after the commit
-        let rejectedProviderSubscription: { provider: string; id: string } | null = null;
         const outcome = await withTransaction(async (manager) => {
             const payment = await this.payments.lockPayment(paymentId, manager);
             if (!payment) throw new PaymentError("not_found", `The payment ${paymentId} does not exist`);
@@ -337,14 +340,26 @@ export class PaymentService {
             let reason = state.failureReason ?? null;
             // The same state again (providers repeat their events): nothing to do
             if (target === payment.status) return { payment, changed: false };
+            if (target === "failed" && state.mayRetry && payment.flow !== "direct" && (payment.status === "pending" || payment.status === "requires_action")) {
+                // Only this try failed: the page is still open and takes another card, so the payment stays open with the reason of the last try
+                payment.status = "pending";
+                payment.failure_reason = reason ? String(reason).slice(0, 500) : payment.failure_reason;
+                return { payment: await this.payments.savePayment(payment, manager), changed: false };
+            }
+            const closedBefore = payment.status === "failed" || payment.status === "canceled";
 
             const amountDiffers = state.amount !== undefined && state.amount !== null && Number(state.amount) !== Number(payment.amount);
             const currencyDiffers = Boolean(state.currency) && String(state.currency).toUpperCase() !== payment.currency;
             if (target === "succeeded" && (amountDiffers || currencyDiffers)) {
+                // Told once, however many times the provider says it
+                if (payment.failure_reason === "amount_mismatch") return { payment, changed: false };
+                tellPlatform("applyStatus", "PaymentService", `The payment ${payment.id} (${payment.reference}) was paid with another amount at ${payment.provider}: ${state.amount ?? "?"} ${state.currency ?? ""} instead of ` +
+                    `${payment.amount} ${payment.currency}. Nothing was delivered: check it there and refund it`);
+                if (closedBefore) return { payment: await this.payments.savePayment({ ...payment, failure_reason: "amount_mismatch" }, manager), changed: false };
                 target = "failed";
                 reason = "amount_mismatch";
             }
-            assertTransition(payment.status, target);
+            assertTransition(payment.status, target, confirmedByProvider);
             // The number of the receipt is taken before anything is read: see ReceiptService.reserveNumber
             const reservedReceipt = target === "succeeded" && Number(payment.amount) > 0 ? await this.receipts.reserveNumber(manager) : null;
 
@@ -352,8 +367,8 @@ export class PaymentService {
             payment.status = target;
             if (target === "failed" || target === "canceled" || target === "unknown") {
                 payment.failure_reason = reason ? String(reason).slice(0, 500) : payment.failure_reason;
-            } else if (wasUnknown) {
-                // The provider answered after all: the reason it was unknown no longer applies
+            } else if (wasUnknown || target === "succeeded") {
+                // The provider answered after all, or another card paid it: the reason it was unknown (or of the last try) no longer applies
                 payment.failure_reason = null;
             }
             if (target === "succeeded") payment.succeeded_at = new Date();
@@ -383,12 +398,13 @@ export class PaymentService {
                         saved = await this.payments.savePayment(saved, manager);
                         events.addAll(trial.events);
                     } else if (state.providerSubscriptionId) {
-                        rejectedProviderSubscription = { provider: saved.provider, id: state.providerSubscriptionId };
+                        // The trial was taken meanwhile: the customer must not be charged by a subscription that Tenshi never opened
+                        await this.subscriptions.endings.require(saved.provider, state.providerSubscriptionId, null, manager);
                     }
                 }
                 if (saved.purpose === "subscription" || saved.purpose === "renewal" || saved.purpose === "change") {
                     const applied = await this.subscriptions.applySucceededPayment(saved, manager,
-                        { paymentMethodRef: methodRef, providerSubscriptionId: state.providerSubscriptionId }, context);
+                        { paymentMethodRef: methodRef, providerSubscriptionId: state.providerSubscriptionId, closedBefore }, context);
                     if (applied.subscription && saved.subscription_id !== applied.subscription.id) {
                         saved.subscription_id = applied.subscription.id;
                         saved = await this.payments.savePayment(saved, manager);
@@ -404,23 +420,30 @@ export class PaymentService {
                 events.add("payment.failed", { ...paymentEvent(saved, context), reason: saved.failure_reason });
                 events.addAll(await this.subscriptions.applyFailedRenewal(saved, manager, context));
             }
+            // A payment nobody will make (canceled by its owner, or it expired): the change it was for waits for nothing, and blocks nobody
+            if (target === "canceled") await this.subscriptions.releaseChangeOf(saved, manager);
             return { payment: saved, changed: true };
         });
         await events.publish();
-        if (outcome.changed && outcome.payment.purpose === "change" && outcome.payment.status === "succeeded" && outcome.payment.subscription_id) {
-            // An upgrade was paid: a subscription the provider renews by itself must not go on charging the old price (PayPal: ended there)
-            await (await this.subscriptions.releaseProviderForChange(outcome.payment.subscription_id, outcome.payment.id, context)).publish();
-        }
-        if (outcome.changed && state.providerSubscriptionId && outcome.payment.status === "succeeded" && outcome.payment.subscription_id) {
-            // A coupon redeemed while the checkout of the provider was open: its subscription would charge the full price next time
-            await (await this.subscriptions.releaseProviderForDiscount(await this.subscriptions.find(outcome.payment.subscription_id), context)).publish();
-        }
-        if (rejectedProviderSubscription !== null) {
-            const rejected = rejectedProviderSubscription as { provider: string; id: string };
-            // Best effort: the customer must not be charged by a subscription that Tenshi never opened
-            await this.provider(rejected.provider).cancelSubscription?.(rejected.id).catch(() => undefined);
+        if (outcome.changed && outcome.payment.status === "succeeded") {
+            // The provider is told after the commit (never an HTTP call inside a transaction, the one of a manual approval included)
+            const told = () => this.tellProvider(outcome.payment, Boolean(state.providerSubscriptionId), context);
+            if (!runAfterCommit(told)) await told();
         }
         return outcome;
+    }
+
+    /** What the provider that renews by itself must know of a payment that succeeded: the new price of a change, or that the next charge costs less than its own. */
+    private async tellProvider(payment: Payment, openedSubscription: boolean, context: EventContext): Promise<void> {
+        if (!payment.subscription_id) return;
+        if (payment.purpose === "change") {
+            // An upgrade was paid: a subscription the provider renews by itself must not go on charging the old price (PayPal: ended there)
+            await (await this.subscriptions.releaseProviderForChange(payment.subscription_id, payment.id, context)).publish();
+        }
+        if (openedSubscription) {
+            // A coupon redeemed while the checkout of the provider was open: its subscription would charge the full price next time
+            await (await this.subscriptions.releaseProviderForDiscount(await this.subscriptions.find(payment.subscription_id), context)).publish();
+        }
     }
 
     //*************************************** */
@@ -488,7 +511,44 @@ export class PaymentService {
         return (await this.applyStatus(payment.id, state, context)).payment;
     }
 
-    /** Cancels a payment that was not finished (the provider is told when it can be). */
+    /**
+     * Closes a payment at its provider before Tenshi closes it, and answers what it became: [reason] canceled when nobody paid it, or what
+     * the provider says when it cannot be canceled any more (it was charged at this moment). Not clear (no answer, or the provider will not
+     * cancel it and it still waits) is "unknown": the reconciliation asks again, and money that came in is never closed as canceled. A
+     * provider with nothing to cancel (PayPal orders, Tilopay) is read too: its page could have been paid. One that was turned off cannot be
+     * asked: the payment is closed.
+     */
+    private async closeAtProvider(payment: Payment, reason: string): Promise<ProviderPaymentState> {
+        const canceled: ProviderPaymentState = { status: "canceled", failureReason: reason };
+        if (!payment.provider_payment_id) return canceled;
+        const id = payment.provider_payment_id;
+        let provider: IPaymentProvider;
+        try {
+            provider = this.provider(payment.provider);
+        } catch {
+            return canceled;
+        }
+        let refused = false;
+        await Promise.resolve().then(() => provider.cancelPayment(id)).catch(() => { refused = true; });
+        try {
+            const now = await provider.retrievePayment(id, payment.reference);
+            if (now.status === "succeeded" || now.status === "canceled") return now.status === "succeeded" ? now : canceled;
+            if (now.status === "failed" && !now.mayRetry) return now;
+            return refused ? { status: "unknown", failureReason: "cancel_not_confirmed" } : canceled;
+        } catch {
+            return { status: "unknown", failureReason: "cancel_not_confirmed" };
+        }
+    }
+
+    /**
+     * Closes [payment] for good when nobody paid it ([reason]: canceled_by_user, abandoned): see closeAtProvider. The answer is the payment as
+     * it is now: canceled, succeeded (it had been paid) or unknown (the reconciliation finishes it).
+     */
+    async close(payment: Payment, reason: string, context: EventContext = systemContext()): Promise<{ payment: Payment; changed: boolean }> {
+        return this.applyStatus(payment.id, await this.closeAtProvider(payment, reason), context);
+    }
+
+    /** Cancels a payment that was not finished (see close: when it had been paid, it is paid). */
     async cancel(viewer: PaymentViewer, id: number, context: EventContext = systemContext()): Promise<Payment> {
         const payment = await this.get(viewer, id);
         if (payment.status === "unknown") {
@@ -496,10 +556,7 @@ export class PaymentService {
             throw new PaymentError("invalid_transition", "The payment is being verified with the provider: it cannot be canceled now");
         }
         assertTransition(payment.status, "canceled");
-        if (payment.provider_payment_id) {
-            await this.provider(payment.provider).cancelPayment(payment.provider_payment_id).catch(() => undefined);
-        }
-        return (await this.applyStatus(payment.id, { status: "canceled", failureReason: "canceled_by_user" }, context)).payment;
+        return (await this.close(payment, "canceled_by_user", context)).payment;
     }
 
     //*************************************** */

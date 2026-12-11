@@ -2,7 +2,9 @@ import { SubscriptionChange } from "@TenshiJS/entity/BillingRecords";
 import { Subscription } from "@TenshiJS/entity/Subscription";
 import { getPrice, planCatalog } from "@TenshiJS/billing/Plans";
 import { SubscriptionContext, SubscriptionRepository } from "@TenshiJS/billing/SubscriptionRepository";
-import { nextChargeOf } from "@TenshiJS/billing/NextCharge";
+import { NextCharge, nextChargeOf } from "@TenshiJS/billing/NextCharge";
+import { renewsAutomatically } from "@TenshiJS/billing/RetrySchedule";
+import { PaymentProviderFactory } from "@TenshiJS/payments/PaymentProviderFactory";
 import { scheduledChangePaid } from "@TenshiJS/billing/PaidAhead";
 import { chargedSeats, periodTotal } from "@TenshiJS/billing/SeatPricing";
 import { subscriptionToResponse } from "@TenshiJS/builtin/payments/dtos/PaymentDTO";
@@ -37,16 +39,37 @@ export async function scheduledChangeOf(subscription: Subscription, language: La
 /**
  * What POST /me/subscription/renew charges for the next period, as GET /me/subscription shows it (subscription.next_charge): the price of the next
  * period (the downgrade's, when one waits), its plan, the list price and what the coupon and the credit of the owner take off, and the total.
- * null when nobody asks the customer for it: the subscription ends at the period end, its price is a lifetime one (or it has none), or the
- * provider renews it by itself (the provider charges, and says how much).
+ * charged_by says who charges it: "provider" (it renews by itself, at its full price: it knows no coupon and no credit), "saved_method" (Tenshi,
+ * with the saved card) or "customer" (it pays by hand). null when there is no next charge (the subscription ends at the period end, its price is a
+ * lifetime one or it has none), or when the provider renews one that has no price here: nobody here knows how much that is.
  */
 export async function nextChargeToResponse(subscription: Subscription): Promise<Record<string, unknown> | null> {
-    if (subscription.cancel_at_period_end || subscription.provider_subscription_id) return null;
+    if (subscription.cancel_at_period_end) return null;
+    const byProvider = Boolean(subscription.provider_subscription_id);
+    if (byProvider && !(await getPrice(subscription.price_id))) return null;
     const next = await nextChargeOf(subscription);
     if (!next || next.price.type === "lifetime" || next.amount <= 0) return null;
     return {
         price_id: next.price.id, plan_code: next.planCode, quantity: next.quantity, amount: next.amount, discount: next.discount, credit: next.credit, total: next.total,
         total_display: toDecimalString(next.total, next.currency), currency: next.currency, interval: next.price.interval, interval_count: next.price.intervalCount,
+        charged_by: byProvider ? "provider" : renewsAutomatically(subscription, provider => PaymentProviderFactory.canChargeRecurring(provider)) ? "saved_method" : "customer",
+    };
+}
+
+/** GET /me/subscription/quote: the numbers of a purchase before it is made. [period]: the time it pays (with a trial, the first one after it). */
+export function purchaseQuoteToResponse(charge: NextCharge, { renewsCurrent, trial, period }: {
+    renewsCurrent: boolean; trial: { days: number; ends: Date } | null; period: { start: Date; end: Date };
+}): Record<string, unknown> {
+    const { price, currency } = charge;
+    const text = (amount: number) => toDecimalString(amount, currency);
+    // A free trial charges nothing today: its first charge comes when it ends
+    const total = trial ? 0 : charge.total;
+    return {
+        plan_code: charge.planCode, price_id: price.id, currency, unit_amount: price.amount, unit_amount_display: text(price.amount), quantity: charge.quantity,
+        subtotal: charge.amount, subtotal_display: text(charge.amount), discount: charge.discount, discount_display: text(charge.discount), coupon_code: charge.couponCode,
+        credit: charge.credit, credit_display: text(charge.credit), total, total_display: text(total), renews_current: renewsCurrent,
+        period_start: period.start.toISOString(), period_end: price.type === "lifetime" ? null : period.end.toISOString(),
+        trial: trial ? { days: trial.days, first_charge_at: trial.ends.toISOString(), first_charge: charge.total, first_charge_display: text(charge.total) } : null,
     };
 }
 
@@ -96,6 +119,11 @@ export function changeToResponse(change: SubscriptionChange): Record<string, unk
         added_seats_until: change.added_seats_until ? new Date(change.added_seats_until).toISOString() : null,
         payment_id: change.payment_id, created_date: change.created_date,
     };
+}
+
+/** GET /me/subscription owner_credit: the credit of the owner in each currency (ADR 0033). */
+export function ownerCreditToResponse(credits: Array<{ currency: string; amount: number }>): Array<Record<string, unknown>> {
+    return credits.map(({ currency, amount }) => ({ currency, amount, amount_display: toDecimalString(amount, currency) }));
 }
 
 /** The quote of a change of plan (B1): the numbers the screen shows before the change. Amounts in minor units plus a text for people. */

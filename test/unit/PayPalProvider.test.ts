@@ -330,4 +330,26 @@ describe('PayPalProvider: RENEWAL manual or automatic', () => {
         expect((await paypal.parseWebhook(event('BILLING.SUBSCRIPTION.PAYMENT.FAILED', { id: 'I-SUB-1' })))[0]).toMatchObject({ kind: 'subscription_failed', providerSubscriptionId: 'I-SUB-1' });
         expect((await paypal.parseWebhook(event('BILLING.SUBSCRIPTION.CANCELLED', { id: 'I-SUB-1' })))[0]).toMatchObject({ kind: 'subscription_canceled', providerSubscriptionId: 'I-SUB-1' });
     });
+
+    it('2.1v, a subscription PayPal does not have is a cancel that worked; a renewal whose webhook never came is read from its transactions', async () => {
+        const since = new Date('2026-12-09T00:00:00Z');
+        const held = (status: string, extra: Record<string, unknown> = {}) => ({ body: { id: 'I-SUB-1', status, ...extra } });
+        const sale = { id: 'SALE-1', status: 'COMPLETED', amount_with_breakdown: { gross_amount: { value: '7.00', currency_code: 'USD' } } };
+        const { paypal, calls } = provider([
+            TOKEN, { status: 404, body: { name: 'RESOURCE_NOT_FOUND' } },
+            held('ACTIVE'), { body: { transactions: [{ id: 'SALE-0', status: 'DECLINED' }, sale] } },
+            held('ACTIVE'), { body: {} },
+            held('SUSPENDED', { billing_info: { failed_payments_count: 1 } }), { body: { transactions: [] } },
+            held('CANCELLED'), { status: 404, body: { name: 'RESOURCE_NOT_FOUND' } },
+        ], { RENEWAL: 'automatic' }, { now: Date.parse('2026-12-10T00:00:00Z') });
+        await expect(paypal.cancelSubscription('I-SUB-1')).resolves.toBeUndefined();
+        expect(await paypal.subscriptionNews('I-SUB-1', since)).toEqual([expect.objectContaining({
+            kind: 'subscription_renewed', providerSubscriptionId: 'I-SUB-1', chargeId: 'SALE-1', amount: 700, currency: 'USD', mayBeOpeningCharge: true })]);
+        expect(calls[3].url).toContain('/v1/billing/subscriptions/I-SUB-1/transactions?start_time=2026-12-09T00%3A00%3A00.000Z&end_time=2026-12-10T00%3A00%3A00.000Z');
+        expect(await paypal.subscriptionNews('I-SUB-1', since)).toEqual([]);
+        expect(await paypal.subscriptionNews('I-SUB-1', since)).toEqual([expect.objectContaining({ kind: 'subscription_failed' })]);
+        const ended = [expect.objectContaining({ kind: 'subscription_canceled', providerSubscriptionId: 'I-SUB-1' })];
+        expect(await paypal.subscriptionNews('I-SUB-1', since)).toEqual(ended);
+        expect(await paypal.subscriptionNews('I-SUB-1', since)).toEqual(ended);
+    });
 });

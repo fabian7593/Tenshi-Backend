@@ -4,6 +4,7 @@ import { PaymentProof } from "tenshi/entity/PaymentProof";
 import { EventContext } from "tenshi/events/TenshiEvents";
 import { systemContext } from "tenshi/events/EventContext";
 import { withTransaction } from "tenshi/persistance/Transaction";
+import { runWithTenant, withoutTenant } from "tenshi/tenancy/TenantContext";
 import { randomToken } from "tenshi/security/randomTokens";
 import { getFileStorage } from "tenshi/services/FileStorage/FileStorageFactory";
 import { FileDownload, safeFileName } from "tenshi/services/FileStorage/IFileStorage";
@@ -83,14 +84,18 @@ export class ManualPaymentService {
 
     private async decide(adminId: string, paymentId: number, review: "approved" | "rejected", note: string | null,
                          state: { status: "succeeded" | "failed"; failureReason?: string }, context: EventContext): Promise<Payment> {
-        return withTransaction(async (manager) => {
+        // The platform decides without being inside any company, and what the payment bought (a plan, a renewal, a change) is of the company that
+        // pays: everything runs in that company, as the webhooks do. Who may decide is checked by the route (payment_review)
+        const asked = await withoutTenant("manual payment review", () => this.service.payments.findPayment(paymentId));
+        if (!asked) throw new PaymentError("not_found", "The payment does not exist");
+        return runWithTenant(asked.organization_id ?? null, () => withTransaction(async (manager) => {
             const locked = await this.service.payments.lockPayment(paymentId, manager);
             if (!locked) throw new PaymentError("not_found", "The payment does not exist");
             const payment = await this.waitingManual(locked);
             await this.proofs.review(payment.id, review, adminId, note, manager);
             // Inside the same transaction (a savepoint of it); its events wait for the commit
             return (await this.service.applyStatus(payment.id, state, context)).payment;
-        });
+        }));
     }
 
     async proofsOf(viewer: PaymentViewer, paymentId: number): Promise<PaymentProof[]> {

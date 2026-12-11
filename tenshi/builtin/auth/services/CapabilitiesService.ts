@@ -60,7 +60,8 @@ export interface Capabilities {
         sub_account_billing: "parent" | "each";
     };
     /**
-     * What a web needs to build the billing screens (null when the module billing is off): trial_payment_method is the live
+     * What a web needs to build the billing screens (null when the module billing is off): timezone is the live PLANS.TIMEZONE, the one the
+     * emails and the receipts write their dates with; trial_payment_method is the live
      * PLANS.TRIAL_PAYMENT_METHOD, "end" (the trial starts with no card) or "start" (the checkout saves a card first); renewal_notice_days is
      * PLANS.RENEWAL_NOTICE_DAYS (0 = no notice to pay the next period); paypal_renewal is PAYMENTS.PROVIDERS.PAYPAL.RENEWAL ("manual" or
      * "automatic") while PayPal is on, null when it is not; cancel_reasons are the reasons POST /me/subscription/cancel accepts (CANCEL_REASONS), in the
@@ -68,6 +69,8 @@ export interface Capabilities {
  * the receipt of a manual payment (PAYMENTS.PROOF_MAX_MB, live), so the web checks the file before it uploads it.
      */
     billing: {
+        /** The time zone of the billing dates (PLANS.TIMEZONE, an IANA name): a web writes them with it, not with the one of its server */
+        timezone: string;
         trial_payment_method: "end" | "start"; renewal_notice_days: number; paypal_renewal: "manual" | "automatic" | null; cancel_reasons: string[];
         /** The largest receipt of a manual payment, in bytes (PAYMENTS.PROOF_MAX_MB * 1 MiB): the web checks the file before it uploads it */
         proof_max_bytes: number;
@@ -129,6 +132,7 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
             sub_account_billing: config.TENANCY.SUB_ACCOUNT_BILLING === "each" ? "each" : "parent",
         },
         billing: isModuleActive("billing") ? {
+            timezone: config.PLANS.TIMEZONE,
             trial_payment_method: config.PLANS.TRIAL_PAYMENT_METHOD,
             renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS,
             paypal_renewal: isModuleActive("payments") && config.PAYMENTS.PROVIDERS.PAYPAL?.ENABLED === true ? (config.PAYMENTS.PROVIDERS.PAYPAL.RENEWAL === "automatic" ? "automatic" : "manual") : null,

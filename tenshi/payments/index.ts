@@ -51,14 +51,15 @@ export function paymentServices(): PaymentServices {
         });
         const coupons = new CouponService();
         const payments = new PaymentService(undefined, undefined, subscriptions);
+        const webhooks = new PaymentWebhookService(payments);
         services = {
             coupons,
             changes: new PlanChangeService(subscriptions),
             payments,
             subscriptions,
-            webhooks: new PaymentWebhookService(payments),
+            webhooks,
             manual: new ManualPaymentService(payments),
-            maintenance: new PaymentMaintenance(payments, coupons),
+            maintenance: new PaymentMaintenance(payments, coupons, webhooks),
             quotas: new QuotaService(undefined, (userId) => subscriptions.planCodeOf(userId), async (userId) => (await subscriptions.planOf(userId)).quantity),
         };
     }
@@ -94,7 +95,12 @@ export function registerBilling(): void {
 /** The scheduled work of billing (jobs tenshi:subscriptions and tenshi:payments-reconcile). */
 export async function runSubscriptionMaintenance(now: Date = new Date()) {
     // B1, multi-tenant: a job reaches every organization on purpose; each subscription then runs in its own
-    const { result, events } = await withoutTenant("billing maintenance", () => paymentServices().subscriptions.runMaintenance(now));
+    const { result, events } = await withoutTenant("billing maintenance", async () => {
+        const { maintenance, subscriptions } = paymentServices();
+        // What a silent provider knows comes first: a subscription it renewed is not late
+        await maintenance.askSilentProviders(now);
+        return subscriptions.runMaintenance(now);
+    });
     await events.publish();
     return result;
 }

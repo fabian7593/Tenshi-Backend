@@ -36,8 +36,8 @@ export class PaymentRepository extends GenericRepository {
         return rows.length > 0 ? Object.assign(new Payment(), rows[0], { amount: Number(rows[0].amount), amount_refunded: Number(rows[0].amount_refunded) }) : null;
     }
 
-    async findByIdempotencyKey(key: string): Promise<Payment | null> {
-        return (await this.target()).findOne(Payment, { where: { idempotency_key: key } });
+    async findByIdempotencyKey(key: string, manager?: EntityManager): Promise<Payment | null> {
+        return (await this.target(manager)).findOne(Payment, { where: { idempotency_key: key } });
     }
 
     /** The payment of a provider by its id there, or by our reference (some providers only send that back). */
@@ -75,6 +75,18 @@ export class PaymentRepository extends GenericRepository {
         const rows = await manager.query(
             "SELECT * FROM payments WHERE status IN ('pending', 'requires_action') AND provider <> 'manual' AND provider_payment_id IS NOT NULL " +
             "AND created_date > ? AND created_date <= ? ORDER BY id LIMIT ?", [newerThan, olderThan, limit]);
+        return rows.map((row: any) => Object.assign(new Payment(), row, { amount: Number(row.amount), amount_refunded: Number(row.amount_refunded) }));
+    }
+
+    /**
+     * The payments of a page of a provider (never a direct charge, nor a manual one) that were closed without being paid between [from] and
+     * [to]. Only the ones made after a week before [notBefore] (when a payment nobody finishes expires): the index reads those, never every closed one.
+     */
+    async closedBetween(from: Date, to: Date, notBefore: Date, limit: number = 200): Promise<Payment[]> {
+        const manager = await this.target();
+        const rows = await manager.query(
+            "SELECT * FROM payments WHERE status IN ('failed', 'canceled') AND flow <> 'direct' AND provider <> 'manual' AND provider_payment_id IS NOT NULL " +
+            "AND created_date > ? AND updated_date > ? AND updated_date <= ? ORDER BY id DESC LIMIT ?", [new Date(notBefore.getTime() - 7 * 86_400_000), from, to, limit]);
         return rows.map((row: any) => Object.assign(new Payment(), row, { amount: Number(row.amount), amount_refunded: Number(row.amount_refunded) }));
     }
 

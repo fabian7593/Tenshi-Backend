@@ -102,6 +102,10 @@ export class SubscriptionChange {
   @Column({ type: "datetime", nullable: true, default: null })
   added_seats_until: Date | null;
 
+  /** The last row of period_payments its credit counted: what was paid after it (a renewal, while it waited for its own payment) is given back apart */
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  paid_up_to: number | null;
+
   /** upgrade or downgrade */
   @Column({ type: "varchar", length: 20 })
   kind: string;
@@ -244,6 +248,87 @@ export class SubscriptionFreeCharge {
 
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
+
+  @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
+  created_date: Date;
+
+  @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP", onUpdate: "CURRENT_TIMESTAMP" })
+  updated_date: Date;
+}
+
+/**
+ * What was really paid for a period of a subscription (table period_payments, ADR 0033): one row when a period is paid (a purchase, a renewal,
+ * a change of plan, a charge of 0), and one more for the seats added in the middle of it (period_payment_id: the row of its period). A change
+ * of plan gives back the part that was not used of THIS, never of the list price (tenshi/billing/PaidPeriods.ts).
+ */
+@Entity("period_payments")
+@Index("IDX_period_payments_subscription", ["subscription_id"])
+export class PeriodPayment {
+  @PrimaryGeneratedColumn({ type: "int", unsigned: true })
+  id: number;
+
+  @Column({ type: "int", unsigned: true })
+  subscription_id: number;
+
+  /** null: the row of the period itself; otherwise seats added to the period of that row */
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  period_payment_id: number | null;
+
+  /** The payment that paid it: what it refunds was not paid. null: nothing was charged (the credit covered it, or it was too small to charge) */
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  payment_id: number | null;
+
+  /** What it is worth at the list price, in minor units */
+  @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
+  amount: number;
+
+  /** What was paid for it: the charge plus the credit of the owner it used */
+  @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
+  paid: number;
+
+  @Column({ type: "datetime" })
+  period_start: Date;
+
+  @Column({ type: "datetime" })
+  period_end: Date;
+
+  @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
+  created_date: Date;
+
+  @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP", onUpdate: "CURRENT_TIMESTAMP" })
+  updated_date: Date;
+}
+
+/**
+ * A subscription of a provider (Stripe, PayPal) that must not charge any more (table provider_subscription_endings, ADR 0033): written in the
+ * transaction that ends or replaces it in Tenshi, and asked to the provider after the commit and by the maintenance until it confirms (ended_at).
+ */
+@Entity("provider_subscription_endings")
+@Index("IDX_provider_endings_subscription", ["provider", "provider_subscription_id"], { unique: true })
+@Index("IDX_provider_endings_open", ["ended_at"])
+export class ProviderSubscriptionEnding {
+  @PrimaryGeneratedColumn({ type: "int", unsigned: true })
+  id: number;
+
+  @Column({ type: "varchar", length: 30 })
+  provider: string;
+
+  @Column({ type: "varchar", length: 255 })
+  provider_subscription_id: string;
+
+  /** The subscription of Tenshi it renewed (a charge that still arrives is its owner's); null: a checkout that never opened one */
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  subscription_id: number | null;
+
+  /** When the provider confirmed it; null: not yet */
+  @Column({ type: "datetime", nullable: true, default: null })
+  ended_at: Date | null;
+
+  @Column({ type: "int", unsigned: true, default: 0 })
+  attempts: number;
+
+  @Column({ type: "varchar", length: 500, nullable: true, default: null })
+  last_error: string | null;
 
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
   created_date: Date;

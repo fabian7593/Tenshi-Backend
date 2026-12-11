@@ -137,6 +137,11 @@ describeWithDb('e2e: the free trial asks for the card at the start or at the end
         const again = await subscribe('twice', { flow: 'direct', payment_method_token: FAKE_TOKENS.SUCCESS }, key);
         expect(again.body.data.payment.id).toBe(first.body.data.payment.id);
         expect((await paymentsOf('twice')).filter(payment => payment.purpose === 'trial_setup')).toHaveLength(1);
+        // 2.1v: that key made a payment of 0, so it never starts a free period: not here, and not in /renew
+        expect(again.body.data.subscription).toEqual(expect.objectContaining({ status: 'trialing', current_period_end: first.body.data.subscription.current_period_end }));
+        const renewed = await api().post('/me/subscription/renew').set(as('twice')).set('Idempotency-Key', key).send({ provider: 'fake', flow: 'direct', payment_method_token: FAKE_TOKENS.SUCCESS });
+        expect(renewed.status).toBe(422);
+        expect((await subscriptionOf('twice')).status).toBe('trialing');
 
         // The trial ends: the job charges the saved method; the plan is active and paid
         const id = await endTrialNow('paid');

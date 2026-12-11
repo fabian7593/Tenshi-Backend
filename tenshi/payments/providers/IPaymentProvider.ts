@@ -49,7 +49,10 @@ export interface IPaymentProvider {
      */
     confirmPayment(providerPaymentId: string, reference: string): Promise<ProviderPaymentState>;
 
-    /** Cancels a payment that was not completed (when the provider can; otherwise it does nothing). */
+    /**
+     * Cancels a payment that was not completed (when the provider can; otherwise it does nothing: the caller reads the payment again before
+     * it closes it). A payment the provider will not cancel (it was paid meanwhile) throws.
+     */
     cancelPayment(providerPaymentId: string): Promise<void>;
 
     /** Refunds [input.amount] (all, or part when partialRefunds). */
@@ -91,8 +94,18 @@ export interface IPaymentProvider {
     /** Forgets a saved payment method at the provider (best effort; the caller logs a failure). Only providers that hold one for Tenshi. */
     removePaymentMethod?(paymentMethodRef: string): Promise<void>;
 
-    /** Ends a subscription the provider renews by itself (only with capabilities().subscriptions). */
+    /**
+     * Ends a subscription the provider renews by itself (only with capabilities().subscriptions). One that is already over there, or that
+     * the provider does not have (404), is a success: the caller wants no more charges, and there will be none.
+     */
     cancelSubscription?(providerSubscriptionId: string): Promise<void>;
+
+    /**
+     * ADR 0033. What the provider would have told since [since] about a subscription it renews, for one whose webhook never came: its renewal
+     * (paid), its failure, or that it ended. The same events parseWebhook answers, with the same chargeId (so a webhook that arrives later
+     * changes nothing). Empty: nothing new yet.
+     */
+    subscriptionNews?(providerSubscriptionId: string, since: Date): Promise<ProviderWebhookEvent[]>;
 
     /**
      * Stops the charges of a subscription the provider renews by itself WITHOUT ending it now: it ends when its current period (or

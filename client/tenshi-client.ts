@@ -561,6 +561,7 @@ export interface MySubscription {
     subscription: CurrentSubscription | null;
     seats: SeatUse | null;
     trial_available: boolean;
+    owner_credit: Array<{ currency: string; amount: number; amount_display: string }>;
     complimentary: boolean;
     covered_by_agency: boolean;
 }
@@ -627,7 +628,7 @@ export interface CurrentSubscription {
     ends_at: string | null;
     created_date: string;
     price: { price_id: number; amount: number; amount_display: string; per_seat: boolean; total: number; total_display: string; currency: string; type: string; interval: string | null; interval_count: number } | null;
-    next_charge: { price_id: number; plan_code: string; quantity: number | null; amount: number; discount: number; credit: number; total: number; total_display: string; currency: string; interval: string | null; interval_count: number } | null;
+    next_charge: { price_id: number; plan_code: string; quantity: number | null; amount: number; discount: number; credit: number; total: number; total_display: string; currency: string; interval: string | null; interval_count: number; charged_by: string } | null;
     scheduled_change: { price_id: number; plan_code: string; plan_name: string; quantity: number | null; amount: number; amount_display: string; currency: string; interval: string | null; applies_at: string } | null;
     payment_method: { brand: string; last4: string | null; type: string } | null;
 }
@@ -661,6 +662,28 @@ export interface PlanFit {
     fits: boolean;
     over: Array<PlanFitOver>;
     quantity: number;
+}
+
+export interface PurchaseQuote {
+    plan_code: string;
+    price_id: number;
+    currency: string;
+    unit_amount: number;
+    unit_amount_display: string;
+    quantity: number | null;
+    subtotal: number;
+    subtotal_display: string;
+    discount: number;
+    discount_display: string;
+    coupon_code: string | null;
+    credit: number;
+    credit_display: string;
+    total: number;
+    total_display: string;
+    renews_current: boolean;
+    period_start: string;
+    period_end: string | null;
+    trial: { days: number; first_charge_at: string; first_charge: number; first_charge_display: string } | null;
 }
 
 export interface ResumeResult {
@@ -1402,8 +1425,8 @@ export class TenshiClient {
     }
 
     /** What the backend offers (before the sign-in) */
-    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
-        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
+    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { timezone: string; trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
+        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { timezone: string; trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
     }
 
     /** GET /audit */
@@ -2104,6 +2127,11 @@ export class TenshiClient {
     /** Whether what the company has active fits a plan (its members and pending invitations, its client workspaces), changing nothing */
     getMeSubscriptionFit(options?: { query?: { plan_code?: string; quantity?: number } }): Promise<ApiEnvelope<PlanFit>> {
         return this.request<ApiEnvelope<PlanFit>>("GET", "/me/subscription/fit", options);
+    }
+
+    /** What buying a plan would charge now (the seats, the coupon, the credit of the owner, the free trial, the dates), changing nothing */
+    getMeSubscriptionQuote(options?: { query?: { plan_code?: string; price_id?: number; quantity?: number; coupon_code?: string } }): Promise<ApiEnvelope<PurchaseQuote>> {
+        return this.request<ApiEnvelope<PurchaseQuote>>("GET", "/me/subscription/quote", options);
     }
 
     /** Pay one more period of the current subscription (the notice "pay your next period" leads here) */

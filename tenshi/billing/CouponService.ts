@@ -55,6 +55,14 @@ export interface CouponQuote {
     };
 }
 
+/** What a coupon of the owner takes off a charge. */
+export interface CouponDiscount {
+    /** The redemption that counts one use when the charge succeeds; null: the coupon is not redeemed yet (a quote) */
+    redemptionId: number | null;
+    code: string;
+    discount: number;
+}
+
 /** One use of a redeemed coupon (the last one marks it "used"); a coupon "forever" (uses_left null) has no count. */
 export async function useCouponRedemption(redemptionId: number, manager: EntityManager): Promise<void> {
     await manager.query("UPDATE coupon_redemptions SET status = IF(uses_left <= 1, 'used', status), uses_left = uses_left - 1 " +
@@ -112,16 +120,7 @@ export class CouponService {
                 const rows = await manager.query("SELECT * FROM coupons WHERE code = ? AND is_deleted = 0 FOR UPDATE", [String(code).trim().toUpperCase()]);
                 if (rows.length === 0) throw new CouponError("not_found", "The coupon does not exist");
                 const coupon: Coupon = Object.assign(new Coupon(), rows[0]);
-                if (coupon.status !== "active" || (coupon.expires_at && new Date(coupon.expires_at) <= new Date())) {
-                    throw new CouponError("not_redeemable", "The coupon is no longer valid (archived or expired)");
-                }
-                if (coupon.max_redemptions !== null && Number(coupon.redeemed_count) >= Number(coupon.max_redemptions)) {
-                    throw new CouponError("limit_reached", "The coupon has no redemptions left");
-                }
-                const [{ used }] = await manager.query("SELECT COUNT(*) AS used FROM coupon_redemptions WHERE coupon_id = ? AND owner_id = ?", [coupon.id, owner.ownerId]);
-                if (Number(used) >= Number(coupon.max_per_owner)) {
-                    throw new CouponError("limit_reached", "You already redeemed this coupon as many times as it allows");
-                }
+                await this.assertRedeemable(coupon, owner, manager);
                 const redemption = await manager.save(CouponRedemption, Object.assign(new CouponRedemption(), {
                     coupon_id: coupon.id, owner_id: owner.ownerId, tenant_id: owner.tenantId, user_id: owner.userId,
                     uses_left: coupon.duration === "forever" ? null : coupon.duration === "repeating" ? Number(coupon.duration_periods ?? 1) : 1,
@@ -149,6 +148,29 @@ export class CouponService {
         return { redemption, coupon, created: false };
     }
 
+    /** Refuses [coupon] when [owner] cannot redeem it now: archived, expired, or used up (in total, or by this owner). */
+    private async assertRedeemable(coupon: Coupon, owner: BillingOwner, manager: EntityManager): Promise<void> {
+        if (coupon.status !== "active" || (coupon.expires_at && new Date(coupon.expires_at) <= new Date())) {
+            throw new CouponError("not_redeemable", "The coupon is no longer valid (archived or expired)");
+        }
+        if (coupon.max_redemptions !== null && Number(coupon.redeemed_count) >= Number(coupon.max_redemptions)) {
+            throw new CouponError("limit_reached", "The coupon has no redemptions left");
+        }
+        const [{ used }] = await manager.query("SELECT COUNT(*) AS used FROM coupon_redemptions WHERE coupon_id = ? AND owner_id = ?", [coupon.id, owner.ownerId]);
+        if (Number(used) >= Number(coupon.max_per_owner)) {
+            throw new CouponError("limit_reached", "You already redeemed this coupon as many times as it allows");
+        }
+    }
+
+    /** The coupon [code] when [owner] could redeem it now, with no side effect; otherwise the error redeem() would answer. */
+    private async redeemable(owner: BillingOwner, code: string): Promise<Coupon> {
+        const manager = await this.manager();
+        const coupon = await manager.findOne(Coupon, { where: { code: String(code).trim().toUpperCase(), is_deleted: false } });
+        if (!coupon) throw new CouponError("not_found", "The coupon does not exist");
+        await this.assertRedeemable(coupon, owner, manager);
+        return coupon;
+    }
+
     /** The active redemptions of an owner, newest first (its own only). */
     async redemptionsOf(ownerId: string): Promise<Array<{ redemption: CouponRedemption; coupon: Coupon | null }>> {
         const manager = await this.manager();
@@ -168,20 +190,7 @@ export class CouponService {
      */
     async quote(owner: BillingOwner, code: string,
                 target: { kind: "price"; plan: CatalogPlan; price: CatalogPrice; quantity: number | null } | { kind: "pack"; amount: number; currency: string }): Promise<CouponQuote> {
-        const manager = await this.manager();
-        const normalized = String(code).trim().toUpperCase();
-        const coupon = await manager.findOne(Coupon, { where: { code: normalized, is_deleted: false } });
-        if (!coupon) throw new CouponError("not_found", "The coupon does not exist");
-        if (coupon.status !== "active" || (coupon.expires_at && new Date(coupon.expires_at) <= new Date())) {
-            throw new CouponError("not_redeemable", "The coupon is no longer valid (archived or expired)");
-        }
-        if (coupon.max_redemptions !== null && Number(coupon.redeemed_count) >= Number(coupon.max_redemptions)) {
-            throw new CouponError("limit_reached", "The coupon has no redemptions left");
-        }
-        const [{ used }] = await manager.query("SELECT COUNT(*) AS used FROM coupon_redemptions WHERE coupon_id = ? AND owner_id = ?", [coupon.id, owner.ownerId]);
-        if (Number(used) >= Number(coupon.max_per_owner)) {
-            throw new CouponError("limit_reached", "You already redeemed this coupon as many times as it allows");
-        }
+        const coupon = await this.redeemable(owner, code);
         const amount = target.kind === "price" ? periodTotal(target.price, target.quantity) : target.amount;
         const currency = target.kind === "price" ? target.price.currency : target.currency;
         const applies = target.kind === "price" ? couponApplies(coupon, target.plan, target.price) : couponAppliesToPack(coupon);
@@ -217,16 +226,28 @@ export class CouponService {
 
     /**
      * The discount of the first active redemption of [ownerId] that applies to [plan] and [price]
-     * (the oldest first): { redemptionId, discount }, or null. It is calculated over the total of the period ([quantity]: the seats of a
+     * (the oldest first): { redemptionId, code, discount }, or null. It is calculated over the total of the period ([quantity]: the seats of a
      * per-seat price, null for the others), so an amount is taken off once, not once per seat.
      */
-    async discountFor(ownerId: string, plan: CatalogPlan, price: CatalogPrice, quantity: number | null): Promise<{ redemptionId: number; discount: number } | null> {
+    async discountFor(ownerId: string, plan: CatalogPlan, price: CatalogPrice, quantity: number | null): Promise<CouponDiscount | null> {
         for (const { redemption, coupon } of [...(await this.redemptionsOf(ownerId))].reverse()) {
             if (!coupon || redemption.status !== "active" || (redemption.uses_left !== null && Number(redemption.uses_left) <= 0)) continue;
             if (!couponApplies(coupon, plan, price)) continue;
             const discount = couponDiscount(coupon, periodTotal(price, quantity), price.currency);
-            if (discount > 0) return { redemptionId: redemption.id, discount };
+            if (discount > 0) return { redemptionId: redemption.id, code: coupon.code, discount };
         }
         return null;
+    }
+
+    /**
+     * The same as discountFor if [owner] redeemed [code] first, which is what a purchase with coupon_code does, with no side effect: the coupons
+     * it already has go first, and one that does not apply takes nothing off. A code that cannot be redeemed is refused like redeem() does.
+     */
+    async discountWith(owner: BillingOwner, code: string, plan: CatalogPlan, price: CatalogPrice, quantity: number | null): Promise<CouponDiscount | null> {
+        const coupon = await this.redeemable(owner, code);
+        const before = await this.discountFor(owner.ownerId, plan, price, quantity);
+        if (before || !couponApplies(coupon, plan, price)) return before;
+        const discount = couponDiscount(coupon, periodTotal(price, quantity), price.currency);
+        return discount > 0 ? { redemptionId: null, code: coupon.code, discount } : null;
     }
 }

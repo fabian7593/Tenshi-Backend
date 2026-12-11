@@ -218,6 +218,7 @@
     "SUBSCRIPTION_STARTED": "Follow next_action to pay; the plan starts when the payment succeeds",
     "SUBSCRIPTION_TRIAL_STARTED": "The free trial started",
     "SUBSCRIPTION_CANCELED": "The subscription will end at the end of the current period",
+    "SUBSCRIPTION_QUOTE": "What the purchase would charge (nothing was bought or charged)",
     "SUBSCRIPTION_CHANGE_QUOTE": "What the change would do (nothing was changed or charged)",
     "SUBSCRIPTION_RESUMED": "The subscription will renew as usual: the scheduled cancel was undone",
     "SUBSCRIPTION_NOTHING_TO_RESUME": "There is no subscription to resume: it does not exist or its paid period already ended. Subscribe again.",
