@@ -300,6 +300,38 @@ export class PeriodPayment {
 }
 
 /**
+ * How much of a payment became a credit of its owner (table payment_credits, ADR 0033): what it bought could not be given any more, or what it had
+ * paid was not used when another plan took its place. One row for each payment; refunding it takes that credit back (tenshi/billing/OwnerCredit.ts).
+ */
+@Entity("payment_credits")
+@Index("IDX_payment_credits_payment", ["payment_id"], { unique: true })
+export class PaymentCredit {
+  @PrimaryGeneratedColumn({ type: "int", unsigned: true })
+  id: number;
+
+  @Column({ type: "int", unsigned: true })
+  payment_id: number;
+
+  /** What went to the balance of the owner, in minor units of the currency of the payment */
+  @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
+  amount: number;
+
+  /** What a change of plan counted in its price at once (it was never in the balance, so a refund does not take it: the platform is told) */
+  @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
+  spent: number;
+
+  /** What its refunds took back from the balance (never more than the amount) */
+  @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
+  taken_back: number;
+
+  @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
+  created_date: Date;
+
+  @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP", onUpdate: "CURRENT_TIMESTAMP" })
+  updated_date: Date;
+}
+
+/**
  * A subscription of a provider (Stripe, PayPal) that must not charge any more (table provider_subscription_endings, ADR 0033): written in the
  * transaction that ends or replaces it in Tenshi, and asked to the provider after the commit and by the maintenance until it confirms (ended_at).
  */

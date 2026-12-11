@@ -68,7 +68,8 @@
     "canceled.short": "O plano {plan} continua ativo até {date}",
 
     "resumed.subject": "Seu plano {plan} continua ativo",
-    "resumed.message": "Você reativou o plano {plan}: ele não termina mais em {date} e continua como antes.",
+    "resumed.message": "O plano {plan} foi reativado: ele não termina mais em {date} e continua como antes.",
+    "resumed.byHand": "O próximo período não é cobrado automaticamente: pague na sua página de cobrança antes de {date} ou salve um cartão nela.",
 
     "ended.subject": "Seu plano {plan} terminou",
     "ended.message": "Seu plano {plan} terminou.",

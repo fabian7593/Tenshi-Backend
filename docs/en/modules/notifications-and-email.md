@@ -351,7 +351,7 @@ Ana (English, plan Pro) gets: *"Welcome aboard! Pro is yours"* and *"Thank you f
 | `POST /notification/send_test { code, language }` | The notice with sample data, with the text of today, to you |
 | Delete it | `400` `system_notification`: restore it instead. To stop the billing ones, `NOTIFICATIONS.BILLING_UPDATES_ENABLED`; each person also turns off what they do not want |
 
-**Which one do I choose: `{details}` or my own words?** Keep `{details}` when the notice talks about money or dates: Tenshi already says the right amount and day in each case. Write everything yourself when the notice always says the same, for example "your plan is still active".
+**Which one do I choose: `{details}` or my own words?** Keep `{details}` when the notice talks about money or dates: Tenshi already says the right amount and day in each case. Write everything yourself when the notice always says the same, for example "your domain works again".
 
 **A notice of your own module.** `noticeUsers` sends it as your code wrote it. To let the owner rewrite it too, declare it once with sample data, when the module loads:
 

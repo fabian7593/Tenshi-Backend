@@ -19,6 +19,7 @@ import { PlanIntentError } from "@TenshiJS/billing/PlanIntent";
       coupons: not_found 404, the others 409 (not_redeemable, limit_reached, not_applicable), all with data { reason }
       covered_by_agency 409 with data { reason } (a client workspace whose agency pays: it has nothing to buy)
       trial_not_available 409 with data { reason } (POST /me/subscription with trial: true and no trial to give: nothing is charged)
+      lifetime_plan 409 with data { reason } (POST /me/subscription and its quote: the owner already has that plan for life)
       next_period_paid 409 with data { reason: "next_period_paid" } (the next period is already paid with the new plan: undoing the downgrade, or a change of plan now that cannot be priced exactly)
       plan_over_limit 409 with data { reason: "plan_over_limit", over: [{ metric, limit, used, members?, invitations? }] } (what is active does not fit the plan: adjust first)
       complimentary 409 with data { reason: "complimentary" } (2.1p.2: renew or change a plan the platform gave: buy a plan instead, it replaces the gift)
@@ -50,6 +51,8 @@ export const PAYMENT_RULES: RuleTable[] = [
             // 2.1l.2: a client workspace covered by the subscription of its agency does not buy, change or cancel anything itself
             covered_by_agency: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_COVERED_BY_AGENCY", reason: "covered_by_agency" },
             trial_not_available: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_TRIAL_NOT_AVAILABLE", reason: "trial_not_available" },
+            // 2.1v.2: the owner already has that plan for life: there is nothing to buy, and another way to pay it would make it end
+            lifetime_plan: { status: ConstStatusJson.CONFLICT, key: "SUBSCRIPTION_LIFETIME_PLAN", reason: "lifetime_plan" },
             // The message of the error says what is blocked (the change of plan, or undoing the downgrade): both are the same refusal
             next_period_paid: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.CONFLICT, (error as SubscriptionError).message, { reason: "next_period_paid" }),
             // 2.1p: what the company has active does not fit the plan: the message says what is over, data.over the numbers of each metric

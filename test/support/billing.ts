@@ -8,6 +8,7 @@ import { DataSource } from 'typeorm';
 export async function deleteBillingRecordsOf(ds: DataSource, users: string[] | string): Promise<void> {
     const byUser = typeof users === 'string' ? { sql: 'user_id LIKE ?', params: [users] } : { sql: 'user_id IN (?)', params: [users.length > 0 ? users : ['']] };
     const subscriptions = (await ds.query(`SELECT id FROM subscriptions WHERE ${byUser.sql}`, byUser.params)).map((row: any) => row.id);
+    await ds.query(`DELETE FROM payment_credits WHERE payment_id IN (SELECT id FROM payments WHERE ${byUser.sql})`, byUser.params);
     if (subscriptions.length > 0) {
         await ds.query('DELETE FROM subscription_periods WHERE subscription_id IN (?)', [subscriptions]);
         await ds.query('DELETE FROM period_payments WHERE subscription_id IN (?)', [subscriptions]);

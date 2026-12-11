@@ -364,7 +364,7 @@ The other answers of an AI call that fails (`limit`, `structured_output`, `unava
 
 Both are industry standard: many SaaS products start the trial without a card, and many B2B products ask for it at the start; neither is a workaround. The usual numbers: asking for the card at the start gives **fewer** trials but a **much higher share** of trials that become paid; not asking gives more trials and fewer payers, and needs the notice and the grace days to do their job. If you do not know yet, start with `"end"` and look at how many trials become paid before you change.
 
-**Quote a coupon** (`GET /me/coupons/quote?code=&price_id=` or `?code=&pack_id=`). It says what a coupon would do to the first charge of a plan price or of a pack of AI credits: `price`, `discount_amount`, `total`, `currency` and the discount (`type`, `percent_off` or `amount_off`, `duration`, how many `charges` it lasts). It writes nothing: `redeemed_count` does not change and the owner does not "have" the coupon afterwards (redeem it with `POST /me/coupons/redeem`). A coupon that cannot be used answers with `data.reason`: `not_found` (`404`, also a deleted coupon), `not_redeemable` (archived or expired), `limit_reached` (no places, or the owner used it as many times as allowed) and `not_applicable` (it is for other plans or prices, an amount in another currency, a pack when the coupon is limited to plans, or a discount that would leave nothing to charge on a pack), all `409`. A coupon that is not limited to plans or prices **does** discount a pack of credits, and the purchase charges exactly what the quote said. The route has its own limit per user (30 per minute, shared with redeem) and in multi-tenant mode it needs `organization.billing`.
+**Quote a coupon** (`GET /me/coupons/quote?code=&price_id=` or `?code=&pack_id=`). It says what a coupon would do to the first charge of a plan price or of a pack of AI credits: `price`, `discount_amount`, `total`, `currency` and the discount (`type`, `percent_off` or `amount_off`, `duration`, how many `charges` it lasts). It writes nothing: `redeemed_count` does not change and the owner does not "have" the coupon afterwards (redeem it with `POST /me/coupons/redeem`). A coupon that cannot be used answers with `data.reason`: `not_found` (`404`, also a deleted coupon), `not_redeemable` (archived or expired), `limit_reached` (no places, or the owner used it as many times as allowed) and `not_applicable` (it is for other plans or prices, an amount in another currency, a pack when the coupon is limited to plans, or a discount that would leave nothing to charge on a pack), all `409`. A coupon that is not limited to plans or prices **does** discount a pack of credits, and the purchase charges exactly what the quote said. Once it is redeemed, its only use is taken and this route answers `limit_reached`: the total of the pack is then in `GET /me/credits/packs/:id/quote`. `GET /me/coupons` says what each redeemed coupon is for in `limited_to_plans`: the codes of its plans, or `null` for every plan and the packs. The route has its own limit per user (30 per minute, shared with redeem) and in multi-tenant mode it needs `organization.billing`.
 
 **Billing details** (`GET` and `PUT /me/billing_details`): the legal name, tax id, address (two lines, city, state, postal code, country in ISO 3166-1) and email that the receipts show as the buyer. They belong to the owner (the organization in multi-tenant mode, so it needs `organization.billing`). `PUT` is a partial update: a missing field keeps its value and `""` or `null` clears it; a bad field answers `400` with `data.errors`. Every change is audited as `billing_details.updated` with the **names** of the fields, never their values, and the privacy export and erase include them ([Privacy](privacy.md)). A receipt that was issued keeps the details it had; only the next ones use the new details.
 
@@ -399,7 +399,7 @@ The receipts of each payment are in the [payments guide](payments.md#32-receipts
 
 - *Stripe*: cancel asks Stripe to cancel **at the period end** (the access stays), resume undoes it, and when the period ends the subscription ends here and is ended at Stripe too (in case its cancel did not arrive).
 - *PayPal (automatic)*: PayPal can only cancel **at once**; the access stays until the period ends and Tenshi forgets the link. PayPal cannot undo that: **resume** keeps the plan, and from then on the plan is paid by hand (the notice to pay applies).
-- A provider that fails on cancel or resume changes nothing here and the answer is `502`; the owner tries again.
+- A provider that does not answer a resume changes nothing here and the answer is `502`; it is tried again. One that answers that it cannot go on leaves the renewal to Tenshi, and one that is down never blocks a cancel ([3.15](#315-the-money-always-adds-up-21v)).
 
 **The first charge of a PayPal subscription is not a renewal.** A PayPal subscription with no trial charges right when the customer approves it, and PayPal tells us with the same event it uses for every renewal. That charge is what opened the period, so it renews nothing: while an active subscription is in the first half of its period, an event the adapter marks as possibly opening is ignored (Stripe and the fake provider mark nothing, so they behave as before).
 
@@ -630,7 +630,7 @@ In multi-tenant mode the body names the company (`organization_id`) instead of t
 | `subscription.activated` (a purchase), `subscription.renewed` with `fromTrial` (a trial that became paid) | `SUBSCRIPTION_ACTIVATED` | "Your plan {plan} is active" and the next payment (amount and date) when there is one. A complimentary plan: "You have the {plan} plan", until when, and never a word about payments. |
 | `subscription.changed` | `SUBSCRIPTION_CHANGED` | An upgrade applied: the new plan from today. A downgrade scheduled: "Your plan changes to {plan} on {date}" and how to undo it. Only the seats changed (2.1r): from how many to how many, and from when. |
 | `subscription.canceled` at the end of the period | `SUBSCRIPTION_CANCELED` | "You canceled {plan}; it stays active until {date}", the plan the account moves to, and how to resume it. |
-| `subscription.resumed` | `SUBSCRIPTION_RESUMED` | "Your plan is still active". |
+| `subscription.resumed` | `SUBSCRIPTION_RESUMED` | "Your plan is still active", whoever undid the cancel. With `paidByHand` (nobody charges the next period by itself) it also says to pay it before its date, or to save a card. |
 | `subscription.expired` | `SUBSCRIPTION_ENDED` | "Your plan {plan} ended; you are now on {default plan}". Nothing was deleted. |
 | `payment.refunded` | `PAYMENT_REFUNDED` | How much was refunded, all or part, and of which payment (its receipt number, else its reference). |
 
@@ -892,6 +892,32 @@ A notice of a failure that arrives **after** that period was paid changes nothin
 
 - **A change asked on day 10 and paid on day 35, after the renewal was paid too:** the new plan starts when it is paid, and what is left of the renewal goes back to the owner as credit.
 - **Another plan took its place, the company closed, or the seats were for days that are gone:** the whole payment is credit of the owner, and an error in the log tells the platform which payment, why and how much.
+- **A renewal of Team with 2 seats, approved after the company went up to Big:** nobody goes down. The 14.00 are credit, and the company keeps Big. The same when only the seats went up, and with a purchase of the same plan at a price that is not the one of the subscription any more: a payment renews only what the subscription has now, or the downgrade that waits for the next period.
+- **Two changes asked from the same point, and both paid:** one from 2 to 10 seats and one from 2 to 4. The first one approved applies. The other started from 2 seats and there are 10 now, so its money is credit. A change applies only when the subscription is still the one it was asked for; twice "2 to 10" charges the raise once.
+- **Approved while the company is suspended:** the clock is stopped. Suspended with 12 days left and reactivated two weeks later, the period has those 12 days, and then the month that was paid. Nothing is lost and no suspended day is given away.
+
+**Another way to pay the same plan.** A customer with 20 days left of a month of 30.00 buys the same plan by the year. It is another price, so it starts now, and the 20.00 not used are credit for the next charge, as with any other plan (`renews_current: false` in the quote). Buying the **same** price again adds one more period after the one in course (`renews_current: true`). A plan **for life** has nothing left to buy: the purchase of that plan and its quote answer `409` with `data.reason: "lifetime_plan"`, whatever the price.
+
+**Canceling at the end, and undoing it, reach the provider whoever does it.** The owner, the platform (`PUT /subscriptions/:id`) and the closing of a company use the same path:
+
+| What is done | At the provider | In Tenshi |
+|---|---|---|
+| Cancel at the end of the period | It is told to stop at the end (Stripe), or it is ended now (PayPal, which has no "at the end") | It runs until the end of what was paid |
+| Undo it, and the provider goes on | It renews again | Nothing else changes |
+| Undo it, and the provider says it cannot (it already ended it) | It is left | **Tenshi renews.** The notice "your plan is still active" says that the next period is not charged by itself: pay it, or save a card |
+| Undo it, and the provider does not answer | Unknown | Nothing changes: the answer is the error of the provider, and it is tried again |
+
+So there is never a subscription that Tenshi believes alive and its provider ends.
+
+**A refund takes back the credit that payment became.** `payment_credits` keeps, for each payment, how much of it became credit. A refund of that payment takes back, in the same transaction, the smallest of three numbers: what is refunded, what became credit, and the balance the owner has left. It is the same for a refund made in Tenshi and for one the provider reports (its dashboard), and a notice that comes twice counts once.
+
+| A renewal of 56.00 that became credit | Balance before | Refunded | Balance after |
+|---|---|---|---|
+| Nothing was used | 56.00 | 56.00 | 0.00 |
+| In two parts | 56.00 | 20.00 | 36.00 |
+| 46.00 already paid something else | 10.00 | 56.00 | **0.00**, never less; the log of errors says that 46.00 were already used |
+
+What was already used is not charged again by itself: the platform reads the error and decides. The same when the credit paid a change of plan at once.
 
 **An unpaid change blocks nobody.** When its payment fails, is canceled or expires, the change is released and the owner can ask for another one. The job releases the ones that were stuck before 2.1v.
 
@@ -899,31 +925,36 @@ A notice of a failure that arrives **after** that period was paid changes nothin
 
 | If you want to... | Do this |
 |---|---|
-| Give a customer its money back | Refund the payment. What is refunded stops being credit in a later change |
+| Give a customer its money back | Refund the payment. What is refunded stops being credit, in the balance and in a later change |
 | Give a customer something for free | A coupon, or a complimentary plan ([3.11](#311-complimentary-plans-and-the-billing-emails-21p2)). Neither can be turned into credit |
 | Move a customer to another plan and keep what it paid | `POST /me/subscription/change`: the time left pays the new plan in the same charge |
 
 **A database that already had customers.** The migration `MoneyRules` writes what was paid for the periods that are not over, from the payments, the charges of 0, the changes and the recorded periods:
 
 - the period in course, minus its coupon (a refund is read from its payment);
+- the seats added in the middle of it, each raise with its own payment: one that was refunded does not come back as credit;
 - **the next ones paid early, each one with its price**: a customer who paid January on December 20 keeps the credit of both months;
 - every period of a prepaid plan that is not over;
 - nothing for a gift or a free trial, because nobody paid.
 
 The credit an older version left on a subscription that ended (there it was never used) goes to the current one **in the same currency**; without a current one it waits for the next purchase. When a provider renews that subscription, the job `tenshi:subscriptions` ends it there, because the provider would charge the full price and never use the credit. It can run again: what is written is not written twice.
 
-**What it does not do.** A payment whose value already became credit can still be refunded by hand: look at `owner_credit` first. A refund the provider has not confirmed yet does not count until it does. A lifetime plan gives nothing back when it changes. Canceling from the platform, or giving a complimentary plan, does not turn the days left into credit: refund the payment when you mean to.
+**What it does not do.** A refund does not take back the credit that was already used: the log of errors says how much, and a person decides. A refund the provider has not confirmed yet does not count until it does. A lifetime plan gives nothing back when it changes. Canceling from the platform, or giving a complimentary plan, does not turn the days left into credit: refund the payment when you mean to.
 
-Migration `MoneyRules`: the tables `period_payments` and `provider_subscription_endings` and the column `subscription_changes.paid_up_to`. It registers what was paid for the periods that are not over, moves the credit of the subscriptions that ended (see above) and deletes nothing.
+Migration `MoneyRules`: the tables `period_payments`, `payment_credits` and `provider_subscription_endings` and the column `subscription_changes.paid_up_to`. It registers what was paid for the periods that are not over, moves the credit of the subscriptions that ended (see above) and deletes nothing.
 
 | File | What to look at |
 |------|-----------------|
 | `test/e2e/MoneyAtTheProvider.e2e.test.ts` | a declined card and then one that pays in the same page, what cannot be delivered is credit, the provider stops charging in every ending, and is asked until it confirms |
+| `test/e2e/MoneyLatePayments.e2e.test.ts` | the renewal paid after the company went up, two changes paid from the same point, a payment approved during a suspension |
+| `test/e2e/MoneyCancelAtTheProvider.e2e.test.ts` | canceling at the end and undoing it, by the owner, the platform and the closing: what the provider is told, and who renews when it cannot |
+| `test/e2e/MoneyFormsAndRefunds.e2e.test.ts` | another way to pay the same plan, a plan for life, and the refund of a payment that became credit (in Tenshi, from the provider, twice, at the same moment) |
 | `test/e2e/MoneyOfTheOwner.e2e.test.ts` | the credit with a coupon, a refund, seats and credit used; a change paid late; the credit that moves with the owner; twenty small raises; the unpaid change; the manual payments the platform decides |
 | `test/e2e/PurchaseQuote.e2e.test.ts` | the quote and the payment of the purchase with the same number (seats, coupon, credit, trial, another currency), the same errors, and `next_charge` when the provider renews |
 | `test/e2e/MoneyRulesMigration.e2e.test.ts` | the rows an older version did not write, rebuilt by the migration exactly as the code writes them, and its credit moved once |
 | `test/e2e/MoneyRenewals.e2e.test.ts` | the period and its payment together, canceling a payment that was charged, the renewals of the provider, its dates, the late notice of a failure |
 | `test/unit/PaidPeriods.test.ts` | what was paid for a period and what is left of it |
+| `test/unit/PaymentEffect.test.ts` | what a payment does when it arrives: it starts, renews or replaces the subscription, or it is credit |
 
 ## 4. Why it was built this way
 

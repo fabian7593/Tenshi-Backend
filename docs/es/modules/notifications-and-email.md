@@ -352,7 +352,7 @@ Ana (español, plan Pro) recibe: *«¡Listo! Pro es tuyo»* y *«Gracias por con
 | `POST /notification/send_test { code, language }` | El aviso con datos de ejemplo y el texto de hoy, para ti |
 | Borrarlo | `400` `system_notification`: restáuralo. Para apagar los de facturación, `NOTIFICATIONS.BILLING_UPDATES_ENABLED`; además cada persona apaga lo que no quiere |
 
-**¿Cuál elijo: `{details}` o mis propias palabras?** Deja `{details}` cuando el aviso habla de dinero o de fechas: Tenshi ya dice el monto y el día correctos en cada caso. Escríbelo todo tú cuando el aviso siempre dice lo mismo, por ejemplo «tu plan sigue activo».
+**¿Cuál elijo: `{details}` o mis propias palabras?** Deja `{details}` cuando el aviso habla de dinero o de fechas: Tenshi ya dice el monto y el día correctos en cada caso. Escríbelo todo tú cuando el aviso siempre dice lo mismo, por ejemplo «tu dominio ya funciona otra vez».
 
 **Un aviso de tu propio módulo.** `noticeUsers` lo manda como lo escribió tu código. Para que el dueño también pueda reescribirlo, decláralo una vez con datos de ejemplo, cuando el módulo se carga:
 

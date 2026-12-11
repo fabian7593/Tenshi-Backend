@@ -75,7 +75,15 @@ describe('the notices of the life of a plan (2.1p.2)', () => {
             'Nothing more will be charged. Changed your mind? Resume it on your billing page before February 15, 2026 and nothing changes.');
         expect(canceled.texts.es.subject).toBe('Cancelaste Pro: sigue activo hasta el 15 de febrero de 2026');
         expect(canceled.button?.label).toEqual(expect.objectContaining({ en: 'Resume the plan', es: 'Reactivar el plan' }));
-        expect(resumedNotice('Pro', '2026-02-15T00:00:00.000Z', 'UTC', 7, URL).texts.es.message).toBe('Reactivaste el plan Pro: ya no termina el 15 de febrero de 2026 y sigue como antes.');
+        // The platform can undo it too: it does not say who did
+        expect(resumedNotice('Pro', '2026-02-15T00:00:00.000Z', 'UTC', 7, URL).texts.es.message).toBe('El plan Pro se reactivó: ya no termina el 15 de febrero de 2026 y sigue como antes.');
+        // Nobody charges the next period by itself (its provider cannot renew it any more): it says how to pay it
+        const byHand = resumedNotice('Pro', '2026-02-15T00:00:00.000Z', 'UTC', 7, URL, true);
+        expect(byHand.texts.en.message).toBe('The Pro plan was resumed: it no longer ends on February 15, 2026 and goes on as before. ' +
+            'The next period is not charged automatically: pay it on your billing page before February 15, 2026, or save a card there.');
+        for (const language of ['es', 'ja', 'pt-BR', 'zh-CN'] as const) {
+            expect(byHand.texts[language].message.length).toBeGreaterThan(resumedNotice('Pro', '2026-02-15T00:00:00.000Z', 'UTC', 7, URL).texts[language].message.length + 10);
+        }
         expect(endedNotice('Pro', 'Free', 7, URL).texts.en.message).toBe('Your Pro plan ended. Your account is now on the Free plan. Nothing was deleted: choose a plan on your billing page whenever you want.');
         expect(endedNotice('Pro', null, 7, URL).texts.es.message).toBe('Tu plan Pro terminó. No se borró nada: elige un plan en tu página de facturación cuando quieras.');
     });

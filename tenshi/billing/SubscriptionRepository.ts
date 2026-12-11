@@ -1,5 +1,6 @@
 import { EntityManager } from "typeorm";
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
+import { Payment } from "tenshi/entity/Payment";
 import { Subscription, SubscriptionStatus } from "tenshi/entity/Subscription";
 import { BillingTrial, ProviderSubscriptionEnding, SubscriptionChange, SubscriptionFreeCharge, SubscriptionPeriod } from "tenshi/entity/BillingRecords";
 import { isDuplicateKeyError } from "tenshi/queue/JobRepository";
@@ -460,6 +461,19 @@ export class SubscriptionRepository extends GenericRepository {
         return (await manager.query("SELECT id FROM subscription_changes WHERE subscription_id = ? AND id > ? AND status = 'applied' LIMIT 1", [subscriptionId, changeId])).length > 0;
     }
 
+    /**
+     * Whether the owner of [current] took it, or changed it, after [payment] was asked: it started later, a payment asked after this one paid
+     * something of it, or a change of it was applied since.
+     */
+    async decidedSince(current: Subscription, payment: Pick<Payment, "id" | "created_date">, manager: EntityManager): Promise<boolean> {
+        const asked = new Date(payment.created_date);
+        if (new Date(current.created_date) > asked) return true;
+        const rows = await manager.query(
+            "SELECT id FROM payments WHERE subscription_id = ? AND id > ? AND purpose IN ('subscription', 'change') AND status IN ('succeeded', 'partially_refunded', 'refunded') " +
+            "UNION ALL SELECT id FROM subscription_changes WHERE subscription_id = ? AND status = 'applied' AND effective_at > ? LIMIT 1", [current.id, payment.id, current.id, asked]);
+        return rows.length > 0;
+    }
+
     /** The payment of change [id] (written after the payment started). */
     async linkChangePayment(id: number, paymentId: number): Promise<void> {
         await (await this.target()).query("UPDATE subscription_changes SET payment_id = ? WHERE id = ?", [paymentId, id]);
@@ -565,6 +579,19 @@ export class SubscriptionRepository extends GenericRepository {
         await manager.query("UPDATE subscription_changes SET effective_at = ? WHERE subscription_id = ? AND status = 'scheduled'", [effectiveAt, subscriptionId]);
     }
 
+    /**
+     * [subscriptionId] was paused at [pausedAt] and runs again: what had not ended then moves forward [seconds], like the dates of the subscription.
+     * The recorded periods (the last one first: two periods never start at the same time) and the changes that wait, for a date or for their payment.
+     */
+    async moveDates(subscriptionId: number, pausedAt: Date, seconds: number, manager: EntityManager): Promise<void> {
+        if (seconds <= 0) return;
+        await manager.query("UPDATE subscription_periods SET period_start = period_start + INTERVAL ? SECOND, period_end = period_end + INTERVAL ? SECOND " +
+            "WHERE subscription_id = ? AND period_end > ? ORDER BY period_start DESC", [seconds, seconds, subscriptionId, pausedAt]);
+        await manager.query("UPDATE subscription_changes SET effective_at = effective_at + INTERVAL ? SECOND, added_seats_until = added_seats_until + INTERVAL ? SECOND " +
+            "WHERE subscription_id = ? AND (status = 'pending_payment' OR (status IN ('scheduled', 'failed', 'canceled') AND COALESCE(added_seats_until, effective_at) > ?))",
+            [seconds, seconds, subscriptionId, pausedAt]);
+    }
+
     /** The scheduled changes of a subscription are canceled (another change replaces them). */
     async cancelScheduledChanges(subscriptionId: number, manager: EntityManager, status: "canceled" | "applied" = "canceled"): Promise<void> {
         await manager.query("UPDATE subscription_changes SET status = ? WHERE subscription_id = ? AND status = 'scheduled'", [status, subscriptionId]);
@@ -574,11 +601,15 @@ export class SubscriptionRepository extends GenericRepository {
     //   What was paid, the credit of the owner and the provider (ADR 0033)
     //*************************************** */
 
-    /** What was paid for each period of [subscriptionId], less what was refunded (see PaidPeriods.ts). The last one is the period of its dates. */
+    /**
+     * What was paid for each period of [subscriptionId], less what was refunded (see PaidPeriods.ts). The last one is the period of its dates. What a
+     * refund took back from the credit of the owner was not money of a period any more. With [manager] its payments are locked: a refund waits.
+     */
     async paidPeriods(subscriptionId: number, manager?: EntityManager): Promise<PaidPeriod[]> {
         const rows = await (await this.target(manager)).query(
-            "SELECT x.id, x.period_payment_id, x.payment_id, x.amount, x.paid, x.period_start, x.period_end, COALESCE(p.amount_refunded, 0) AS refunded " +
-            "FROM period_payments x LEFT JOIN payments p ON p.id = x.payment_id WHERE x.subscription_id = ? ORDER BY x.id", [subscriptionId]);
+            `SELECT x.id, x.period_payment_id, x.payment_id, x.amount, x.paid, x.period_start, x.period_end, COALESCE(p.amount_refunded, 0) - COALESCE(c.taken_back, 0) AS refunded
+            FROM period_payments x LEFT JOIN payments p ON p.id = x.payment_id LEFT JOIN payment_credits c ON c.payment_id = x.payment_id
+            WHERE x.subscription_id = ? ORDER BY x.id${manager ? " FOR UPDATE" : ""}`, [subscriptionId]);
         return paidPeriodsOf(rows.map((row: any): PaidRow => ({
             id: Number(row.id), period_payment_id: row.period_payment_id === null ? null : Number(row.period_payment_id), payment_id: row.payment_id === null ? null : Number(row.payment_id),
             amount: Number(row.amount), paid: Number(row.paid), period_start: row.period_start, period_end: row.period_end, refunded: Number(row.refunded),
@@ -633,6 +664,31 @@ export class SubscriptionRepository extends GenericRepository {
 
     async addCredit(id: number, amount: number, manager: EntityManager): Promise<void> {
         await manager.query("UPDATE subscriptions SET credit_balance = credit_balance + ? WHERE id = ?", [amount, id]);
+    }
+
+    async takeCredit(id: number, amount: number, manager: EntityManager): Promise<void> {
+        await manager.query("UPDATE subscriptions SET credit_balance = credit_balance - ? WHERE id = ? AND credit_balance >= ?", [amount, id, amount]);
+    }
+
+    /** [amount] more of the payment [paymentId] is in the balance of its owner, and [spent] more of it paid a change of plan. */
+    async addPaymentCredit(paymentId: number, amount: number, spent: number, manager: EntityManager): Promise<void> {
+        await manager.query("INSERT INTO payment_credits (payment_id, amount, spent) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE amount = amount + VALUES(amount), spent = spent + VALUES(spent)",
+            [paymentId, amount, spent]);
+    }
+
+    /** How much of the payment [paymentId] went to the balance of its owner and was not taken back by a refund yet ([rest]), and how much paid a change. Its row is locked. */
+    async paymentCreditOf(paymentId: number, manager: EntityManager): Promise<{ rest: number; spent: number }> {
+        const rows = await manager.query("SELECT amount - taken_back AS rest, spent FROM payment_credits WHERE payment_id = ? FOR UPDATE", [paymentId]);
+        return { rest: Number(rows[0]?.rest ?? 0), spent: Number(rows[0]?.spent ?? 0) };
+    }
+
+    /** Whether one of the payments [ids] was refunded, in part or whole, from [since] on. */
+    async refundedSince(ids: number[], since: Date, manager: EntityManager): Promise<boolean> {
+        return ids.length > 0 && (await manager.query("SELECT id FROM refunds WHERE payment_id IN (?) AND status = 'succeeded' AND updated_date >= ? LIMIT 1", [ids, since])).length > 0;
+    }
+
+    async takePaymentCredit(paymentId: number, amount: number, manager: EntityManager): Promise<void> {
+        await manager.query("UPDATE payment_credits SET taken_back = taken_back + ? WHERE payment_id = ?", [amount, paymentId]);
     }
 
     async clearCredit(ids: number[], manager: EntityManager): Promise<void> {

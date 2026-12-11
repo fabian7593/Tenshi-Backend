@@ -25,9 +25,9 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | queue | optional, on by default | - | 4 | 1 |
 | webhooks | optional | queue | 10 | 2 |
 | preferences | optional, on by default | - | 3 | 1 |
-| billing | optional, on by default | - | 42 | 17 |
+| billing | optional, on by default | - | 42 | 18 |
 | payments | optional | billing, queue | 23 | 6 |
-| credits | optional | billing | 21 | 7 |
+| credits | optional | billing | 22 | 7 |
 | vector | optional | - | 0 | 1 |
 | embeddings | optional | vector, queue | 2 | 2 |
 | semantic | optional | vector | 3 | 1 |
@@ -491,7 +491,7 @@ Plans, subscriptions and quotas
 - services: CouponAdminService.ts, CouponFileService.ts, PlanAdminService.ts, PlanFileService.ts
 - tests: test/unit/BillingBasics.test.ts, test/integration/Billing.test.ts
 - events: billing_details.updated, coupon.archived, coupon.created, coupon.deleted, coupon.redeemed, coupon.updated, plan.archived, plan.created, plan.deleted, plan.updated, plan_price.archived, plan_price.created, plan_price.deleted, plan_price.updated, subscription.activated, subscription.canceled, subscription.change_canceled, subscription.changed, subscription.expired, subscription.past_due, subscription.provider_changed, subscription.renewal_failed, subscription.renewed, subscription.resumed, subscription.updated
-- tables: billing_details, billing_trials, coupon_redemptions, coupons, period_payments, plan_credits, plan_features, plan_intents, plan_limits, plan_prices, plans, provider_subscription_endings, subscription_changes, subscription_free_charges, subscription_periods, subscriptions, usage_counters
+- tables: billing_details, billing_trials, coupon_redemptions, coupons, payment_credits, period_payments, plan_credits, plan_features, plan_intents, plan_limits, plan_prices, plans, provider_subscription_endings, subscription_changes, subscription_free_charges, subscription_periods, subscriptions, usage_counters
 - routes (who may call them):
   - POST /coupon/add [role:COUPON]
   - POST /coupon/archive [role:COUPON]
@@ -605,6 +605,7 @@ AI credits: wallets, ledger, credits of the plans, packs and rates of the models
   - GET /me/credits/history [login]
   - GET /me/credits/packs [login]
   - POST /me/credits/packs/{id}/purchase [login]
+  - GET /me/credits/packs/{id}/quote [login]
   - GET /me/credits/prices [login]
 
 ## vector

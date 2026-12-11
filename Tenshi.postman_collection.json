@@ -1713,7 +1713,40 @@
                 }
               }
             },
-            "description": "A coupon the owner redeemed that is not limited to plans or prices takes something off the price of the pack: GET /me/coupons/quote?code=&pack_id= says how much. The credits are added when the payment succeeds (payment.status succeeded); next_action says what the client does for a payment that is not finished."
+            "description": "A coupon the owner redeemed that is not limited to plans or prices takes something off the price of the pack: GET /me/credits/packs/:id/quote says the total before paying. The credits are added when the payment succeeds (payment.status succeeded); next_action says what the client does for a payment that is not finished."
+          },
+          "response": []
+        },
+        {
+          "name": "What a pack of credits would cost now, with the coupon already redeemed (nothing is bought)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/credits/packs/{{pack_id}}/quote",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "credits",
+                "packs",
+                "{{pack_id}}",
+                "quote"
+              ]
+            },
+            "description": "The total POST /me/credits/packs/:id/purchase charges: the price of the pack minus what a coupon the owner ALREADY REDEEMED takes off (one limited to plans or prices, or one that would leave nothing to pay, takes nothing off a pack). Before redeeming a coupon, GET /me/coupons/quote?code=&pack_id= says what it would do. The credit of the owner (owner_credit) is for its plan: a pack never uses it. Same permission (multi-tenant: organization.billing) and same errors as the purchase. It writes nothing. Added in 2.1v."
           },
           "response": []
         },
@@ -3272,7 +3305,7 @@
                 }
               }
             },
-            "description": "A plan with a free trial starts it for the owner (once per user, or once per owner account when PLANS.TRIAL_PER_OWNER_ACCOUNT is on). With PLANS.TRIAL_PAYMENT_METHOD \"end\" (GET /app/capabilities billing.trial_payment_method) the trial starts with no payment method and the answer has payment null. With \"start\" the answer has a payment of purpose trial_setup (amount 0): the client follows payment.next_action to save a payment method, nothing is charged, and the subscription becomes trialing only when the method is saved (until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing. With \"start\", a coupon that applies and a provider that renews by itself (Stripe, PayPal \"automatic\": it would charge its full price when the trial ends), the trial starts with no payment method, as with \"end\" (payment null, 2.1r): the owner is asked to pay the discounted amount before it ends. Send trial: true when the person only asked for the free trial: if the owner cannot have it (it was used, even a second ago in another tab, or the price has none) the answer is 409 with data { reason: \"trial_not_available\" } and NO payment is made and no coupon is redeemed; without trial (or false) a plan whose trial is not available is paid. A plan the company does not fit (its members and invitations, its client workspaces: GET /me/subscription/fit) answers 409 with data { reason: \"plan_over_limit\", over } and nothing is charged. On a price per seat (per_seat in GET /plans) quantity says how many seats to buy and the charge is amount x quantity (2.1r); without it, the seats in use now; fewer than those answer the same 409 plan_over_limit. The credit of the owner (owner_credit in GET /me/subscription) pays first: the payment is lower than the price, and null when the credit covers all of it (2.1v). quantity on a price that is not per seat, or another number than the seats it has when it pays one more period of its own plan, answers 400 with data.errors (quantity). The same Idempotency-Key repeated after the trial started answers the trial again (200). While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it)."
+            "description": "A plan with a free trial starts it for the owner (once per user, or once per owner account when PLANS.TRIAL_PER_OWNER_ACCOUNT is on). With PLANS.TRIAL_PAYMENT_METHOD \"end\" (GET /app/capabilities billing.trial_payment_method) the trial starts with no payment method and the answer has payment null. With \"start\" the answer has a payment of purpose trial_setup (amount 0): the client follows payment.next_action to save a payment method, nothing is charged, and the subscription becomes trialing only when the method is saved (until then subscription is null). At the end of the trial the saved method is charged; a refusal gives past_due. Canceling during the trial charges nothing. With \"start\", a coupon that applies and a provider that renews by itself (Stripe, PayPal \"automatic\": it would charge its full price when the trial ends), the trial starts with no payment method, as with \"end\" (payment null, 2.1r): the owner is asked to pay the discounted amount before it ends. Send trial: true when the person only asked for the free trial: if the owner cannot have it (it was used, even a second ago in another tab, or the price has none) the answer is 409 with data { reason: \"trial_not_available\" } and NO payment is made and no coupon is redeemed; without trial (or false) a plan whose trial is not available is paid. A plan the company does not fit (its members and invitations, its client workspaces: GET /me/subscription/fit) answers 409 with data { reason: \"plan_over_limit\", over } and nothing is charged. On a price per seat (per_seat in GET /plans) quantity says how many seats to buy and the charge is amount x quantity (2.1r); without it, the seats in use now; fewer than those answer the same 409 plan_over_limit. The credit of the owner (owner_credit in GET /me/subscription) pays first: the payment is lower than the price, and null when the credit covers all of it (2.1v). The same price it has pays one more period after the one in course; another price of the same plan starts now and what was not used is credit. A plan the owner already has for life answers 409 with data { reason: \"lifetime_plan\" }: there is nothing to buy (2.1v). quantity on a price that is not per seat, or another number than the seats it has when it pays one more period of its own plan, answers 400 with data.errors (quantity). The same Idempotency-Key repeated after the trial started answers the trial again (200). While another payment of the owner is being verified with the provider (status unknown), a new payment is refused with 409 and data { reason: \"payment_being_verified\" }: the last payment may have gone through, so the client must not offer to pay again (GET /me/payments shows it)."
           },
           "response": []
         },
@@ -3529,7 +3562,7 @@
                 }
               ]
             },
-            "description": "Send plan_code (its first price to sell), price_id, or both, as POST /me/subscription takes them. It runs the same code as the purchase, so total is what the purchase charges now: subtotal - discount - credit. Nothing is written: no coupon is redeemed, no credit is used, no trial starts. With a free trial to start, total is 0 and trial says when the first charge comes and how much it is. It needs the same permission and answers the same errors as the purchase: the plan or the price does not exist or is not sold, the seats are wrong (400), what the company has active does not fit (409 with data { reason: \"plan_over_limit\", over }), a coupon_code that cannot be redeemed (404 or 409 with data { reason }). A coupon that is valid but does not apply to this price takes nothing off, as in the purchase (GET /me/coupons/quote says why). To change the plan of a running subscription ask GET /me/subscription/change/quote: that one gives back what was not used. With coupon_code it is rate limited per user together with the other routes that take a code (30 per minute). Added in 2.1v."
+            "description": "Send plan_code (its first price to sell), price_id, or both, as POST /me/subscription takes them. It runs the same code as the purchase, so total is what the purchase charges now: subtotal - discount - credit. Nothing is written: no coupon is redeemed, no credit is used, no trial starts. With a free trial to start, total is 0 and trial says when the first charge comes and how much it is. It needs the same permission and answers the same errors as the purchase: the plan or the price does not exist or is not sold, the seats are wrong (400), what the company has active does not fit (409 with data { reason: \"plan_over_limit\", over }), it is already paid for life (409 with data { reason: \"lifetime_plan\" }), a coupon_code that cannot be redeemed (404 or 409 with data { reason }). A coupon that is valid but does not apply to this price takes nothing off, as in the purchase (GET /me/coupons/quote says why). To change the plan of a running subscription ask GET /me/subscription/change/quote: that one gives back what was not used. With coupon_code it is rate limited per user together with the other routes that take a code (30 per minute). Added in 2.1v."
           },
           "response": []
         },
@@ -3605,7 +3638,7 @@
                 "resume"
               ]
             },
-            "description": "The subscription renews as before. 409 when there is nothing to resume (no current subscription, or its period already ended) or the organization has a closing scheduled. A subscription that is not set to end answers 200 with resumed false (safe to retry). Multi-tenant: needs organization.billing."
+            "description": "The subscription renews as before: the provider that renews it by itself is told too. When that provider cannot renew it any more, Tenshi does: renews_automatically tells whether somebody charges the next period, or the owner pays it. A provider that does not answer gives 502 and nothing changes. 409 when there is nothing to resume (no current subscription, or its period already ended) or the organization has a closing scheduled. A subscription that is not set to end answers 200 with resumed false (safe to retry). Multi-tenant: needs organization.billing."
           },
           "response": []
         },
@@ -4255,7 +4288,7 @@
                 }
               }
             },
-            "description": "Multi-tenant mode: a route of the platform. The super admin, or a platform role outside every company, changes the subscription of any company (the audit says via platform when it is not its active one); anyone acting inside a company gets a 403. status canceled or expired ends it now. plan_code and quantity (2.1r) change the plan (its price goes with it) and the seats of a COMPLIMENTARY subscription. On a paid one they answer 409 with data { reason: \"paid_subscription\", errors } and nothing changes: its owner changes them (POST /me/subscription/change or /seats) and they are charged, or the platform gives a complimentary plan (POST /subscriptions), which ends the paid one."
+            "description": "Multi-tenant mode: a route of the platform. The super admin, or a platform role outside every company, changes the subscription of any company (the audit says via platform when it is not its active one); anyone acting inside a company gets a 403. status canceled or expired ends it now. plan_code and quantity (2.1r) change the plan (its price goes with it) and the seats of a COMPLIMENTARY subscription. On a paid one they answer 409 with data { reason: \"paid_subscription\", errors } and nothing changes: its owner changes them (POST /me/subscription/change or /seats) and they are charged, or the platform gives a complimentary plan (POST /subscriptions), which ends the paid one. cancel_at_period_end true or false tells the provider that renews the subscription by itself, as when the owner cancels or resumes; when the provider does not answer to a false, the answer is 502 and nothing changes."
           },
           "response": []
         },

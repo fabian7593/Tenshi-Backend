@@ -1,6 +1,8 @@
 import { EntityManager } from "typeorm";
+import { Payment } from "tenshi/entity/Payment";
 import { Subscription } from "tenshi/entity/Subscription";
-import { BillingOwner } from "tenshi/billing/BillingOwner";
+import { BillingOwner, ownerOfPaid } from "tenshi/billing/BillingOwner";
+import { CreditSource, creditOf } from "tenshi/billing/PaidPeriods";
 import { getPrice } from "tenshi/billing/Plans";
 import { SubscriptionRepository } from "tenshi/billing/SubscriptionRepository";
 
@@ -11,7 +13,9 @@ import { SubscriptionRepository } from "tenshi/billing/SubscriptionRepository";
       - the balance of a row is in the currency of the price of that row, so two currencies are never added up;
       - the current subscription has the whole credit of its currency: a new one (a purchase, a complimentary plan) takes what the other rows
         of the owner have in that currency (gather);
-      - credit in another currency stays on the last subscription the owner had in it, and comes back when the owner buys in that currency.
+      - credit in another currency stays on the last subscription the owner had in it, and comes back when the owner buys in that currency;
+      - how much of each payment became credit is written down (table payment_credits): refunding that payment takes it back, so the same money is
+        never given twice.
 */
 
 export class OwnerCredit {
@@ -70,5 +74,42 @@ export class OwnerCredit {
             status: "canceled", current_period_start: now, current_period_end: now, canceled_at: now, ended_at: now, cancel_reason: "plan_replaced", cancel_at_period_end: false,
             complimentary: false, provider: null, provider_subscription_id: null, payment_method_ref: null,
         }, manager);
+    }
+
+    /**
+     * The money of [sources] is a credit now: [kept] of it (all of it) is in the balance of the owner, and the rest paid a change of plan at once. It is
+     * written for each payment, so a refund of that payment takes back what is in the balance and knows what was already used.
+     */
+    async cameFrom(sources: CreditSource[], manager: EntityManager, kept: number = creditOf(sources)): Promise<void> {
+        let left = kept;
+        for (const { paymentId, amount } of sources) {
+            const inBalance = Math.min(amount, left);
+            left -= inBalance;
+            if (paymentId !== null && amount > 0) await this.repository.addPaymentCredit(paymentId, inBalance, amount - inBalance, manager);
+        }
+    }
+
+    /**
+     * [refunded] of [payment] (locked by the caller) went back to who paid: what it had become a credit of the owner is taken back, in the
+     * transaction of the refund. Never more than the refund, than what became credit, or than what the owner still has. Answers what was taken,
+     * and what was not because the owner had already used it.
+     */
+    async takeBack(payment: Payment, refunded: number, manager: EntityManager): Promise<{ taken: number; used: number }> {
+        const owner = ownerOfPaid(payment);
+        // The current subscription first, locked: a purchase or a change in course, which turns what was not used into credit, ends before this
+        await this.repository.currentOf(owner.ownerId, manager);
+        const rows = await this.repository.creditRowsOf(owner, payment.currency, manager);
+        const { rest, spent } = await this.repository.paymentCreditOf(payment.id, manager);
+        const credited = Math.min(refunded, rest);
+        let left = credited;
+        for (const row of rows) {
+            const amount = Math.min(left, row.credit);
+            if (amount <= 0) continue;
+            await this.repository.takeCredit(row.id, amount, manager);
+            left -= amount;
+        }
+        const taken = credited - left;
+        if (taken > 0) await this.repository.takePaymentCredit(payment.id, taken, manager);
+        return { taken, used: Math.min(refunded - taken, rest - taken + spent) };
     }
 }

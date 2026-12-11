@@ -206,7 +206,9 @@ export class OrganizationClosingService {
         if (organization.closing_at === null || organization.closing_at === undefined) {
             throw organizationRule("closing_not_scheduled", ConstMessagesJson.ORGANIZATION_CLOSING_NONE);
         }
-        const billing = new PendingEvents();
+        // The provider that was told to end the subscription renews it again: before the transaction (never an HTTP call inside one)
+        const stopped = this.billingOn() ? organization.closing_subscription_id ?? null : null;
+        const billing = stopped === null ? new PendingEvents() : await runWithTenant(id, () => this.subscriptions.resumeOwnerAtProvider(id, context, stopped));
         const resumed = await runWithTenant(id, () => withTransaction(async () => {
             // The job may be closing it right now: under the lock, either it is still scheduled here or it is already closed
             const current = await this.lockedActive(id);
@@ -214,7 +216,7 @@ export class OrganizationClosingService {
             let subscriptionResumed = false;
             if (this.billingOn() && current.closing_subscription_id !== null && current.closing_subscription_id !== undefined) {
                 // Only the subscription this closing stopped: one the owner canceled on its own stays canceled
-                const result = await this.subscriptions.resumeOwner(id, context, current.closing_subscription_id);
+                const result = await this.subscriptions.resumeOwner(id, context, current.closing_subscription_id, new Date(), new PendingEvents());
                 billing.addAll(result.events);
                 subscriptionResumed = result.resumed;
             }

@@ -2009,6 +2009,7 @@
         "billing_trials",
         "coupon_redemptions",
         "coupons",
+        "payment_credits",
         "period_payments",
         "plan_credits",
         "plan_features",
@@ -2320,6 +2321,11 @@
         {
           "method": "POST",
           "path": "/me/credits/packs/{id}/purchase",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/credits/packs/{id}/quote",
           "access": "login"
         },
         {

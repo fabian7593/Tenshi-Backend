@@ -161,7 +161,8 @@ export interface TenshiEventMap {
     "subscription.expired": SubscriptionEventPayload;
     // B2: the scheduled cancel was undone while the period was not over (cancel_at_period_end is false again).
     // 2.1p.2: closingCanceled is true when it was undone because the closing of the organization was canceled (that notice already says so)
-    "subscription.resumed": SubscriptionEventPayload & { closingCanceled?: boolean };
+    // 2.1v.2: paidByHand is true when nobody charges the next period by itself (no card, or its provider cannot renew it any more)
+    "subscription.resumed": SubscriptionEventPayload & { closingCanceled?: boolean; paidByHand?: boolean };
     // The scheduled downgrade was undone before the period ended (scheduled_price_id is null again; the plan stays as it is)
     // An admin changed the plan, the end of the period or the cancel at the period end by hand (the names of the fields, not their values)
     "subscription.updated": SubscriptionEventPayload & { fields: string[] };

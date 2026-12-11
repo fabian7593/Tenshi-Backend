@@ -2,7 +2,7 @@ import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes
 import CreditController from "@TenshiJS/builtin/credits/controllers/CreditController";
 import { IDEMPOTENCY_KEY_HEADERS } from "@TenshiJS/openapi/RouteRegistry";
 import { CREDIT_LEDGER_LIST } from "@TenshiJS/generics/CoreListSpecs";
-import { CREDIT_ACTION_EXAMPLE, CREDIT_ACTION_PRICES_ON_SALE, CREDIT_ADJUSTMENT, CREDIT_BALANCE, CREDIT_HISTORY, CREDIT_PACKS, CREDIT_PURCHASE, CREDIT_WALLET } from "@TenshiJS/builtin/credits/CreditSchemas";
+import { CREDIT_ACTION_EXAMPLE, CREDIT_ACTION_PRICES_ON_SALE, CREDIT_ADJUSTMENT, CREDIT_BALANCE, CREDIT_HISTORY, CREDIT_PACK_QUOTE, CREDIT_PACKS, CREDIT_PURCHASE, CREDIT_WALLET } from "@TenshiJS/builtin/credits/CreditSchemas";
 import { RETURN_HOST } from "@TenshiJS/builtin/billing/BillingSchemas";
 import { declareCreditAction } from "@TenshiJS/credits/CreditActions";
 
@@ -37,6 +37,7 @@ const PACK_EXAMPLE = { id: 1, name: "Small", credits: 1000, price: 700, currency
  *   GET  /me/credits/prices                   2.1p.2: what each active action costs [{ code, name, description, credits }]
  *   POST /examples/credits/export             2.1p.2: a SAMPLE of spendCredits("export_pdf") (5 credits by default): replace it
  *                                             with your own routes; 402 { reason: "insufficient_credits", action, credits, available } without enough
+ *   GET  /me/credits/packs/:id/quote          what that purchase would charge now, with the coupon the owner redeemed (nothing is written)
  *   POST /me/credits/packs/:id/purchase { provider?, flow?, payment_method_token?, manual_method?, return_host? }   (Idempotency-Key)
  *                                             { payment, next_action }: the credits come when the payment succeeds
  *                                             (multi-tenant: organization.billing)
@@ -84,6 +85,7 @@ class CreditRoutes extends GenericRoutes {
             response: CREDIT_ACTION_EXAMPLE,
             responseExample: { done: true, action: "export_pdf", credits: 5 },
         });
+        this.router.get("/me/credits/packs/:id/quote", (req: Request, res: Response) => controller().quotePack(this.handler(req, res, "quoteCreditPack")));
         this.router.post("/me/credits/packs/:id/purchase", (req: Request, res: Response) => controller().purchase(this.handler(req, res, "purchaseCreditPack")));
 
         this.router.get(admin, (req: Request, res: Response) => controller().wallet(this.handler(req, res, "getCreditWallet", CREDITS_READ_PERMISSION)));
@@ -92,9 +94,17 @@ class CreditRoutes extends GenericRoutes {
         // What the controller reads from the body, and the header that stops a second purchase or adjustment
         this.describe("get", "/me/credits/packs", { summary: "The packs of credits on sale", response: CREDIT_PACKS, responseExample: [PACK_EXAMPLE] });
         this.describe("get", admin, { summary: "The wallet of an owner and a page of its ledger (admin, credits.read)", list: CREDIT_LEDGER_LIST, response: CREDIT_WALLET });
+        this.describe("get", "/me/credits/packs/:id/quote", {
+            summary: "What a pack of credits would cost now, with the coupon already redeemed (nothing is bought)",
+            description: "The total POST /me/credits/packs/:id/purchase charges: the price of the pack minus what a coupon the owner ALREADY REDEEMED takes off (one limited to plans or prices, or one that would leave " +
+                "nothing to pay, takes nothing off a pack). Before redeeming a coupon, GET /me/coupons/quote?code=&pack_id= says what it would do. The credit of the owner (owner_credit) is for its plan: a pack never uses it. " +
+                "Same permission (multi-tenant: organization.billing) and same errors as the purchase. It writes nothing. Added in 2.1v.",
+            response: CREDIT_PACK_QUOTE,
+            responseExample: { pack_id: 1, credits: 1000, currency: "USD", price: 700, price_display: "7.00", discount: 70, discount_display: "0.70", coupon_code: "WELCOME10", total: 630, total_display: "6.30" },
+        });
         this.describe("post", "/me/credits/packs/:id/purchase", {
             summary: "Buy a pack of AI credits",
-            description: "A coupon the owner redeemed that is not limited to plans or prices takes something off the price of the pack: GET /me/coupons/quote?code=&pack_id= says how much. " +
+            description: "A coupon the owner redeemed that is not limited to plans or prices takes something off the price of the pack: GET /me/credits/packs/:id/quote says the total before paying. " +
                 "The credits are added when the payment succeeds (payment.status succeeded); next_action says what the client does for a payment that is not finished.",
             response: CREDIT_PURCHASE,
             headers: IDEMPOTENCY_KEY_HEADERS,

@@ -624,52 +624,68 @@ export class PaymentService {
         const payment = reserved.payment;
         const provider = this.provider(payment.provider);
         const value = Number(reserved.refund.amount);
-        let refund = reserved.refund;
+        const refund = reserved.refund;
         try {
             const result = await provider.refund({
                 providerPaymentId: payment.provider_payment_id ?? payment.reference, amount: value, currency: payment.currency,
                 full: !reserved.partial, reason,
                 idempotencyKey: `refund:${refund.id}`, reference: payment.reference,
             });
-            refund = Object.assign(refund, { status: result.status, provider_refund_id: result.providerRefundId, failure_reason: result.failureReason ?? null });
+            Object.assign(refund, { status: result.status, provider_refund_id: result.providerRefundId, failure_reason: result.failureReason ?? null });
         } catch (error) {
             if (isAmbiguousProviderError(error)) {
                 // No clear answer: the provider may have refunded it. "unknown" keeps its amount
                 // reserved (pendingTotal), so no other refund can go over what is left, until the
                 // reconciliation asks the provider (findRefund) or an admin resolves it
-                refund = await this.refunds.saveRefund({ ...refund, status: "unknown", failure_reason: "provider_unavailable" });
-                return { payment: (await this.payments.findPayment(payment.id)) as Payment, refund, created: true };
+                return { ...await this.saveRefundAnswer({ ...refund, status: "unknown", failure_reason: "provider_unavailable" }, context), created: true };
             }
             // A clear refusal: nothing was refunded
-            await this.refunds.saveRefund({ ...refund, status: "failed", failure_reason: (error as PaymentError).code });
+            await this.saveRefundAnswer({ ...refund, status: "failed", failure_reason: (error as PaymentError).code }, context);
             throw error;
         }
-        if (refund.status === "succeeded") {
-            // The refund row and the payment change in ONE transaction with the payment locked: another
-            // refund never sees this one finished while the payment does not count it yet
-            return { payment: await this.registerRefund(payment.id, refund, context, true), refund, created: true };
-        }
-        refund = await this.refunds.saveRefund(refund);
-        return { payment: (await this.payments.findPayment(payment.id)) as Payment, refund, created: true };
+        return { ...await this.saveRefundAnswer(refund, context), created: true };
     }
 
     /**
-     * Adds a confirmed refund to its payment (partially_refunded or refunded) and publishes
-     * payment.refunded. [saveRefundRow] = the refund row is saved in the same transaction (its new
-     * state, as the provider answered it).
+     * Saves what the provider answered to [refund]. A succeeded one counts in its payment (partially_refunded or refunded, payment.refunded) in ONE
+     * transaction with the payment locked: another refund never sees this one finished while the payment does not count it yet. The notice of the
+     * provider can arrive before its answer, and close and count this refund: what it closed stays as it is, or the same money would count twice.
      */
-    async registerRefund(paymentId: number, refund: Refund, context: EventContext = systemContext(), saveRefundRow: boolean = false): Promise<Payment> {
+    private async saveRefundAnswer(refund: Refund, context: EventContext): Promise<{ payment: Payment; refund: Refund }> {
         const events = new PendingEvents();
         const saved = await withTransaction(async (manager) => {
-            const payment = await this.payments.lockPayment(paymentId, manager);
-            if (!payment) throw new PaymentError("not_found", `The payment ${paymentId} does not exist`);
-            if (saveRefundRow) {
-                await this.refunds.saveRefund(refund, manager);
-            }
-            return this.addRefundToPayment(payment, refund, manager, events, context);
+            const payment = await this.payments.lockPayment(refund.payment_id, manager);
+            if (!payment) throw new PaymentError("not_found", `The payment ${refund.payment_id} does not exist`);
+            const row = await this.refunds.lockRefund(refund.id, manager);
+            if (row?.status === "succeeded") return { payment, refund: row };
+            const answered = await this.refunds.saveRefund(refund, manager);
+            return { payment: answered.status === "succeeded" ? await this.addRefundToPayment(payment, answered, manager, events, context) : payment, refund: answered };
         });
         await events.publish();
         return saved;
+    }
+
+    /**
+     * The provider says that [total] of [paymentId] is refunded (its webhook: also what was refunded from its dashboard). What Tenshi does not know yet
+     * is registered, with the payment locked: the same notice again, or two at the same moment, count once. A refund of Tenshi that is still open with
+     * that amount is the one the provider reports: it is closed instead of adding a second row for the same money.
+     */
+    async registerProviderRefund(paymentId: number, total: number, providerRefundId: string | null, context: EventContext = systemContext()): Promise<void> {
+        const events = new PendingEvents();
+        await withTransaction(async (manager) => {
+            const payment = await this.payments.lockPayment(paymentId, manager);
+            const missing = payment ? total - Number(payment.amount_refunded) : 0;
+            if (!payment || missing <= 0) return;
+            const open = (await this.refunds.openOf(payment.id, manager)).find(item => Number(item.amount) === missing);
+            if (open) {
+                await this.settleRefund(open.id, { status: "succeeded", providerRefundId }, context);
+                return;
+            }
+            const refund = await this.refunds.saveRefund({ payment_id: payment.id, amount: missing, currency: payment.currency, status: "succeeded",
+                provider_refund_id: providerRefundId, reason: "registered from a webhook of the provider", created_by: "provider" }, manager);
+            await this.addRefundToPayment(payment, refund, manager, events, context);
+        });
+        await events.publish();
     }
 
     /** The payment (locked by the caller) counts [refund]: partially_refunded or refunded, and payment.refunded. */
@@ -681,6 +697,10 @@ export class PaymentService {
         payment.amount_refunded = refunded;
         payment.status = target;
         const result = await this.payments.savePayment(payment, manager);
+        // What of it had become a credit of its owner is taken back (ADR 0033), in this same transaction
+        if (result.purpose === "subscription" || result.purpose === "renewal" || result.purpose === "change") {
+            await this.subscriptions.paymentRefunded(result, Number(refund.amount), manager);
+        }
         // What the purpose gave is taken back in the same transaction (the unused AI credits of a pack)
         await paymentPurposeHandler(result.purpose)?.refunded(result, refund, manager);
         events.add("payment.refunded", { ...paymentEvent(result, context), refundId: refund.id, refundedAmount: Number(refund.amount), full: target === "refunded" });
@@ -741,18 +761,8 @@ export class PaymentService {
         return this.refunds.openRefunds(pendingBefore);
     }
 
-    /** The open refunds of one payment (pending or unknown). */
-    async openRefundsOf(paymentId: number): Promise<Refund[]> {
-        return this.refunds.openOf(paymentId);
-    }
-
     /** The refunds of a payment. */
     async refundsOf(paymentId: number): Promise<Refund[]> {
         return this.refunds.forPayment(paymentId);
-    }
-
-    /** Saves a refund row (the webhooks register refunds made at the provider). */
-    async saveRefund(refund: Partial<Refund>): Promise<Refund> {
-        return this.refunds.saveRefund(refund);
     }
 }

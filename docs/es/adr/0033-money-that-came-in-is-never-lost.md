@@ -22,8 +22,10 @@ Parchar cada caso deja abierto el siguiente. La pregunta era qué regla decide c
 - **El proveedor decide si cobró.** Cuando confirma un cobro (su webhook firmado, o la conciliación que le pregunta; nunca una persona), un pago `failed` o `canceled` pasa a `succeeded` y se entrega. Un intento que falló en una página que sigue abierta no cierra el pago. Tenshi pregunta antes de cerrar uno, y lo que no queda claro es `unknown`. (`PaymentStateMachine`, `PaymentService.close`)
 - **Lo que no se puede entregar es saldo a favor del dueño**, con su recibo y un error en el log. Nunca un pago que desaparece, nunca un plan que revive. (`SubscriptionService.keepAsCredit`)
 - **El crédito sale de lo que se pagó.** `period_payments` guarda, por cada periodo y cada subida de asientos, lo que valía y lo que se pagó (el cobro más el saldo que usó). Lo que se devolvió se resta al leerlo. Si no hay nada registrado, no hay nada que devolver. (`PaidPeriods`)
+- **Un pago compra solo lo que sigue teniendo sentido cuando llega.** Renueva lo que la suscripción tiene ahora, o la bajada que espera; un cambio se aplica solo si la suscripción sigue siendo la misma para la que se pidió. Todo lo demás es saldo: un pago tardío nunca baja de plan a quien ya subió. (`paymentEffect`, `changeStillApplies`)
 - **El saldo es del dueño**, en cada moneda, y se pasa a la suscripción que tenga. (`OwnerCredit`)
-- **Lo que termina en Tenshi termina en el proveedor.** El fin es una fila escrita en la misma transacción, se hace después del commit y el job lo vuelve a pedir hasta que el proveedor lo confirme. (`ProviderEndings`)
+- **Devolver un pago quita el saldo en que se convirtió.** `payment_credits` dice cuánto de cada pago está en el saldo. La devolución y el saldo cambian en una sola transacción, con las filas bloqueadas, y nunca bajo cero. Lo que ya se usó se le avisa a la plataforma, que decide. (`OwnerCredit.takeBack`)
+- **Lo que termina en Tenshi termina en el proveedor.** El fin es una fila escrita en la misma transacción, se hace después del commit y el job lo vuelve a pedir hasta que el proveedor lo confirme. Cancelar al final, y deshacerlo, también llegan allá, lo haga quien lo haga; cuando el proveedor ya no puede seguir, renueva Tenshi y el dueño se entera. (`ProviderEndings`, `cancelAtProvider`, `resumeAtProvider`)
 - **Cuando renueva el proveedor, manda el proveedor:** su cobro empieza el periodo, sus fechas son las fechas, y su fallo es el único que dice «no pudimos cobrar tu plan». Por el silencio se pregunta, y termina en `past_due` solo después de los días de gracia.
 
 Un pago y lo que compra se escriben en la misma transacción. A ningún proveedor se le llama dentro de una.
@@ -40,12 +42,13 @@ Es el estándar de la industria: Stripe Billing también guarda un saldo del cli
 
 ## Consecuencias
 
-- Migración `MoneyRules`: dos tablas y una columna. Registra lo que se pagó por cada periodo que no ha terminado, pasa el saldo que quedó en una suscripción terminada a la actual de su dueño, y le pide al proveedor que termine las suscripciones que solo habían terminado en Tenshi. No se borra nada.
+- Migración `MoneyRules`: tres tablas y una columna. Registra lo que se pagó por cada periodo que no ha terminado, pasa el saldo que quedó en una suscripción terminada a la actual de su dueño, y le pide al proveedor que termine las suscripciones que solo habían terminado en Tenshi. No se borra nada.
 - El crédito de un cambio puede ser menor que antes: un cupón o una devolución ya no se convierten en dinero.
 - Una suscripción que renueva el proveedor sigue `active` un rato después de que termina su periodo (cerca de una hora con Stripe), hasta que el proveedor dice qué pasó.
 - Un cobro del proveedor que llega tarde, o de una suscripción que terminó, tiene un lugar: el saldo de su dueño. El error en el log es lo que vigila la plataforma.
 - El precio de un plan ya no es lo que cobra una compra, así que `GET /me/subscription/quote` dice antes el total. Corre el código de la compra: una segunda suma se iría separando.
 - `GET /me/subscription` muestra `owner_credit`, y `next_charge` también cuando renueva el proveedor (`charged_by`). Cancelar un pago puede responder `succeeded` o `unknown`.
-- Devolver a mano un pago después de que su valor se volvió saldo da las dos cosas: la plataforma mira antes el saldo.
+- Devolver un pago cuyo saldo ya se usó da las dos cosas: el dueño conserva lo que compró con él. El registro de errores dice cuánto, y quitárselo es decisión de una persona.
+- Otra forma de pagar el mismo plan (por año, de por vida) empieza ya, y el tiempo no usado es saldo. Un plan de por vida no se vende dos veces.
 
 Mira [Cobros 3.15](../modules/billing.md#315-el-dinero-cuadra-siempre-21v) para los números y [Pagos](../modules/payments.md#3-cómo-funciona-por-dentro) para los estados. Completa la [ADR 0028](0028-one-next-charge-and-the-paid-next-period.md) y la [ADR 0027](0027-pause-and-end-subscriptions-at-the-provider.md).

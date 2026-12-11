@@ -1,6 +1,7 @@
 import { isMultiTenant } from "tenshi/tenancy/Tenancy";
 import { requiredTenant } from "tenshi/tenancy/TenantContext";
 import { Subscription } from "tenshi/entity/Subscription";
+import { Payment } from "tenshi/entity/Payment";
 
 /*
     Who a subscription, its usage counters, its trial, its changes and its redeemed coupons belong
@@ -38,6 +39,11 @@ export function billingOwnerOf(userId: string): BillingOwner {
 /** The owner of the organization [organizationId] chosen by the platform (not the one of the request); [userId] is the member recorded as its payer. */
 export function ownerOfOrganization(organizationId: string, userId: string): BillingOwner {
     return { ownerId: organizationId, tenantId: organizationId, userId };
+}
+
+/** The owner of what [payment] buys: the organization it recorded, or its user (a payment that succeeds has no request). */
+export function ownerOfPaid(payment: Pick<Payment, "organization_id" | "user_id">): BillingOwner {
+    return { ownerId: payment.organization_id ?? payment.user_id, tenantId: payment.organization_id ?? null, userId: payment.user_id };
 }
 
 /** The owner of an existing subscription (jobs, webhooks: no request). */

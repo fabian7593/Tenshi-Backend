@@ -402,6 +402,7 @@ export interface CouponRedemption {
     uses_left: number | null;
     status: string;
     created_date: string;
+    limited_to_plans: Array<string> | null;
 }
 
 export interface CreditBalance {
@@ -425,6 +426,19 @@ export interface CreditPurchaseResult {
     payment: BillingPayment;
     next_action: Record<string, unknown> | null;
     credits: CreditBalance;
+}
+
+export interface CreditPackQuote {
+    pack_id: number;
+    credits: number;
+    currency: string;
+    price: number;
+    price_display: string;
+    discount: number;
+    discount_display: string;
+    coupon_code: string | null;
+    total: number;
+    total_display: string;
 }
 
 export interface CreditActionPricesList {
@@ -1947,6 +1961,11 @@ export class TenshiClient {
     /** Buy a pack of AI credits */
     postMeCreditsPacksByIdPurchase(options: { params: { id: string }; headers: { "Idempotency-Key": string }; body: { provider: string; flow: string; payment_method_token: string; manual_method: string; return_host: string } }): Promise<ApiEnvelope<CreditPurchaseResult>> {
         return this.request<ApiEnvelope<CreditPurchaseResult>>("POST", "/me/credits/packs/{id}/purchase", options);
+    }
+
+    /** What a pack of credits would cost now, with the coupon already redeemed (nothing is bought) */
+    getMeCreditsPacksByIdQuote(options: { params: { id: string } }): Promise<ApiEnvelope<CreditPackQuote>> {
+        return this.request<ApiEnvelope<CreditPackQuote>>("GET", "/me/credits/packs/{id}/quote", options);
     }
 
     /** What each action costs in credits (only the active ones) */

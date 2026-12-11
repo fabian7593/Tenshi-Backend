@@ -68,7 +68,8 @@
     "canceled.short": "{plan} プランは{date}までご利用いただけます",
 
     "resumed.subject": "{plan} プランは引き続き有効です",
-    "resumed.message": "{plan} プランを再開しました。{date}の終了予定は取り消され、これまでどおりご利用いただけます。",
+    "resumed.message": "{plan} プランが再開されました。{date}の終了予定は取り消され、これまでどおりご利用いただけます。",
+    "resumed.byHand": "次の期間の料金は自動では請求されません。{date}までに請求ページでお支払いいただくか、カードを登録してください。",
 
     "ended.subject": "{plan} プランが終了しました",
     "ended.message": "{plan} プランが終了しました。",

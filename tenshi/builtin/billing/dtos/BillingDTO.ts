@@ -9,6 +9,7 @@ import { scheduledChangePaid } from "@TenshiJS/billing/PaidAhead";
 import { chargedSeats, periodTotal } from "@TenshiJS/billing/SeatPricing";
 import { subscriptionToResponse } from "@TenshiJS/builtin/payments/dtos/PaymentDTO";
 import { Coupon, CouponRedemption } from "@TenshiJS/entity/Coupon";
+import { plansOfCoupon } from "@TenshiJS/billing/CouponService";
 import { ChangeQuote } from "@TenshiJS/billing/PlanChangeService";
 import { toDecimalString } from "@TenshiJS/payments/Money";
 import type { Language } from "@TenshiJS/i18n/Languages";
@@ -144,12 +145,13 @@ export function quoteToResponse(quote: ChangeQuote): Record<string, unknown> {
     };
 }
 
-/** A redeemed coupon as its owner sees it. */
-export function redemptionToResponse(redemption: CouponRedemption, coupon: Coupon | null): Record<string, unknown> {
+/** A redeemed coupon as its owner sees it, with the plans it is for (limited_to_plans null: everything). */
+export async function redemptionToResponse(redemption: CouponRedemption, coupon: Coupon | null): Promise<Record<string, unknown>> {
     return {
         id: redemption.id, coupon_id: redemption.coupon_id, code: coupon?.code ?? null, name: coupon?.name ?? null,
         discount_type: coupon?.discount_type ?? null, percent_off: coupon?.percent_off ?? null,
         amount_off: coupon?.amount_off === null || coupon?.amount_off === undefined ? null : Number(coupon.amount_off), currency: coupon?.currency ?? null,
         duration: coupon?.duration ?? null, uses_left: redemption.uses_left, status: redemption.status, created_date: redemption.created_date,
+        limited_to_plans: coupon ? await plansOfCoupon(coupon) : null,
     };
 }

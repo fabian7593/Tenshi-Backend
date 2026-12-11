@@ -81,19 +81,8 @@ export class PaymentWebhookService {
         }
 
         if (event.kind === "refund") {
-            // A refund made at the provider (its dashboard): register what Tenshi does not know yet
-            const total = Number(event.refundAmount ?? 0);
-            const missing = total - Number(payment.amount_refunded);
-            // A refund of Tenshi still open (pending or unknown) with that amount is the one the
-            // provider reports: it is closed instead of adding a second row for the same money
-            const open = missing > 0 ? (await this.service.openRefundsOf(payment.id)).find(item => Number(item.amount) === missing) : undefined;
-            if (open) {
-                await this.service.settleRefund(open.id, { status: "succeeded", providerRefundId: event.providerRefundId ?? null });
-            } else if (missing > 0) {
-                const refund = await this.service.saveRefund({ payment_id: payment.id, amount: missing, currency: payment.currency, status: "succeeded",
-                    provider_refund_id: event.providerRefundId ?? null, reason: "registered from a webhook of the provider", created_by: "provider" });
-                await this.service.registerRefund(payment.id, refund);
-            }
+            // A refund made at the provider (its dashboard) is registered; one Tenshi already knows changes nothing
+            await this.service.registerProviderRefund(payment.id, Number(event.refundAmount ?? 0), event.providerRefundId ?? null);
             return this.events.finish(row.id, "processed", payment.id, null);
         }
 

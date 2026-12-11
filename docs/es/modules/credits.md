@@ -147,6 +147,7 @@ Otras rutas del módulo (el admin también las gestiona con el CRUD de siempre: 
 | Ruta | Quién | Qué |
 |---|---|---|
 | `GET /me/credits/packs` | cualquier usuario | Los paquetes a la venta (`name`, `credits`, `price` en unidades menores, `currency`). |
+| `GET /me/credits/packs/:id/quote` | los mismos que la compra | Lo que cobraría ahora esa compra: `price`, `discount` (del cupón ya canjeado, `coupon_code`) y `total`, cada uno con su texto. No compra nada. |
 | `POST /me/credits/packs/:id/purchase` | cualquier usuario (`organization.billing` en multi-tenant) | Inicia un pago por un paquete. `Idempotency-Key` obligatoria. |
 | `GET /credits/wallets/:ownerType/:ownerId` | `credits.read` | Cualquier billetera y su ledger. |
 | `POST /credits/wallets/:ownerType/:ownerId/adjust` | `credits.adjust` | Suma o resta créditos; siempre auditado (`credits.adjusted`). |
@@ -188,6 +189,7 @@ Paso a paso:
 **De dónde vienen los créditos**
 
 - **Créditos del plan.** Cuando el módulo de billing inicia un periodo publica `billing.period_started`. El módulo entrega `plan_credits.ai` una vez por periodo (la llave del ledger es `period:<id>`, así que un evento repetido no suma nada). Usa la cola durable cuando el módulo `queue` está activo (ver [Cola y jobs](queue-and-jobs.md)).
+- **El total de un paquete, antes de comprarlo.** `GET /me/credits/packs/:id/quote` hace la misma suma que la compra, así la pantalla muestra lo que se cobra. Un paquete de 19.99 con un cupón del 50 % ya canjeado: `price: 1999`, `discount: 999`, `total: 1000`. Un cupón limitado a planes o a precios no le quita nada a un paquete, y tampoco uno que dejaría nada por pagar: queda para otro cobro. Un paquete **no** usa el saldo del dueño (`owner_credit`), que es para su plan. *¿Cuál pregunto?* `GET /me/coupons/quote?code=&pack_id=` antes de canjear un cupón («¿qué haría?»), esta cuando ya está canjeado («¿cuánto pago?»).
 - **Paquetes.** Los `credit_packs` son lo que vende el admin. Una compra inicia un pago con el propósito `credit_pack`; los créditos se agregan **dentro de la misma transacción** que marca el pago como exitoso, sin importar por qué vía se confirmó (ver [Pagos](payments.md)). Su nombre puede tener [una versión por idioma](i18n.md#tus-planes-paquetes-y-acciones-en-varios-idiomas-21r2), y `return_host` devuelve a quien compra al [dominio de una empresa](multi-tenant.md#39-dominio-propio-21q).
 - **Ajustes.** Un admin suma o resta créditos con una razón.
 
@@ -297,6 +299,7 @@ Errores comunes que evita: cobrar dos veces una llamada de IA después de un rei
 | `test/integration/Credits.test.ts` | `10 reservations at the same moment with credits for 3 give exactly 3`; `the same period twice gives its credits once`; `a refund of a pack takes back its share`; `two owners never share credits`. |
 | `test/e2e/Credits.e2e.test.ts` | `without credits the AI answers 402 and the model is never called`; `a pack confirmed by the answer, a webhook and the reconciliation gives its credits once`; `with MODULES.credits false the AI works as before`. |
 | `test/e2e/CreditsMulti.e2e.test.ts` | `A member of A spends the credits of A; B never sees nor spends them`. |
+| `test/e2e/CreditPackQuote.e2e.test.ts` | La cotización de un paquete y su pago con el mismo número: sin cupón, uno del 50 %, uno limitado a planes, uno que cubre todo, yenes. |
 | `test/integration/CreditActions.test.ts` | El precio de una acción (2.1p.2): la siembra nunca pisa un precio; reservar y luego cobrar con la acción en el ledger; liberado con un `500`; cobrado cuando el trabajo se hizo y la página se cerró, y guardado para el job cuando nadie responde (2.1v); apagada o en `0` es gratis; dos pedidos a la vez con créditos para uno: pasa exactamente uno; un código no declarado falla cerrado. |
 | `test/e2e/CreditActions.e2e.test.ts` | `GET /me/credits/prices`, el `402` con `action`, `credits` y `available`, el cobro en el historial, y la plataforma editando un precio que el siguiente pedido ya usa. |
 

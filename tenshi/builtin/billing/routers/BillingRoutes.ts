@@ -51,7 +51,7 @@ const PAYMENT_EXAMPLE = {
 };
 const COUPON_REDEMPTION_EXAMPLE = {
     id: 8, coupon_id: 2, code: "WELCOME10", name: "Welcome 10 %", discount_type: "percent", percent_off: 10, amount_off: null, currency: null,
-    duration: "once", uses_left: 1, status: "active", created_date: DATE,
+    duration: "once", uses_left: 1, status: "active", created_date: DATE, limited_to_plans: null,
 };
 const BILLING_DETAILS_EXAMPLE = {
     legal_name: "Acme S.A.", tax_id: "3-101-123456", address_line1: "Avenida Central 100", address_line2: null, city: "San Jose", state: "SJ",
@@ -221,6 +221,8 @@ class BillingRoutes extends GenericRoutes {
                 "A plan the company does not fit (its members and invitations, its client workspaces: GET /me/subscription/fit) answers 409 with data { reason: \"plan_over_limit\", over } and nothing is charged. " +
                 "On a price per seat (per_seat in GET /plans) quantity says how many seats to buy and the charge is amount x quantity (2.1r); without it, the seats in use now; fewer than those answer the same 409 plan_over_limit. " +
                 "The credit of the owner (owner_credit in GET /me/subscription) pays first: the payment is lower than the price, and null when the credit covers all of it (2.1v). " +
+                "The same price it has pays one more period after the one in course; another price of the same plan starts now and what was not used is credit. A plan the owner already has for life answers 409 with data " +
+                "{ reason: \"lifetime_plan\" }: there is nothing to buy (2.1v). " +
                 "quantity on a price that is not per seat, or another number than the seats it has when it pays one more period of its own plan, answers 400 with data.errors (quantity). " +
                 "The same Idempotency-Key repeated after the trial started answers the trial again (200). " + BEING_VERIFIED,
             response: SUBSCRIBE_RESULT,
@@ -280,7 +282,8 @@ class BillingRoutes extends GenericRoutes {
             response: RESUME_RESULT,
             responseExample: { ...SUBSCRIPTION_EXAMPLE, resumed: true },
             summary: "Undo the scheduled cancel of the subscription (while its period has not ended); no payment is made",
-            description: "The subscription renews as before. 409 when there is nothing to resume (no current subscription, or its period already ended) " +
+            description: "The subscription renews as before: the provider that renews it by itself is told too. When that provider cannot renew it any more, Tenshi does: renews_automatically tells whether somebody charges the next " +
+                "period, or the owner pays it. A provider that does not answer gives 502 and nothing changes. 409 when there is nothing to resume (no current subscription, or its period already ended) " +
                 "or the organization has a closing scheduled. A subscription that is not set to end answers 200 with resumed false (safe to retry). " +
                 "Multi-tenant: needs organization.billing.",
         });
@@ -289,7 +292,7 @@ class BillingRoutes extends GenericRoutes {
             description: "Send plan_code (its first price to sell), price_id, or both, as POST /me/subscription takes them. It runs the same code as the purchase, so total is what the purchase charges now: " +
                 "subtotal - discount - credit. Nothing is written: no coupon is redeemed, no credit is used, no trial starts. With a free trial to start, total is 0 and trial says when the first charge comes and how much it is. " +
                 "It needs the same permission and answers the same errors as the purchase: the plan or the price does not exist or is not sold, the seats are wrong (400), what the company has active does not fit " +
-                "(409 with data { reason: \"plan_over_limit\", over }), a coupon_code that cannot be redeemed (404 or 409 with data { reason }). A coupon that is valid but does not apply to this price takes nothing off, as in the " +
+                "(409 with data { reason: \"plan_over_limit\", over }), it is already paid for life (409 with data { reason: \"lifetime_plan\" }), a coupon_code that cannot be redeemed (404 or 409 with data { reason }). A coupon that is valid but does not apply to this price takes nothing off, as in the " +
                 "purchase (GET /me/coupons/quote says why). To change the plan of a running subscription ask GET /me/subscription/change/quote: that one gives back what was not used. " +
                 "With coupon_code it is rate limited per user together with the other routes that take a code (30 per minute). Added in 2.1v.",
             query: {
@@ -435,7 +438,8 @@ class BillingRoutes extends GenericRoutes {
             summary: "Change the plan, the end of the period, the cancel at period end or the status of a subscription (admin)",
             description: "Multi-tenant mode: a route of the platform. The super admin, or a platform role outside every company, changes the subscription of any company (the audit says via platform when it is not its active one); " +
                 "anyone acting inside a company gets a 403. status canceled or expired ends it now. plan_code and quantity (2.1r) change the plan (its price goes with it) and the seats of a COMPLIMENTARY subscription. " +
-                "On a paid one they answer 409 with data { reason: \"paid_subscription\", errors } and nothing changes: its owner changes them (POST /me/subscription/change or /seats) and they are charged, or the platform gives a complimentary plan (POST /subscriptions), which ends the paid one.",
+                "On a paid one they answer 409 with data { reason: \"paid_subscription\", errors } and nothing changes: its owner changes them (POST /me/subscription/change or /seats) and they are charged, or the platform gives a complimentary plan (POST /subscriptions), which ends the paid one. " +
+                "cancel_at_period_end true or false tells the provider that renews the subscription by itself, as when the owner cancels or resumes; when the provider does not answer to a false, the answer is 502 and nothing changes.",
             response: SUBSCRIPTION_ROW, responseExample: SUBSCRIPTION_ROW_EXAMPLE,
             body: UPDATE_SUBSCRIPTION_BODY,
             example: { cancel_at_period_end: true },

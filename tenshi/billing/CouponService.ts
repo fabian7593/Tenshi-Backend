@@ -7,6 +7,7 @@ import { withTransaction } from "tenshi/persistance/Transaction";
 import { Database } from "tenshi/persistance/TypeORMConnection";
 import { isDuplicateKeyError } from "tenshi/queue/JobRepository";
 import { CatalogPlan, CatalogPrice } from "tenshi/billing/PlanCatalog";
+import { planCatalog } from "tenshi/billing/Plans";
 import { BillingOwner } from "tenshi/billing/BillingOwner";
 import { chargedSeats, periodTotal } from "tenshi/billing/SeatPricing";
 import { RuleError } from "@TenshiJS/errors/RuleError";
@@ -98,6 +99,17 @@ export function couponApplies(coupon: Coupon, plan: CatalogPlan, price: CatalogP
 /** A pack of credits has no plan or price: only a coupon that is not limited to plans or prices applies to it. */
 export function couponAppliesToPack(coupon: Coupon): boolean {
     return listOf(coupon.applies_to_plans).length === 0 && listOf(coupon.applies_to_prices).length === 0;
+}
+
+/** The codes of the plans [coupon] is for (of its plans, and of its prices), or null: it is for every plan and for the packs of credits. */
+export async function plansOfCoupon(coupon: Coupon): Promise<string[] | null> {
+    if (couponAppliesToPack(coupon)) return null;
+    const plans = listOf(coupon.applies_to_plans).map(String);
+    const prices = listOf(coupon.applies_to_prices).map(Number);
+    if (prices.length === 0) return plans;
+    const { byId } = await planCatalog();
+    const ofPrices = [...byId.values()].filter(plan => plan.prices.some(price => prices.includes(price.id))).map(plan => plan.code);
+    return plans.length === 0 ? ofPrices : ofPrices.filter(code => plans.includes(code));
 }
 
 export class CouponService {
@@ -212,14 +224,14 @@ export class CouponService {
 
     /**
      * The discount of the first active redemption of [ownerId] on a pack of credits of [amount] (a coupon limited to plans or prices
-     * never applies to a pack, and a discount that leaves nothing to charge is skipped): { redemptionId, discount }, or null.
+     * never applies to a pack, and a discount that leaves nothing to charge is skipped): { redemptionId, code, discount }, or null.
      */
-    async discountForPack(ownerId: string, amount: number, currency: string): Promise<{ redemptionId: number; discount: number } | null> {
+    async discountForPack(ownerId: string, amount: number, currency: string): Promise<CouponDiscount | null> {
         for (const { redemption, coupon } of [...(await this.redemptionsOf(ownerId))].reverse()) {
             if (!coupon || redemption.status !== "active" || (redemption.uses_left !== null && Number(redemption.uses_left) <= 0)) continue;
             if (!couponAppliesToPack(coupon)) continue;
             const discount = couponDiscount(coupon, amount, currency);
-            if (discount > 0 && discount < amount) return { redemptionId: redemption.id, discount };
+            if (discount > 0 && discount < amount) return { redemptionId: redemption.id, code: coupon.code, discount };
         }
         return null;
     }

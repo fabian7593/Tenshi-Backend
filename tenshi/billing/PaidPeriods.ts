@@ -90,27 +90,49 @@ export function unusedPaid(period: PaidPeriod | null | undefined, listTotal: num
     return Math.max(0, Math.min(credit, paid));
 }
 
+/** Money of a payment that is not used, so it is (or becomes) a credit of its owner: the payment (null: nothing was charged, a credit paid it) and how much. */
+export interface CreditSource {
+    paymentId: number | null;
+    amount: number;
+}
+
+/** The total of [sources]. */
+export function creditOf(sources: CreditSource[]): number {
+    return sources.reduce((sum, source) => sum + source.amount, 0);
+}
+
 /**
- * What is left at [now] of every period of [periods] that was paid after the row [afterId] (0: all of them). [start, end) are the dates of the
- * last one; the ones before it are the time before, as long as each was when it was paid. For the periods another plan replaces.
+ * What is left at [now] of every period of [periods] that was paid after the row [afterId] (0: all of them) and up to [upToId], payment by payment, the time that is
+ * further away first. [start, end) are the dates of the last one; the ones before it are the time before, as long as each was when it was paid.
+ * For the periods another plan replaces.
  */
-export function unusedPaidSince(periods: PaidPeriod[], start: Date, end: Date, now: Date, afterId: number = 0): number {
-    let total = 0;
+export function unusedParts(periods: PaidPeriod[], start: Date, end: Date, now: Date, afterId: number = 0, upToId: number = Infinity): CreditSource[] {
+    const parts: CreditSource[] = [];
     let from = start.getTime();
     let to = end.getTime();
     for (let index = periods.length - 1; index >= 0 && to > now.getTime(); index--) {
         const period = periods[index];
-        if (period[0].id > afterId) {
+        if (period[0].id > afterId && period[0].id <= upToId) {
             const unused = to - now.getTime();
             for (const [position, part] of period.entries()) {
                 const whole = position === 0 ? to - from : part.ms;
-                total += unusedCredit(part.paid, new Date(to - whole), new Date(to), new Date(to - Math.min(unused, whole)));
+                parts.push({ paymentId: part.paymentId, amount: unusedCredit(part.paid, new Date(to - whole), new Date(to), new Date(to - Math.min(unused, whole))) });
             }
         }
         to = from;
         from = to - (periods[index - 1]?.[0].ms ?? 0);
     }
-    return total;
+    return parts;
+}
+
+/** Which payments [credit] came from, when only a part of what was not used ([parts]) became credit: the first ones of the list (the time further away) first. */
+export function sourcesOf(parts: CreditSource[], credit: number): CreditSource[] {
+    let left = credit;
+    return parts.map(part => {
+        const amount = Math.min(part.amount, left);
+        left -= amount;
+        return { paymentId: part.paymentId, amount };
+    }).filter(part => part.amount > 0);
 }
 
 /** The raises of seats of [period] that were too small to be charged (PLANS.MIN_PRORATED_CHARGE): the next raise of the same period charges them too. */

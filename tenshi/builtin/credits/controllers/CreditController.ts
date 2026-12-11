@@ -1,7 +1,9 @@
 import { RequestHandler } from "@TenshiJS/modules/index";
+import JWTObject from "@TenshiJS/objects/JWTObject";
 import ActionController from "@TenshiJS/generics/Controller/ActionController";
 import GenericRepository from "@TenshiJS/generics/Repository/GenericRepository";
 import { ConstHTTPRequest, ConstMessagesJson } from "@TenshiJS/consts/Const";
+import { CreditPack } from "@TenshiJS/entity/CreditPack";
 import { CreditWallet } from "@TenshiJS/entity/CreditRecords";
 import { User } from "@TenshiJS/entity/User";
 import { eventBus } from "@TenshiJS/events/EventBus";
@@ -17,6 +19,7 @@ import type { Language } from "@TenshiJS/i18n/Languages";
 import { textIn } from "@TenshiJS/i18n/Translations";
 import { paymentServices } from "@TenshiJS/payments";
 import { billingOwnerOf } from "@TenshiJS/billing/BillingOwner";
+import { CouponDiscount } from "@TenshiJS/billing/CouponService";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
 import { requireIdempotencyKey } from "@TenshiJS/payments/PaymentService";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
@@ -24,7 +27,7 @@ import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { BILLING_PERMISSION } from "@TenshiJS/builtin/billing/controllers/BillingController";
 import { organizationDomainService } from "@TenshiJS/builtin/organization/services/OrganizationDomain";
 import { paymentToResponse } from "@TenshiJS/builtin/payments/dtos/PaymentDTO";
-import { packToResponse } from "@TenshiJS/builtin/credits/dtos/CreditPackDTO";
+import { packQuoteToResponse, packToResponse } from "@TenshiJS/builtin/credits/dtos/CreditPackDTO";
 import { balanceToResponse, entryToResponse } from "@TenshiJS/builtin/credits/dtos/CreditDTO";
 import { CreditPackAdminService } from "@TenshiJS/builtin/credits/services/CreditPackAdminService";
 import { parseAdjustBody, walletOwnerOf } from "@TenshiJS/builtin/credits/validations/CreditValidations";
@@ -105,6 +108,28 @@ export default class CreditController extends ActionController {
     }
 
     /**
+     * What buying the pack of the route costs [userId] now: the one sum of the purchase and of its quote. Same permission (multi-tenant: the one who
+     * pays) and same refusals for both; null: the person may not pay. A coupon the owner redeemed (not limited to plans or prices) takes something
+     * off; its credit does not (it is for its plan).
+     */
+    private async packPurchaseOf(reqHandler: RequestHandler, jwt: JWTObject, userId: string): Promise<{ pack: CreditPack; coupon: CouponDiscount | null; total: number } | null> {
+        if (isMultiTenant() && !(await getPermissionService().check(jwt.role, BILLING_PERMISSION, typeof jwt.org === "string" ? jwt.org : null)).allowed) return null;
+        const pack = await this.packs.find(idParam(reqHandler.getRequest()) ?? 0);
+        if (!pack.is_active) throw new CreditError("not_found", "The credit pack is not on sale");
+        const coupon = isModuleActive("billing") ? await paymentServices().coupons.discountForPack(billingOwnerOf(userId).ownerId, pack.price, pack.currency) : null;
+        return { pack, coupon, total: pack.price - (coupon?.discount ?? 0) };
+    }
+
+    /** GET /me/credits/packs/:id/quote: what its purchase would charge now (packPurchaseOf). It writes nothing. */
+    async quotePack(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            const what = await this.packPurchaseOf(reqHandler, jwt, viewer.userId);
+            if (!what) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            return httpExec.successAction(packQuoteToResponse(what.pack, what.coupon, what.total), "CREDITS_QUOTE");
+        });
+    }
+
+    /**
      * POST /me/credits/packs/:id/purchase { provider?, flow?, payment_method_token?, manual_method?, return_host? }
      * Header Idempotency-Key required (the same key answers the first payment again; with another
      * request 422). The price comes from the pack, never from the client. The credits are added when
@@ -113,26 +138,20 @@ export default class CreditController extends ActionController {
      */
     async purchase(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
-            if (isMultiTenant() && !(await getPermissionService().check(jwt.role, BILLING_PERMISSION, typeof jwt.org === "string" ? jwt.org : null)).allowed) {
-                return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
-            }
+            const what = await this.packPurchaseOf(reqHandler, jwt, viewer.userId);
+            if (!what) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            const { pack, coupon, total } = what;
             const req = reqHandler.getRequest();
             const key = requireIdempotencyKey(textQuery(req.header("idempotency-key"), 100));
-            const pack = await this.packs.find(idParam(req) ?? 0);
-            if (!pack.is_active) throw new CreditError("not_found", "The credit pack is not on sale");
             const owner = this.ownerOf(viewer.userId);
             // The fields of the body that choose how to pay (texts or null), also what the Idempotency-Key compares
             const body = Object.assign({}, req.body);
             const how = { provider: textOf(body.provider), flow: textOf(body.flow), payment_method_token: textOf(body.payment_method_token),
                           manual_method: textOf(body.manual_method) };
             const user = Object.assign({ email: null, first_name: null, last_name: null }, await new GenericRepository(User).findById(viewer.userId, true));
-            // A coupon the owner redeemed (not limited to plans or prices) takes something off the pack; GET /me/coupons/quote?pack_id= says how much
-            const coupon = isModuleActive("billing")
-                ? await paymentServices().coupons.discountForPack(billingOwnerOf(viewer.userId).ownerId, pack.price, pack.currency)
-                : null;
             const started = await paymentServices().payments.startPayment({
                 userId: viewer.userId, customer: { id: viewer.userId, email: user.email, firstName: user.first_name, lastName: user.last_name },
-                amount: pack.price - (coupon?.discount ?? 0), currency: pack.currency,
+                amount: total, currency: pack.currency,
                 couponRedemptionId: coupon?.redemptionId ?? null, discountAmount: coupon?.discount ?? 0, description: `${textIn(pack, this.textLanguage(reqHandler)).name} (${pack.credits} AI credits)`,
                 provider: how.provider, flow: how.flow, purpose: CREDIT_PACK_PURPOSE, organizationId: owner.tenantId,
                 paymentMethodToken: how.payment_method_token, manualMethod: how.manual_method,

@@ -1,7 +1,7 @@
 /**
  * Without a database: what was really paid for each period of a subscription and what is left of it (ADR 0033, tenshi/billing/PaidPeriods.ts).
  */
-import { PaidRow, paidPeriodsOf, unusedPaid, unusedPaidSince, waivedOf } from '@TenshiJS/billing/PaidPeriods';
+import { PaidRow, creditOf, paidPeriodsOf, sourcesOf, unusedPaid, unusedParts, waivedOf } from '@TenshiJS/billing/PaidPeriods';
 
 const DAY = 86_400_000;
 const start = new Date('2026-06-01T00:00:00Z');
@@ -58,13 +58,31 @@ describe('what another plan replaces', () => {
     it('adds up every period that was paid and has time left, and skips the ones already counted', () => {
         const after = new Date(end.getTime() + 30 * DAY);
         const periods = paidPeriodsOf([row(1, 1400, 1400), row(2, 1400, 1400, { period_start: end, period_end: after })]);
+        const left = (...args: Parameters<typeof unusedParts>) => creditOf(unusedParts(...args));
         // Half of the one in course, and all of the next one
-        expect(unusedPaidSince(periods, end, after, half)).toBe(700 + 1400);
+        expect(left(periods, end, after, half)).toBe(700 + 1400);
         // A change asked when only the first one was there counted it in its credit
-        expect(unusedPaidSince(periods, end, after, half, 1)).toBe(1400);
-        expect(unusedPaidSince(periods, end, after, half, 2)).toBe(0);
-        expect(unusedPaidSince([], start, end, half)).toBe(0);
-        expect(unusedPaidSince(periods, start, end, after)).toBe(0);
+        expect(left(periods, end, after, half, 1)).toBe(1400);
+        expect(left(periods, end, after, half, 2)).toBe(0);
+        expect(left([], start, end, half)).toBe(0);
+        expect(left(periods, start, end, after)).toBe(0);
+    });
+});
+
+describe('the payments a credit came from', () => {
+    const after = new Date(end.getTime() + 30 * DAY);
+    const periods = paidPeriodsOf([row(1, 1400, 1400), row(2, 700, 700, { period_payment_id: 1, payment_id: 5, period_start: half }), row(3, 1400, 1400, { payment_id: 6, period_start: end, period_end: after })]);
+
+    it('says what is left of each payment, the time that is further away first', () => {
+        const first = periods[0][0].paymentId;
+        expect(unusedParts(periods, end, after, half)).toEqual([{ paymentId: 6, amount: 1400 }, { paymentId: first, amount: 700 }, { paymentId: 5, amount: 700 }]);
+    });
+
+    it('when only a part became credit, it is the time that is further away', () => {
+        const parts = [{ paymentId: 6, amount: 1400 }, { paymentId: null, amount: 700 }, { paymentId: 5, amount: 700 }];
+        expect(sourcesOf(parts, 2000)).toEqual([{ paymentId: 6, amount: 1400 }, { paymentId: null, amount: 600 }]);
+        expect(sourcesOf(parts, 9999)).toEqual(parts);
+        expect(sourcesOf(parts, 0)).toEqual([]);
     });
 });
 

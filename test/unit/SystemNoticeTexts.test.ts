@@ -45,6 +45,8 @@ describe('system notices: the variables', () => {
         expect(variables[0].example).toBe('Pro');
         expect(variables[1].example).toContain('febrero');
         expect(variablesOfNotice('SOMETHING_ELSE', 'es')).toEqual([]);
+        // It says one thing more when the next period is paid by hand: its editor starts from what Tenshi says in each case
+        expect(originalNoticeText('SUBSCRIPTION_RESUMED', 'es').email_message).toBe('{details}');
     });
 });
 
@@ -64,11 +66,11 @@ describe('system notices: what an edit may change', () => {
 
     it('marks the version as the one of the owner only when a text says something else', () => {
         const current = stored();
-        const sameForm = { subject: current.subject, email_message: current.email_message, notification_message: '', action_text: null, action_url: '', required_send_email: 1,
+        const sameForm = { subject: current.subject, email_message: current.email_message, notification_message: current.notification_message, action_text: null, action_url: '', required_send_email: 1,
                            text_from_email_message_json: false, language: 'en', type: 'BILLING' };
         expect(noticeEdit(current, sameForm)).toEqual({ change: {}, errors: [] });
         expect(noticeEdit(current, { subject: '  Good news: {plan} goes on ' })).toEqual({
-            change: { subject: 'Good news: {plan} goes on', email_message: current.email_message, notification_message: '', customized: true }, errors: [],
+            change: { subject: 'Good news: {plan} goes on', email_message: current.email_message, notification_message: current.notification_message, customized: true }, errors: [],
         });
     });
 

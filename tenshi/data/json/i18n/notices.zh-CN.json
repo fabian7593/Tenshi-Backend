@@ -68,7 +68,8 @@
     "canceled.short": "{plan} 套餐仍可使用至{date}",
 
     "resumed.subject": "你的 {plan} 套餐继续有效",
-    "resumed.message": "你已恢复 {plan} 套餐：它不会在{date}终止，一切照常。",
+    "resumed.message": "{plan} 套餐已恢复：它不会在{date}终止，一切照常。",
+    "resumed.byHand": "下一个周期不会自动扣款：请在{date}之前到账单页面付款，或在那里保存一张银行卡。",
 
     "ended.subject": "你的 {plan} 套餐已终止",
     "ended.message": "你的 {plan} 套餐已终止。",

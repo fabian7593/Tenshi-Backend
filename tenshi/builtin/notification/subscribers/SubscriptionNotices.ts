@@ -203,13 +203,17 @@ export function canceledNotice(planName: NoticeName, endsAt: string, timeZone: s
     };
 }
 
-/** The cancel was undone: the plan goes on after [periodEnd]. */
-export function resumedNotice(planName: NoticeName, periodEnd: string, timeZone: string, subscriptionId: number, billingUrl: string): SystemNotice {
+/** The cancel was undone (by its owner or by the platform): the plan goes on after [periodEnd]. [paidByHand]: nobody charges the next period by itself, so it says how to pay it. */
+export function resumedNotice(planName: NoticeName, periodEnd: string, timeZone: string, subscriptionId: number, billingUrl: string, paidByHand: boolean = false): SystemNotice {
     return {
         code: SUBSCRIPTION_NOTICES.RESUMED, type: "BILLING",
         texts: inEveryLanguage(language => {
             const variables = { plan: nameIn(planName, language), date: noticeDate(periodEnd, language, timeZone) };
-            return { subject: say(language, "resumed.subject", variables), message: say(language, "resumed.message", variables), variables };
+            return {
+                subject: say(language, "resumed.subject", variables),
+                message: joinSentences(language, [say(language, "resumed.message", variables), paidByHand ? say(language, "resumed.byHand", variables) : null]),
+                variables,
+            };
         }),
         payload: { subscription_id: subscriptionId },
         ...billingButton(billingUrl, "button.openBilling"),
@@ -386,7 +390,7 @@ export function registerSubscriptionNotices(bus: Pick<EventBus<TenshiEventMap>, 
         // Undoing a closing: the notice of the closing that was canceled says it
         if (!enabled() || event.closingCanceled === true) return;
         await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
-            resumedNotice(await planNames(event.planCode), event.periodEnd, timeZone(), event.subscriptionId, emailLink("billing")));
+            resumedNotice(await planNames(event.planCode), event.periodEnd, timeZone(), event.subscriptionId, emailLink("billing"), event.paidByHand === true));
     }, { mode: "async", name: "notification:subscription-resumed" });
 
     bus.on("subscription.expired", async (event) => {

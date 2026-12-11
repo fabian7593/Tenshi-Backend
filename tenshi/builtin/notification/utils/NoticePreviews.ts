@@ -53,6 +53,7 @@ export function noticePreviews(links: NoticeLinks = EXAMPLE_LINKS): NoticePrevie
         { id: "notice-period-ended", notice: paymentFailedNotice("Pro", null, "2026-02-22T00:00:00.000Z", TIME_ZONE, 1, false, links.billing) },
         { id: "notice-subscription-canceled", notice: canceledNotice("Pro", IN_A_MONTH, TIME_ZONE, 1, links.billing, { defaultPlan: "Free" }) },
         { id: "notice-subscription-resumed", notice: resumedNotice("Pro", IN_A_MONTH, TIME_ZONE, 1, links.billing) },
+        { id: "notice-subscription-resumed-by-hand", notice: resumedNotice("Pro", IN_A_MONTH, TIME_ZONE, 1, links.billing, true) },
         { id: "notice-subscription-ended", notice: endedNotice("Pro", "Free", 1, links.billing) },
         { id: "notice-plan-fit-paused", notice: planFitPausedNotice("Acme Studio", "Starter", { invitations: 1, people: 2, workspaces: 1 }, "org-1", links.plans) },
         { id: "notice-plan-fit-member-paused", notice: memberPausedNotice("Acme Studio", "org-1", links.companies) },

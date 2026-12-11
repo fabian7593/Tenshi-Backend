@@ -9,7 +9,7 @@ import { SubscriptionFilters, SubscriptionRepository } from "tenshi/billing/Subs
 import { getPlan, getPrice, planCatalog, purchasePrice } from "tenshi/billing/Plans";
 import { addDays, addInterval } from "tenshi/billing/Periods";
 import { CatalogPrice } from "tenshi/billing/PlanCatalog";
-import { BillingOwner, billingOwnerOf, ownerOfSubscription } from "tenshi/billing/BillingOwner";
+import { BillingOwner, billingOwnerOf, ownerOfPaid, ownerOfSubscription } from "tenshi/billing/BillingOwner";
 import { ownedByAgency } from "tenshi/tenancy/AgencyAccess";
 import { OwnerPlan, ownerPlanOf } from "tenshi/billing/OwnerPlan";
 import { PendingEvents, subscriptionEvent } from "tenshi/billing/BillingEvents";
@@ -20,6 +20,7 @@ import { fieldError } from "@TenshiJS/errors/FieldErrors";
 import { graceEndsAt, nextRetryAt, renewsAutomatically, retryDaysOf } from "tenshi/billing/RetrySchedule";
 import { useCouponRedemption } from "tenshi/billing/CouponService";
 import { PaymentMethodSummary } from "tenshi/payments/PaymentTypes";
+import { isAmbiguousProviderError } from "tenshi/payments/PaymentErrors";
 import { PaymentProviderFactory } from "tenshi/payments/PaymentProviderFactory";
 import { returnUrlsOf } from "tenshi/payments/ReturnUrls";
 import { IPaymentProvider } from "tenshi/payments/providers/IPaymentProvider";
@@ -30,7 +31,8 @@ import { scheduledChangePaid } from "tenshi/billing/PaidAhead";
 import { MAX_SEATS, chargedSeats, isSeatQuantity, periodTotal } from "tenshi/billing/SeatPricing";
 import { isUpgrade, unusedCredit } from "tenshi/billing/Proration";
 import { minProratedCharge } from "tenshi/billing/ChangeDecision";
-import { PaidPeriod, unusedPaidSince, waivedOf } from "tenshi/billing/PaidPeriods";
+import { CreditSource, PaidPeriod, creditOf, sourcesOf, unusedParts, waivedOf } from "tenshi/billing/PaidPeriods";
+import { PaymentEffect, buysNextPeriod, paymentEffect } from "tenshi/billing/PaymentEffect";
 import { ProviderEndings } from "tenshi/billing/ProviderEndings";
 import { OwnerCredit } from "tenshi/billing/OwnerCredit";
 import { tellPlatform } from "tenshi/billing/TellPlatform";
@@ -75,7 +77,7 @@ import { runAfterCommit } from "tenshi/persistance/TransactionScope";
 
 /** Why a subscription operation was refused. */
 export class SubscriptionError extends RuleError<"not_found" | "invalid_plan" | "already_canceled" | "invalid_request" | "idempotency_key_reused" | "nothing_to_resume" | "closing_scheduled"
-    | "no_scheduled_change" | "organization_closed" | "trial_not_available" | "next_period_paid" | "covered_by_agency" | "plan_over_limit" | "complimentary" | "paid_subscription"> {}
+    | "no_scheduled_change" | "organization_closed" | "trial_not_available" | "next_period_paid" | "lifetime_plan" | "covered_by_agency" | "plan_over_limit" | "complimentary" | "paid_subscription"> {}
 
 /** The Idempotency-Key of a charge of 0 (see applyFreeCharge): the key as it is stored, the hash of what the client asked, and who asked (null for the job). */
 export interface FreeChargeRequest {
@@ -123,6 +125,11 @@ export interface PaidDetails {
 
 /** A provider and Tenshi never agree to the second: two ends of a period less than a day apart are the same one. */
 const SAME_PERIOD_MS = 86_400_000;
+
+/** Now for [subscription]: while its company is suspended its time stands still, at the moment it was suspended (see resumePausedOwner). */
+function clockOfSubscription(subscription: Pick<Subscription, "paused_at">): Date {
+    return subscription.paused_at ? new Date(subscription.paused_at) : new Date();
+}
 
 /** The time zone of the billing calendar (PLANS.TIMEZONE). */
 function timeZone(): string {
@@ -272,7 +279,7 @@ export class SubscriptionService {
         const plan = await getPlan(payment.plan_code);
         const price = plan ? ((await getPrice(payment.price_id)) ?? purchasePrice(plan)) : null;
         if (!plan || !price || !payment.plan_code || price.trialDays <= 0) return { subscription: null, events, rejected: true };
-        const owner: BillingOwner = { ownerId: payment.organization_id ?? payment.user_id, tenantId: payment.organization_id ?? null, userId: payment.user_id };
+        const owner = ownerOfPaid(payment);
         const accountId = await this.trialAccountOf(owner, manager);
         if (await this.repository.hasHadTrial(owner.ownerId, manager, accountId) || await this.repository.currentOf(owner.ownerId, manager)) {
             return { subscription: null, events, rejected: true };
@@ -295,30 +302,30 @@ export class SubscriptionService {
     }
 
     /**
-     * A payment of a plan succeeded (called inside the transaction of the payment). The same plan
-     * renews the current subscription (recurring: one more period from its end, or from now when it
-     * already ended; prepaid: period_count more periods of what is paid); another plan (or the same one in
-     * another currency) ends the current one and starts the new one now, with the credit of the owner and what was not used of the one it
-     * leaves. A change of plan (purpose "change") applies the change it paid (PlanChangeService), from now; more seats on the same price,
-     * without moving the dates (applyPaidSeats). The coupon of the payment counts one use. What cannot be given any more is kept as a
-     * credit (see whyUndeliverable).
+     * A payment of a plan succeeded (called inside the transaction of the payment). What it does is decided by paymentEffect: what the owner has
+     * renews the current subscription (recurring: one more period from its end, or from now when it already ended; prepaid: period_count more
+     * periods of what is paid); another plan, or another price of the same one, ends the current one and starts the new one now, with the credit
+     * of the owner and what was not used of the one it leaves. A change of plan (purpose "change") applies the change it paid (PlanChangeService),
+     * from now; more seats on the same price, without moving the dates (applyPaidSeats). The coupon of the payment counts one use. What cannot be
+     * given any more, or what the owner decided otherwise since, is kept as a credit (see whyUndeliverable).
      */
     async applySucceededPayment(payment: Payment, manager: EntityManager, details: PaidDetails = {},
                                 context: EventContext = systemContext()): Promise<{ subscription: Subscription | null; events: PendingEvents }> {
         const events = new PendingEvents();
-        const owner: BillingOwner = { ownerId: payment.organization_id ?? payment.user_id, tenantId: payment.organization_id ?? null, userId: payment.user_id };
-        const now = new Date();
+        const owner = ownerOfPaid(payment);
         const current = await this.repository.currentOf(owner.ownerId, manager);
+        const { now, pausedAt } = await this.clockOf(owner, current);
         const plan = await getPlan(payment.plan_code);
         const change = payment.purpose === "change" ? await this.repository.findChangeOfPayment(payment, manager) : null;
-        const why = plan && payment.plan_code ? await this.whyUndeliverable(payment, owner, change, current, details.closedBefore === true, manager) : "its plan does not exist any more";
+        // The price it paid, or the price to sell of its plan (payments made before 2.0)
+        const price = plan ? (await getPrice(payment.price_id)) ?? purchasePrice(plan) : null;
+        // 2.1r: the seats it paid (null: its price is not per seat)
+        const quantity = chargedSeats(price, payment.quantity ?? current?.quantity);
+        const effect = payment.purpose === "change" ? null : await this.effectOf(payment, current, { price, quantity }, details.closedBefore === true, now, manager);
+        const why = plan && payment.plan_code ? await this.whyUndeliverable(payment, owner, change, current, effect, now, manager) : "its plan does not exist any more";
         if (!plan || !payment.plan_code || why) {
             return this.keepAsCredit(payment, owner, String(why), manager, context, { change, providerSubscriptionId: details.providerSubscriptionId ?? null });
         }
-        // The price it paid, or the price to sell of its plan (payments made before 2.0)
-        const price = (await getPrice(payment.price_id)) ?? purchasePrice(plan);
-        // 2.1r: the seats it paid (null: its price is not per seat)
-        const quantity = chargedSeats(price, payment.quantity ?? current?.quantity);
         // 2.1r: more seats on the same price: the period in course goes on (no new dates, no new period)
         if (current && change?.added_seats_until) return this.applyPaidSeats(payment, change, current, manager, details, context);
 
@@ -328,19 +335,26 @@ export class SubscriptionService {
         // What this payment pays: the new period of the subscription, or every period of a prepaid one
         let paidFrom: Date | null = null;
         let paidTo: Date | null = null;
+        // What is left of the credit its change counted
+        let changeCredit = 0;
         // 2.1p.2: the first paid period of a free trial (the notice "your plan is active" goes then)
         const fromTrial = current?.status === "trialing";
         if (current && change) {
             // An upgrade paid now: the new price starts now, for one period. One paid days after it was asked starts when it is paid, and what
             // was paid meanwhile for the time it replaces (a renewal that its credit did not count) is given back too
-            current.credit_balance = Number(current.credit_balance ?? 0) + await this.unusedAfterChange(current, change, now, manager);
+            changeCredit = await this.creditOfChange(current, { credit: Number(change.credit), left: 0, asked: new Date(change.effective_at), upTo: change.paid_up_to ?? null }, manager);
+            if (changeCredit < Number(change.credit) - 1) {
+                tellPlatform("applySucceededPayment", "SubscriptionService", `The change of plan ${change.id} (payment ${payment.reference}) counted a credit of ${change.credit} ${payment.currency} (minor units), ` +
+                    `and ${Number(change.credit) - changeCredit} of it was refunded while it waited for its payment: the owner has the new plan for less than it costs`);
+            }
+            await this.giveBack(current, await this.unusedAfterChange(current, change, now, manager), manager);
             subscription = Object.assign(current, { plan_code: payment.plan_code, price_id: price?.id ?? null, quantity, status: "active",
                 current_period_start: now, current_period_end: periodEndOf(price, now), past_due_since: null, scheduled_price_id: null, scheduled_quantity: null });
             await this.repository.cancelScheduledChanges(current.id, manager);
-            change.effective_at = now;
+            change.effective_at = new Date();
             await this.repository.saveChange({ ...change, status: "applied", payment_id: payment.id || change.payment_id }, manager);
             kind = "subscription.changed";
-        } else if (current && !current.complimentary && await this.renews(payment, current, price)) {
+        } else if (current && effect === "renews") {
             // The renewal of the current subscription, whatever plan the payment carries: the next period can be the one of a downgrade
             // that was waiting for the end of the period (the customer pays what the notice said), and that never starts a new subscription
             kind = "subscription.renewed";
@@ -381,9 +395,10 @@ export class SubscriptionService {
                 // Paid before the end of the period in course: the new period starts when its date comes (startDuePeriods), never at the payment
                 // (no row, no billing.period_started, no credits now: the customer could change plan before it and get the money back)
                 periodStarted = pays.start <= now;
-                if (!periodStarted && quantity !== chargedSeats(await getPrice(current.price_id), current.quantity)) {
-                    // 2.1r: it paid another number of seats than the company has now (the payment waited, a bank transfer, while the seats
-                    // changed): the seats it has stay until the end it already paid, and the ones of this payment start with the paid period
+                const has = await getPrice(current.price_id);
+                if (!periodStarted && current.status !== "trialing" && (quantity !== chargedSeats(has, current.quantity) || (price && has && price.id !== has.id))) {
+                    // The paid downgrade that waited took its place just now, and this payment is of the plan it had before: what it has stays until
+                    // the end it already paid, and what this payment paid starts with its period
                     await this.deferPaidSeats(current, payment, price, quantity, pays.start, manager);
                     deferred = true;
                 } else if (current.scheduled_price_id !== null) {
@@ -402,11 +417,13 @@ export class SubscriptionService {
             // Phase 2.1p.2: a purchase replaces a complimentary plan (even of the same plan): the paid one starts now, like any other change
             if (current) {
                 // What was paid for the plan it leaves and was not used is a credit of the owner
-                current.credit_balance = Number(current.credit_balance ?? 0) + await this.unusedOf(current, now, manager);
+                await this.giveBack(current, await this.unusedOf(current, now, manager), manager);
                 await this.end(current, "canceled", manager, events, context, null, "plan_replaced");
             }
             kind = "subscription.activated";
             subscription = this.newSubscription(owner, payment.plan_code, price, quantity, "active", now, periodEndOf(price, now), payment.provider);
+            // Its company is suspended: its time starts to run the day it is reactivated (resumePausedOwner)
+            if (pausedAt) Object.assign(subscription, { paused_at: pausedAt, created_date: new Date(), updated_date: new Date() });
             if (current) subscription.replaces_subscription_id = current.id;
             if (price?.type === "prepaid") {
                 paidFrom = now;
@@ -426,7 +443,7 @@ export class SubscriptionService {
         const saved = await this.repository.saveSubscription(subscription, manager);
         // A change was paid with its charge and with what was left of the plan before it (its credit, which had been paid)
         if (price) {
-            await this.writePaid(saved, { total: listTotal, paid: Number(payment.amount) + (change ? Number(change.credit) : creditUsed), paymentId: payment.id || null,
+            await this.writePaid(saved, { total: listTotal, paid: Number(payment.amount) + (change ? changeCredit : creditUsed), paymentId: payment.id || null,
                                           start: paidFrom ?? new Date(saved.current_period_start), end: paidTo ?? new Date(saved.current_period_end) }, now, manager);
         }
         if (periodStarted) await this.startPeriod(saved, manager, events, context);
@@ -443,68 +460,90 @@ export class SubscriptionService {
         return { subscription: saved, events };
     }
 
-    /** Whether [payment] pays one more period of [current] (a paid one): it is its renewal, or it bought the same plan. */
-    private async renews(payment: Payment, current: Subscription, price: CatalogPrice | null): Promise<boolean> {
-        if (payment.purpose === "renewal" && payment.subscription_id && Number(payment.subscription_id) === current.id) return true;
-        return this.renewsCurrent(current, payment.plan_code, price);
+    /**
+     * The time of [owner] for what is paid: now, or the moment its company was suspended ([pausedAt]), because from then on its time stands still.
+     * Reactivating moves the dates forward by the time it was suspended (resumePausedOwner), so what was paid meanwhile loses and wins no day.
+     */
+    private async clockOf(owner: BillingOwner, current: Subscription | null): Promise<{ now: Date; pausedAt: Date | null }> {
+        if (current?.paused_at) return { now: clockOfSubscription(current), pausedAt: new Date(current.paused_at) };
+        const now = new Date();
+        return { now, pausedAt: owner.tenantId !== null && (await this.repository.organizationOf(owner.tenantId))?.status === "suspended" ? now : null };
     }
 
     /**
-     * Whether buying [price] of [planCode] pays one more period of [current], and starts no other subscription: the same plan, and not a gift. The
-     * same plan bought in another currency starts again: the money of the two never mixes (a free trial has no money yet, so it goes on).
+     * Whether buying [price] of [planCode] pays one more period of [current], and starts no other subscription (see PaymentEffect.ts): the same price.
+     * Another way to pay the same plan (prepaid, each month, for life, another currency) starts again, and what was not used is a credit.
      */
     async renewsCurrent(current: Subscription | null, planCode: string | null, price: CatalogPrice | null): Promise<boolean> {
-        if (!current || current.complimentary || current.plan_code !== planCode) return false;
-        const has = await getPrice(current.price_id);
-        return current.status === "trialing" || !has || !price || has.currency === price.currency;
+        return buysNextPeriod(current, await getPrice(current?.price_id ?? null), planCode, price);
+    }
+
+    /** SubscriptionError("lifetime_plan") when [owner] already has [planCode] for life: there is nothing to pay for it any more, and buying it in another way would make it end. */
+    async assertNotForLife(owner: BillingOwner, planCode: string): Promise<void> {
+        const current = await this.repository.currentOf(owner.ownerId);
+        if (!current || current.complimentary || current.plan_code !== planCode || (await getPrice(current.price_id))?.type !== "lifetime") return;
+        throw new SubscriptionError("lifetime_plan", "This plan was already paid for life: there is nothing to buy");
+    }
+
+    /** Whether the charge of 0 with [key] was already made: the same request again answers it. */
+    async hasFreeCharge(key: string): Promise<boolean> {
+        return (await this.repository.findFreeCharge(key)) !== null;
+    }
+
+    /** What [payment] (not of a change), which paid [bought], does to [current] (see PaymentEffect.ts). [closedBefore]: it was closed, and the provider says it was charged after all. */
+    private async effectOf(payment: Payment, current: Subscription | null, bought: { price: CatalogPrice | null; quantity: number | null }, closedBefore: boolean, now: Date,
+                           manager: EntityManager): Promise<PaymentEffect> {
+        // A charge of 0 (no payment) is decided and applied at once: nothing can happen in between
+        const decidedSince = current !== null && Number(payment.id) > 0 && await this.repository.decidedSince(current, payment, manager);
+        const lengthOf = (price: CatalogPrice) => (price.type === "prepaid" ? prepaidEndOf(price, now) : periodEndOf(price, now)).getTime() - now.getTime();
+        const effect = paymentEffect(payment, current, await getPrice(current?.price_id ?? null), bought, decidedSince, lengthOf);
+        // Its owner had given it up, and took another plan since
+        return effect === "replaces" && closedBefore && decidedSince ? "late" : effect;
     }
 
     /**
      * Why what [payment] bought cannot be given any more (then its money is a credit of the owner), or null when it can: the company closed,
-     * its change or its seats came too late or no longer fit, the credit that paid the rest of it was used meanwhile, the subscription it renews
-     * was replaced, or it had been closed ([closedBefore]) and the owner took another plan since.
+     * its change or its seats came too late or no longer fit, the owner has another plan, price or number of seats since ([effect] late), or the
+     * credit that paid the rest of it was used meanwhile.
      */
-    private async whyUndeliverable(payment: Payment, owner: BillingOwner, change: SubscriptionChange | null, current: Subscription | null,
-                                   closedBefore: boolean, manager: EntityManager): Promise<string | null> {
+    private async whyUndeliverable(payment: Payment, owner: BillingOwner, change: SubscriptionChange | null, current: Subscription | null, effect: PaymentEffect | null, now: Date,
+                                   manager: EntityManager): Promise<string | null> {
         if (owner.tenantId !== null && (await this.repository.organizationOf(owner.tenantId))?.status === "closed") return "its company is closed";
         if (payment.purpose === "change") {
             if (!change) return "its change of plan does not exist any more";
-            return await this.changeStillApplies(change, current, manager) ? null : "its change of plan can no longer be applied";
+            return await this.changeStillApplies(change, current, now, manager) ? null : "its change of plan can no longer be applied";
         }
-        if (await this.creditIsGone(payment, owner, current, manager)) return "the credit of its owner that paid the rest of the price had already paid something else";
-        if (!current || (!current.complimentary && current.plan_code === payment.plan_code)) return null;
-        if (payment.purpose === "renewal") {
-            return payment.subscription_id && Number(payment.subscription_id) !== current.id ? "the subscription it renews was replaced" : null;
-        }
-        return closedBefore && new Date(current.created_date) > new Date(payment.created_date) ? "it had been closed, and its owner has another plan since" : null;
+        if (effect === "late") return "its owner has another plan, another price or another number of seats since it was asked";
+        return await this.creditIsGone(payment, owner, current, effect, now, manager) ? "the credit of its owner that paid the rest of the price had already paid something else" : null;
     }
 
     /**
      * Whether [payment] counted on a credit of the owner that is not there any more: two payments were opened with the same credit (each one was
      * lower because of it), and the other one was paid first. The credit pays once.
      */
-    private async creditIsGone(payment: Payment, owner: BillingOwner, current: Subscription | null, manager: EntityManager): Promise<boolean> {
+    private async creditIsGone(payment: Payment, owner: BillingOwner, current: Subscription | null, effect: PaymentEffect | null, now: Date, manager: EntityManager): Promise<boolean> {
         const price = await getPrice(payment.price_id);
         if (!price) return false;
         const needed = periodTotal(price, chargedSeats(price, payment.quantity ?? current?.quantity)) - Number(payment.discount_amount ?? 0) - Number(payment.amount);
         if (needed <= 0) return false;
         let has = (await this.repository.creditRowsOf(owner, price.currency, manager)).reduce((sum, row) => sum + row.credit, 0);
         // A purchase that replaces the current plan gives back what was not used of it, and that pays too
-        if (has < needed && current && (await getPrice(current.price_id))?.currency === price.currency && !(await this.renews(payment, current, price))) {
-            has += await this.unusedOf(current, new Date(), manager);
+        if (has < needed && current && effect === "replaces" && (await getPrice(current.price_id))?.currency === price.currency) {
+            has += creditOf(await this.unusedOf(current, now, manager));
         }
         return has < needed;
     }
 
     /**
-     * Whether the paid [change] can still be applied to [current]: the subscription it was asked for runs, and the time its added seats pay is
-     * not over. One that was released (its payment failed, and then the provider says it was charged) only while nothing else changed since.
+     * Whether the paid [change] can still be applied to [current]: the subscription it was asked for runs, the time its added seats pay is not
+     * over, and it still starts from what it counted: the price and the seats the subscription has now, with nothing changed since. Two changes can
+     * be paid for the same starting point (one was released, because its payment failed or was canceled, and then the provider says it was
+     * charged): the first one that arrives applies, and the money of the other one is a credit.
      */
-    private async changeStillApplies(change: SubscriptionChange, current: Subscription | null, manager: EntityManager): Promise<boolean> {
+    private async changeStillApplies(change: SubscriptionChange, current: Subscription | null, now: Date, manager: EntityManager): Promise<boolean> {
         if (!current || current.id !== Number(change.subscription_id) || current.complimentary) return false;
-        if (change.added_seats_until && (new Date(change.added_seats_until) <= new Date() || Number(current.price_id) !== Number(change.to_price_id))) return false;
-        if (change.status === "pending_payment") return true;
-        return (change.status === "failed" || change.status === "canceled") && Number(current.price_id) === Number(change.from_price_id)
+        if (change.added_seats_until && (new Date(change.added_seats_until) <= now || Number(current.price_id) !== Number(change.to_price_id))) return false;
+        return (change.status === "pending_payment" || change.status === "failed" || change.status === "canceled") && Number(current.price_id) === Number(change.from_price_id)
             && Number(current.quantity ?? 0) === Number(change.from_quantity ?? 0) && !(await this.repository.changedAfter(current.id, change.id, manager));
     }
 
@@ -520,6 +559,7 @@ export class SubscriptionService {
         const events = new PendingEvents();
         const amount = Number(payment.amount);
         const kept = amount > 0 ? await this.credit.give(owner, payment.currency, amount, payment, manager) : null;
+        if (kept) await this.credit.cameFrom([{ paymentId: payment.id, amount }], manager);
         if (about.providerSubscriptionId && payment.provider) {
             await this.endings.require(payment.provider, about.providerSubscriptionId, about.subscriptionId ?? kept?.id ?? null, manager);
         }
@@ -577,27 +617,58 @@ export class SubscriptionService {
         return this.repository.addPeriodPayment({ subscriptionId: subscription.id, paymentId: row.paymentId, amount: row.total, paid: row.paid, start: row.start, end: row.end }, manager);
     }
 
-    /** What was paid for [subscription] and is not used at [now], when a purchase of another plan replaces it. A lifetime one has no unused part. */
-    private async unusedOf(subscription: Subscription, now: Date, manager: EntityManager): Promise<number> {
+    /**
+     * [refunded] of [payment] (locked by the caller) went back to who paid it, in the transaction of the refund: what of it had become a credit of its
+     * owner is taken from the balance (OwnerCredit.takeBack). What the owner already used is not: the platform is told, a person decides.
+     */
+    async paymentRefunded(payment: Payment, refunded: number, manager: EntityManager): Promise<void> {
+        const { taken, used } = await this.credit.takeBack(payment, refunded, manager);
+        if (used <= 0) return;
+        tellPlatform("paymentRefunded", "SubscriptionService", `The payment ${payment.id} (${payment.reference}) was refunded ${refunded} ${payment.currency} (minor units) and ${used} of them had already paid ` +
+            `something else as a credit of its owner (${taken} were taken back from its balance): the owner has both`);
+    }
+
+    /** [unused] (what was paid and not used of the plan [subscription] leaves; the caller saves it) is a credit of its owner. A refund of what paid it takes it back. */
+    private async giveBack(subscription: Subscription, unused: CreditSource[], manager: EntityManager): Promise<void> {
+        subscription.credit_balance = Number(subscription.credit_balance ?? 0) + creditOf(unused);
+        await this.credit.cameFrom(unused, manager);
+    }
+
+    /**
+     * [counted.credit] is what a change of [subscription] (before its dates move) counted at [counted.asked] of what was not used: [counted.left] of it
+     * goes to the balance, and the rest paid the new plan. Writes the payments it came from (a refund of one of them takes it back, or says what was
+     * used). Answers what of that credit is still there: less when one of those payments was refunded since, while the change waited for its own.
+     */
+    async creditOfChange(subscription: Subscription, counted: { credit: number; left: number; asked: Date; upTo: number | null }, manager: EntityManager): Promise<number> {
+        if (counted.credit <= 0 || counted.upTo === null) return counted.credit;
+        const periods = await this.repository.paidPeriods(subscription.id, manager);
+        const found = sourcesOf(unusedParts(periods, new Date(subscription.current_period_start), new Date(subscription.current_period_end), counted.asked, 0, counted.upTo), counted.credit);
+        await this.credit.cameFrom(found, manager, counted.left);
+        const payments = periods.flatMap(period => period.map(part => part.paymentId)).filter((id): id is number => id !== null);
+        return await this.repository.refundedSince(payments, counted.asked, manager) ? Math.min(counted.credit, creditOf(found)) : counted.credit;
+    }
+
+    /** What was paid for [subscription] and is not used at [now], when a purchase replaces it. A lifetime one has no unused part. */
+    private async unusedOf(subscription: Subscription, now: Date, manager: EntityManager): Promise<CreditSource[]> {
         const price = subscription.complimentary ? null : await getPrice(subscription.price_id);
-        if (!price || price.type === "lifetime") return 0;
+        if (!price || price.type === "lifetime") return [];
         const periods = await this.repository.paidPeriods(subscription.id, manager);
         const last: PaidPeriod | undefined = periods[periods.length - 1];
-        if (!last) return 0;
+        if (!last) return [];
         // A prepaid one: its last payment pays until expires_at, whatever the period in course is
         const prepaidEnd = price.type === "prepaid" && subscription.expires_at ? new Date(subscription.expires_at) : null;
-        return prepaidEnd ? unusedPaidSince(periods, new Date(prepaidEnd.getTime() - last[0].ms), prepaidEnd, now)
-            : unusedPaidSince(periods, new Date(subscription.current_period_start), new Date(subscription.current_period_end), now);
+        return prepaidEnd ? unusedParts(periods, new Date(prepaidEnd.getTime() - last[0].ms), prepaidEnd, now)
+            : unusedParts(periods, new Date(subscription.current_period_start), new Date(subscription.current_period_end), now);
     }
 
     /**
      * What was paid for [current] after its [change] was asked, and the change replaces: a renewal paid while the change waited for its own
      * payment. Its credit counted the rows up to paid_up_to. A change asked before 2.1v does not say it: then, the period that started after it.
      */
-    private async unusedAfterChange(current: Subscription, change: SubscriptionChange, now: Date, manager: EntityManager): Promise<number> {
+    private async unusedAfterChange(current: Subscription, change: SubscriptionChange, now: Date, manager: EntityManager): Promise<CreditSource[]> {
         const unknown = change.paid_up_to === null || change.paid_up_to === undefined;
-        if (unknown && new Date(current.current_period_start) <= new Date(change.effective_at)) return 0;
-        return unusedPaidSince(await this.repository.paidPeriods(current.id, manager), new Date(current.current_period_start), new Date(current.current_period_end), now,
+        if (unknown && new Date(current.current_period_start) <= new Date(change.effective_at)) return [];
+        return unusedParts(await this.repository.paidPeriods(current.id, manager), new Date(current.current_period_start), new Date(current.current_period_end), now,
             unknown ? 0 : Number(change.paid_up_to));
     }
 
@@ -610,7 +681,7 @@ export class SubscriptionService {
      */
     async addSeats(subscription: Subscription, change: Pick<SubscriptionChange, "to_quantity" | "added_seats_until" | "user_id"> & { effective_at?: Date }, manager: EntityManager,
                    money: { paymentId: number | null; owed: number }): Promise<Subscription> {
-        const now = new Date();
+        const now = clockOfSubscription(subscription);
         const nextStart = new Date(subscription.current_period_start);
         const had = subscription.quantity;
         const waiting = nextStart > now && subscription.scheduled_price_id ? await this.repository.scheduledChangeOf(subscription.id, manager, true) : null;
@@ -655,7 +726,7 @@ export class SubscriptionService {
             const asked = new Date(change.effective_at);
             const gone = part - unusedCredit(part, asked, end, now);
             if (gone > 0 && gone >= minProratedCharge(price.currency)) {
-                subscription.credit_balance = Number(subscription.credit_balance ?? 0) + gone;
+                await this.giveBack(subscription, [{ paymentId: money.paymentId, amount: gone }], manager);
                 part -= gone;
             } else {
                 start = asked;
@@ -808,7 +879,7 @@ export class SubscriptionService {
             Object.assign(current, { cancel_at_period_end: true, canceled_at: new Date(), cancel_reason: why.reason ?? null, cancel_comment: why.comment ?? null });
             return this.repository.saveSubscription(current, manager);
         });
-        await this.stopProviderCharges(subscription);
+        await this.cancelAtProvider(subscription);
         events.add("subscription.canceled", { ...subscriptionEvent(subscription, context), atPeriodEnd: true,
                                                ...(why.reason ? { reason: why.reason } : {}), ...(why.comment ? { comment: why.comment } : {}) });
         return { subscription, events };
@@ -858,6 +929,7 @@ export class SubscriptionService {
      * Tilopay needs nothing: Tenshi charges, and a canceled subscription is simply not charged (its card is removed when it ends).
      * A provider that is down never blocks the cancel: its subscription is ended there as soon as it answers (ProviderEndings), so nothing
      * is charged after a cancel, and a resume renews by hand.
+     * The same for everybody who cancels at the end: the owner, the platform and the closing of the company (after the commit, see cancelAtProvider).
      */
     private async stopProviderCharges(subscription: Subscription | null): Promise<void> {
         if (!subscription || !subscription.provider || !subscription.provider_subscription_id) return;
@@ -868,6 +940,12 @@ export class SubscriptionService {
             await this.logProviderChange(subscription, "cancel at the end of the period", error);
         }
         await this.endRenewalAtProvider(subscription);
+    }
+
+    /** [subscription] (saved) is set to end at the end of its period: its provider is told once the transaction in course ends (never an HTTP call inside one). */
+    private async cancelAtProvider(subscription: Subscription): Promise<void> {
+        const stop = () => this.stopProviderCharges(subscription);
+        if (!runAfterCommit(stop)) await stop();
     }
 
     /** The provider does not renew [subscription] any more: Tenshi forgets its subscription there, which is ended (now, or when the provider answers). */
@@ -1062,16 +1140,38 @@ export class SubscriptionService {
     }
 
     /**
-     * Before a resume: a subscription whose cancel was given to the provider as "at the end of the period" (Stripe) is resumed there
-     * first, so the provider charges again when the period ends. A provider that fails throws (nothing changes in Tenshi; the owner
-     * tries again). A provider that cannot resume (PayPal ended its side at the cancel) needs nothing here: the subscription goes on
-     * and its next renewal is paid by hand.
+     * Before the cancel at the end of the period of [subscription] is undone, whoever undoes it: the provider that was told to end it (Stripe) is
+     * told to renew it again. Tenshi never believes alive one that its provider ends:
+     *   - no clear answer (it is down): it throws, nothing changes in Tenshi and it is tried again;
+     *   - it says it cannot (it ended it, or it does not resume): it is left, and Tenshi renews from now on. The owner is told to pay the next
+     *     period (subscription.resumed says paidByHand, and the notice of each period), or to save a card.
+     * PayPal ended its side at the cancel (no id here any more): nothing to ask, Tenshi renews too.
      */
-    private async resumeAtProvider(ownerId: string, onlyId: number | null, now: Date): Promise<void> {
+    private async resumeAtProvider(subscription: Subscription | null, context: EventContext): Promise<PendingEvents> {
+        if (!subscription || !isCurrent(subscription) || !subscription.cancel_at_period_end || !subscription.provider || !subscription.provider_subscription_id) return new PendingEvents();
+        try {
+            const provider = PaymentProviderFactory.forName(subscription.provider);
+            if (provider.resumeSubscription) {
+                await provider.resumeSubscription(subscription.provider_subscription_id);
+                return new PendingEvents();
+            }
+        } catch (error) {
+            if (isAmbiguousProviderError(error)) throw error;
+            await this.logProviderChange(subscription, "resume", error);
+        }
+        return this.endProviderRenewal(subscription, context);
+    }
+
+    /** The provider part of resumeOwner, for a caller that resumes inside a transaction of its own: it goes before it (never an HTTP call inside one). */
+    async resumeOwnerAtProvider(ownerId: string, context: EventContext = systemContext(), onlyId: number | null = null, now: Date = new Date()): Promise<PendingEvents> {
         const current = await this.repository.currentOf(ownerId);
-        if (!current || (onlyId !== null && current.id !== onlyId) || !current.cancel_at_period_end) return;
-        if (new Date(current.current_period_end) <= now || !current.provider || !current.provider_subscription_id) return;
-        await PaymentProviderFactory.forName(current.provider).resumeSubscription?.(current.provider_subscription_id);
+        const resumable = current !== null && (onlyId === null || current.id === onlyId) && new Date(current.current_period_end) > now;
+        return this.resumeAtProvider(resumable ? current : null, context);
+    }
+
+    /** Whether nobody charges the next period of [subscription] by itself: its owner has to pay it (or save a card). */
+    private async paidByHand(subscription: Subscription): Promise<boolean> {
+        return !subscription.complimentary && (await getPrice(subscription.price_id))?.type === "recurring" && !renewsAutomatically(subscription, this.canChargeRecurring);
     }
 
     /**
@@ -1088,10 +1188,8 @@ export class SubscriptionService {
             return { subscription: await this.repository.saveSubscription(current, manager), changed: true };
         });
         if (result.subscription && result.changed) {
-            // After the commit: closing a company cancels inside a transaction of its own
-            const stopped = result.subscription;
-            const stop = () => this.stopProviderCharges(stopped);
-            if (!runAfterCommit(stop)) await stop();
+            // Closing a company cancels inside a transaction of its own
+            await this.cancelAtProvider(result.subscription);
             events.add("subscription.canceled", { ...subscriptionEvent(result.subscription, context), atPeriodEnd: true });
         }
         return { ...result, events };
@@ -1102,11 +1200,11 @@ export class SubscriptionService {
      * [onlyId] limits it to one subscription (undoing a closing only resumes the subscription that closing stopped).
      * Without a current subscription, or one whose period already ended, [resumable] is false (nothing to resume);
      * one that does not end at the period is already running: [resumed] false (idempotent, no error). No payment is made.
+     * [atProvider]: what resumeOwnerAtProvider answered, when the caller already called it.
      */
-    async resumeOwner(ownerId: string, context: EventContext = systemContext(), onlyId: number | null = null, now: Date = new Date()):
+    async resumeOwner(ownerId: string, context: EventContext = systemContext(), onlyId: number | null = null, now: Date = new Date(), atProvider: PendingEvents | null = null):
         Promise<{ subscription: Subscription | null; resumable: boolean; resumed: boolean; events: PendingEvents }> {
-        const events = new PendingEvents();
-        await this.resumeAtProvider(ownerId, onlyId, now);
+        const events = atProvider ?? await this.resumeOwnerAtProvider(ownerId, context, onlyId, now);
         const result = await withTransaction(async (manager) => {
             const current = await this.repository.currentOf(ownerId, manager);
             if (!current || (onlyId !== null && current.id !== onlyId) || new Date(current.current_period_end) <= now) {
@@ -1118,7 +1216,8 @@ export class SubscriptionService {
             return { subscription: await this.repository.saveSubscription(current, manager), resumable: true, resumed: true };
         });
         if (result.subscription && result.resumed) {
-            events.add("subscription.resumed", { ...subscriptionEvent(result.subscription, context), ...(onlyId !== null ? { closingCanceled: true } : {}) });
+            events.add("subscription.resumed", { ...subscriptionEvent(result.subscription, context), paidByHand: await this.paidByHand(result.subscription),
+                                                 ...(onlyId !== null ? { closingCanceled: true } : {}) });
         }
         return { ...result, events };
     }
@@ -1141,15 +1240,18 @@ export class SubscriptionService {
     /**
      * The platform console: the company [ownerId] was reactivated. The paused subscription runs again and the time it was paused is
      * given back: the end of the paid period (and of a prepaid subscription, and the start of the period) move forward by the time
-     * spent suspended, so the paid days left at the suspension are still there. A subscription that was past_due stays so, and its
-     * dunning goes on from where it stopped (past_due_since moves forward the time spent suspended). Answers the milliseconds given back.
+     * spent suspended, so the paid days left at the suspension are still there. The periods recorded and the changes that wait move with
+     * them: the period in course is still the same one (its credits of the plan are not given again), and a change that waits for its end
+     * still waits for it. A subscription that was past_due stays so, and its dunning goes on from where it stopped (past_due_since moves
+     * forward the time spent suspended). Answers the milliseconds given back.
      */
     async resumePausedOwner(ownerId: string, now: Date = new Date()): Promise<{ resumed: boolean; subscriptionId: number | null; shiftedMs: number }> {
         return withTransaction(async (manager) => {
             const current = await this.repository.currentOf(ownerId, manager);
             if (!current || !current.paused_at) return { resumed: false, subscriptionId: current?.id ?? null, shiftedMs: 0 };
             const pausedAt = new Date(current.paused_at);
-            const shiftedMs = Math.max(0, now.getTime() - pausedAt.getTime());
+            // Whole seconds, the ones the columns keep: every date moves exactly the same
+            const shiftedMs = Math.max(0, Math.floor((now.getTime() - pausedAt.getTime()) / 1000) * 1000);
             const later = (date: Date | null): Date | null => (date && new Date(date) > pausedAt ? new Date(new Date(date).getTime() + shiftedMs) : date);
             if (current.status === "past_due") {
                 // The time suspended does not count as late: the dunning clock starts again from where it stopped
@@ -1158,6 +1260,7 @@ export class SubscriptionService {
                 // A period that was still running: it is not lost. One that had already ended (its renewal was in the air) stays ended
                 current.current_period_start = new Date(new Date(current.current_period_start).getTime() + shiftedMs);
                 current.current_period_end = new Date(new Date(current.current_period_end).getTime() + shiftedMs);
+                await this.repository.moveDates(current.id, pausedAt, shiftedMs / 1000, manager);
             }
             current.expires_at = later(current.expires_at);
             current.paused_at = null;
@@ -1221,13 +1324,17 @@ export class SubscriptionService {
     /**
      * An admin changes a subscription: the plan (its price goes with it) and the seats of a complimentary one, its end, cancel at the end, or
      * ends it now (status canceled / expired). The plan and the seats of a PAID one are refused ("paid_subscription"): they go with what is charged.
+     * Cancel at the end, and its undo, tell the provider like the ones of the owner (cancelAtProvider, resumeAtProvider).
      * [via] "platform": the platform super admin changed the subscription of another company (the events and the audit say so).
      */
     async adminUpdate(id: number, changes: Record<string, unknown>, context: EventContext = systemContext(),
                       via: "platform" | null = null): Promise<{ subscription: Subscription; events: PendingEvents }> {
-        const events = new PendingEvents();
         const viaPart = via ? { via } : {};
-        const subscription = await withTransaction(async (manager) => {
+        const undoes = changes.cancel_at_period_end === false && changes.status === undefined;
+        const before = undoes ? await this.repository.findSubscription(id) : null;
+        const ending = before && before.cancel_at_period_end && isCurrent(before) ? before : null;
+        const events = await this.resumeAtProvider(ending, context);
+        const update = () => withTransaction(async (manager) => {
             const found = await this.repository.findSubscription(id, manager, true);
             if (!found) throw new SubscriptionError("not_found", "The subscription does not exist");
             const touched = ["plan_code", "current_period_end", "quantity", "cancel_at_period_end"].filter(field => changes[field] !== undefined);
@@ -1269,8 +1376,8 @@ export class SubscriptionService {
                 if (typeof changes.cancel_at_period_end !== "boolean") throw new SubscriptionError("invalid_request", "cancel_at_period_end must be true or false");
                 found.cancel_at_period_end = changes.cancel_at_period_end;
                 // An admin who sets it to end is the reason; one who undoes it clears what the owner said (the event and the audit keep it)
-                if (changes.cancel_at_period_end) Object.assign(found, { cancel_reason: found.cancel_reason ?? "admin" });
-                else Object.assign(found, { cancel_reason: null, cancel_comment: null });
+                if (changes.cancel_at_period_end) Object.assign(found, { cancel_reason: found.cancel_reason ?? "admin", canceled_at: found.canceled_at ?? new Date() });
+                else Object.assign(found, { cancel_reason: null, cancel_comment: null, canceled_at: isCurrent(found) ? null : found.canceled_at });
             }
             if (changes.status !== undefined) {
                 if (changes.status !== "canceled" && changes.status !== "expired") {
@@ -1285,6 +1392,14 @@ export class SubscriptionService {
             if (touched.length > 0) events.add("subscription.updated", { ...subscriptionEvent(saved, context), fields: touched, ...viaPart });
             return saved;
         });
+        const subscription = await update().catch(async (error) => {
+            // Nothing changed in Tenshi: the subscription still ends, at its provider too
+            if (ending) await this.cancelAtProvider(ending);
+            throw error;
+        });
+        if (changes.cancel_at_period_end === true && isCurrent(subscription)) await this.cancelAtProvider(subscription);
+        // Its owner hears that the plan goes on, and whether the next period is paid by hand
+        if (ending) events.add("subscription.resumed", { ...subscriptionEvent(subscription, context), paidByHand: await this.paidByHand(subscription), ...viaPart });
         return { subscription, events };
     }
 
@@ -1579,8 +1694,9 @@ export class SubscriptionService {
     }
 
     /**
-     * 2.1r: the next period of [subscription] is paid for [quantity] seats (or at another price) while the one in course has others: what it
-     * has now stays, and a change that waits for [start] (already paid, see PaidAhead.ts) gives it the paid seats then.
+     * 2.1r: the next period of [subscription] is paid for [quantity] seats (or at another price) while the one in course has others (seats were
+     * added while their payment waited, or a paid downgrade took its place): what it has now stays, and a change that waits for [start] (already
+     * paid, see PaidAhead.ts) gives it what was paid then.
      */
     private async deferPaidSeats(subscription: Subscription, payment: Pick<Payment, "id" | "user_id">, price: CatalogPrice | null, quantity: number | null, start: Date, manager: EntityManager): Promise<void> {
         if (!price) return;
@@ -1644,7 +1760,12 @@ export class SubscriptionService {
 
         if (kind === "renewed") {
             const why = !runs ? "the subscription it renews ended, or is renewed in another way" : found.paused_at ? "its company is suspended" : alreadyPaid ? "the period it pays was already paid" : null;
-            if (why === null) return { subscription: await this.renewedByProvider(found, options, now, manager, events), events, ignored: null };
+            if (why === null) {
+                const renewed = await this.renewedByProvider(found, options, now, manager, events);
+                // It was set to end and its provider did not know (an older version did not tell it what the platform canceled): told now
+                if (renewed.cancel_at_period_end) await this.cancelAtProvider(renewed);
+                return { subscription: renewed, events, ignored: null };
+            }
             if (!options.payment) return ignored(why);
             const kept = await this.keepAsCredit(options.payment, ownerOfSubscription(found), why, manager, systemContext(), runs ? {} : { providerSubscriptionId, subscriptionId: found.id });
             return { subscription: found, events: kept.events, ignored: null };

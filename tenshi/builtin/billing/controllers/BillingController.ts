@@ -344,7 +344,10 @@ export default class BillingController extends ActionController {
         const price = isPurchasable(plan) ? purchasePrice(plan, priceId) : null;
         if (!price) return "PLAN_NOT_PURCHASABLE";
         const owner = billingOwnerOf(userId);
-        const quantity = await this.seatsOfPurchase(userId, plan.code, price, askedSeats(seats), key);
+        // The retry of a purchase that was already made answers it, whatever the owner has now
+        const repeated = key !== null && (await this.services.payments.payments.findByIdempotencyKey(`${userId}:${key}`) !== null || await this.services.subscriptions.hasFreeCharge(`${userId}:${key}`));
+        if (!repeated) await this.services.subscriptions.assertNotForLife(owner, plan.code);
+        const quantity = await this.seatsOfPurchase(userId, plan.code, price, askedSeats(seats), repeated);
         // 2.1p: what the company has active must fit the plan it buys (409 plan_over_limit with data.over); 2.1r: and the seats it buys
         await assertPlanFits(owner.tenantId, planCode, quantity);
         return { owner, plan, price, quantity };
@@ -360,11 +363,11 @@ export default class BillingController extends ActionController {
      * number is refused, because the seats are changed (and charged for what is left of the period) in POST /me/subscription/seats. The retry
      * of a purchase that already made its payment is never refused: it answers that payment.
      */
-    private async seatsOfPurchase(userId: string, planCode: string, price: CatalogPrice, asked: number | null, key: string | null): Promise<number | null> {
+    private async seatsOfPurchase(userId: string, planCode: string, price: CatalogPrice, asked: number | null, repeated: boolean): Promise<number | null> {
         const running = await this.services.subscriptions.current(userId);
         const kept = running && running.plan_code === planCode && !running.complimentary && running.quantity !== null ? Number(running.quantity) : null;
         const quantity = await seatsToBuy(billingOwnerOf(userId).tenantId, price, asked, kept);
-        if (kept !== null && quantity !== null && quantity !== kept && !(key && await this.services.payments.payments.findByIdempotencyKey(`${userId}:${key}`))) {
+        if (kept !== null && quantity !== null && quantity !== kept && !repeated) {
             throw new SubscriptionError("invalid_request", `The subscription has ${kept} seats: change them with POST /me/subscription/seats`).withFields(fieldError("quantity", "invalid"));
         }
         return quantity;
@@ -554,7 +557,7 @@ export default class BillingController extends ActionController {
             const { redemption, coupon } = await this.services.coupons.redeem(billingOwnerOf(viewer.userId), code, key, requestHash({ code }), context);
             // A provider that renews by itself (Stripe, PayPal "automatic") would charge the full price: from now on Tenshi renews, with the discount
             await (await this.services.subscriptions.releaseProviderForDiscount(await this.services.subscriptions.current(viewer.userId), context)).publish();
-            return httpExec.successAction(redemptionToResponse(redemption, coupon), "COUPON_REDEEMED");
+            return httpExec.successAction(await redemptionToResponse(redemption, coupon), "COUPON_REDEEMED");
         });
     }
 
@@ -634,7 +637,7 @@ export default class BillingController extends ActionController {
     async myCoupons(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, null, async ({ viewer, httpExec }) => {
             const rows = await this.services.coupons.redemptionsOf(billingOwnerOf(viewer.userId).ownerId);
-            return httpExec.successAction(rows.map(row => redemptionToResponse(row.redemption, row.coupon)), ConstHTTPRequest.GET_ALL_SUCCESS);
+            return httpExec.successAction(await Promise.all(rows.map(row => redemptionToResponse(row.redemption, row.coupon))), ConstHTTPRequest.GET_ALL_SUCCESS);
         });
     }
 

@@ -19,7 +19,7 @@ import { getPlanCatalog } from '@TenshiJS/billing/PlanCatalog';
 import { resetRateLimitForTests } from '@TenshiJS/middlewares/RateLimitMiddleware';
 import { resetCapabilitiesCacheForTests } from '@TenshiJS/builtin/auth/services/CapabilitiesService';
 import { paymentServices, runPaymentReconciliation, runSubscriptionMaintenance } from '@TenshiJS/payments';
-import { FAKE_TOKENS } from '@TenshiJS/payments/providers/FakeProvider';
+import { FAKE_TOKENS, FakeProvider } from '@TenshiJS/payments/providers/FakeProvider';
 import { StripeProvider } from '@TenshiJS/payments/providers/StripeProvider';
 import { PaymentProviderFactory } from '@TenshiJS/payments/PaymentProviderFactory';
 import { createApp } from '@TenshiJS/app/App';
@@ -36,8 +36,13 @@ import { deleteBillingRecordsOf, deleteNoticesOf } from './billing';
 
 export const DAY = 86_400_000;
 export const CARD = { provider: 'fake', flow: 'direct', payment_method_token: FAKE_TOKENS.SUCCESS };
+/** A payment a person approves later */
+export const TRANSFER = { provider: 'manual', manual_method: 'BANK_TRANSFER' };
+/** A page of the provider: who pays it, and when, is said later (see fakeSays) */
+export const CHECKOUT = { provider: 'fake', flow: 'redirect' };
 const PASSWORD = 'Valid#Pass1';
 const WEBHOOK_SECRET = 'whsec_not_real';
+const FAKE_SECRET = 'fake_not_real';
 const KEY = 'sk_test_not_real';
 
 /** A DATETIME keeps whole seconds. */
@@ -105,6 +110,7 @@ export async function createMoneyWorld(run: string, people: string[]) {
     jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async () => true);
     config.TENANCY.SEATS = true;
     config.PAYMENTS.PROVIDERS.STRIPE = { ENABLED: true, SECRET_KEY: KEY, WEBHOOK_SECRET } as any;
+    config.PAYMENTS.PROVIDERS.FAKE = { ...(config.PAYMENTS.PROVIDERS.FAKE as any), WEBHOOK_SECRET: FAKE_SECRET } as any;
     config.PAYMENTS.PROVIDERS.MANUAL = { ...(config.PAYMENTS.PROVIDERS.MANUAL as any), ENABLED: true } as any;
     PaymentProviderFactory.useProvider('stripe', new StripeProvider({ ENABLED: true, SECRET_KEY: KEY, WEBHOOK_SECRET } as any, { timeoutMs: 5000, fetchImpl: stripe.fetch }));
     resetCapabilitiesCacheForTests();
@@ -122,6 +128,13 @@ export async function createMoneyWorld(run: string, people: string[]) {
     const login = async (email: string, password: string) => (await api().post('/auth/login').set('x-api-key', apiKey).send({ email, password })).body.data.access_token;
 
     tokens.root = await login(config.SUPER_ADMIN.USER_EMAIL, config.SUPER_ADMIN.PASSWORD);
+    /** [who] signs in and enters its company (again, when a suspension ended its sessions). */
+    const enter = async (who: string) => {
+        tokens[who] = await login(emailOf(who), PASSWORD);
+        const entered = await api().post('/me/organization').set(as(who)).send({ organization_id: orgs[who] });
+        expect({ who, status: entered.status }).toEqual({ who, status: 200 });
+        tokens[who] = entered.body.data.access_token;
+    };
     for (const who of people) {
         const user = await ds.getRepository(User).save(Object.assign(new User(), {
             email: emailOf(who), first_name: 'Ana', last_name: `Money ${who}`, password: await hashPassword(PASSWORD),
@@ -131,15 +144,19 @@ export async function createMoneyWorld(run: string, people: string[]) {
         tokens[who] = await login(emailOf(who), PASSWORD);
         const company = await api().post('/organization/add').set(as(who)).send({ name: `Money ${who} ${run}` });
         orgs[who] = company.body.data.id;
-        const entered = await api().post('/me/organization').set(as(who)).send({ organization_id: orgs[who] });
-        expect({ who, status: entered.status }).toEqual({ who, status: 200 });
-        tokens[who] = entered.body.data.access_token;
+        await enter(who);
     }
     for (const [key, name] of [['team', 'Team'], ['big', 'Big']] as const) {
         const plan = await api().post('/plan/add').set(as('root')).send({ code: plans[key], name });
         expect(plan.status).toBe(200);
         planIds.push(plan.body.data.id);
     }
+    /** One more plan of this stage: its id. */
+    const addPlan = async (code: string, name: string): Promise<number> => {
+        const id = (await api().post('/plan/add').set(as('root')).send({ code, name })).body.data.id;
+        planIds.push(id);
+        return id;
+    };
     const addPrice = async (planId: number, body: Record<string, unknown>): Promise<number> =>
         (await api().post('/plan_price/add').set(as('root')).send({ plan_id: planId, type: 'recurring', currency: 'USD', interval: 'month', ...body })).body.data.id;
     prices.month = await addPrice(planIds[0], { amount: 700, per_seat: true, provider_price_ids: { stripe: `price_team_${run}` } });
@@ -185,6 +202,28 @@ export async function createMoneyWorld(run: string, people: string[]) {
         await paymentServices().webhooks.processEvent(Number(row.id));
         return (await sql('SELECT * FROM payment_events WHERE id = ?', [row.id]))[0];
     };
+
+    /** A signed webhook of the fake provider about [payment] (a row of payments), from the public route to the end of its job. */
+    const fakeSays = async (type: string, payment: any, more: Record<string, unknown> = {}, eventId: string = `evt_${run}_${++events}`) => {
+        const { body, headers } = FakeProvider.signedWebhook(FAKE_SECRET, { id: eventId, type,
+            data: { payment_id: payment.provider_payment_id, reference: payment.reference, amount: Number(payment.amount), currency: payment.currency, ...more } });
+        const received = await api().post('/payments/webhooks/fake').set(headers).send(body);
+        expect(received.status).toBe(200);
+        const [row] = await sql('SELECT id FROM payment_events WHERE provider = ? AND provider_event_id = ?', ['fake', eventId]);
+        await paymentServices().webhooks.processEvent(Number(row.id));
+        return (await sql('SELECT * FROM payment_events WHERE id = ?', [row.id]))[0];
+    };
+
+    /** The row of the payment that [answer] (200) started. */
+    const paymentOf = async (answer: any): Promise<any> => {
+        expect({ status: answer.status, message: answer.body.message, info: answer.body.info }).toEqual(expect.objectContaining({ status: 200 }));
+        return (await sql('SELECT * FROM payments WHERE id = ?', [answer.body.data.payment.id]))[0];
+    };
+    /** The platform approves or rejects a manual payment. */
+    const review = (id: number, what: 'approve' | 'reject') => api().post(`/payments/${id}/${what}`).set(as('root')).send({ reason: 'not in the bank', note: 'seen in the bank' });
+    const refund = (id: number, amount?: number) => post(`/payments/${id}/refund`, 'root', amount === undefined ? {} : { amount });
+    /** The company pays by hand from now on (no saved method). */
+    const byHand = (who: string) => sql('UPDATE subscriptions SET payment_method_ref = NULL WHERE current_owner = ?', [orgs[who]]);
 
     /** The company has [plan] (paid with the fake provider) and Stripe renews it from now on as [subscriptionId]. */
     const renewedByStripe = async (who: string, body: Record<string, unknown>, subscriptionId: string) => {
@@ -235,7 +274,7 @@ export async function createMoneyWorld(run: string, people: string[]) {
         jest.restoreAllMocks();
     };
 
-    return { api, as, post, buy, newKey, sql, age, plans, prices, planIds, couponIds, ids, orgs, startedAt, stripe, stripeSays, renewedByStripe, emailOf,
+    return { api, as, post, buy, newKey, sql, age, plans, prices, planIds, couponIds, ids, orgs, startedAt, stripe, stripeSays, fakeSays, renewedByStripe, emailOf, enter, addPlan, addPrice, paymentOf, review, refund, byHand,
              subscriptionOf, lastSubscriptionOf, creditOf, paymentsOf, receiptsOf, errorsWith, close,
              maintenance: runSubscriptionMaintenance, reconciliation: runPaymentReconciliation };
 }

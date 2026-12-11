@@ -68,7 +68,8 @@
     "canceled.short": "{plan} stays active until {date}",
 
     "resumed.subject": "Your {plan} plan is still active",
-    "resumed.message": "You resumed the {plan} plan: it no longer ends on {date} and goes on as before.",
+    "resumed.message": "The {plan} plan was resumed: it no longer ends on {date} and goes on as before.",
+    "resumed.byHand": "The next period is not charged automatically: pay it on your billing page before {date}, or save a card there.",
 
     "ended.subject": "Your {plan} plan ended",
     "ended.message": "Your {plan} plan ended.",

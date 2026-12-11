@@ -20,8 +20,10 @@ Patching each case leaves the next one open. The question was which rule decides
 - **The provider decides whether it charged.** When it confirms a charge (its signed webhook, or the reconciliation that asks it; never a person), a `failed` or `canceled` payment becomes `succeeded` and is delivered. A try that failed in a page that is still open does not close the payment. Tenshi asks before it closes one, and what is not clear is `unknown`. (`PaymentStateMachine`, `PaymentService.close`)
 - **What cannot be delivered is credit of the owner**, with its receipt and an error in the log. Never a payment that disappears, never a plan that came back to life. (`SubscriptionService.keepAsCredit`)
 - **The credit comes from what was paid.** `period_payments` keeps, for each period and each raise of seats, what it was worth and what was paid (the charge plus the credit used). What was refunded is subtracted when it is read. With nothing registered there is nothing to give back. (`PaidPeriods`)
+- **A payment buys only what still makes sense when it arrives.** It renews what the subscription has now, or the downgrade that waits; a change applies only when the subscription is still the one it was asked for. Anything else is credit: a late payment never takes down a customer who went up. (`paymentEffect`, `changeStillApplies`)
 - **The credit belongs to the owner**, in each currency, and moves to the subscription it has. (`OwnerCredit`)
-- **What ends in Tenshi ends at the provider.** The ending is a row written in the same transaction, done after the commit and asked again by the job until the provider confirms it. (`ProviderEndings`)
+- **A refund takes back the credit that payment became.** `payment_credits` says how much of each payment is in the balance. The refund and the balance change in one transaction, with the rows locked, and never below zero. What was already used is told to the platform, which decides. (`OwnerCredit.takeBack`)
+- **What ends in Tenshi ends at the provider.** The ending is a row written in the same transaction, done after the commit and asked again by the job until the provider confirms it. Canceling at the end, and undoing it, go there too, whoever does them; when the provider cannot go on, Tenshi renews and the owner is told. (`ProviderEndings`, `cancelAtProvider`, `resumeAtProvider`)
 - **When the provider renews, the provider rules:** its charge starts the period, its dates are the dates, its failure is the only one that says "we could not charge your plan". Silence is asked about, and ends in `past_due` only after the grace days.
 
 A payment and what it buys are written in the same transaction. No provider is called inside one.
@@ -38,12 +40,13 @@ This is the standard of the industry: Stripe Billing also keeps a customer balan
 
 ## Consequences
 
-- Migration `MoneyRules`: two tables and a column. It registers what was paid for every period that is not over, moves the credit left on a subscription that ended to the current one of its owner, and asks the provider to end the subscriptions that had ended only in Tenshi. Nothing is deleted.
+- Migration `MoneyRules`: three tables and a column. It registers what was paid for every period that is not over, moves the credit left on a subscription that ended to the current one of its owner, and asks the provider to end the subscriptions that had ended only in Tenshi. Nothing is deleted.
 - The credit of a change can be lower than before: a coupon or a refund no longer becomes money.
 - A subscription the provider renews stays `active` for a while after its period ends (about an hour with Stripe), until the provider says what happened.
 - A charge of the provider that is late, or of a subscription that ended, has a place: the credit of its owner. The error in the log is what the platform watches.
 - The price of a plan is no longer what a purchase charges, so `GET /me/subscription/quote` says the total first. It runs the code of the purchase: a second sum would drift.
 - `GET /me/subscription` shows `owner_credit`, and `next_charge` also when the provider renews (`charged_by`). The cancel of a payment can answer `succeeded` or `unknown`.
-- Refunding a payment by hand after its value became credit gives both: the platform looks at the credit first.
+- A refund of a payment whose credit was already used gives both: the owner keeps what it bought with it. The log of errors says how much, and taking it back is the decision of a person.
+- Another way to pay the same plan (by the year, for life) starts now, and the time not used is credit. A plan for life is not sold twice.
 
 See [Billing 3.15](../modules/billing.md#315-the-money-always-adds-up-21v) for the numbers and [Payments](../modules/payments.md#3-how-it-works-inside) for the states. It completes [ADR 0028](0028-one-next-charge-and-the-paid-next-period.md) and [ADR 0027](0027-pause-and-end-subscriptions-at-the-provider.md).

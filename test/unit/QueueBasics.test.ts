@@ -139,7 +139,8 @@ describe('JobWorker: runs, retries, buries and stops', () => {
     });
 
     it('the last failed attempt, a PermanentJobError and a type without handler make the job dead', async () => {
-        const { queue, worker, memory } = setup();
+        // The retry is far away: on a slow machine one of a few milliseconds would run inside runUntilIdle, until the job is dead
+        const { queue, worker, memory } = setup({ BACKOFF_BASE_MS: 60_000, BACKOFF_MAX_MS: 60_000 });
         queue.register('always', async () => { throw new Error('down'); }, { maxAttempts: 1 });
         queue.register('permanent', async () => { throw new PermanentJobError('the row is gone'); }, { maxAttempts: 5 });
         queue.register('bad-json', async () => undefined);

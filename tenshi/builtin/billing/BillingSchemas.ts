@@ -455,7 +455,7 @@ export const PURCHASE_QUOTE = namedSchema("PurchaseQuote", {
         coupon_code: maybeText("The coupon that gives the discount, or null"),
         credit: money("What the credit of the owner pays (GET /me/subscription owner_credit)"), credit_display: text(),
         total: money("What POST /me/subscription charges now: subtotal - discount - credit, or 0 with a free trial. 0: it starts with no payment"), total_display: text(),
-        renews_current: { type: "boolean", description: "true: it is the plan the owner already has, so it pays one more period after the one in course; false: the subscription starts now" },
+        renews_current: { type: "boolean", description: "true: it is the price the owner already has (or any price of its plan, on a free trial), so it pays one more period after the one in course; false: the subscription starts now" },
         period_start: date("The start of the period this purchase pays (with a trial: the first one after it)"), period_end: maybeDate("Its end; null for a lifetime price"),
         trial: {
             ...nullable({ type: "object", required: ["days", "first_charge_at", "first_charge", "first_charge_display"], properties: {
@@ -551,7 +551,7 @@ export const SUBSCRIPTION_METRICS = namedSchema("SubscriptionMetrics", {
 
 /** A coupon an owner redeemed (POST /me/coupons/redeem, GET /me/coupons). */
 export const COUPON_REDEMPTION = namedSchema("CouponRedemption", {
-    type: "object", required: ["id", "coupon_id", "code", "name", "discount_type", "duration", "uses_left", "status", "created_date"],
+    type: "object", required: ["id", "coupon_id", "code", "name", "discount_type", "duration", "uses_left", "status", "created_date", "limited_to_plans"],
     properties: {
         id: integer(), coupon_id: integer(), code: maybeText(), name: maybeText(),
         discount_type: { type: ["string", "null"], enum: ["percent", "amount", null] },
@@ -559,6 +559,8 @@ export const COUPON_REDEMPTION = namedSchema("CouponRedemption", {
         duration: { type: ["string", "null"], enum: ["once", "repeating", "forever", null] },
         uses_left: { type: ["integer", "null"], description: "Charges the discount still applies to; null = forever" },
         status: { type: "string", enum: ["active", "used"] }, created_date: date(),
+        limited_to_plans: { type: ["array", "null"], items: { type: "string" },
+            description: "The codes of the plans it is for (a coupon limited to some prices: the plans of those prices); it takes nothing off a pack of credits. null: every plan, and the packs of credits. Added in 2.1v" },
     },
 });
 

@@ -146,6 +146,7 @@ Other routes of the module (the admin also manages them with the usual CRUD: `/c
 | Route | Who | What |
 |---|---|---|
 | `GET /me/credits/packs` | any user | The packs on sale (`name`, `credits`, `price` in minor units, `currency`). |
+| `GET /me/credits/packs/:id/quote` | the same as the purchase | What that purchase would charge now: `price`, `discount` (of the coupon already redeemed, `coupon_code`) and `total`, each one with its text. It buys nothing. |
 | `POST /me/credits/packs/:id/purchase` | any user (`organization.billing` in multi-tenant) | Starts a payment for a pack. `Idempotency-Key` required. |
 | `GET /credits/wallets/:ownerType/:ownerId` | `credits.read` | Any wallet and its ledger. |
 | `POST /credits/wallets/:ownerType/:ownerId/adjust` | `credits.adjust` | Add or take credits; always audited (`credits.adjusted`). |
@@ -187,6 +188,7 @@ Step by step:
 **Where credits come from**
 
 - **Plan credits.** When the billing module starts a period it publishes `billing.period_started`. The module gives `plan_credits.ai` once per period (the ledger key is `period:<id>`, so a repeated event adds nothing). It uses the durable queue when the module `queue` is on (see [Queue and jobs](queue-and-jobs.md)).
+- **The total of a pack, before buying.** `GET /me/credits/packs/:id/quote` runs the sum of the purchase, so the screen shows what is charged. A pack of 19.99 with a coupon of 50 % that was redeemed: `price: 1999`, `discount: 999`, `total: 1000`. A coupon limited to plans or prices takes nothing off a pack, and neither does one that would leave nothing to pay: it stays for another charge. A pack does **not** use the credit of the owner (`owner_credit`), which is for its plan. *Which one do I ask?* `GET /me/coupons/quote?code=&pack_id=` before redeeming a coupon ("what would it do"), this one when it is already redeemed ("what do I pay").
 - **Packs.** `credit_packs` are what the admin sells. A purchase starts a payment with the purpose `credit_pack`; the credits are added **inside the same transaction** that marks the payment as succeeded, whichever way it was confirmed (see [Payments](payments.md)). Its name can have [one version per language](i18n.md#your-plans-packs-and-actions-in-several-languages-21r2), and `return_host` brings back who buys at the [domain of a company](multi-tenant.md#39-custom-domain-21q).
 - **Adjustments.** An admin adds or takes credits with a reason.
 
@@ -296,6 +298,7 @@ Common mistakes it avoids: charging an AI call twice after a retry, losing a cre
 | `test/integration/Credits.test.ts` | `10 reservations at the same moment with credits for 3 give exactly 3`; `the same period twice gives its credits once`; `a refund of a pack takes back its share`; `two owners never share credits`. |
 | `test/e2e/Credits.e2e.test.ts` | `without credits the AI answers 402 and the model is never called`; `a pack confirmed by the answer, a webhook and the reconciliation gives its credits once`; `with MODULES.credits false the AI works as before`. |
 | `test/e2e/CreditsMulti.e2e.test.ts` | `A member of A spends the credits of A; B never sees nor spends them`. |
+| `test/e2e/CreditPackQuote.e2e.test.ts` | The quote of a pack and its payment with the same number: no coupon, one of 50 %, one limited to plans, one that covers everything, yen. |
 | `test/integration/CreditActions.test.ts` | The price of an action (2.1p.2): the seed never overwrites a price; reserve then charge with the action in the ledger; released on a `500`; charged when the work was done and the page was closed, and held for the job when nobody answers (2.1v); turned off or `0` is free; two requests at once with credits for one: exactly one passes; an undeclared code fails closed. |
 | `test/e2e/CreditActions.e2e.test.ts` | `GET /me/credits/prices`, the `402` with `action`, `credits` and `available`, the charge in the history, and the platform editing a price that the next request already uses. |
 

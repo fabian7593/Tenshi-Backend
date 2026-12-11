@@ -69,6 +69,18 @@ export const CREDIT_PACK_ADMIN = namedSchema("CreditPackAdmin", {
 /** GET /me/credits/packs. */
 export const CREDIT_PACKS = namedSchema("CreditPacksList", { type: "array", items: CREDIT_PACK });
 
+/** GET /me/credits/packs/:id/quote: what its purchase would charge now. */
+export const CREDIT_PACK_QUOTE = namedSchema("CreditPackQuote", {
+    type: "object", required: ["pack_id", "credits", "currency", "price", "price_display", "discount", "discount_display", "coupon_code", "total", "total_display"],
+    properties: {
+        pack_id: integer(), credits: integer("The credits it gives"), currency: text(),
+        price: integer("The price of the pack, in minor units of the currency (700 = 7.00)"), price_display: text("The amounts as decimal texts (\"7.00\")"),
+        discount: integer("What a coupon the owner already redeemed takes off"), discount_display: text(),
+        coupon_code: maybeText("The coupon that gives the discount, or null"),
+        total: integer("What POST /me/credits/packs/:id/purchase charges now: price - discount (never 0)"), total_display: text(),
+    },
+});
+
 /** POST /me/credits/packs/:id/purchase: the payment (its next action says what the client does) and the balance (the credits arrive when the payment succeeds). */
 export const CREDIT_PURCHASE = namedSchema("CreditPurchaseResult", {
     type: "object", required: ["payment", "next_action", "credits"],

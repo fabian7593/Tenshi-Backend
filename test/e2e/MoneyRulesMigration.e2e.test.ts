@@ -17,7 +17,7 @@ const run = newRunId();
 
 describeWithDb('e2e: the migration of the money rules on a database with customers', () => {
     let world: MoneyWorld;
-    const PEOPLE = ['plain', 'half', 'ahead', 'twoahead', 'down', 'prepaid', 'covered', 'gift', 'moved', 'gone', 'stripe'];
+    const PEOPLE = ['plain', 'half', 'ahead', 'twoahead', 'down', 'prepaid', 'covered', 'gift', 'moved', 'gone', 'stripe', 'raised', 'refunded', 'twice', 'before', 'after'];
     const monthly = (quantity: number) => ({ plan_code: world.plans.team, price_id: world.prices.month, quantity });
     const big = () => ({ plan_code: world.plans.big, price_id: world.prices.big });
 
@@ -96,6 +96,50 @@ describeWithDb('e2e: the migration of the money rules on a database with custome
             });
         }
         expect(Math.abs(await quoteOf('ahead') - credit)).toBeLessThanOrEqual(1);
+    });
+
+    it('the seats added in the middle of a period have their own payment: a raise that was refunded is not a credit again', async () => {
+        const people = ['raised', 'refunded', 'twice', 'before', 'after'];
+        const raise = async (who: string, quantity: number) => {
+            const answer = await world.post('/me/subscription/seats', who, { ...CARD, quantity });
+            expect({ who, status: answer.status, change: answer.body.data?.change?.status }).toEqual({ who, status: 200, change: 'applied' });
+            return answer.body.data.payment;
+        };
+        const refund = async (payment: any) => expect((await world.refund(payment.id)).status).toBe(200);
+        for (const who of people) {
+            await world.buy(who, monthly(4));
+            await world.age(who, 15 * DAY, 15 * DAY);
+            await world.sql('UPDATE payments SET created_date = created_date - INTERVAL 15 DAY, succeeded_at = succeeded_at - INTERVAL 15 DAY WHERE organization_id = ?', [world.orgs[who]]);
+        }
+        await raise('raised', 10);
+        const taken = await raise('refunded', 10);
+        expect(Math.abs(taken.amount - 2100)).toBeLessThanOrEqual(1);
+        await refund(taken);
+        const [first] = [await raise('twice', 6), await raise('twice', 10)];
+        await refund(first);
+        // The raise and then the next period, and the next period and then the raise (which pays both)
+        const early = await raise('before', 10);
+        await renew('before');
+        await refund(early);
+        await renew('after');
+        const both = await raise('after', 10);
+        expect(Math.abs(both.amount - 6300)).toBeLessThanOrEqual(1);
+        await world.refund(both.id, 5000);
+
+        const credits = async () => {
+            const said: Record<string, number> = {};
+            for (const who of people) said[who] = (await world.api().get(`/me/subscription/change/quote?price_id=${world.prices.big}`).set(world.as(who))).body.data.credit;
+            return said;
+        };
+        const wanted = await credits();
+        for (const [who, amount] of Object.entries({ raised: 3500, refunded: 1400, twice: 2800, before: 8400, after: 5500 })) {
+            expect({ who, near: Math.abs(wanted[who] - amount) <= 2 ? amount : wanted[who] }).toEqual({ who, near: amount });
+        }
+        await asOlderVersion();
+        await migrate();
+        await migrate();
+        const written = await credits();
+        for (const who of people) expect({ who, near: Math.abs(written[who] - wanted[who]) <= 2 ? wanted[who] : written[who] }).toEqual({ who, near: wanted[who] });
     });
 
     it('the balance left on a subscription that ended goes to the current one of the same currency, once; the others stay with the owner', async () => {

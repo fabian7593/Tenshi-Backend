@@ -27,7 +27,7 @@ import { OwnNoticeText, SystemNotice, noticeVariables } from "@TenshiJS/builtin/
 
 /** The notices that say the same in every case, with the prefix of their texts in notices.<language>.json: the editor starts from them. */
 const ONE_TEXT: Readonly<Record<string, string>> = Object.freeze({
-    SUBSCRIPTION_RESUMED: "resumed", PLAN_FIT_PAUSED: "planFit", PLAN_FIT_MEMBER_PAUSED: "memberPaused", CUSTOM_DOMAIN_FAILED: "domainFailed",
+    PLAN_FIT_PAUSED: "planFit", PLAN_FIT_MEMBER_PAUSED: "memberPaused", CUSTOM_DOMAIN_FAILED: "domainFailed",
     CUSTOM_DOMAIN_RECOVERED: "domainRecovered", ORGANIZATION_CLOSING_SCHEDULED: "closingScheduled", ORGANIZATION_CLOSING_CANCELED: "closingCanceled",
     ORGANIZATION_CLOSED: "closed", ORGANIZATION_SUSPENDED: "suspended", ORGANIZATION_REACTIVATED: "reactivated",
 });
