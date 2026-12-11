@@ -26682,7 +26682,7 @@
                       "$ref": "#/components/schemas/ApiStatus"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/PaymentsList"
+                      "$ref": "#/components/schemas/AdminPaymentsList"
                     },
                     "info": {
                       "type": [
@@ -26719,7 +26719,16 @@
                       "amount_refunded": 0,
                       "failure_reason": null,
                       "created_date": "2026-01-15T12:00:00.000Z",
-                      "succeeded_at": "2026-01-15T12:00:00.000Z"
+                      "succeeded_at": "2026-01-15T12:00:00.000Z",
+                      "organization": {
+                        "id": "0b7c1f7e-6a57-4d0e-8a53-3f4e0f0b9a11",
+                        "name": "Acme Inc."
+                      },
+                      "payer": {
+                        "id": "5b9f2f0e-3c1a-4a52-9d0e-1f7a6a2f8c11",
+                        "name": "Sam Lee",
+                        "email": "sam@example.com"
+                      }
                     }
                   ],
                   "info": "Every payment (the admin)",
@@ -26825,6 +26834,15 @@
                     "failure_reason": null,
                     "created_date": "2026-01-15T12:00:00.000Z",
                     "succeeded_at": "2026-01-15T12:00:00.000Z",
+                    "organization": {
+                      "id": "0b7c1f7e-6a57-4d0e-8a53-3f4e0f0b9a11",
+                      "name": "Acme Inc."
+                    },
+                    "payer": {
+                      "id": "5b9f2f0e-3c1a-4a52-9d0e-1f7a6a2f8c11",
+                      "name": "Sam Lee",
+                      "email": "sam@example.com"
+                    },
                     "refunds": [],
                     "proofs": [],
                     "events": []
@@ -45950,6 +45968,7 @@
           "members_count",
           "plan_code",
           "plan_name",
+          "covered_by_agency",
           "subscription_status",
           "seats",
           "owner",
@@ -46029,13 +46048,17 @@
               "string",
               "null"
             ],
-            "description": "The plan it is on (the default plan when it has no subscription)"
+            "description": "The plan it is on (the default plan when it has no subscription; the plan of its agency when covered_by_agency is true)"
           },
           "plan_name": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "covered_by_agency": {
+            "type": "boolean",
+            "description": "2.1w: true for a client workspace its agency pays for: the plan and the seats are the ones of the agency and subscription_status is null"
           },
           "subscription_status": {
             "type": [
@@ -46313,6 +46336,12 @@
           }
         }
       },
+      "AdminPaymentsList": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AdminPayment"
+        }
+      },
       "PaymentAdminDetail": {
         "type": "object",
         "required": [
@@ -46323,11 +46352,57 @@
           "status",
           "provider",
           "purpose",
+          "organization",
+          "payer",
           "refunds",
           "proofs",
           "events"
         ],
         "properties": {
+          "organization": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "description": "2.1w: the company it was paid for (null in single mode: the payment is of the person)"
+          },
+          "payer": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "id",
+              "name",
+              "email"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The same as user_id"
+              },
+              "name": {
+                "type": "string",
+                "description": "First and last name of the account (empty when it has none)"
+              },
+              "email": {
+                "type": "string"
+              }
+            },
+            "description": "2.1w: the account that paid (null: the account does not exist any more)"
+          },
           "id": {
             "type": "integer"
           },
@@ -47707,6 +47782,66 @@
             }
           }
         }
+      },
+      "AdminPayment": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BillingPayment"
+          },
+          {
+            "type": "object",
+            "required": [
+              "organization",
+              "payer"
+            ],
+            "properties": {
+              "organization": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "description": "2.1w: the company it was paid for (null in single mode: the payment is of the person)"
+              },
+              "payer": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "id",
+                  "name",
+                  "email"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The same as user_id"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "First and last name of the account (empty when it has none)"
+                  },
+                  "email": {
+                    "type": "string"
+                  }
+                },
+                "description": "2.1w: the account that paid (null: the account does not exist any more)"
+              }
+            }
+          }
+        ]
       },
       "ClientOverviewItem": {
         "type": "object",

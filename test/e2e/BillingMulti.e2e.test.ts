@@ -133,6 +133,15 @@ describeWithDb('e2e B1 multi-tenant: the plan, the counters and the coupons belo
         expect(row).toEqual(expect.objectContaining({ tenant_id: orgs.A, current_owner: orgs.A, user_id: ids.ownerA }));
         expect((await (await Database.getInstance()).getRepository(Payment).findOneByOrFail({ id: bought.body.data.payment.id })).organization_id).toBe(orgs.A);
 
+        // 2.1w: the platform reads who paid, with names; the owner does not get those two fields in its own list
+        const who = { organization: { id: orgs.A, name: `Org A ${run}` }, payer: { id: ids.ownerA, name: 'Ana Ejemplo ownerA', email: emailOf('ownerA') } };
+        const paid = await api().get(`/payments?user_id=${ids.ownerA}`).set(as('root'));
+        expect(paid.body.data.find((item: any) => item.id === bought.body.data.payment.id)).toEqual(expect.objectContaining(who));
+        expect((await api().get(`/payments/${bought.body.data.payment.id}`).set(as('root'))).body.data).toEqual(expect.objectContaining(who));
+        const mineA = (await api().get('/me/payments').set(as('ownerA'))).body.data[0];
+        expect(mineA).not.toHaveProperty('payer');
+        expect(mineA).not.toHaveProperty('organization');
+
         // Every member of A shares the plan of A; B is still on the default plan
         expect((await api().get('/me/subscription').set(as('memberA'))).body.data.plan.code).toBe('pro');
         const mineB = (await api().get('/me/subscription').set(as('ownerB'))).body.data;

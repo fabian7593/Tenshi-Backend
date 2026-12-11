@@ -417,6 +417,8 @@ describeWithDb('e2e: payments with the fake provider (4 flows, webhooks once, su
         expect(list.status).toBe(200);
         expect(list.body.data).toHaveLength(1);
         expect(list.body.pagination).toEqual(expect.objectContaining({ total: 1 }));
+        // 2.1w: who paid it. In single mode the payment is of the person, with no company
+        expect(list.body.data[0]).toEqual(expect.objectContaining({ organization: null, payer: expect.objectContaining({ id: ids.direct, email: expect.any(String) }) }));
         expect((await api().get('/payments?status=nonsense').set(as('admin'))).status).toBe(400);
         expect((await api().get('/payments').set(as('direct'))).status).toBe(403);
         expect((await api().get('/payments/999999999').set(as('admin'))).status).toBe(404);

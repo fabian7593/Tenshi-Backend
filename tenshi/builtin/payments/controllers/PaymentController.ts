@@ -133,16 +133,19 @@ export default class PaymentController extends ActionController {
                 userId: textQuery(query.user_id, 100), status, provider: textQuery(query.provider, 30), flow: textQuery(query.flow, 20), from, to,
                 list: listQueryOf(reqHandler.getRequest(), PAYMENT_LIST),
             }, page, size);
-            return httpExec.successAction(rows.map(row => paymentToResponse(row)), ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
+            const payers = await this.services.payments.payments.payersOf(rows);
+            return httpExec.successAction(rows.map(row => ({ ...paymentToResponse(row), ...payers.get(Number(row.id)) })), ConstHTTPRequest.GET_ALL_SUCCESS,
+                paginationOf(total, page, size));
         });
     }
 
-    /** GET /payments/:id with its refunds, receipts and the webhooks received for it */
+    /** GET /payments/:id with who paid it (2.1w), its refunds, receipts and the webhooks received for it */
     async getOne(reqHandler: RequestHandler): Promise<any> {
         return this.withPayment(reqHandler, ConstFunctions.GET_BY_ID, true, async (id, { viewer, httpExec }) => {
             const payment = await this.services.payments.get(viewer, id);
             return httpExec.successAction({
                 ...paymentToResponse(payment),
+                ...(await this.services.payments.payments.payersOf([payment])).get(Number(payment.id)),
                 refunds: (await this.services.payments.refundsOf(id)).map(refundToResponse),
                 proofs: (await this.services.manual.proofsOf(viewer, id)).map(proofToResponse),
                 events: (await this.events.forPayment(id)).map(paymentEventToResponse),

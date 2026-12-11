@@ -9,7 +9,7 @@ import { PAYMENT_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import ReceiptController from "@TenshiJS/builtin/payments/controllers/ReceiptController";
 import FakeCheckoutController from "@TenshiJS/builtin/payments/controllers/FakeCheckoutController";
 import { noProbe } from "@TenshiJS/openapi/RouteProbe";
-import { PAYMENT, PAYMENTS, PAYMENT_ADMIN_DETAIL, PAYMENT_DETAIL, PAYMENT_PROOF, RECEIPT, RECEIPTS_LIST, REFUND_RESULT } from "@TenshiJS/builtin/payments/PaymentSchemas";
+import { ADMIN_PAYMENTS, PAYMENT, PAYMENTS, PAYMENT_ADMIN_DETAIL, PAYMENT_DETAIL, PAYMENT_PROOF, RECEIPT, RECEIPTS_LIST, REFUND_RESULT } from "@TenshiJS/builtin/payments/PaymentSchemas";
 
 /** Permission module of the admin routes of the payments. */
 
@@ -19,6 +19,12 @@ const PAYMENT_EXAMPLE = {
     id: 41, reference: "PAY-7F3K9Q2M", user_id: "5b9f2f0e-3c1a-4a52-9d0e-1f7a6a2f8c11", amount: 700, amount_display: "7.00", currency: "USD", status: "succeeded",
     flow: "direct", provider: "stripe", purpose: "subscription", plan_code: "pro", quantity: null, subscription_id: 12, amount_refunded: 0, failure_reason: null,
     created_date: DATE, succeeded_at: DATE,
+};
+
+/** What the platform sees of it: who paid (2.1w) */
+const ADMIN_PAYMENT_EXAMPLE = {
+    ...PAYMENT_EXAMPLE, organization: { id: "0b7c1f7e-6a57-4d0e-8a53-3f4e0f0b9a11", name: "Acme Inc." },
+    payer: { id: PAYMENT_EXAMPLE.user_id, name: "Sam Lee", email: "sam@example.com" },
 };
 
 const RECEIPT_SUMMARY_EXAMPLE = {
@@ -150,7 +156,7 @@ class PaymentRoutes extends GenericRoutes {
         this.router.get("/me/receipts/pdf", (req: Request, res: Response) => receipts().myReceiptPdf(this.handler(req, res, "getMyReceiptPdf")));
 
         this.router.get(base, (req: Request, res: Response) => controller().list(this.handler(req, res, "listPayments", true)));
-        this.describe("get", base, { summary: "Every payment (the admin)", paged: true, list: PAYMENT_LIST, response: PAYMENTS, responseExample: [PAYMENT_EXAMPLE] });
+        this.describe("get", base, { summary: "Every payment (the admin)", paged: true, list: PAYMENT_LIST, response: ADMIN_PAYMENTS, responseExample: [ADMIN_PAYMENT_EXAMPLE] });
         this.describe("get", "/me/payments", { summary: "My payments", paged: true, list: PAYMENT_LIST, response: PAYMENTS, responseExample: [PAYMENT_EXAMPLE] });
         this.describe("get", "/me/payments/:id", {
             summary: "One of my payments, with its next_action while it is not finished and the proofs of a manual payment",
@@ -188,7 +194,7 @@ class PaymentRoutes extends GenericRoutes {
         });
         this.router.get(`${base}/:id`, (req: Request, res: Response) => controller().getOne(this.handler(req, res, "getPayment", true)));
         this.describe("get", `${base}/:id`, { summary: "A payment with its refunds, proofs and webhook events (the admin)", response: PAYMENT_ADMIN_DETAIL,
-                                              responseExample: { ...PAYMENT_EXAMPLE, refunds: [], proofs: [], events: [] } });
+                                              responseExample: { ...ADMIN_PAYMENT_EXAMPLE, refunds: [], proofs: [], events: [] } });
         this.router.get(`${base}/:id/receipt`, (req: Request, res: Response) => receipts().paymentReceipt(this.handler(req, res, "getPaymentReceipt", true)));
         this.router.get(`${base}/:id/receipt/pdf`, (req: Request, res: Response) => receipts().paymentReceiptPdf(this.handler(req, res, "getPaymentReceiptPdf", true)));
         this.describe("get", `${base}/:id/receipt`, { summary: "The receipt of a payment (the admin)", response: RECEIPT, responseExample: RECEIPT_EXAMPLE });

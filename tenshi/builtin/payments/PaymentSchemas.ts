@@ -22,6 +22,20 @@ export { PAYMENT };
 /** A list of payments. */
 export const PAYMENTS = namedSchema("PaymentsList", { type: "array", items: PAYMENT });
 
+/** Who paid, with names (2.1w): only in the two answers of the admin. */
+const PAYER_FIELDS = {
+    organization: { type: ["object", "null"], required: ["id", "name"], properties: { id: text(), name: text() },
+                    description: "2.1w: the company it was paid for (null in single mode: the payment is of the person)" },
+    payer: { type: ["object", "null"], required: ["id", "name", "email"],
+             properties: { id: text("The same as user_id"), name: text("First and last name of the account (empty when it has none)"), email: text() },
+             description: "2.1w: the account that paid (null: the account does not exist any more)" },
+};
+
+/** GET /payments: a payment of anybody, with who paid it. */
+export const ADMIN_PAYMENTS = namedSchema("AdminPaymentsList", { type: "array", items: namedSchema("AdminPayment", {
+    allOf: [PAYMENT, { type: "object", required: ["organization", "payer"], properties: PAYER_FIELDS }],
+}) });
+
 /** GET /me/payments/:id: the payment, its next action and the proofs of a manual payment. */
 export const PAYMENT_DETAIL = namedSchema("PaymentDetail", {
     type: "object",
@@ -38,8 +52,9 @@ export const PAYMENT_DETAIL = namedSchema("PaymentDetail", {
 /** GET /payments/:id (admin): the payment with its refunds, proofs and the webhook events that touched it. */
 export const PAYMENT_ADMIN_DETAIL = namedSchema("PaymentAdminDetail", {
     type: "object",
-    required: ["id", "reference", "amount", "currency", "status", "provider", "purpose", "refunds", "proofs", "events"],
+    required: ["id", "reference", "amount", "currency", "status", "provider", "purpose", "organization", "payer", "refunds", "proofs", "events"],
     properties: {
+        ...PAYER_FIELDS,
         id: integer(), reference: text(), user_id: text(), amount: money(), amount_display: text(), currency: text(), status: text(), flow: maybeText(),
         provider: text(), purpose: text(), plan_code: maybeText(), quantity: QUANTITY, subscription_id: { type: ["integer", "null"] }, amount_refunded: money(),
         failure_reason: LAST_FAILURE, created_date: date(), succeeded_at: maybeDate(),

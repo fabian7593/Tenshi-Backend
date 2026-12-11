@@ -949,6 +949,7 @@ export interface OrganizationListRow {
     members_count: number;
     plan_code: string | null;
     plan_name: string | null;
+    covered_by_agency: boolean;
     subscription_status: string | null;
     seats: number | null;
     credit_balance: number | null;
@@ -995,7 +996,13 @@ export interface OrganizationSuspendResult {
     billing_paused: boolean;
 }
 
+export interface AdminPaymentsList {
+
+}
+
 export interface PaymentAdminDetail {
+    organization: { id: string; name: string } | null;
+    payer: { id: string; name: string; email: string } | null;
     id: number;
     reference: string;
     user_id: string;
@@ -1174,6 +1181,10 @@ export interface PlanPrice {
 }
 
 export interface Translations {
+
+}
+
+export interface AdminPayment {
 
 }
 
@@ -2509,8 +2520,8 @@ export class TenshiClient {
     }
 
     /** Every payment (the admin) */
-    getPayments(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; status?: string; provider?: string; flow?: string; currency?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<PaymentsList>> {
-        return this.request<ApiEnvelope<PaymentsList>>("GET", "/payments", options);
+    getPayments(options?: { query?: { page?: number; size?: number; sort?: string; order?: string; q?: string; status?: string; provider?: string; flow?: string; currency?: string; user_id?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<AdminPaymentsList>> {
+        return this.request<ApiEnvelope<AdminPaymentsList>>("GET", "/payments", options);
     }
 
     /** A payment with its refunds, proofs and webhook events (the admin) */

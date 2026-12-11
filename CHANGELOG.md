@@ -10,6 +10,7 @@ Tenshi 2.1 adds what a web front end needs from the backend. It is a minor versi
 
 ### Added
 
+- **The platform sees who paid and who covers whom (2.1w).** `GET /payments` and `GET /payments/{id}` add `organization` and `payer`, with names. In `GET /organization/get_all` and `GET /organization/get`, a client workspace its agency pays for shows the plan and the seats of the agency with `covered_by_agency: true`; it said the default plan.
 - **The money always adds up (2.1v).** One rule for every path of billing and payments: money that came in is never lost, and nobody pays for something they do not have ([ADR 0033](docs/en/adr/0033-money-that-came-in-is-never-lost.md); the numbers in [billing 3.15](docs/en/modules/billing.md#315-the-money-always-adds-up-21v)).
   - **A declined card is not the end of the payment.** While the page of the provider is open the payment stays `pending` (`failure_reason` says why the last card failed) and another card can pay it. A charge the provider confirms opens a `failed` or `canceled` payment and delivers it.
   - **Canceling a payment asks the provider first**: `POST /me/payments/{id}/cancel` can answer `succeeded` (it had been charged: it is delivered) or `unknown` (it is being verified). The abandoned ones too.

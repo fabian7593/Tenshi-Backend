@@ -227,12 +227,17 @@ export async function parentOf(organizationId: string, manager: EntityManager | 
  * covers nothing, its coverage ends with it and the workspace pays for itself (a decision of 2.1l.2, documented).
  */
 export async function coveringAgencyOf(organizationId: string, manager: EntityManager | null = null): Promise<string | null> {
-    if (!agencyEnabled()) return null;
+    return (await coveringAgenciesOf([organizationId], manager)).get(organizationId) ?? null;
+}
+
+/** coveringAgencyOf for a page of organizations, in one query: the agency by the id of each workspace it covers (the others are not in the map). */
+export async function coveringAgenciesOf(organizationIds: string[], manager: EntityManager | null = null): Promise<Map<string, string>> {
+    if (organizationIds.length === 0 || !agencyEnabled()) return new Map();
     // A closed agency covers nothing: its workspaces pay for themselves (otherwise they could neither pay nor be handed over)
-    const rows: Array<{ parent_id: string | null }> = await (await managerOf(manager)).query(
-        "SELECT c.parent_id FROM organizations c INNER JOIN organizations a ON a.id = c.parent_id AND a.is_deleted = 0 AND a.status <> 'closed' " +
-        "WHERE c.id = ? AND c.billing_mode = 'parent' AND c.transferred_at IS NULL AND c.is_deleted = 0 LIMIT 1", [organizationId]);
-    return rows[0]?.parent_id ?? null;
+    const rows: Array<{ id: string; parent_id: string }> = await (await managerOf(manager)).query(
+        "SELECT c.id, c.parent_id FROM organizations c INNER JOIN organizations a ON a.id = c.parent_id AND a.is_deleted = 0 AND a.status <> 'closed' " +
+        "WHERE c.id IN (?) AND c.billing_mode = 'parent' AND c.transferred_at IS NULL AND c.is_deleted = 0", [organizationIds]);
+    return new Map(rows.map(row => [String(row.id), String(row.parent_id)]));
 }
 
 /** Whether [organizationId] is a client workspace its agency still owns (made by it and not handed over): it never gets a free trial of its own. */

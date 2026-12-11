@@ -13,7 +13,8 @@ import { applyAdminRole } from '@TenshiJS/rbac/AdminRole';
 import { moduleRegistry } from '@TenshiJS/modules/ModuleRegistry';
 import { setTenancyModeForTests } from '@TenshiJS/tenancy/Tenancy';
 import { runWithTenant } from '@TenshiJS/tenancy/TenantContext';
-import { coveringAgencyOf } from '@TenshiJS/tenancy/AgencyAccess';
+import { coveringAgenciesOf, coveringAgencyOf } from '@TenshiJS/tenancy/AgencyAccess';
+import { organizationNumbers } from '@TenshiJS/builtin/organization/utils/OrganizationCounts';
 import { hashPassword } from '@TenshiJS/utils/encryptionUtils';
 import { User } from '@TenshiJS/entity/User';
 import { Log } from '@TenshiJS/entity/Log';
@@ -616,12 +617,21 @@ describeWithDb('e2e: the agency shape (client workspaces, team access by rules, 
         expect(overview.body.data.totals.clients).toBe(4);
         expect(overview.body.data.totals.by_plan.find((item: any) => item.plan_code === PLAN_AG).count).toBe(2);
 
+        // 2.1w: the numbers of the platform list say the same: the plan and the seats of who pays, and no subscription of its own
+        const numbers = await organizationNumbers([orgs.A, orgs.W2, orgs.W4]);
+        expect(numbers.get(orgs.W2)).toEqual(expect.objectContaining({ covered_by_agency: true, plan_code: PLAN_AG, plan_name: `Agency ${run}`, subscription_status: null,
+            seats: numbers.get(orgs.A)!.seats }));
+        expect(numbers.get(orgs.W4)).toEqual(expect.objectContaining({ covered_by_agency: false, plan_code: byId.get(orgs.W4).plan.code, subscription_status: null }));
+        expect(numbers.get(orgs.A)).toEqual(expect.objectContaining({ covered_by_agency: false, plan_code: PLAN_AG, subscription_status: 'active' }));
+
         // A closed agency covers nothing: its workspaces pay for themselves from that moment (the state is read, never copied)
         expect(await coveringAgencyOf(orgs.W2)).toBe(orgs.A);
         const [{ status: agencyStatus }] = await sql('SELECT status FROM organizations WHERE id = ?', [orgs.A]);
         await sql("UPDATE organizations SET status = 'closed' WHERE id = ?", [orgs.A]);
         try {
             expect(await coveringAgencyOf(orgs.W2)).toBeNull();
+            expect(await coveringAgenciesOf([orgs.W2, orgs.W4])).toEqual(new Map());
+            expect((await organizationNumbers([orgs.W2])).get(orgs.W2)).toEqual(expect.objectContaining({ covered_by_agency: false, subscription_status: null }));
         } finally {
             await sql('UPDATE organizations SET status = ? WHERE id = ?', [agencyStatus, orgs.A]);
         }

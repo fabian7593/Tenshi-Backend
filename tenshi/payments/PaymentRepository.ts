@@ -15,6 +15,12 @@ export interface PaymentFilters {
     list?: ListQuery | null;
 }
 
+/** Who a payment is of, with names: the company it was paid for (null in single mode) and the account that paid it (null: the account does not exist any more). */
+export interface PaymentPayer {
+    organization: { id: string; name: string } | null;
+    payer: { id: string; name: string; email: string } | null;
+}
+
 /** The SQL of payments. Methods with [manager] work inside a transaction of the caller. */
 export class PaymentRepository extends GenericRepository {
 
@@ -67,6 +73,29 @@ export class PaymentRepository extends GenericRepository {
         if (filters.list) applyListQuery(query, "p", filters.list);
         const [rows, total] = await query.skip((page - 1) * size).take(size).getManyAndCount();
         return { rows, total };
+    }
+
+    /** 2.1w: the names of who paid each payment of a page, in two grouped queries (never one per row), by the id of the payment. */
+    async payersOf(payments: Payment[]): Promise<Map<number, PaymentPayer>> {
+        const manager = await this.target();
+        const organizationIds = [...new Set(payments.map(item => item.organization_id).filter((id): id is string => typeof id === "string" && id !== ""))];
+        const userIds = [...new Set(payments.map(item => item.user_id).filter((id): id is string => typeof id === "string" && id !== ""))];
+        const organizations = new Map<string, { id: string; name: string }>();
+        const people = new Map<string, { id: string; name: string; email: string }>();
+        if (organizationIds.length > 0) {
+            for (const row of await manager.query("SELECT id, name FROM organizations WHERE id IN (?)", [organizationIds])) {
+                organizations.set(String(row.id), { id: String(row.id), name: String(row.name) });
+            }
+        }
+        if (userIds.length > 0) {
+            for (const row of await manager.query("SELECT id, first_name, last_name, email FROM users WHERE id IN (?)", [userIds])) {
+                people.set(String(row.id), { id: String(row.id), name: [row.first_name, row.last_name].filter(Boolean).join(" "), email: String(row.email ?? "") });
+            }
+        }
+        return new Map(payments.map(item => [Number(item.id), {
+            organization: item.organization_id ? (organizations.get(item.organization_id) ?? null) : null,
+            payer: people.get(item.user_id) ?? null,
+        }]));
     }
 
     /** Pending payments created between [olderThan] and [newerThan] (the reconciliation asks their provider). */
