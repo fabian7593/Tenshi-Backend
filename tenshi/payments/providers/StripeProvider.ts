@@ -546,6 +546,19 @@ export class StripeProvider implements IPaymentProvider {
         return { status: "saved", paymentMethodRef: ref, providerCustomerRef: idOf(intent.customer) ?? input.providerCustomerRef, details };
     }
 
+    /**
+     * Reads a saved card (GET /v1/payment_methods/:id): brand, last 4, expiry and wallet. null when Stripe does not have it or it is not a card.
+     * https://docs.stripe.com/api/payment_methods/retrieve (read on 2026-12-12)
+     */
+    async describeSavedMethod(paymentMethodRef: string): Promise<SavedMethodDetails | null> {
+        try {
+            return savedMethodOf(await this.request("GET", `/v1/payment_methods/${encodeURIComponent(paymentMethodRef)}`));
+        } catch (error) {
+            if (isNotAtProvider(error)) return null;
+            throw error;
+        }
+    }
+
     /** Detaches the method from its customer (POST /v1/payment_methods/:id/detach): Stripe cannot charge it again. One it does not have is a success. */
     async removePaymentMethod(paymentMethodRef: string): Promise<void> {
         try {

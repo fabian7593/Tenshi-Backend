@@ -2,6 +2,7 @@ import ConfigManager from '@TenshiJS/config/ConfigManager';
 import { expiresSoon, isExpired, methodView } from '@TenshiJS/payments/PaymentMethodService';
 import { methodReturnUrlOf } from '@TenshiJS/payments/ReturnUrls';
 import { StripeProvider, savedAtStripeOf, savedMethodOf } from '@TenshiJS/payments/providers/StripeProvider';
+import { FAKE_SETUP_CARDS, FAKE_TOKENS, FakeProvider, fakeCardOf, fakeSavedRef } from '@TenshiJS/payments/providers/FakeProvider';
 import { walletDomainOf } from '@TenshiJS/payments/WalletDomains';
 import { paymentIdOfEntry, purchasePaymentToResponse } from '@TenshiJS/builtin/credits/dtos/CreditDTO';
 
@@ -90,6 +91,16 @@ describe('the Stripe adapter of the saved methods', () => {
         expect(await stripe.confirmSetup(input)).toEqual(expect.objectContaining({ status: 'failed' }));
     });
 
+    it('a card saved with its id only is read at Stripe; one Stripe does not have is null', async () => {
+        const { stripe, calls } = stripeWith([
+            { body: { id: 'pm_1', type: 'card', card: { brand: 'amex', last4: '0005', exp_month: 6, exp_year: 2031, wallet: null } } },
+            { status: 404, body: { error: { type: 'invalid_request_error', code: 'resource_missing' } } },
+        ]);
+        expect(await stripe.describeSavedMethod('pm_1')).toEqual({ type: 'card', brand: 'amex', last4: '0005', wallet: null, expMonth: 6, expYear: 2031 });
+        expect(calls.map(call => `${call.method} ${new URL(call.url).pathname}`)).toEqual(['GET /v1/payment_methods/pm_1']);
+        expect(await stripe.describeSavedMethod('pm_gone')).toBeNull();
+    });
+
     it('an invoice paid with the backup: paid, or declined (a 402 of Stripe is a refusal, not an error)', async () => {
         const { stripe, calls } = stripeWith([{ body: { id: 'in_1', status: 'paid' } }, { status: 402, body: { error: { type: 'card_error', code: 'card_declined' } } }]);
         expect(await stripe.payInvoice('in_1', 'pm_backup', 'tenshi-backup:in_1')).toEqual({ status: 'paid', reason: null });
@@ -148,5 +159,41 @@ describe('the payment of a purchase row of the credits history', () => {
         expect(purchasePaymentToResponse(payment, 77)).toEqual({ id: 812, reference: 'pay_1', amount: 150, amount_display: '1.50', currency: 'USD',
             status: 'succeeded', method: { type: 'card', brand: 'visa', last4: '4242' }, receipt_id: 77 });
         expect(purchasePaymentToResponse({ ...payment, metadata: null }, null)).toEqual(expect.objectContaining({ method: null, receipt_id: null }));
+    });
+});
+
+describe('the fake provider saves another test card each time', () => {
+    const fake = new FakeProvider({ ENABLED: true }, { timeoutMs: 1, now: () => Date.UTC(2026, 11, 12) });
+    const customer = { email: 'a@example.com', name: 'A' } as any;
+    const back = async (methodId: number) => new URL(((await fake.startSetup({ methodId, idempotencyKey: `k${methodId}`, customer, providerCustomerRef: null,
+        providerSubscriptionId: null, returnUrl: `https://app.example.com/billing/payment-methods?added=${methodId}` })).nextAction as any).url as string).searchParams;
+
+    it('the return carries the token and the next test card, by the id of the method', async () => {
+        const cards = await Promise.all([1, 2, 3, 4, 5].map(back));
+        expect(cards.map(card => card.get('token'))).toEqual(Array(5).fill(FAKE_TOKENS.SUCCESS));
+        expect(new Set(cards.map(card => `${card.get('brand')} ${card.get('last-digits')} ${card.get('wallet')}`)).size).toBe(FAKE_SETUP_CARDS.length);
+        const card = (query: URLSearchParams) => [query.get('brand'), query.get('last-digits'), query.get('wallet')];
+        expect(card(await back(6))).toEqual(card(await back(1)));
+    });
+
+    it('each card is its own ref (the visa 4242 keeps the plain token), and the ref says the card back', async () => {
+        expect(fakeSavedRef(FAKE_TOKENS.SUCCESS, 'visa', '4242', null)).toBe(FAKE_TOKENS.SUCCESS);
+        expect(fakeSavedRef(FAKE_TOKENS.SUCCESS, 'mastercard', '3222', 'apple_pay')).toBe('fake_tok_success.mastercard.3222.apple_pay');
+        expect(fakeSavedRef(FAKE_TOKENS.DECLINE, 'visa', '0341', 'google_pay')).toBe(FAKE_TOKENS.DECLINE);
+        expect(fakeCardOf('fake_tok_success.mastercard.3222.apple_pay')).toEqual({ token: FAKE_TOKENS.SUCCESS, brand: 'mastercard', last4: '3222', wallet: 'apple_pay' });
+        expect(fakeCardOf(FAKE_TOKENS.DECLINE)).toEqual({ token: FAKE_TOKENS.DECLINE, brand: 'visa', last4: '0341', wallet: null });
+
+        const saved = await fake.confirmSetup({ setupRef: null, providerCustomerRef: null, customer,
+            params: { token: FAKE_TOKENS.SUCCESS, brand: 'amex', 'last-digits': '0005' } });
+        expect(saved).toEqual(expect.objectContaining({ status: 'saved', paymentMethodRef: 'fake_tok_success.amex.0005' }));
+        expect(await fake.describeSavedMethod('fake_tok_success.amex.0005')).toEqual({ type: 'card', brand: 'amex', last4: '0005', wallet: null, expMonth: 12, expYear: 2029 });
+        expect(await fake.describeSavedMethod('pm_not_fake')).toBeNull();
+    });
+
+    it('a renewal charged to a saved card pays by its token and tells that card', async () => {
+        const paid = await fake.chargeRecurring({ idempotencyKey: 'renewal:1', amount: 700, currency: 'USD', paymentMethodRef: 'fake_tok_success.amex.0005' } as any);
+        expect(paid).toEqual(expect.objectContaining({ status: 'succeeded', paymentMethodRef: 'fake_tok_success.amex.0005', paymentMethod: { brand: 'amex', last4: '0005' } }));
+        const declined = await fake.chargeRecurring({ idempotencyKey: 'renewal:2', amount: 700, currency: 'USD', paymentMethodRef: FAKE_TOKENS.DECLINE } as any);
+        expect(declined.status).toBe('failed');
     });
 });

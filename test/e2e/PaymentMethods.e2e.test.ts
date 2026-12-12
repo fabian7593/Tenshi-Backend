@@ -114,6 +114,30 @@ describeWithDb('e2e: saved payment methods (principal and backup), the backup th
         expect((await remove('adds', second.id)).status).toBe(404);
     });
 
+    it('the fake one returns another test card each time; the same card again is the method already saved; a card kept with its ref only is read once', async () => {
+        const started = await start('adds');
+        const back = new URL(started.body.data.next_action.url).searchParams;
+        const query = Object.fromEntries(['token', 'brand', 'last-digits', 'wallet'].filter(key => back.has(key)).map(key => [key, back.get(key) as string]));
+        const first = await confirm('adds', started.body.data.id, query);
+        expect(first.body.data).toEqual(expect.objectContaining({ id: started.body.data.id, brand: query.brand, last4: query['last-digits'], role: 'principal' }));
+
+        // The same card at the provider: the new row closes and the answer is the saved method (the screen says it was already there)
+        const again = await start('adds');
+        const same = await confirm('adds', again.body.data.id, query);
+        expect(same.status).toBe(200);
+        expect(same.body.data.id).toBe(first.body.data.id);
+        expect((await list('adds')).body.data.methods.map((method: any) => method.id)).toEqual([first.body.data.id]);
+
+        // A card kept with its ref only (a checkout before 2.1x): the list asks the provider once and keeps its card
+        await world.sql(`INSERT INTO payment_methods (owner_id, organization_id, user_id, provider, provider_ref, status, type, role)
+                         VALUES (?, ?, ?, 'fake', 'fake_tok_success.amex.0005', 'active', 'card', 'backup')`, [world.orgs.adds, world.orgs.adds, world.ids.adds]);
+        const listed = (await list('adds')).body.data.methods;
+        expect(listed.map((method: any) => [method.brand, method.last4, method.role])).toEqual([[query.brand, query['last-digits'], 'principal'], ['amex', '0005', 'backup']]);
+        const kept = await world.sql("SELECT brand, last4, exp_year FROM payment_methods WHERE owner_id = ? AND provider_ref = 'fake_tok_success.amex.0005'", [world.orgs.adds]);
+        expect(kept).toEqual([expect.objectContaining({ brand: 'amex', last4: '0005' })]);
+        for (const method of listed.reverse()) expect((await remove('adds', method.id)).status).toBe(200);
+    });
+
     it('the card of a checkout is the principal; the principal of a plan that renews by itself cannot go; the backup pays a declined renewal once', async () => {
         await world.buy('renews', { plan_code: world.plans.big, price_id: world.prices.big });
         const first = (await list('renews')).body.data;

@@ -2,7 +2,7 @@ import { PaymentProviderConfig } from "tenshi/config/ConfigManager";
 import { PaymentFetch } from "tenshi/payments/PaymentHttp";
 import {
     ChangeRecurringInput, ChangeRecurringResult, CreatePaymentInput, PaymentCapabilities, ProviderPublicConfig, ResumeRecurringResult, PaymentLookup, ProviderPaymentLookup, ProviderPaymentResult, ProviderPaymentState,
-    ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, SetupConfirmInput, SetupConfirmResult, SetupReturnInput,
+    ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, SavedMethodDetails, SetupConfirmInput, SetupConfirmResult, SetupReturnInput,
     SetupStartInput, SetupStartResult, WebhookRequest,
 } from "tenshi/payments/PaymentTypes";
 
@@ -107,6 +107,12 @@ export interface IPaymentProvider {
      * wallet). "pending" while the customer has not finished; "failed" when the provider refused it. It can be called again.
      */
     confirmSetup?(input: SetupConfirmInput): Promise<SetupConfirmResult>;
+
+    /**
+     * 2.1x. Reads a method the provider keeps: its card (brand, last 4, expiry, wallet). For a method saved with its ref only (the card
+     * of a checkout before 2.1x): the list asks once and keeps the answer. null when the provider does not have it.
+     */
+    describeSavedMethod?(paymentMethodRef: string): Promise<SavedMethodDetails | null>;
 
     /** 2.1x. The method a subscription the provider renews charges from now on (Stripe: default_payment_method). */
     setDefaultPaymentMethod?(providerSubscriptionId: string, paymentMethodRef: string): Promise<void>;

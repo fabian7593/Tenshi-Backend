@@ -62,6 +62,13 @@ export class PaymentMethodRepository extends GenericRepository {
         return rows.length > 0;
     }
 
+    /** Keeps the card a provider told of a method saved without it (only these columns: its role is not touched). */
+    async describe(id: number, card: Pick<PaymentMethod, "type" | "brand" | "last4" | "wallet" | "exp_month" | "exp_year">): Promise<void> {
+        const target = await this.target();
+        await target.query("UPDATE payment_methods SET type = ?, brand = ?, last4 = ?, wallet = ?, exp_month = ?, exp_year = ? WHERE id = ? AND brand IS NULL AND last4 IS NULL",
+            [card.type, card.brand, card.last4, card.wallet, card.exp_month, card.exp_year, id]);
+    }
+
     async saveMethod(method: Partial<PaymentMethod>, manager?: EntityManager): Promise<PaymentMethod> {
         const target = await this.target(manager);
         return target.save(PaymentMethod, target.create(PaymentMethod, method));

@@ -160,9 +160,34 @@ export class PaymentMethodService {
 
     /** GET /me/payment_methods */
     async list(owner: BillingOwner, now: Date = new Date()): Promise<PaymentMethodList> {
-        const rows = await this.methods.activeOf(owner.ownerId);
+        const rows = await this.describeMissing(await this.methods.activeOf(owner.ownerId));
         const renewal = renewalProviderOf(await this.subscriptions.currentOf(owner.ownerId));
         return { methods: rows.map(row => methodView(row, now)), providers: setupProviders(), renews_automatically: renewal !== null, renewal_provider: renewal };
+    }
+
+    /**
+     * A method saved with its ref only (the card of a checkout before 2.1x, or of a provider that told nothing then) is read once at
+     * its provider, and its card is kept: the screen shows "Visa •••• 4242", never a blank row. A provider that cannot read it, or does
+     * not answer, leaves it as it is (the screen calls it "Saved card"); the next list asks again.
+     */
+    private async describeMissing(rows: PaymentMethod[]): Promise<PaymentMethod[]> {
+        return Promise.all(rows.map(async (row) => {
+            if (row.brand || row.last4 || !row.provider_ref) return row;
+            try {
+                const provider = PaymentProviderFactory.forName(row.provider);
+                if (typeof provider.describeSavedMethod !== "function") return row;
+                const details = await provider.describeSavedMethod(row.provider_ref);
+                if (details === null) return row;
+                const card = { type: details.type, brand: details.brand, last4: details.last4, wallet: details.wallet,
+                               exp_month: row.exp_month ?? details.expMonth, exp_year: row.exp_year ?? details.expYear };
+                // Only the card: a role that changed meanwhile stays as it is
+                await this.methods.describe(Number(row.id), card);
+                return Object.assign(row, card);
+            } catch (error) {
+                await logProviderProblem("describeSavedMethod", `${row.provider}: ${error instanceof Error ? error.message : String(error)}`);
+                return row;
+            }
+        }));
     }
 
     /**

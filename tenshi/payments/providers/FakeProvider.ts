@@ -9,7 +9,7 @@ import { IPaymentProvider, PaymentProviderOptions } from "tenshi/payments/provid
 import {
     CreatePaymentInput, NextAction, PaymentCapabilities, PaymentLookup, PaymentStatus, ProviderPaymentLookup, ProviderPaymentResult,
     ProviderPaymentState, ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, WebhookRequest,
-    SetupConfirmInput, SetupConfirmResult, SetupStartInput, SetupStartResult,
+    SavedMethodDetails, SetupConfirmInput, SetupConfirmResult, SetupStartInput, SetupStartResult,
 } from "tenshi/payments/PaymentTypes";
 
 /*
@@ -32,7 +32,9 @@ import {
     Saving a method without charging (a payment of purpose "trial_setup", amount 0): the same tokens; a success also saves the
     method (visa 4242). By redirect, the webhook payment.succeeded may carry data.payment_method_ref, card_brand and card_last4.
     2.1x, a saved payment method (POST /me/payment_methods): the next action sends the person straight back to the return address
-    with token=fake_tok_success (no page of its own); confirm reads the token of the return: fake_tok_success saves a visa 4242,
+    with token=fake_tok_success and one of the test cards of FAKE_SETUP_CARDS, in turn by the id of the new method (a demo shows
+    another card each time; the same card twice is the same method). No page of its own. Confirm reads the return: fake_tok_success
+    saves a visa 4242 unless the card says otherwise (each card is its own ref: fake_tok_success.<brand>.<last 4>[.<wallet>]),
     fake_tok_decline saves a card that every charge declines (like the Stripe test card 4000 0000 0000 0341), fake_tok_unreachable
     gets no answer, any other token is refused. brand, last-digits, exp_month, exp_year and wallet (apple_pay, google_pay) of the
     return change what is saved.
@@ -58,6 +60,29 @@ export const FAKE_TOKENS = Object.freeze({
     SUCCESS: "fake_tok_success", THREE_DS: "fake_tok_3ds", DECLINE: "fake_tok_decline",
     TIMEOUT: "fake_tok_timeout", UNREACHABLE: "fake_tok_unreachable",
 });
+
+/** The test cards the fake one saves in turn (Stripe test numbers): what a person would type at the page of a real provider. */
+export const FAKE_SETUP_CARDS: ReadonlyArray<{ brand: string; last4: string; wallet: "apple_pay" | "google_pay" | null }> = Object.freeze([
+    { brand: "visa", last4: "4242", wallet: null },
+    { brand: "mastercard", last4: "4444", wallet: null },
+    { brand: "amex", last4: "0005", wallet: null },
+    { brand: "visa", last4: "1881", wallet: "google_pay" },
+    { brand: "mastercard", last4: "3222", wallet: "apple_pay" },
+]);
+
+/** The ref of a saved fake card: its token, plus the card when it is not the visa 4242 of fake_tok_success (one ref per card). */
+export function fakeSavedRef(token: string, brand: string, last4: string, wallet: string | null): string {
+    if (token !== FAKE_TOKENS.SUCCESS || (brand === "visa" && last4 === "4242" && wallet === null)) return token;
+    return [token, brand.toLowerCase().replace(/[^a-z_]/g, "") || "card", last4, wallet].filter(Boolean).join(".");
+}
+
+/** The token and the card of a fake ref (fakeSavedRef the other way round). */
+export function fakeCardOf(ref: string): { token: string; brand: string; last4: string; wallet: "apple_pay" | "google_pay" | null } {
+    const [token, brand, last4, wallet] = String(ref).split(".");
+    const known = wallet === "apple_pay" || wallet === "google_pay" ? wallet : null;
+    if (brand && /^\d{4}$/.test(last4 ?? "")) return { token, brand, last4, wallet: known };
+    return { token, brand: "visa", last4: token === FAKE_TOKENS.DECLINE ? "0341" : "4242", wallet: null };
+}
 
 /** The reasons of a refund that simulate the provider (the rest are refunded at once). */
 export const FAKE_REFUND_REASONS = Object.freeze({ FAIL: "fake_fail", TIMEOUT: "fake_timeout", UNREACHABLE: "fake_unreachable" });
@@ -119,7 +144,9 @@ export class FakeProvider implements IPaymentProvider {
     }
 
     async chargeRecurring(input: CreatePaymentInput & { paymentMethodRef: string }): Promise<ProviderPaymentResult> {
-        return this.once(input.idempotencyKey, input.paymentMethodRef, () => this.charge(`fake_pay_${randomToken(12)}`, input.paymentMethodRef));
+        // A saved card charges by its token (fakeCardOf)
+        const token = fakeCardOf(input.paymentMethodRef).token;
+        return this.once(input.idempotencyKey, token, () => this.charge(`fake_pay_${randomToken(12)}`, token, input.paymentMethodRef));
     }
 
     /** 2.1x. No page of its own: the person goes straight back to the return address, with the token of a card that pays. */
@@ -128,6 +155,10 @@ export class FakeProvider implements IPaymentProvider {
         try {
             const address = new URL(input.returnUrl);
             address.searchParams.set("token", FAKE_TOKENS.SUCCESS);
+            const card = FAKE_SETUP_CARDS[Math.abs(Math.trunc(Number(input.methodId) || 0)) % FAKE_SETUP_CARDS.length];
+            address.searchParams.set("brand", card.brand);
+            address.searchParams.set("last-digits", card.last4);
+            if (card.wallet) address.searchParams.set("wallet", card.wallet);
             url = address.toString();
         } catch {
             // No return address configured (PAYMENTS.RETURN_URL): the front end confirms with the token itself
@@ -146,16 +177,24 @@ export class FakeProvider implements IPaymentProvider {
         const wallet = walletParam === "apple_pay" || walletParam === "google_pay" ? walletParam : null;
         const month = Number(input.params.exp_month ?? 12);
         const year = Number(input.params.exp_year ?? new Date(this.now()).getUTCFullYear() + 3);
+        const brand = String(input.params.brand ?? "").trim().slice(0, 30) || "visa";
+        const last4 = /^\d{4}$/.test(digits) ? digits : token === FAKE_TOKENS.DECLINE ? "0341" : "4242";
         return {
-            status: "saved", paymentMethodRef: token, providerCustomerRef: null,
+            status: "saved", paymentMethodRef: fakeSavedRef(token, brand, last4, wallet), providerCustomerRef: null,
             details: {
-                type: wallet ? "wallet" : "card", wallet,
-                brand: String(input.params.brand ?? "").trim().slice(0, 30) || "visa",
-                last4: /^\d{4}$/.test(digits) ? digits : token === FAKE_TOKENS.DECLINE ? "0341" : "4242",
+                type: wallet ? "wallet" : "card", wallet, brand, last4,
                 expMonth: Number.isInteger(month) && month >= 1 && month <= 12 ? month : 12,
                 expYear: Number.isInteger(year) && year >= 2000 && year <= 2200 ? year : new Date(this.now()).getUTCFullYear() + 3,
             },
         };
+    }
+
+    /** 2.1x. The card of a saved fake ref (its brand and last 4 travel in the ref); null for a ref that is not a fake card. */
+    async describeSavedMethod(paymentMethodRef: string): Promise<SavedMethodDetails | null> {
+        const card = fakeCardOf(paymentMethodRef);
+        if (card.token !== FAKE_TOKENS.SUCCESS && card.token !== FAKE_TOKENS.DECLINE) return null;
+        return { type: card.wallet ? "wallet" : "card", wallet: card.wallet, brand: card.brand, last4: card.last4,
+                 expMonth: 12, expYear: new Date(this.now()).getUTCFullYear() + 3 };
     }
 
     /**
@@ -171,10 +210,12 @@ export class FakeProvider implements IPaymentProvider {
         return result;
     }
 
-    /** The direct flow: the outcome is chosen by the token. */
-    private charge(id: string, token: string | null): ProviderPaymentResult {
+    /** The direct flow: the outcome is chosen by the token; [ref] is the saved card it charges, when it is one. */
+    private charge(id: string, token: string | null, ref: string | null = token): ProviderPaymentResult {
         if (token === FAKE_TOKENS.SUCCESS || token === FAKE_TOKENS.TIMEOUT) {
-            return { providerPaymentId: id, status: "succeeded", nextAction: { type: "none" }, paymentMethodRef: token, paymentMethod: { brand: "visa", last4: "4242" } };
+            const card = fakeCardOf(ref ?? token);
+            return { providerPaymentId: id, status: "succeeded", nextAction: { type: "none" }, paymentMethodRef: ref ?? token,
+                     paymentMethod: { brand: card.brand, last4: card.last4 } };
         }
         if (token === FAKE_TOKENS.THREE_DS) {
             return { providerPaymentId: id, status: "requires_action",
