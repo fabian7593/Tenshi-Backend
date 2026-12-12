@@ -2050,6 +2050,21 @@
                                 "type": "string"
                               },
                               "description": "The reasons POST /me/subscription/cancel accepts in reason (the cancel form offers them in this order): too_expensive, missing_features, not_using, switching, other. The only list: the web does not keep its own"
+                            },
+                            "payment_methods": {
+                              "type": "boolean",
+                              "description": "2.1x: the payer can save payment methods (GET /me/payment_methods, principal and backup): the module payments is on and a provider that can save one without charging (Stripe, Tilopay, fake) is on and configured"
+                            },
+                            "wallets": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "apple_pay",
+                                  "google_pay"
+                                ]
+                              },
+                              "description": "2.1x: the wallets the Stripe Payment Element and Express Checkout Element may offer: [\"apple_pay\", \"google_pay\"] while Stripe is on and PAYMENTS.PROVIDERS.STRIPE.WALLETS is true (default); [] otherwise. The browser and the domain decide whether each one shows (HTTPS, a registered domain: npm run tenshi -- payments stripe-domain <host>)"
                             }
                           }
                         },
@@ -2183,6 +2198,11 @@
                         "image/jpeg",
                         "image/webp",
                         "application/pdf"
+                      ],
+                      "payment_methods": true,
+                      "wallets": [
+                        "apple_pay",
+                        "google_pay"
                       ]
                     },
                     "required_consents": [
@@ -6718,7 +6738,8 @@
                           "reason": "<reason>",
                           "reference": "<reference>",
                           "action": "<action>",
-                          "created_date": "2026-01-01T00:00:00.000Z"
+                          "created_date": "2026-01-01T00:00:00.000Z",
+                          "payment": null
                         }
                       ],
                       "pagination": {
@@ -6866,7 +6887,8 @@
                       "reason": "<reason>",
                       "reference": "<reference>",
                       "action": "<action>",
-                      "created_date": "2026-01-01T00:00:00.000Z"
+                      "created_date": "2026-01-01T00:00:00.000Z",
+                      "payment": null
                     },
                     "credits": {
                       "owner": {
@@ -12104,6 +12126,7 @@
                     "role": {
                       "code": "admin",
                       "name": "Administrator",
+                      "description": "Manages an organization: its members, invitations, roles inside it, billing and settings.",
                       "level": 60,
                       "system_key": "admin"
                     },
@@ -12690,7 +12713,8 @@
                         "reason": "<reason>",
                         "reference": "<reference>",
                         "action": "<action>",
-                        "created_date": "2026-01-01T00:00:00.000Z"
+                        "created_date": "2026-01-01T00:00:00.000Z",
+                        "payment": null
                       }
                     ],
                     "pagination": {
@@ -14122,6 +14146,592 @@
           },
           "401": {
             "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/payment_methods": {
+      "get": {
+        "operationId": "getMePaymentMethods",
+        "summary": "My saved payment methods (principal and backup), the providers that can save one now, and whether the plan renews by itself",
+        "tags": [
+          "payments"
+        ],
+        "description": "The principal is what the renewals charge; the backup is tried once when the principal is declined. Cards are not edited: a new expiry is a new card (add it, make it the principal, remove the old one). expired and expires_soon (30 days) are computed. Multi-tenant: the methods belong to the company and need organization.billing (403 without it).",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentMethodList"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "methods": [
+                      {
+                        "id": 3,
+                        "provider": "stripe",
+                        "type": "card",
+                        "brand": "visa",
+                        "last4": "4242",
+                        "exp_month": 12,
+                        "exp_year": 2029,
+                        "wallet": null,
+                        "role": "principal",
+                        "expired": false,
+                        "expires_soon": false,
+                        "created_date": "2026-01-15T12:00:00.000Z"
+                      },
+                      {
+                        "id": 4,
+                        "provider": "stripe",
+                        "type": "wallet",
+                        "brand": "mastercard",
+                        "last4": "4444",
+                        "exp_month": 1,
+                        "exp_year": 2027,
+                        "wallet": "apple_pay",
+                        "role": "backup",
+                        "expired": false,
+                        "expires_soon": false,
+                        "created_date": "2026-01-15T12:00:00.000Z"
+                      }
+                    ],
+                    "providers": [
+                      "stripe"
+                    ],
+                    "renews_automatically": true,
+                    "renewal_provider": "stripe"
+                  },
+                  "info": "My saved payment methods (principal and backup), the providers that can save one now, and whether the plan renews by itself"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      },
+      "post": {
+        "operationId": "postMePaymentMethods",
+        "summary": "Start adding a payment method at a provider (nothing is saved nor charged until it is confirmed)",
+        "tags": [
+          "payments"
+        ],
+        "description": "next_action: Stripe answers embedded with the client_secret of a SetupIntent (usage off_session) and the publishable_key, for the Payment Element or the Express Checkout Element (Apple Pay, Google Pay); Tilopay answers redirect to its page that saves the card; the fake provider answers redirect straight back with token=fake_tok_success. A page of the provider comes back to PAYMENTS.METHODS_RETURN_URL (default <origin of RETURN_URL>/billing/payment-methods) with ?added=<id>, at the custom domain of the company when return_host is valid. Then POST /me/payment_methods/{id}/confirm. The same Idempotency-Key answers the same method again; with another provider 422. Multi-tenant: the methods belong to the company and need organization.billing (403 without it).",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required: a new value per operation (a UUID). The same key again answers the first result; the same key with another body answers 422.",
+            "example": "{{idempotency_key}}"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "provider"
+                ],
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "description": "One of providers of GET /me/payment_methods"
+                  },
+                  "return_host": {
+                    "type": "string",
+                    "description": "The custom domain of the company the person is on (2.1r.2): one that does not count is ignored"
+                  }
+                }
+              },
+              "example": {
+                "provider": "stripe"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentMethodStarted"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": 5,
+                    "next_action": {
+                      "type": "embedded",
+                      "provider": "stripe",
+                      "client_secret": "seti_1Nxxxx_secret_xxxx",
+                      "publishable_key": "pk_test_xxxx"
+                    }
+                  },
+                  "info": "Start adding a payment method at a provider (nothing is saved nor charged until it is confirmed)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/payment_methods/{id}": {
+      "patch": {
+        "operationId": "patchMePaymentMethodsById",
+        "summary": "Make a method the principal or the backup (or neither); answers the list",
+        "tags": [
+          "payments"
+        ],
+        "description": "principal: the old principal becomes a plain saved method, and the plan charges the new one from its next renewal (Stripe: default_payment_method of its subscription). backup: never the principal (409 is_principal); the old backup becomes plain. null: the principal only when the plan does not renew by itself with it (409 principal_in_use).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "role"
+                ],
+                "properties": {
+                  "role": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "principal",
+                      "backup",
+                      null
+                    ]
+                  }
+                }
+              },
+              "example": {
+                "role": "backup"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentMethodList"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "methods": [
+                      {
+                        "id": 3,
+                        "provider": "stripe",
+                        "type": "card",
+                        "brand": "visa",
+                        "last4": "4242",
+                        "exp_month": 12,
+                        "exp_year": 2029,
+                        "wallet": null,
+                        "role": "principal",
+                        "expired": false,
+                        "expires_soon": false,
+                        "created_date": "2026-01-15T12:00:00.000Z"
+                      },
+                      {
+                        "id": 4,
+                        "provider": "stripe",
+                        "type": "wallet",
+                        "brand": "mastercard",
+                        "last4": "4444",
+                        "exp_month": 1,
+                        "exp_year": 2027,
+                        "wallet": "apple_pay",
+                        "role": "backup",
+                        "expired": false,
+                        "expires_soon": false,
+                        "created_date": "2026-01-15T12:00:00.000Z"
+                      }
+                    ],
+                    "providers": [
+                      "stripe"
+                    ],
+                    "renews_automatically": true,
+                    "renewal_provider": "stripe"
+                  },
+                  "info": "Make a method the principal or the backup (or neither); answers the list"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteMePaymentMethodsById",
+        "summary": "Remove a payment method; answers the list",
+        "tags": [
+          "payments"
+        ],
+        "description": "A plain method or the backup is always removed. The principal is refused while the plan renews by itself with its provider: 409 principal_in_use (choose another principal first) or last_method_in_use (it is the only method: add another one or cancel the renewal). The provider forgets the card.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentMethodList"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "methods": [
+                      {
+                        "id": 3,
+                        "provider": "stripe",
+                        "type": "card",
+                        "brand": "visa",
+                        "last4": "4242",
+                        "exp_month": 12,
+                        "exp_year": 2029,
+                        "wallet": null,
+                        "role": "principal",
+                        "expired": false,
+                        "expires_soon": false,
+                        "created_date": "2026-01-15T12:00:00.000Z"
+                      }
+                    ],
+                    "providers": [
+                      "stripe"
+                    ],
+                    "renews_automatically": true,
+                    "renewal_provider": "stripe"
+                  },
+                  "info": "Remove a payment method; answers the list"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/payment_methods/{id}/confirm": {
+      "post": {
+        "operationId": "postMePaymentMethodsByIdConfirm",
+        "summary": "Read the new payment method at its provider once the person finished there",
+        "tags": [
+          "payments"
+        ],
+        "description": "Send the query of the return of a provider's page as return (Tilopay: token, code, brand, last-digits; the fake one: token, and optionally brand, last-digits, exp_month, exp_year, wallet). Stripe needs nothing: the SetupIntent is read. The first method becomes the principal. It can be called again (a saved method answers itself). 409 with reason pending while the person has not finished at the provider; 409 setup_failed when the provider did not save it (add it again).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Optional: confirming twice changes nothing (the method is saved once)",
+            "example": "{{idempotency_key}}"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "return": {
+                    "type": "object",
+                    "description": "The query of the redirect back from the page of the provider",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "example": {
+                "return": {
+                  "token": "{{card_token}}",
+                  "code": "1",
+                  "brand": "VISA",
+                  "last-digits": "4242"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PaymentMethod"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": 3,
+                    "provider": "stripe",
+                    "type": "card",
+                    "brand": "visa",
+                    "last4": "4242",
+                    "exp_month": 12,
+                    "exp_year": 2029,
+                    "wallet": null,
+                    "role": "principal",
+                    "expired": false,
+                    "expires_soon": false,
+                    "created_date": "2026-01-15T12:00:00.000Z"
+                  },
+                  "info": "Read the new payment method at its provider once the person finished there"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
           },
           "429": {
             "$ref": "#/components/responses/Error429"
@@ -41840,6 +42450,7 @@
             "required": [
               "code",
               "name",
+              "description",
               "level",
               "system_key"
             ],
@@ -41853,6 +42464,13 @@
                   "null"
                 ],
                 "description": "In the language of Accept-Language for the roles Tenshi ships; as it was written when a person named the role"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "What the role is for, from the roles table. In the language of Accept-Language for the roles Tenshi ships; as it was written when a person named the role. null when the role has none (write your own text then). Added in 2.1x"
               },
               "level": {
                 "type": "integer"
@@ -42718,6 +43336,163 @@
           "paused": {
             "type": "boolean",
             "description": "2.1p: a paused client workspace: it is listed, but switching into it answers 409 workspace_paused"
+          }
+        }
+      },
+      "PaymentMethodList": {
+        "type": "object",
+        "required": [
+          "methods",
+          "providers",
+          "renews_automatically",
+          "renewal_provider"
+        ],
+        "properties": {
+          "methods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentMethod"
+            },
+            "description": "The principal first, then the backup, then the newest"
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The providers that can save a method now (POST /me/payment_methods { provider }); empty: none can"
+          },
+          "renews_automatically": {
+            "type": "boolean",
+            "description": "The current plan is charged without the person: its principal cannot be removed then"
+          },
+          "renewal_provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider of that renewal, or null"
+          }
+        }
+      },
+      "PaymentMethodStarted": {
+        "type": "object",
+        "required": [
+          "id",
+          "next_action"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "The pending method: POST /me/payment_methods/{id}/confirm when the person finished at the provider"
+          },
+          "next_action": {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "additionalProperties": true,
+            "description": "embedded (Stripe: client_secret of a SetupIntent and publishable_key, for the Payment Element or the Express Checkout Element) or redirect (Tilopay, the fake one: url)"
+          }
+        }
+      },
+      "PaymentMethod": {
+        "type": "object",
+        "required": [
+          "id",
+          "provider",
+          "type",
+          "brand",
+          "last4",
+          "exp_month",
+          "exp_year",
+          "wallet",
+          "role",
+          "expired",
+          "expires_soon",
+          "created_date"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "provider": {
+            "type": "string",
+            "description": "stripe, tilopay or fake"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "card",
+              "wallet"
+            ],
+            "description": "wallet: added from Apple Pay or Google Pay (brand and last4 are the card inside)"
+          },
+          "brand": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "visa, mastercard, amex... as the provider says it"
+          },
+          "last4": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last 4 digits (never more)"
+          },
+          "exp_month": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "1 to 12; null when the provider does not say it (Tilopay)"
+          },
+          "exp_year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Four digits; null when the provider does not say it"
+          },
+          "wallet": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "apple_pay",
+              "google_pay",
+              null
+            ]
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "principal",
+              "backup",
+              null
+            ],
+            "description": "principal: what the renewals charge; backup: tried once when the principal is declined"
+          },
+          "expired": {
+            "type": "boolean",
+            "description": "The expiry month has passed (computed)"
+          },
+          "expires_soon": {
+            "type": "boolean",
+            "description": "It expires within 30 days (computed; false once expired)"
+          },
+          "created_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -44045,7 +44820,23 @@
                       "card",
                       "wallet"
                     ],
-                    "description": "card: brand and last4 of a card; wallet: the PayPal account of the customer (brand \"paypal\", last4 null). Added in 2.1n: a client that ignores it keeps working with cards"
+                    "description": "card: brand and last4 of a card; wallet: the PayPal account of the customer (brand \"paypal\", last4 null), or (2.1x) a card added from Apple Pay or Google Pay (see wallet). Added in 2.1n: a client that ignores it keeps working with cards"
+                  },
+                  "wallet": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "apple_pay",
+                      "google_pay",
+                      null
+                    ],
+                    "description": "2.1x: the principal saved method came from Apple Pay or Google Pay; null otherwise"
+                  },
+                  "expired": {
+                    "type": "boolean",
+                    "description": "2.1x: the principal saved method has expired: show it like a failed card (add another one or make another the principal)"
                   }
                 }
               },
@@ -44053,7 +44844,7 @@
                 "type": "null"
               }
             ],
-            "description": "How the subscription was paid last, only what the provider told (brand and last 4 digits of a card, or the PayPal wallet); null when it told nothing (a bank transfer, a provider that does not say)"
+            "description": "The card that pays it: 2.1x, the principal saved method of the owner when it is of the provider of the subscription (GET /me/payment_methods); else how it was paid last, only what the provider told (brand and last 4 digits of a card, or the PayPal wallet); null when it told nothing (a bank transfer, a provider that does not say)"
           }
         }
       },
@@ -48346,7 +49137,8 @@
           "reason",
           "reference",
           "action",
-          "created_date"
+          "created_date",
+          "payment"
         ],
         "properties": {
           "id": {
@@ -48391,6 +49183,95 @@
           "created_date": {
             "type": "string",
             "format": "date-time"
+          },
+          "payment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CreditPurchasePayment"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "2.1x: the payment of a purchase row (a pack bought); null for every other row"
+          }
+        }
+      },
+      "CreditPurchasePayment": {
+        "type": "object",
+        "required": [
+          "id",
+          "reference",
+          "amount",
+          "amount_display",
+          "currency",
+          "status",
+          "method",
+          "receipt_id"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "The payment (GET /me/payments/{id})"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Minor units of the currency (150 = 1.50)"
+          },
+          "amount_display": {
+            "type": "string",
+            "description": "The amount as /me/payments writes it: 1.50"
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217"
+          },
+          "status": {
+            "type": "string",
+            "description": "succeeded, refunded, partially_refunded..."
+          },
+          "method": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "type",
+              "brand",
+              "last4"
+            ],
+            "description": "The card or wallet that paid (as subscription.payment_method); null when the provider did not say",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "card",
+                  "wallet"
+                ]
+              },
+              "brand": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "last4": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "receipt_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The receipt: GET /me/receipts/get?id= and /me/receipts/pdf?id=. null without a receipt, or when the viewer may not read receipts (multi-tenant: no organization.billing). The admin wallet reads it at GET /payments/{id}/receipt"
           }
         }
       }

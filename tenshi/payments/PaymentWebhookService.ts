@@ -9,6 +9,11 @@ import { PaymentError } from "tenshi/payments/PaymentErrors";
 import { PaymentEventRepository } from "tenshi/payments/PaymentRecordsRepository";
 import { PaymentService, newPaymentReference } from "tenshi/payments/PaymentService";
 import { ProviderPaymentState, ProviderWebhookEvent, WebhookRequest } from "tenshi/payments/PaymentTypes";
+import type { PaymentMethodService } from "tenshi/payments/PaymentMethodService";
+import { ownerOfSubscription } from "tenshi/billing/BillingOwner";
+import { eventBus } from "tenshi/events/EventBus";
+import { systemContext } from "tenshi/events/EventContext";
+import { errorText } from "tenshi/queue/JobRepository";
 
 /*
     The webhooks of the payment providers (POST /payments/webhooks/:provider):
@@ -23,6 +28,9 @@ import { ProviderPaymentState, ProviderWebhookEvent, WebhookRequest } from "tens
                       subscription that is not the current one is a credit of its owner (with its payment and its receipt).
                       An event that cannot be verified by itself (Tilopay, a PayPal approval) is only a
                       hint: the payment is read again from the provider before anything changes.
+                      2.1x: an invoice the provider could not charge (Stripe invoice.payment_failed) is paid ONCE with the
+                      backup of the owner (POST /v1/invoices/:id/pay); when it pays, the failure is not applied (the paid
+                      invoice comes as its own event and renews the period).
 */
 
 /** The job type of one received event. */
@@ -30,7 +38,8 @@ export const PROCESS_EVENT_JOB = "payments.process_event";
 
 export class PaymentWebhookService {
     constructor(private readonly service: PaymentService,
-                private readonly events: PaymentEventRepository = new PaymentEventRepository()) {}
+                private readonly events: PaymentEventRepository = new PaymentEventRepository(),
+                private readonly methods: PaymentMethodService | null = null) {}
 
     /** Verifies and stores the events of one webhook request. */
     async receive(providerName: string, request: WebhookRequest): Promise<{ received: number; duplicates: number }> {
@@ -93,7 +102,7 @@ export class PaymentWebhookService {
             ? await (closed ? this.service.provider(row.provider).retrievePayment(atProvider, payment.reference) : this.service.provider(row.provider).confirmPayment(atProvider, payment.reference))
             : { status: event.status ?? payment.status as any, failureReason: event.failureReason ?? null, mayRetry: event.mayRetry === true, amount: event.amount ?? null,
                 currency: event.currency ?? null, providerSubscriptionId: event.providerSubscriptionId ?? null,
-                paymentMethodRef: event.paymentMethodRef ?? null, paymentMethod: event.paymentMethod ?? null };
+                paymentMethodRef: event.paymentMethodRef ?? null, paymentMethod: event.paymentMethod ?? null, savedMethod: event.savedMethod ?? null };
         try {
             const { changed } = await runWithTenant(payment.organization_id ?? null, () => this.service.applyStatus(payment.id, state, undefined, { confirmedByProvider: true }));
             return this.events.finish(row.id, changed ? "processed" : "ignored", payment.id, changed ? null : `the payment is already ${payment.status}`);
@@ -120,6 +129,9 @@ export class PaymentWebhookService {
     async applySubscriptionEvent(provider: string, event: ProviderWebhookEvent): Promise<{ status: "processed" | "ignored"; why: string | null }> {
         const providerSubscriptionId = event.providerSubscriptionId;
         if (!providerSubscriptionId) return { status: "ignored", why: "the event names no subscription" };
+        if (event.kind === "subscription_failed" && event.chargeId && await this.payInvoiceWithBackup(provider, providerSubscriptionId, event.chargeId)) {
+            return { status: "ignored", why: "the backup payment method paid the invoice" };
+        }
         const { subscriptions, payments, receipts } = this.service;
         let pending = new PendingEvents();
         const outcome = await withTransaction(async (manager): Promise<{ status: "processed" | "ignored"; why: string | null }> => {
@@ -163,9 +175,46 @@ export class PaymentWebhookService {
             });
             pending.addAll(applied.events);
             await receipts.issueFor(payment, manager, pending, undefined, reserved);
+            // 2.1x: the card the provider renewed with is a saved method of the owner (the principal only when there is none), once per card
+            if (event.savedMethod && this.methods) {
+                pending.addAll(await this.methods.registerSavedAtProvider(ownerOfSubscription(subscription), provider, event.savedMethod, manager));
+            }
             return { status: "processed", why: null };
         });
         await pending.publish();
         return outcome;
+    }
+
+    /**
+     * 2.1x. An invoice of [providerSubscriptionId] that the provider could not charge is paid with the backup of the owner, once per invoice
+     * however many failures are told (a row "tenshi-backup:<invoice>" in payment_events is the claim). true when the backup paid it.
+     */
+    private async payInvoiceWithBackup(provider: string, providerSubscriptionId: string, invoiceId: string): Promise<boolean> {
+        const adapter = this.service.provider(provider);
+        if (!this.methods || !adapter.payInvoice) return false;
+        const found = await this.methods.backupOfProviderSubscription(provider, providerSubscriptionId);
+        if (!found?.backup.provider_ref) return false;
+        const claim = await this.events.insertOnce({
+            provider, provider_event_id: `tenshi-backup:${invoiceId}`.slice(0, 255), type: "tenshi.backup_charge",
+            summary: JSON.stringify({ invoice: invoiceId, payment_method_id: found.backup.id }),
+        });
+        if (!claim) return false;
+        let answer: { status: "paid" | "failed"; reason: string | null };
+        try {
+            answer = await adapter.payInvoice(invoiceId, found.backup.provider_ref, `tenshi-backup:${invoiceId}`);
+        } catch (error) {
+            await this.events.finish(claim.id, "failed", null, errorText(error));
+            return false;
+        }
+        await this.events.finish(claim.id, answer.status === "paid" ? "processed" : "ignored", null, answer.reason);
+        if (answer.status !== "paid") return false;
+        const owner = ownerOfSubscription(found.subscription);
+        await eventBus.publish("payment_method.backup_charged", {
+            ownerId: owner.ownerId, organizationId: owner.tenantId, userId: found.subscription.user_id, provider, subscriptionId: found.subscription.id,
+            paymentId: null, invoiceId, planCode: found.subscription.plan_code ?? null, amount: null, currency: null,
+            principal: found.principal ? { brand: found.principal.brand, last4: found.principal.last4 } : null,
+            backup: { brand: found.backup.brand, last4: found.backup.last4 }, reason: "declined", context: systemContext(),
+        });
+        return true;
     }
 }

@@ -94,11 +94,21 @@ export async function currentPriceOf(subscription: Subscription): Promise<Record
  * The subscription of the logged-in owner: its dates, its price, the downgrade that waits (its plan named in [language]) and the card that pays it
  * (brand and last 4 digits, as the provider told; null when it did not).
  */
-export async function currentSubscriptionToResponse(subscription: Subscription, paymentMethod: { brand: string; last4: string | null; type: "card" | "wallet" } | null,
+/** The card that pays a subscription (2.1x: wallet and expired come from the principal saved method; a summary of a payment has neither). */
+export interface SubscriptionPaymentMethod {
+    brand: string;
+    last4: string | null;
+    type: "card" | "wallet";
+    wallet?: "apple_pay" | "google_pay" | null;
+    expired?: boolean;
+}
+
+export async function currentSubscriptionToResponse(subscription: Subscription, paymentMethod: SubscriptionPaymentMethod | null,
                                                     language: Language): Promise<Record<string, unknown>> {
     return { ...subscriptionToResponse(subscription), price: await currentPriceOf(subscription), scheduled_change: await scheduledChangeOf(subscription, language),
              next_charge: await nextChargeToResponse(subscription),
-             payment_method: paymentMethod ? { type: paymentMethod.type, brand: paymentMethod.brand, last4: paymentMethod.last4 } : null };
+             payment_method: paymentMethod ? { type: paymentMethod.type, brand: paymentMethod.brand, last4: paymentMethod.last4,
+                                               wallet: paymentMethod.wallet ?? null, expired: paymentMethod.expired === true } : null };
 }
 
 /** A row of the admin list of subscriptions: the subscription with its company, its owner and the name of its plan. */

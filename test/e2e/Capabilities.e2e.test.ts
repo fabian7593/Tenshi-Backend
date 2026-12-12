@@ -10,6 +10,7 @@ import { LogTransporter } from '@TenshiJS/services/EmailServices/Transporters/Lo
 import { resetCapabilitiesCacheForTests } from '@TenshiJS/builtin/auth/services/CapabilitiesService';
 import * as ModuleRegistry from '@TenshiJS/modules/ModuleRegistry';
 import { PROOF_CONTENT_TYPES } from '@TenshiJS/payments/ProofTypes';
+import { PaymentProviderFactory } from '@TenshiJS/payments/PaymentProviderFactory';
 import { getPermissionService } from '@TenshiJS/rbac/PermissionService';
 import { User } from '@TenshiJS/entity/User';
 import { Log } from '@TenshiJS/entity/Log';
@@ -105,6 +106,7 @@ describeWithDb('e2e: GET /app/capabilities', () => {
             expect((await get()).body.data.billing).toEqual({
                 timezone: config.PLANS.TIMEZONE, trial_payment_method: 'end', renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null, cancel_reasons: ['too_expensive', 'missing_features', 'not_using', 'switching', 'other'],
                 proof_max_bytes: config.PAYMENTS.PROOF_MAX_MB * 1024 * 1024, proof_types: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'],
+                payment_methods: true, wallets: [],
             });
             config.PLANS.TRIAL_PAYMENT_METHOD = 'start';
             resetCapabilitiesCacheForTests();
@@ -117,6 +119,21 @@ describeWithDb('e2e: GET /app/capabilities', () => {
             expect(off.billing).toBeNull();
         } finally {
             config.PLANS.TRIAL_PAYMENT_METHOD = saved;
+            resetCapabilitiesCacheForTests();
+        }
+    });
+
+    it('2.1x: billing.wallets offers Apple Pay and Google Pay while Stripe is on and PAYMENTS.PROVIDERS.STRIPE.WALLETS is true', async () => {
+        const saved = config.PAYMENTS.PROVIDERS.STRIPE;
+        const wallets = async () => { PaymentProviderFactory.reset(); resetCapabilitiesCacheForTests(); return (await get()).body.data.billing; };
+        try {
+            config.PAYMENTS.PROVIDERS.STRIPE = { ENABLED: true, SECRET_KEY: 'sk_test_not_real', WEBHOOK_SECRET: 'whsec_not_real', WALLETS: true } as any;
+            expect(await wallets()).toEqual(expect.objectContaining({ payment_methods: true, wallets: ['apple_pay', 'google_pay'] }));
+            config.PAYMENTS.PROVIDERS.STRIPE = { ...config.PAYMENTS.PROVIDERS.STRIPE, WALLETS: false } as any;
+            expect((await wallets()).wallets).toEqual([]);
+        } finally {
+            config.PAYMENTS.PROVIDERS.STRIPE = saved;
+            PaymentProviderFactory.reset();
             resetCapabilitiesCacheForTests();
         }
     });

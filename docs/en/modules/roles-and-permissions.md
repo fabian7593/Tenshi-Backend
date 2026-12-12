@@ -213,7 +213,7 @@ flowchart TD
 | `organization` | `organization.update`, `organization.invite`, `organization.member_read`, `organization.member_manage`, `organization.billing`, `ui.organizations`, `role.get_all`, `ai.*`, `rag.*`, `upload.*` |
 | `organization`, only the owner | `organization.close`, `organization.transfer` |
 
-`GET /me/context` answers the role, its permissions (key and scope `all` or `own`) and the `ui.*` keys of the session in one call (the same source as `GET /me/permissions`).
+`GET /me/context` answers the role, its permissions (key and scope `all` or `own`) and the `ui.*` keys of the session in one call (the same source as `GET /me/permissions`). Its `role` has `code`, `name`, `description` (2.1x), `level` and `system_key`: `name` and `description` come in the language of `Accept-Language` for the roles Tenshi ships, and exactly as written for a role a company made; `description` is `null` when the role has none, and the web then writes its own text (the account menu and the profile use it to explain the role).
 
 
 ### 3.1 Names for people (2.1i)

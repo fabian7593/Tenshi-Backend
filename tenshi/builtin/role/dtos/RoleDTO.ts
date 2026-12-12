@@ -58,7 +58,9 @@ export function permissionToResponse(permission: PermissionInfo, texts: Permissi
 export function myPermissionsToResponse(role: RoleInfo | null, roleCode: string, level: number,
                                         permissions: Array<{ key: string; scope: PermissionScope }>, language: Language): any {
     return {
-        role: { code: roleCode, name: roleNameIn(role, language), level, system_key: role?.systemKey ?? null },
+        // The same role as GET /me/context: name and description in [language] for the roles Tenshi ships
+        role: { code: roleCode, name: roleNameIn(role, language), description: role === null ? null : roleTextIn(role, language).description, level,
+                system_key: role?.systemKey ?? null },
         permissions: permissions.filter(permission => !isUiKey(permission.key)),
         ui: permissions.filter(permission => isUiKey(permission.key)).map(permission => permission.key),
     };

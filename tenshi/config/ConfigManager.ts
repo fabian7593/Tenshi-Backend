@@ -720,6 +720,8 @@ export interface PaymentsConfig {
     /** Page of the front end where the customer comes back after a hosted checkout */
     RETURN_URL: string;
     CANCEL_URL: string;
+    /** 2.1x: where the person comes back after saving a payment method at a page of the provider (empty = <origin of RETURN_URL>/billing/payment-methods) */
+    METHODS_RETURN_URL: string;
     /** The most one call to a provider may take */
     TIMEOUT_MS: number;
     /** Pending payments older than this are asked to their provider by the reconciliation job */
@@ -2537,12 +2539,15 @@ export function normalizePaymentsConfig(raw: unknown): PaymentsConfig {
         providers[name.toUpperCase()] = { ...provider, ENABLED: flag(provider.ENABLED, false) };
         // PayPal: "manual" (default; the customer pays each period) or "automatic" (PayPal charges each period with its subscription)
         if (name.toUpperCase() === "PAYPAL") providers.PAYPAL.RENEWAL = String(provider.RENEWAL ?? "manual").trim().toLowerCase() === "automatic" ? "automatic" : "manual";
+        // 2.1x Stripe: Apple Pay and Google Pay in the Payment Element (true unless it says false)
+        if (name.toUpperCase() === "STRIPE") providers.STRIPE.WALLETS = flag(provider.WALLETS, true);
     }
     return {
         DEFAULT_CURRENCY: String(payments.DEFAULT_CURRENCY ?? "USD").trim().toUpperCase() || "USD",
         DEFAULT_PROVIDER: String(payments.DEFAULT_PROVIDER ?? "").trim().toLowerCase(),
         RETURN_URL: String(payments.RETURN_URL ?? ""),
         CANCEL_URL: String(payments.CANCEL_URL ?? ""),
+        METHODS_RETURN_URL: String(payments.METHODS_RETURN_URL ?? ""),
         TIMEOUT_MS: positiveNumber(payments.TIMEOUT_MS, 15000),
         RECONCILE_AFTER_MINUTES: positiveNumber(payments.RECONCILE_AFTER_MINUTES, 30),
         PENDING_EXPIRE_HOURS: positiveNumber(payments.PENDING_EXPIRE_HOURS, 72),

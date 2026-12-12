@@ -138,7 +138,7 @@ describeWithDb('e2e: the checkout of the fake provider (redirect, embedded, 3-D 
         expect((await paymentRow(row.id)).status).toBe('succeeded');
         const sub = await mySubscription('save');
         expect(sub).toEqual(expect.objectContaining({ plan_code: 'pro', status: 'active', has_saved_payment_method: true, renews_automatically: true }));
-        expect(sub.payment_method).toEqual({ type: 'card', brand: 'visa', last4: '4242' });
+        expect(sub.payment_method).toEqual({ type: 'card', brand: 'visa', last4: '4242', wallet: null, expired: false });
     });
 
     it('"Pay once" leaves a subscription without a saved method (paid by hand each period), and "Pay the next period" works from there, end to end', async () => {

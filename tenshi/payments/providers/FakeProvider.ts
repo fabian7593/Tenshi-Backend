@@ -9,6 +9,7 @@ import { IPaymentProvider, PaymentProviderOptions } from "tenshi/payments/provid
 import {
     CreatePaymentInput, NextAction, PaymentCapabilities, PaymentLookup, PaymentStatus, ProviderPaymentLookup, ProviderPaymentResult,
     ProviderPaymentState, ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, WebhookRequest,
+    SetupConfirmInput, SetupConfirmResult, SetupStartInput, SetupStartResult,
 } from "tenshi/payments/PaymentTypes";
 
 /*
@@ -30,6 +31,11 @@ import {
     (GET /payments/fake/checkout, /embedded and /3ds: see FakeCheckout.ts). Manual: fake transfer instructions.
     Saving a method without charging (a payment of purpose "trial_setup", amount 0): the same tokens; a success also saves the
     method (visa 4242). By redirect, the webhook payment.succeeded may carry data.payment_method_ref, card_brand and card_last4.
+    2.1x, a saved payment method (POST /me/payment_methods): the next action sends the person straight back to the return address
+    with token=fake_tok_success (no page of its own); confirm reads the token of the return: fake_tok_success saves a visa 4242,
+    fake_tok_decline saves a card that every charge declines (like the Stripe test card 4000 0000 0000 0341), fake_tok_unreachable
+    gets no answer, any other token is refused. brand, last-digits, exp_month, exp_year and wallet (apple_pay, google_pay) of the
+    return change what is saved.
     Refunds, by the reason: "fake_fail" is refused; "fake_timeout" is REFUNDED but the answer is lost;
     "fake_unreachable" never arrives.
 
@@ -114,6 +120,42 @@ export class FakeProvider implements IPaymentProvider {
 
     async chargeRecurring(input: CreatePaymentInput & { paymentMethodRef: string }): Promise<ProviderPaymentResult> {
         return this.once(input.idempotencyKey, input.paymentMethodRef, () => this.charge(`fake_pay_${randomToken(12)}`, input.paymentMethodRef));
+    }
+
+    /** 2.1x. No page of its own: the person goes straight back to the return address, with the token of a card that pays. */
+    async startSetup(input: SetupStartInput): Promise<SetupStartResult> {
+        let url = input.returnUrl;
+        try {
+            const address = new URL(input.returnUrl);
+            address.searchParams.set("token", FAKE_TOKENS.SUCCESS);
+            url = address.toString();
+        } catch {
+            // No return address configured (PAYMENTS.RETURN_URL): the front end confirms with the token itself
+        }
+        return { setupRef: null, providerCustomerRef: null, nextAction: { type: "redirect", url, provider: this.name } };
+    }
+
+    /** 2.1x. The token of the return decides: see the comment at the top. */
+    async confirmSetup(input: SetupConfirmInput): Promise<SetupConfirmResult> {
+        const token = String(input.params.token ?? "").trim();
+        if (token === "") return { status: "pending" };
+        if (token === FAKE_TOKENS.UNREACHABLE) throw unreachable();
+        if (token !== FAKE_TOKENS.SUCCESS && token !== FAKE_TOKENS.DECLINE) return { status: "failed", reason: "card_not_saved" };
+        const digits = String(input.params["last-digits"] ?? input.params.last4 ?? "").replace(/\D/g, "").slice(-4);
+        const walletParam = String(input.params.wallet ?? "");
+        const wallet = walletParam === "apple_pay" || walletParam === "google_pay" ? walletParam : null;
+        const month = Number(input.params.exp_month ?? 12);
+        const year = Number(input.params.exp_year ?? new Date(this.now()).getUTCFullYear() + 3);
+        return {
+            status: "saved", paymentMethodRef: token, providerCustomerRef: null,
+            details: {
+                type: wallet ? "wallet" : "card", wallet,
+                brand: String(input.params.brand ?? "").trim().slice(0, 30) || "visa",
+                last4: /^\d{4}$/.test(digits) ? digits : token === FAKE_TOKENS.DECLINE ? "0341" : "4242",
+                expMonth: Number.isInteger(month) && month >= 1 && month <= 12 ? month : 12,
+                expYear: Number.isInteger(year) && year >= 2000 && year <= 2200 ? year : new Date(this.now()).getUTCFullYear() + 3,
+            },
+        };
     }
 
     /**

@@ -5,12 +5,15 @@ import { PaymentEvent } from "@TenshiJS/entity/PaymentEvent";
 import { Refund } from "@TenshiJS/entity/Refund";
 import { PaymentProof } from "@TenshiJS/entity/PaymentProof";
 import { Receipt, ReceiptCounter } from "@TenshiJS/entity/Receipt";
+import { PaymentMethod } from "@TenshiJS/entity/PaymentMethod";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { registerPaymentJobs, runPaymentReconciliation } from "@TenshiJS/payments";
 import PaymentRoutes from "@TenshiJS/builtin/payments/routers/PaymentRoutes";
 import { receiptsPrivacyHandler } from "@TenshiJS/builtin/payments/privacy/ReceiptsPrivacy";
+import { paymentMethodsPrivacyHandler } from "@TenshiJS/builtin/payments/privacy/PaymentMethodsPrivacy";
 import { registerSavedMethodCleanup } from "@TenshiJS/payments/SavedMethodCleanup";
 import { registerReceiptEmail } from "@TenshiJS/builtin/payments/subscribers/ReceiptEmail";
+import { registerWalletDomainSubscriber } from "@TenshiJS/payments/WalletDomains";
 
 /**
  * Module payments: every kind of payment (direct, redirect, embedded, manual) with one state
@@ -24,7 +27,7 @@ export const paymentsModule = defineModule({
     dependsOn: ["billing", "queue"],
     routes: () => [new PaymentRoutes()],
     disabledMessage: ConstMessagesJson.PAYMENTS_DISABLED,
-    entities: [Payment, PaymentEvent, Refund, PaymentProof, Receipt, ReceiptCounter],
+    entities: [Payment, PaymentEvent, Refund, PaymentProof, Receipt, ReceiptCounter, PaymentMethod],
     migrations: [coreModuleMigrationsDir("payments")],
     jobs: [
         // Pending payments are asked to their provider; abandoned ones are canceled
@@ -34,13 +37,16 @@ export const paymentsModule = defineModule({
     queueHandlers: (queue) => registerPaymentJobs(queue),
     permissions: [{ module: "PAYMENT", actions: ["GET_ALL", "GET_BY_ID", "UPDATE"], description: "See the payments, refund them, approve manual ones" }],
     udcTypes: ["REFUND_REASON"],
-    // The receipts are exported and erased with the user (the number and the amounts stay, the person goes)
-    privacy: [receiptsPrivacyHandler],
+    // The receipts are exported and erased with the user (the number and the amounts stay, the person goes); 2.1x: the saved payment methods too
+    privacy: [receiptsPrivacyHandler, paymentMethodsPrivacyHandler],
     // The e-mail of a receipt, with its PDF (PAYMENTS.RECEIPTS.EMAIL)
     subscribers: (bus) => {
         registerReceiptEmail(bus);
         // The card a provider keeps for Tenshi (Tilopay) is removed when its subscription ends
         registerSavedMethodCleanup(bus);
+        // 2.1x: a verified custom domain of a company is registered at Stripe for Apple Pay and Google Pay (PAYMENTS.PROVIDERS.STRIPE.WALLETS)
+        registerWalletDomainSubscriber(bus);
     },
-    auditedActions: ["payment.succeeded", "payment.failed", "payment.refunded", "payment.manual_approved", "payment.manual_rejected", "receipt.issued"],
+    auditedActions: ["payment.succeeded", "payment.failed", "payment.refunded", "payment.manual_approved", "payment.manual_rejected", "receipt.issued",
+                     "payment_method.added", "payment_method.removed", "payment_method.role_changed", "payment_method.backup_charged"],
 });

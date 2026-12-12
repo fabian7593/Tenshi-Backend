@@ -1212,6 +1212,7 @@
         "organization.reactivated",
         "organization.suspended",
         "payment.refunded",
+        "payment_method.backup_charged",
         "subscription.activated",
         "subscription.canceled",
         "subscription.changed",
@@ -2049,10 +2050,36 @@
         "controllers": [
           "tenshi/builtin/payments/controllers/FakeCheckoutController.ts",
           "tenshi/builtin/payments/controllers/PaymentController.ts",
+          "tenshi/builtin/payments/controllers/PaymentMethodController.ts",
           "tenshi/builtin/payments/controllers/ReceiptController.ts"
         ]
       },
       "routes": [
+        {
+          "method": "GET",
+          "path": "/me/payment_methods",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/me/payment_methods",
+          "access": "login"
+        },
+        {
+          "method": "DELETE",
+          "path": "/me/payment_methods/{id}",
+          "access": "login"
+        },
+        {
+          "method": "PATCH",
+          "path": "/me/payment_methods/{id}",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/me/payment_methods/{id}/confirm",
+          "access": "login"
+        },
         {
           "method": "GET",
           "path": "/me/payments",
@@ -2175,10 +2202,15 @@
         "payment.manual_rejected",
         "payment.refunded",
         "payment.succeeded",
+        "payment_method.added",
+        "payment_method.backup_charged",
+        "payment_method.removed",
+        "payment_method.role_changed",
         "receipt.issued"
       ],
       "tables": [
         "payment_events",
+        "payment_methods",
         "payment_proofs",
         "payments",
         "receipt_counters",

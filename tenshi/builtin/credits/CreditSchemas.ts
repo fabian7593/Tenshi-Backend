@@ -27,15 +27,28 @@ export const CREDIT_BALANCE = namedSchema("CreditBalance", {
     type: "object", required: ["owner", "balance", "reserved", "available", "expiring_soon"], properties: BALANCE_FIELDS,
 });
 
+/** 2.1x. The payment of a purchase row (amount in minor units, as GET /me/payments). */
+const PURCHASE_PAYMENT = namedSchema("CreditPurchasePayment", {
+    type: "object", required: ["id", "reference", "amount", "amount_display", "currency", "status", "method", "receipt_id"],
+    properties: {
+        id: integer("The payment (GET /me/payments/{id})"), reference: text(), amount: integer("Minor units of the currency (150 = 1.50)"),
+        amount_display: text("The amount as /me/payments writes it: 1.50"), currency: text("ISO 4217"), status: text("succeeded, refunded, partially_refunded..."),
+        method: { type: ["object", "null"], required: ["type", "brand", "last4"], description: "The card or wallet that paid (as subscription.payment_method); null when the provider did not say",
+                  properties: { type: { type: "string", enum: ["card", "wallet"] }, brand: maybeText(), last4: maybeText() } },
+        receipt_id: { type: ["integer", "null"], description: "The receipt: GET /me/receipts/get?id= and /me/receipts/pdf?id=. null without a receipt, or when the viewer may not read receipts (multi-tenant: no organization.billing). The admin wallet reads it at GET /payments/{id}/receipt" },
+    },
+});
+
 /** One row of the ledger (never edited or deleted). */
 export const CREDIT_ENTRY = namedSchema("CreditLedgerEntry", {
-    type: "object", required: ["id", "type", "amount", "balance_after", "reserved_after", "available_after", "reason", "reference", "action", "created_date"],
+    type: "object", required: ["id", "type", "amount", "balance_after", "reserved_after", "available_after", "reason", "reference", "action", "created_date", "payment"],
     properties: {
         id: integer(), type: text("grant, purchase, reserve, release, consume, expire, refund or adjust"), amount: integer(),
         balance_after: integer(), reserved_after: integer(), available_after: integer(),
         reason: maybeText("Why. The charge of an action says its name: in /me/credits/history in the language of Accept-Language, when the action has a version in it"), reference: maybeText(),
         action: maybeText("The action of spendCredits that held (reserve) or spent (consume) the credits, such as export_pdf; null for the rest (AI calls, plans, packs)"),
         created_date: date(),
+        payment: { anyOf: [PURCHASE_PAYMENT, { type: "null" }], description: "2.1x: the payment of a purchase row (a pack bought); null for every other row" },
     },
 });
 

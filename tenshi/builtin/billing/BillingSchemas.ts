@@ -264,8 +264,10 @@ export const CURRENT_SUBSCRIPTION = namedSchema("CurrentSubscription", {
             ...nullable({ type: "object", required: ["brand", "last4"], properties: {
                 brand: text("visa, mastercard... as the provider said it; \"paypal\" for the PayPal wallet"),
                 last4: { ...nullable(text("The last 4 digits")), description: "The last 4 digits of a card; null for a wallet (PayPal has no card number to show)" },
-                type: { type: "string", enum: ["card", "wallet"], description: "card: brand and last4 of a card; wallet: the PayPal account of the customer (brand \"paypal\", last4 null). Added in 2.1n: a client that ignores it keeps working with cards" } } }),
-            description: "How the subscription was paid last, only what the provider told (brand and last 4 digits of a card, or the PayPal wallet); null when it told nothing (a bank transfer, a provider that does not say)",
+                type: { type: "string", enum: ["card", "wallet"], description: "card: brand and last4 of a card; wallet: the PayPal account of the customer (brand \"paypal\", last4 null), or (2.1x) a card added from Apple Pay or Google Pay (see wallet). Added in 2.1n: a client that ignores it keeps working with cards" },
+                wallet: { type: ["string", "null"], enum: ["apple_pay", "google_pay", null], description: "2.1x: the principal saved method came from Apple Pay or Google Pay; null otherwise" },
+                expired: { type: "boolean", description: "2.1x: the principal saved method has expired: show it like a failed card (add another one or make another the principal)" } } }),
+            description: "The card that pays it: 2.1x, the principal saved method of the owner when it is of the provider of the subscription (GET /me/payment_methods); else how it was paid last, only what the provider told (brand and last 4 digits of a card, or the PayPal wallet); null when it told nothing (a bank transfer, a provider that does not say)",
         },
     },
 });

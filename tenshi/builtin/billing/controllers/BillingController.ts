@@ -14,7 +14,7 @@ import { CatalogPlan, CatalogPrice } from "@TenshiJS/billing/PlanCatalog";
 import { NextCharge, nextChargeOf, purchaseChargeOf } from "@TenshiJS/billing/NextCharge";
 import { addDays } from "@TenshiJS/billing/Periods";
 import HttpAction from "@TenshiJS/helpers/HttpAction";
-import { BillingOwner, billingOwnerOf, ownerOfOrganization } from "@TenshiJS/billing/BillingOwner";
+import { BillingOwner, billingOwnerOf, ownerOfOrganization, ownerOfSubscription } from "@TenshiJS/billing/BillingOwner";
 import { actorOf } from "@TenshiJS/rbac/RoleGuard";
 import { withoutTenant } from "@TenshiJS/tenancy/TenantContext";
 import { CANCEL_REASONS, CancelReason } from "@TenshiJS/events/TenshiEvents";
@@ -24,7 +24,7 @@ import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { coveringAgencyOf } from "@TenshiJS/tenancy/AgencyAccess";
 import JWTObject from "@TenshiJS/objects/JWTObject";
-import { changeToResponse, currentSubscriptionToResponse, ownerCreditToResponse, purchaseQuoteToResponse, quoteToResponse, redemptionToResponse, subscriptionRowsToResponse } from "@TenshiJS/builtin/billing/dtos/BillingDTO";
+import { SubscriptionPaymentMethod, changeToResponse, currentSubscriptionToResponse, ownerCreditToResponse, purchaseQuoteToResponse, quoteToResponse, redemptionToResponse, subscriptionRowsToResponse } from "@TenshiJS/builtin/billing/dtos/BillingDTO";
 import { SubscriptionError, paidPeriodOf } from "@TenshiJS/billing/SubscriptionService";
 import { assertPlanFits, badQuantity, planFitOf, seatsToBuy } from "@TenshiJS/billing/PlanFit";
 import { BusinessMetricsService, metricsRangeOf } from "@TenshiJS/billing/BusinessMetrics";
@@ -34,10 +34,11 @@ import { CreditPack } from "@TenshiJS/entity/CreditPack";
 import { PaymentProviderFactory } from "@TenshiJS/payments/PaymentProviderFactory";
 import { PAYMENT_PROVIDER_NAMES } from "@TenshiJS/payments/PaymentConfig";
 import { paymentServices } from "@TenshiJS/payments";
+import { isExpired } from "@TenshiJS/payments/PaymentMethodService";
 import { paymentToResponse, subscriptionToResponse } from "@TenshiJS/builtin/payments/dtos/PaymentDTO";
 import { PAYMENT_RULES } from "@TenshiJS/builtin/payments/utils/PaymentErrorRules";
 import { organizationDomainService } from "@TenshiJS/builtin/organization/services/OrganizationDomain";
-import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
+import { isModuleActive, isModuleLoaded } from "@TenshiJS/modules/ModuleRegistry";
 import { textIn } from "@TenshiJS/i18n/Translations";
 import ConfigManager from "@TenshiJS/config/ConfigManager";
 
@@ -98,6 +99,21 @@ export default class BillingController extends ActionController {
         return paymentServices();
     }
 
+    /**
+     * The card that pays [subscription] for GET /me/subscription: 2.1x, the principal of its owner when it is of the provider of the subscription (with
+     * its wallet and whether it expired); else what the last payment told (brand and last 4).
+     */
+    private async paymentMethodOf(subscription: Subscription): Promise<SubscriptionPaymentMethod | null> {
+        if (isModuleLoaded("payments") && subscription.provider) {
+            const principal = await this.services.methods.principalOf(ownerOfSubscription(subscription).ownerId);
+            if (principal && principal.provider === subscription.provider && (principal.brand || principal.last4)) {
+                return { type: principal.type === "wallet" ? "wallet" : "card", brand: principal.brand ?? "", last4: principal.last4 ?? null,
+                         wallet: principal.wallet ?? null, expired: isExpired(principal) };
+            }
+        }
+        return this.services.subscriptions.records.paymentMethodSummaryOf(subscription.id);
+    }
+
     /** GET /plans (public): the public plans and the payment providers that are on, with their flows. */
     async plans(reqHandler: RequestHandler): Promise<any> {
         const httpExec = this.httpExec(reqHandler);
@@ -147,7 +163,7 @@ export default class BillingController extends ActionController {
             const subscription = await this.services.subscriptions.current(viewer.userId);
             const inForce = await this.services.subscriptions.planOf(viewer.userId);
             const plan = await getPlan(inForce.code);
-            const method = subscription ? await this.services.subscriptions.records.paymentMethodSummaryOf(subscription.id) : null;
+            const method = subscription ? await this.paymentMethodOf(subscription) : null;
             return httpExec.successAction({ plan: plan ? planToResponse(plan, language) : null,
                                             subscription: subscription ? await currentSubscriptionToResponse(subscription, method, language) : null,
                                             seats: await seatUseOf(billingOwnerOf(viewer.userId).tenantId, inForce),
@@ -680,7 +696,7 @@ export default class BillingController extends ActionController {
             if (!(await this.mayPay(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
             const { subscription, events } = await this.services.subscriptions.cancelScheduledChange(billingOwnerOf(viewer.userId), eventContextOf(reqHandler.getResponse()));
             await events.publish();
-            return httpExec.successAction(await currentSubscriptionToResponse(subscription, await this.services.subscriptions.records.paymentMethodSummaryOf(subscription.id),
+            return httpExec.successAction(await currentSubscriptionToResponse(subscription, await this.paymentMethodOf(subscription),
                 this.textLanguage(reqHandler)), "SUBSCRIPTION_CHANGE_CANCELED");
         });
     }

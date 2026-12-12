@@ -541,6 +541,76 @@ Mandar los asientos como la cantidad de la suscripción es la forma **estándar*
 | `test/e2e/ProviderChange.e2e.test.ts` | PayPal al precio completo abre su suscripción; con un cupón es un solo pago de lo que se cotizó; una prueba gratis con cupón, y un cupón canjeado después, con Stripe y PayPal |
 | `test/e2e/SeatBilling.e2e.test.ts` | más asientos en una suscripción que renueva Stripe: allá solo cambia la cantidad |
 
+### 3.6 Métodos de pago guardados: principal y respaldo (2.1x)
+
+Quien paga (la persona en modo single, el dueño o quien tenga `organization.billing` en una empresa) guarda sus tarjetas en `GET /me/payment_methods`: una **principal**, que paga las renovaciones, y como mucho una de **respaldo**, que paga cuando la principal es rechazada. Es lo que muestran Stripe, Shopify o Notion en "Métodos de pago", y las reglas son las mismas.
+
+```json
+{ "methods": [
+    { "id": 14, "provider": "stripe", "type": "card", "brand": "visa", "last4": "4242", "exp_month": 12, "exp_year": 2030, "wallet": null,
+      "role": "principal", "expired": false, "expires_soon": false, "created_date": "2026-12-01T15:02:11.000Z" },
+    { "id": 15, "provider": "stripe", "type": "wallet", "brand": "mastercard", "last4": "4444", "exp_month": 1, "exp_year": 2027, "wallet": "apple_pay",
+      "role": "backup", "expired": false, "expires_soon": true, "created_date": "2026-12-03T09:40:00.000Z" } ],
+  "providers": ["stripe"], "renews_automatically": true, "renewal_provider": "stripe" }
+```
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /me/payment_methods` | Los métodos activos (primero la principal, luego la de respaldo, luego la más nueva), `providers` (dónde se puede agregar una tarjeta ahora), `renews_automatically` y `renewal_provider` (quién cobra el próximo periodo; `null` cuando nada se renueva solo). |
+| `POST /me/payment_methods { provider, return_host? }` | Empieza a agregar uno. `Idempotency-Key` obligatoria. No se guarda ni se cobra nada hasta confirmarlo: responde `{ id, next_action }`. Stripe: `next_action.type` `"embedded"` con el `client_secret` de un SetupIntent y la llave publicable (el Payment Element lo confirma en la página). Tilopay y el proveedor fake: `"redirect"` con `url`; la página del proveedor devuelve a la persona a la web en `/billing/payment-methods?added={id}` (`PAYMENTS.METHODS_RETURN_URL`, o el origen de `PAYMENTS.RETURN_URL`; el dominio propio de la empresa cuando la petición manda `return_host`, como el checkout). |
+| `POST /me/payment_methods/{id}/confirm { return? }` | Le pregunta al proveedor y lo guarda: responde el método. Se puede llamar otra vez (responde el mismo método). `409` `pending` (la persona no terminó) o `setup_failed` (el proveedor no lo guardó: la fila ya no está, empieza de nuevo). `return` lleva la query de la página de regreso (`code`/`token` de Tilopay). |
+| `PATCH /me/payment_methods/{id} { role }` | `"principal"`, `"backup"` o `null` (una tarjeta guardada sin papel). Responde `{ methods, ... }`. |
+| `DELETE /me/payment_methods/{id}` | Lo quita aquí y en el proveedor. Responde `200` con la lista (el sobre de toda respuesta de Tenshi). |
+
+**Las reglas.**
+
+- Una tarjeta solo se agrega a través del proveedor (su página o su Element): ningún número de tarjeta llega a Tenshi. Las tarjetas no se editan: para cambiar el vencimiento, agrega la tarjeta nueva y quita la vieja, como pide Stripe.
+- El primer método es el principal. Una tarjeta que guardó un checkout (Tilopay, el proveedor fake) también pasa a ser la principal. Con **Stripe**, la tarjeta que un Checkout deja a la suscripción que abre (su `default_payment_method`), y la tarjeta con que se cobra una renovación, también quedan como métodos guardados: la principal solo cuando el dueño no tiene una, y nunca dos veces (la clave es el id de la tarjeta en Stripe).
+- Cualquier método puede ser el principal; el que era principal queda como tarjeta guardada sin papel. Solo un método que no es el principal puede ser el de respaldo, y hay uno solo (elegir otro lo reemplaza).
+- La principal no se puede quitar mientras una renovación depende de ella (`409` `principal_in_use`: haz principal a otra antes), y el último método no se puede quitar mientras el plan se renueva solo (`409` `last_method_in_use`: cancela la renovación o agrega otro). Pedir respaldo para la principal responde `409` `is_principal`.
+- `expired` y `expires_soon` (30 días o menos) se calculan de `exp_month`/`exp_year`. `GET /me/subscription` muestra la principal en `payment_method` (con `wallet` y `expired`) cuando es del proveedor de la suscripción.
+- PayPal y los pagos manuales no tienen métodos guardados: no salen en `providers`.
+
+**La renovación cae en el respaldo.** Cuando Tenshi cobra una renovación (Tilopay, el proveedor fake) y la principal es rechazada, cobra la de respaldo **una vez**, con su propia llave de idempotencia. Si el respaldo paga, el periodo se renueva, el pago dice `paid_with_backup` en su metadata, se publica `payment_method.backup_charged` y quien paga recibe un aviso en su idioma: la principal fue rechazada y pagó la de respaldo. Si el respaldo también es rechazado, los reintentos siguen como siempre. Cuando **Stripe** renueva (su suscripción), hacer principal un método lo pone como `default_payment_method` de la suscripción; cuando Stripe avisa `invoice.payment_failed`, Tenshi paga esa factura con el respaldo una vez (`POST /v1/invoices/{id}/pay`), y el aviso es el mismo.
+
+**Auditoría y privacidad.** Agregar, quitar y cada cambio de papel quedan auditados (`payment_method.added`, `payment_method.removed`, `payment_method.role_changed`, `payment_method.backup_charged`). La exportación de privacidad lista los métodos (marca, últimos 4, vencimiento, papel: nunca un token), y el borrado quita los métodos de una persona en el proveedor y los limpia aquí. La migración `PaymentMethods` crea la tabla y registra como principal la tarjeta de cada suscripción que tiene una (no borra nada).
+
+*¿Cuál elijo?*
+
+| Si... | Haz |
+|-------|------|
+| Vendes planes que se renuevan solos y tus clientes cambian de tarjeta | Muestra "Métodos de pago" y pide un respaldo: una tarjeta rechazada ya no detiene el plan |
+| Solo vendes paquetes sueltos | Nada: el historial de créditos ya muestra qué tarjeta pagó cada uno |
+| Tu proveedor es PayPal o transferencia | Nada: no hay tarjetas guardadas (`billing.payment_methods` es `false`) |
+
+### 3.7 Apple Pay y Google Pay con Stripe (2.1x)
+
+Apple Pay y Google Pay son **tarjetas** en Stripe: el Payment Element y el Express Checkout Element los muestran cuando el navegador los tiene, y el pago llega como cualquier tarjeta con `card.wallet.type`. Tenshi lo guarda: `wallet` es `"apple_pay"` o `"google_pay"` en los métodos guardados y en `GET /me/subscription`, y `type` es `"wallet"`. Nada más cambia: las renovaciones lo cobran como una tarjeta.
+
+`GET /app/capabilities` dice qué puede ofrecer la web: `billing.wallets` es `["apple_pay", "google_pay"]` mientras Stripe está encendido y `PAYMENTS.PROVIDERS.STRIPE.WALLETS` es `true` (el valor por defecto), `[]` si no; `billing.payment_methods` dice si se pueden agregar métodos guardados.
+
+**Lo que configuras, una vez.**
+
+1. **En el panel de Stripe**, Settings, Payment methods: enciende Apple Pay y Google Pay (vienen encendidos en las cuentas nuevas).
+2. **Registra cada dominio** donde corre la web: `npm run tenshi -- payments stripe-domain app.ejemplo.com` (llama a `POST /v1/payment_method_domains` e imprime el estado de cada billetera; sin base de datos). El dominio propio de una empresa se registra solo cuando queda verificado y abre la app; si Stripe lo rechaza, el log de errores lo dice y el comando lo hace a mano.
+3. **HTTPS.** Las billeteras solo aparecen en una página servida por HTTPS (un certificado válido). Apple Pay además pide Safari, o un navegador con Apple Pay configurado, y una tarjeta en la Wallet.
+
+**Probarlos en tu máquina.** `http://localhost` no alcanza para Apple Pay. Usa un túnel con HTTPS (por ejemplo `ngrok http <puerto de la web>`), registra ese host con el comando y ábrelo: en **Chrome** con una tarjeta guardada en Google Pay, el botón de Google Pay aparece con las llaves de prueba; en **Safari** en un Mac o iPhone con una tarjeta en Wallet, aparece Apple Pay (con las llaves de prueba Stripe nunca cobra la tarjeta real). El proveedor fake no tiene billeteras.
+
+*¿Cuál elijo?*
+
+| Si... | Elige |
+|-------|------|
+| La mayoría de tus clientes paga desde el teléfono | Deja `WALLETS` encendido y registra cada dominio: un toque en vez de escribir una tarjeta |
+| Tu web corre en un dominio que no puedes registrar en Stripe | Pon `PAYMENTS.PROVIDERS.STRIPE.WALLETS` en `false`: la web deja de ofrecerlos y queda el formulario de tarjeta |
+
+Ofrecer las billeteras con el Payment Element y registrar el dominio es la forma **estándar** de Stripe. Fuentes, leídas el 2026-12-12: Stripe [payment method domains](https://docs.stripe.com/payments/payment-methods/pmd-registration), [Apple Pay](https://docs.stripe.com/apple-pay), [Google Pay](https://docs.stripe.com/google-pay), [SetupIntents](https://docs.stripe.com/api/setup_intents) y [pagar una factura](https://docs.stripe.com/api/invoices/pay).
+
+| Archivo | Busca |
+|---------|-------|
+| `test/e2e/PaymentMethods.e2e.test.ts` | agregar con el proveedor fake, el primero principal, el respaldo, los `409`, quitar, la renovación pagada por el respaldo y su aviso, el historial de créditos con su pago |
+| `test/unit/PaymentMethods.test.ts` | `expired` y `expires_soon`, la billetera de una tarjeta de Stripe, el dominio del comando, la dirección de regreso |
+
 ## 4. Por qué se hizo así
 
 - **Idempotency-Key es obligatoria, no opcional.** Con una llave opcional, un cliente que la olvida recibe una llave al azar, y la "protección" no hace nada justo cuando se necesita (un reintento después de un timeout). Hacerla obligatoria convierte un doble cobro silencioso en un `400` ruidoso durante el desarrollo. Costo: todo cliente debe enviar una llave. Mira el [ADR 0005](../adr/0005-mandatory-idempotency-key.md) y el [glosario](../GLOSSARY.md#idempotency).

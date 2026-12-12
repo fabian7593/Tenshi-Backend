@@ -10,6 +10,7 @@ import { User } from '@TenshiJS/entity/User';
 import { Log } from '@TenshiJS/entity/Log';
 import { AuditLog } from '@TenshiJS/entity/AuditLog';
 import { createApp } from '@TenshiJS/app/App';
+import { factoryRoleText } from '@TenshiJS/rbac/RoleTexts';
 import { describeWithDb, newRunId } from '../support/testEnv';
 
 /*
@@ -90,6 +91,14 @@ describeWithDb('e2e: GET /me/context in single mode', () => {
         expect((await api().get('/User/get_all').set(as('client'))).status).toBe(403);
         // The routes of the organizations only exist in multi mode
         expect((await api().get('/organization/get_all').set(as('admin'))).status).toBe(404);
+    });
+
+    it('2.1x: the role carries its description, in the language of Accept-Language for a role Tenshi ships', async () => {
+        for (const language of ['en', 'es'] as const) {
+            const role = (await api().get('/me/context').set(as('admin')).set('Accept-Language', language)).body.data.role;
+            expect(role.description).toBe(factoryRoleText('admin', language, 'single').description);
+            expect(role.name).toBe(factoryRoleText('admin', language, 'single').name);
+        }
     });
 
     it('the preferences are the stored ones, or the defaults', async () => {

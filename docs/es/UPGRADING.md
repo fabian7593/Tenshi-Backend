@@ -247,6 +247,11 @@ Cada línea dice: qué era, qué lo reemplaza y qué haces tú.
   - **Comprar otro precio del plan que el dueño ya tiene lo empieza ya** (el tiempo no usado es saldo); antes se sumaba después del periodo en curso. El mismo precio sigue agregando un periodo más. Un plan de por vida no se vende otra vez: `409` con `data.reason: "lifetime_plan"`, en la compra y en su cotización.
   - **Devolver un pago quita el saldo en que se convirtió.** Ya no hace falta mirar `owner_credit` antes de una devolución.
   - **Si tu propio código las llamaba**: `SubscriptionService.endAtProvider`, el tercer parámetro de `endOwnerNow`, y `prorate` y `prorateWithPaidPeriod` de `Proration.ts` ya no existen. Terminar una suscripción la termina sola en el proveedor.
+- **Métodos de pago guardados (2.1x). Corre `npm run migration:run`** (`PaymentMethods` crea la tabla `payment_methods` y registra la tarjeta de cada suscripción que tiene una como la principal de su dueño; no borra nada). Nada se rompe: todo cambio se agrega. Lo que conviene saber ([pagos 3.6](modules/payments.md#36-métodos-de-pago-guardados-principal-y-respaldo-21x)):
+  - **Cada fila de `GET /me/credits/history` trae `payment`** (`null` salvo en una fila `purchase`). Un cliente que valida las filas de forma estricta tiene que aceptarlo.
+  - **`subscription.payment_method` en `GET /me/subscription` agrega `wallet` y `expired`**, y es el método principal guardado cuando hay uno del proveedor de la suscripción.
+  - **Una renovación puede pagarla el respaldo**: el pago trae `paid_with_backup: true` en su metadata. Si tu propio código escucha `payment.succeeded`, ese pago es una renovación normal.
+  - **Apple Pay y Google Pay**: registra cada dominio de la web con `npm run tenshi -- payments stripe-domain <host>`, o pon `PAYMENTS.PROVIDERS.STRIPE.WALLETS` en `false`.
 
 ---
 **Anterior:** [Ruta de aprendizaje](LEARNING-PATH.md) · **Siguiente:** [Trabajar con Claude](WORKING-WITH-CLAUDE.md) · **Índice:** [Índice de la documentación](README.md)

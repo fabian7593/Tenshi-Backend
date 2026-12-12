@@ -247,6 +247,11 @@ Each line says: what it was, what replaces it, and what you do.
   - **Buying another price of the plan the owner already has starts it now** (the time not used is credit); before, it was added after the period in course. The same price still adds one more period. A plan for life is not sold again: `409` with `data.reason: "lifetime_plan"`, in the purchase and in its quote.
   - **Refunding a payment takes back the credit it became.** You no longer have to look at `owner_credit` before a refund.
   - **If your own code called them**: `SubscriptionService.endAtProvider`, the third parameter of `endOwnerNow`, and `prorate` and `prorateWithPaidPeriod` of `Proration.ts` are gone. Ending a subscription ends it at the provider by itself.
+- **Saved payment methods (2.1x). Run `npm run migration:run`** (`PaymentMethods` creates the table `payment_methods` and registers the card of each subscription that has one as the principal of its owner; it deletes nothing). Nothing breaks: every change is added. What to know ([payments 3.6](modules/payments.md#36-saved-payment-methods-principal-and-backup-21x)):
+  - **Every row of `GET /me/credits/history` has `payment`** (`null` except on a `purchase` row). A client that validates the rows strictly has to accept it.
+  - **`subscription.payment_method` in `GET /me/subscription` adds `wallet` and `expired`**, and it is the principal saved method when there is one of the provider of the subscription.
+  - **A renewal can be paid by the backup**: the payment has `paid_with_backup: true` in its metadata. If your own code listens to `payment.succeeded`, that payment is a normal renewal.
+  - **Apple Pay and Google Pay**: register each domain of the web with `npm run tenshi -- payments stripe-domain <host>`, or set `PAYMENTS.PROVIDERS.STRIPE.WALLETS` to `false`.
 
 ---
 **Previous:** [Learning path](LEARNING-PATH.md) · **Next:** [Working with Claude](WORKING-WITH-CLAUDE.md) · **Index:** [Documentation index](README.md)

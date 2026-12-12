@@ -4,7 +4,7 @@ import ActionController from "@TenshiJS/generics/Controller/ActionController";
 import GenericRepository from "@TenshiJS/generics/Repository/GenericRepository";
 import { ConstHTTPRequest, ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { CreditPack } from "@TenshiJS/entity/CreditPack";
-import { CreditWallet } from "@TenshiJS/entity/CreditRecords";
+import { CreditLedgerEntry, CreditWallet } from "@TenshiJS/entity/CreditRecords";
 import { User } from "@TenshiJS/entity/User";
 import { eventBus } from "@TenshiJS/events/EventBus";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
@@ -20,15 +20,15 @@ import { textIn } from "@TenshiJS/i18n/Translations";
 import { paymentServices } from "@TenshiJS/payments";
 import { billingOwnerOf } from "@TenshiJS/billing/BillingOwner";
 import { CouponDiscount } from "@TenshiJS/billing/CouponService";
-import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
+import { isModuleActive, isModuleLoaded } from "@TenshiJS/modules/ModuleRegistry";
 import { requireIdempotencyKey } from "@TenshiJS/payments/PaymentService";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
-import { BILLING_PERMISSION } from "@TenshiJS/builtin/billing/controllers/BillingController";
+import { BILLING_PERMISSION, mayManageBilling } from "@TenshiJS/builtin/billing/controllers/BillingController";
 import { organizationDomainService } from "@TenshiJS/builtin/organization/services/OrganizationDomain";
 import { paymentToResponse } from "@TenshiJS/builtin/payments/dtos/PaymentDTO";
 import { packQuoteToResponse, packToResponse } from "@TenshiJS/builtin/credits/dtos/CreditPackDTO";
-import { balanceToResponse, entryToResponse } from "@TenshiJS/builtin/credits/dtos/CreditDTO";
+import { balanceToResponse, entryToResponse, paymentIdOfEntry, purchasePaymentToResponse } from "@TenshiJS/builtin/credits/dtos/CreditDTO";
 import { CreditPackAdminService } from "@TenshiJS/builtin/credits/services/CreditPackAdminService";
 import { parseAdjustBody, walletOwnerOf } from "@TenshiJS/builtin/credits/validations/CreditValidations";
 import { CREDIT_RULES } from "@TenshiJS/builtin/credits/utils/CreditErrorRules";
@@ -54,11 +54,20 @@ export default class CreditController extends ActionController {
         return creditOwnerOf(userId) as CreditOwner;
     }
 
-    /** A page of the ledger of [owner] with its pagination block ([names]: see entryToResponse). */
-    private async historyOf(reqHandler: RequestHandler, owner: CreditOwner, names: ReadonlyMap<string, string> | null = null) {
+    /**
+     * A page of the ledger of [owner] with its pagination block ([names]: see entryToResponse). 2.1x: a purchase row carries its payment, all of
+     * the page read in one query; [receipts]: the viewer may read the receipts (else receipt_id is null).
+     */
+    private async historyOf(reqHandler: RequestHandler, owner: CreditOwner, names: ReadonlyMap<string, string> | null = null, receipts: boolean = true) {
         const { page, size } = pageOf(reqHandler.getRequest());
         const { rows, total } = await creditService().history(owner, page, size, listQueryOf(reqHandler.getRequest(), CREDIT_LEDGER_LIST));
-        return { rows: rows.map(row => entryToResponse(row, names)), pagination: paginationOf(total, page, size) };
+        const ids = rows.map(row => paymentIdOfEntry(row)).filter((id): id is number => id !== null);
+        const paid = ids.length > 0 && isModuleLoaded("payments") ? await paymentServices().payments.payments.withReceiptIds(ids) : new Map();
+        const paymentOf = (row: CreditLedgerEntry) => {
+            const found = paid.get(paymentIdOfEntry(row) ?? 0);
+            return found ? purchasePaymentToResponse(found.payment, receipts ? found.receiptId : null) : null;
+        };
+        return { rows: rows.map(row => entryToResponse(row, names, paymentOf(row))), pagination: paginationOf(total, page, size) };
     }
 
     /** code -> name of the actions that have a name of their own in [language]. */
@@ -77,9 +86,9 @@ export default class CreditController extends ActionController {
 
     /** GET /me/credits/history?page=&size= (newest first; the actions named in the language of the request) */
     async myHistory(reqHandler: RequestHandler): Promise<any> {
-        return this.run(reqHandler, null, async ({ viewer, httpExec }) =>
-            httpExec.successAction(await this.historyOf(reqHandler, this.ownerOf(viewer.userId), await this.actionNamesIn(this.textLanguage(reqHandler))),
-                ConstHTTPRequest.GET_ALL_SUCCESS));
+        return this.run(reqHandler, null, async ({ viewer, jwt, httpExec }) =>
+            httpExec.successAction(await this.historyOf(reqHandler, this.ownerOf(viewer.userId), await this.actionNamesIn(this.textLanguage(reqHandler)),
+                await mayManageBilling(jwt)), ConstHTTPRequest.GET_ALL_SUCCESS));
     }
 
     /** GET /me/credits/packs: the packs on sale, in the language of the request */

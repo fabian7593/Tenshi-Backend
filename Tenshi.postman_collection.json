@@ -10470,6 +10470,197 @@
       "description": "Payments with Stripe, PayPal, Tilopay, a fake provider and manual payments",
       "item": [
         {
+          "name": "My saved payment methods (principal and backup), the providers that can save one now, and whether the plan renews by itself",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/payment_methods",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "payment_methods"
+              ]
+            },
+            "description": "The principal is what the renewals charge; the backup is tried once when the principal is declined. Cards are not edited: a new expiry is a new card (add it, make it the principal, remove the old one). expired and expires_soon (30 days) are computed. Multi-tenant: the methods belong to the company and need organization.billing (403 without it)."
+          },
+          "response": []
+        },
+        {
+          "name": "Start adding a payment method at a provider (nothing is saved nor charged until it is confirmed)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/payment_methods",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "payment_methods"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"provider\": \"stripe\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "next_action: Stripe answers embedded with the client_secret of a SetupIntent (usage off_session) and the publishable_key, for the Payment Element or the Express Checkout Element (Apple Pay, Google Pay); Tilopay answers redirect to its page that saves the card; the fake provider answers redirect straight back with token=fake_tok_success. A page of the provider comes back to PAYMENTS.METHODS_RETURN_URL (default <origin of RETURN_URL>/billing/payment-methods) with ?added=<id>, at the custom domain of the company when return_host is valid. Then POST /me/payment_methods/{id}/confirm. The same Idempotency-Key answers the same method again; with another provider 422. Multi-tenant: the methods belong to the company and need organization.billing (403 without it)."
+          },
+          "response": []
+        },
+        {
+          "name": "Make a method the principal or the backup (or neither); answers the list",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/payment_methods/{{payment_method_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "payment_methods",
+                "{{payment_method_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"role\": \"backup\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "principal: the old principal becomes a plain saved method, and the plan charges the new one from its next renewal (Stripe: default_payment_method of its subscription). backup: never the principal (409 is_principal); the old backup becomes plain. null: the principal only when the plan does not renew by itself with it (409 principal_in_use)."
+          },
+          "response": []
+        },
+        {
+          "name": "Remove a payment method; answers the list",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/payment_methods/{{payment_method_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "payment_methods",
+                "{{payment_method_id}}"
+              ]
+            },
+            "description": "A plain method or the backup is always removed. The principal is refused while the plan renews by itself with its provider: 409 principal_in_use (choose another principal first) or last_method_in_use (it is the only method: add another one or cancel the renewal). The provider forgets the card."
+          },
+          "response": []
+        },
+        {
+          "name": "Read the new payment method at its provider once the person finished there",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/payment_methods/{{payment_method_id}}/confirm",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "payment_methods",
+                "{{payment_method_id}}",
+                "confirm"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"return\": {\n        \"token\": \"{{card_token}}\",\n        \"code\": \"1\",\n        \"brand\": \"VISA\",\n        \"last-digits\": \"4242\"\n    }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Send the query of the return of a provider's page as return (Tilopay: token, code, brand, last-digits; the fake one: token, and optionally brand, last-digits, exp_month, exp_year, wallet). Stripe needs nothing: the SetupIntent is read. The first method becomes the principal. It can be called again (a saved method answers itself). 409 with reason pending while the person has not finished at the provider; 409 setup_failed when the provider did not save it (add it again)."
+          },
+          "response": []
+        },
+        {
           "name": "My payments",
           "request": {
             "method": "GET",
@@ -14339,6 +14530,10 @@
     },
     {
       "key": "payment_id",
+      "value": ""
+    },
+    {
+      "key": "payment_method_id",
       "value": ""
     },
     {

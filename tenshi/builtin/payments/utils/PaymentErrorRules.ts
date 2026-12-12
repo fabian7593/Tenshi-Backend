@@ -6,6 +6,7 @@ import { PlanOverLimitError } from "@TenshiJS/billing/PlanFit";
 import { CouponError } from "@TenshiJS/billing/CouponService";
 import { BillingDetailsError } from "@TenshiJS/billing/BillingDetails";
 import { PlanIntentError } from "@TenshiJS/billing/PlanIntent";
+import { PaymentMethodError } from "@TenshiJS/payments/PaymentMethodService";
 
 /*
     The statuses of the errors of payments or subscriptions, the same for every route:
@@ -25,6 +26,9 @@ import { PlanIntentError } from "@TenshiJS/billing/PlanIntent";
       complimentary 409 with data { reason: "complimentary" } (2.1p.2: renew or change a plan the platform gave: buy a plan instead, it replaces the gift)
       paid_subscription 409 with data { reason: "paid_subscription", errors } (2.1r: PUT /subscriptions/:id with the plan or the seats of a paid one: its owner changes them, and they are charged)
       payment_being_verified 409 with data { reason: "payment_being_verified" } (a payment of the user is "unknown": do not pay again)
+      2.1x, the saved payment methods: not_found 404; 409 with data { reason } for principal_in_use (choose another principal first),
+      last_method_in_use (add another or cancel the renewal), is_principal (the principal cannot be the backup), pending (still being added
+      at the provider: confirm again) and setup_failed (the provider did not save it: add it again); a wrong field 400
       not_configured                              503  (which key is missing goes only to the log)
       provider_error / provider_unavailable       502  (the details of the provider only to the log)
       anything else                               500  (a general error, with a reference)
@@ -67,6 +71,19 @@ export const PAYMENT_RULES: RuleTable[] = [
         otherwise: ConstStatusJson.VALIDATIONS,
     },
     { errorClass: BillingDetailsError, codes: {}, otherwise: ConstStatusJson.VALIDATIONS },
+    {
+        errorClass: PaymentMethodError,
+        codes: {
+            not_found: { status: ConstStatusJson.NOT_FOUND, key: "PAYMENT_METHOD_NOT_FOUND" },
+            principal_in_use: { status: ConstStatusJson.CONFLICT, key: "PAYMENT_METHOD_PRINCIPAL_IN_USE", reason: "principal_in_use" },
+            last_method_in_use: { status: ConstStatusJson.CONFLICT, key: "PAYMENT_METHOD_LAST_IN_USE", reason: "last_method_in_use" },
+            is_principal: { status: ConstStatusJson.CONFLICT, key: "PAYMENT_METHOD_IS_PRINCIPAL", reason: "is_principal" },
+            pending: { status: ConstStatusJson.CONFLICT, key: "PAYMENT_METHOD_PENDING", reason: "pending" },
+            // The message says what the provider answered (a code of the provider, never a card number)
+            setup_failed: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.CONFLICT, (error as PaymentMethodError).message, { reason: "setup_failed" }),
+        },
+        otherwise: ConstStatusJson.VALIDATIONS,
+    },
     { errorClass: PlanIntentError, codes: {}, otherwise: ConstStatusJson.VALIDATIONS },
     {
         errorClass: CouponError,

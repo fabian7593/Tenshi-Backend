@@ -364,8 +364,8 @@ describe('The bodies and answers of the role routes', () => {
         expect(roleToResponse(customer, 'en', true).permissions.map((p: any) => p.key)).toContain('ui.products');
         expect(permissionToResponse({ key: 'ui.x', module: 'm', description: null, scoped: false })).toEqual({ key: 'ui.x', module: 'm', name: null, description: null, texts: null, scoped: false, scope: 'platform', is_ui: true });
         const mine = myPermissionsToResponse(customer, 'CUSTOMER', 10, [{ key: 'doc.read', scope: 'own' }, { key: 'ui.home', scope: 'all' }], 'es');
-        expect(mine).toEqual({ role: { code: 'CUSTOMER', name: 'Customer', level: 10, system_key: 'client' }, permissions: [{ key: 'doc.read', scope: 'own' }], ui: ['ui.home'] });
-        expect(myPermissionsToResponse(null, 'GONE', 0, [], 'es').role).toEqual({ code: 'GONE', name: null, level: 0, system_key: null });
+        expect(mine).toEqual({ role: { code: 'CUSTOMER', name: 'Customer', level: 10, system_key: 'client', description: 'public' }, permissions: [{ key: 'doc.read', scope: 'own' }], ui: ['ui.home'] });
+        expect(myPermissionsToResponse(null, 'GONE', 0, [], 'es').role).toEqual({ code: 'GONE', name: null, level: 0, system_key: null, description: null });
 
         const statusOf = async (code: any) => {
             const res = fakeResponse();

@@ -360,7 +360,7 @@ export interface SessionContext {
     create_organization_denied: string | null;
     pending_invitations: number;
     user: { id: string; email: string; name: string };
-    role: { code: string; name: string | null; level: number; system_key: string | null };
+    role: { code: string; name: string | null; description: string | null; level: number; system_key: string | null };
     organization: { id: string; name: string | null; role: string; kind: string; closes_at: string | null } | null;
     agency_access: { agency_id: string; agency_name: string; agency_role: string } | null;
     branding: { display_name: string; logo_url: string | null; accent_color: string | null; hide_powered_by: boolean } | null;
@@ -477,6 +477,33 @@ export interface MyOrganization {
     kind: string;
     agency: { id: string; name: string } | null;
     paused: boolean;
+}
+
+export interface PaymentMethodList {
+    methods: Array<PaymentMethod>;
+    providers: Array<string>;
+    renews_automatically: boolean;
+    renewal_provider: string | null;
+}
+
+export interface PaymentMethodStarted {
+    id: number;
+    next_action: Record<string, unknown>;
+}
+
+export interface PaymentMethod {
+    id: number;
+    provider: string;
+    type: string;
+    brand: string | null;
+    last4: string | null;
+    exp_month: number | null;
+    exp_year: number | null;
+    wallet: string | null;
+    role: string | null;
+    expired: boolean;
+    expires_soon: boolean;
+    created_date: string | null;
 }
 
 export interface PaymentsList {
@@ -644,7 +671,7 @@ export interface CurrentSubscription {
     price: { price_id: number; amount: number; amount_display: string; per_seat: boolean; total: number; total_display: string; currency: string; type: string; interval: string | null; interval_count: number } | null;
     next_charge: { price_id: number; plan_code: string; quantity: number | null; amount: number; discount: number; credit: number; total: number; total_display: string; currency: string; interval: string | null; interval_count: number; charged_by: string } | null;
     scheduled_change: { price_id: number; plan_code: string; plan_name: string; quantity: number | null; amount: number; amount_display: string; currency: string; interval: string | null; applies_at: string } | null;
-    payment_method: { brand: string; last4: string | null; type: string } | null;
+    payment_method: { brand: string; last4: string | null; type: string; wallet: string | null; expired: boolean } | null;
 }
 
 export interface ChangeQuote {
@@ -1284,6 +1311,18 @@ export interface CreditLedgerEntry {
     reference: string | null;
     action: string | null;
     created_date: string;
+    payment: CreditPurchasePayment | null;
+}
+
+export interface CreditPurchasePayment {
+    id: number;
+    reference: string;
+    amount: number;
+    amount_display: string;
+    currency: string;
+    status: string;
+    method: { type: string; brand: string | null; last4: string | null } | null;
+    receipt_id: number | null;
 }
 
 /** The body of every answer of Tenshi: { status, data, info, pagination? }. */
@@ -1450,8 +1489,8 @@ export class TenshiClient {
     }
 
     /** What the backend offers (before the sign-in) */
-    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { timezone: string; trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
-        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { timezone: string; trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
+    getAppCapabilities(): Promise<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { timezone: string; trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string>; payment_methods: boolean; wallets: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>> {
+        return this.request<ApiEnvelope<{ registration: boolean; require_email_confirmation: boolean; password_recovery: boolean; two_factor: boolean; oauth_providers: Array<string>; tenancy: string; saas: { shape: string; signup_creates_organization: boolean; users_can_create_organizations: boolean; max_owned_organizations: number; seats: boolean; org_custom_roles: boolean; members_direct_add: boolean; support_access: string; support_session_minutes: number; org_branding: string; custom_domains: boolean; sub_accounts: boolean; sub_account_billing: string }; billing: { timezone: string; trial_payment_method: string; renewal_notice_days: number; paypal_renewal: string | null; proof_max_bytes: number; proof_types: Array<string>; cancel_reasons: Array<string>; payment_methods: boolean; wallets: Array<string> } | null; required_consents: Array<{ type: string; version: string }>; sessions: { max_per_user: number; on_limit: string }; news_emails: boolean; languages: Array<string>; notifications: { types: Array<string>; email_templates: Array<string>; languages: Array<string> } }>>("GET", "/app/capabilities");
     }
 
     /** GET /audit */
@@ -2032,6 +2071,31 @@ export class TenshiClient {
     /** Change my password */
     postMePassword(options: { body: { current_password: string; new_password: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/me/password", options);
+    }
+
+    /** My saved payment methods (principal and backup), the providers that can save one now, and whether the plan renews by itself */
+    getMePaymentMethods(): Promise<ApiEnvelope<PaymentMethodList>> {
+        return this.request<ApiEnvelope<PaymentMethodList>>("GET", "/me/payment_methods");
+    }
+
+    /** Start adding a payment method at a provider (nothing is saved nor charged until it is confirmed) */
+    postMePaymentMethods(options: { headers: { "Idempotency-Key": string }; body: { provider: string; return_host: string } }): Promise<ApiEnvelope<PaymentMethodStarted>> {
+        return this.request<ApiEnvelope<PaymentMethodStarted>>("POST", "/me/payment_methods", options);
+    }
+
+    /** Make a method the principal or the backup (or neither); answers the list */
+    patchMePaymentMethodsById(options: { params: { id: string }; body: { role: string | null } }): Promise<ApiEnvelope<PaymentMethodList>> {
+        return this.request<ApiEnvelope<PaymentMethodList>>("PATCH", "/me/payment_methods/{id}", options);
+    }
+
+    /** Remove a payment method; answers the list */
+    deleteMePaymentMethodsById(options: { params: { id: string } }): Promise<ApiEnvelope<PaymentMethodList>> {
+        return this.request<ApiEnvelope<PaymentMethodList>>("DELETE", "/me/payment_methods/{id}", options);
+    }
+
+    /** Read the new payment method at its provider once the person finished there */
+    postMePaymentMethodsByIdConfirm(options: { params: { id: string }; headers?: { "Idempotency-Key"?: string }; body: { return: Record<string, unknown> } }): Promise<ApiEnvelope<PaymentMethod>> {
+        return this.request<ApiEnvelope<PaymentMethod>>("POST", "/me/payment_methods/{id}/confirm", options);
     }
 
     /** My payments */

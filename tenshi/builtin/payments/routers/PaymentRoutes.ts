@@ -8,8 +8,12 @@ import { IDEMPOTENCY_KEY_HEADERS } from "@TenshiJS/openapi/RouteRegistry";
 import { PAYMENT_LIST } from "@TenshiJS/generics/CoreListSpecs";
 import ReceiptController from "@TenshiJS/builtin/payments/controllers/ReceiptController";
 import FakeCheckoutController from "@TenshiJS/builtin/payments/controllers/FakeCheckoutController";
+import PaymentMethodController from "@TenshiJS/builtin/payments/controllers/PaymentMethodController";
 import { noProbe } from "@TenshiJS/openapi/RouteProbe";
-import { ADMIN_PAYMENTS, PAYMENT, PAYMENTS, PAYMENT_ADMIN_DETAIL, PAYMENT_DETAIL, PAYMENT_PROOF, RECEIPT, RECEIPTS_LIST, REFUND_RESULT } from "@TenshiJS/builtin/payments/PaymentSchemas";
+import {
+    ADMIN_PAYMENTS, PAYMENT, PAYMENTS, PAYMENT_ADMIN_DETAIL, PAYMENT_DETAIL, PAYMENT_METHOD, PAYMENT_METHOD_LIST, PAYMENT_METHOD_STARTED, PAYMENT_PROOF, RECEIPT,
+    RECEIPTS_LIST, REFUND_RESULT,
+} from "@TenshiJS/builtin/payments/PaymentSchemas";
 
 /** Permission module of the admin routes of the payments. */
 
@@ -41,6 +45,17 @@ const RECEIPT_EXAMPLE = {
     refunds: [],
 };
 
+/** 2.1x: a saved payment method (GET /me/payment_methods) */
+const PAYMENT_METHOD_EXAMPLE = {
+    id: 3, provider: "stripe", type: "card", brand: "visa", last4: "4242", exp_month: 12, exp_year: 2029, wallet: null, role: "principal",
+    expired: false, expires_soon: false, created_date: DATE,
+};
+
+const PAYMENT_METHOD_LIST_EXAMPLE = {
+    methods: [PAYMENT_METHOD_EXAMPLE, { ...PAYMENT_METHOD_EXAMPLE, id: 4, type: "wallet", brand: "mastercard", last4: "4444", exp_month: 1, exp_year: 2027, wallet: "apple_pay", role: "backup" }],
+    providers: ["stripe"], renews_automatically: true, renewal_provider: "stripe",
+};
+
 export const PAYMENT_MODULE = "PAYMENT";
 
 /** The receipt of a manual payment: one file "file" in memory, at most PAYMENTS.PROOF_MAX_MB (read on every request). */
@@ -66,6 +81,11 @@ const proofUpload = (req: Request, res: Response, next: NextFunction) =>
  *     GET  /me/receipts?page=&size=            my receipts, newest first (one per succeeded payment with an amount; multi-tenant: organization.billing)
  *     GET  /me/receipts/get?id=                one receipt as it was issued (seller, buyer, lines, totals, refund notes)
  *     GET  /me/receipts/pdf?id=                the receipt as a PDF file (application/pdf, attachment <number>.pdf), in its language
+ *     GET    /me/payment_methods               2.1x: the saved payment methods of the payer (principal, backup), multi-tenant: organization.billing
+ *     POST   /me/payment_methods { provider }  Idempotency-Key: starts adding one at the provider (nothing is charged)
+ *     POST   /me/payment_methods/:id/confirm   reads it at the provider once the person finished there
+ *     PATCH  /me/payment_methods/:id { role }  principal, backup or null
+ *     DELETE /me/payment_methods/:id           removes it (the provider forgets the card)
  *   The administrator (module PAYMENT):
  *     GET  /payments?user_id=&status=&provider=&flow=&from=&to=     (GET_ALL)
  *     GET  /payments/:id                       with refunds, receipts and webhooks          (GET_BY_ID)
@@ -83,6 +103,7 @@ const proofUpload = (req: Request, res: Response, next: NextFunction) =>
 class PaymentRoutes extends GenericRoutes {
     private readonly receiptController = new ReceiptController();
     private readonly fakeCheckout = new FakeCheckoutController();
+    private readonly methodController = new PaymentMethodController();
 
     constructor() {
         super(new PaymentController(), "/payments");
@@ -92,6 +113,53 @@ class PaymentRoutes extends GenericRoutes {
         const builder = new RequestHandlerBuilder(res, req).setMethod(method);
         if (admin) builder.isValidateRole(PAYMENT_MODULE);
         return builder.build();
+    }
+
+    /** 2.1x: the documentation of the routes of the saved payment methods. */
+    private describePaymentMethods(): void {
+        const billing = "Multi-tenant: the methods belong to the company and need organization.billing (403 without it).";
+        this.describe("get", "/me/payment_methods", {
+            summary: "My saved payment methods (principal and backup), the providers that can save one now, and whether the plan renews by itself",
+            description: `The principal is what the renewals charge; the backup is tried once when the principal is declined. Cards are not edited: a new expiry is a new card (add it, make it the principal, remove the old one). expired and expires_soon (30 days) are computed. ${billing}`,
+            response: PAYMENT_METHOD_LIST, responseExample: PAYMENT_METHOD_LIST_EXAMPLE,
+        });
+        this.describe("post", "/me/payment_methods", {
+            summary: "Start adding a payment method at a provider (nothing is saved nor charged until it is confirmed)",
+            description: "next_action: Stripe answers embedded with the client_secret of a SetupIntent (usage off_session) and the publishable_key, for the Payment Element or the Express Checkout Element " +
+                "(Apple Pay, Google Pay); Tilopay answers redirect to its page that saves the card; the fake provider answers redirect straight back with token=fake_tok_success. A page of the provider " +
+                "comes back to PAYMENTS.METHODS_RETURN_URL (default <origin of RETURN_URL>/billing/payment-methods) with ?added=<id>, at the custom domain of the company when return_host is valid. " +
+                `Then POST /me/payment_methods/{id}/confirm. The same Idempotency-Key answers the same method again; with another provider 422. ${billing}`,
+            body: { type: "object", required: ["provider"], properties: {
+                provider: { type: "string", description: "One of providers of GET /me/payment_methods" },
+                return_host: { type: "string", description: "The custom domain of the company the person is on (2.1r.2): one that does not count is ignored" },
+            } },
+            example: { provider: "stripe" }, headers: IDEMPOTENCY_KEY_HEADERS,
+            response: PAYMENT_METHOD_STARTED,
+            responseExample: { id: 5, next_action: { type: "embedded", provider: "stripe", client_secret: "seti_1Nxxxx_secret_xxxx", publishable_key: "pk_test_xxxx" } },
+        });
+        this.describe("post", "/me/payment_methods/:id/confirm", {
+            summary: "Read the new payment method at its provider once the person finished there",
+            description: "Send the query of the return of a provider's page as return (Tilopay: token, code, brand, last-digits; the fake one: token, and optionally brand, last-digits, exp_month, exp_year, wallet). " +
+                "Stripe needs nothing: the SetupIntent is read. The first method becomes the principal. It can be called again (a saved method answers itself). " +
+                "409 with reason pending while the person has not finished at the provider; 409 setup_failed when the provider did not save it (add it again).",
+            body: { type: "object", properties: { return: { type: "object", description: "The query of the redirect back from the page of the provider", additionalProperties: { type: "string" } } } },
+            example: { return: { token: "{{card_token}}", code: "1", brand: "VISA", "last-digits": "4242" } }, headers: { "Idempotency-Key": { ...IDEMPOTENCY_KEY_HEADERS["Idempotency-Key"], required: false,
+                description: "Optional: confirming twice changes nothing (the method is saved once)" } },
+            response: PAYMENT_METHOD, responseExample: PAYMENT_METHOD_EXAMPLE,
+        });
+        this.describe("patch", "/me/payment_methods/:id", {
+            summary: "Make a method the principal or the backup (or neither); answers the list",
+            description: "principal: the old principal becomes a plain saved method, and the plan charges the new one from its next renewal (Stripe: default_payment_method of its subscription). " +
+                "backup: never the principal (409 is_principal); the old backup becomes plain. null: the principal only when the plan does not renew by itself with it (409 principal_in_use).",
+            body: { type: "object", required: ["role"], properties: { role: { type: ["string", "null"], enum: ["principal", "backup", null] } } },
+            example: { role: "backup" }, response: PAYMENT_METHOD_LIST, responseExample: PAYMENT_METHOD_LIST_EXAMPLE,
+        });
+        this.describe("delete", "/me/payment_methods/:id", {
+            summary: "Remove a payment method; answers the list",
+            description: "A plain method or the backup is always removed. The principal is refused while the plan renews by itself with its provider: 409 principal_in_use (choose another principal first) " +
+                "or last_method_in_use (it is the only method: add another one or cancel the renewal). The provider forgets the card.",
+            noBody: true, response: PAYMENT_METHOD_LIST, responseExample: { ...PAYMENT_METHOD_LIST_EXAMPLE, methods: [PAYMENT_METHOD_EXAMPLE] },
+        });
     }
 
     protected initializeRoutes() {
@@ -154,6 +222,15 @@ class PaymentRoutes extends GenericRoutes {
         this.router.get("/me/receipts", (req: Request, res: Response) => receipts().myReceipts(this.handler(req, res, "listMyReceipts")));
         this.router.get("/me/receipts/get", (req: Request, res: Response) => receipts().myReceipt(this.handler(req, res, "getMyReceipt")));
         this.router.get("/me/receipts/pdf", (req: Request, res: Response) => receipts().myReceiptPdf(this.handler(req, res, "getMyReceiptPdf")));
+
+        // 2.1x: the saved payment methods of the payer (organization.billing in multi-tenant mode)
+        const methods = () => this.methodController;
+        this.router.get("/me/payment_methods", (req: Request, res: Response) => methods().list(this.handler(req, res, "listMyPaymentMethods")));
+        this.router.post("/me/payment_methods", (req: Request, res: Response) => methods().add(this.handler(req, res, "addPaymentMethod")));
+        this.router.post("/me/payment_methods/:id/confirm", (req: Request, res: Response) => methods().confirm(this.handler(req, res, "confirmPaymentMethod")));
+        this.router.patch("/me/payment_methods/:id", (req: Request, res: Response) => methods().update(this.handler(req, res, "updatePaymentMethod")));
+        this.router.delete("/me/payment_methods/:id", (req: Request, res: Response) => methods().remove(this.handler(req, res, "removePaymentMethod")));
+        this.describePaymentMethods();
 
         this.router.get(base, (req: Request, res: Response) => controller().list(this.handler(req, res, "listPayments", true)));
         this.describe("get", base, { summary: "Every payment (the admin)", paged: true, list: PAYMENT_LIST, response: ADMIN_PAYMENTS, responseExample: [ADMIN_PAYMENT_EXAMPLE] });

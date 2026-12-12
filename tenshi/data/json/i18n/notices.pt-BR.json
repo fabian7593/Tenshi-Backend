@@ -119,5 +119,11 @@
     "suspended.subject": "A empresa {name} foi suspensa",
     "suspended.message": "A plataforma suspendeu a empresa {name}. Ninguém pode entrar nela até que seja reativada e, enquanto isso, as cobranças ficam pausadas. Nada foi excluído. Motivo: {reason}",
     "reactivated.subject": "A empresa {name} está ativa de novo",
-    "reactivated.message": "A empresa {name} foi reativada: todos podem entrar nela de novo, e as cobranças seguem como antes, com os dias pagos devolvidos."
+    "reactivated.message": "A empresa {name} foi reativada: todos podem entrar nela de novo, e as cobranças seguem como antes, com os dias pagos devolvidos.",
+
+    "backupCharged.subject": "Seu cartão reserva pagou o seu plano",
+    "backupCharged.message": "A cobrança do seu plano {plan} em {principal} foi recusada, então {backup} pagou. Atualize sua forma de pagamento principal para que a próxima renovação seja aprovada.",
+    "backupCharged.short": "Cartão principal recusado: o cartão reserva pagou",
+    "backupCharged.principalCard": "seu cartão principal",
+    "backupCharged.backupCard": "seu cartão reserva"
 }

@@ -9,6 +9,7 @@ import { activeLanguages } from "@TenshiJS/i18n/PersonLanguage";
 import { allEmailDefinitions } from "@TenshiJS/services/EmailServices/EmailCatalog";
 import { TwoFactorService } from "@TenshiJS/builtin/auth/services/TwoFactorService";
 import { PROOF_CONTENT_TYPES } from "@TenshiJS/payments/ProofTypes";
+import { setupProviders } from "@TenshiJS/payments/PaymentMethodService";
 
 /*
     What the backend really offers, for a front end that has not signed in yet (GET /app/capabilities): it shows only the
@@ -76,6 +77,10 @@ export interface Capabilities {
         proof_max_bytes: number;
         /** The content types a receipt may have (png, jpeg, webp and pdf) */
         proof_types: string[];
+        /** 2.1x: the payer can save payment methods (GET /me/payment_methods): a provider that is on can save one without charging */
+        payment_methods: boolean;
+        /** 2.1x: the wallets of Stripe the web may offer (Apple Pay, Google Pay): while Stripe is on and PAYMENTS.PROVIDERS.STRIPE.WALLETS is true; [] otherwise */
+        wallets: Array<"apple_pay" | "google_pay">;
     } | null;
     /** PRIVACY.REQUIRED_CONSENTS: the consents the sign-up form asks, each at the version in force ([] = none) */
     required_consents: Array<{ type: string; version: string }>;
@@ -104,6 +109,14 @@ let cached: { at: number; value: Capabilities } | null = null;
 /** Tests only: forget the answer kept in memory. */
 export function resetCapabilitiesCacheForTests(): void {
     cached = null;
+}
+
+/** 2.1x: whether a payer can save payment methods, and the wallets of Stripe (only providers that are on and configured count). */
+function savedMethodCapabilities(config: AppConfig): { payment_methods: boolean; wallets: Array<"apple_pay" | "google_pay"> } {
+    if (!isModuleActive("payments")) return { payment_methods: false, wallets: [] };
+    const providers = setupProviders();
+    const wallets = providers.includes("stripe") && config.PAYMENTS.PROVIDERS.STRIPE?.WALLETS !== false;
+    return { payment_methods: providers.length > 0, wallets: wallets ? ["apple_pay", "google_pay"] : [] };
 }
 
 /** The capabilities of [config] (not kept: see capabilities()). */
@@ -139,6 +152,7 @@ export function capabilitiesOf(config: AppConfig): Capabilities {
             cancel_reasons: [...CANCEL_REASONS],
             proof_max_bytes: Math.round(config.PAYMENTS.PROOF_MAX_MB * 1024 * 1024),
             proof_types: [...PROOF_CONTENT_TYPES],
+            ...savedMethodCapabilities(config),
         } : null,
         required_consents: config.PRIVACY.REQUIRED_CONSENTS.map(item => ({ type: item.type, version: item.version })),
         sessions: { max_per_user: config.AUTH.SESSIONS.MAX_PER_USER, on_limit: config.AUTH.SESSIONS.ON_LIMIT },

@@ -367,14 +367,14 @@ describeWithDb('e2e 2.1n: change of plan with Tilopay, PayPal and Stripe, card b
             .send({ plan_code: `small-${run}`, price_id: smallPrice, provider: 'stripe', flow: 'direct', payment_method_token: 'pm_not_real' });
         expect(stripeBuy.status).toBe(200);
         const card = await api().get('/me/subscription').set(as('stripeCard'));
-        expect(card.body.data.subscription.payment_method).toEqual({ brand: 'visa', last4: '4242', type: 'card' });
+        expect(card.body.data.subscription.payment_method).toEqual({ brand: 'visa', last4: '4242', type: 'card', wallet: null, expired: false });
 
         paypalMethod = { brand: 'paypal', last4: null, type: 'wallet' };
         const paypalBuy = await api().post('/me/subscription').set(as('paypalWallet')).set('Idempotency-Key', newKey())
             .send({ plan_code: `small-${run}`, price_id: smallPrice, provider: 'paypal', flow: 'direct' });
         expect(paypalBuy.status).toBe(200);
         const wallet = await api().get('/me/subscription').set(as('paypalWallet'));
-        expect(wallet.body.data.subscription.payment_method).toEqual({ brand: 'paypal', last4: null, type: 'wallet' });
+        expect(wallet.body.data.subscription.payment_method).toEqual({ brand: 'paypal', last4: null, type: 'wallet', wallet: null, expired: false });
     });
 
     it('GET /plans shows the public keys the front end needs and never a secret', async () => {

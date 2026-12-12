@@ -119,5 +119,11 @@
     "suspended.subject": "{name} was suspended",
     "suspended.message": "The platform suspended the company {name}. Nobody can enter it until it is reactivated and billing is paused meanwhile. Nothing was deleted. Reason: {reason}",
     "reactivated.subject": "{name} is active again",
-    "reactivated.message": "The company {name} was reactivated: everyone can enter it again and billing runs as before, with the paid days given back."
+    "reactivated.message": "The company {name} was reactivated: everyone can enter it again and billing runs as before, with the paid days given back.",
+
+    "backupCharged.subject": "Your backup card paid your plan",
+    "backupCharged.message": "The charge for your {plan} plan to {principal} was declined, so {backup} paid it. Update your principal payment method so the next renewal goes through.",
+    "backupCharged.short": "Principal card declined: the backup card paid",
+    "backupCharged.principalCard": "your principal card",
+    "backupCharged.backupCard": "your backup card"
 }

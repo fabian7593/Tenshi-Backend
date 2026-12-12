@@ -26,7 +26,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | webhooks | optional | queue | 10 | 2 |
 | preferences | optional, on by default | - | 3 | 1 |
 | billing | optional, on by default | - | 42 | 18 |
-| payments | optional | billing, queue | 23 | 6 |
+| payments | optional | billing, queue | 28 | 7 |
 | credits | optional | billing | 22 | 7 |
 | vector | optional | - | 0 | 1 |
 | embeddings | optional | vector, queue | 2 | 2 |
@@ -293,7 +293,7 @@ Notifications and the notifications of each user
 - routers: NotificationRoutes.ts, UserNotificationRoutes.ts
 - controllers: NotificationController.ts, UserNotificationController.ts
 - tests: test/unit/NotificationUtils.test.ts, test/e2e/ModulesReview.e2e.test.ts
-- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.domain_failed, organization.domain_verified, organization.plan_fit_enforced, organization.reactivated, organization.suspended, payment.refunded, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.renewal_due, subscription.renewal_failed, subscription.renewed, subscription.resumed, subscription.trial_ending, user.registered
+- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.domain_failed, organization.domain_verified, organization.plan_fit_enforced, organization.reactivated, organization.suspended, payment.refunded, payment_method.backup_charged, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.renewal_due, subscription.renewal_failed, subscription.renewed, subscription.resumed, subscription.trial_ending, user.registered
 - tables: notifications, user_notifications
 - routes (who may call them):
   - POST /Notification/add [notification.create]
@@ -543,11 +543,16 @@ Payments with Stripe, PayPal, Tilopay, a fake provider and manual payments
 - folder: `tenshi/builtin/payments`
 - module: PaymentsModule.ts
 - routers: PaymentRoutes.ts
-- controllers: FakeCheckoutController.ts, PaymentController.ts, ReceiptController.ts
+- controllers: FakeCheckoutController.ts, PaymentController.ts, PaymentMethodController.ts, ReceiptController.ts
 - tests: test/unit/PaymentBasics.test.ts, test/e2e/Payments.e2e.test.ts
-- events: payment.failed, payment.manual_approved, payment.manual_rejected, payment.refunded, payment.succeeded, receipt.issued
-- tables: payment_events, payment_proofs, payments, receipt_counters, receipts, refunds
+- events: payment.failed, payment.manual_approved, payment.manual_rejected, payment.refunded, payment.succeeded, payment_method.added, payment_method.backup_charged, payment_method.removed, payment_method.role_changed, receipt.issued
+- tables: payment_events, payment_methods, payment_proofs, payments, receipt_counters, receipts, refunds
 - routes (who may call them):
+  - GET /me/payment_methods [login]
+  - POST /me/payment_methods [login]
+  - DELETE /me/payment_methods/{id} [login]
+  - PATCH /me/payment_methods/{id} [login]
+  - POST /me/payment_methods/{id}/confirm [login]
   - GET /me/payments [login]
   - GET /me/payments/{id} [login]
   - POST /me/payments/{id}/cancel [login]

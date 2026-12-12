@@ -62,6 +62,9 @@ class CapabilitiesRoutes extends GenericRoutes {
                             proof_max_bytes: { type: "integer", minimum: 1, description: "The largest receipt POST /me/payments/{id}/proof accepts, in bytes: PAYMENTS.PROOF_MAX_MB times 1 MiB (live). The web checks the file against it before it uploads it" },
                             proof_types: { type: "array", items: { type: "string", enum: ["image/png", "image/jpeg", "image/webp", "application/pdf"] }, description: "The content types a receipt may have" },
                             cancel_reasons: { type: "array", items: { type: "string" }, description: "The reasons POST /me/subscription/cancel accepts in reason (the cancel form offers them in this order): too_expensive, missing_features, not_using, switching, other. The only list: the web does not keep its own" },
+                            payment_methods: { type: "boolean", description: "2.1x: the payer can save payment methods (GET /me/payment_methods, principal and backup): the module payments is on and a provider that can save one without charging (Stripe, Tilopay, fake) is on and configured" },
+                            wallets: { type: "array", items: { type: "string", enum: ["apple_pay", "google_pay"] },
+                                       description: "2.1x: the wallets the Stripe Payment Element and Express Checkout Element may offer: [\"apple_pay\", \"google_pay\"] while Stripe is on and PAYMENTS.PROVIDERS.STRIPE.WALLETS is true (default); [] otherwise. The browser and the domain decide whether each one shows (HTTPS, a registered domain: npm run tenshi -- payments stripe-domain <host>)" },
                         },
                     },
                     required_consents: {
@@ -86,7 +89,7 @@ class CapabilitiesRoutes extends GenericRoutes {
                 registration: true, require_email_confirmation: true, password_recovery: true, two_factor: true,
                 oauth_providers: ["github", "google"], tenancy: "single",
                 saas: { shape: "personal", signup_creates_organization: false, users_can_create_organizations: false, max_owned_organizations: 5, seats: false, org_custom_roles: false, members_direct_add: false, support_access: "off", support_session_minutes: 60, org_branding: "off", custom_domains: false, sub_accounts: false, sub_account_billing: "parent" },
-                billing: { timezone: "America/Costa_Rica", trial_payment_method: "end", renewal_notice_days: 7, paypal_renewal: "manual", cancel_reasons: ["too_expensive", "missing_features", "not_using", "switching", "other"], proof_max_bytes: 5242880, proof_types: ["image/png", "image/jpeg", "image/webp", "application/pdf"] },
+                billing: { timezone: "America/Costa_Rica", trial_payment_method: "end", renewal_notice_days: 7, paypal_renewal: "manual", cancel_reasons: ["too_expensive", "missing_features", "not_using", "switching", "other"], proof_max_bytes: 5242880, proof_types: ["image/png", "image/jpeg", "image/webp", "application/pdf"], payment_methods: true, wallets: ["apple_pay", "google_pay"] },
                 required_consents: [{ type: "terms", version: "2026-01" }, { type: "privacy", version: "2026-01" }],
                 sessions: { max_per_user: 0, on_limit: "close_oldest" },
                 news_emails: true, languages: ["en", "es", "pt-BR", "zh-CN", "ja"],

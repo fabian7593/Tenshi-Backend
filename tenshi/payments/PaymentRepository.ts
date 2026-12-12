@@ -98,6 +98,23 @@ export class PaymentRepository extends GenericRepository {
         }]));
     }
 
+    /**
+     * 2.1x. The payments [ids] with the id of their receipt (null when it has none), in ONE query: what a page of the credits history shows of
+     * the payment of each purchase.
+     */
+    async withReceiptIds(ids: number[]): Promise<Map<number, { payment: Payment; receiptId: number | null }>> {
+        const found = new Map<number, { payment: Payment; receiptId: number | null }>();
+        if (ids.length === 0) return found;
+        const manager = await this.target();
+        const rows = await manager.query(
+            "SELECT p.*, r.id AS tenshi_receipt_id FROM payments p LEFT JOIN receipts r ON r.payment_id = p.id WHERE p.id IN (?)", [[...new Set(ids)]]);
+        for (const row of rows) {
+            const { tenshi_receipt_id: receiptId, ...columns } = row;
+            found.set(Number(row.id), { payment: manager.create(Payment, columns), receiptId: receiptId === null || receiptId === undefined ? null : Number(receiptId) });
+        }
+        return found;
+    }
+
     /** Pending payments created between [olderThan] and [newerThan] (the reconciliation asks their provider). */
     async pendingBetween(newerThan: Date, olderThan: Date, limit: number = 200): Promise<Payment[]> {
         const manager = await this.target();

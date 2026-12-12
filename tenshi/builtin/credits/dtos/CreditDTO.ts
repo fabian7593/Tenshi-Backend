@@ -1,6 +1,9 @@
 import { CreditLedgerEntry } from "@TenshiJS/entity/CreditRecords";
 import { CreditBalance } from "@TenshiJS/credits/CreditService";
 import { CreditOwner } from "@TenshiJS/credits/CreditOwner";
+import { Payment } from "@TenshiJS/entity/Payment";
+import { toDecimalString } from "@TenshiJS/payments/Money";
+import { parseMetadata } from "@TenshiJS/payments/PaymentMetadata";
 
 /** The credits of a wallet as GET /me/credits answers them. */
 export function balanceToResponse(owner: CreditOwner, balance: CreditBalance): any {
@@ -27,7 +30,7 @@ export function actionOfEntry(entry: Pick<CreditLedgerEntry, "reason" | "referen
  * One row of the ledger (GET /me/credits/history). The reason of a charge is the name the action had then; [names] (code of the action ->
  * its name in the language of who reads) says it in that language. The admin gives none: it sees what was written.
  */
-export function entryToResponse(entry: CreditLedgerEntry, names: ReadonlyMap<string, string> | null = null): any {
+export function entryToResponse(entry: CreditLedgerEntry, names: ReadonlyMap<string, string> | null = null, payment: PurchasePayment | null = null): any {
     const action = actionOfEntry(entry);
     return {
         id: entry.id,
@@ -40,5 +43,39 @@ export function entryToResponse(entry: CreditLedgerEntry, names: ReadonlyMap<str
         reference: entry.reference,
         action,
         created_date: entry.created_date,
+        payment,
+    };
+}
+
+/** 2.1x. The payment of a purchase row, as the history shows it (amount in minor units, as /me/payments). */
+export interface PurchasePayment {
+    id: number;
+    reference: string;
+    amount: number;
+    amount_display: string;
+    currency: string;
+    status: string;
+    method: { type: "card" | "wallet"; brand: string | null; last4: string | null } | null;
+    receipt_id: number | null;
+}
+
+const PAYMENT_PREFIX = "payment:";
+
+/** 2.1x. The id of the payment a purchase row was bought with (its reference is "payment:<id>"), or null. */
+export function paymentIdOfEntry(entry: Pick<CreditLedgerEntry, "type" | "reference">): number | null {
+    if (entry.type !== "purchase" || typeof entry.reference !== "string" || !entry.reference.startsWith(PAYMENT_PREFIX)) return null;
+    const id = Number(entry.reference.slice(PAYMENT_PREFIX.length));
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/** 2.1x. [payment] as a purchase row shows it; [receiptId] only when the viewer may read the receipts (else null). */
+export function purchasePaymentToResponse(payment: Payment, receiptId: number | null): PurchasePayment {
+    const kept = parseMetadata(payment.metadata).payment_method;
+    const method = kept && typeof kept === "object" && (kept.brand || kept.last4 || kept.type)
+        ? { type: kept.type === "wallet" ? "wallet" as const : "card" as const, brand: typeof kept.brand === "string" ? kept.brand : null, last4: typeof kept.last4 === "string" ? kept.last4 : null }
+        : null;
+    return {
+        id: Number(payment.id), reference: payment.reference, amount: Number(payment.amount), amount_display: toDecimalString(Number(payment.amount), payment.currency),
+        currency: payment.currency, status: payment.status, method, receipt_id: receiptId,
     };
 }

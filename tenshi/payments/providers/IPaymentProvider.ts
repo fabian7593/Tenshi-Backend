@@ -2,7 +2,8 @@ import { PaymentProviderConfig } from "tenshi/config/ConfigManager";
 import { PaymentFetch } from "tenshi/payments/PaymentHttp";
 import {
     ChangeRecurringInput, ChangeRecurringResult, CreatePaymentInput, PaymentCapabilities, ProviderPublicConfig, ResumeRecurringResult, PaymentLookup, ProviderPaymentLookup, ProviderPaymentResult, ProviderPaymentState,
-    ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, SetupReturnInput, WebhookRequest,
+    ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, SetupConfirmInput, SetupConfirmResult, SetupReturnInput,
+    SetupStartInput, SetupStartResult, WebhookRequest,
 } from "tenshi/payments/PaymentTypes";
 
 /*
@@ -93,6 +94,28 @@ export interface IPaymentProvider {
 
     /** Forgets a saved payment method at the provider (best effort; the caller logs a failure). Only providers that hold one for Tenshi. */
     removePaymentMethod?(paymentMethodRef: string): Promise<void>;
+
+    /**
+     * 2.1x. Starts saving a payment method WITHOUT charging it (POST /me/payment_methods): Stripe a SetupIntent with usage off_session
+     * (the Payment Element, Apple Pay or Google Pay confirm it in the browser), Tilopay its page that saves the card, the fake one a
+     * redirect back. Nothing is saved until confirmSetup reads it.
+     */
+    startSetup?(input: SetupStartInput): Promise<SetupStartResult>;
+
+    /**
+     * 2.1x. Reads the method of a setup once the customer finished at the provider: its ref and its card (brand, last 4, expiry,
+     * wallet). "pending" while the customer has not finished; "failed" when the provider refused it. It can be called again.
+     */
+    confirmSetup?(input: SetupConfirmInput): Promise<SetupConfirmResult>;
+
+    /** 2.1x. The method a subscription the provider renews charges from now on (Stripe: default_payment_method). */
+    setDefaultPaymentMethod?(providerSubscriptionId: string, paymentMethodRef: string): Promise<void>;
+
+    /**
+     * 2.1x. Pays an open invoice of a subscription the provider renews with another saved method (the backup), once: Stripe
+     * POST /v1/invoices/:id/pay. "paid", or "failed" with a clear refusal; a lost answer is thrown.
+     */
+    payInvoice?(invoiceId: string, paymentMethodRef: string, idempotencyKey: string): Promise<{ status: "paid" | "failed"; reason: string | null }>;
 
     /**
      * Ends a subscription the provider renews by itself (only with capabilities().subscriptions). One that is already over there, or that

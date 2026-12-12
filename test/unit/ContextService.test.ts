@@ -108,7 +108,7 @@ describe('ContextService: the context of a session with partial data', () => {
     it('a token without role, organization or e-mail, and an account that is gone: empty values, never a guess', async () => {
         const context = await service.contextOf({ id: 7 } as any);
         expect(context.user).toEqual({ id: '7', email: '', name: '' });
-        expect(context.role).toEqual({ code: '', name: null, level: 0, system_key: null });
+        expect(context.role).toEqual({ code: '', name: null, level: 0, system_key: null, description: null });
         expect(context.organization).toBeNull();
         expect(context.permissions).toEqual([]);
         expect(context.ui).toEqual([]);
@@ -130,7 +130,7 @@ describe('ContextService: the context of a session with partial data', () => {
         const context = await service.contextOf({ id: '9', role: 'support', org: 'org-1', platform_role: 'client' } as any);
         expect(context.organization).toEqual({ id: 'org-1', name: 'Bakery', role: 'support', closes_at: null, kind: 'standard' });
         expect(state.roleCalls).toEqual([['support', 'org-1']]);
-        expect(context.role).toEqual({ code: 'support', name: 'Support', level: 30, system_key: null });
+        expect(context.role).toEqual({ code: 'support', name: 'Support', level: 30, system_key: null, description: null });
         expect(context.user.name).toBe('Ana');
         // ui.* keys go to "ui", the rest to "permissions"
         expect(context.permissions).toEqual([{ key: 'organization.member_read', scope: 'all' }]);

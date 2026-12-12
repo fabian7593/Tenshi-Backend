@@ -7,7 +7,8 @@ import { insertLogBackend } from "tenshi/utils/logsUtils";
 /*
     The card a provider keeps for Tenshi (Tilopay: the token of the card on file) is forgotten when it is no longer needed:
 
-      - a subscription ends (canceled or expired, event subscription.expired)  -> removeSavedMethodOf(subscriptionId)
+      - a subscription ends (canceled or expired, event subscription.expired)  -> removeSavedMethodOf(subscriptionId); 2.1x: a card that is
+                                                                                 still one of the saved payment methods of its owner stays
       - an account is erased by privacy (BillingPrivacy)                       -> removeSavedMethods(rows read before they are cleared)
 
     Best effort and never a reason to fail what ended: the provider is asked (IPaymentProvider.removePaymentMethod, only the ones that hold
@@ -52,7 +53,10 @@ export async function removeSavedMethodOf(subscriptionId: number): Promise<boole
     if (rows.length === 0) return false;
     const inUse = await dataSource.query(
         "SELECT id FROM subscriptions WHERE id <> ? AND current_owner IS NOT NULL AND payment_method_ref = ? LIMIT 1", [subscriptionId, rows[0].payment_method_ref]);
-    if (inUse.length === 0) await removeSavedMethods(rows);
+    // 2.1x: a card its owner keeps among the saved payment methods stays at the provider (the owner removes it from the list)
+    const kept = await dataSource.query(
+        "SELECT id FROM payment_methods WHERE provider = ? AND provider_ref = ? AND status = 'active' AND removed_at IS NULL LIMIT 1", [rows[0].provider, rows[0].payment_method_ref]);
+    if (inUse.length === 0 && kept.length === 0) await removeSavedMethods(rows);
     await dataSource.query("UPDATE subscriptions SET payment_method_ref = NULL WHERE id = ? AND current_owner IS NULL", [subscriptionId]);
     return true;
 }

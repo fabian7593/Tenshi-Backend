@@ -1051,6 +1051,7 @@ Provider names are upper-cased (`stripe` becomes `STRIPE`).
 | `PAYMENTS.DEFAULT_PROVIDER` | string | `""` | live | — | Provider used when a request names none (`fake`, `stripe`, `paypal`, `tilopay`, `manual`; lower-cased). |
 | `PAYMENTS.RETURN_URL` | string (URL) | `""` | live | — | Page of your front end where a hosted checkout sends the customer back (`?payment=<reference>` is added). https in production. The value of `tenshi-config.json` is `http://localhost:3001/billing/return`, the route of Tenshi Web in development. |
 | `PAYMENTS.CANCEL_URL` | string (URL) | `""` | live | — | Page for a canceled checkout (`tenshi-config.json` has `http://localhost:3001/billing/plans?canceled=1`: the plans page of Tenshi Web, which shows the notice). |
+| `PAYMENTS.METHODS_RETURN_URL` | string (URL) | `""` | live | — | 2.1x. Page of your front end where the page of a provider (Tilopay, the fake provider) sends the person back after saving a payment method (`?added=<id>` is added; the web then calls `POST /me/payment_methods/{id}/confirm`). Empty = the origin of `PAYMENTS.RETURN_URL` + `/billing/payment-methods`. The custom domain of a company replaces its host when the request sends `return_host`. https in production. |
 | `PAYMENTS.TIMEOUT_MS` | number | `15000` | live | — | The most one call to a provider may take. |
 | `PAYMENTS.RECONCILE_AFTER_MINUTES` | number | `30` | live | — | Pending payments older than this are asked to their provider by the reconciliation job. |
 | `PAYMENTS.PENDING_EXPIRE_HOURS` | number | `72` | live | — | Pending payments older than this are canceled (manual ones with a receipt are kept). |
@@ -1077,6 +1078,7 @@ Provider names are upper-cased (`stripe` becomes `STRIPE`).
 | `PAYMENTS.PROVIDERS.STRIPE.API_URL` | string (URL) | `"https://api.stripe.com"` | live | — | API address (tests point it to a double). |
 | `PAYMENTS.PROVIDERS.STRIPE.API_VERSION` | string | `"2026-11-18.endive"` | live | — | Stripe API version sent in the `Stripe-Version` header of every call (an upgrade of your account never changes the integration by surprise). Set the same version on your webhook endpoint in the Stripe dashboard. |
 | `PAYMENTS.PROVIDERS.STRIPE.WEBHOOK_TOLERANCE_SECONDS` | number | `300` | live | — | Oldest accepted `Stripe-Signature` timestamp. |
+| `PAYMENTS.PROVIDERS.STRIPE.WALLETS` | boolean | `true` | live | — | 2.1x. Offer Apple Pay and Google Pay (cards at Stripe): `GET /app/capabilities` says `billing.wallets: ["apple_pay", "google_pay"]` while Stripe is on; `false` = `[]`. Each domain of the web must be registered at Stripe: `npm run tenshi -- payments stripe-domain <host>` ([payments 3.7](modules/payments.md#37-apple-pay-and-google-pay-through-stripe-21x)). |
 | `PAYMENTS.PROVIDERS.PAYPAL.ENABLED` | boolean | `false` | live | — | PayPal Orders v2 (redirect). |
 | `PAYMENTS.PROVIDERS.PAYPAL.MODE` | `"sandbox"` or `"live"` | `"sandbox"` | live | — | Picks the PayPal host. |
 | `PAYMENTS.PROVIDERS.PAYPAL.CLIENT_ID` | string | — | live | `TENSHI_PAYMENTS_PAYPAL_CLIENT_ID` | Client id of your REST app (public by design: `public_config` of `GET /plans` shows it for the PayPal buttons). |

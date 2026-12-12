@@ -92,6 +92,7 @@ const OPEN_KEYS: ReadonlyArray<{ pattern: RegExp; example: unknown }> = [
     { pattern: /^PAYMENTS\.PROVIDERS\.FAKE\.CHECKOUT_URL$/, example: TEXT },
     { pattern: /^PAYMENTS\.PROVIDERS\.STRIPE\.(PUBLISHABLE_KEY|API_URL|API_VERSION)$/, example: TEXT },
     { pattern: /^PAYMENTS\.PROVIDERS\.STRIPE\.WEBHOOK_TOLERANCE_SECONDS$/, example: NUMBER },
+    { pattern: /^PAYMENTS\.PROVIDERS\.STRIPE\.WALLETS$/, example: SWITCH },
     { pattern: /^PAYMENTS\.PROVIDERS\.PAYPAL\.(RENEWAL|MODE|CLIENT_ID|WEBHOOK_ID|API_URL|BRAND_NAME)$/, example: TEXT },
     { pattern: /^PAYMENTS\.PROVIDERS\.TILOPAY\.(API_USER|API_URL|PLATFORM|BILL_TO_[A-Z0-9_]+)$/, example: TEXT },
     { pattern: /^PAYMENTS\.PROVIDERS\.MANUAL\.METHODS\.[A-Z0-9_]+\.ENABLED$/, example: SWITCH },

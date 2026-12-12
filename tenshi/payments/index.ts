@@ -12,6 +12,7 @@ import { PaymentService } from "tenshi/payments/PaymentService";
 import { PaymentWebhookService, PROCESS_EVENT_JOB } from "tenshi/payments/PaymentWebhookService";
 import { ManualPaymentService } from "tenshi/payments/ManualPaymentService";
 import { PaymentMaintenance } from "tenshi/payments/PaymentMaintenance";
+import { PaymentMethodService } from "tenshi/payments/PaymentMethodService";
 
 /*
     The services of payments and billing, built once and shared (the routes, the jobs and the
@@ -19,7 +20,7 @@ import { PaymentMaintenance } from "tenshi/payments/PaymentMaintenance";
 
         registerPayments()   the queue handlers (webhook events, renewal charges) and the plan of
                              each user for the feature flags; safe to call more than once
-        paymentServices()    { payments, webhooks, manual, maintenance, subscriptions, quotas, coupons, changes }
+        paymentServices()    { payments, webhooks, manual, maintenance, subscriptions, quotas, coupons, changes, methods }
 */
 
 export interface PaymentServices {
@@ -32,6 +33,8 @@ export interface PaymentServices {
     /** The coupons and the changes of plan */
     coupons: CouponService;
     changes: PlanChangeService;
+    /** 2.1x: the saved payment methods of each payer (principal and backup) */
+    methods: PaymentMethodService;
 }
 
 let services: PaymentServices | null = null;
@@ -51,7 +54,9 @@ export function paymentServices(): PaymentServices {
         });
         const coupons = new CouponService();
         const payments = new PaymentService(undefined, undefined, subscriptions);
-        const webhooks = new PaymentWebhookService(payments);
+        const methods = new PaymentMethodService();
+        payments.methods = methods;
+        const webhooks = new PaymentWebhookService(payments, undefined, methods);
         services = {
             coupons,
             changes: new PlanChangeService(subscriptions),
@@ -59,7 +64,8 @@ export function paymentServices(): PaymentServices {
             subscriptions,
             webhooks,
             manual: new ManualPaymentService(payments),
-            maintenance: new PaymentMaintenance(payments, coupons, webhooks),
+            maintenance: new PaymentMaintenance(payments, coupons, webhooks, methods),
+            methods,
             quotas: new QuotaService(undefined, (userId) => subscriptions.planCodeOf(userId), async (userId) => (await subscriptions.planOf(userId)).quantity),
         };
     }

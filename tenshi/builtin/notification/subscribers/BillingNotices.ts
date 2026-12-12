@@ -17,7 +17,8 @@ import { NoticeName, SystemNotice, inEveryLanguage, nameIn, noticeDate, noticeUs
       - an owner that pays each period by hand is told to pay: PLANS.RENEWAL_NOTICE_DAYS before the period ends, and a reminder on the
         last day (once each per period); when the period ends unpaid the failed-charge notice says "your period ended, pay to keep the plan";
       - a renewal charge failed (the first time and after each retry): when the next retry is, or that there is none, and until
-        when the plan keeps working (the grace days).
+        when the plan keeps working (the grace days);
+      - 2.1x: the principal payment method was declined and the backup paid the renewal (update the principal).
     Single mode: the user who owns the subscription. Multi-tenant: the owners and admins of the organization (the roles that
     have organization.billing by default). They run in the background: the billing never waits for them nor fails because of them.
     The texts are in tenshi/data/json/i18n/notices.<language>.json.
@@ -27,6 +28,7 @@ export const BILLING_NOTICES = Object.freeze({
     TRIAL_ENDING: "SUBSCRIPTION_TRIAL_ENDING",
     PAYMENT_FAILED: "SUBSCRIPTION_PAYMENT_FAILED",
     RENEWAL_DUE: "SUBSCRIPTION_RENEWAL_DUE",
+    BACKUP_CHARGED: "PAYMENT_METHOD_BACKUP_CHARGED",
 });
 
 const say = textsFor("notices");
@@ -157,6 +159,25 @@ export function paymentFailedNotice(plan: NoticeName, nextRetryAt: string | null
     };
 }
 
+/** 2.1x. {plan}, {principal} (the card that was declined) and {backup} (the card that paid), with the button of the billing page. */
+export function backupChargedNotice(plan: NoticeName, principal: { last4: string | null } | null, backup: { last4: string | null },
+                                    subscriptionId: number | null, billingUrl: string): SystemNotice {
+    return {
+        code: BILLING_NOTICES.BACKUP_CHARGED, type: "BILLING",
+        texts: inEveryLanguage(language => {
+            const variables = {
+                plan: nameIn(plan, language),
+                principal: principal?.last4 ? say(language, "trialEnding.cardEnding", { last4: principal.last4 }) : say(language, "backupCharged.principalCard"),
+                backup: backup.last4 ? say(language, "trialEnding.cardEnding", { last4: backup.last4 }) : say(language, "backupCharged.backupCard"),
+            };
+            return { subject: say(language, "backupCharged.subject"), message: say(language, "backupCharged.message", variables),
+                     short: say(language, "backupCharged.short"), variables };
+        }),
+        payload: { subscription_id: subscriptionId, principal_last4: principal?.last4 ?? null, backup_last4: backup.last4 },
+        ...(billingUrl !== "" ? { button: { label: inEveryLanguage(language => say(language, "button.openBilling")), url: billingUrl } } : {}),
+    };
+}
+
 export function registerBillingNotices(bus: Pick<EventBus<TenshiEventMap>, "on"> = eventBus): void {
     bus.on("subscription.trial_ending", async (event) => {
         const timeZone = ConfigManager.getInstance().getConfig().PLANS.TIMEZONE;
@@ -176,4 +197,9 @@ export function registerBillingNotices(bus: Pick<EventBus<TenshiEventMap>, "on">
         await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
             renewalDueNotice(await planNames(event.planCode), event.dueAt, event.amount, event.currency, event.reminder, emailLink("billing"), timeZone, event.subscriptionId));
     }, { mode: "async", name: "notification:subscription-renewal-due" });
+
+    bus.on("payment_method.backup_charged", async (event) => {
+        await noticeUsers(await billingRecipients(event.userId, event.organizationId ?? null),
+            backupChargedNotice(await planNames(event.planCode), event.principal, event.backup, event.subscriptionId, emailLink("billing")));
+    }, { mode: "async", name: "notification:payment-method-backup-charged" });
 }

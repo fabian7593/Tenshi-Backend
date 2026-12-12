@@ -24,10 +24,13 @@ import { parseMetadata } from "tenshi/payments/PaymentMetadata";
 import { ReceiptService } from "tenshi/payments/Receipts";
 import { returnUrlsOf } from "tenshi/payments/ReturnUrls";
 import { tellPlatform } from "tenshi/billing/TellPlatform";
+import { ownerOfPaid } from "tenshi/billing/BillingOwner";
 import { RefundRepository } from "tenshi/payments/PaymentRecordsRepository";
 import { IPaymentProvider } from "tenshi/payments/providers/IPaymentProvider";
+import type { PaymentMethodService } from "tenshi/payments/PaymentMethodService";
 import {
-    NextAction, PaymentCustomer, PaymentFlow, PaymentMethodSummary, PaymentPurpose, PaymentStatus, ProviderPaymentState, ProviderRefundLookup, PAYMENT_FLOWS,
+    CreatePaymentInput, NextAction, PaymentCustomer, PaymentFlow, PaymentMethodSummary, PaymentPurpose, PaymentStatus, ProviderPaymentResult, ProviderPaymentState,
+    ProviderRefundLookup, PAYMENT_FLOWS,
 } from "tenshi/payments/PaymentTypes";
 
 /*
@@ -41,7 +44,8 @@ import {
         confirm        read the payment again from the provider (PayPal: capture after the approval)
         cancel         a payment that was not finished (the provider is asked first: it may have been paid)
         refund         all or part of a succeeded payment
-        chargeRenewal  the renewal of a subscription with its saved payment method
+        chargeRenewal  the renewal of a subscription with its saved payment method (2.1x: when the principal is declined, the backup of
+                       its owner is tried once in the same try, under its own idempotency key)
 
     The webhooks (PaymentWebhookService), the manual payments (ManualPaymentService) and the scheduled
     work (PaymentMaintenance) use applyStatus too.
@@ -71,6 +75,9 @@ export interface StartPaymentInput {
     subscriptionId?: number | null;
     /** Direct flow: the token of the provider's library (never a card number) */
     paymentMethodToken?: string | null;
+    /** 2.1x, an off-session renewal: the backup method tried once when [paymentMethodToken] is declined, and its brand and last 4 */
+    backupPaymentMethodToken?: string | null;
+    backupPaymentMethod?: PaymentMethodSummary | null;
     /** Manual flow: SINPE_MOVIL, BANK_TRANSFER... */
     manualMethod?: string | null;
     /**
@@ -175,6 +182,9 @@ export class PaymentService {
                 private readonly providerOf: (name: string) => IPaymentProvider = (name) => PaymentProviderFactory.forName(name),
                 readonly receipts: ReceiptService = new ReceiptService()) {}
 
+    /** 2.1x: the saved payment methods (set by paymentServices()); a checkout that saves a card registers it there as the principal */
+    methods: Pick<PaymentMethodService, "registerFromCheckout" | "registerSavedAtProvider"> | null = null;
+
     provider(name: string): IPaymentProvider {
         return this.providerOf(name);
     }
@@ -273,9 +283,10 @@ export class PaymentService {
         // charge. With a coupon, a credit or the prorated part of a change the customer pays this amount once, and Tenshi renews the plan
         const buysPlan = input.purpose === "subscription" || input.purpose === "renewal";
         const atListPrice = price !== null && buysPlan && input.amount === periodTotal(price, quantity);
-        let result;
+        let result: ProviderPaymentResult;
+        let principalFailure: string | null = null;
         try {
-            const request = {
+            const request: CreatePaymentInput = {
                 paymentId: payment.id, reference: payment.reference, amount: payment.amount, currency: payment.currency, flow,
                 description: input.description, customer: input.customer,
                 ...returnUrlsOf(input.returnDomain ?? null, payment.reference),
@@ -292,6 +303,15 @@ export class PaymentService {
             result = input.offSession && provider.chargeRecurring && input.paymentMethodToken
                 ? await provider.chargeRecurring({ ...request, paymentMethodRef: input.paymentMethodToken })
                 : await provider.createPayment(request);
+            // 2.1x: the principal was declined (a clear answer): the backup is tried once. The subscription keeps the principal (no ref
+            // goes up) and the receipt shows the card that paid
+            if (result.status === "failed" && input.offSession && provider.chargeRecurring && input.backupPaymentMethodToken) {
+                const backup = await this.chargeBackup(provider, request, payment.id, input.backupPaymentMethodToken);
+                if (backup !== null) {
+                    principalFailure = result.failureReason ?? "declined";
+                    result = { ...backup, paymentMethodRef: null, paymentMethod: input.backupPaymentMethod ?? backup.paymentMethod ?? null };
+                }
+            }
         } catch (error) {
             if (isAmbiguousProviderError(error)) {
                 // No clear answer (timeout, network, 5xx): the provider may have charged it. Never
@@ -307,6 +327,7 @@ export class PaymentService {
 
         payment.provider_payment_id = result.providerPaymentId;
         payment.next_action = JSON.stringify(result.nextAction);
+        if (principalFailure !== null) payment.metadata = JSON.stringify({ ...parseMetadata(payment.metadata), paid_with_backup: true, principal_failure: principalFailure });
         await this.payments.savePayment(payment);
         if (result.status !== "pending") {
             await this.applyStatus(payment.id, {
@@ -317,6 +338,20 @@ export class PaymentService {
         }
         const fresh = (await this.payments.findPayment(payment.id)) as Payment;
         return { payment: fresh, nextAction: result.status === "succeeded" || result.status === "failed" ? { type: "none" } : result.nextAction, created: true };
+    }
+
+    /**
+     * 2.1x. The backup of an off-session renewal, under its own idempotency key: its answer when it paid, null when it was declined too (a
+     * clear answer). A lost answer goes up: the payment becomes "unknown" (the backup may have charged), never "failed".
+     */
+    private async chargeBackup(provider: IPaymentProvider, request: CreatePaymentInput, paymentId: number, backupRef: string): Promise<ProviderPaymentResult | null> {
+        try {
+            const answer = await provider.chargeRecurring!({ ...request, idempotencyKey: `payment:${paymentId}:backup`, paymentMethodRef: backupRef });
+            return answer.status === "succeeded" ? answer : null;
+        } catch (error) {
+            if (isAmbiguousProviderError(error)) throw error;
+            return null;
+        }
     }
 
     //*************************************** */
@@ -410,6 +445,14 @@ export class PaymentService {
                         saved = await this.payments.savePayment(saved, manager);
                     }
                     events.addAll(applied.events);
+                }
+                // 2.1x: a checkout that saved a card makes it the principal of its owner (a renewal keeps the principal it charged)
+                if (methodRef && this.methods && (saved.purpose === "subscription" || saved.purpose === "change" || saved.purpose === "trial_setup")) {
+                    events.addAll(await this.methods.registerFromCheckout(saved, methodRef, method, manager, context));
+                }
+                // 2.1x: the card the provider keeps for the subscription (Stripe): a saved method, the principal only when the owner has none
+                if (!methodRef && state.savedMethod && this.methods && (saved.purpose === "subscription" || saved.purpose === "change" || saved.purpose === "trial_setup")) {
+                    events.addAll(await this.methods.registerSavedAtProvider(ownerOfPaid(saved), saved.provider, state.savedMethod, manager, context));
                 }
                 // The purposes of other modules (a pack of AI credits), in this same transaction
                 await paymentPurposeHandler(saved.purpose)?.succeeded(saved, manager);

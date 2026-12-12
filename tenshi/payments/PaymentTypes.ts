@@ -151,6 +151,56 @@ export interface PaymentMethodSummary {
     type?: "card" | "wallet";
 }
 
+/** 2.1x. The wallet a card was added from (Stripe: card.wallet.type), or null for a card typed by hand. */
+export type CardWallet = "apple_pay" | "google_pay";
+
+/** 2.1x. What a saved payment method is, as the provider told it (never a number: the brand, the last 4 digits and the expiry). */
+export interface SavedMethodDetails {
+    /** "wallet" when it was added from Apple Pay or Google Pay (the card inside still has its brand and last 4) */
+    type: "card" | "wallet";
+    brand: string | null;
+    last4: string | null;
+    expMonth: number | null;
+    expYear: number | null;
+    wallet: CardWallet | null;
+}
+
+/** 2.1x. What a provider needs to start saving a payment method without charging it (POST /me/payment_methods). */
+export interface SetupStartInput {
+    /** The id of the row of payment_methods (pending until it is confirmed) */
+    methodId: number;
+    idempotencyKey: string;
+    customer: PaymentCustomer;
+    /** The customer at the provider this owner already has (Stripe cus_...), when Tenshi knows one */
+    providerCustomerRef: string | null;
+    /** The subscription the provider renews for this owner (Stripe sub_...): the new method must belong to its customer */
+    providerSubscriptionId: string | null;
+    /** Where the customer comes back from a page of the provider (the web, at /billing/payment-methods?added=<id>) */
+    returnUrl: string;
+}
+
+/** 2.1x. The answer of startSetup: what the front end does next, and what to keep to read the method afterwards. */
+export interface SetupStartResult {
+    /** The id of the setup at the provider (Stripe seti_...); null when the return itself carries the method (Tilopay, the fake one) */
+    setupRef: string | null;
+    providerCustomerRef: string | null;
+    nextAction: NextAction;
+}
+
+/** 2.1x. What confirmSetup reads: the setup it started and the query parameters of the return of the provider's page. */
+export interface SetupConfirmInput {
+    setupRef: string | null;
+    providerCustomerRef: string | null;
+    customer: PaymentCustomer;
+    params: Record<string, string>;
+}
+
+/** 2.1x. The method was saved, is still being entered at the provider, or was refused (nothing is saved then). */
+export type SetupConfirmResult =
+    | { status: "saved"; paymentMethodRef: string; providerCustomerRef: string | null; details: SavedMethodDetails }
+    | { status: "pending" }
+    | { status: "failed"; reason: string };
+
 /** What the front end needs from a provider to open its own widget (public by design at the provider: never a secret). */
 export type ProviderPublicConfig = Record<string, string>;
 
@@ -206,6 +256,18 @@ export interface ProviderPaymentResult {
     paymentMethod?: PaymentMethodSummary | null;
 }
 
+/**
+ * 2.1x. A card the provider keeps to charge later, told with a payment (Stripe: the default_payment_method of the subscription a checkout
+ * opened, or the card of the invoice it renewed with). It becomes a saved method of the owner: the principal only when there is none.
+ */
+export interface SavedAtProvider {
+    /** Its id at the provider (Stripe pm_...) */
+    ref: string;
+    /** The customer it belongs to at the provider (Stripe cus_...), when told */
+    customerRef: string | null;
+    details: SavedMethodDetails;
+}
+
 /** The state of a payment as the provider reports it (retrievePayment, confirmPayment). */
 export interface ProviderPaymentState {
     status: PaymentStatus;
@@ -218,6 +280,8 @@ export interface ProviderPaymentState {
     providerSubscriptionId?: string | null;
     paymentMethodRef?: string | null;
     paymentMethod?: PaymentMethodSummary | null;
+    /** 2.1x: the card the provider keeps for the subscription (see SavedAtProvider) */
+    savedMethod?: SavedAtProvider | null;
 }
 
 export interface RefundInput {
@@ -321,6 +385,8 @@ export interface ProviderWebhookEvent {
     /** A payment method the event saved (a trial that asks for the card at the start) */
     paymentMethodRef?: string | null;
     paymentMethod?: PaymentMethodSummary | null;
+    /** 2.1x: payment (a checkout of a subscription) and subscription_renewed: the card the provider keeps and charges (see SavedAtProvider) */
+    savedMethod?: SavedAtProvider | null;
     /**
      * subscription_renewed only: the provider cannot tell the first charge of a subscription (made when it is activated, already applied
      * as the payment that opened the period) from a renewal, so Tenshi ignores it while the period it opened is in its first half

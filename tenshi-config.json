@@ -436,6 +436,7 @@
         "DEFAULT_PROVIDER": "fake",
         "RETURN_URL": "http://localhost:3001/billing/return",
         "CANCEL_URL": "http://localhost:3001/billing/plans?canceled=1",
+        "METHODS_RETURN_URL": "",
         "TIMEOUT_MS": 15000,
         "RECONCILE_AFTER_MINUTES": 30,
         "PENDING_EXPIRE_HOURS": 72,
@@ -461,7 +462,8 @@
                 "WEBHOOK_SECRET": "",
                 "API_URL": "https://api.stripe.com",
                 "API_VERSION": "2026-11-18.endive",
-                "WEBHOOK_TOLERANCE_SECONDS": 300
+                "WEBHOOK_TOLERANCE_SECONDS": 300,
+                "WALLETS": true
             },
             "PAYPAL": {
                 "ENABLED": false,

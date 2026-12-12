@@ -119,5 +119,11 @@
     "suspended.subject": "Se suspendió {name}",
     "suspended.message": "La plataforma suspendió la empresa {name}. Nadie puede entrar hasta que se reactive y los cobros quedan en pausa mientras tanto. No se borró nada. Motivo: {reason}",
     "reactivated.subject": "{name} está activa de nuevo",
-    "reactivated.message": "La empresa {name} se reactivó: todos pueden volver a entrar y los cobros siguen como antes, con los días pagados devueltos."
+    "reactivated.message": "La empresa {name} se reactivó: todos pueden volver a entrar y los cobros siguen como antes, con los días pagados devueltos.",
+
+    "backupCharged.subject": "Tu tarjeta de respaldo pagó tu plan",
+    "backupCharged.message": "El cobro de tu plan {plan} a {principal} fue rechazado, así que lo pagó {backup}. Actualiza tu método de pago principal para que la próxima renovación pase.",
+    "backupCharged.short": "Tarjeta principal rechazada: pagó la de respaldo",
+    "backupCharged.principalCard": "tu tarjeta principal",
+    "backupCharged.backupCard": "tu tarjeta de respaldo"
 }

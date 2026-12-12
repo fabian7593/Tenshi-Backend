@@ -141,6 +141,21 @@ curl "http://localhost:3000/me/credits/history?size=10" \
 
 Read it from the bottom (oldest) to the top (newest). The call **reserved** 5 credits (the estimate), then **released** them, then **consumed** 1 (what the model really used). The balance went from 5000 to 4999. This is the whole idea in four rows.
 
+**The payment of a purchase (2.1x).** Every row has `payment`: `null`, except a `purchase` row (a pack bought), which carries the payment that bought it, so the history can show "bought with the Visa ending 4242" and open its receipt without another request per row (the whole page is read in one query):
+
+```json
+{ "id": 1290, "type": "purchase", "amount": 500, "reference": "payment:812", "action": null,
+  "payment": { "id": 812, "reference": "pay_8f2c...", "amount": 150, "amount_display": "1.50", "currency": "USD", "status": "succeeded",
+               "method": { "type": "card", "brand": "visa", "last4": "4242" }, "receipt_id": 77 } }
+```
+
+| Field | What it is |
+|---|---|
+| `amount`, `currency` | Minor units and the ISO code, as in `GET /me/payments` (`150` + `USD` = 1.50 dollars). `amount_display` is the text `/me/payments` writes (`"1.50"`). |
+| `status` | The payment now: a refunded purchase says `refunded` or `partially_refunded`. |
+| `method` | The card or wallet that paid (`type` `card` or `wallet`, `brand`, `last4`), the same shape as `subscription.payment_method`; `null` when the provider did not say (a transfer). |
+| `receipt_id` | The id `GET /me/receipts/get?id=` and `GET /me/receipts/pdf?id=` take. `null` without a receipt, and when the viewer may not read the receipts (multi-tenant: no `organization.billing`). The admin wallet shows it always (`GET /payments/{id}/receipt`). |
+
 Other routes of the module (the admin also manages them with the usual CRUD: `/credit_pack/*`, `/ai_credit_rate/*`):
 
 | Route | Who | What |

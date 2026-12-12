@@ -193,6 +193,17 @@ export interface TenshiEventMap {
     "billing.period_started": BillingPeriodEventPayload;
     "coupon.redeemed": { couponId: number; code: string; redemptionId: number; ownerId: string; userId: string;
                          organizationId: string | null; context: EventContext };
+    // 2.1x: the saved payment methods of an owner (audited; never a ref of the provider nor a card number: the brand and the last 4)
+    "payment_method.added": PaymentMethodEventPayload & { via: "setup" | "checkout" };
+    "payment_method.removed": PaymentMethodEventPayload;
+    "payment_method.role_changed": PaymentMethodEventPayload & { from: "principal" | "backup" | null; to: "principal" | "backup" | null };
+    // A renewal the principal could not pay was paid by the backup (Tilopay and the fake one: in the same try; Stripe: its open invoice)
+    "payment_method.backup_charged": {
+        ownerId: string; organizationId: string | null; userId: string; provider: string; subscriptionId: number | null; paymentId: number | null;
+        invoiceId: string | null; planCode: string | null; amount: number | null; currency: string | null;
+        principal: { brand: string | null; last4: string | null } | null; backup: { brand: string | null; last4: string | null };
+        reason: string | null; context: EventContext;
+    };
     // The billing details of an owner changed (audited: the names of the fields, never their values)
     "billing_details.updated": { ownerId: string; organizationId: string | null; userId: string; fields: string[]; context: EventContext };
     // A receipt was issued for a succeeded payment (published after the commit; it e-mails the PDF when PAYMENTS.RECEIPTS.EMAIL is true)
@@ -254,6 +265,21 @@ export interface CreditCatalogEventPayload {
 }
 
 /** What the payment events carry (ids and amounts, never card or personal data). */
+/** 2.1x. The payload of the events of a saved payment method. */
+export interface PaymentMethodEventPayload {
+    paymentMethodId: number;
+    ownerId: string;
+    organizationId: string | null;
+    userId: string;
+    provider: string;
+    type: "card" | "wallet";
+    brand: string | null;
+    last4: string | null;
+    wallet: "apple_pay" | "google_pay" | null;
+    role: "principal" | "backup" | null;
+    context: EventContext;
+}
+
 export interface PaymentEventPayload {
     paymentId: number;
     reference: string;

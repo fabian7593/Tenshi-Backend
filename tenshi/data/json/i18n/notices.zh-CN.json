@@ -119,5 +119,11 @@
     "suspended.subject": "{name} 已停用",
     "suspended.message": "平台已停用公司 {name}。在重新启用之前，任何人都无法进入，扣费也会暂停。所有数据均已保留。原因：{reason}",
     "reactivated.subject": "{name} 已重新启用",
-    "reactivated.message": "公司 {name} 已重新启用：所有人都可以再次进入，扣费照常进行，停用期间的已付费天数也已补回。"
+    "reactivated.message": "公司 {name} 已重新启用：所有人都可以再次进入，扣费照常进行，停用期间的已付费天数也已补回。",
+
+    "backupCharged.subject": "您的备用卡已支付您的套餐",
+    "backupCharged.message": "您的 {plan} 套餐在 {principal} 上的扣款被拒绝，因此由 {backup} 支付。请更新您的主要付款方式，以便下次续订顺利完成。",
+    "backupCharged.short": "主卡被拒：已由备用卡支付",
+    "backupCharged.principalCard": "您的主卡",
+    "backupCharged.backupCard": "您的备用卡"
 }

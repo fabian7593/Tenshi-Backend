@@ -142,6 +142,21 @@ curl "http://localhost:3000/me/credits/history?size=10" \
 
 Léelo de abajo (lo más antiguo) hacia arriba (lo más nuevo). La llamada **reservó** 5 créditos (la estimación), luego los **liberó** y después **consumió** 1 (lo que el modelo realmente usó). El saldo pasó de 5000 a 4999. Esta es toda la idea en cuatro filas.
 
+**El pago de una compra (2.1x).** Cada fila trae `payment`: `null`, salvo una fila `purchase` (un paquete comprado), que trae el pago con que se compró, para que el historial diga "comprado con la Visa terminada en 4242" y abra su recibo sin otra petición por fila (toda la página se lee en una consulta):
+
+```json
+{ "id": 1290, "type": "purchase", "amount": 500, "reference": "payment:812", "action": null,
+  "payment": { "id": 812, "reference": "pay_8f2c...", "amount": 150, "amount_display": "1.50", "currency": "USD", "status": "succeeded",
+               "method": { "type": "card", "brand": "visa", "last4": "4242" }, "receipt_id": 77 } }
+```
+
+| Campo | Qué es |
+|---|---|
+| `amount`, `currency` | Unidades menores y el código ISO, como en `GET /me/payments` (`150` + `USD` = 1,50 dólares). `amount_display` es el texto que escribe `/me/payments` (`"1.50"`). |
+| `status` | El pago hoy: una compra reembolsada dice `refunded` o `partially_refunded`. |
+| `method` | La tarjeta o billetera que pagó (`type` `card` o `wallet`, `brand`, `last4`), con la misma forma que `subscription.payment_method`; `null` cuando el proveedor no lo dijo (una transferencia). |
+| `receipt_id` | El id que reciben `GET /me/receipts/get?id=` y `GET /me/receipts/pdf?id=`. `null` sin recibo, y cuando quien mira no puede leer los recibos (multi-tenant: sin `organization.billing`). La billetera del admin lo muestra siempre (`GET /payments/{id}/receipt`). |
+
 Otras rutas del módulo (el admin también las gestiona con el CRUD de siempre: `/credit_pack/*`, `/ai_credit_rate/*`):
 
 | Ruta | Quién | Qué |

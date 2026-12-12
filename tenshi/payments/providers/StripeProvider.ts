@@ -7,6 +7,7 @@ import {
     CreatePaymentInput, PaymentCapabilities, PaymentLookup, PaymentMethodSummary, PaymentStatus, ProviderPaymentLookup, ProviderPaymentResult, ProviderPaymentState,
     ChangeRecurringInput, ChangeRecurringResult, ProviderPublicConfig, ResumeRecurringResult,
     ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, WebhookRequest,
+    SavedAtProvider, SavedMethodDetails, SetupConfirmInput, SetupConfirmResult, SetupStartInput, SetupStartResult,
 } from "tenshi/payments/PaymentTypes";
 
 /*
@@ -100,6 +101,37 @@ export function cardSummaryOf(method: unknown): PaymentMethodSummary | null {
     const card = (method as any)?.card;
     if (!card || typeof card.last4 !== "string" || !/^\d{4}$/.test(card.last4)) return null;
     return { brand: typeof card.brand === "string" && card.brand !== "" ? card.brand.slice(0, 30) : null, last4: card.last4, type: "card" };
+}
+
+/**
+ * 2.1x. What an EXPANDED card PaymentMethod is: brand, last 4, expiry and the wallet it came from (card.wallet.type "apple_pay" or
+ * "google_pay"; any other wallet counts as a plain card). null when it is not a card.
+ * https://docs.stripe.com/api/payment_methods/object#payment_method_object-card-wallet (read on 2026-12-12)
+ */
+export function savedMethodOf(method: unknown): SavedMethodDetails | null {
+    const summary = cardSummaryOf(method);
+    if (summary === null) return null;
+    const card = (method as any).card;
+    const walletType = String(card?.wallet?.type ?? "");
+    const wallet = walletType === "apple_pay" || walletType === "google_pay" ? walletType : null;
+    const month = Number(card?.exp_month);
+    const year = Number(card?.exp_year);
+    return {
+        type: wallet ? "wallet" : "card", brand: summary.brand, last4: summary.last4, wallet,
+        expMonth: Number.isInteger(month) && month >= 1 && month <= 12 ? month : null,
+        expYear: Number.isInteger(year) && year >= 2000 && year <= 2200 ? year : null,
+    };
+}
+
+/**
+ * 2.1x. An EXPANDED card PaymentMethod that a customer keeps at Stripe (the default_payment_method of a subscription, the card of a
+ * renewal), as a saved method: its id, its customer and its details. null when it is not expanded or not a card.
+ */
+export function savedAtStripeOf(method: unknown, customer: unknown = null): SavedAtProvider | null {
+    const ref = idOf(method);
+    const details = savedMethodOf(method);
+    if (ref === null || details === null) return null;
+    return { ref, customerRef: idOf((method as any).customer) ?? idOf(customer), details };
 }
 
 /** A whole amount of minor units, or null. */
@@ -298,6 +330,7 @@ export class StripeProvider implements IPaymentProvider {
                 currency: typeof session.currency === "string" ? session.currency.toUpperCase() : null,
                 providerSubscriptionId: idOf(session.subscription),
                 ...(this.sessionMethod(session) ? { paymentMethod: this.sessionMethod(session) } : {}),
+                ...(this.sessionSaved(session) ? { savedMethod: this.sessionSaved(session) } : {}),
             };
         }
         const intent = await this.request("GET", `/v1/payment_intents/${id}?expand[]=payment_method`);
@@ -319,20 +352,31 @@ export class StripeProvider implements IPaymentProvider {
             ?? cardSummaryOf(session?.subscription?.default_payment_method) ?? null;
     }
 
-    /** The card behind an event that carries only ids: one more read of the object, with the method expanded. Best effort: a failure says nothing. */
-    private async methodOfSession(sessionId: string | null): Promise<PaymentMethodSummary | null> {
+    /**
+     * 2.1x. The card a Checkout Session of a subscription leaves at Stripe to charge the next periods: the default_payment_method of its
+     * subscription (Checkout sets it), or the card of its trial setup. A session of one payment keeps no card (no setup_future_usage).
+     */
+    private sessionSaved(session: any): SavedAtProvider | null {
+        if (session?.mode !== "subscription" && session?.mode !== "setup") return null;
+        return savedAtStripeOf(session?.subscription?.default_payment_method, session?.customer)
+            ?? savedAtStripeOf(session?.setup_intent?.payment_method, session?.customer)
+            ?? savedAtStripeOf(session?.payment_intent?.payment_method, session?.customer);
+    }
+
+    /** The object behind an event that carries only ids: one more read, with the method expanded. Best effort: a failure says nothing. */
+    private async readSession(sessionId: string | null): Promise<any> {
         if (!sessionId) return null;
         try {
-            return this.sessionMethod(await this.request("GET", `/v1/checkout/sessions/${encodeURIComponent(sessionId)}?${SESSION_EXPAND}`));
+            return await this.request("GET", `/v1/checkout/sessions/${encodeURIComponent(sessionId)}?${SESSION_EXPAND}`);
         } catch {
             return null;
         }
     }
 
-    private async methodOfIntent(intentId: string | null): Promise<PaymentMethodSummary | null> {
+    private async readIntent(intentId: string | null): Promise<any> {
         if (!intentId) return null;
         try {
-            return cardSummaryOf((await this.request("GET", `/v1/payment_intents/${encodeURIComponent(intentId)}?expand[]=payment_method`)).payment_method);
+            return await this.request("GET", `/v1/payment_intents/${encodeURIComponent(intentId)}?expand[]=payment_method`);
         } catch {
             return null;
         }
@@ -444,6 +488,107 @@ export class StripeProvider implements IPaymentProvider {
         const answer = await this.request("GET", `/v1/refunds?payment_intent=${encodeURIComponent(paymentIntent)}&limit=100`);
         const refund = (Array.isArray(answer.data) ? answer.data : []).find((item: any) => item?.metadata?.tenshi_refund_key === lookup.idempotencyKey);
         return refund ? { found: true, ...this.refundResult(refund) } : { found: false };
+    }
+
+    //*************************************** */
+    //   2.1x: the saved payment methods
+    //*************************************** */
+
+    /**
+     * The customer the new method belongs to: the one Tenshi already knows for this owner, else the customer of the subscription
+     * Stripe renews (its default_payment_method can only be a method of that customer), else a new customer with the email.
+     */
+    private async customerFor(input: SetupStartInput): Promise<string> {
+        if (input.providerCustomerRef) return input.providerCustomerRef;
+        if (input.providerSubscriptionId) {
+            const subscription = await this.request("GET", `/v1/subscriptions/${encodeURIComponent(input.providerSubscriptionId)}`);
+            const customer = idOf(subscription?.customer);
+            if (customer) return customer;
+        }
+        const form: Record<string, string> = { "metadata[tenshi_user_id]": input.customer.id };
+        if (input.customer.email) form.email = input.customer.email;
+        const created = await this.request("POST", "/v1/customers", form, `${input.idempotencyKey}:customer`);
+        const id = idOf(created);
+        if (!id) throw new PaymentError("provider_unavailable", "Stripe did not answer the id of the new customer");
+        return id;
+    }
+
+    /**
+     * A SetupIntent with usage off_session (the method can be charged later without the customer), kept to cards: Apple Pay and
+     * Google Pay are card methods at Stripe, so the Payment Element and the Express Checkout Element offer them too. Nothing is charged.
+     * https://docs.stripe.com/api/setup_intents/create (read on 2026-12-12)
+     */
+    async startSetup(input: SetupStartInput): Promise<SetupStartResult> {
+        const customer = await this.customerFor(input);
+        const intent = await this.request("POST", "/v1/setup_intents", {
+            customer, usage: "off_session", [this.cardOnlyField()]: "card",
+            "metadata[tenshi_payment_method_id]": String(input.methodId),
+        }, input.idempotencyKey);
+        if (typeof intent?.id !== "string" || typeof intent?.client_secret !== "string") {
+            throw new PaymentError("provider_unavailable", "Stripe did not answer the SetupIntent as expected");
+        }
+        return {
+            setupRef: intent.id, providerCustomerRef: customer,
+            nextAction: { type: "embedded", provider: this.name, client_secret: intent.client_secret, publishable_key: String(this.settings.PUBLISHABLE_KEY ?? "") || null },
+        };
+    }
+
+    /** Reads the SetupIntent with its PaymentMethod expanded: succeeded = saved; canceled = refused; anything else is still pending. */
+    async confirmSetup(input: SetupConfirmInput): Promise<SetupConfirmResult> {
+        if (!input.setupRef) return { status: "pending" };
+        const intent = await this.request("GET", `/v1/setup_intents/${encodeURIComponent(input.setupRef)}?expand[]=payment_method`);
+        const status = String(intent?.status ?? "");
+        if (status === "canceled") return { status: "failed", reason: String(intent?.cancellation_reason ?? "setup_canceled").slice(0, 100) };
+        if (status !== "succeeded") return { status: "pending" };
+        const ref = idOf(intent.payment_method);
+        const details = savedMethodOf(intent.payment_method);
+        if (!ref || !details) return { status: "failed", reason: "not_a_card" };
+        return { status: "saved", paymentMethodRef: ref, providerCustomerRef: idOf(intent.customer) ?? input.providerCustomerRef, details };
+    }
+
+    /** Detaches the method from its customer (POST /v1/payment_methods/:id/detach): Stripe cannot charge it again. One it does not have is a success. */
+    async removePaymentMethod(paymentMethodRef: string): Promise<void> {
+        try {
+            await this.request("POST", `/v1/payment_methods/${encodeURIComponent(paymentMethodRef)}/detach`, {});
+        } catch (error) {
+            if (isNotAtProvider(error)) return;
+            throw error;
+        }
+    }
+
+    /** The method the subscription charges from its next invoice on (POST /v1/subscriptions/:id default_payment_method). */
+    async setDefaultPaymentMethod(providerSubscriptionId: string, paymentMethodRef: string): Promise<void> {
+        await this.request("POST", `/v1/subscriptions/${encodeURIComponent(providerSubscriptionId)}`, { default_payment_method: paymentMethodRef });
+    }
+
+    /**
+     * Pays an open invoice with the backup method (POST /v1/invoices/:id/pay with payment_method and off_session). A clear refusal of
+     * Stripe (a 402 card_declined) is "failed"; a lost answer goes up (the caller does not try again with the same key twice).
+     * https://docs.stripe.com/api/invoices/pay (read on 2026-12-12)
+     */
+    async payInvoice(invoiceId: string, paymentMethodRef: string, idempotencyKey: string): Promise<{ status: "paid" | "failed"; reason: string | null }> {
+        try {
+            const invoice = await this.request("POST", `/v1/invoices/${encodeURIComponent(invoiceId)}/pay`,
+                { payment_method: paymentMethodRef, off_session: "true" }, idempotencyKey);
+            return String(invoice?.status) === "paid" ? { status: "paid", reason: null } : { status: "failed", reason: `invoice_${String(invoice?.status ?? "unknown").slice(0, 30)}` };
+        } catch (error) {
+            if (error instanceof PaymentError && error.code === "provider_error") return { status: "failed", reason: "card_declined" };
+            throw error;
+        }
+    }
+
+    /**
+     * 2.1x. Registers a domain where the web shows Apple Pay and Google Pay (POST /v1/payment_method_domains): Stripe verifies it
+     * and the wallets appear there. A domain it already has answers its registration again (it is the same).
+     * https://docs.stripe.com/api/payment_method_domains/create (read on 2026-12-12)
+     */
+    async registerDomain(domain: string): Promise<{ id: string | null; applePay: string | null; googlePay: string | null }> {
+        const answer = await this.request("POST", "/v1/payment_method_domains", { domain_name: domain, enabled: "true" }, `tenshi-domain:${domain}`);
+        return {
+            id: idOf(answer),
+            applePay: typeof answer?.apple_pay?.status === "string" ? answer.apple_pay.status : null,
+            googlePay: typeof answer?.google_pay?.status === "string" ? answer.google_pay.status : null,
+        };
     }
 
     /**
@@ -584,13 +729,33 @@ export class StripeProvider implements IPaymentProvider {
         if (eventId === "") {
             throw new PaymentError("invalid_request", "The Stripe webhook has no event id");
         }
-        const meaning = this.eventMeaning(eventId, String(event.type ?? ""), event.data?.object ?? {});
+        const object = event.data?.object ?? {};
+        const meaning = this.eventMeaning(eventId, String(event.type ?? ""), object);
         // The webhook carries ids, not the card: the brand and last 4 digits are read once, when the payment is paid
         if (meaning.kind === "payment" && meaning.status === "succeeded") {
-            const type = String(event.type ?? "");
-            const method = type.startsWith("checkout.session.") ? await this.methodOfSession(meaning.providerPaymentId ?? null)
-                : await this.methodOfIntent(meaning.providerPaymentId ?? null);
-            if (method) meaning.paymentMethod = method;
+            if (String(event.type ?? "").startsWith("checkout.session.")) {
+                const session = await this.readSession(meaning.providerPaymentId ?? null);
+                const method = session ? this.sessionMethod(session) : null;
+                const saved = session ? this.sessionSaved(session) : null;
+                if (method) meaning.paymentMethod = method;
+                // 2.1x: the card the subscription charges from now on, as a saved method
+                if (saved) meaning.savedMethod = saved;
+            } else {
+                const intent = await this.readIntent(meaning.providerPaymentId ?? null);
+                const method = cardSummaryOf(intent?.payment_method);
+                if (method) meaning.paymentMethod = method;
+                // 2.1x: a card the payment kept for later charges (setup_future_usage; Tenshi does not ask it, a project may)
+                const saved = intent?.setup_future_usage ? savedAtStripeOf(intent.payment_method, intent.customer) : null;
+                if (saved) meaning.savedMethod = saved;
+            }
+        }
+        // 2.1x: the card a renewal was charged to (the PaymentIntent of the invoice), as a saved method. An invoice that does not name its
+        // PaymentIntent (newer API versions list it in invoice.payments) is read from there; one that names none is left alone
+        if (meaning.kind === "subscription_renewed") {
+            const intentId = idOf(object.payment_intent) ?? idOf(object.payments?.data?.[0]?.payment?.payment_intent);
+            const intent = intentId ? await this.readIntent(intentId) : null;
+            const saved = intent ? savedAtStripeOf(intent.payment_method, intent.customer ?? object.customer) : null;
+            if (saved) meaning.savedMethod = saved;
         }
         return [meaning];
     }

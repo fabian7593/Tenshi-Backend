@@ -29,12 +29,13 @@ import { createApiKey, listApiKeys, revokeApiKey } from './ApiKeys';
         config              check (the configuration of an environment, for CI/CD: names only), set and get (keys that are not secrets)
         plans               apply, export: plans, prices, coupons, packs of credits and prices per action, from a file
         email preview       every email with sample data, light and dark, in a folder with an index.html
+        payments            stripe-domain: registers a domain at Stripe for Apple Pay and Google Pay
         apikey              create, list, revoke: one API key for the web and one for each mobile app
         map                 .tenshi/map.md: the project in a few lines for an LLM
 
     The commands that already existed as scripts of package.json are run from here (nothing is written twice): module,
     migrate, contract, config, plans, roles:import, tenancy and embeddings:download call them. npm keeps the flags it knows: write
-    them after "--" (npm run tenshi generate module Order -- --tenant).
+    them after "--" (npm run tenshi generate module Order -- --tenant). payments stripe-domain calls its script too.
 */
 
 /** The commands, with what each one does (the text of --help and what the tests of the skills check). */
@@ -59,6 +60,7 @@ export const COMMANDS: ReadonlyArray<{ usage: string; text: string }> = [
     { usage: 'config get [--env=<name>] KEY [KEY...]', text: 'Show the value of a key or of a whole group (TENANCY), without its secrets' },
     { usage: 'plans apply --file=<plans.json> [--dry-run]', text: 'Create and update the plans, prices, limits, coupons, packs of credits and credit prices per action of a file. Twice gives the same; a plan is never deleted (automation/specs/plans.example.json)' },
     { usage: 'plans export [--file=<plans.json>]', text: 'Write that file from the database, to edit it and apply it' },
+    { usage: 'payments stripe-domain <host>', text: 'Register a domain at Stripe (POST /v1/payment_method_domains) so Apple Pay and Google Pay show there: the domain of the web, or of a company (a verified custom domain is registered by itself). Stripe must be on; no database' },
     { usage: 'email preview [--out=<folder>] [--lang=en,es]', text: 'Write every email with sample data, in every language, light and dark, with an index.html (default folder ./.tenshi/email-preview). No database, no network' },
     { usage: 'apikey create --name=<name> [--id=<id>] | list | revoke <id>', text: 'The API keys of SERVER.API_KEYS: create prints the key ONCE on your terminal and saves only its hash; revoke turns one off without touching the others' },
     { usage: 'map [--check]', text: 'Write .tenshi/map.md and .tenshi/map.json: the modules, routes with their permission, events, tables and tests (an LLM reads it instead of the code). --check only compares' },
@@ -83,6 +85,7 @@ const DELEGATED: Record<string, { script: (sub: string) => string; subs: string[
     config: { script: sub => `config:${sub}`, subs: ['check', 'set', 'get'] },
     plans: { script: sub => `plans:${sub}`, subs: ['apply', 'export'] },
     email: { script: sub => `email:${sub}`, subs: ['preview'] },
+    payments: { script: sub => `payments:${sub}`, subs: ['stripe-domain'] },
 };
 
 /** What the CLI needs from the outside (a test gives its own). */

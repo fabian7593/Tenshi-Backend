@@ -121,6 +121,17 @@ const AUDITED: { [K in TenshiEventName]?: (event: TenshiEventMap[K]) => Omit<Aud
     "consent.granted": (event) => ({ entity: "Consent", entityId: event.userId, actorId: event.userId,
                                      changes: { type: event.type, version: event.version } }),
     "consent.revoked": (event) => ({ entity: "Consent", entityId: event.userId, actorId: event.userId, changes: { type: event.type } }),
+    // 2.1x (module payments): the saved payment methods, by their brand and last 4 (never a ref of the provider)
+    "payment_method.added": (event) => ({ entity: "PaymentMethod", entityId: event.paymentMethodId,
+                                          changes: { owner_id: event.ownerId, provider: event.provider, type: event.type, brand: event.brand, last4: event.last4,
+                                                     wallet: event.wallet, role: event.role, via: event.via } }),
+    "payment_method.removed": (event) => ({ entity: "PaymentMethod", entityId: event.paymentMethodId,
+                                            changes: { owner_id: event.ownerId, provider: event.provider, brand: event.brand, last4: event.last4, role: event.role } }),
+    "payment_method.role_changed": (event) => ({ entity: "PaymentMethod", entityId: event.paymentMethodId,
+                                                 changes: { owner_id: event.ownerId, brand: event.brand, last4: event.last4, role: { from: event.from, to: event.to } } }),
+    "payment_method.backup_charged": (event) => ({ entity: "Subscription", entityId: event.subscriptionId,
+                                                   changes: { owner_id: event.ownerId, provider: event.provider, payment_id: event.paymentId, invoice_id: event.invoiceId,
+                                                              principal: event.principal, backup: event.backup, reason: event.reason } }),
 };
 
 /**

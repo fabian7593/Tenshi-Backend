@@ -119,5 +119,11 @@
     "suspended.subject": "{name} の利用が停止されました",
     "suspended.message": "プラットフォームにより、会社「{name}」の利用が停止されました。再開されるまで誰もアクセスできず、その間は請求も一時停止されます。データは削除されていません。理由：{reason}",
     "reactivated.subject": "{name} の利用が再開されました",
-    "reactivated.message": "会社「{name}」の利用が再開され、全員が再びアクセスできるようになりました。請求もこれまでどおりに戻り、停止中だった支払い済みの日数は利用期間に加算されます。"
+    "reactivated.message": "会社「{name}」の利用が再開され、全員が再びアクセスできるようになりました。請求もこれまでどおりに戻り、停止中だった支払い済みの日数は利用期間に加算されます。",
+
+    "backupCharged.subject": "予備のカードでプランが支払われました",
+    "backupCharged.message": "{plan} プランの {principal} への請求が拒否されたため、{backup} で支払われました。次回の更新が通るように、メインの支払い方法を更新してください。",
+    "backupCharged.short": "メインのカードが拒否され、予備のカードで支払われました",
+    "backupCharged.principalCard": "メインのカード",
+    "backupCharged.backupCard": "予備のカード"
 }

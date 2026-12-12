@@ -18,6 +18,8 @@ export async function deleteBillingRecordsOf(ds: DataSource, users: string[] | s
     }
     await ds.query(`DELETE FROM billing_trials WHERE ${byUser.sql}`, byUser.params);
     await ds.query(`DELETE FROM coupon_redemptions WHERE ${byUser.sql}`, byUser.params);
+    // 2.1x: the cards a checkout or a test saved for these users
+    await ds.query(`DELETE FROM payment_methods WHERE ${byUser.sql}`, byUser.params);
 }
 
 /**

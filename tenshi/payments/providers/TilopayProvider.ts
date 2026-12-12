@@ -6,6 +6,7 @@ import { IPaymentProvider, PaymentProviderOptions } from "tenshi/payments/provid
 import {
     CreatePaymentInput, PaymentCapabilities, PaymentLookup, ProviderPaymentLookup, ProviderPaymentResult, ProviderPaymentState,
     ProviderRefundLookup, ProviderRefundResult, ProviderWebhookEvent, RefundInput, RefundLookup, SetupReturnInput, WebhookRequest,
+    PaymentCustomer, SetupConfirmInput, SetupConfirmResult, SetupStartInput, SetupStartResult,
 } from "tenshi/payments/PaymentTypes";
 
 /*
@@ -223,23 +224,49 @@ export class TilopayProvider implements IPaymentProvider {
 
     /** The hosted page that saves the card (processTokenize). Nothing is charged here: the charge is made when the customer is back. */
     private async createTokenizePage(input: CreatePaymentInput): Promise<ProviderPaymentResult> {
-        if (!input.customer.email) {
+        return { providerPaymentId: input.reference, status: "pending", nextAction: { type: "redirect", url: await this.tokenizePageUrl(input.returnUrl, input.customer) } };
+    }
+
+    /** The address of the page of Tilopay that saves a card of [customer] and comes back to [returnUrl] (processTokenize). */
+    private async tokenizePageUrl(returnUrl: string, customer: PaymentCustomer): Promise<string> {
+        if (!customer.email) {
             throw new PaymentError("invalid_request", "Tilopay needs the customer's email to save a card: the account has none");
         }
         const setting = (key: string) => String(this.settings[key] ?? "");
         const answer = await this.post("/api/v1/processTokenize", {
-            redirect: input.returnUrl,
+            redirect: returnUrl,
             key: this.apiKey(),
-            email: input.customer.email,
+            email: customer.email,
             language: setting("LANGUAGE").toLowerCase() === "en" ? "en" : "es",
-            firstname: input.customer.firstName || setting("BILL_TO_FIRST_NAME") || "Customer",
-            lastname: input.customer.lastName || setting("BILL_TO_LAST_NAME") || "Account",
+            firstname: customer.firstName || setting("BILL_TO_FIRST_NAME") || "Customer",
+            lastname: customer.lastName || setting("BILL_TO_LAST_NAME") || "Account",
             token_version: "v2",
         }, await this.apiToken());
         if (String(answer.type) !== "100" || typeof answer.url !== "string" || answer.url === "") {
             throw new PaymentError("provider_error", `Tilopay did not create the page that saves the card (type ${String(answer.type ?? "?").slice(0, 10)})`);
         }
-        return { providerPaymentId: input.reference, status: "pending", nextAction: { type: "redirect", url: answer.url } };
+        return answer.url;
+    }
+
+    /** 2.1x. Saving a card without charging (POST /me/payment_methods): the same page of Tilopay; the return carries the token. */
+    async startSetup(input: SetupStartInput): Promise<SetupStartResult> {
+        return { setupRef: null, providerCustomerRef: null, nextAction: { type: "redirect", url: await this.tokenizePageUrl(input.returnUrl, input.customer), provider: this.name } };
+    }
+
+    /** 2.1x. The query of the return: code "1" with a token is a saved card (kept as "<token>|<email>"), another code a refusal. */
+    async confirmSetup(input: SetupConfirmInput): Promise<SetupConfirmResult> {
+        const token = String(input.params.token ?? "").trim();
+        const code = String(input.params.code ?? "").trim();
+        if (code !== "" && code !== "1") return { status: "failed", reason: `tokenize_code_${code.slice(0, 20)}` };
+        if (token === "" || code !== "1") return { status: "pending" };
+        if (!input.customer.email) throw new PaymentError("invalid_request", "Tilopay needs the customer's email to keep the saved card");
+        const paymentMethodRef = `${token}|${input.customer.email}`;
+        if (paymentMethodRef.length > 255) throw new PaymentError("invalid_request", "The token and the email of the card do not fit in 255 characters");
+        const method = this.methodOf(input.params);
+        return {
+            status: "saved", paymentMethodRef, providerCustomerRef: null,
+            details: { type: "card", brand: method?.brand ?? null, last4: method?.last4 ?? null, expMonth: null, expYear: null, wallet: null },
+        };
     }
 
     /** "<token>|<email>" (what Tenshi keeps) as the two values Tilopay asks for together. */

@@ -256,7 +256,7 @@ function paymentProblems(config: AppConfig): string[] {
     if (providers.FAKE?.ENABLED === true) {
         problems.push("PAYMENTS.PROVIDERS.FAKE.ENABLED is true: the fake provider charges nothing (development and tests only)");
     }
-    for (const key of ["RETURN_URL", "CANCEL_URL"] as const) {
+    for (const key of ["RETURN_URL", "CANCEL_URL", "METHODS_RETURN_URL"] as const) {
         const value = String(config.PAYMENTS[key] ?? "");
         if (value !== "" && !isHttps(value)) problems.push(`PAYMENTS.${key} must be an https address`);
     }

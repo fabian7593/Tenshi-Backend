@@ -15,6 +15,10 @@ import { PaymentWebhookService } from "tenshi/payments/PaymentWebhookService";
 import { PaymentFlow, ProviderPaymentState } from "tenshi/payments/PaymentTypes";
 import { languageOfUser } from "tenshi/i18n/PersonLanguage";
 import { textIn } from "tenshi/i18n/Translations";
+import { eventBus } from "tenshi/events/EventBus";
+import { systemContext } from "tenshi/events/EventContext";
+import { parseMetadata } from "tenshi/payments/PaymentMetadata";
+import { PaymentMethodService, summaryOf } from "tenshi/payments/PaymentMethodService";
 
 /*
     The scheduled work of the payments:
@@ -59,7 +63,8 @@ export interface ReconcileResult {
 
 export class PaymentMaintenance {
     constructor(private readonly service: PaymentService, private readonly coupons: CouponService = new CouponService(),
-                private readonly webhooks: PaymentWebhookService = new PaymentWebhookService(service)) {}
+                private readonly webhooks: PaymentWebhookService = new PaymentWebhookService(service),
+                private readonly methods: PaymentMethodService | null = null) {}
 
     async reconcile(now: Date = new Date()): Promise<ReconcileResult> {
         const config = ConfigManager.getInstance().getConfig().PAYMENTS;
@@ -200,14 +205,29 @@ export class PaymentMaintenance {
         if (amount <= 0) return;
         const owner = ownerOfSubscription(subscription);
         const periodEnd = new Date(subscription.current_period_end).toISOString();
+        // 2.1x: the backup of the owner, tried once when the principal is declined
+        const backup = this.methods ? await this.methods.backupFor(subscription, now) : null;
+        const principal = this.methods ? await this.methods.principalOf(owner.ownerId) : null;
         await this.service.startPayment({
             userId: subscription.user_id, customer: { id: subscription.user_id, email: null },
             amount, currency: price.currency, description: `${textIn(plan, await languageOfUser(subscription.user_id)).name} renewal`,
             provider: subscription.provider, flow: "direct", purpose: "renewal", planCode: next.planCode, priceId: price.id, quantity: next.quantity,
             organizationId: owner.tenantId, couponRedemptionId: next.redemptionId, discountAmount: discount,
             subscriptionId: subscription.id, paymentMethodToken: subscription.payment_method_ref, offSession: true,
+            backupPaymentMethodToken: backup?.provider_ref ?? null, backupPaymentMethod: backup ? summaryOf(backup) : null,
             // A retry of a past_due subscription (B9) has its own key: renewal_attempts is the number of the retry
             idempotencyKey: `renewal:${subscription.id}:${periodEnd}${Number(subscription.renewal_attempts) > 0 ? `:r${subscription.renewal_attempts}` : ""}`,
+        }).then(async (started) => {
+            const kept = parseMetadata(started.payment.metadata);
+            if (!started.created || started.payment.status !== "succeeded" || kept.paid_with_backup !== true || !backup) return;
+            // The owner is told that the principal failed and the backup paid (the notice and the audit)
+            await eventBus.publish("payment_method.backup_charged", {
+                ownerId: owner.ownerId, organizationId: owner.tenantId, userId: subscription.user_id, provider: subscription.provider as string,
+                subscriptionId: subscription.id, paymentId: started.payment.id, invoiceId: null, planCode: next.planCode, amount, currency: price.currency,
+                principal: principal && principal.provider_ref === subscription.payment_method_ref ? { brand: principal.brand, last4: principal.last4 } : null,
+                backup: { brand: backup.brand, last4: backup.last4 }, reason: typeof kept.principal_failure === "string" ? kept.principal_failure : null,
+                context: systemContext(),
+            });
         }).catch(async (error) => {
             // The failed payment already set the subscription past_due; the reason goes to the log
             await insertLogBackend("chargeRenewal", "PaymentMaintenance", `The renewal of subscription ${subscription.id} failed: ${errorText(error)}`,

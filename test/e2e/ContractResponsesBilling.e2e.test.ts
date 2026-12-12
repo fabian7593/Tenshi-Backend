@@ -209,7 +209,7 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
         expect(down.body.data.change.status).toBe('scheduled');
         const waiting = await api().get('/me/subscription').set(as('payer'));
         expect(waiting.body.data.subscription.scheduled_change).toEqual(expect.objectContaining({ price_id: basicPrice, plan_code: basicCode }));
-        expect(waiting.body.data.subscription.payment_method).toEqual({ type: 'card', brand: 'visa', last4: '4242' });
+        expect(waiting.body.data.subscription.payment_method).toEqual({ type: 'card', brand: 'visa', last4: '4242', wallet: null, expired: false });
         fits(waiting.body, '/me/subscription', 'get');
         const undone = await api().post('/me/subscription/change/cancel').set(as('payer'));
         expect(undone.status).toBe(200);
@@ -254,7 +254,7 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
                 resetCapabilitiesCacheForTests();
                 const caps = await api().get('/app/capabilities').set('x-api-key', apiKey);
                 expect(caps.body.data.billing).toEqual({ timezone: config.PLANS.TIMEZONE, trial_payment_method: mode, renewal_notice_days: config.PLANS.RENEWAL_NOTICE_DAYS, paypal_renewal: null, cancel_reasons: [...CANCEL_REASONS],
-                    proof_max_bytes: Math.round(config.PAYMENTS.PROOF_MAX_MB * 1024 * 1024), proof_types: [...PROOF_CONTENT_TYPES] });
+                    proof_max_bytes: Math.round(config.PAYMENTS.PROOF_MAX_MB * 1024 * 1024), proof_types: [...PROOF_CONTENT_TYPES], payment_methods: true, wallets: [] });
                 fits(caps.body, '/app/capabilities', 'get');
                 const who = mode === 'end' ? 'trialend' : 'trialstart';
                 const trial = await api().post('/me/subscription').set(as(who)).set('Idempotency-Key', newKey())

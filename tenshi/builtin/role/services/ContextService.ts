@@ -2,7 +2,7 @@ import ConfigManager from "@TenshiJS/config/ConfigManager";
 import JWTObject from "@TenshiJS/objects/JWTObject";
 import { isUiKey } from "@TenshiJS/rbac/PermissionCatalog";
 import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
-import { roleNameIn } from "@TenshiJS/rbac/RoleTexts";
+import { roleTextIn } from "@TenshiJS/rbac/RoleTexts";
 import { moduleRegistry } from "@TenshiJS/modules/ModuleRegistry";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { organizationSummaryOf } from "@TenshiJS/tenancy/Memberships";
@@ -31,7 +31,8 @@ import { RequiredConsent, missingForAccount } from "@TenshiJS/privacy/RequiredCo
 /** The answer of GET /me/context. */
 export interface SessionContext {
     user: { id: string; email: string; name: string };
-    role: { code: string; name: string | null; level: number; system_key: string | null };
+    /** name and description in the language of the request for the roles Tenshi ships; as written for a role a company made (description null: none) */
+    role: { code: string; name: string | null; description: string | null; level: number; system_key: string | null };
     /**
      * Multi-tenant: the active organization, the role the user has there and, when its closing is scheduled, the moment
      * it closes (closes_at; null: nothing scheduled). null in single mode or with none chosen
@@ -94,6 +95,7 @@ export class ContextService {
         // Roles per company: the role and its permissions are the company's version of it
         const role = await permissions.roleOf(roleCode, organizationId);
         const granted = await permissions.permissionsOf(roleCode, organizationId);
+        const roleText = role === null ? null : roleTextIn(role, language);
         const userId = String(jwt.id);
         const account: any = await this.users.findById(userId, true);
 
@@ -122,7 +124,8 @@ export class ContextService {
                 email: String(account?.email ?? jwt.email ?? ""),
                 name: [account?.first_name, account?.last_name].filter(part => typeof part === "string" && part.trim() !== "").join(" ").trim(),
             },
-            role: { code: roleCode, name: roleNameIn(role, language), level: await permissions.levelOf(roleCode, organizationId), system_key: role?.systemKey ?? null },
+            role: { code: roleCode, name: roleText?.name ?? null, description: roleText?.description ?? null, level: await permissions.levelOf(roleCode, organizationId),
+                    system_key: role?.systemKey ?? null },
             organization,
             agency_access: agencyAccess,
             branding: organizationId === null ? null : await this.branding.appliedOf(organizationId),

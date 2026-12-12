@@ -53,6 +53,8 @@
         "embeddings:download:prod": "node build/tenshi/cli/embeddings.js download",
         "rag:rebuild-fulltext": "ts-node --transpile-only -r tsconfig-paths/register tenshi/cli/rag.ts rebuild-fulltext",
         "rag:rebuild-fulltext:prod": "node build/tenshi/cli/rag.js rebuild-fulltext",
+        "payments:stripe-domain": "ts-node --transpile-only -r tsconfig-paths/register tenshi/cli/payments.ts stripe-domain",
+        "payments:stripe-domain:prod": "node build/tenshi/cli/payments.js stripe-domain",
         "doctor": "ts-node --transpile-only -r tsconfig-paths/register tenshi/cli/doctor.ts",
         "doctor:prod": "node build/tenshi/cli/doctor.js",
         "evals": "ts-node --transpile-only -r tsconfig-paths/register tenshi/cli/evals.ts",

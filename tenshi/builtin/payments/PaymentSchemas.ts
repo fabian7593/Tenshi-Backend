@@ -123,3 +123,46 @@ export const RECEIPT = namedSchema("Receipt", {
         refunded_total: money(),
     },
 });
+
+/** 2.1x. One saved payment method (never a ref of the provider nor a card number). */
+export const PAYMENT_METHOD = namedSchema("PaymentMethod", {
+    type: "object",
+    required: ["id", "provider", "type", "brand", "last4", "exp_month", "exp_year", "wallet", "role", "expired", "expires_soon", "created_date"],
+    properties: {
+        id: integer(),
+        provider: text("stripe, tilopay or fake"),
+        type: { type: "string", enum: ["card", "wallet"], description: "wallet: added from Apple Pay or Google Pay (brand and last4 are the card inside)" },
+        brand: maybeText("visa, mastercard, amex... as the provider says it"),
+        last4: maybeText("The last 4 digits (never more)"),
+        exp_month: { type: ["integer", "null"], description: "1 to 12; null when the provider does not say it (Tilopay)" },
+        exp_year: { type: ["integer", "null"], description: "Four digits; null when the provider does not say it" },
+        wallet: { type: ["string", "null"], enum: ["apple_pay", "google_pay", null] },
+        role: { type: ["string", "null"], enum: ["principal", "backup", null], description: "principal: what the renewals charge; backup: tried once when the principal is declined" },
+        expired: { type: "boolean", description: "The expiry month has passed (computed)" },
+        expires_soon: { type: "boolean", description: "It expires within 30 days (computed; false once expired)" },
+        created_date: maybeDate(),
+    },
+});
+
+/** 2.1x. GET /me/payment_methods (and the answer of PATCH and DELETE). */
+export const PAYMENT_METHOD_LIST = namedSchema("PaymentMethodList", {
+    type: "object",
+    required: ["methods", "providers", "renews_automatically", "renewal_provider"],
+    properties: {
+        methods: { type: "array", items: PAYMENT_METHOD, description: "The principal first, then the backup, then the newest" },
+        providers: { type: "array", items: text(), description: "The providers that can save a method now (POST /me/payment_methods { provider }); empty: none can" },
+        renews_automatically: { type: "boolean", description: "The current plan is charged without the person: its principal cannot be removed then" },
+        renewal_provider: maybeText("The provider of that renewal, or null"),
+    },
+});
+
+/** 2.1x. POST /me/payment_methods: the pending method and what the front end does next. */
+export const PAYMENT_METHOD_STARTED = namedSchema("PaymentMethodStarted", {
+    type: "object",
+    required: ["id", "next_action"],
+    properties: {
+        id: integer("The pending method: POST /me/payment_methods/{id}/confirm when the person finished at the provider"),
+        next_action: { type: "object", required: ["type"], additionalProperties: true,
+                       description: "embedded (Stripe: client_secret of a SetupIntent and publishable_key, for the Payment Element or the Express Checkout Element) or redirect (Tilopay, the fake one: url)" },
+    },
+});

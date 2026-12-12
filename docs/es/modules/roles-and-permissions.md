@@ -214,7 +214,7 @@ flowchart TD
 | `organization` | `organization.update`, `organization.invite`, `organization.member_read`, `organization.member_manage`, `organization.billing`, `ui.organizations`, `role.get_all`, `ai.*`, `rag.*`, `upload.*` |
 | `organization`, solo el dueño | `organization.close`, `organization.transfer` |
 
-`GET /me/context` responde el rol, sus permisos (clave y alcance `all` u `own`) y las claves `ui.*` de la sesión en una sola llamada (la misma fuente que `GET /me/permissions`).
+`GET /me/context` responde el rol, sus permisos (clave y alcance `all` u `own`) y las claves `ui.*` de la sesión en una sola llamada (la misma fuente que `GET /me/permissions`). Su `role` trae `code`, `name`, `description` (2.1x), `level` y `system_key`: `name` y `description` llegan en el idioma de `Accept-Language` para los roles que trae Tenshi, y tal como se escribieron para un rol que creó una empresa; `description` es `null` cuando el rol no tiene, y entonces la web escribe su propio texto (el menú de la cuenta y el perfil lo usan para explicar el rol).
 
 
 ### 3.1 Nombres para las personas (2.1i)
