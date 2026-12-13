@@ -61,6 +61,11 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - Attachments of a conversation: `POST /ai/conversations` (a new empty one), `POST`/`GET /ai/conversations/{id}/attachments`, `DELETE .../attachments/{attachmentId}` and `.../save` (moves it to the sources). Only that conversation reads them, they never count in the limits, and they are deleted with it and with the account. `AI.CHAT.MAX_ATTACHMENTS` (5).
   - Plan limits `rag.documents` and `rag.storage_mb` (`402` with reason `rag_limit`), counted as they are now in both modes (`GET /me/usage`), and `GET /rag/limits?chars=` with what is used, the limits of one file and what indexing a text costs.
   - The refusals of the RAG answer the same in the AI routes; `registerLiveUsage` takes `{ everyMode: true }` for a stock a person has too.
+- **Useful / not useful (3.1.10).** ([AI and agents](docs/en/modules/ai-and-agents.md))
+  - `PUT` and `DELETE /ai/conversations/{id}/messages/{messageId}/feedback`: the owner of a conversation says whether an answer was useful; when it was not, a reason of `AI.FEEDBACK.REASONS` (`GET /ai/feedback/options`), and a comment if they want. New table `ai_feedback` (migration `AiFeedback`), one vote per person and answer.
+  - Each answer keeps its provider, level, prompt and prompt version (`ai_messages`), and each vote copies them. The answer of `POST /ai/chat` has `message_id`; `GET /ai/conversations/{id}` gives each message its `id` and my vote.
+  - `GET /ai/feedback/summary` counts the useful answers by day, reason, level, model or prompt version, with the scopes of the usage; `GET /ai/feedback` lists the votes with their comments for the platform. `GET /ai/usage/summary` takes `group_by=prompt` (the platform).
+  - Privacy: the export has the votes; deleting a conversation or the account deletes them.
 
 ## [2.1.0] - 2026-11-30
 

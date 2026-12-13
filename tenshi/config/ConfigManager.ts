@@ -886,6 +886,11 @@ export interface AIConfig {
     /** MAX_ATTACHMENTS (3.1.9): the files one conversation keeps at a time (0 = no attachments) */
     CHAT: { HISTORY_MESSAGES: number; MAX_ATTACHMENTS: number };
     /**
+     * 3.1.10, useful / not useful: the reasons a person may pick for an answer that was not useful (keys: the web
+     * translates them; one it does not know is shown as written) and the longest comment
+     */
+    FEEDBACK: { REASONS: string[]; MAX_COMMENT_CHARS: number };
+    /**
      * Bounds of the agents: rounds of a writer/reviewer loop, steps of a tool loop. F1, the runs of
      * agents (jobs of the durable queue): STUCK_MINUTES without progress and nobody working on it
      * pauses a run ("stalled"); GET /ai/runs/:id/events reads the run every EVENTS_POLL_MS and
@@ -1855,6 +1860,7 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
     const rateLimit = objectOrEmpty(ai.RATE_LIMIT);
     const limits = objectOrEmpty(ai.LIMITS);
     const chat = objectOrEmpty(ai.CHAT);
+    const feedback = objectOrEmpty(ai.FEEDBACK);
     const agents = objectOrEmpty(ai.AGENTS);
     const rag = objectOrEmpty(ai.RAG);
     const temperature = Number(ai.TEMPERATURE);
@@ -1894,6 +1900,10 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
         CHAT: {
             HISTORY_MESSAGES: nonNegativeNumber(chat.HISTORY_MESSAGES, 20),
             MAX_ATTACHMENTS: Math.floor(nonNegativeNumber(chat.MAX_ATTACHMENTS, 5)),
+        },
+        FEEDBACK: {
+            REASONS: feedbackReasons(feedback.REASONS),
+            MAX_COMMENT_CHARS: Math.floor(positiveNumber(feedback.MAX_COMMENT_CHARS, 1000)),
         },
         AGENTS: {
             MAX_ROUNDS: positiveNumber(agents.MAX_ROUNDS, 3),
@@ -2085,6 +2095,19 @@ function addMissingEntries(list: string[], entries: ReadonlyArray<string>): void
 }
 
 /** A list of texts (a JSON array, or one text with commas from an environment variable). */
+/** 3.1.10: the reasons of a "not useful" when AI.FEEDBACK.REASONS does not say them. */
+export const DEFAULT_FEEDBACK_REASONS: ReadonlyArray<string> = ["incorrect", "incomplete", "ignored_instructions", "wrong_sources", "too_long", "unsafe", "other"];
+
+/**
+ * AI.FEEDBACK.REASONS: keys of lowercase letters, digits and "_" (at most 30, starting with a letter), without repeats.
+ * A key that is not one is left out; none left, the default list.
+ */
+function feedbackReasons(value: unknown): string[] {
+    const reasons = [...new Set(textList(value, DEFAULT_FEEDBACK_REASONS).map(reason => reason.toLowerCase()))]
+        .filter(reason => /^[a-z][a-z0-9_]{0,29}$/.test(reason));
+    return reasons.length > 0 ? reasons : [...DEFAULT_FEEDBACK_REASONS];
+}
+
 function textList(value: unknown, fallback: ReadonlyArray<string>): string[] {
     if (Array.isArray(value)) return value.map(item => String(item).trim()).filter(item => item !== "");
     if (typeof value === "string") return value.split(",").map(item => item.trim()).filter(item => item !== "");

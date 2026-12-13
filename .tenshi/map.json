@@ -2452,6 +2452,7 @@
           "tenshi/builtin/ai/services/AIAttachmentsService.ts",
           "tenshi/builtin/ai/services/AIBasicService.ts",
           "tenshi/builtin/ai/services/AIChatService.ts",
+          "tenshi/builtin/ai/services/AIFeedbackService.ts",
           "tenshi/builtin/ai/services/AIRecordsService.ts",
           "tenshi/builtin/ai/services/AIRunService.ts"
         ]
@@ -2695,6 +2696,7 @@
           "tenshi/builtin/ai/services/AIAttachmentsService.ts",
           "tenshi/builtin/ai/services/AIBasicService.ts",
           "tenshi/builtin/ai/services/AIChatService.ts",
+          "tenshi/builtin/ai/services/AIFeedbackService.ts",
           "tenshi/builtin/ai/services/AIRecordsService.ts",
           "tenshi/builtin/ai/services/AIRunService.ts"
         ]
@@ -2751,8 +2753,33 @@
           "access": "role:AI"
         },
         {
+          "method": "DELETE",
+          "path": "/ai/conversations/{id}/messages/{messageId}/feedback",
+          "access": "role:AI"
+        },
+        {
+          "method": "PUT",
+          "path": "/ai/conversations/{id}/messages/{messageId}/feedback",
+          "access": "role:AI"
+        },
+        {
           "method": "POST",
           "path": "/ai/embed",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/feedback",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/feedback/options",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/feedback/summary",
           "access": "role:AI"
         },
         {
@@ -2825,6 +2852,7 @@
       ],
       "tables": [
         "ai_conversations",
+        "ai_feedback",
         "ai_messages",
         "ai_run_steps",
         "ai_runs",

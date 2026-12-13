@@ -223,7 +223,7 @@ GET /ai/usage/summary?scope=organization&group_by=user&from=2026-12-01&to=2026-1
 | Parameter | Values | Default |
 |---|---|---|
 | `scope` | `mine` (my calls; in multi-tenant mode, in the active organization), `organization` (every person of the active organization; needs `ai.usage_organization`), `platform` (every organization; super admin only) | `mine` |
-| `group_by` | `day`, `purpose`, `profile`, `tier` (3.1.4), `user`, `model` (platform, or `CUSTOMERS_SEE: "models"`), `organization` (platform only) | `day` |
+| `group_by` | `day`, `purpose`, `profile`, `tier` (3.1.4), `user`, `model` (platform, or `CUSTOMERS_SEE: "models"`), `organization` (platform only), `prompt` (3.1.10, platform only: `"ai.chat@3"`, the key and the version) | `day` |
 | `from`, `to` | `YYYY-MM-DD`, both included, days of the clock of the server; at most 366 days | the 1st of this month, today |
 | `user_id` | one person (scopes `organization` and `platform`) | everybody |
 
@@ -342,6 +342,39 @@ curl -X POST localhost:3000/ai/chat -H "Authorization: Bearer $TOKEN" \
 | Matters to the whole team for months (price list, policies) | In the sources (`POST /rag/documents`) and ask with `sources: true` | everybody reads it, with versions; it counts in the plan |
 | Matters for one question (a contract you just got) | As an attachment of the conversation | it does not fill the sources of everybody and goes with the chat |
 | Was an attachment and turned out useful for everybody | `.../save` | it moves to the sources with one call, no upload again |
+
+**Useful / not useful (3.1.10).** Under each answer the person says whether it helped, like the thumbs of ChatGPT or Gemini:
+
+| Route | What it does |
+|---|---|
+| `PUT /ai/conversations/{id}/messages/{messageId}/feedback` `{ "useful": false, "reason": "incomplete", "comment": "..." }` | Saves the vote (saying it again changes it). `reason` only when it was not useful. |
+| `DELETE /ai/conversations/{id}/messages/{messageId}/feedback` | Takes it back (`deleted: false` when there was nothing). |
+| `GET /ai/feedback/options` | The reasons of a "not useful" (`AI.FEEDBACK.REASONS`) and the longest comment (`AI.FEEDBACK.MAX_COMMENT_CHARS`, 1000). |
+| `GET /ai/feedback/summary` | How many answers of a period were useful (`useful_percent`), by `day`, `reason`, `tier`, `model` or `prompt`. |
+| `GET /ai/feedback` | The votes with their comments, the newest first (only the super admin). |
+
+- The answer of `POST /ai/chat` (and the `done` event of a live answer) has `message_id`: the id to vote. `GET /ai/conversations/{id}` gives each message its `id` and, for an answer, my vote (`feedback`, or `null`).
+- Each vote keeps what wrote the answer: provider, model, level, prompt and its version (they are kept in the message too). That is what the evaluations and the A/B tests of the prompts compare.
+- Only the owner of the conversation votes (another one answers `404`); a message that is not an answer of the AI answers `400`. Permission: `ai.update`.
+- The summary reads like `GET /ai/usage/summary`: `scope=mine`, `organization` (with `ai.usage_organization`, the "Useful answers 87 %" of the usage screen of a company) or `platform`. `group_by=model` only when the readers see the models; `group_by=prompt` and `prompt_key` only for the platform. `GET /ai/usage/summary?scope=platform&group_by=prompt` gives the credits of each version, so one screen compares useful, credits and calls per version.
+- The default reasons: `incorrect`, `incomplete`, `ignored_instructions`, `wrong_sources`, `too_long`, `unsafe`, `other`. They are keys: the web translates them, and one it does not know is shown as written.
+- Privacy: the comments are read only by the platform, never with the question or the answer. The export has my votes; deleting a conversation or the account deletes them.
+
+```bash
+# The answer 812 of a conversation was not useful
+curl -X PUT localhost:3000/ai/conversations/$ID/messages/812/feedback -H "Authorization: Bearer $TOKEN" \
+  -d '{"useful":false,"reason":"incomplete","comment":"It left out the restaurants."}'
+# The platform: how useful each version of the chat prompt was this month
+curl "localhost:3000/ai/feedback/summary?scope=platform&group_by=prompt&prompt_key=ai.chat" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+**Which one do I choose? (the reasons of a "not useful")**
+
+| You want | Do | Why |
+|---|---|---|
+| Start fast | Keep the default list | they are the usual reasons of the big chats, already translated in the web |
+| Reasons of your field ("wrong price", "old policy") | `AI.FEEDBACK.REASONS` with your keys | they show in the summary by reason; add their texts in the web |
+| Only the thumbs, no reasons | `AI.FEEDBACK.REASONS: ["other"]` and hide the menu in the web | one click per answer, the useful percent still works |
 ## 3. How it works inside
 
 **Layers of one chat call**

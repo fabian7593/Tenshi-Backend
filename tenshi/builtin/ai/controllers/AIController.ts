@@ -9,7 +9,11 @@ import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { AIError } from "@TenshiJS/ai/AIErrors";
 import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { AIViewer } from "@TenshiJS/ai/memory/ConversationStore";
-import { readAttachmentInput, readChatInput, readContinueInput, readConversationTitle, readEmbedInput, readNewConversationTitle, readRunStartInput, readUsageSummaryQuery, requiredText, ChatInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
+import {
+    readAttachmentInput, readChatInput, readContinueInput, readConversationTitle, readEmbedInput, readFeedbackInput, readFeedbackListQuery, readFeedbackSummaryQuery,
+    readNewConversationTitle, readRunStartInput, readUsageSummaryQuery, requiredText, ChatInput,
+} from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
+import { AIFeedbackService } from "@TenshiJS/builtin/ai/services/AIFeedbackService";
 import { attachmentToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 import { AIAttachmentsService } from "@TenshiJS/builtin/ai/services/AIAttachmentsService";
 import { recordAudit } from "@TenshiJS/audit/AuditRecorder";
@@ -61,6 +65,13 @@ async function usageReaderOf(jwtData: JWTObject | null): Promise<UsageReader> {
     return { userId: viewer.userId, isPlatform: viewer.isAdmin, organizationId, canReadOrganization };
 }
 
+/** 3.1.10: the :messageId of the path (one that is not a whole number is not found). */
+function messageIdOf(reqHandler: RequestHandler): number {
+    const id = Number(reqHandler.getRequest().params.messageId);
+    if (!Number.isInteger(id) || id < 1) throw AIRequestError.notFound("Message");
+    return id;
+}
+
 /** 3.1.9: the :attachmentId of the path (one that is not a whole number is not found). */
 function attachmentIdOf(reqHandler: RequestHandler): number {
     const id = Number(reqHandler.getRequest().params.attachmentId);
@@ -74,6 +85,7 @@ export default class AIController extends GenericController {
     private readonly runService = new AIRunService();
     private readonly recordsService = new AIRecordsService();
     private readonly attachmentsService = new AIAttachmentsService();
+    private readonly feedbackService = new AIFeedbackService();
 
     constructor() {
         super(AiConversation);
@@ -316,6 +328,45 @@ export default class AIController extends GenericController {
             }
             return { ...attachmentToResponse(document), collection: document.collection, revision: document.revision, changed: result.changed };
         }, ConstHTTPRequest.INSERT_SUCCESS);
+    }
+
+    /** PUT /ai/conversations/:id/messages/:messageId/feedback { useful, reason?, comment? } (3.1.10: only the owner) */
+    async putFeedback(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.UPDATE,
+            (viewer, id) => this.feedbackService.put(viewer, id, messageIdOf(reqHandler), readFeedbackInput(reqHandler.getRequest().body, config.AI)),
+            ConstHTTPRequest.UPDATE_SUCCESS);
+    }
+
+    /** DELETE /ai/conversations/:id/messages/:messageId/feedback (3.1.10: takes it back) */
+    async deleteFeedback(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.UPDATE, (viewer, id) => this.feedbackService.take(viewer, id, messageIdOf(reqHandler)),
+            ConstHTTPRequest.DELETE_SUCCESS);
+    }
+
+    /** GET /ai/feedback/options (3.1.10: the reasons of a "not useful" and the longest comment) */
+    async feedbackOptions(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_BY_ID, async () => this.feedbackService.options());
+    }
+
+    /** GET /ai/feedback/summary?scope=&group_by=&from=&to=&user_id=&prompt_key= (3.1.10: who reads what, as the usage) */
+    async feedbackSummary(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_ALL, async () => {
+            const jwtData: JWTObject | null = reqHandler.getResponse().locals.jwtData ?? null;
+            return this.feedbackService.summary(await usageReaderOf(jwtData), readFeedbackSummaryQuery(reqHandler.getRequest().query));
+        });
+    }
+
+    /** GET /ai/feedback?page=&size=&useful=&reason=&prompt_key=&from=&to= (3.1.10: the platform reads the comments) */
+    async feedbackList(reqHandler: RequestHandler): Promise<any> {
+        return this.getService().getAllService(reqHandler, async (jwtData, httpExec, page, size) => {
+            try {
+                const query = readFeedbackListQuery(reqHandler.getRequest().query);
+                const result = await this.feedbackService.page(await usageReaderOf(jwtData), query, page, size);
+                return httpExec.successAction(result.data, AI_SUCCESS, result.pagination);
+            } catch (error) {
+                return answerRuleErrorOrGeneral(httpExec, error, AI_RULES, { method: reqHandler.getMethod(), controller: this.getControllerName(), userId: jwtData ? String(jwtData.id) : null });
+            }
+        });
     }
 
     /** DELETE /ai/conversations/:id (3.1.7: only its owner; for good, with its messages) */

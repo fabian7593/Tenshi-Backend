@@ -2359,6 +2359,83 @@
           "response": []
         },
         {
+          "name": "Say whether an answer of the AI was useful",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/conversations/{{conversation_id}}/messages/{{message_id}}/feedback",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "conversations",
+                "{{conversation_id}}",
+                "messages",
+                "{{message_id}}",
+                "feedback"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"useful\": false,\n    \"reason\": \"incomplete\",\n    \"comment\": \"It left out the restaurants.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "3.1.10: only the owner of the conversation (another one answers 404); the message must be an answer of the AI (400 otherwise). reason only when it was not useful, one of AI.FEEDBACK.REASONS (GET /ai/feedback/options); comment always optional, at most AI.FEEDBACK.MAX_COMMENT_CHARS. Saying it again changes it. It keeps the model, the level and the version of the prompt of the answer, for the evaluations and the A/B tests of the prompts."
+          },
+          "response": []
+        },
+        {
+          "name": "Take back what I said of an answer",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/conversations/{{conversation_id}}/messages/{{message_id}}/feedback",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "conversations",
+                "{{conversation_id}}",
+                "messages",
+                "{{message_id}}",
+                "feedback"
+              ]
+            },
+            "description": "3.1.10: deleted false when there was nothing to take back."
+          },
+          "response": []
+        },
+        {
           "name": "The embeddings of a list of texts",
           "request": {
             "method": "POST",
@@ -2393,6 +2470,167 @@
                 }
               }
             }
+          },
+          "response": []
+        },
+        {
+          "name": "What people said of the answers, with the comments, the newest first (the platform)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/feedback",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "feedback"
+              ],
+              "query": [
+                {
+                  "key": "useful",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "reason",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "prompt_key",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "3.1.10: only the super admin (403 for anybody else). Never the question nor the answer: those stay in the conversation of the person. Filters: the period (as the summary), useful (true, false or any), a reason and a prompt."
+          },
+          "response": []
+        },
+        {
+          "name": "The reasons a person may pick for an answer that was not useful",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/feedback/options",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "feedback",
+                "options"
+              ]
+            },
+            "description": "3.1.10: keys of AI.FEEDBACK.REASONS (the web translates them; one it does not know is shown as written) and the longest comment."
+          },
+          "response": []
+        },
+        {
+          "name": "How many answers of a period were useful, grouped by day, reason, level, model or version of the prompt",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/feedback/summary",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "feedback",
+                "summary"
+              ],
+              "query": [
+                {
+                  "key": "scope",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "group_by",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "prompt_key",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "3.1.10: the scopes are those of GET /ai/usage/summary (mine; organization with ai.usage_organization; platform for the super admin). group_by=model only when the readers see the models (403 otherwise); group_by=prompt and prompt_key only for the platform (400 otherwise): the key of a row is \"<prompt>@<version>\". useful_percent has one decimal (null without votes). The reason of a useful answer is null."
           },
           "response": []
         },
@@ -2810,7 +3048,7 @@
           "response": []
         },
         {
-          "name": "The AI usage of a period grouped by day, purpose, profile, user, model or organization",
+          "name": "The AI usage of a period grouped by day, purpose, profile, user, model, organization or version of the prompt",
           "request": {
             "method": "GET",
             "header": [
@@ -2863,7 +3101,7 @@
                 }
               ]
             },
-            "description": "scope=mine (default) is my own usage (in multi-tenant mode, in the active organization); scope=organization is every person of the active organization and needs the permission ai.usage_organization; scope=platform is every organization and only for the super admin. The customers see credits, tokens and the profile; the provider and the model only when AI.USAGE.CUSTOMERS_SEE is \"models\" (group_by=model answers 403 otherwise); cost_usd only for the platform. The days are those of the clock of the server (UTC on a server in UTC). Without dates the period is this month until today, and it is at most 366 days. Added in 3.1.1."
+            "description": "scope=mine (default) is my own usage (in multi-tenant mode, in the active organization); scope=organization is every person of the active organization and needs the permission ai.usage_organization; scope=platform is every organization and only for the super admin. The customers see credits, tokens and the profile; the provider and the model only when AI.USAGE.CUSTOMERS_SEE is \"models\" (group_by=model answers 403 otherwise); cost_usd only for the platform. The days are those of the clock of the server (UTC on a server in UTC). Without dates the period is this month until today, and it is at most 366 days. group_by=prompt (3.1.10, the platform only) compares the versions of the prompts (with GET /ai/feedback/summary, how useful each one was). Added in 3.1.1."
           },
           "response": []
         }
@@ -15249,6 +15487,10 @@
     {
       "key": "member_email",
       "value": "ana.ejemplo@example.com"
+    },
+    {
+      "key": "message_id",
+      "value": ""
     },
     {
       "key": "name",

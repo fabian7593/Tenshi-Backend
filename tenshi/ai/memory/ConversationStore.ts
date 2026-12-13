@@ -41,6 +41,10 @@ export interface StoredMessageInput {
     runId?: string | null;
     /** 3.1.9: the citations of an answer that read sources or attachments (kept as JSON, as the API answers them) */
     citations?: unknown[] | null;
+    /** 3.1.10: the provider, the level of AI and the prompt (key and version) of an answer, for its feedback */
+    provider?: string | null;
+    tier?: string | null;
+    prompt?: { key: string; version: number } | null;
 }
 
 /** The kinds a model receives as the history of a chat. */
@@ -81,9 +85,11 @@ export class ConversationStore {
     }
 
     /** Stores messages of a conversation (in order) and marks it as updated. */
-    async append(conversationId: string, entries: StoredMessageInput[]): Promise<void> {
+    /** Adds [entries] to the conversation, in order; returns the id of each one (3.1.10: the answer is voted by its id). */
+    async append(conversationId: string, entries: StoredMessageInput[]): Promise<number[]> {
+        const ids: number[] = [];
         for (const entry of entries) {
-            await this.messages.add(Object.assign(new AiMessage(), {
+            const saved: AiMessage = await this.messages.add(Object.assign(new AiMessage(), {
                 conversation_id: conversationId,
                 role: entry.role,
                 kind: entry.kind ?? "message",
@@ -93,10 +99,16 @@ export class ConversationStore {
                 output_tokens: entry.usage?.outputTokens ?? 0,
                 model: entry.model ? entry.model.slice(0, 150) : null,
                 citations: entry.citations ? JSON.stringify(entry.citations) : null,
+                provider: entry.provider ? entry.provider.slice(0, 50) : null,
+                tier: entry.tier ? entry.tier.slice(0, 20) : null,
+                prompt_key: entry.prompt ? entry.prompt.key.slice(0, 150) : null,
+                prompt_version: entry.prompt ? entry.prompt.version : null,
             }));
+            ids.push(Number(saved.id));
         }
         await this.conversations.ready();
         await this.conversations.getRepository().update({ id: conversationId }, { updated_date: new Date() });
+        return ids;
     }
 
     /**
@@ -134,10 +146,17 @@ export class ConversationStore {
     async remove(conversationId: string): Promise<void> {
         await this.conversations.ready();
         await withTransaction(async (manager) => {
+            // 3.1.10: what was said of its answers goes with them
+            await manager.query("DELETE FROM ai_feedback WHERE conversation_id = ?", [conversationId]);
             await manager.query("DELETE FROM ai_messages WHERE conversation_id = ?", [conversationId]);
             await manager.query("UPDATE ai_runs SET conversation_id = NULL WHERE conversation_id = ?", [conversationId]);
             await manager.query("DELETE FROM ai_conversations WHERE id = ?", [conversationId]);
         });
+    }
+
+    /** 3.1.10: the message [id] of the conversation [conversationId], or null. */
+    async messageOf(conversationId: string, id: number): Promise<AiMessage | null> {
+        return (await this.messages.findByOptions(false, false, { where: { id, conversation_id: conversationId } })) ?? null;
     }
 
     /** Every message of a conversation, oldest first (at most [limit]). */

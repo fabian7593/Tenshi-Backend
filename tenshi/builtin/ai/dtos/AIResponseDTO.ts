@@ -8,6 +8,8 @@ import { parseDetail } from "@TenshiJS/ai/agents/AgentRunService";
 import { AiRun } from "@TenshiJS/ai/entities/AiRun";
 import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { AiMessage } from "@TenshiJS/ai/entities/AiMessage";
+import type { AiFeedback } from "@TenshiJS/ai/entities/AiFeedback";
+import type { FeedbackTotals } from "@TenshiJS/ai/feedback/FeedbackRepository";
 import type { RagCitation } from "@TenshiJS/ai/rag/RagService";
 import type { RagDocument } from "@TenshiJS/entity/RagDocument";
 import { AiUsage } from "@TenshiJS/ai/entities/AiUsage";
@@ -136,7 +138,11 @@ export function chatCitationToResponse(citation: RagCitation) {
     };
 }
 
-export function conversationToResponse(conversation: AiConversation, messages: AiMessage[]) {
+/**
+ * A conversation and its messages. 3.1.10: each message says its id and, for an answer, what the reader said of it
+ * ([feedback], by message id; null when nothing).
+ */
+export function conversationToResponse(conversation: AiConversation, messages: AiMessage[], feedback: Map<number, AiFeedback> = new Map()) {
     return {
         id: conversation.id,
         title: conversation.title,
@@ -144,6 +150,7 @@ export function conversationToResponse(conversation: AiConversation, messages: A
         created_date: conversation.created_date,
         updated_date: conversation.updated_date,
         messages: messages.map(message => ({
+            id: message.id,
             role: message.role,
             kind: message.kind,
             run_id: message.run_id,
@@ -151,8 +158,47 @@ export function conversationToResponse(conversation: AiConversation, messages: A
             model: message.model,
             // 3.1.9: the citations of an answer that read sources or attachments
             citations: citationsOf(message.citations),
+            feedback: feedback.has(Number(message.id)) ? feedbackToResponse(feedback.get(Number(message.id))!) : null,
             created_date: message.created_date,
         })),
+    };
+}
+
+/** 3.1.10: what a person said of an answer. */
+export function feedbackToResponse(feedback: AiFeedback) {
+    return {
+        useful: Boolean(Number(feedback.useful)),
+        reason: feedback.reason,
+        comment: feedback.comment,
+        updated_date: feedback.updated_date,
+    };
+}
+
+/** 3.1.10: one row of GET /ai/feedback (the platform): the vote, its comment and what wrote the answer, never the answer. */
+export function feedbackRowToResponse(feedback: AiFeedback) {
+    return {
+        id: feedback.id,
+        message_id: feedback.message_id,
+        conversation_id: feedback.conversation_id,
+        user_id: feedback.user_id,
+        organization_id: feedback.organization_id,
+        ...feedbackToResponse(feedback),
+        provider: feedback.provider,
+        model: feedback.model,
+        tier: feedback.tier,
+        prompt_key: feedback.prompt_key,
+        prompt_version: feedback.prompt_version,
+        created_date: feedback.created_date,
+    };
+}
+
+/** 3.1.10: the counts of a set of votes and the share of useful ones (a percent with one decimal; null without votes). */
+export function feedbackTotalsToResponse(totals: FeedbackTotals) {
+    return {
+        total: totals.total,
+        useful: totals.useful,
+        not_useful: totals.notUseful,
+        useful_percent: totals.total === 0 ? null : Math.round((totals.useful * 1000) / totals.total) / 10,
     };
 }
 

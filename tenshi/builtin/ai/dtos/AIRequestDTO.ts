@@ -1,6 +1,7 @@
 import { AIConfig } from "@TenshiJS/config/ConfigManager";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { USAGE_GROUPS, UsageGroup } from "@TenshiJS/ai/usage/UsageRepository";
+import { FEEDBACK_GROUPS, FeedbackGroup } from "@TenshiJS/ai/feedback/FeedbackRepository";
 import { AI_TIERS, AITier, tierOf } from "@TenshiJS/ai/AITiers";
 
 /*
@@ -243,8 +244,12 @@ function oneOf<T extends string>(query: any, field: string, allowed: readonly T[
  * is at most USAGE_SUMMARY_MAX_DAYS long; [today] is a parameter so the tests can fix it.
  */
 export function readUsageSummaryQuery(query: any, today: Date = new Date()): UsageSummaryQuery {
+    return { ...readSummaryPeriod(query, today), group: oneOf(query, "group_by", USAGE_GROUPS, "day") };
+}
+
+/** The scope, the period and the person of a summary (GET /ai/usage/summary, GET /ai/feedback/summary). */
+function readSummaryPeriod(query: any, today: Date): Omit<UsageSummaryQuery, "group"> {
     const scope = oneOf(query, "scope", USAGE_SCOPES, "mine");
-    const group = oneOf(query, "group_by", USAGE_GROUPS, "day");
     const todayText = dayOf(today);
     const from = readDay(query, "from", `${todayText.slice(0, 8)}01`);
     const to = readDay(query, "to", todayText);
@@ -256,7 +261,62 @@ export function readUsageSummaryQuery(query: any, today: Date = new Date()): Usa
         throw AIRequestError.invalid(`The period is at most ${USAGE_SUMMARY_MAX_DAYS} days`, "to", "out_of_range", { max: USAGE_SUMMARY_MAX_DAYS });
     }
     const userId = typeof query?.user_id === "string" && query.user_id.trim() !== "" ? query.user_id.trim().slice(0, 100) : null;
-    return { scope, group, from, to, userId };
+    return { scope, from, to, userId };
+}
+
+/** 3.1.10: what a person says of an answer: useful or not, why (only when it was not) and a comment. */
+export interface FeedbackInput {
+    useful: boolean;
+    reason: string | null;
+    comment: string | null;
+}
+
+/** 3.1.10: the body of PUT /ai/conversations/:id/messages/:messageId/feedback. The reason is one of AI.FEEDBACK.REASONS. */
+export function readFeedbackInput(body: any, ai: AIConfig): FeedbackInput {
+    const useful = body?.useful;
+    if (typeof useful !== "boolean") {
+        throw AIRequestError.invalid('"useful" is required and must be true or false', "useful", useful === undefined || useful === null ? "required" : "invalid");
+    }
+    const reason = optionalText(body, "reason", 30, "");
+    if (reason !== "" && useful) {
+        throw AIRequestError.invalid('"reason" is only for an answer that was not useful', "reason", "invalid");
+    }
+    if (reason !== "" && !ai.FEEDBACK.REASONS.includes(reason)) {
+        throw AIRequestError.invalid(`"reason" must be one of ${ai.FEEDBACK.REASONS.join(", ")}`, "reason", "invalid", { allowed: ai.FEEDBACK.REASONS.join(",") });
+    }
+    const comment = optionalText(body, "comment", ai.FEEDBACK.MAX_COMMENT_CHARS, "");
+    return { useful, reason: reason === "" ? null : reason, comment: comment === "" ? null : comment };
+}
+
+/** 3.1.10: the query of GET /ai/feedback/summary: the scope and the period of the usage, a group and one prompt. */
+export interface FeedbackSummaryQuery extends Omit<UsageSummaryQuery, "group"> {
+    group: FeedbackGroup;
+    /** Only the answers of this prompt (prompt_key), every version */
+    promptKey: string | null;
+}
+
+export function readFeedbackSummaryQuery(query: any, today: Date = new Date()): FeedbackSummaryQuery {
+    return { ...readSummaryPeriod(query, today), group: oneOf(query, "group_by", FEEDBACK_GROUPS, "day"), promptKey: readPromptKey(query) };
+}
+
+/** 3.1.10: the filters of GET /ai/feedback (the platform): the period, useful or not, a reason, a prompt. */
+export interface FeedbackListQuery {
+    from: string;
+    to: string;
+    useful: boolean | null;
+    reason: string | null;
+    promptKey: string | null;
+}
+
+export function readFeedbackListQuery(query: any, today: Date = new Date()): FeedbackListQuery {
+    const { from, to } = readSummaryPeriod(query, today);
+    const useful = oneOf(query, "useful", ["true", "false", "any"] as const, "any");
+    const reason = typeof query?.reason === "string" && query.reason.trim() !== "" ? query.reason.trim().slice(0, 30) : null;
+    return { from, to, useful: useful === "any" ? null : useful === "true", reason, promptKey: readPromptKey(query) };
+}
+
+function readPromptKey(query: any): string | null {
+    return typeof query?.prompt_key === "string" && query.prompt_key.trim() !== "" ? query.prompt_key.trim().slice(0, 150) : null;
 }
 
 function readDay(query: any, field: string, fallback: string): string {

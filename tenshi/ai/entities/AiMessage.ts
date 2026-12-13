@@ -49,6 +49,19 @@ export class AiMessage {
   @Column({ type: "varchar", length: 150, nullable: true, default: null })
   model: string | null;
 
+  /** 3.1.10: the provider of that model, the level of AI and the prompt (key and version) of the answer, for its feedback */
+  @Column({ type: "varchar", length: 50, nullable: true, default: null })
+  provider: string | null;
+
+  @Column({ type: "varchar", length: 20, nullable: true, default: null })
+  tier: string | null;
+
+  @Column({ type: "varchar", length: 150, nullable: true, default: null })
+  prompt_key: string | null;
+
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  prompt_version: number | null;
+
   /** 3.1.9: the citations of an answer that read sources or attachments (JSON, as the API answers them); null otherwise */
   @Column({ type: "text", nullable: true, default: null })
   citations: string | null;

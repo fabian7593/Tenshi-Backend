@@ -1498,9 +1498,34 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/conversations/{id}/attachments/{attachmentId}/save", options);
     }
 
+    /** Say whether an answer of the AI was useful */
+    putAiConversationsByIdMessagesByMessageIdFeedback(options: { params: { id: string; messageId: string }; body: { useful: boolean; reason: string | null; comment: string | null } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/ai/conversations/{id}/messages/{messageId}/feedback", options);
+    }
+
+    /** Take back what I said of an answer */
+    deleteAiConversationsByIdMessagesByMessageIdFeedback(options: { params: { id: string; messageId: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("DELETE", "/ai/conversations/{id}/messages/{messageId}/feedback", options);
+    }
+
     /** The embeddings of a list of texts */
     postAiEmbed(options: { body: { texts: Array<string> } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/embed", options);
+    }
+
+    /** What people said of the answers, with the comments, the newest first (the platform) */
+    getAiFeedback(options?: { query?: { useful?: string; reason?: string; prompt_key?: string; from?: string; to?: string; page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/feedback", options);
+    }
+
+    /** The reasons a person may pick for an answer that was not useful */
+    getAiFeedbackOptions(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/feedback/options");
+    }
+
+    /** How many answers of a period were useful, grouped by day, reason, level, model or version of the prompt */
+    getAiFeedbackSummary(options?: { query?: { scope?: string; group_by?: string; from?: string; to?: string; user_id?: string; prompt_key?: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/feedback/summary", options);
     }
 
     /** The margins of the AI: what a credit brings, the margin of each model and the AI cost of each plan (the platform) */
@@ -1558,7 +1583,7 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/usage", options);
     }
 
-    /** The AI usage of a period grouped by day, purpose, profile, user, model or organization */
+    /** The AI usage of a period grouped by day, purpose, profile, user, model, organization or version of the prompt */
     getAiUsageSummary(options?: { query?: { scope?: string; group_by?: string; from?: string; to?: string; user_id?: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/usage/summary", options);
     }

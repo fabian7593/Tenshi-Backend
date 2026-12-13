@@ -224,7 +224,7 @@ GET /ai/usage/summary?scope=organization&group_by=user&from=2026-12-01&to=2026-1
 | Parámetro | Valores | Por defecto |
 |---|---|---|
 | `scope` | `mine` (mis llamadas; en modo multiempresa, en la empresa activa), `organization` (todas las personas de la empresa activa; pide `ai.usage_organization`), `platform` (todas las empresas; solo el super admin) | `mine` |
-| `group_by` | `day`, `purpose`, `profile`, `tier` (3.1.4), `user`, `model` (plataforma, o `CUSTOMERS_SEE: "models"`), `organization` (solo plataforma) | `day` |
+| `group_by` | `day`, `purpose`, `profile`, `tier` (3.1.4), `user`, `model` (plataforma, o `CUSTOMERS_SEE: "models"`), `organization` (solo plataforma), `prompt` (3.1.10, solo plataforma: `"ai.chat@3"`, la clave y la versión) | `day` |
 | `from`, `to` | `YYYY-MM-DD`, ambos incluidos, días del reloj del servidor; como mucho 366 días | el 1 de este mes, hoy |
 | `user_id` | una persona (alcances `organization` y `platform`) | todos |
 
@@ -343,6 +343,39 @@ curl -X POST localhost:3000/ai/chat -H "Authorization: Bearer $TOKEN" \
 | Le sirve a todo el equipo por meses (lista de precios, políticas) | En las fuentes (`POST /rag/documents`) y pregunta con `sources: true` | todos lo leen, con versiones; cuenta en el plan |
 | Sirve para una pregunta (un contrato que te acaba de llegar) | Como adjunto de la conversación | no llena las fuentes de todos y se va con el chat |
 | Era un adjunto y resultó útil para todos | `.../save` | pasa a las fuentes con una llamada, sin subirlo otra vez |
+
+**Útil / No útil (3.1.10).** Debajo de cada respuesta la persona dice si le sirvió, como los pulgares de ChatGPT o Gemini:
+
+| Ruta | Qué hace |
+|---|---|
+| `PUT /ai/conversations/{id}/messages/{messageId}/feedback` `{ "useful": false, "reason": "incomplete", "comment": "..." }` | Guarda el voto (decirlo otra vez lo cambia). `reason` solo cuando no sirvió. |
+| `DELETE /ai/conversations/{id}/messages/{messageId}/feedback` | Lo retira (`deleted: false` cuando no había nada). |
+| `GET /ai/feedback/options` | Los motivos de un «no útil» (`AI.FEEDBACK.REASONS`) y el comentario más largo (`AI.FEEDBACK.MAX_COMMENT_CHARS`, 1000). |
+| `GET /ai/feedback/summary` | Cuántas respuestas de un periodo sirvieron (`useful_percent`), por `day`, `reason`, `tier`, `model` o `prompt`. |
+| `GET /ai/feedback` | Los votos con sus comentarios, los más nuevos primero (solo el super admin). |
+
+- La respuesta de `POST /ai/chat` (y el evento `done` de una respuesta en vivo) trae `message_id`: el id para votar. `GET /ai/conversations/{id}` da a cada mensaje su `id` y, en una respuesta, tu voto (`feedback`, o `null`).
+- Cada voto guarda qué escribió la respuesta: proveedor, modelo, nivel, prompt y su versión (también quedan en el mensaje). Eso es lo que comparan las evaluaciones y las pruebas A/B de los prompts.
+- Solo el dueño de la conversación vota (otra persona recibe `404`); un mensaje que no es respuesta de la IA da `400`. Permiso: `ai.update`.
+- El resumen se lee como `GET /ai/usage/summary`: `scope=mine`, `organization` (con `ai.usage_organization`, el «Respuestas útiles 87 %» de la pantalla de uso de una empresa) o `platform`. `group_by=model` solo cuando quien lee ve los modelos; `group_by=prompt` y `prompt_key` solo para la plataforma. `GET /ai/usage/summary?scope=platform&group_by=prompt` da los créditos de cada versión, así una pantalla compara útil, créditos y llamadas por versión.
+- Los motivos de fábrica: `incorrect`, `incomplete`, `ignored_instructions`, `wrong_sources`, `too_long`, `unsafe`, `other`. Son claves: la web las traduce, y una que no conoce se muestra tal cual.
+- Privacidad: los comentarios solo los lee la plataforma, nunca junto a la pregunta ni la respuesta. La exportación trae tus votos; borrar una conversación o la cuenta los borra.
+
+```bash
+# La respuesta 812 de una conversación no sirvió
+curl -X PUT localhost:3000/ai/conversations/$ID/messages/812/feedback -H "Authorization: Bearer $TOKEN" \
+  -d '{"useful":false,"reason":"incomplete","comment":"Le faltaron los restaurantes."}'
+# La plataforma: qué tan útil fue cada versión del prompt del chat este mes
+curl "localhost:3000/ai/feedback/summary?scope=platform&group_by=prompt&prompt_key=ai.chat" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+**¿Cuál elijo? (los motivos de un «no útil»)**
+
+| Quieres | Haz | Por qué |
+|---|---|---|
+| Arrancar rápido | Deja la lista de fábrica | son los motivos de siempre de los chats grandes, ya traducidos en la web |
+| Motivos de tu rubro («precio equivocado», «política vieja») | `AI.FEEDBACK.REASONS` con tus claves | salen en el resumen por motivo; agrega sus textos en la web |
+| Solo los pulgares, sin motivos | `AI.FEEDBACK.REASONS: ["other"]` y oculta el menú en la web | un clic por respuesta; el porcentaje de útiles sigue funcionando |
 ## 3. Cómo funciona por dentro
 
 **Capas de una llamada de chat**

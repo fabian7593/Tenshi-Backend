@@ -658,6 +658,8 @@ Mira [IA y agentes](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 | `AI.LIMITS.MAX_MESSAGES` | número | `200` | live | — | Máximo de mensajes en una petición. |
 | `AI.CHAT.HISTORY_MESSAGES` | número | `20` (`0` permitido) | live | — | Mensajes anteriores que el chat de ejemplo envía al modelo. Su prompt de sistema es el prompt `ai.chat` del registro. |
 | `AI.CHAT.MAX_ATTACHMENTS` | número | `5` (`0` permitido) | live | — | 3.1.9: los archivos que una conversación guarda a la vez (módulo `rag`); uno más responde `409`. `0` apaga los adjuntos. |
+| `AI.FEEDBACK.REASONS` | lista de claves | `["incorrect", "incomplete", "ignored_instructions", "wrong_sources", "too_long", "unsafe", "other"]` | live | — | 3.1.10: los motivos que una persona puede elegir para una respuesta que no sirvió. Claves de minúsculas, dígitos y `_` (máximo 30); una que no lo es se deja fuera, y si no queda ninguna se usa la lista de fábrica. La web las traduce. |
+| `AI.FEEDBACK.MAX_COMMENT_CHARS` | número | `1000` | live | — | 3.1.10: el comentario más largo de un voto; uno más largo responde `400`. |
 
 **Agentes** (ejecuciones que se pueden reanudar: trabajos de la cola durable)
 

@@ -243,6 +243,8 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
         fake.reply('ok', 'ok');
         const firstId = (await api().post('/ai/chat').set(auth('alice')).send({ message: `Refund question ${run}` })).body.data.conversation_id;
         const secondId = (await api().post('/ai/chat').set(auth('alice')).send({ message: `Shipping question ${run}` })).body.data.conversation_id;
+        // Both may land in the same second (updated_date has seconds): the first one was used a minute before
+        await (await Database.getInstance()).query('UPDATE ai_conversations SET updated_date = DATE_SUB(updated_date, INTERVAL 1 MINUTE) WHERE id = ?', [firstId]);
         const search = `/ai/conversations?q=${encodeURIComponent(`question ${run}`)}`;
         const idsOf = async (path: string, who = 'alice') => (await api().get(path).set(auth(who))).body.data.map((c: any) => c.id);
 

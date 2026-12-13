@@ -1,6 +1,7 @@
 import { config } from "@TenshiJS/index";
 import { AIViewer, ConversationStore } from "@TenshiJS/ai/memory/ConversationStore";
 import { UsageFilter, UsageRepository } from "@TenshiJS/ai/usage/UsageRepository";
+import { FeedbackRepository } from "@TenshiJS/ai/feedback/FeedbackRepository";
 import { conversationRowToResponse, conversationToResponse, marginReportToResponse, summaryRowToResponse, totalsToResponse, usageRowToResponse, UsageView } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 import { nextDay, parseDay, UsageScope, UsageSummaryQuery } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
@@ -38,6 +39,7 @@ export interface UsageReader {
 export class AIRecordsService {
     private conversations: ConversationStore | null = null;
     private usage: UsageRepository | null = null;
+    private votes: FeedbackRepository | null = null;
 
     async conversation(viewer: AIViewer, id: string) {
         const store = this.store();
@@ -45,7 +47,10 @@ export class AIRecordsService {
         if (conversation === null) {
             throw AIRequestError.notFound("Conversation");
         }
-        return conversationToResponse(conversation, await store.messagesOf(conversation.id));
+        const messages = await store.messagesOf(conversation.id);
+        // 3.1.10: what the reader said of each answer
+        const answers = messages.filter(message => message.role === "assistant").map(message => Number(message.id));
+        return conversationToResponse(conversation, messages, await this.feedback().ofMessages(viewer.userId, answers));
     }
 
     /** 3.1.7: a page of my conversations, the last used first ([q]: a text in the title). Always mine, also for the super admin. */
@@ -85,6 +90,11 @@ export class AIRecordsService {
         return conversation;
     }
 
+    private feedback(): FeedbackRepository {
+        this.votes = this.votes ?? new FeedbackRepository();
+        return this.votes;
+    }
+
     private store(): ConversationStore {
         this.conversations = this.conversations ?? new ConversationStore();
         return this.conversations;
@@ -100,7 +110,7 @@ export class AIRecordsService {
         const filter: UsageFilter = reader.isPlatform
             ? { userId: filterUserId, organizationId: null }
             : { userId: reader.userId, organizationId: reader.organizationId };
-        const view = this.viewOf(scope);
+        const view = usageViewOf(scope);
         const [{ rows, total }, totals] = await Promise.all([repository.page(filter, page, size), repository.totals(filter)]);
         return {
             data: {
@@ -114,15 +124,15 @@ export class AIRecordsService {
 
     /** The usage of a period grouped by day, purpose, profile, user, model or organization (see the top). */
     async usageSummary(reader: UsageReader, query: UsageSummaryQuery) {
-        const view = this.viewOf(query.scope);
+        const view = usageViewOf(query.scope);
         if (query.group === "model" && !view.models) {
             throw AIRequestError.forbidden("Only the platform sees the models (AI.USAGE.CUSTOMERS_SEE is \"tiers\")");
         }
-        if (query.group === "organization" && query.scope !== "platform") {
-            throw AIRequestError.invalid("group_by organization is only for the scope platform", "group_by", "invalid");
+        if ((query.group === "organization" || query.group === "prompt") && query.scope !== "platform") {
+            throw AIRequestError.invalid(`group_by ${query.group} is only for the scope platform`, "group_by", "invalid");
         }
         const filter: UsageFilter = {
-            ...this.summaryOwner(reader, query),
+            ...summaryOwnerOf(reader, query),
             from: parseDay(query.from),
             // The last day is included: the filter ends at the start of the next one
             to: nextDay(parseDay(query.to)!),
@@ -152,34 +162,34 @@ export class AIRecordsService {
         return marginReportToResponse(await service.report());
     }
 
-    /** The user and the organization a summary of [query.scope] reads (403 when [reader] may not). */
-    private summaryOwner(reader: UsageReader, query: UsageSummaryQuery): Pick<UsageFilter, "userId" | "organizationId"> {
-        if (query.scope === "mine") {
-            return { userId: reader.userId, organizationId: reader.organizationId };
-        }
-        if (query.scope === "organization") {
-            if (reader.organizationId === null) {
-                throw AIRequestError.invalid("The scope organization needs an active organization (multi-tenant mode)", "scope", "invalid");
-            }
-            if (!reader.canReadOrganization && !reader.isPlatform) {
-                throw AIRequestError.forbidden("Seeing the usage of the organization needs the permission ai.usage_organization");
-            }
-            return { userId: query.userId, organizationId: reader.organizationId };
-        }
-        if (!reader.isPlatform) {
-            throw AIRequestError.forbidden("Only the platform (the super admin) sees the usage of every organization");
-        }
-        return { userId: query.userId, organizationId: null };
-    }
-
-    /** What the readers of [scope] see (see the top). */
-    private viewOf(scope: UsageScope): UsageView {
-        const platform = scope === "platform";
-        return { models: platform || config.AI.USAGE.CUSTOMERS_SEE === "models", cost: platform };
-    }
-
     private repository(): UsageRepository {
         this.usage = this.usage ?? new UsageRepository();
         return this.usage;
     }
+}
+
+/** The user and the organization a summary of [query.scope] reads (403 when [reader] may not). Also the feedback (3.1.10). */
+export function summaryOwnerOf(reader: UsageReader, query: Pick<UsageSummaryQuery, "scope" | "userId">): Pick<UsageFilter, "userId" | "organizationId"> {
+    if (query.scope === "mine") {
+        return { userId: reader.userId, organizationId: reader.organizationId };
+    }
+    if (query.scope === "organization") {
+        if (reader.organizationId === null) {
+            throw AIRequestError.invalid("The scope organization needs an active organization (multi-tenant mode)", "scope", "invalid");
+        }
+        if (!reader.canReadOrganization && !reader.isPlatform) {
+            throw AIRequestError.forbidden("Seeing the usage of the organization needs the permission ai.usage_organization");
+        }
+        return { userId: query.userId, organizationId: reader.organizationId };
+    }
+    if (!reader.isPlatform) {
+        throw AIRequestError.forbidden("Only the platform (the super admin) sees the usage of every organization");
+    }
+    return { userId: query.userId, organizationId: null };
+}
+
+/** What the readers of [scope] see (see the top). Also the feedback (3.1.10). */
+export function usageViewOf(scope: UsageScope): UsageView {
+    const platform = scope === "platform";
+    return { models: platform || config.AI.USAGE.CUSTOMERS_SEE === "models", cost: platform };
 }

@@ -28,7 +28,7 @@ export interface UsageFilter {
 }
 
 /** How the summary groups the rows. */
-export const USAGE_GROUPS = ["day", "purpose", "profile", "tier", "user", "model", "organization"] as const;
+export const USAGE_GROUPS = ["day", "purpose", "profile", "tier", "user", "model", "organization", "prompt"] as const;
 export type UsageGroup = typeof USAGE_GROUPS[number];
 
 /**
@@ -44,6 +44,8 @@ const GROUP_KEY_SQL: Record<UsageGroup, string> = {
     user: "entry.user_id",
     model: "CONCAT(entry.provider, '/', entry.model)",
     organization: "entry.organization_id",
+    // 3.1.10: "ai.chat@3", the key and the version of the prompt (null: calls without a prompt of the registry)
+    prompt: "CONCAT(entry.prompt_key, '@', entry.prompt_version)",
 };
 
 /** One group of the summary: its key ("2026-12-01", "chat", a user id...) and its totals. */

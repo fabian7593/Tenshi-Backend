@@ -115,19 +115,22 @@ export class AIChatService {
      * created only now, after the model answered: a failed first call leaves no empty conversation.
      */
     private async saveAndAnswer(viewer: AIViewer, existing: AiConversation | null, message: string, result: AIChatResult, profile: string,
-                                grounding: Grounding, newId?: string) {
+                                grounding: Grounding, context: AICallContext, newId?: string) {
         // 3.1.9: only the citations of sources it was given count (an answer that cites none is not grounded)
         const citations = grounding === null ? null
             : extractCitations(result.text, grounding.hits.length).map(n => chatCitationToResponse(citationOf(n, grounding.hits[n - 1])));
         const conversation = existing ?? await this.store().create(viewer.userId, message, profile, newId);
-        await this.store().append(conversation.id, [
+        const [, answerId] = await this.store().append(conversation.id, [
             { role: "user", content: message },
             // 3.1.6: an answer the person stopped is kept as it came (and stays history for the model)
+            // 3.1.10: with what wrote it (provider, level, prompt and version), for its feedback
             { role: "assistant", content: result.text, usage: result.usage, model: result.model, kind: result.finishReason === "stopped" ? "stopped" : "message",
-              citations },
+              citations, provider: result.provider, tier: context.tier ?? null, prompt: context.prompt ?? null },
         ]);
         return {
             conversation_id: conversation.id,
+            // 3.1.10: the answer, to say whether it was useful (PUT /ai/conversations/:id/messages/:messageId/feedback)
+            message_id: answerId,
             answer: result.text,
             finish_reason: result.finishReason,
             usage: usageToResponse(result.usage),
@@ -143,6 +146,7 @@ export class AIChatService {
     private nothingFound(conversation: AiConversation | null) {
         return {
             conversation_id: conversation?.id ?? null,
+            message_id: null,
             answer: NO_SOURCES_ANSWER,
             finish_reason: "no_sources",
             usage: usageToResponse(emptyUsage()),
@@ -174,7 +178,7 @@ export class AIChatService {
         if (grounding !== null && grounding.hits.length === 0) return this.nothingFound(conversation);
         const { request, context } = await this.requestFor(viewer, conversation, input.message, input.tier, grounding);
         const result = await getAIClient(profile).chat(request, context);
-        return this.saveAndAnswer(viewer, conversation, input.message, result, profile, grounding);
+        return this.saveAndAnswer(viewer, conversation, input.message, result, profile, grounding, context);
     }
 
     /**
@@ -193,6 +197,6 @@ export class AIChatService {
         const { request, context } = await this.requestFor(viewer, conversation, input.message, input.tier, grounding);
         const result = await getAIClient(profile).chatStream(stop !== null ? { ...request, signal: stop } : request, context,
             text => onDelta(text, conversationId));
-        return this.saveAndAnswer(viewer, conversation, input.message, result, profile, grounding, conversationId);
+        return this.saveAndAnswer(viewer, conversation, input.message, result, profile, grounding, context, conversationId);
     }
 }

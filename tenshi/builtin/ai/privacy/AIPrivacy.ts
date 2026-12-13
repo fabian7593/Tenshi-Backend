@@ -1,14 +1,14 @@
 import { PrivacyHandler } from "@TenshiJS/privacy/PrivacyRegistry";
 
 /*
-    What the AI layer keeps about a user: chats (ai_conversations + ai_messages), runs of agents
-    (ai_runs + ai_run_steps) and the usage accounting (ai_usage). The documents of the RAG are the
-    module rag (its own privacy handler).
+    What the AI layer keeps about a user: chats (ai_conversations + ai_messages), what they said of the answers
+    (ai_feedback, 3.1.10), runs of agents (ai_runs + ai_run_steps) and the usage accounting (ai_usage). The
+    documents of the RAG are the module rag (its own privacy handler).
 
      - export: the chats with their messages (and the kind of each one: an answer the person stopped says
-       "stopped"), the runs and the totals of the usage. A conversation the user deleted (3.1.7) is gone: it
-       is not exported;
-     - erase: chats and runs are deleted; the usage rows are kept for the accounting of the costs but
+       "stopped"), their votes (useful or not, reason, comment), the runs and the totals of the usage. A
+       conversation the user deleted (3.1.7) is gone: it is not exported;
+     - erase: chats, votes and runs are deleted; the usage rows are kept for the accounting of the costs but
        without the user (user_id NULL): they hold only numbers, never prompts.
 */
 export const aiPrivacyHandler: PrivacyHandler = {
@@ -21,18 +21,23 @@ export const aiPrivacyHandler: PrivacyHandler = {
             conversation.messages = await manager.query(
                 "SELECT role, kind, content, created_date FROM ai_messages WHERE conversation_id = ? ORDER BY id", [conversation.id]);
         }
+        const feedback = (await manager.query(
+            "SELECT conversation_id, message_id, useful, reason, comment, created_date, updated_date FROM ai_feedback WHERE user_id = ? ORDER BY id", [userId]))
+            .map((row: Record<string, unknown>) => ({ ...row, useful: Boolean(Number(row.useful)) }));
         const runs = await manager.query(
             "SELECT id, name, status, output_preview, created_date, finished_date FROM ai_runs WHERE user_id = ? ORDER BY created_date", [userId]);
         const [usage] = await manager.query(
             "SELECT COUNT(*) AS calls, COALESCE(SUM(total_tokens), 0) AS total_tokens, COALESCE(SUM(cost_usd), 0) AS cost_usd FROM ai_usage WHERE user_id = ?", [userId]);
         return {
             conversations,
+            feedback,
             runs,
             usage: { calls: Number(usage?.calls ?? 0), total_tokens: Number(usage?.total_tokens ?? 0), cost_usd: Number(usage?.cost_usd ?? 0) },
         };
     },
 
     async erase({ userId, manager }) {
+        await manager.query("DELETE FROM ai_feedback WHERE user_id = ? OR conversation_id IN (SELECT id FROM ai_conversations WHERE user_id = ?)", [userId, userId]);
         await manager.query("DELETE FROM ai_messages WHERE conversation_id IN (SELECT id FROM ai_conversations WHERE user_id = ?)", [userId]);
         await manager.query("DELETE FROM ai_conversations WHERE user_id = ?", [userId]);
         await manager.query("DELETE FROM ai_run_steps WHERE run_id IN (SELECT id FROM ai_runs WHERE user_id = ?)", [userId]);

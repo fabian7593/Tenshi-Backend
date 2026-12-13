@@ -22,12 +22,16 @@ export const AI_MODULE = "AI";
  *   POST /ai/runs/:id/continue { approve?, answer? }                     a paused run goes on
  *   POST /ai/runs/:id/close                                              a paused run ends with its partial result
  *   POST /ai/runs/:id/cancel                                             the run ends with its partial result
- *   GET  /ai/conversations/:id                                           a conversation and its messages
+ *   GET  /ai/conversations/:id                                           a conversation and its messages (3.1.10: with my votes)
+ *   PUT|DELETE /ai/conversations/:id/messages/:messageId/feedback        3.1.10: useful or not (reason, comment), or take it back
+ *   GET  /ai/feedback/options                                            3.1.10: the reasons of a "not useful"
+ *   GET  /ai/feedback/summary  ?scope=&group_by=&from=&to=&prompt_key=    3.1.10: the useful answers of a period, as the usage
+ *   GET  /ai/feedback          ?page=&size=&useful=&reason=&prompt_key=   3.1.10: the votes with their comments (the platform)
  *   GET  /ai/usage             ?page=&size=&user_id=                     tokens and credits (own; admin all, with the cost)
  *   GET  /ai/margins                                                     3.1.2: the value of a credit, the margin of each model
  *                                                                        and the AI cost of each plan (the platform)
  *   GET  /ai/usage/summary     ?scope=&group_by=&from=&to=&user_id=     the usage of a period by day, purpose, profile, tier, user,
- *                                                                        model or organization (mine; organization with
+ *                                                                        model, organization or prompt (mine; organization with
  *                                                                        ai.usage_organization; platform for the super admin)
  *
  * The documents and questions of the RAG are the module rag (/rag/documents, /rag/search, /rag/ask).
@@ -189,6 +193,88 @@ class AIRoutes extends GenericRoutes {
                 + "(close or cancel it first); the runs that ended keep their own record (GET /ai/runs).",
         });
 
+        // 3.1.10: useful / not useful
+        this.router.put(`${base}/conversations/:id/messages/:messageId/feedback`, limit, (req: Request, res: Response) =>
+            controller().putFeedback(this.handler(req, res, "aiPutFeedback")));
+        this.describe("put", `${base}/conversations/:id/messages/:messageId/feedback`, {
+            summary: "Say whether an answer of the AI was useful",
+            description: "3.1.10: only the owner of the conversation (another one answers 404); the message must be an answer of the AI (400 "
+                + "otherwise). reason only when it was not useful, one of AI.FEEDBACK.REASONS (GET /ai/feedback/options); comment always "
+                + "optional, at most AI.FEEDBACK.MAX_COMMENT_CHARS. Saying it again changes it. It keeps the model, the level and the "
+                + "version of the prompt of the answer, for the evaluations and the A/B tests of the prompts.",
+            body: {
+                type: "object", required: ["useful"], properties: {
+                    useful: { type: "boolean" },
+                    reason: { type: ["string", "null"], maxLength: 30, description: "A key of AI.FEEDBACK.REASONS (only when useful is false)" },
+                    comment: { type: ["string", "null"] },
+                },
+            },
+            example: { useful: false, reason: "incomplete", comment: "It left out the restaurants." },
+            responseExample: { message_id: 812, conversation_id: "0b6f3c4e-2f7a-4d1e-9a51-3c2d8e7f6a10", useful: false, reason: "incomplete",
+                               comment: "It left out the restaurants.", updated_date: "2026-12-13T15:04:05.000Z" },
+        });
+
+        this.router.delete(`${base}/conversations/:id/messages/:messageId/feedback`, limit, (req: Request, res: Response) =>
+            controller().deleteFeedback(this.handler(req, res, "aiDeleteFeedback")));
+        this.describe("delete", `${base}/conversations/:id/messages/:messageId/feedback`, {
+            noBody: true,
+            summary: "Take back what I said of an answer",
+            description: "3.1.10: deleted false when there was nothing to take back.",
+            responseExample: { message_id: 812, deleted: true },
+        });
+
+        this.router.get(`${base}/feedback/options`, limit, (req: Request, res: Response) =>
+            controller().feedbackOptions(this.handler(req, res, "aiFeedbackOptions")));
+        this.describe("get", `${base}/feedback/options`, {
+            summary: "The reasons a person may pick for an answer that was not useful",
+            description: "3.1.10: keys of AI.FEEDBACK.REASONS (the web translates them; one it does not know is shown as written) and the longest comment.",
+            responseExample: { reasons: ["incorrect", "incomplete", "ignored_instructions", "wrong_sources", "too_long", "unsafe", "other"], max_comment_chars: 1000 },
+        });
+
+        this.router.get(`${base}/feedback/summary`, limit, (req: Request, res: Response) =>
+            controller().feedbackSummary(this.handler(req, res, "aiFeedbackSummary")));
+        this.describe("get", `${base}/feedback/summary`, {
+            summary: "How many answers of a period were useful, grouped by day, reason, level, model or version of the prompt",
+            description: "3.1.10: the scopes are those of GET /ai/usage/summary (mine; organization with ai.usage_organization; platform for the "
+                + "super admin). group_by=model only when the readers see the models (403 otherwise); group_by=prompt and prompt_key only "
+                + "for the platform (400 otherwise): the key of a row is \"<prompt>@<version>\". useful_percent has one decimal (null without votes). "
+                + "The reason of a useful answer is null.",
+            errors: [403],
+            query: {
+                scope: { type: "string", enum: ["mine", "organization", "platform"], description: "Whose votes (default mine)" },
+                group_by: { type: "string", enum: ["day", "reason", "tier", "model", "prompt"], description: "How the rows are grouped (default day)" },
+                from: { type: "string", format: "date", description: "First day, included (YYYY-MM-DD; default the first day of this month)" },
+                to: { type: "string", format: "date", description: "Last day, included (YYYY-MM-DD; default today)" },
+                user_id: { type: "string", description: "Only this person (scopes organization and platform)" },
+                prompt_key: { type: "string", description: "Only the answers of this prompt, every version (the platform)" },
+            },
+            responseExample: {
+                scope: "platform", group_by: "prompt", from: "2026-12-01", to: "2026-12-13", prompt_key: "ai.chat",
+                totals: { total: 50, useful: 43, not_useful: 7, useful_percent: 86 },
+                rows: [
+                    { key: "ai.chat@4", total: 40, useful: 33, not_useful: 7, useful_percent: 82.5 },
+                    { key: "ai.chat@5", total: 10, useful: 10, not_useful: 0, useful_percent: 100 },
+                ],
+            },
+        });
+
+        this.router.get(`${base}/feedback`, limit, (req: Request, res: Response) =>
+            controller().feedbackList(this.handler(req, res, "aiFeedbackList")));
+        this.describe("get", `${base}/feedback`, {
+            summary: "What people said of the answers, with the comments, the newest first (the platform)",
+            description: "3.1.10: only the super admin (403 for anybody else). Never the question nor the answer: those stay in the "
+                + "conversation of the person. Filters: the period (as the summary), useful (true, false or any), a reason and a prompt.",
+            errors: [403],
+            paged: true,
+            query: {
+                useful: { type: "string", enum: ["true", "false", "any"], description: "Only the useful or the not useful (default any)" },
+                reason: { type: "string", description: "Only this reason" },
+                prompt_key: { type: "string", description: "Only the answers of this prompt" },
+                from: { type: "string", format: "date", description: "First day, included (default the first day of this month)" },
+                to: { type: "string", format: "date", description: "Last day, included (default today)" },
+            },
+        });
+
         // 3.1.9: a conversation that starts with a file, and the attachments of a conversation (module rag)
         this.router.post(`${base}/conversations`, limit, (req: Request, res: Response) =>
             controller().createConversation(this.handler(req, res, "aiCreateConversation")));
@@ -275,17 +361,19 @@ class AIRoutes extends GenericRoutes {
         this.router.get(`${base}/usage/summary`, limit, (req: Request, res: Response) =>
             controller().usageSummary(this.handler(req, res, "aiUsageSummary")));
         this.describe("get", `${base}/usage/summary`, {
-            summary: "The AI usage of a period grouped by day, purpose, profile, user, model or organization",
+            summary: "The AI usage of a period grouped by day, purpose, profile, user, model, organization or version of the prompt",
             description: "scope=mine (default) is my own usage (in multi-tenant mode, in the active organization); scope=organization is "
                 + "every person of the active organization and needs the permission ai.usage_organization; scope=platform is every "
                 + "organization and only for the super admin. The customers see credits, tokens and the profile; the provider and the "
                 + "model only when AI.USAGE.CUSTOMERS_SEE is \"models\" (group_by=model answers 403 otherwise); cost_usd only for the platform. "
                 + "The days are those of the clock of the server (UTC on a server in UTC). Without dates the period is this month until today, "
-                + "and it is at most 366 days. Added in 3.1.1.",
+                + "and it is at most 366 days. group_by=prompt (3.1.10, the platform only) compares the versions of the prompts "
+                + "(with GET /ai/feedback/summary, how useful each one was). Added in 3.1.1.",
             errors: [403],
             query: {
                 scope: { type: "string", enum: ["mine", "organization", "platform"], description: "Whose usage (default mine)" },
-                group_by: { type: "string", enum: ["day", "purpose", "profile", "tier", "user", "model", "organization"], description: "How the rows are grouped (default day; tier: 3.1.4)" },
+                group_by: { type: "string", enum: ["day", "purpose", "profile", "tier", "user", "model", "organization", "prompt"],
+                            description: "How the rows are grouped (default day; tier: 3.1.4; prompt, \"<prompt>@<version>\": 3.1.10, the platform)" },
                 from: { type: "string", format: "date", description: "First day, included (YYYY-MM-DD; default the first day of this month)" },
                 to: { type: "string", format: "date", description: "Last day, included (YYYY-MM-DD; default today)" },
                 user_id: { type: "string", description: "Only this person (scopes organization and platform)" },
