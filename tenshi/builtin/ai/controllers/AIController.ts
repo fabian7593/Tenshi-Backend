@@ -11,9 +11,10 @@ import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { AIViewer } from "@TenshiJS/ai/memory/ConversationStore";
 import {
     readAttachmentInput, readChatInput, readContinueInput, readConversationTitle, readEmbedInput, readFeedbackInput, readFeedbackListQuery, readFeedbackSummaryQuery,
-    readNewConversationTitle, readRunStartInput, readUsageSummaryQuery, requiredText, ChatInput,
+    readNewConversationTitle, readRunStartInput, readShareInput, readUsageSummaryQuery, requiredText, ChatInput,
 } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { AIFeedbackService } from "@TenshiJS/builtin/ai/services/AIFeedbackService";
+import { AIShareService } from "@TenshiJS/builtin/ai/services/AIShareService";
 import { attachmentToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 import { AIAttachmentsService } from "@TenshiJS/builtin/ai/services/AIAttachmentsService";
 import { recordAudit } from "@TenshiJS/audit/AuditRecorder";
@@ -86,6 +87,7 @@ export default class AIController extends GenericController {
     private readonly recordsService = new AIRecordsService();
     private readonly attachmentsService = new AIAttachmentsService();
     private readonly feedbackService = new AIFeedbackService();
+    private readonly shareService = new AIShareService();
 
     constructor() {
         super(AiConversation);
@@ -263,7 +265,44 @@ export default class AIController extends GenericController {
         }, AI_SUCCESS);
     }
 
-    /** GET /ai/conversations/:id (the owner, or the super admin) */
+    /** GET /ai/conversations/shared?page=&size= (3.1.11: the conversations of others shared with me) */
+    async sharedConversations(reqHandler: RequestHandler): Promise<any> {
+        return this.getService().getAllService(reqHandler, async (jwtData, httpExec, page, size) => {
+            try {
+                const result = await this.shareService.sharedWithMe(viewerOf(jwtData), page, size);
+                return httpExec.successAction(result.data, AI_SUCCESS, result.pagination);
+            } catch (error) {
+                return answerRuleErrorOrGeneral(httpExec, error, AI_RULES, { method: reqHandler.getMethod(), controller: this.getControllerName(), userId: jwtData ? String(jwtData.id) : null });
+            }
+        });
+    }
+
+    /** GET /ai/conversations/:id/share (3.1.11: who reads my conversation; only its owner) */
+    async getShare(reqHandler: RequestHandler): Promise<any> {
+        return this.byId(reqHandler, (viewer, id) => this.shareService.state(viewer, id));
+    }
+
+    /** PUT /ai/conversations/:id/share { audience, user_ids? } (3.1.11: only its owner; audited when it changes) */
+    async putShare(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.UPDATE, async (viewer, id) => {
+            const result = await this.shareService.share(viewer, id, readShareInput(reqHandler.getRequest().body));
+            if (result.changed) {
+                await recordAudit({
+                    action: "ai_conversation.shared", entity: "ai_conversation", entityId: id,
+                    changes: { audience: result.audience, people: result.people.map(person => person.id) },
+                    context: eventContextOf(reqHandler.getResponse()),
+                });
+            }
+            return result;
+        }, ConstHTTPRequest.UPDATE_SUCCESS);
+    }
+
+    /** POST /ai/conversations/:id/copy (3.1.11: go on in my own copy of a conversation mine or shared with me) */
+    async copyConversation(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.CREATE, (viewer, id) => this.shareService.copy(viewer, id), ConstHTTPRequest.INSERT_SUCCESS);
+    }
+
+    /** GET /ai/conversations/:id (the owner, or the super admin; 3.1.11: or a person it is shared with, read only) */
     async getConversation(reqHandler: RequestHandler): Promise<any> {
         return this.byId(reqHandler, (viewer, id) => this.recordsService.conversation(viewer, id));
     }

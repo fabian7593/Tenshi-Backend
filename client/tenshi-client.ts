@@ -1463,7 +1463,7 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/conversations", options);
     }
 
-    /** One of my conversations and its messages (another one answers 404) */
+    /** One of my conversations and its messages, or one shared with me (another one answers 404) */
     getAiConversationsById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/conversations/{id}", options);
     }
@@ -1498,6 +1498,11 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/conversations/{id}/attachments/{attachmentId}/save", options);
     }
 
+    /** Go on in my own copy of a conversation (mine, or shared with me) */
+    postAiConversationsByIdCopy(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/ai/conversations/{id}/copy", options);
+    }
+
     /** Say whether an answer of the AI was useful */
     putAiConversationsByIdMessagesByMessageIdFeedback(options: { params: { id: string; messageId: string }; body: { useful: boolean; reason: string | null; comment: string | null } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("PUT", "/ai/conversations/{id}/messages/{messageId}/feedback", options);
@@ -1506,6 +1511,21 @@ export class TenshiClient {
     /** Take back what I said of an answer */
     deleteAiConversationsByIdMessagesByMessageIdFeedback(options: { params: { id: string; messageId: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("DELETE", "/ai/conversations/{id}/messages/{messageId}/feedback", options);
+    }
+
+    /** Who reads one of my conversations */
+    getAiConversationsByIdShare(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/conversations/{id}/share", options);
+    }
+
+    /** Share one of my conversations inside the organization, read only, or stop sharing it */
+    putAiConversationsByIdShare(options: { params: { id: string }; body: { audience: string; user_ids: Array<string> } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PUT", "/ai/conversations/{id}/share", options);
+    }
+
+    /** The conversations of others shared with me, the last shared first */
+    getAiConversationsShared(options?: { query?: { page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/conversations/shared", options);
     }
 
     /** The embeddings of a list of texts */

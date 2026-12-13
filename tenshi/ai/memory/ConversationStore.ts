@@ -146,8 +146,9 @@ export class ConversationStore {
     async remove(conversationId: string): Promise<void> {
         await this.conversations.ready();
         await withTransaction(async (manager) => {
-            // 3.1.10: what was said of its answers goes with them
+            // 3.1.10: what was said of its answers goes with them; 3.1.11: and who it was shared with
             await manager.query("DELETE FROM ai_feedback WHERE conversation_id = ?", [conversationId]);
+            await manager.query("DELETE FROM ai_conversation_shares WHERE conversation_id = ?", [conversationId]);
             await manager.query("DELETE FROM ai_messages WHERE conversation_id = ?", [conversationId]);
             await manager.query("UPDATE ai_runs SET conversation_id = NULL WHERE conversation_id = ?", [conversationId]);
             await manager.query("DELETE FROM ai_conversations WHERE id = ?", [conversationId]);

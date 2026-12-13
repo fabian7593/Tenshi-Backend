@@ -2117,7 +2117,7 @@
           "response": []
         },
         {
-          "name": "One of my conversations and its messages (another one answers 404)",
+          "name": "One of my conversations and its messages, or one shared with me (another one answers 404)",
           "request": {
             "method": "GET",
             "header": [
@@ -2143,7 +2143,7 @@
                 "{{conversation_id}}"
               ]
             },
-            "description": "kind of each message: message, stopped (an answer the person stopped, 3.1.6) or the ones of a run of agents."
+            "description": "kind of each message: message, stopped (an answer the person stopped, 3.1.6) or the ones of a run of agents. 3.1.11: a conversation of another person shared with me answers read_only true and its owner; mine, read_only false and owner null."
           },
           "response": []
         },
@@ -2359,6 +2359,38 @@
           "response": []
         },
         {
+          "name": "Go on in my own copy of a conversation (mine, or shared with me)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/conversations/{{conversation_id}}/copy",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "conversations",
+                "{{conversation_id}}",
+                "copy"
+              ]
+            },
+            "description": "3.1.11: a new conversation of mine with its messages (the answers keep their citations); the votes, the attachments and the runs of agents stay with the original, which does not change. Free: only the questions of the copy are charged."
+          },
+          "response": []
+        },
+        {
           "name": "Say whether an answer of the AI was useful",
           "request": {
             "method": "PUT",
@@ -2432,6 +2464,122 @@
               ]
             },
             "description": "3.1.10: deleted false when there was nothing to take back."
+          },
+          "response": []
+        },
+        {
+          "name": "Who reads one of my conversations",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/conversations/{{conversation_id}}/share",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "conversations",
+                "{{conversation_id}}",
+                "share"
+              ]
+            },
+            "description": "3.1.11: only its owner (another one answers 404). audience none, organization or people (with the people)."
+          },
+          "response": []
+        },
+        {
+          "name": "Share one of my conversations inside the organization, read only, or stop sharing it",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/conversations/{{conversation_id}}/share",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "conversations",
+                "{{conversation_id}}",
+                "share"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"audience\": \"people\",\n    \"user_ids\": [\n        \"7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f\"\n    ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "3.1.11: audience organization (every member of the organization it was started in), people (user_ids: active members, at most 100) or none (only me). Who receives it reads it and goes on in their own copy: nobody writes in it nor spends my credits. 409 in single mode (there is nobody to share with). The attachments are not shared. Audited (ai_conversation.shared) when it changes."
+          },
+          "response": []
+        },
+        {
+          "name": "The conversations of others shared with me, the last shared first",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/conversations/shared",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "conversations",
+                "shared"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "3.1.11: in the active organization (multi-tenant mode; empty in single mode). Each one says its owner. Read them with GET /ai/conversations/{id} (read only) and go on in a copy with POST /ai/conversations/{id}/copy."
           },
           "response": []
         },

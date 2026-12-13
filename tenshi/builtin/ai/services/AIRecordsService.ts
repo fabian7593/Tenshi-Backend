@@ -2,6 +2,7 @@ import { config } from "@TenshiJS/index";
 import { AIViewer, ConversationStore } from "@TenshiJS/ai/memory/ConversationStore";
 import { UsageFilter, UsageRepository } from "@TenshiJS/ai/usage/UsageRepository";
 import { FeedbackRepository } from "@TenshiJS/ai/feedback/FeedbackRepository";
+import { AIShareService } from "@TenshiJS/builtin/ai/services/AIShareService";
 import { conversationRowToResponse, conversationToResponse, marginReportToResponse, summaryRowToResponse, totalsToResponse, usageRowToResponse, UsageView } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 import { nextDay, parseDay, UsageScope, UsageSummaryQuery } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
@@ -40,17 +41,21 @@ export class AIRecordsService {
     private conversations: ConversationStore | null = null;
     private usage: UsageRepository | null = null;
     private votes: FeedbackRepository | null = null;
+    private sharing: AIShareService | null = null;
 
     async conversation(viewer: AIViewer, id: string) {
         const store = this.store();
-        const conversation = await store.findOwned(id, viewer);
+        // Mine (the super admin reads any), else 3.1.11 one shared with me: read only, with its owner
+        const own = await store.findOwned(id, viewer);
+        const shared = own === null ? await this.shares().sharedOf(viewer, id) : null;
+        const conversation = own ?? shared?.conversation ?? null;
         if (conversation === null) {
             throw AIRequestError.notFound("Conversation");
         }
         const messages = await store.messagesOf(conversation.id);
         // 3.1.10: what the reader said of each answer
         const answers = messages.filter(message => message.role === "assistant").map(message => Number(message.id));
-        return conversationToResponse(conversation, messages, await this.feedback().ofMessages(viewer.userId, answers));
+        return conversationToResponse(conversation, messages, await this.feedback().ofMessages(viewer.userId, answers), shared?.owner ?? null);
     }
 
     /** 3.1.7: a page of my conversations, the last used first ([q]: a text in the title). Always mine, also for the super admin. */
@@ -88,6 +93,11 @@ export class AIRecordsService {
             throw AIRequestError.notFound("Conversation");
         }
         return conversation;
+    }
+
+    private shares(): AIShareService {
+        this.sharing = this.sharing ?? new AIShareService();
+        return this.sharing;
     }
 
     private feedback(): FeedbackRepository {

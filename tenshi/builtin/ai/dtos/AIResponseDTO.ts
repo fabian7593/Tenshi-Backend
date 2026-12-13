@@ -92,6 +92,8 @@ export function conversationRowToResponse(conversation: AiConversation) {
     return {
         id: conversation.id,
         title: conversation.title,
+        // 3.1.11: who else reads it ("none", "organization" or "people")
+        shared_with: conversation.shared_with ?? "none",
         created_date: conversation.created_date,
         updated_date: conversation.updated_date,
     };
@@ -140,13 +142,18 @@ export function chatCitationToResponse(citation: RagCitation) {
 
 /**
  * A conversation and its messages. 3.1.10: each message says its id and, for an answer, what the reader said of it
- * ([feedback], by message id; null when nothing).
+ * ([feedback], by message id; null when nothing). 3.1.11: [sharedBy] is the owner when another person reads it.
  */
-export function conversationToResponse(conversation: AiConversation, messages: AiMessage[], feedback: Map<number, AiFeedback> = new Map()) {
+export function conversationToResponse(conversation: AiConversation, messages: AiMessage[], feedback: Map<number, AiFeedback> = new Map(),
+                                       sharedBy: { id: string; name: string } | null = null) {
     return {
         id: conversation.id,
         title: conversation.title,
         profile: conversation.profile,
+        // 3.1.11: a conversation of another person shared with me is read only (go on in a copy: POST /ai/conversations/:id/copy)
+        shared_with: conversation.shared_with ?? "none",
+        read_only: sharedBy !== null,
+        owner: sharedBy,
         created_date: conversation.created_date,
         updated_date: conversation.updated_date,
         messages: messages.map(message => ({

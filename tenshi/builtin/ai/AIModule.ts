@@ -53,7 +53,7 @@ export const aiModule = defineModule({
         { key: AI_USAGE_ORGANIZATION_PERMISSION, description: "See the AI usage of every person of the active organization (GET /ai/usage/summary?scope=organization)", grantTo: ["admin", "owner"] },
     ],
     // A call refused by a guardrail (a prompt injection...) is a security event
-    auditedActions: ["ai_run.started", "ai_run.continued", "ai_run.closed", "ai_run.canceled", "ai.guardrail_blocked"],
+    auditedActions: ["ai_run.started", "ai_run.continued", "ai_run.closed", "ai_run.canceled", "ai.guardrail_blocked", "ai_conversation.shared"],
     // What the MCP server of Tenshi offers of this module (module mcp): its routes, with their permission and credits
     mcpTools: [
         {

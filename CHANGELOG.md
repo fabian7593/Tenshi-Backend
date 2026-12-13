@@ -66,6 +66,10 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - Each answer keeps its provider, level, prompt and prompt version (`ai_messages`), and each vote copies them. The answer of `POST /ai/chat` has `message_id`; `GET /ai/conversations/{id}` gives each message its `id` and my vote.
   - `GET /ai/feedback/summary` counts the useful answers by day, reason, level, model or prompt version, with the scopes of the usage; `GET /ai/feedback` lists the votes with their comments for the platform. `GET /ai/usage/summary` takes `group_by=prompt` (the platform).
   - Privacy: the export has the votes; deleting a conversation or the account deletes them.
+- **Sharing a conversation, read only, and going on in a copy (3.1.11).** ([AI and agents](docs/en/modules/ai-and-agents.md))
+  - `GET`/`PUT /ai/conversations/{id}/share`: the owner shares it with the whole organization or with chosen active members, or stops sharing it (audited `ai_conversation.shared`). New columns `ai_conversations.shared_with`/`shared_date` and table `ai_conversation_shares` (migration `ConversationSharing`).
+  - `GET /ai/conversations/shared` lists the conversations shared with me; `GET /ai/conversations/{id}` reads one read only (`read_only`, `owner`); `POST /ai/conversations/{id}/copy` goes on in my own copy, free.
+  - Who receives it never writes in it, votes it nor sees its attachments; another organization never sees it. Single mode answers `409` (nobody to share with). Privacy: deleting a conversation or an account deletes its sharing.
 
 ## [2.1.0] - 2026-11-30
 

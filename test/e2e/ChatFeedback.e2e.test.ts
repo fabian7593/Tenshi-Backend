@@ -197,4 +197,14 @@ describeWithDb('e2e: useful / not useful (3.1.10)', () => {
         await ds.transaction(manager => aiPrivacyHandler.erase!({ userId: ids.bob, manager } as any));
         expect(await ds.getRepository(AiFeedback).count({ where: { user_id: ids.bob } })).toBe(0);
     });
+
+    it('3.1.11: in single mode there is nobody to share with, and nothing is shared with me; a copy of my own works', async () => {
+        const answer = await ask('ana', 'Something to keep');
+        const shared = await api().put(`/ai/conversations/${answer.conversation_id}/share`).set(as('ana')).send({ audience: 'organization' });
+        expect(shared.status).toBe(409);
+        expect((await api().get('/ai/conversations/shared').set(as('ana'))).body.data).toEqual([]);
+        const copied = await api().post(`/ai/conversations/${answer.conversation_id}/copy`).set(as('ana'));
+        expect(copied.body.data).toEqual(expect.objectContaining({ copied_from: answer.conversation_id, messages: 2 }));
+        expect((await api().post(`/ai/conversations/${answer.conversation_id}/copy`).set(as('bob'))).status).toBe(404);
+    });
 });

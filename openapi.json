@@ -1023,11 +1023,11 @@
     "/ai/conversations/{id}": {
       "get": {
         "operationId": "getAiConversationsById",
-        "summary": "One of my conversations and its messages (another one answers 404)",
+        "summary": "One of my conversations and its messages, or one shared with me (another one answers 404)",
         "tags": [
           "ai"
         ],
-        "description": "kind of each message: message, stopped (an answer the person stopped, 3.1.6) or the ones of a run of agents.",
+        "description": "kind of each message: message, stopped (an answer the person stopped, 3.1.6) or the ones of a run of agents. 3.1.11: a conversation of another person shared with me answers read_only true and its owner; mine, read_only false and owner null.",
         "parameters": [
           {
             "name": "id",
@@ -1075,7 +1075,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "One of my conversations and its messages (another one answers 404)"
+                  "info": "One of my conversations and its messages, or one shared with me (another one answers 404)"
                 }
               }
             }
@@ -1663,6 +1663,96 @@
         "x-role-module": "AI"
       }
     },
+    "/ai/conversations/{id}/copy": {
+      "post": {
+        "operationId": "postAiConversationsByIdCopy",
+        "summary": "Go on in my own copy of a conversation (mine, or shared with me)",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.11: a new conversation of mine with its messages (the answers keep their citations); the votes, the attachments and the runs of agents stay with the original, which does not change. Free: only the questions of the copy are charged.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "id": "5d2e7f10-3b4c-4a5d-9e6f-7a8b9c0d1e2f",
+                    "title": "Wholesale returns",
+                    "shared_with": "none",
+                    "created_date": "2026-12-13T15:04:05.000Z",
+                    "updated_date": "2026-12-13T15:04:05.000Z",
+                    "copied_from": "0b6f3c4e-2f7a-4d1e-9a51-3c2d8e7f6a10",
+                    "messages": 4
+                  },
+                  "info": "Go on in my own copy of a conversation (mine, or shared with me)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      }
+    },
     "/ai/conversations/{id}/messages/{messageId}/feedback": {
       "put": {
         "operationId": "putAiConversationsByIdMessagesByMessageIdFeedback",
@@ -1877,6 +1967,316 @@
           },
           "404": {
             "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      }
+    },
+    "/ai/conversations/{id}/share": {
+      "get": {
+        "operationId": "getAiConversationsByIdShare",
+        "summary": "Who reads one of my conversations",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.11: only its owner (another one answers 404). audience none, organization or people (with the people).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "conversation_id": "0b6f3c4e-2f7a-4d1e-9a51-3c2d8e7f6a10",
+                    "audience": "people",
+                    "people": [
+                      {
+                        "id": "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+                        "name": "Marco Solís"
+                      }
+                    ],
+                    "shared_date": "2026-12-13T15:04:05.000Z"
+                  },
+                  "info": "Who reads one of my conversations"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      },
+      "put": {
+        "operationId": "putAiConversationsByIdShare",
+        "summary": "Share one of my conversations inside the organization, read only, or stop sharing it",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.11: audience organization (every member of the organization it was started in), people (user_ids: active members, at most 100) or none (only me). Who receives it reads it and goes on in their own copy: nobody writes in it nor spends my credits. 409 in single mode (there is nobody to share with). The attachments are not shared. Audited (ai_conversation.shared) when it changes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "audience"
+                ],
+                "properties": {
+                  "audience": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "organization",
+                      "people"
+                    ]
+                  },
+                  "user_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 100,
+                    "description": "The members, only for people"
+                  }
+                }
+              },
+              "example": {
+                "audience": "people",
+                "user_ids": [
+                  "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "Share one of my conversations inside the organization, read only, or stop sharing it"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      }
+    },
+    "/ai/conversations/shared": {
+      "get": {
+        "operationId": "getAiConversationsShared",
+        "summary": "The conversations of others shared with me, the last shared first",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.11: in the active organization (multi-tenant mode; empty in single mode). Each one says its owner. Read them with GET /ai/conversations/{id} (read only) and go on in a copy with POST /ai/conversations/{id}/copy.",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "The conversations of others shared with me, the last shared first",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
           },
           "429": {
             "$ref": "#/components/responses/Error429"

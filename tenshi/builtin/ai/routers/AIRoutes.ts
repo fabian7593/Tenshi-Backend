@@ -22,7 +22,11 @@ export const AI_MODULE = "AI";
  *   POST /ai/runs/:id/continue { approve?, answer? }                     a paused run goes on
  *   POST /ai/runs/:id/close                                              a paused run ends with its partial result
  *   POST /ai/runs/:id/cancel                                             the run ends with its partial result
- *   GET  /ai/conversations/:id                                           a conversation and its messages (3.1.10: with my votes)
+ *   GET  /ai/conversations/:id                                           a conversation and its messages (3.1.10: with my votes;
+ *                                                                        3.1.11: or one shared with me, read only)
+ *   GET  /ai/conversations/shared                                        3.1.11: the conversations of others shared with me
+ *   GET|PUT /ai/conversations/:id/share                                  3.1.11: who reads my conversation (organization, people)
+ *   POST /ai/conversations/:id/copy                                      3.1.11: go on in my own copy
  *   PUT|DELETE /ai/conversations/:id/messages/:messageId/feedback        3.1.10: useful or not (reason, comment), or take it back
  *   GET  /ai/feedback/options                                            3.1.10: the reasons of a "not useful"
  *   GET  /ai/feedback/summary  ?scope=&group_by=&from=&to=&prompt_key=    3.1.10: the useful answers of a period, as the usage
@@ -110,6 +114,7 @@ class AIRoutes extends GenericRoutes {
             example: { texts: ["refund policy", "shipping times"] },
         });
 
+
         // The runs of agents (jobs of the durable queue, a checkpoint per step)
         this.router.post(`${base}/runs`, limit, (req: Request, res: Response) =>
             controller().startRun(this.handler(req, res, "aiStartRun", [req.body?.agent])));
@@ -168,11 +173,60 @@ class AIRoutes extends GenericRoutes {
             paged: true, query: { q: { type: "string", maxLength: 200, description: "A text in the title" } },
         });
 
+        // 3.1.11: before /conversations/:id, so "shared" is not read as an id
+        this.router.get(`${base}/conversations/shared`, limit, (req: Request, res: Response) =>
+            controller().sharedConversations(this.handler(req, res, "aiSharedConversations")));
+        this.describe("get", `${base}/conversations/shared`, {
+            summary: "The conversations of others shared with me, the last shared first",
+            description: "3.1.11: in the active organization (multi-tenant mode; empty in single mode). Each one says its owner. Read them with "
+                + "GET /ai/conversations/{id} (read only) and go on in a copy with POST /ai/conversations/{id}/copy.",
+            paged: true,
+        });
+
         this.router.get(`${base}/conversations/:id`, limit, (req: Request, res: Response) =>
             controller().getConversation(this.handler(req, res, "aiGetConversation")));
         this.describe("get", `${base}/conversations/:id`, {
-            summary: "One of my conversations and its messages (another one answers 404)",
-            description: "kind of each message: message, stopped (an answer the person stopped, 3.1.6) or the ones of a run of agents.",
+            summary: "One of my conversations and its messages, or one shared with me (another one answers 404)",
+            description: "kind of each message: message, stopped (an answer the person stopped, 3.1.6) or the ones of a run of agents. 3.1.11: a "
+                + "conversation of another person shared with me answers read_only true and its owner; mine, read_only false and owner null.",
+        });
+
+        this.router.get(`${base}/conversations/:id/share`, limit, (req: Request, res: Response) =>
+            controller().getShare(this.handler(req, res, "aiGetShare")));
+        this.describe("get", `${base}/conversations/:id/share`, {
+            summary: "Who reads one of my conversations",
+            description: "3.1.11: only its owner (another one answers 404). audience none, organization or people (with the people).",
+            responseExample: { conversation_id: "0b6f3c4e-2f7a-4d1e-9a51-3c2d8e7f6a10", audience: "people", people: [{ id: "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f", name: "Marco Solís" }],
+                               shared_date: "2026-12-13T15:04:05.000Z" },
+        });
+
+        this.router.put(`${base}/conversations/:id/share`, limit, (req: Request, res: Response) =>
+            controller().putShare(this.handler(req, res, "aiPutShare")));
+        this.describe("put", `${base}/conversations/:id/share`, {
+            summary: "Share one of my conversations inside the organization, read only, or stop sharing it",
+            description: "3.1.11: audience organization (every member of the organization it was started in), people (user_ids: active "
+                + "members, at most 100) or none (only me). Who receives it reads it and goes on in their own copy: nobody writes in it nor "
+                + "spends my credits. 409 in single mode (there is nobody to share with). The attachments are not shared. Audited "
+                + "(ai_conversation.shared) when it changes.",
+            body: {
+                type: "object", required: ["audience"], properties: {
+                    audience: { type: "string", enum: ["none", "organization", "people"] },
+                    user_ids: { type: "array", items: { type: "string" }, maxItems: 100, description: "The members, only for people" },
+                },
+            },
+            example: { audience: "people", user_ids: ["7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f"] },
+        });
+
+        this.router.post(`${base}/conversations/:id/copy`, limit, (req: Request, res: Response) =>
+            controller().copyConversation(this.handler(req, res, "aiCopyConversation")));
+        this.describe("post", `${base}/conversations/:id/copy`, {
+            noBody: true,
+            summary: "Go on in my own copy of a conversation (mine, or shared with me)",
+            description: "3.1.11: a new conversation of mine with its messages (the answers keep their citations); the votes, the attachments "
+                + "and the runs of agents stay with the original, which does not change. Free: only the questions of the copy are charged.",
+            responseExample: { id: "5d2e7f10-3b4c-4a5d-9e6f-7a8b9c0d1e2f", title: "Wholesale returns", shared_with: "none",
+                               created_date: "2026-12-13T15:04:05.000Z", updated_date: "2026-12-13T15:04:05.000Z",
+                               copied_from: "0b6f3c4e-2f7a-4d1e-9a51-3c2d8e7f6a10", messages: 4 },
         });
 
         this.router.patch(`${base}/conversations/:id`, limit, (req: Request, res: Response) =>

@@ -376,6 +376,39 @@ curl "localhost:3000/ai/feedback/summary?scope=platform&group_by=prompt&prompt_k
 | Arrancar rápido | Deja la lista de fábrica | son los motivos de siempre de los chats grandes, ya traducidos en la web |
 | Motivos de tu rubro («precio equivocado», «política vieja») | `AI.FEEDBACK.REASONS` con tus claves | salen en el resumen por motivo; agrega sus textos en la web |
 | Solo los pulgares, sin motivos | `AI.FEEDBACK.REASONS: ["other"]` y oculta el menú en la web | un clic por respuesta; el porcentaje de útiles sigue funcionando |
+
+**Compartir una conversación (3.1.11).** Una buena respuesta no se copia y pega en WhatsApp: se comparte con el equipo, en solo lectura, y cada quien sigue desde su copia (modo multiempresa):
+
+| Ruta | Qué hace |
+|---|---|
+| `PUT /ai/conversations/{id}/share` `{ "audience": "people", "user_ids": ["..."] }` | Quién lee tu conversación: `organization` (todos los miembros de la empresa donde empezó), `people` (los miembros activos que elijas, máximo 100) o `none` (solo tú otra vez). |
+| `GET /ai/conversations/{id}/share` | Quién la lee ahora (`audience`, `people` con sus nombres, `shared_date`). |
+| `GET /ai/conversations/shared` | «Compartidas conmigo»: las conversaciones de otros que puedes leer, con su dueño, las últimas compartidas primero. |
+| `GET /ai/conversations/{id}` | También una compartida contigo: `read_only: true` y su `owner`. |
+| `POST /ai/conversations/{id}/copy` | «Seguir en mi copia»: una conversación nueva tuya con sus mensajes (las respuestas guardan sus citas). |
+
+- Solo lectura: quien la recibe no puede preguntar en ella, votar sus respuestas, compartirla ni ver sus adjuntos (`404`). Nadie gasta los créditos de otro: la copia es gratis, y solo sus preguntas nuevas se cobran a quien las hace.
+- Solo el dueño comparte (otra persona recibe `404`); alguien que no es miembro activo de la empresa da `400`. `GET /ai/conversations` dice el `shared_with` de cada una tuya. Cambiar quién la lee queda en la auditoría (`ai_conversation.shared`).
+- Quien sale de la empresa deja de leerla en ese momento; otra empresa nunca la ve.
+- Los adjuntos, los votos y las ejecuciones de agentes se quedan con la original. Borrar la conversación termina lo compartido; borrar una cuenta borra lo que compartió y lo que compartieron con ella.
+- En modo single no hay con quién compartir: `PUT .../share` responde `409` y «compartidas conmigo» sale vacía. La copia sigue funcionando con tus propias conversaciones.
+
+```bash
+# Ana comparte «Devoluciones al por mayor» con Marco; Marco sigue en su copia
+curl -X PUT localhost:3000/ai/conversations/$ID/share -H "Authorization: Bearer $ANA" -d '{"audience":"people","user_ids":["'$MARCO_ID'"]}'
+curl localhost:3000/ai/conversations/shared -H "Authorization: Bearer $MARCO"
+curl -X POST localhost:3000/ai/conversations/$ID/copy -H "Authorization: Bearer $MARCO"
+```
+
+**¿Cuál elijo? (quién lee una conversación)**
+
+| Quieres | Haz | Por qué |
+|---|---|---|
+| Que todo el equipo aprenda de una buena respuesta | `audience: "organization"` | todos la encuentran en «compartidas conmigo», también los que lleguen después |
+| Solo quien trabaja en eso (una cotización, un cliente) | `audience: "people"` | el resto de la empresa no la ve |
+| Algo de prueba o privado | déjala en `none` | es lo de fábrica: nada se comparte hasta que su dueño lo dice |
+| Un chat de equipo donde todos escriben | no existe | cada copia deja claro quién pagó qué y la original nunca cambia; si hace falta, comparte de nuevo desde la copia |
+
 ## 3. Cómo funciona por dentro
 
 **Capas de una llamada de chat**

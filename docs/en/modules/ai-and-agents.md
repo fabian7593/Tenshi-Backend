@@ -375,6 +375,39 @@ curl "localhost:3000/ai/feedback/summary?scope=platform&group_by=prompt&prompt_k
 | Start fast | Keep the default list | they are the usual reasons of the big chats, already translated in the web |
 | Reasons of your field ("wrong price", "old policy") | `AI.FEEDBACK.REASONS` with your keys | they show in the summary by reason; add their texts in the web |
 | Only the thumbs, no reasons | `AI.FEEDBACK.REASONS: ["other"]` and hide the menu in the web | one click per answer, the useful percent still works |
+
+**Sharing a conversation (3.1.11).** A good answer is not copied into a chat app: it is shared with the team, read only, and each person goes on in their own copy (multi-tenant mode):
+
+| Route | What it does |
+|---|---|
+| `PUT /ai/conversations/{id}/share` `{ "audience": "people", "user_ids": ["..."] }` | Who reads my conversation: `organization` (every member of the organization it was started in), `people` (active members I choose, at most 100) or `none` (only me again). |
+| `GET /ai/conversations/{id}/share` | Who reads it now (`audience`, `people` with their names, `shared_date`). |
+| `GET /ai/conversations/shared` | "Shared with me": the conversations of others I may read, with their owner, the last shared first. |
+| `GET /ai/conversations/{id}` | Also a conversation shared with me: `read_only: true` and its `owner`. |
+| `POST /ai/conversations/{id}/copy` | "Go on in my copy": a new conversation of mine with its messages (the answers keep their citations). |
+
+- Read only: who receives it cannot ask in it, vote its answers, share it nor see its attachments (`404`). Nobody spends the credits of another one: the copy is free, and only its new questions are charged to who asks them.
+- Only the owner shares (another one answers `404`); a person who is not an active member of the organization answers `400`. `GET /ai/conversations` says `shared_with` of each of mine. Changing who reads it is audited (`ai_conversation.shared`).
+- A person who leaves the organization stops reading it at once; another organization never sees it.
+- The attachments, the votes and the runs of agents stay with the original. Deleting the conversation ends its sharing; deleting an account deletes what it shared and what was shared with it.
+- In single mode there is nobody to share with: `PUT .../share` answers `409` and "shared with me" is empty. The copy still works for one's own conversations.
+
+```bash
+# Ana shares "Wholesale returns" with Marco; Marco goes on in his copy
+curl -X PUT localhost:3000/ai/conversations/$ID/share -H "Authorization: Bearer $ANA" -d '{"audience":"people","user_ids":["'$MARCO_ID'"]}'
+curl localhost:3000/ai/conversations/shared -H "Authorization: Bearer $MARCO"
+curl -X POST localhost:3000/ai/conversations/$ID/copy -H "Authorization: Bearer $MARCO"
+```
+
+**Which one do I choose? (who reads a conversation)**
+
+| You want | Do | Why |
+|---|---|---|
+| The whole team learns from a good answer | `audience: "organization"` | everybody finds it in "shared with me", and new members too |
+| Only who works on it (a quote, a client) | `audience: "people"` | the rest of the company does not see it |
+| Something to try or private | leave it `none` | it is the default: nothing is shared until its owner says so |
+| A team chat where everybody writes | not offered | each copy keeps who paid what and the original never changes; share again from the copy if needed |
+
 ## 3. How it works inside
 
 **Layers of one chat call**

@@ -252,8 +252,8 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
         const list = await api().get(search).set(auth('alice'));
         expect(list.status).toBe(200);
         expect(list.body.data).toEqual([
-            { id: secondId, title: `Shipping question ${run}`, created_date: expect.any(String), updated_date: expect.any(String) },
-            { id: firstId, title: `Refund question ${run}`, created_date: expect.any(String), updated_date: expect.any(String) },
+            { id: secondId, title: `Shipping question ${run}`, shared_with: 'none', created_date: expect.any(String), updated_date: expect.any(String) },
+            { id: firstId, title: `Refund question ${run}`, shared_with: 'none', created_date: expect.any(String), updated_date: expect.any(String) },
         ]);
         expect(list.body.pagination).toEqual(expect.objectContaining({ total: 2, page: 1 }));
         expect(await idsOf(`${search}&size=1&page=2`)).toEqual([firstId]);

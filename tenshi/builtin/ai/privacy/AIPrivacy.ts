@@ -6,17 +6,18 @@ import { PrivacyHandler } from "@TenshiJS/privacy/PrivacyRegistry";
     documents of the RAG are the module rag (its own privacy handler).
 
      - export: the chats with their messages (and the kind of each one: an answer the person stopped says
-       "stopped"), their votes (useful or not, reason, comment), the runs and the totals of the usage. A
-       conversation the user deleted (3.1.7) is gone: it is not exported;
-     - erase: chats, votes and runs are deleted; the usage rows are kept for the accounting of the costs but
-       without the user (user_id NULL): they hold only numbers, never prompts.
+       "stopped") and who they are shared with (3.1.11), their votes (useful or not, reason, comment), the runs
+       and the totals of the usage. A conversation the user deleted (3.1.7) is gone: it is not exported; the
+       conversations of others shared with them are of their owners;
+     - erase: chats, votes, sharing (theirs, and with them) and runs are deleted; the usage rows are kept for
+       the accounting of the costs but without the user (user_id NULL): they hold only numbers, never prompts.
 */
 export const aiPrivacyHandler: PrivacyHandler = {
     name: "ai",
 
     async export({ userId, manager }) {
         const conversations = await manager.query(
-            "SELECT id, title, profile, created_date, updated_date FROM ai_conversations WHERE user_id = ? AND is_deleted = 0 ORDER BY created_date", [userId]);
+            "SELECT id, title, profile, shared_with, created_date, updated_date FROM ai_conversations WHERE user_id = ? AND is_deleted = 0 ORDER BY created_date", [userId]);
         for (const conversation of conversations) {
             conversation.messages = await manager.query(
                 "SELECT role, kind, content, created_date FROM ai_messages WHERE conversation_id = ? ORDER BY id", [conversation.id]);
@@ -38,6 +39,7 @@ export const aiPrivacyHandler: PrivacyHandler = {
 
     async erase({ userId, manager }) {
         await manager.query("DELETE FROM ai_feedback WHERE user_id = ? OR conversation_id IN (SELECT id FROM ai_conversations WHERE user_id = ?)", [userId, userId]);
+        await manager.query("DELETE FROM ai_conversation_shares WHERE user_id = ? OR conversation_id IN (SELECT id FROM ai_conversations WHERE user_id = ?)", [userId, userId]);
         await manager.query("DELETE FROM ai_messages WHERE conversation_id IN (SELECT id FROM ai_conversations WHERE user_id = ?)", [userId]);
         await manager.query("DELETE FROM ai_conversations WHERE user_id = ?", [userId]);
         await manager.query("DELETE FROM ai_run_steps WHERE run_id IN (SELECT id FROM ai_runs WHERE user_id = ?)", [userId]);

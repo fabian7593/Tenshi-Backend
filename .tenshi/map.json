@@ -2454,7 +2454,8 @@
           "tenshi/builtin/ai/services/AIChatService.ts",
           "tenshi/builtin/ai/services/AIFeedbackService.ts",
           "tenshi/builtin/ai/services/AIRecordsService.ts",
-          "tenshi/builtin/ai/services/AIRunService.ts"
+          "tenshi/builtin/ai/services/AIRunService.ts",
+          "tenshi/builtin/ai/services/AIShareService.ts"
         ]
       },
       "routes": [],
@@ -2698,7 +2699,8 @@
           "tenshi/builtin/ai/services/AIChatService.ts",
           "tenshi/builtin/ai/services/AIFeedbackService.ts",
           "tenshi/builtin/ai/services/AIRecordsService.ts",
-          "tenshi/builtin/ai/services/AIRunService.ts"
+          "tenshi/builtin/ai/services/AIRunService.ts",
+          "tenshi/builtin/ai/services/AIShareService.ts"
         ]
       },
       "routes": [
@@ -2753,6 +2755,11 @@
           "access": "role:AI"
         },
         {
+          "method": "POST",
+          "path": "/ai/conversations/{id}/copy",
+          "access": "role:AI"
+        },
+        {
           "method": "DELETE",
           "path": "/ai/conversations/{id}/messages/{messageId}/feedback",
           "access": "role:AI"
@@ -2760,6 +2767,21 @@
         {
           "method": "PUT",
           "path": "/ai/conversations/{id}/messages/{messageId}/feedback",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/conversations/{id}/share",
+          "access": "role:AI"
+        },
+        {
+          "method": "PUT",
+          "path": "/ai/conversations/{id}/share",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/conversations/shared",
           "access": "role:AI"
         },
         {
@@ -2845,12 +2867,14 @@
       ],
       "events": [
         "ai.guardrail_blocked",
+        "ai_conversation.shared",
         "ai_run.canceled",
         "ai_run.closed",
         "ai_run.continued",
         "ai_run.started"
       ],
       "tables": [
+        "ai_conversation_shares",
         "ai_conversations",
         "ai_feedback",
         "ai_messages",

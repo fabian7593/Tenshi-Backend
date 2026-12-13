@@ -264,6 +264,34 @@ function readSummaryPeriod(query: any, today: Date): Omit<UsageSummaryQuery, "gr
     return { scope, from, to, userId };
 }
 
+/** 3.1.11: who reads a conversation besides its owner, and the people when it is "people". */
+export interface ShareInput {
+    audience: "none" | "organization" | "people";
+    userIds: string[];
+}
+
+/** 3.1.11: the body of PUT /ai/conversations/:id/share. user_ids only (and required) for "people". */
+export function readShareInput(body: any): ShareInput {
+    const audience = oneOf(body, "audience", ["none", "organization", "people"] as const, "none");
+    if (body?.audience === undefined || body?.audience === "") {
+        throw AIRequestError.invalid('"audience" is required: none, organization or people', "audience", "required");
+    }
+    const raw = body?.user_ids;
+    if (audience !== "people") {
+        if (raw !== undefined && raw !== null && !(Array.isArray(raw) && raw.length === 0)) {
+            throw AIRequestError.invalid('"user_ids" is only for the audience people', "user_ids", "invalid");
+        }
+        return { audience, userIds: [] };
+    }
+    if (!Array.isArray(raw) || raw.length === 0) {
+        throw AIRequestError.invalid('"user_ids" is required for the audience people: the members to share with', "user_ids", "required");
+    }
+    if (raw.some(id => (typeof id !== "string" && typeof id !== "number") || String(id).trim() === "" || String(id).length > 100)) {
+        throw AIRequestError.invalid('"user_ids" must be a list of user ids', "user_ids", "invalid");
+    }
+    return { audience, userIds: raw.map(id => String(id).trim()) };
+}
+
 /** 3.1.10: what a person says of an answer: useful or not, why (only when it was not) and a comment. */
 export interface FeedbackInput {
     useful: boolean;
