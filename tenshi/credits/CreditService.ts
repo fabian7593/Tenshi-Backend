@@ -89,6 +89,8 @@ export interface ReservationState {
     amount: number;
     purpose: string;
     runId: string | null;
+    /** 3.1.5: the person who made the call (null: the system), for the monthly caps of each person */
+    userId: string | null;
 }
 
 /** Runs before every reservation (: the pause at N % of the credits). Throw to stop the call. */
@@ -236,8 +238,11 @@ export class CreditService {
     //   Around an AI call
     //*************************************** */
 
-    /** Holds [amount] credits for a call (CreditError "insufficient_credits" when they are not available). */
-    async reserve(owner: CreditOwner, amount: number, purpose: string, runId: string | null): Promise<CreditReservation> {
+    /**
+     * Holds [amount] credits for a call of [userId] (CreditError "insufficient_credits" when they are not available, "cap_reached"
+     * when a monthly cap of the owner would be passed: the check of the reservations decides it with the wallet locked).
+     */
+    async reserve(owner: CreditOwner, amount: number, purpose: string, runId: string | null, userId: string | null = null): Promise<CreditReservation> {
         await this.repository.ensureWallet(owner);
         return withTransaction(async (manager) => {
             const wallet = await this.repository.lockWallet(manager, owner);
@@ -252,7 +257,7 @@ export class CreditService {
                 available += lent;
             }
             if (reservationCheck !== null) {
-                await reservationCheck({ owner, walletId: wallet.id, balance: wallet.balance, reserved: wallet.reserved, available, amount, purpose, runId });
+                await reservationCheck({ owner, walletId: wallet.id, balance: wallet.balance, reserved: wallet.reserved, available, amount, purpose, runId, userId });
             }
             if (amount > available) {
                 throw new CreditError("insufficient_credits", `This needs ${amount} AI credits and ${available} are available: ` +
@@ -261,7 +266,7 @@ export class CreditService {
             const minutes = ConfigManager.getInstance().getConfig().CREDITS.RESERVATION_MINUTES;
             const reservation = await this.repository.insertReservation(manager, {
                 wallet_id: wallet.id, tenant_id: wallet.tenant_id, amount, purpose: purpose.slice(0, 100), run_id: runId,
-                expires_at: new Date(Date.now() + minutes * 60_000),
+                user_id: userId === null ? null : userId.slice(0, 100), expires_at: new Date(Date.now() + minutes * 60_000),
             });
             wallet.reserved += amount;
             await this.write(manager, wallet, "reserve", -amount, { reason: purpose, reference: `reservation:${reservation.id}`, key: `reserve:${reservation.id}`, createdBy: null });

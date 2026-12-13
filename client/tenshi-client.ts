@@ -423,6 +423,16 @@ export interface CreditAutoPayRetry {
     auto_pay: CreditAutoPay;
 }
 
+export interface CreditCaps {
+    enabled: boolean;
+    month: string;
+    resets_at: string;
+    mine: { limit: number | null; source: string | null; used: number };
+    wallet: { limit: number | null; used: number } | null;
+    roles: Array<{ code: string; name: string; level: number; monthly_credits: number | null }> | null;
+    people: Array<{ user_id: string; name: string; email: string | null; role_code: string | null; monthly_credits: number; used: number }> | null;
+}
+
 export interface CreditHistory {
     rows: Array<CreditLedgerEntry>;
     pagination: Pagination;
@@ -2041,6 +2051,16 @@ export class TenshiClient {
     /** Charge again the automatic payment that failed (the pause ends when it succeeds) */
     postMeCreditsAutoPayRetry(): Promise<ApiEnvelope<CreditAutoPayRetry>> {
         return this.request<ApiEnvelope<CreditAutoPayRetry>>("POST", "/me/credits/auto-pay/retry");
+    }
+
+    /** My monthly cap of AI credits; who manages the billing also sees the caps of the account, its roles and its people */
+    getMeCreditsCaps(): Promise<ApiEnvelope<CreditCaps>> {
+        return this.request<ApiEnvelope<CreditCaps>>("GET", "/me/credits/caps");
+    }
+
+    /** Set or remove one monthly cap of AI credits: the whole account, each person of a role, or one person */
+    putMeCreditsCaps(options: { body: { scope: string; subject: string; monthly_credits: number | null } }): Promise<ApiEnvelope<CreditCaps>> {
+        return this.request<ApiEnvelope<CreditCaps>>("PUT", "/me/credits/caps", options);
     }
 
     /** My AI credit ledger, the newest first */

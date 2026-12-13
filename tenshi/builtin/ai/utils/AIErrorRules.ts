@@ -1,14 +1,14 @@
 import HttpAction from "@TenshiJS/helpers/HttpAction";
 import { ConstStatusJson } from "@TenshiJS/consts/Const";
 import { RuleContext, RuleTable, dataOf } from "@TenshiJS/errors/answerRuleError";
-import { AIError, AIErrorCode } from "@TenshiJS/ai/AIErrors";
+import { AICreditsError, AIError, AIErrorCode } from "@TenshiJS/ai/AIErrors";
 import { VectorValidationError } from "@TenshiJS/persistance/Vector/VectorSupport";
 import { insertLogBackend } from "@TenshiJS/utils/logsUtils";
 import { maskSecretsForLog } from "@TenshiJS/utils/httpUtils";
 import { getStatus } from "@TenshiJS/utils/jsonUtils";
 import { AgentRunError, AgentRunErrorCode } from "@TenshiJS/ai/agents/AgentRunService";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
-import { REASON_PROVIDER_RATE_LIMITED, insufficientCreditsData } from "@TenshiJS/errors/RefusalReasons";
+import { REASON_PROVIDER_RATE_LIMITED, creditCapData, insufficientCreditsData } from "@TenshiJS/errors/RefusalReasons";
 
 /*
     The statuses of the errors of the AI routes. Every AIError has a code, so the HTTP status is
@@ -21,7 +21,8 @@ import { REASON_PROVIDER_RATE_LIMITED, insufficientCreditsData } from "@TenshiJS
         server_error, invalid_response         502  (the provider failed)
         unavailable, timeout, config,
         not_supported, approval_required       503  (AI is not available right now)
-        insufficient_credits 402 (not enough AI credits; nothing was sent to the model)
+        insufficient_credits 402 (not enough AI credits; nothing was sent to the model). 3.1.5: when a monthly
+                             cap refused it, data is { reason: "credit_cap", cap, source, limit, used, resets_at }
         model_blocked 503 (3.1.2: the model is blocked to keep the margin until the platform fixes it)
         model_not_in_plan 403 (3.1.4: the plan does not include the model or its level; a better plan does)
         guardrail 422 (a guardrail refused it, e.g. a prompt injection; nothing was sent)
@@ -74,7 +75,8 @@ async function answerAIProviderError(error: AIError, httpExec: HttpAction, conte
                     (error.detail ? ` | ${error.detail}` : "");
     await insertLogBackend(context.method ?? "", context.controller ?? "", maskSecretsForLog(logText), getStatus(status)?.httpStatus ?? 502,
                            ConstStatusJson.ERROR, context.userId ?? null, error.message);
-    return httpExec.dynamicErrorMessageDirectly(status, error.message, { reason: reasonOfAIError(error.code) });
+    const data = error instanceof AICreditsError && error.cap !== null ? creditCapData(error.cap) : { reason: reasonOfAIError(error.code) };
+    return httpExec.dynamicErrorMessageDirectly(status, error.message, data);
 }
 
 /**

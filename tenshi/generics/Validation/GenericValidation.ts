@@ -70,13 +70,12 @@ export default  class GenericValidation{
         const action = reqHandler.getCreditAction();
         if (action === null) return true;
         // 2.1p.2: spendCredits(code): the price of the action is reserved now and charged (or released) when the answer ends
-        const { startCreditSpend, answerInsufficientCredits } = require("tenshi/credits/SpendCredits");
-        const { CreditError } = require("tenshi/credits/CreditErrors");
+        const { startCreditSpend, answerInsufficientCredits, isCreditRefusal } = require("tenshi/credits/SpendCredits");
         try {
             await startCreditSpend(reqHandler.getResponse(), userId, action);
             return true;
         } catch (error) {
-            if (error instanceof CreditError && (error as { code?: string }).code === "insufficient_credits") return answerInsufficientCredits(httpAction, action, error);
+            if (isCreditRefusal(error)) return answerInsufficientCredits(httpAction, action, error);
             throw error;
         }
     }

@@ -133,5 +133,11 @@
     "autoPayFailed.subject.top_up": "AI クレジットの自動チャージが停止しました",
     "autoPayFailed.subject.overage": "AI が一時停止しました：請求に失敗しました",
     "autoPayFailed.top_up": "AI クレジットのパックを自動で購入できませんでした（{reason}）。AI は残りのクレジットで引き続き使えますが、カードを確認して再試行するまでパックは購入されません（請求 > AI クレジット）。",
-    "autoPayFailed.overage": "後払いで使用した {owed} AI クレジットを請求できませんでした（{reason}）。支払いが完了するまで AI は一時停止します。カードを確認して支払いを再試行してください（請求 > AI クレジット）。"
+    "autoPayFailed.overage": "後払いで使用した {owed} AI クレジットを請求できませんでした（{reason}）。支払いが完了するまで AI は一時停止します。カードを確認して支払いを再試行してください（請求 > AI クレジット）。",
+    "capReached.subject.wallet": "アカウントが AI クレジットの月間上限に達しました",
+    "capReached.subject.person": "AI クレジットの月間上限に達しました",
+    "capReached.wallet": "アカウントが AI クレジットの月間上限に達しました（{limit} 中 {used}）。請求の管理者が上限を引き上げない限り、{resets} まで全員の AI が一時停止します（設定 > AI）。",
+    "capReached.wallet_none": "今月はアカウントの AI クレジットがオフになっています（上限は 0）。請求の管理者が変更できます（設定 > AI）。",
+    "capReached.person": "AI クレジットの月間上限に達しました（{limit} 中 {used}）。{resets} まで AI は一時停止します。会社の管理者が上限を引き上げることができます（設定 > AI）。",
+    "capReached.person_none": "あなたのロールは AI クレジットを使用しません（上限は 0）。必要な場合は会社の管理者に依頼してください。"
 }

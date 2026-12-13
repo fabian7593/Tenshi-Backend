@@ -975,6 +975,7 @@ models are in the database (`credit_packs`, `ai_credit_rates`). See [AI credits]
 | `CREDITS.AUTO_TOP_UP.ENABLED` | boolean | `true` | live | — | 3.1.3: customers may choose to buy a pack by themselves when their credits are low (`PUT /me/credits/auto-pay`, mode `top_up`). Prepaid: no risk. `false` hides it from everyone. |
 | `CREDITS.AUTO_TOP_UP.MAX_PER_MONTH` | number 1–100 | `10` | live | — | 3.1.3: the most purchases a month a customer may choose. |
 | `CREDITS.OVERAGE.ENABLED` | boolean | `false` | live | — | 3.1.3: customers of plans with `credits_overage` may use credits and pay them later, charged by tranches and when the month ends. A card can fail: the most it can lose is shown before turning it on. See [credits](modules/credits.md). |
+| `CREDITS.CAPS.ENABLED` | boolean | `true` | live | — | 3.1.5: owners may set monthly caps of their credits (the whole account, each person of a role, an exception per person: `PUT /me/credits/caps`) and every reservation checks them. `false`: no cap is checked nor can be set (`409 caps_unavailable`). See [credits](modules/credits.md). |
 | `CREDITS.TRIAL_AI_BUDGET_USD` | number | `0` | live | — | 3.1.3: the US dollars of paid AI a free trial may cost. A trial gets the credits of its plan while every model costs nothing; with paid models, only what this budget pays. See [credits](modules/credits.md). |
 
 The key `AI.CREDITS.PAUSE_AT_PERCENT` is in the [AI](#ai) section.

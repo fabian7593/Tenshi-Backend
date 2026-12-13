@@ -133,5 +133,11 @@
     "autoPayFailed.subject.top_up": "您的 AI 积分自动充值已停止",
     "autoPayFailed.subject.overage": "AI 已暂停：一笔扣款失败",
     "autoPayFailed.top_up": "我们无法自动购买您的 AI 积分包（{reason}）。AI 仍可使用您现有的积分，但在您检查银行卡并重试之前不会再购买积分包（账单 > AI 积分）。",
-    "autoPayFailed.overage": "我们无法收取您先用后付的 {owed} 个 AI 积分（{reason}）。在付清之前 AI 将暂停：请检查您的银行卡并重试付款（账单 > AI 积分）。"
+    "autoPayFailed.overage": "我们无法收取您先用后付的 {owed} 个 AI 积分（{reason}）。在付清之前 AI 将暂停：请检查您的银行卡并重试付款（账单 > AI 积分）。",
+    "capReached.subject.wallet": "账户已达到 AI 积分的每月上限",
+    "capReached.subject.person": "您已达到 AI 积分的每月上限",
+    "capReached.wallet": "账户已达到 AI 积分的每月上限（已用 {used} / {limit}）。在 {resets} 之前所有人的 AI 都将暂停，除非负责账单的人提高上限（设置 > AI）。",
+    "capReached.wallet_none": "本月账户的 AI 积分已关闭（上限为 0）。负责账单的人可以更改（设置 > AI）。",
+    "capReached.person": "您已达到 AI 积分的每月上限（已用 {used} / {limit}）。在 {resets} 之前您的 AI 将暂停；公司管理员可以提高上限（设置 > AI）。",
+    "capReached.person_none": "您的角色不使用 AI 积分（上限为 0）。如有需要，请联系公司管理员。"
 }

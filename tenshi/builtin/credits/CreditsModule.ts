@@ -13,6 +13,9 @@ import { organizationOwner, userOwner } from "@TenshiJS/credits/CreditOwner";
 import { autoPayService, registerAutoPay } from "@TenshiJS/credits/AutoPay";
 import { CreditAutoPay } from "@TenshiJS/entity/CreditAutoPay";
 import { registerAutoPayNotices } from "@TenshiJS/builtin/notification/subscribers/AutoPayNotices";
+import { registerCreditCapNotices } from "@TenshiJS/builtin/notification/subscribers/CreditCapNotices";
+import { creditCaps } from "@TenshiJS/credits/CreditCaps";
+import { CreditCap } from "@TenshiJS/entity/CreditCap";
 import { DatabaseCreditMeter } from "@TenshiJS/credits/DatabaseCreditMeter";
 import { registerCreditPurchases } from "@TenshiJS/credits/CreditPurchases";
 import { seedCreditRates } from "@TenshiJS/credits/CreditSeeder";
@@ -44,7 +47,7 @@ export const creditsModule = defineModule({
     dependsOn: ["billing"],
     routes: () => [new CreditRoutes(), new CreditPackRoutes(), new AiCreditRateRoutes(), new CreditActionPriceRoutes()],
     disabledMessage: ConstMessagesJson.CREDITS_DISABLED,
-    entities: [CreditWallet, CreditLedgerEntry, CreditReservation, CreditLot, CreditPack, AiCreditRate, CreditActionPrice, CreditAutoPay],
+    entities: [CreditWallet, CreditLedgerEntry, CreditReservation, CreditLot, CreditPack, AiCreditRate, CreditActionPrice, CreditAutoPay, CreditCap],
     // Multi-tenant: the wallet and its rows are of the organization (packs, rates and the prices of the actions are of the platform)
     tenantEntities: [CreditWallet, CreditLedgerEntry, CreditReservation, CreditLot, CreditAutoPay],
     migrations: [coreModuleMigrationsDir("credits")],
@@ -78,13 +81,21 @@ export const creditsModule = defineModule({
         }, { name: "credits:rollover-lost-on-expiry" });
         // 3.1.3: the payer of an automatic payment that paused is told (notice and email)
         registerAutoPayNotices(bus);
+        // 3.1.5: a monthly cap that refused a call (the person; the cap of the wallet also tells who pays)
+        registerCreditCapNotices(bus);
     },
     // Every AI call goes through the meter, and a payment of a pack gives its credits. A run of
     // agents pauses before the call that would pass the percent of the credits of the period
     onLoad: () => {
         useCreditMeter(new DatabaseCreditMeter(creditService()));
         registerCreditPurchases(creditService());
-        setReservationCheck(runBudgetCheck(creditService().repository));
+        // 3.1.5: the monthly caps of the owner first (the cap of the wallet, of the role, of the person), then the budget of a run
+        const caps = creditCaps().check();
+        const budget = runBudgetCheck(creditService().repository);
+        setReservationCheck(async (state) => {
+            await caps(state);
+            await budget(state);
+        });
         // 3.1.3: top-up and overage (the hooks of the credits and what their payments say)
         registerAutoPay();
     },

@@ -2,7 +2,7 @@ import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes
 import CreditController from "@TenshiJS/builtin/credits/controllers/CreditController";
 import { IDEMPOTENCY_KEY_HEADERS } from "@TenshiJS/openapi/RouteRegistry";
 import { CREDIT_LEDGER_LIST } from "@TenshiJS/generics/CoreListSpecs";
-import { CREDIT_ACTION_EXAMPLE, CREDIT_ACTION_PRICES_ON_SALE, CREDIT_ADJUSTMENT, CREDIT_AUTO_PAY, CREDIT_AUTO_PAY_RETRY, CREDIT_BALANCE, CREDIT_HISTORY, CREDIT_PACK_QUOTE, CREDIT_PACKS, CREDIT_PURCHASE, CREDIT_WALLET } from "@TenshiJS/builtin/credits/CreditSchemas";
+import { CREDIT_ACTION_EXAMPLE, CREDIT_ACTION_PRICES_ON_SALE, CREDIT_ADJUSTMENT, CREDIT_AUTO_PAY, CREDIT_AUTO_PAY_RETRY, CREDIT_CAPS, CREDIT_BALANCE, CREDIT_HISTORY, CREDIT_PACK_QUOTE, CREDIT_PACKS, CREDIT_PURCHASE, CREDIT_WALLET } from "@TenshiJS/builtin/credits/CreditSchemas";
 import { RETURN_HOST } from "@TenshiJS/builtin/billing/BillingSchemas";
 import { declareCreditAction } from "@TenshiJS/credits/CreditActions";
 
@@ -47,6 +47,10 @@ const PACK_EXAMPLE = { id: 1, name: "Small", credits: 1000, price: 700, currency
  *   DELETE /me/credits/auto-pay                off (an overage owed is still charged when its month ends)
  *   POST   /me/credits/auto-pay/retry          charges again what failed; when it succeeds the pause ends
  *                                             (the four: multi-tenant organization.billing)
+ *   GET  /me/credits/caps                       3.1.5: my monthly cap and what I used; who manages the billing also the cap of
+ *                                             the wallet, of each role below its level and the exceptions of people
+ *   PUT  /me/credits/caps { scope, subject?, monthly_credits }   sets one cap (null removes it): wallet, role or user
+ *                                             (multi-tenant organization.billing; only roles and people below its level)
  *   GET  /credits/wallets/:ownerType/:ownerId?page=&size=        admin (credits.read): a wallet and its ledger
  *   POST /credits/wallets/:ownerType/:ownerId/adjust { amount, reason }   admin (credits.adjust, Idempotency-Key):
  *                                             a new row "adjust" (the ledger is never edited), always audited
@@ -98,6 +102,36 @@ class CreditRoutes extends GenericRoutes {
         this.router.put("/me/credits/auto-pay", (req: Request, res: Response) => controller().chooseAutoPay(this.handler(req, res, "chooseCreditAutoPay")));
         this.router.delete("/me/credits/auto-pay", (req: Request, res: Response) => controller().turnOffAutoPay(this.handler(req, res, "turnOffCreditAutoPay")));
         this.router.post("/me/credits/auto-pay/retry", (req: Request, res: Response) => controller().retryAutoPay(this.handler(req, res, "retryCreditAutoPay")));
+        // 3.1.5: the monthly caps of the credits (the wallet, each role, one person)
+        this.router.get("/me/credits/caps", (req: Request, res: Response) => controller().caps(this.handler(req, res, "getCreditCaps")));
+        this.router.put("/me/credits/caps", (req: Request, res: Response) => controller().setCap(this.handler(req, res, "setCreditCap")));
+        const capsExample = {
+            enabled: true, month: "2026-12", resets_at: "2027-01-01T00:00:00.000Z",
+            mine: { limit: null, source: null, used: 120 },
+            wallet: { limit: 2000, used: 1240 },
+            roles: [{ code: "sales", name: "Sales", level: 30, monthly_credits: 300 }, { code: "client", name: "Client", level: 10, monthly_credits: 0 }],
+            people: [{ user_id: "6f1c2a52-8e3d-4b7a-9c1e-2d5f8a9b0c11", name: "Lucía Mora", email: "lucia@example.com", role_code: "sales", monthly_credits: 800, used: 410 }],
+        };
+        this.describe("get", "/me/credits/caps", {
+            summary: "My monthly cap of AI credits; who manages the billing also sees the caps of the account, its roles and its people",
+            description: "Every person sees its own cap (its exception, else the one of its role) and what it used this month. Who manages the billing (multi-tenant: organization.billing) " +
+                "also gets wallet (the cap of the whole account), roles (only the roles below its level) and people (the exceptions of people whose role is below its level); for the rest they are null. " +
+                "The months are calendar months, UTC. Added in 3.1.5.",
+            response: CREDIT_CAPS, responseExample: capsExample,
+        });
+        this.describe("put", "/me/credits/caps", {
+            summary: "Set or remove one monthly cap of AI credits: the whole account, each person of a role, or one person",
+            description: "scope wallet: every person and action together. scope role (subject = the code of the role): each person of the role on its own; 0 = the role uses no credits (no AI). " +
+                "scope user (subject = the id of a member): an exception that wins over the cap of its role. monthly_credits null removes the cap. Roles and people only of an organization, " +
+                "and only below the level of who sets it (403). A call that would pass a cap is refused before anything is used: 402 with data.reason credit_cap (cap, source, limit, used, resets_at). " +
+                "409 caps_unavailable when CREDITS.CAPS.ENABLED is off. Answers the caps as GET does.",
+            response: CREDIT_CAPS, responseExample: capsExample,
+            body: { type: "object", required: ["scope", "monthly_credits"], properties: {
+                scope: { type: "string", enum: ["wallet", "role", "user"] },
+                subject: { type: "string", maxLength: 100, description: "role: the code of the role; user: the id of the person; wallet: not used" },
+                monthly_credits: { type: ["integer", "null"], minimum: 0, description: "The credits a month (0 = none); null removes the cap" } } },
+            example: { scope: "role", subject: "sales", monthly_credits: 300 },
+        });
         const autoPayExample = {
             setting: { mode: "top_up", is_active: true, pack_id: 1, threshold: 200, max_per_month: 3, overage_limit: 0, owed: 0, charges_this_month: 1,
                        charging: false, paused: false, paused_at: null, pause_reason: null, max_loss_usd: 0 },

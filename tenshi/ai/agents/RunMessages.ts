@@ -28,9 +28,14 @@ function limitName(limit: unknown): string {
 export function pauseMessage(reason: PauseReason, detail: Record<string, unknown>): string {
     switch (reason) {
         case "budget":
-            return detail.credits === "none"
-                ? fillMessage(ConstMessagesJson.AI_RUN_PAUSED_NO_CREDITS)
-                : fillMessage(ConstMessagesJson.AI_RUN_PAUSED_BUDGET, { percent: detail.percent });
+            if (detail.credits === "none") return fillMessage(ConstMessagesJson.AI_RUN_PAUSED_NO_CREDITS);
+            // 3.1.5: a monthly cap of the owner (of the whole account, or of the person)
+            if (detail.credits === "cap") {
+                return fillMessage(ConstMessagesJson.AI_RUN_PAUSED_CAP, {
+                    cap: detail.cap === "wallet" ? "for the whole account" : "for you", resets_at: String(detail.resets_at ?? "").slice(0, 10),
+                });
+            }
+            return fillMessage(ConstMessagesJson.AI_RUN_PAUSED_BUDGET, { percent: detail.percent });
         case "approval":
             return fillMessage(ConstMessagesJson.AI_RUN_PAUSED_APPROVAL, { tool: detail.tool });
         case "user":

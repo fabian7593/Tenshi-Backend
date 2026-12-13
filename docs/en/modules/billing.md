@@ -298,6 +298,7 @@ A client decides what to show by `data.reason`, never by the text of `info`: the
 | Status | `data.reason` | Extra `data` | What the client shows |
 |---|---|---|---|
 | 402 | `insufficient_credits` | none (a run: the balance too) | Buy credits |
+| 402 | `credit_cap` | `cap` (`wallet` or `person`), `source`, `limit`, `used`, `resets_at` | Wait until `resets_at`, or ask who manages the billing to raise the cap (3.1.5, see [credits](credits.md)) |
 | 402 | `quota_exceeded` | `metric`, `limit`, `resets_at` | Change plan (a better plan allows more) |
 | 429 | `quota_exceeded` | `metric`, `limit`, `resets_at`; header `Retry-After` | Wait until `resets_at` (no plan allows more) |
 | 402 | `seats_limit`, `client_workspaces_limit` | `metric`, `limit`, `used`, `plan`... and `per_seat` in `seats_limit` | Change plan; with `per_seat: true`, buy more seats (`POST /me/subscription/seats`, [3.12](#312-per-seat-billing-21r)) |

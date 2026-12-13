@@ -80,6 +80,7 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
         const wallets = (await ds.getRepository(CreditWallet).find({ where: { owner_id: In(userIds) } })).map(w => w.id);
         if (wallets.length > 0) {
             await ds.getRepository(CreditLedgerEntry).delete({ wallet_id: In(wallets) });
+            await ds.query('DELETE FROM credit_caps WHERE wallet_id IN (?)', [wallets]);
             await ds.getRepository(CreditReservation).delete({ wallet_id: In(wallets) });
             await ds.getRepository(CreditLot).delete({ wallet_id: In(wallets) });
             await ds.getRepository(CreditWallet).delete({ id: In(wallets) });
@@ -348,6 +349,14 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
         const adjusted = await api().post(`/credits/wallets/user/${ids.payer}/adjust`).set(as('admin')).set('Idempotency-Key', newKey()).send({ amount: 10, reason: 'contract' });
         expect(adjusted.status).toBe(200);
         fits(adjusted.body, '/credits/wallets/{ownerType}/{ownerId}/adjust', 'post');
+        // 3.1.5: the monthly caps
+        const caps = await api().get('/me/credits/caps').set(as('payer'));
+        expect(caps.status).toBe(200);
+        fits(caps.body, '/me/credits/caps', 'get');
+        const capped = await api().put('/me/credits/caps').set(as('payer')).send({ scope: 'wallet', monthly_credits: 1000 });
+        expect(capped.status).toBe(200);
+        expect(capped.body.data.wallet.limit).toBe(1000);
+        fits(capped.body, '/me/credits/caps', 'put');
     });
 
     it('the receipts (list, one, PDF, and the platform route) fit the contract', async () => {
@@ -391,6 +400,7 @@ describeWithDb('e2e B6: the answers of billing keep the typed contract', () => {
             ['get', '/me/receipts'], ['get', '/me/receipts/get'], ['get', '/payments/{id}/receipt'],
             ['get', '/me/credits'], ['get', '/me/credits/history'], ['get', '/me/credits/packs'], ['post', '/me/credits/packs/{id}/purchase'],
             ['get', '/credits/wallets/{ownerType}/{ownerId}'], ['post', '/credits/wallets/{ownerType}/{ownerId}/adjust'],
+            ['get', '/me/credits/caps'], ['put', '/me/credits/caps'],
         ];
         const untyped = typed.filter(([method, path]) => {
             const data = document.paths?.[path]?.[method]?.responses?.['200']?.content?.['application/json']?.schema?.properties?.data;

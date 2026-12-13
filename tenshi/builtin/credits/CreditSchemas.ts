@@ -135,6 +135,37 @@ export const CREDIT_AUTO_PAY_RETRY = namedSchema("CreditAutoPayRetry", {
     type: "object", required: ["payment", "auto_pay"], properties: { payment: PAYMENT, auto_pay: CREDIT_AUTO_PAY },
 });
 
+/** 3.1.5: GET and PUT /me/credits/caps: the monthly caps of the credits. */
+const CAP_LIMIT = { type: ["integer", "null"], minimum: 0, description: "The credits a month (0 = none at all); null = no cap" };
+export const CREDIT_CAPS = namedSchema("CreditCaps", {
+    type: "object", required: ["enabled", "month", "resets_at", "mine", "wallet", "roles", "people"],
+    properties: {
+        enabled: { type: "boolean", description: "CREDITS.CAPS.ENABLED: false = no cap is checked nor can be set" },
+        month: { type: "string", description: "The month of the caps (UTC), e.g. 2026-12" },
+        resets_at: { type: "string", format: "date-time", description: "When the caps start again (the first day of the next month, UTC)" },
+        mine: {
+            type: "object", required: ["limit", "source", "used"], description: "The cap of the viewer and what it used this month",
+            properties: { limit: CAP_LIMIT, source: { type: ["string", "null"], enum: ["role", "user", null], description: "role: the cap of its role; user: its own exception" },
+                          used: integer("The credits the viewer used this month") },
+        },
+        wallet: {
+            type: ["object", "null"], required: ["limit", "used"], description: "Who manages the billing only (else null): the cap of the whole wallet",
+            properties: { limit: CAP_LIMIT, used: integer("The credits the whole wallet used this month") },
+        },
+        roles: {
+            type: ["array", "null"], description: "Who manages the billing of an organization only (else null): the roles below its level and their cap",
+            items: { type: "object", required: ["code", "name", "level", "monthly_credits"],
+                     properties: { code: text(), name: text(), level: integer("The level of the role"), monthly_credits: CAP_LIMIT } },
+        },
+        people: {
+            type: ["array", "null"], description: "Who manages the billing of an organization only (else null): the exceptions of people whose role is below its level",
+            items: { type: "object", required: ["user_id", "name", "email", "role_code", "monthly_credits", "used"],
+                     properties: { user_id: text(), name: text(), email: maybeText(), role_code: maybeText(),
+                                   monthly_credits: integer("The cap of the person (it wins over the one of its role)"), used: integer("What the person used this month") } },
+        },
+    },
+});
+
 /** POST /credits/wallets/:ownerType/:ownerId/adjust (admin): the new row and the balance. */
 export const CREDIT_ADJUSTMENT = namedSchema("CreditAdjustmentResult", {
     type: "object", required: ["entry", "credits"], properties: { entry: CREDIT_ENTRY, credits: CREDIT_BALANCE },

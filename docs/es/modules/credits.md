@@ -230,6 +230,27 @@ Paso a paso:
 | Un cliente grande que quiere pagar a fin de mes | `overage` con un `overage_limit` chico, en los planes que elijas | el costo del tope si la tarjeta falla (se muestra como `max_loss_usd`) |
 | Transferencia o SINPE | paquetes a mano | ninguno: no se pueden cobrar solos |
 
+**Topes mensuales (3.1.5).** El dueño de una billetera decide cuánto se puede usar en un mes calendario (UTC), para que una persona o un mes nunca se gasten todo. `GET /me/credits/caps` le responde a cada persona su propio tope y lo que usó (`mine`); quien maneja la facturación (multi-tenant: `organization.billing`) también recibe el tope de toda la cuenta (`wallet`), los roles por debajo de su nivel (`roles`) y las excepciones de personas (`people`). `PUT /me/credits/caps { scope, subject, monthly_credits }` pone un tope; `monthly_credits: null` lo quita.
+
+- **Toda la cuenta** (`scope: "wallet"`): todas las personas y todas las acciones juntas. En una billetera personal es el único tope (una persona que se limita a sí misma).
+- **Cada persona de un rol** (`scope: "role"`, `subject` = el código del rol): lo que cada miembro del rol puede usar por su cuenta. `0` = el rol no usa créditos («sin IA»), ni siquiera un modelo que no cuesta nada.
+- **Una persona** (`scope: "user"`, `subject` = el id de un miembro): una excepción que gana sobre el tope de su rol, más alta o más baja.
+- **Quién puede poner qué**: solo roles y personas por debajo del nivel de quien lo pone (`403`), como en todo Tenshi; nadie se pone tope a sí mismo. `400` nombra el campo mal; `404`, un rol o una persona que no está en la empresa; `409 caps_unavailable` cuando la plataforma los apagó (`CREDITS.CAPS.ENABLED: false`).
+- **Cómo se revisa**: antes de cada reserva, con la billetera bloqueada, así dos llamadas nunca deciden al mismo tiempo. «Usado» es lo que cobraron las llamadas del mes más lo que retienen las que están corriendo; una llamada que falló no usó nada. Una llamada cuya estimación pasaría un tope se rechaza antes de usar nada o de mandar algo a un modelo: `402` con `data: { reason: "credit_cap", cap: "wallet" | "person", source: "wallet" | "role" | "user", limit, used, resets_at }`, igual para la IA y para las acciones que cuestan créditos. Puede parar un poco antes del tope, nunca después.
+- **Nada se corta a medias sin decirlo**: una corrida de agentes se pausa (`budget`, con el tope y cuándo vuelve a empezar) y a la persona se le avisa una vez al mes (aviso y correo, `CREDITS_CAP_REACHED`); el tope de toda la cuenta también le avisa a quien maneja la facturación. El evento `credits.cap_reached` lleva los mismos datos para los webhooks y tu propio código.
+
+**¿Cuál elijo? (topes mensuales)**
+
+| Quieres | Pon | Ejemplo |
+|---|---|---|
+| Que la empresa nunca gaste más que su presupuesto, pase lo que pase | `wallet`: el presupuesto de un mes | 2 000 créditos al mes para toda la panadería |
+| Que cada vendedor tenga su parte, así una persona no se lo usa todo | `role` `sales`: 300 | cada persona de Ventas, 300 al mes |
+| Que los clientes de un portal no usen IA | `role` `client`: 0 | «sin IA» para ese rol |
+| Que una persona tenga más (o menos) que su rol | `user`: esa persona, 800 | Lucía tiene 800 en vez de 300 |
+| Sin límites: el saldo es el único límite | nada (lo de siempre) | un equipo pequeño que se tiene confianza |
+
+Topes por rol con una excepción por persona es lo que hacen Microsoft 365 Copilot y GitHub Copilot para empresas; un presupuesto para toda la cuenta es lo que OpenAI y Anthropic ofrecen como límite de gasto mensual.
+
 **¿Cuál elijo? (lo que se guarda)**
 
 | Quieres | Configura | Ejemplo |

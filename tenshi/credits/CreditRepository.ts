@@ -215,7 +215,7 @@ export class CreditRepository extends GenericRepository {
     //   Reservations
     //*************************************** */
 
-    async insertReservation(manager: EntityManager, row: Pick<CreditReservation, "wallet_id" | "tenant_id" | "amount" | "purpose" | "run_id" | "expires_at">): Promise<CreditReservation> {
+    async insertReservation(manager: EntityManager, row: Pick<CreditReservation, "wallet_id" | "tenant_id" | "amount" | "purpose" | "run_id" | "expires_at"> & { user_id?: string | null }): Promise<CreditReservation> {
         const result = await manager.insert(CreditReservation, { ...row, status: "active" });
         return manager.findOneByOrFail(CreditReservation, { id: Number(result.identifiers[0].id) });
     }

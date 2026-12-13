@@ -10,6 +10,7 @@ import { creditsOf } from "tenshi/credits/CreditMath";
 import { insertLogBackend } from "tenshi/utils/logsUtils";
 import ConfigManager from "tenshi/config/ConfigManager";
 import { aiTierService, AITierService, modelRefusal } from "tenshi/ai/AITiers";
+import { CreditCapService, creditCaps } from "tenshi/credits/CreditCaps";
 
 /*
     The meter of the AI calls with the wallets of the database (; the module credits sets
@@ -36,11 +37,16 @@ import { aiTierService, AITierService, modelRefusal } from "tenshi/ai/AITiers";
     3.1.4, what the plan of the owner may use (tenshi/ai/AITiers.ts): a free plan only the models that
     cost nothing, and only a plan with the advanced AI the models of that level. Anything else is refused
     before anything is held: AIError "model_not_in_plan" (403), whatever feature made the call.
+
+    3.1.5, the monthly caps of the owner (tenshi/credits/CreditCaps.ts): the reservation carries the person
+    who made the call, and a cap that would be passed is an AICreditsError with the cap (402, data.reason
+    "credit_cap"). A call that costs 0 credits is refused only by a cap of 0.
 */
 export class DatabaseCreditMeter implements IAICreditMeter {
     constructor(private readonly credits: CreditService,
                 private readonly margins: Pick<MarginService, "statusOf"> = getMarginService(),
-                private readonly tiers: Pick<AITierService, "accessOf"> = aiTierService()) {}
+                private readonly tiers: Pick<AITierService, "accessOf"> = aiTierService(),
+                private readonly caps: Pick<CreditCapService, "assertSomeCredits"> = creditCaps()) {}
 
     async reserve(estimate: AICallEstimate, context: AIToolContext): Promise<AICreditHold | null> {
         if (!isModuleActive("credits")) return null;
@@ -59,11 +65,19 @@ export class DatabaseCreditMeter implements IAICreditMeter {
                 { provider: estimate.provider });
         }
         const amount = creditsOf(await this.credits.repository.rateFor(estimate.provider, estimate.model), estimate);
-        if (amount === 0) return null;
-        const reservation = await this.credits.reserve(owner, amount, context.purpose, context.runId ?? null).catch((error: unknown) => {
-            // 3.1.3: an overage that could not be charged pauses the AI the same way (402)
-            throw error instanceof CreditError && (error.code === "insufficient_credits" || error.code === "payment_failed") ? new AICreditsError(error.message) : error;
-        });
+        const asAICredits = (error: unknown): unknown => {
+            // 3.1.3: an overage that could not be charged pauses the AI the same way (402); 3.1.5: a monthly cap too, saying which
+            if (!(error instanceof CreditError)) return error;
+            if (error.code === "cap_reached") return new AICreditsError(error.message, error.cap);
+            return error.code === "insufficient_credits" || error.code === "payment_failed" ? new AICreditsError(error.message) : error;
+        };
+        if (amount === 0) {
+            // Nothing is held, so only a cap of 0 ("no AI") refuses it
+            await this.caps.assertSomeCredits(owner, context.userId ?? null).catch((error: unknown) => { throw asAICredits(error); });
+            return null;
+        }
+        const reservation = await this.credits.reserve(owner, amount, context.purpose, context.runId ?? null, context.userId ?? null)
+            .catch((error: unknown) => { throw asAICredits(error); });
         return {
             settle: async (outcome) => {
                 const used = creditsOf(await this.credits.repository.rateFor(outcome.provider, outcome.model), outcome.usage);

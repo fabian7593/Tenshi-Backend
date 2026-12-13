@@ -13441,6 +13441,251 @@
         }
       }
     },
+    "/me/credits/caps": {
+      "get": {
+        "operationId": "getMeCreditsCaps",
+        "summary": "My monthly cap of AI credits; who manages the billing also sees the caps of the account, its roles and its people",
+        "tags": [
+          "credits"
+        ],
+        "description": "Every person sees its own cap (its exception, else the one of its role) and what it used this month. Who manages the billing (multi-tenant: organization.billing) also gets wallet (the cap of the whole account), roles (only the roles below its level) and people (the exceptions of people whose role is below its level); for the rest they are null. The months are calendar months, UTC. Added in 3.1.5.",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CreditCaps"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "enabled": true,
+                    "month": "2026-12",
+                    "resets_at": "2027-01-01T00:00:00.000Z",
+                    "mine": {
+                      "limit": null,
+                      "source": null,
+                      "used": 120
+                    },
+                    "wallet": {
+                      "limit": 2000,
+                      "used": 1240
+                    },
+                    "roles": [
+                      {
+                        "code": "sales",
+                        "name": "Sales",
+                        "level": 30,
+                        "monthly_credits": 300
+                      },
+                      {
+                        "code": "client",
+                        "name": "Client",
+                        "level": 10,
+                        "monthly_credits": 0
+                      }
+                    ],
+                    "people": [
+                      {
+                        "user_id": "6f1c2a52-8e3d-4b7a-9c1e-2d5f8a9b0c11",
+                        "name": "Lucía Mora",
+                        "email": "lucia@example.com",
+                        "role_code": "sales",
+                        "monthly_credits": 800,
+                        "used": 410
+                      }
+                    ]
+                  },
+                  "info": "My monthly cap of AI credits; who manages the billing also sees the caps of the account, its roles and its people"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putMeCreditsCaps",
+        "summary": "Set or remove one monthly cap of AI credits: the whole account, each person of a role, or one person",
+        "tags": [
+          "credits"
+        ],
+        "description": "scope wallet: every person and action together. scope role (subject = the code of the role): each person of the role on its own; 0 = the role uses no credits (no AI). scope user (subject = the id of a member): an exception that wins over the cap of its role. monthly_credits null removes the cap. Roles and people only of an organization, and only below the level of who sets it (403). A call that would pass a cap is refused before anything is used: 402 with data.reason credit_cap (cap, source, limit, used, resets_at). 409 caps_unavailable when CREDITS.CAPS.ENABLED is off. Answers the caps as GET does.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "scope",
+                  "monthly_credits"
+                ],
+                "properties": {
+                  "scope": {
+                    "type": "string",
+                    "enum": [
+                      "wallet",
+                      "role",
+                      "user"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "description": "role: the code of the role; user: the id of the person; wallet: not used"
+                  },
+                  "monthly_credits": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "description": "The credits a month (0 = none); null removes the cap"
+                  }
+                }
+              },
+              "example": {
+                "scope": "role",
+                "subject": "sales",
+                "monthly_credits": 300
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CreditCaps"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "enabled": true,
+                    "month": "2026-12",
+                    "resets_at": "2027-01-01T00:00:00.000Z",
+                    "mine": {
+                      "limit": null,
+                      "source": null,
+                      "used": 120
+                    },
+                    "wallet": {
+                      "limit": 2000,
+                      "used": 1240
+                    },
+                    "roles": [
+                      {
+                        "code": "sales",
+                        "name": "Sales",
+                        "level": 30,
+                        "monthly_credits": 300
+                      },
+                      {
+                        "code": "client",
+                        "name": "Client",
+                        "level": 10,
+                        "monthly_credits": 0
+                      }
+                    ],
+                    "people": [
+                      {
+                        "user_id": "6f1c2a52-8e3d-4b7a-9c1e-2d5f8a9b0c11",
+                        "name": "Lucía Mora",
+                        "email": "lucia@example.com",
+                        "role_code": "sales",
+                        "monthly_credits": 800,
+                        "used": 410
+                      }
+                    ]
+                  },
+                  "info": "Set or remove one monthly cap of AI credits: the whole account, each person of a role, or one person"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
     "/me/credits/history": {
       "get": {
         "operationId": "getMeCreditsHistory",
@@ -44102,6 +44347,175 @@
           },
           "auto_pay": {
             "$ref": "#/components/schemas/CreditAutoPay"
+          }
+        }
+      },
+      "CreditCaps": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "month",
+          "resets_at",
+          "mine",
+          "wallet",
+          "roles",
+          "people"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "CREDITS.CAPS.ENABLED: false = no cap is checked nor can be set"
+          },
+          "month": {
+            "type": "string",
+            "description": "The month of the caps (UTC), e.g. 2026-12"
+          },
+          "resets_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the caps start again (the first day of the next month, UTC)"
+          },
+          "mine": {
+            "type": "object",
+            "required": [
+              "limit",
+              "source",
+              "used"
+            ],
+            "description": "The cap of the viewer and what it used this month",
+            "properties": {
+              "limit": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "The credits a month (0 = none at all); null = no cap"
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "role",
+                  "user",
+                  null
+                ],
+                "description": "role: the cap of its role; user: its own exception"
+              },
+              "used": {
+                "type": "integer",
+                "description": "The credits the viewer used this month"
+              }
+            }
+          },
+          "wallet": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "limit",
+              "used"
+            ],
+            "description": "Who manages the billing only (else null): the cap of the whole wallet",
+            "properties": {
+              "limit": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "The credits a month (0 = none at all); null = no cap"
+              },
+              "used": {
+                "type": "integer",
+                "description": "The credits the whole wallet used this month"
+              }
+            }
+          },
+          "roles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "Who manages the billing of an organization only (else null): the roles below its level and their cap",
+            "items": {
+              "type": "object",
+              "required": [
+                "code",
+                "name",
+                "level",
+                "monthly_credits"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "level": {
+                  "type": "integer",
+                  "description": "The level of the role"
+                },
+                "monthly_credits": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "The credits a month (0 = none at all); null = no cap"
+                }
+              }
+            }
+          },
+          "people": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "Who manages the billing of an organization only (else null): the exceptions of people whose role is below its level",
+            "items": {
+              "type": "object",
+              "required": [
+                "user_id",
+                "name",
+                "email",
+                "role_code",
+                "monthly_credits",
+                "used"
+              ],
+              "properties": {
+                "user_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "role_code": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "monthly_credits": {
+                  "type": "integer",
+                  "description": "The cap of the person (it wins over the one of its role)"
+                },
+                "used": {
+                  "type": "integer",
+                  "description": "What the person used this month"
+                }
+              }
+            }
           }
         }
       },

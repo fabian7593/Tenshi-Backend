@@ -4,7 +4,7 @@ import { ConstMessagesJson, ConstStatusJson } from "tenshi/consts/Const";
 import { isModuleActive } from "tenshi/modules/ModuleRegistry";
 import { outsideTransaction } from "tenshi/persistance/TransactionScope";
 import { insertLogBackend } from "tenshi/utils/logsUtils";
-import { insufficientCreditsData } from "tenshi/errors/RefusalReasons";
+import { creditCapData, insufficientCreditsData } from "tenshi/errors/RefusalReasons";
 import { creditService } from "tenshi/credits/CreditService";
 import { creditOwnerOf } from "tenshi/credits/CreditOwner";
 import { CreditError } from "tenshi/credits/CreditErrors";
@@ -20,7 +20,8 @@ import { priceOfAction } from "tenshi/credits/CreditActions";
 
       before the action   the price in use is RESERVED (a hold in the wallet, its own transaction: two requests at once never both
                           pass with credits for one). Not enough: 402 with data { reason: "insufficient_credits", action,
-                          credits (what it costs), available (what the owner has) }.
+                          credits (what it costs), available (what the owner has) }. 3.1.5: a monthly cap of the owner that
+                          would be passed is a 402 too, with data { reason: "credit_cap", cap, source, limit, used, resets_at, action, credits }.
       the answer is < 400 the reservation is charged (a "consume" row of the ledger with reference "action:<code>" and the name of the action)
       the answer is >= 400: the reservation is released (nothing is charged)
 
@@ -47,7 +48,7 @@ export async function startCreditSpend(res: Response, userId: string, code: stri
     const owner = creditOwnerOf(userId);
     if (owner === null) throw new CreditError("insufficient_credits", "There is no wallet to charge this action to").withAvailable(0);
     // Its own transaction: the hold is visible to the other requests at once, and the work of the route can never roll it back
-    const reservation = await outsideTransaction(() => creditService().reserve(owner, price.credits, `action:${code}`, null));
+    const reservation = await outsideTransaction(() => creditService().reserve(owner, price.credits, `action:${code}`, null, userId));
     let done = false;
     const end = (charge: boolean) => {
         if (done) return;
@@ -70,9 +71,18 @@ export async function startCreditSpend(res: Response, userId: string, code: stri
     return "reserved";
 }
 
+/** Whether [error] is a refusal of the credits that answers 402 (not enough, or a monthly cap: 3.1.5). */
+export function isCreditRefusal(error: unknown): error is CreditError {
+    return error instanceof CreditError && (error.code === "insufficient_credits" || error.code === "cap_reached");
+}
+
 /** The 402 of an action the owner cannot pay ([refused]): data { reason: "insufficient_credits", action, credits (what it costs), available (what the owner has) }. */
 export async function answerInsufficientCredits(httpExec: HttpAction, code: string, refused: CreditError): Promise<any> {
     const price = await priceOfAction(code).catch(() => null);
+    if (refused.cap !== null) {
+        return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, refused.message,
+            { ...creditCapData(refused.cap), action: code, credits: price?.credits ?? null });
+    }
     return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, httpExec.messageOf(ConstMessagesJson.CREDITS_INSUFFICIENT),
         insufficientCreditsData({ action: code, credits: price?.credits ?? null, available: refused.available }));
 }
@@ -87,7 +97,7 @@ export function spendCredits(code: string): ExpressHandler {
             await startCreditSpend(res, String(userId), code);
             return next();
         } catch (error) {
-            if (error instanceof CreditError && error.code === "insufficient_credits") return answerInsufficientCredits(httpExec, code, error);
+            if (isCreditRefusal(error)) return answerInsufficientCredits(httpExec, code, error);
             return httpExec.generalError(error, "spendCredits", "SpendCredits");
         }
     };

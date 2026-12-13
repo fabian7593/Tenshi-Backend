@@ -300,6 +300,7 @@ Un cliente decide qué mostrar por `data.reason`, nunca por el texto de `info`: 
 | Estado | `data.reason` | `data` extra | Qué muestra el cliente |
 |---|---|---|---|
 | 402 | `insufficient_credits` | ninguno (una corrida: también el saldo) | Comprar créditos |
+| 402 | `credit_cap` | `cap` (`wallet` o `person`), `source`, `limit`, `used`, `resets_at` | Esperar hasta `resets_at`, o pedirle a quien maneja la facturación que suba el tope (3.1.5, ver [créditos](credits.md)) |
 | 402 | `quota_exceeded` | `metric`, `limit`, `resets_at` | Cambiar de plan (un plan mejor permite más) |
 | 429 | `quota_exceeded` | `metric`, `limit`, `resets_at`; encabezado `Retry-After` | Esperar hasta `resets_at` (ningún plan permite más) |
 | 402 | `seats_limit`, `client_workspaces_limit` | `metric`, `limit`, `used`, `plan`... y `per_seat` en `seats_limit` | Cambiar de plan; con `per_seat: true`, comprar más asientos (`POST /me/subscription/seats`, [3.12](#312-cobro-por-asiento-21r)) |

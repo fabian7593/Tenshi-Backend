@@ -133,5 +133,11 @@
     "autoPayFailed.subject.top_up": "Tu recarga automática de créditos de IA se detuvo",
     "autoPayFailed.subject.overage": "La IA está en pausa: un cobro falló",
     "autoPayFailed.top_up": "No pudimos comprar tu paquete de créditos de IA de forma automática ({reason}). La IA sigue funcionando con los créditos que tienes, pero no se compran más paquetes hasta que revises tu tarjeta y reintentes (Facturación > Créditos de IA).",
-    "autoPayFailed.overage": "No pudimos cobrar los {owed} créditos de IA que usaste para pagar después ({reason}). La IA está en pausa hasta que se paguen: revisa tu tarjeta y reintenta el pago (Facturación > Créditos de IA)."
+    "autoPayFailed.overage": "No pudimos cobrar los {owed} créditos de IA que usaste para pagar después ({reason}). La IA está en pausa hasta que se paguen: revisa tu tarjeta y reintenta el pago (Facturación > Créditos de IA).",
+    "capReached.subject.wallet": "La cuenta llegó a su tope mensual de créditos de IA",
+    "capReached.subject.person": "Llegaste a tu tope mensual de créditos de IA",
+    "capReached.wallet": "La cuenta llegó a su tope mensual de créditos de IA ({used} de {limit}). La IA está en pausa para todos hasta el {resets}, salvo que quien maneja la facturación suba el tope (Ajustes > IA).",
+    "capReached.wallet_none": "Los créditos de IA de la cuenta están apagados este mes (el tope es 0). Quien maneja la facturación puede cambiarlo (Ajustes > IA).",
+    "capReached.person": "Llegaste a tu tope mensual de créditos de IA ({used} de {limit}). Tu IA está en pausa hasta el {resets}; quien administra tu empresa puede subirlo (Ajustes > IA).",
+    "capReached.person_none": "Tu rol no usa créditos de IA (su tope es 0). Si los necesitas, pídeselos a quien administra tu empresa."
 }

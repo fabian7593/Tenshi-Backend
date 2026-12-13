@@ -239,7 +239,8 @@ describe('The meter of the database', () => {
     const service = new CreditService();
     let blocked: { blocked: boolean; reason: any } = { blocked: false, reason: null };
     // 3.1.4: no plan says what the owner may use (every model is open); AITiers.test.ts checks the plans
-    const meter = new DatabaseCreditMeter(service, { statusOf: async () => blocked }, { accessOf: async () => OPEN_ACCESS });
+    // 3.1.5: no monthly cap of 0 (CreditCaps.test.ts checks the caps)
+    const meter = new DatabaseCreditMeter(service, { statusOf: async () => blocked }, { accessOf: async () => OPEN_ACCESS }, { assertSomeCredits: async () => undefined });
     const estimate: AICallEstimate = { operation: 'chat', provider: 'fake', model: 'fake-chat', inputTokens: 1000, outputTokens: 250 };
 
     it('needs nothing while the module is off, for the system, or for a model whose rate is 0', async () => {
@@ -258,7 +259,7 @@ describe('The meter of the database', () => {
         const settle = jest.spyOn(service, 'settle').mockResolvedValue(1);
         const release = jest.spyOn(service, 'release').mockResolvedValue(true);
         const hold = await meter.reserve(estimate, { purpose: 'chat', userId: 'u1', runId: 'r1' });
-        expect(reserve).toHaveBeenCalledWith(userOwner('u1'), 2, 'chat', 'r1');
+        expect(reserve).toHaveBeenCalledWith(userOwner('u1'), 2, 'chat', 'r1', 'u1');
         await hold!.settle({ provider: 'fake', model: 'fake-chat', usage: { inputTokens: 10, outputTokens: 1, totalTokens: 11 }, usageId: 5 });
         expect(settle).toHaveBeenCalledWith(9, 1, 'chat fake/fake-chat', 'ai_usage:5');
         await hold!.settle({ provider: 'fake', model: 'fake-chat', usage: { inputTokens: 10, outputTokens: 1, totalTokens: 11 }, usageId: null });
@@ -418,7 +419,7 @@ describe('The ledger is insert only', () => {
             .filter((layer: any) => layer.route)
             .map((layer: any) => `${Object.keys(layer.route.methods)[0].toUpperCase()} ${layer.route.path}`);
         expect(routes).toEqual(expect.arrayContaining(['GET /me/credits', 'GET /me/credits/history', 'POST /credits/wallets/:ownerType/:ownerId/adjust']));
-        // 3.1.3: the automatic payment is a choice of the owner (credit_auto_pay), never a row of the ledger
-        expect(routes.filter((route: string) => /^(PUT|PATCH|DELETE) /.test(route) && !route.endsWith('/me/credits/auto-pay'))).toEqual([]);
+        // 3.1.3 and 3.1.5: the automatic payment and the monthly caps are choices of the owner (credit_auto_pay, credit_caps), never rows of the ledger
+        expect(routes.filter((route: string) => /^(PUT|PATCH|DELETE) /.test(route) && !route.endsWith('/me/credits/auto-pay') && !route.endsWith('/me/credits/caps'))).toEqual([]);
     });
 });

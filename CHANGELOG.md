@@ -37,6 +37,11 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - New `GET`, `PUT` and `DELETE /me/credits/auto-pay` and `POST /me/credits/auto-pay/retry`: each owner chooses one way for its wallet to pay by itself with its principal card. `top_up` buys a pack when the credits go below a threshold, at most N times a month (`CREDITS.AUTO_TOP_UP`, on). `overage` lends what a call misses up to a limit and charges it by tranches and when the month ends (`CREDITS.OVERAGE`, off; per plan with the new `credits_overage`, shown as `overage_max`).
   - A failed charge pauses it and tells the payer (notice `CREDITS_AUTO_PAY_FAILED`, event `credits.auto_pay_failed`); an overage owed also pauses the AI (`402`, `data.paused: "payment_failed"`) until the retry pays it.
   - Migrations `CreditAutoPay` (table `credit_auto_pay`) and `PlanCreditOverage` (`plan_credits.overage_max`, 0). New payment purpose `credit_overage`; a new ledger type `overage`.
+- **Monthly caps of the credits: the company, each role and one person (3.1.5).** ([AI credits](docs/en/modules/credits.md))
+  - New `GET /me/credits/caps` (every person: its cap and what it used this month; who manages the billing also the cap of the whole account, the roles below its level and the exceptions of people) and `PUT /me/credits/caps { scope, subject, monthly_credits }` (`wallet`, `role` or `user`; `null` removes it; only roles and people below the level of who sets it).
+  - Every reservation checks them with the wallet locked: a call that would pass a cap is refused before anything is used, `402` with `data.reason: "credit_cap"` and the exact cap (`cap`, `source`, `limit`, `used`, `resets_at`), for the AI and for the actions that cost credits. A role with a cap of 0 has no AI at all; an exception wins over its role.
+  - Nothing stops halfway without saying it: a run of agents pauses (`budget`, saying the cap); the person is told once a month (notice `CREDITS_CAP_REACHED`, five languages; the cap of the account also tells who manages the billing); new event `credits.cap_reached`.
+  - New setting `CREDITS.CAPS.ENABLED` (default `true`). Migration `CreditCaps` (table `credit_caps`, `credit_reservations.user_id` and two indexes).
 
 ## [2.1.0] - 2026-11-30
 

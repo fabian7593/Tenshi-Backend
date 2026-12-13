@@ -1712,6 +1712,77 @@
           "response": []
         },
         {
+          "name": "My monthly cap of AI credits; who manages the billing also sees the caps of the account, its roles and its people",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/credits/caps",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "credits",
+                "caps"
+              ]
+            },
+            "description": "Every person sees its own cap (its exception, else the one of its role) and what it used this month. Who manages the billing (multi-tenant: organization.billing) also gets wallet (the cap of the whole account), roles (only the roles below its level) and people (the exceptions of people whose role is below its level); for the rest they are null. The months are calendar months, UTC. Added in 3.1.5."
+          },
+          "response": []
+        },
+        {
+          "name": "Set or remove one monthly cap of AI credits: the whole account, each person of a role, or one person",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/credits/caps",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "credits",
+                "caps"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"scope\": \"role\",\n    \"subject\": \"sales\",\n    \"monthly_credits\": 300\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "scope wallet: every person and action together. scope role (subject = the code of the role): each person of the role on its own; 0 = the role uses no credits (no AI). scope user (subject = the id of a member): an exception that wins over the cap of its role. monthly_credits null removes the cap. Roles and people only of an organization, and only below the level of who sets it (403). A call that would pass a cap is refused before anything is used: 402 with data.reason credit_cap (cap, source, limit, used, resets_at). 409 caps_unavailable when CREDITS.CAPS.ENABLED is off. Answers the caps as GET does."
+          },
+          "response": []
+        },
+        {
           "name": "My AI credit ledger, the newest first",
           "request": {
             "method": "GET",

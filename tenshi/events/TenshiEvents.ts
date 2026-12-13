@@ -249,6 +249,29 @@ export interface TenshiEventMap {
     "ai.model_blocked": AiModelBlockedPayload;
     // 3.1.3: an automatic payment of AI credits (top-up or overage) failed and paused (its payer gets a notice)
     "credits.auto_pay_failed": AutoPayFailedPayload;
+    // 3.1.5: a monthly cap of the credits refused a call (the person is told; the cap of the wallet also tells who pays)
+    "credits.cap_reached": CreditCapReachedPayload;
+}
+
+/** A call that would pass a monthly cap of the credits of its owner (told once a month per cap and person, per process). */
+export interface CreditCapReachedPayload {
+    walletId: number;
+    ownerType: string;
+    ownerId: string;
+    organizationId: string | null;
+    /** The person whose call was refused (null: the system) */
+    userId: string | null;
+    /** wallet: the cap of the whole wallet (the company); person: the cap of the person */
+    cap: "wallet" | "person";
+    /** Where the cap came from: the wallet, the role of the person, or its own exception */
+    source: "wallet" | "role" | "user";
+    limit: number;
+    used: number;
+    /** The month of the cap ("2026-12", UTC) */
+    month: string;
+    /** When it starts again (ISO date) */
+    resetsAt: string;
+    context: EventContext;
 }
 
 /** An automatic payment of a wallet that paused: a charge failed, or there is no card or pack to charge. */

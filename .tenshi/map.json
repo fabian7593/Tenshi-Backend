@@ -1205,6 +1205,7 @@
       "events": [
         "ai.model_blocked",
         "credits.auto_pay_failed",
+        "credits.cap_reached",
         "organization.closed",
         "organization.closing_canceled",
         "organization.closing_scheduled",
@@ -2252,6 +2253,7 @@
         "services": [
           "tenshi/builtin/credits/services/AiCreditRateAdminService.ts",
           "tenshi/builtin/credits/services/CreditActionPriceAdminService.ts",
+          "tenshi/builtin/credits/services/CreditCapAdminService.ts",
           "tenshi/builtin/credits/services/CreditFileService.ts",
           "tenshi/builtin/credits/services/CreditPackAdminService.ts"
         ]
@@ -2364,6 +2366,16 @@
         },
         {
           "method": "GET",
+          "path": "/me/credits/caps",
+          "access": "login"
+        },
+        {
+          "method": "PUT",
+          "path": "/me/credits/caps",
+          "access": "login"
+        },
+        {
+          "method": "GET",
           "path": "/me/credits/history",
           "access": "login"
         },
@@ -2406,6 +2418,7 @@
         "ai_credit_rates",
         "credit_action_prices",
         "credit_auto_pay",
+        "credit_caps",
         "credit_ledger",
         "credit_lots",
         "credit_packs",

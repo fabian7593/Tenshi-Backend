@@ -133,5 +133,11 @@
     "autoPayFailed.subject.top_up": "Your automatic top-up of AI credits stopped",
     "autoPayFailed.subject.overage": "The AI is paused: a charge failed",
     "autoPayFailed.top_up": "We could not buy your pack of AI credits by itself ({reason}). The AI keeps working with the credits you have, but no more packs are bought until you check your card and retry (Billing > AI credits).",
-    "autoPayFailed.overage": "We could not charge the {owed} AI credits you used and pay later ({reason}). The AI is paused until they are paid: check your card and retry the payment (Billing > AI credits)."
+    "autoPayFailed.overage": "We could not charge the {owed} AI credits you used and pay later ({reason}). The AI is paused until they are paid: check your card and retry the payment (Billing > AI credits).",
+    "capReached.subject.wallet": "The account reached its monthly cap of AI credits",
+    "capReached.subject.person": "You reached your monthly cap of AI credits",
+    "capReached.wallet": "The account reached its monthly cap of AI credits ({used} of {limit}). The AI is paused for everyone until {resets}, unless who manages the billing raises the cap (Settings > AI).",
+    "capReached.wallet_none": "The AI credits of the account are turned off this month (the cap is 0). Who manages the billing can change it (Settings > AI).",
+    "capReached.person": "You reached your monthly cap of AI credits ({used} of {limit}). Your AI is paused until {resets}; who manages your company can raise it (Settings > AI).",
+    "capReached.person_none": "Your role does not use AI credits (its cap is 0). If you need them, ask who manages your company."
 }

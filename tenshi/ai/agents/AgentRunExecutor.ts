@@ -108,7 +108,11 @@ export class AgentRunExecutor {
             return;
         }
         if ((error as { code?: unknown } | null)?.code === "insufficient_credits") {
-            await this.lifecycle.pause(run, ["running"], leaseToken, "budget", { credits: "none" });
+            // 3.1.5: a monthly cap of the owner pauses it the same way, saying which cap
+            const cap = (error as { cap?: { cap: string; limit: number; resetsAt: Date } | null }).cap ?? null;
+            await this.lifecycle.pause(run, ["running"], leaseToken, "budget", cap !== null
+                ? { credits: "cap", cap: cap.cap, limit: cap.limit, resets_at: cap.resetsAt.toISOString() }
+                : { credits: "none" });
             return;
         }
         if (isRetryableRunError(error) && !job.isLastAttempt) {

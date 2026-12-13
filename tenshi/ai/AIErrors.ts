@@ -98,8 +98,15 @@ export class AILimitError extends AIError {
 
 /** The call was not made because the owner has not enough AI credits (the routes answer 402). */
 export class AICreditsError extends AIError {
-    constructor(message: string) {
+    /**
+     * 3.1.5: a monthly cap of the credits refused the call (null: there were not enough credits). The code stays
+     * insufficient_credits (a run pauses the same way); the answer says data.reason "credit_cap" with the cap.
+     */
+    readonly cap: { cap: "wallet" | "person"; source: "wallet" | "role" | "user"; limit: number; used: number; resetsAt: Date } | null;
+
+    constructor(message: string, cap: AICreditsError["cap"] = null) {
         super("insufficient_credits", message);
+        this.cap = cap;
         this.name = "AICreditsError";
     }
 }

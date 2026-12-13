@@ -635,6 +635,11 @@ export interface CreditsConfig {
      * charged by tranches (a pack) and at the end of the month. Off by default: a card can fail.
      */
     OVERAGE: { ENABLED: boolean };
+    /**
+     * 3.1.5: the monthly caps an owner sets on its credits (the whole wallet, each person of a role, an exception
+     * for one person: PUT /me/credits/caps). ENABLED false: no cap is checked nor can be set.
+     */
+    CAPS: { ENABLED: boolean };
 }
 
 /** One rule of CACHE.HTTP.RULES: the Cache-Control and ETag of the answers of a route (see tenshi/middlewares/HttpCacheMiddleware.ts). */
@@ -2615,6 +2620,7 @@ export function normalizeCreditsConfig(raw: unknown): CreditsConfig {
             MAX_PER_MONTH: Math.max(1, Math.min(100, Math.floor(positiveNumber(objectOrEmpty(credits.AUTO_TOP_UP).MAX_PER_MONTH, 10)))),
         },
         OVERAGE: { ENABLED: flag(objectOrEmpty(credits.OVERAGE).ENABLED, false) },
+        CAPS: { ENABLED: flag(objectOrEmpty(credits.CAPS).ENABLED, true) },
     };
 }
 

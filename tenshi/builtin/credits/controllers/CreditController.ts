@@ -30,6 +30,8 @@ import { paymentToResponse } from "@TenshiJS/builtin/payments/dtos/PaymentDTO";
 import { packQuoteToResponse, packToResponse } from "@TenshiJS/builtin/credits/dtos/CreditPackDTO";
 import { autoPayToResponse, balanceToResponse, entryToResponse, paymentIdOfEntry, purchasePaymentToResponse } from "@TenshiJS/builtin/credits/dtos/CreditDTO";
 import { autoPayService } from "@TenshiJS/credits/AutoPay";
+import { actorOf } from "@TenshiJS/rbac/RoleGuard";
+import { CreditCapAdminService, parseCapBody } from "@TenshiJS/builtin/credits/services/CreditCapAdminService";
 import { CreditPackAdminService } from "@TenshiJS/builtin/credits/services/CreditPackAdminService";
 import { parseAdjustBody, parseAutoPayBody, walletOwnerOf } from "@TenshiJS/builtin/credits/validations/CreditValidations";
 import { CREDIT_RULES } from "@TenshiJS/builtin/credits/utils/CreditErrorRules";
@@ -216,6 +218,27 @@ export default class CreditController extends ActionController {
             const payment = await autoPayService().retry(owner);
             return httpExec.successAction({ payment: paymentToResponse(payment, true), auto_pay: autoPayToResponse(await autoPayService().read(owner)) },
                                           ConstHTTPRequest.UPDATE_SUCCESS);
+        });
+    }
+
+    /** GET /me/credits/caps: my monthly cap; who manages the billing also the caps of the wallet, the roles below it and the exceptions */
+    async caps(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            const owner = this.ownerOf(viewer.userId);
+            return httpExec.successAction(await new CreditCapAdminService().read(owner, await actorOf(jwt), await mayManageBilling(jwt),
+                this.textLanguage(reqHandler)), ConstHTTPRequest.GET_BY_ID_SUCCESS);
+        });
+    }
+
+    /** PUT /me/credits/caps { scope, subject?, monthly_credits }: sets or removes (null) one cap (who manages the billing) */
+    async setCap(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            if (!(await mayManageBilling(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            const owner = this.ownerOf(viewer.userId);
+            const actor = await actorOf(jwt);
+            const service = new CreditCapAdminService();
+            await service.set(owner, actor, parseCapBody(reqHandler.getRequest().body));
+            return httpExec.successAction(await service.read(owner, actor, true, this.textLanguage(reqHandler)), ConstHTTPRequest.UPDATE_SUCCESS);
         });
     }
 

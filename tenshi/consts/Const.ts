@@ -151,6 +151,7 @@ export class ConstMessagesJson {
     public static readonly AI_RUN_UNKNOWN_AGENT: string = "AI_RUN_UNKNOWN_AGENT";
     public static readonly AI_RUN_PAUSED_BUDGET: string = "AI_RUN_PAUSED_BUDGET";
     public static readonly AI_RUN_PAUSED_NO_CREDITS: string = "AI_RUN_PAUSED_NO_CREDITS";
+    public static readonly AI_RUN_PAUSED_CAP: string = "AI_RUN_PAUSED_CAP";
     public static readonly AI_RUN_PAUSED_APPROVAL: string = "AI_RUN_PAUSED_APPROVAL";
     public static readonly AI_RUN_PAUSED_LIMIT: string = "AI_RUN_PAUSED_LIMIT";
     public static readonly AI_RUN_PAUSED_USER: string = "AI_RUN_PAUSED_USER";

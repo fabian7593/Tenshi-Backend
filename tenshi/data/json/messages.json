@@ -327,6 +327,7 @@
     "AI_RUN_UNKNOWN_AGENT": "There is no agent run with that name (agent): use one of the names the application registers",
     "AI_RUN_PAUSED_BUDGET": "We stopped because you reached {percent}% of your credits. Shall we continue or close here?",
     "AI_RUN_PAUSED_NO_CREDITS": "We stopped because your AI credits ran out. Buy a pack and continue, or close here.",
+    "AI_RUN_PAUSED_CAP": "We stopped because the monthly cap of AI credits {cap} was reached. Continue when it starts again on {resets_at}, ask to raise it, or close here.",
     "AI_RUN_PAUSED_APPROVAL": "We stopped before \"{tool}\", an action that changes something outside. Do you approve it?",
     "AI_RUN_PAUSED_LIMIT": "We stopped at the limit of {limit}. Shall we continue or close here?",
     "AI_RUN_PAUSED_USER": "We need your answer to go on: {question}",

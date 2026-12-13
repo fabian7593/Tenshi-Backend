@@ -1,6 +1,7 @@
 import { ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
 import { RuleTable, dataOf, textOf } from "@TenshiJS/errors/answerRuleError";
-import { insufficientCreditsData } from "@TenshiJS/errors/RefusalReasons";
+import { creditCapData, insufficientCreditsData } from "@TenshiJS/errors/RefusalReasons";
+import { ROLE_RULES } from "@TenshiJS/builtin/role/utils/RoleErrorRules";
 import { CreditError } from "@TenshiJS/credits/CreditErrors";
 import { PAYMENT_RULES } from "@TenshiJS/builtin/payments/utils/PaymentErrorRules";
 
@@ -15,6 +16,9 @@ import { PAYMENT_RULES } from "@TenshiJS/builtin/payments/utils/PaymentErrorRule
         auto_pay_unavailable       409 (3.1.3)
         no_payment_method          409 (3.1.3)
         payment_failed             402, data { reason: "insufficient_credits", paused: "payment_failed" } (3.1.3)
+        cap_reached                402, data { reason: "credit_cap", cap, source, limit, used, resets_at } (3.1.5)
+        caps_unavailable           409 (3.1.5)
+        a rule of the roles        as the routes of the roles (3.1.5: a cap of a role or a person above the level of the actor is 403)
         an error of the payments   as every payment route (PaymentErrorRules.ts: 400 without
                                    Idempotency-Key, 422 with another request, 502 the provider...)
 */
@@ -34,8 +38,13 @@ export const CREDIT_RULES: RuleTable[] = [
             // The AI is paused until the overage is paid: the screen offers to retry the charge
             payment_failed: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, textOf(error, httpExec),
                 dataOf(error, insufficientCreditsData({ paused: "payment_failed" }))),
+            // A monthly cap: the screen says which one (the company, or the person) and when it starts again
+            cap_reached: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, textOf(error, httpExec),
+                dataOf(error, error.cap !== null ? creditCapData(error.cap) : insufficientCreditsData())),
+            caps_unavailable: ConstStatusJson.CONFLICT,
         },
         otherwise: ConstStatusJson.VALIDATIONS,
     },
+    ROLE_RULES,
     ...PAYMENT_RULES,
 ];

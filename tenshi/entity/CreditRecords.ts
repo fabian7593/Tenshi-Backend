@@ -117,6 +117,8 @@ export class CreditLedgerEntry {
 @Index("IDX_credit_reservations_status_expires", ["status", "expires_at"])
 @Index("IDX_credit_reservations_wallet", ["wallet_id"])
 @Index("IDX_credit_reservations_tenant", ["tenant_id"])
+@Index("IDX_credit_reservations_wallet_user", ["wallet_id", "user_id", "created_date"])
+@Index("IDX_credit_reservations_wallet_created", ["wallet_id", "created_date"])
 export class CreditReservation {
   @PrimaryGeneratedColumn({ type: "int", unsigned: true })
   id: number;
@@ -145,6 +147,10 @@ export class CreditReservation {
   /** The agent run of the call, when there is one (ai_runs.id) */
   @Column({ type: "varchar", length: 36, nullable: true, default: null })
   run_id: string | null;
+
+  /** 3.1.5: the person who made the call (the monthly caps of each person); null for the system */
+  @Column({ type: "varchar", length: 100, nullable: true, default: null })
+  user_id: string | null;
 
   /** After this moment the job releases it (a call that never ended: the process stopped) */
   @Column({ type: "datetime" })

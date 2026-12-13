@@ -229,6 +229,27 @@ Step by step:
 | A big customer that wants to pay at the end of the month | `overage` with a small `overage_limit`, on the plans you choose | the cost of the limit if the card fails (shown as `max_loss_usd`) |
 | Transfer or SINPE | packs by hand | none: these cannot charge by themselves |
 
+**Monthly caps (3.1.5).** The owner of a wallet decides how much may be used in a calendar month (UTC), so one person or one month never spends everything. `GET /me/credits/caps` answers every person its own cap and what it used (`mine`); who manages the billing (multi-tenant: `organization.billing`) also gets the cap of the whole account (`wallet`), the roles below its own level (`roles`) and the exceptions of people (`people`). `PUT /me/credits/caps { scope, subject, monthly_credits }` sets one cap; `monthly_credits: null` removes it.
+
+- **The whole account** (`scope: "wallet"`): every person and every action together. In a personal wallet it is the only cap (a person who limits itself).
+- **Each person of a role** (`scope: "role"`, `subject` = the code of the role): what each member of the role may use on its own. `0` = the role uses no credits ("no AI"), not even a model that costs nothing.
+- **One person** (`scope: "user"`, `subject` = the id of a member): an exception that wins over the cap of its role, higher or lower.
+- **Who can set what**: only roles and people below the level of who sets it (`403`), as everywhere in Tenshi; nobody caps itself. `400` names the wrong field; `404` a role or a person that is not in the company; `409 caps_unavailable` when the platform turned them off (`CREDITS.CAPS.ENABLED: false`).
+- **How it is checked**: before every reservation, with the wallet locked, so two calls never decide at the same time. "Used" is what the calls of the month charged plus what the running ones hold; a call that failed used nothing. A call whose estimate would pass a cap is refused before anything is used or sent to a model: `402` with `data: { reason: "credit_cap", cap: "wallet" | "person", source: "wallet" | "role" | "user", limit, used, resets_at }`, the same for the AI and for the actions that cost credits. It may stop a little before the cap, never after it.
+- **Nothing stops halfway without saying it**: a run of agents pauses (`budget`, saying the cap and when it starts again) and the person is told once a month (notice and email, `CREDITS_CAP_REACHED`); the cap of the whole account also tells who manages the billing. The event `credits.cap_reached` carries the same data for webhooks and your own code.
+
+**Which one do I choose? (monthly caps)**
+
+| You want | Set | Example |
+|---|---|---|
+| The company never spends more than its budget, whatever happens | `wallet`: the budget of a month | 2 000 credits a month for the whole bakery |
+| Each salesperson has its share, so one person cannot use everything | `role` `sales`: 300 | each person of Sales, 300 a month |
+| The customers of a portal do not use AI at all | `role` `client`: 0 | "no AI" for that role |
+| One person needs more (or less) than its role | `user`: that person, 800 | Lucía gets 800 instead of 300 |
+| No limits: the balance is the only limit | nothing (the default) | a small team that trusts each other |
+
+Caps by role with an exception per person is what Microsoft 365 Copilot and GitHub Copilot do for companies; a budget for the whole account is what OpenAI and Anthropic offer as a monthly spend limit.
+
 **Which one do I choose? (what is kept)**
 
 | You want | Set | Example |

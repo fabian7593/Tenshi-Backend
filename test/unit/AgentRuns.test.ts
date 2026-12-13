@@ -150,7 +150,7 @@ describe('the percent of a plan and the check of the reservations', () => {
     it('checks only the calls of a run that works in this process, before the owner chose to go on', async () => {
         const repository = { spentInPeriod: jest.fn(async () => 0) } as any;
         const check = runBudgetCheck(repository, subscriptions(null));
-        const state: ReservationState = { owner: userOwner(`budget-${Date.now()}`), walletId: 1, balance: 100, reserved: 0, available: 100, amount: 95, purpose: 'agent:a', runId: 'run-1' };
+        const state: ReservationState = { owner: userOwner(`budget-${Date.now()}`), walletId: 1, balance: 100, reserved: 0, available: 100, amount: 95, purpose: 'agent:a', runId: 'run-1', userId: null };
         // Not a run that works here (no rule): nothing is checked
         await expect(check(state)).resolves.toBeUndefined();
         await expect(check({ ...state, runId: null })).resolves.toBeUndefined();
