@@ -7,7 +7,8 @@ import { booleanTinyint } from "tenshi/entity/booleanTinyint";
  * credits of the AI give them when a period starts (event billing.period_started).
  * credit_type names the pool ("ai" by default), so a plan could include more than one kind.
  * 3.1.3: a period longer than a month gives them every month (an annual plan, month by month),
- * and rollover_max says how many unused credits pass to the next period (0 = none).
+ * and rollover_max says how many unused credits pass to the next period (0 = none); overage_max how many
+ * its customers may use before paying them (0 = none; with CREDITS.OVERAGE.ENABLED).
  */
 @Entity("plan_credits")
 @Index("IDX_plan_credits_plan_type", ["plan_id", "credit_type"], { unique: true })
@@ -28,6 +29,10 @@ export class PlanCredit {
   /** 3.1.3: the most unused credits a period passes to the next one while the plan stays (0 = they expire) */
   @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
   rollover_max: number;
+
+  /** 3.1.3: the most credits a customer of the plan may use and pay later (the overage; 0 = none) */
+  @Column({ type: "bigint", unsigned: true, default: 0, transformer: bigintAsNumber })
+  overage_max: number;
 
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;

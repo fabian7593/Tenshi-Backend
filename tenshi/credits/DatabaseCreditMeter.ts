@@ -47,7 +47,8 @@ export class DatabaseCreditMeter implements IAICreditMeter {
         const amount = creditsOf(await this.credits.repository.rateFor(estimate.provider, estimate.model), estimate);
         if (amount === 0) return null;
         const reservation = await this.credits.reserve(owner, amount, context.purpose, context.runId ?? null).catch((error: unknown) => {
-            throw error instanceof CreditError && error.code === "insufficient_credits" ? new AICreditsError(error.message) : error;
+            // 3.1.3: an overage that could not be charged pauses the AI the same way (402)
+            throw error instanceof CreditError && (error.code === "insufficient_credits" || error.code === "payment_failed") ? new AICreditsError(error.message) : error;
         });
         return {
             settle: async (outcome) => {

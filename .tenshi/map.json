@@ -1204,6 +1204,7 @@
       ],
       "events": [
         "ai.model_blocked",
+        "credits.auto_pay_failed",
         "organization.closed",
         "organization.closing_canceled",
         "organization.closing_scheduled",
@@ -2342,6 +2343,26 @@
           "access": "login"
         },
         {
+          "method": "DELETE",
+          "path": "/me/credits/auto-pay",
+          "access": "login"
+        },
+        {
+          "method": "GET",
+          "path": "/me/credits/auto-pay",
+          "access": "login"
+        },
+        {
+          "method": "PUT",
+          "path": "/me/credits/auto-pay",
+          "access": "login"
+        },
+        {
+          "method": "POST",
+          "path": "/me/credits/auto-pay/retry",
+          "access": "login"
+        },
+        {
           "method": "GET",
           "path": "/me/credits/history",
           "access": "login"
@@ -2384,6 +2405,7 @@
       "tables": [
         "ai_credit_rates",
         "credit_action_prices",
+        "credit_auto_pay",
         "credit_ledger",
         "credit_lots",
         "credit_packs",

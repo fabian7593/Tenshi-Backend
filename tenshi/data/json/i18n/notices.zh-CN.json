@@ -129,5 +129,9 @@
     "marginBlocked.subject": "AI 模型 {model} 已暂停",
     "marginBlocked.below_margin": "{model} 当前的利润率为 {margin} %，最低要求为 {minimum} %：可能是提供商涨价，或有更便宜的积分在售。在你提高其积分费率（积分 > AI 费率）或核对价格之前，任何人都无法使用它。",
     "marginBlocked.no_price": "{model} 在 AI.PRICES 中没有价格，因此成本未知。在你添加每百万令牌的价格和核对日期之前，任何人都无法使用它。",
-    "marginBlocked.no_credit_value": "{model} 是付费模型，但积分的价值未知：尚未出售积分，或有套餐或方案使用了没有 AI.MARGIN.USD_RATES 汇率的货币。在有付费套餐或方案且每种货币都有汇率之前，任何人都无法使用它。"
+    "marginBlocked.no_credit_value": "{model} 是付费模型，但积分的价值未知：尚未出售积分，或有套餐或方案使用了没有 AI.MARGIN.USD_RATES 汇率的货币。在有付费套餐或方案且每种货币都有汇率之前，任何人都无法使用它。",
+    "autoPayFailed.subject.top_up": "您的 AI 积分自动充值已停止",
+    "autoPayFailed.subject.overage": "AI 已暂停：一笔扣款失败",
+    "autoPayFailed.top_up": "我们无法自动购买您的 AI 积分包（{reason}）。AI 仍可使用您现有的积分，但在您检查银行卡并重试之前不会再购买积分包（账单 > AI 积分）。",
+    "autoPayFailed.overage": "我们无法收取您先用后付的 {owed} 个 AI 积分（{reason}）。在付清之前 AI 将暂停：请检查您的银行卡并重试付款（账单 > AI 积分）。"
 }

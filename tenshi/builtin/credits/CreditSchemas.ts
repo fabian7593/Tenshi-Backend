@@ -100,6 +100,41 @@ export const CREDIT_PURCHASE = namedSchema("CreditPurchaseResult", {
     properties: { payment: PAYMENT, next_action: { type: ["object", "null"], additionalProperties: true }, credits: CREDIT_BALANCE },
 });
 
+/** 3.1.3: GET, PUT and DELETE /me/credits/auto-pay: how the wallet pays by itself, and what may be chosen. */
+export const CREDIT_AUTO_PAY = namedSchema("CreditAutoPay", {
+    type: "object", required: ["setting", "options"],
+    properties: {
+        setting: {
+            type: ["object", "null"], description: "What the owner chose; null = nothing (the AI stops when the credits run out)",
+            required: ["mode", "is_active", "pack_id", "threshold", "max_per_month", "overage_limit", "owed", "charges_this_month", "charging", "paused", "paused_at", "pause_reason", "max_loss_usd"],
+            properties: {
+                mode: { type: "string", enum: ["top_up", "overage"] }, is_active: { type: "boolean" }, pack_id: integer("The pack it buys, or whose price per credit the overage pays"),
+                threshold: integer("top_up: it buys when the available credits go below this"), max_per_month: integer("top_up: the most purchases a month"),
+                overage_limit: integer("overage: the most credits used and not paid yet"), owed: integer("overage: the credits used and not paid yet"),
+                charges_this_month: integer("top_up: the purchases started this month"), charging: { type: "boolean", description: "A charge is on its way" },
+                paused: { type: "boolean", description: "A charge failed: nothing is charged by itself until POST /me/credits/auto-pay/retry (an overage owed also pauses the AI)" },
+                paused_at: { type: ["string", "null"], format: "date-time" }, pause_reason: maybeText(),
+                max_loss_usd: { type: "number", description: "overage: what the AI of the limit costs the platform if it is never paid (US dollars)" },
+            },
+        },
+        options: {
+            type: "object", required: ["top_up", "overage", "card"],
+            properties: {
+                top_up: { type: "object", required: ["available", "max_per_month"], properties: { available: { type: "boolean" }, max_per_month: integer("The most a customer may choose (CREDITS.AUTO_TOP_UP.MAX_PER_MONTH)") } },
+                overage: { type: "object", required: ["available", "plan_max", "max_loss_usd"], properties: { available: { type: "boolean" }, plan_max: integer("The overage_max of the plan (0 = none)"),
+                           max_loss_usd: { type: "number", description: "What the AI of plan_max costs if it is never paid (US dollars): shown before turning it on" } } },
+                card: { type: ["object", "null"], required: ["provider", "brand", "last4", "chargeable"], description: "The principal card that pays (null = none: add one in /me/payment_methods)",
+                        properties: { provider: text(), brand: maybeText(), last4: maybeText(), chargeable: { type: "boolean", description: "It can be charged by itself (a transfer or SINPE cannot)" } } },
+            },
+        },
+    },
+});
+
+/** 3.1.3: POST /me/credits/auto-pay/retry: the payment of the retry and the state after it. */
+export const CREDIT_AUTO_PAY_RETRY = namedSchema("CreditAutoPayRetry", {
+    type: "object", required: ["payment", "auto_pay"], properties: { payment: PAYMENT, auto_pay: CREDIT_AUTO_PAY },
+});
+
 /** POST /credits/wallets/:ownerType/:ownerId/adjust (admin): the new row and the balance. */
 export const CREDIT_ADJUSTMENT = namedSchema("CreditAdjustmentResult", {
     type: "object", required: ["entry", "credits"], properties: { entry: CREDIT_ENTRY, credits: CREDIT_BALANCE },

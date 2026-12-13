@@ -149,7 +149,7 @@ curl -X POST http://localhost:3000/plan/add -H "Authorization: Bearer {{admin_to
     "price": 0, "price_display": "0.00", "per_seat": false, "currency": "USD", "interval": null, "trial_days": 0,
     "prices": [], "features": ["exports"],
     "limits": [{ "metric": "exports_per_month", "limit": 10, "period": "month" }],
-    "credits": [{ "type": "ai", "credits": 300, "rollover_max": 0 }],
+    "credits": [{ "type": "ai", "credits": 300, "rollover_max": 0, "overage_max": 0 }],
     "is_default": false, "is_public": true, "status": "active", "sort_order": 0
   },
   "info": "Plan created"

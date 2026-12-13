@@ -265,9 +265,9 @@ describeWithDb('e2e: AI credits (packs, rates, 402, adjustments, purchases once,
         const plan = (await post('/plan/add', 'admin', { code: `ai-${run}`, name: 'AI plan', credits: { ai: 300 }, credits_rollover: { ai: 300 } })).body.data;
         created.plans.push(plan.id);
         const shown = (await api().get(`/plan/get?id=${plan.id}`).set(as('admin'))).body.data;
-        expect(shown.credits).toEqual([{ type: 'ai', credits: 300, rollover_max: 300 }]);
+        expect(shown.credits).toEqual([{ type: 'ai', credits: 300, rollover_max: 300, overage_max: 0 }]);
         expect((await api().put(`/plan/edit?id=${plan.id}`).set(as('admin')).send({ credits_rollover: {} })).status).toBe(200);
-        expect((await api().get(`/plan/get?id=${plan.id}`).set(as('admin'))).body.data.credits).toEqual([{ type: 'ai', credits: 300, rollover_max: 0 }]);
+        expect((await api().get(`/plan/get?id=${plan.id}`).set(as('admin'))).body.data.credits).toEqual([{ type: 'ai', credits: 300, rollover_max: 0, overage_max: 0 }]);
         const price = (await post('/plan_price/add', 'admin', { plan_id: plan.id, amount: 900, currency: 'USD', interval: 'month' })).body.data;
         const subscribed = await post('/me/subscription', 'free', { plan_code: `ai-${run}`, price_id: price.id, provider: 'fake', flow: 'direct',
                                                                     payment_method_token: FAKE_TOKENS.SUCCESS }, newKey());

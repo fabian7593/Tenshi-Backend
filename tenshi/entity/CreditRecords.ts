@@ -19,7 +19,7 @@ import { booleanTinyint } from "tenshi/entity/booleanTinyint";
 */
 
 /** The kinds of rows of the ledger. */
-export type CreditEntryType = "grant" | "purchase" | "consume" | "refund" | "expire" | "reserve" | "release" | "adjust";
+export type CreditEntryType = "grant" | "purchase" | "consume" | "refund" | "expire" | "reserve" | "release" | "adjust" | "overage";
 
 /** The wallet of one owner (table credit_wallets; multi-tenant: an entity of the organization). */
 @Entity("credit_wallets")
@@ -184,7 +184,7 @@ export class CreditLot {
   @Column({ type: "int", unsigned: true })
   ledger_id: number;
 
-  /** grant (a period of the plan), purchase (a pack), adjust, or rollover (3.1.3: what a period kept for the next one) */
+  /** grant (a period of the plan), purchase (a pack), adjust, rollover (3.1.3: what a period kept for the next one) or overage (3.1.3: used now, paid later) */
   @Column({ type: "varchar", length: 20 })
   source: string;
 

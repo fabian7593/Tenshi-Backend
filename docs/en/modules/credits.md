@@ -213,6 +213,22 @@ Step by step:
 
 **Periods longer than a month (3.1.3).** The credits of a plan are given each month: an annual price gives the first month when the period starts and the job gives the next ones (keys `period:<id>:m<k>`, once each), each one expiring a month later. **Free trials** give the credits of the plan only while every model costs nothing; with paid models, as many as `CREDITS.TRIAL_AI_BUDGET_USD` pays (0 by default: none). `GET /ai/margins` shows `trial_budget_usd` and `trial_credits_max`, the cost of getting a customer, apart from the margin.
 
+**When the credits run out: automatic payments (3.1.3).** Each owner may choose one way for its wallet to pay by itself, with its principal card (a card that can be charged by itself; a bank transfer or SINPE stay for packs bought by hand). `GET /me/credits/auto-pay` says what it chose and what it may choose; `PUT` chooses, `DELETE` turns it off, `POST /me/credits/auto-pay/retry` charges again what failed (multi-tenant: `organization.billing`; the member who chooses pays the charges).
+
+- **Top-up** (`mode: "top_up"`, on for the platform by default with `CREDITS.AUTO_TOP_UP.ENABLED`): when the available credits go below `threshold`, the pack `pack_id` is bought, at most `max_per_month` times a month (up to `CREDITS.AUTO_TOP_UP.MAX_PER_MONTH`). It is still prepaid: the platform risks nothing.
+- **Overage** (`mode: "overage"`, off by default with `CREDITS.OVERAGE.ENABLED`, and only for plans with `credits_overage`): when the credits run out, a call is lent what it misses (a ledger row `overage`) up to `overage_limit`, never more than the `overage_max` of the plan. It is charged at the price per credit of the pack: a pack each time the debt reaches its credits, and the rest when the month ends. `max_loss_usd` says what the AI of the limit costs the platform if it is never paid, before turning it on.
+- **A charge that fails** pauses it and tells the payer (notice and email). A top-up keeps the AI working with the credits left; an overage owed also pauses the AI (`402`, `data.paused: "payment_failed"`) until the retry pays it. A charge the bank asks to confirm counts as failed (nobody is there to confirm it).
+- **The rules**, checked by the code (the screens and the skills follow them): one way at a time; the way must be offered (`409 auto_pay_unavailable`); a principal card that can be charged by itself (`409 no_payment_method`); a pack on sale; `threshold` at least 1, `max_per_month` from 1 to the platform maximum, `overage_limit` from 1 to the plan maximum (`400`). Only one charge is on its way at a time, each with its own Idempotency-Key.
+
+**Which one do I choose? (when the credits run out)**
+
+| You want | Choose | Risk for the platform |
+|---|---|---|
+| The AI stops and the customer buys a pack by hand | nothing (the default for each customer) | none |
+| The customer never runs out and never gets a bill later | `top_up`: when 200 are left buy 1 000, at most 3 a month | none: it is prepaid (OpenAI and Anthropic do this) |
+| A big customer that wants to pay at the end of the month | `overage` with a small `overage_limit`, on the plans you choose | the cost of the limit if the card fails (shown as `max_loss_usd`) |
+| Transfer or SINPE | packs by hand | none: these cannot charge by themselves |
+
 **Which one do I choose? (what is kept)**
 
 | You want | Set | Example |
@@ -289,6 +305,8 @@ They combine: a route may have a quota of the plan **and** a price in credits. N
 | `CREDITS.ROLLOVER` | `false` | `true`: credits of a period carry over instead of expiring (all of them, every plan; a plan can keep a part with `credits_rollover`). |
 | `CREDITS.PACK_EXPIRY_MONTHS` | `12` | 3.1.3: the months a pack lasts after its payment; `0` = never. |
 | `CREDITS.TRIAL_AI_BUDGET_USD` | `0` | 3.1.3: the US dollars of paid AI a free trial may cost. |
+| `CREDITS.AUTO_TOP_UP` | `{ ENABLED: true, MAX_PER_MONTH: 10 }` | 3.1.3: whether customers may choose the top-up, and the most purchases a month they may choose. |
+| `CREDITS.OVERAGE` | `{ ENABLED: false }` | 3.1.3: whether customers of plans with `credits_overage` may use credits and pay them later. |
 | `CREDITS.RESERVATION_MINUTES` | `15` | How long an unfinished hold lives before the job frees it. |
 | `CREDITS.EXPIRING_SOON_DAYS` | `7` | The window of `expiring_soon`. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | `90` | Agent runs pause before passing this percent. |

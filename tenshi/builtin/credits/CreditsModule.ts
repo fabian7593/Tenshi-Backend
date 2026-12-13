@@ -1,6 +1,6 @@
 import { defineModule } from "@TenshiJS/modules/defineModule";
 import { coreModuleMigrationsDir } from "@TenshiJS/persistance/MigrationRunner";
-import { isModuleEnabled } from "@TenshiJS/modules/ModuleRegistry";
+import { isModuleActive, isModuleEnabled } from "@TenshiJS/modules/ModuleRegistry";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { CreditLedgerEntry, CreditLot, CreditReservation, CreditWallet } from "@TenshiJS/entity/CreditRecords";
 import { CreditPack } from "@TenshiJS/entity/CreditPack";
@@ -10,6 +10,9 @@ import { useCreditMeter } from "@TenshiJS/ai/usage/CreditMeter";
 import { creditService, setReservationCheck } from "@TenshiJS/credits/CreditService";
 import { runBudgetCheck } from "@TenshiJS/credits/CreditBudget";
 import { organizationOwner, userOwner } from "@TenshiJS/credits/CreditOwner";
+import { autoPayService, registerAutoPay } from "@TenshiJS/credits/AutoPay";
+import { CreditAutoPay } from "@TenshiJS/entity/CreditAutoPay";
+import { registerAutoPayNotices } from "@TenshiJS/builtin/notification/subscribers/AutoPayNotices";
 import { DatabaseCreditMeter } from "@TenshiJS/credits/DatabaseCreditMeter";
 import { registerCreditPurchases } from "@TenshiJS/credits/CreditPurchases";
 import { seedCreditRates } from "@TenshiJS/credits/CreditSeeder";
@@ -41,13 +44,18 @@ export const creditsModule = defineModule({
     dependsOn: ["billing"],
     routes: () => [new CreditRoutes(), new CreditPackRoutes(), new AiCreditRateRoutes(), new CreditActionPriceRoutes()],
     disabledMessage: ConstMessagesJson.CREDITS_DISABLED,
-    entities: [CreditWallet, CreditLedgerEntry, CreditReservation, CreditLot, CreditPack, AiCreditRate, CreditActionPrice],
+    entities: [CreditWallet, CreditLedgerEntry, CreditReservation, CreditLot, CreditPack, AiCreditRate, CreditActionPrice, CreditAutoPay],
     // Multi-tenant: the wallet and its rows are of the organization (packs, rates and the prices of the actions are of the platform)
-    tenantEntities: [CreditWallet, CreditLedgerEntry, CreditReservation, CreditLot],
+    tenantEntities: [CreditWallet, CreditLedgerEntry, CreditReservation, CreditLot, CreditAutoPay],
     migrations: [coreModuleMigrationsDir("credits")],
     jobs: [
         // Reservations of calls that never ended are released; what is left of the periods that ended expires
-        { name: "tenshi:credits", cron: "*/5 * * * *", handler: () => creditService().runMaintenance() },
+        // 3.1.3: then the automatic payments that are due (top-ups, tranches of the overage, debts of a month that ended)
+        { name: "tenshi:credits", cron: "*/5 * * * *", handler: async () => {
+            const result = await creditService().runMaintenance();
+            if (isModuleActive("payments")) await autoPayService().runMaintenance();
+            return result;
+        } },
     ],
     subscribers: (bus) => {
         // The durable queue when it is on (retried, it survives a restart); else in the same process
@@ -68,6 +76,8 @@ export const creditsModule = defineModule({
         bus.on("subscription.expired", async (event) => {
             await creditService().forfeitRollover(ownerOf(event), "the plan ended: the credits kept from earlier periods are lost");
         }, { name: "credits:rollover-lost-on-expiry" });
+        // 3.1.3: the payer of an automatic payment that paused is told (notice and email)
+        registerAutoPayNotices(bus);
     },
     // Every AI call goes through the meter, and a payment of a pack gives its credits. A run of
     // agents pauses before the call that would pass the percent of the credits of the period
@@ -75,6 +85,8 @@ export const creditsModule = defineModule({
         useCreditMeter(new DatabaseCreditMeter(creditService()));
         registerCreditPurchases(creditService());
         setReservationCheck(runBudgetCheck(creditService().repository));
+        // 3.1.3: top-up and overage (the hooks of the credits and what their payments say)
+        registerAutoPay();
     },
     // The default rate of the models without a rate of their own, and (2.1p.2) the actions the code declared that have no price
     // yet (declareCreditAction; a price that exists is never overwritten: the platform may have changed it)

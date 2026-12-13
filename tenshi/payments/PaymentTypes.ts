@@ -31,7 +31,7 @@ export type PaymentStatus = "pending" | "requires_action" | "unknown" | "succeed
  * credit_pack: a pack of AI credits (module credits, see tenshi/payments/PaymentPurposes.ts)
  * one_time      anything else
  */
-export type PaymentPurpose = "subscription" | "renewal" | "change" | "credit_pack" | "one_time" | "trial_setup";
+export type PaymentPurpose = "subscription" | "renewal" | "change" | "credit_pack" | "credit_overage" | "one_time" | "trial_setup";
 
 /** The states of a refund. "unknown": no clear answer of the provider; it still counts as pending. */
 export type RefundStatus = "pending" | "succeeded" | "failed" | "unknown";

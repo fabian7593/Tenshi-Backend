@@ -247,6 +247,25 @@ export interface TenshiEventMap {
     "ai_run.failed": AgentRunEventPayload & { error: string };
     // 3.1.2: a model was blocked to keep the margin (each process tells it once; the super admins get a notice)
     "ai.model_blocked": AiModelBlockedPayload;
+    // 3.1.3: an automatic payment of AI credits (top-up or overage) failed and paused (its payer gets a notice)
+    "credits.auto_pay_failed": AutoPayFailedPayload;
+}
+
+/** An automatic payment of a wallet that paused: a charge failed, or there is no card or pack to charge. */
+export interface AutoPayFailedPayload {
+    autoPayId: number;
+    walletId: number;
+    ownerType: string;
+    ownerId: string;
+    organizationId: string | null;
+    /** The member who chose it (the payer of its charges) */
+    payerId: string;
+    mode: "top_up" | "overage";
+    /** The credits of the overage not paid yet (> 0: the AI is paused until they are) */
+    owed: number;
+    reason: string;
+    paymentId: number | null;
+    context: EventContext;
 }
 
 /** A model that cannot be called until its price, its rate or the value of a credit leaves the minimum margin. */

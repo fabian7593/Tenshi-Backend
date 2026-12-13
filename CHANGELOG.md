@@ -28,6 +28,10 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - **Packs expire.** New `CREDITS.PACK_EXPIRY_MONTHS` (12; 0 = never): the credits of a pack bought from now on expire that many months after the payment, and the ones that expire first are used first.
   - **An annual plan gets its credits every month.** A period longer than a month gives the credits of the plan each month (the job `tenshi:credits` gives the next months), instead of once for the whole period.
   - **Free trials.** New `CREDITS.TRIAL_AI_BUDGET_USD` (0): a trial gets the credits of its plan while every model costs nothing; with paid models, only what this budget pays. `GET /ai/margins` shows it.
+- **When the credits run out: automatic payments (3.1.3, part 2).** ([AI credits](docs/en/modules/credits.md))
+  - New `GET`, `PUT` and `DELETE /me/credits/auto-pay` and `POST /me/credits/auto-pay/retry`: each owner chooses one way for its wallet to pay by itself with its principal card. `top_up` buys a pack when the credits go below a threshold, at most N times a month (`CREDITS.AUTO_TOP_UP`, on). `overage` lends what a call misses up to a limit and charges it by tranches and when the month ends (`CREDITS.OVERAGE`, off; per plan with the new `credits_overage`, shown as `overage_max`).
+  - A failed charge pauses it and tells the payer (notice `CREDITS_AUTO_PAY_FAILED`, event `credits.auto_pay_failed`); an overage owed also pauses the AI (`402`, `data.paused: "payment_failed"`) until the retry pays it.
+  - Migrations `CreditAutoPay` (table `credit_auto_pay`) and `PlanCreditOverage` (`plan_credits.overage_max`, 0). New payment purpose `credit_overage`; a new ledger type `overage`.
 
 ## [2.1.0] - 2026-11-30
 

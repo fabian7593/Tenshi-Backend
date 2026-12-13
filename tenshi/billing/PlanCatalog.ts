@@ -62,6 +62,8 @@ export interface CatalogPlan {
     credits: Record<string, number>;
     /** 3.1.3: credit type -> the most unused credits passed to the next period (only the types that keep some) */
     creditsRollover: Record<string, number>;
+    /** 3.1.3: credit type -> the most credits a customer may use and pay later (absent = none) */
+    creditsOverage: Record<string, number>;
 }
 
 export interface CatalogSnapshot {
@@ -96,7 +98,7 @@ export function buildSnapshot(plans: any[], prices: any[], limits: any[], featur
             translations: parseTranslations(row.translations),
             isPublic: Number(row.is_public) === 1 || row.is_public === true, isDefault: Number(row.is_default) === 1 || row.is_default === true,
             sortOrder: Number(row.sort_order) || 0, status: row.status === "archived" ? "archived" : "active",
-            prices: [], limits: {}, features: [], credits: {}, creditsRollover: {},
+            prices: [], limits: {}, features: [], credits: {}, creditsRollover: {}, creditsOverage: {},
         });
     }
     const pricesById = new Map<number, CatalogPrice>();
@@ -125,6 +127,7 @@ export function buildSnapshot(plans: any[], prices: any[], limits: any[], featur
         const plan = byId.get(Number(row.plan_id));
         if (plan) plan.credits[String(row.credit_type)] = Number(row.credits);
         if (plan && Number(row.rollover_max ?? 0) > 0) plan.creditsRollover[String(row.credit_type)] = Number(row.rollover_max);
+        if (plan && Number(row.overage_max ?? 0) > 0) plan.creditsOverage[String(row.credit_type)] = Number(row.overage_max);
     }
     const ordered = [...byId.values()].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
     for (const plan of ordered) plan.prices.sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);

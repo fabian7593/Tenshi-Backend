@@ -12895,6 +12895,462 @@
         }
       }
     },
+    "/me/credits/auto-pay": {
+      "get": {
+        "operationId": "getMeCreditsAutoPay",
+        "summary": "How my AI credits are paid by themselves when they run out (top-up or overage), and what I may choose",
+        "tags": [
+          "credits"
+        ],
+        "description": "options says what the platform and the plan offer, the principal card that would pay, and (overage) the most the platform can lose. Multi-tenant: organization.billing. Added in 3.1.3.",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CreditAutoPay"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "setting": {
+                      "mode": "top_up",
+                      "is_active": true,
+                      "pack_id": 1,
+                      "threshold": 200,
+                      "max_per_month": 3,
+                      "overage_limit": 0,
+                      "owed": 0,
+                      "charges_this_month": 1,
+                      "charging": false,
+                      "paused": false,
+                      "paused_at": null,
+                      "pause_reason": null,
+                      "max_loss_usd": 0
+                    },
+                    "options": {
+                      "top_up": {
+                        "available": true,
+                        "max_per_month": 10
+                      },
+                      "overage": {
+                        "available": false,
+                        "plan_max": 0,
+                        "max_loss_usd": 0
+                      },
+                      "card": {
+                        "provider": "stripe",
+                        "brand": "visa",
+                        "last4": "4242",
+                        "chargeable": true
+                      }
+                    }
+                  },
+                  "info": "How my AI credits are paid by themselves when they run out (top-up or overage), and what I may choose"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putMeCreditsAutoPay",
+        "summary": "Choose how my AI credits are paid by themselves",
+        "tags": [
+          "credits"
+        ],
+        "description": "top_up: when the available credits go below threshold the pack is bought with the principal card, at most max_per_month times a month (prepaid). overage: when the credits run out the AI goes on up to overage_limit credits (never more than the overage_max of the plan), charged at the price per credit of the pack: a pack each time the debt reaches its credits and the rest when the month ends; a charge that fails pauses the AI (402, data.paused = payment_failed) until POST /me/credits/auto-pay/retry. One way at a time; both need a principal card that can be charged by itself (409 no_payment_method); 409 auto_pay_unavailable when the platform or the plan does not offer it.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "mode",
+                  "pack_id"
+                ],
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "top_up",
+                      "overage"
+                    ]
+                  },
+                  "pack_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "threshold": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "top_up (required): it buys when the available credits go below this"
+                  },
+                  "max_per_month": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "top_up (required): the most purchases a month (up to CREDITS.AUTO_TOP_UP.MAX_PER_MONTH)"
+                  },
+                  "overage_limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "overage (required): the most credits used and not paid yet (up to the overage_max of the plan)"
+                  }
+                }
+              },
+              "example": {
+                "mode": "top_up",
+                "pack_id": 1,
+                "threshold": 200,
+                "max_per_month": 3
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CreditAutoPay"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "setting": {
+                      "mode": "top_up",
+                      "is_active": true,
+                      "pack_id": 1,
+                      "threshold": 200,
+                      "max_per_month": 3,
+                      "overage_limit": 0,
+                      "owed": 0,
+                      "charges_this_month": 1,
+                      "charging": false,
+                      "paused": false,
+                      "paused_at": null,
+                      "pause_reason": null,
+                      "max_loss_usd": 0
+                    },
+                    "options": {
+                      "top_up": {
+                        "available": true,
+                        "max_per_month": 10
+                      },
+                      "overage": {
+                        "available": false,
+                        "plan_max": 0,
+                        "max_loss_usd": 0
+                      },
+                      "card": {
+                        "provider": "stripe",
+                        "brand": "visa",
+                        "last4": "4242",
+                        "chargeable": true
+                      }
+                    }
+                  },
+                  "info": "Choose how my AI credits are paid by themselves"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteMeCreditsAutoPay",
+        "summary": "Stop paying my AI credits by themselves (an overage owed is still charged when its month ends)",
+        "tags": [
+          "credits"
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CreditAutoPay"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "setting": {
+                      "mode": "top_up",
+                      "is_active": false,
+                      "pack_id": 1,
+                      "threshold": 200,
+                      "max_per_month": 3,
+                      "overage_limit": 0,
+                      "owed": 0,
+                      "charges_this_month": 1,
+                      "charging": false,
+                      "paused": false,
+                      "paused_at": null,
+                      "pause_reason": null,
+                      "max_loss_usd": 0
+                    },
+                    "options": {
+                      "top_up": {
+                        "available": true,
+                        "max_per_month": 10
+                      },
+                      "overage": {
+                        "available": false,
+                        "plan_max": 0,
+                        "max_loss_usd": 0
+                      },
+                      "card": {
+                        "provider": "stripe",
+                        "brand": "visa",
+                        "last4": "4242",
+                        "chargeable": true
+                      }
+                    }
+                  },
+                  "info": "Stop paying my AI credits by themselves (an overage owed is still charged when its month ends)"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/me/credits/auto-pay/retry": {
+      "post": {
+        "operationId": "postMeCreditsAutoPayRetry",
+        "summary": "Charge again the automatic payment that failed (the pause ends when it succeeds)",
+        "tags": [
+          "credits"
+        ],
+        "description": "The whole debt of the overage, or the pack of the top-up, with the principal card now. 404 when nothing waits for a retry; 402 payment_failed when it fails again.",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CreditAutoPayRetry"
+                    },
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "payment": {
+                      "id": 0,
+                      "reference": "<reference>",
+                      "user_id": "<user_id>",
+                      "amount": 0,
+                      "amount_display": "<amount_display>",
+                      "currency": "<currency>",
+                      "status": "<status>",
+                      "flow": "<flow>",
+                      "provider": "<provider>",
+                      "purpose": "<purpose>",
+                      "plan_code": "<plan_code>",
+                      "quantity": 0,
+                      "subscription_id": 0,
+                      "amount_refunded": 0,
+                      "failure_reason": "<failure_reason>",
+                      "created_date": "2026-01-01T00:00:00.000Z",
+                      "succeeded_at": "2026-01-01T00:00:00.000Z",
+                      "next_action": {}
+                    },
+                    "auto_pay": {
+                      "setting": {
+                        "mode": "<mode>",
+                        "is_active": false,
+                        "pack_id": 0,
+                        "threshold": 0,
+                        "max_per_month": 0,
+                        "overage_limit": 0,
+                        "owed": 0,
+                        "charges_this_month": 0,
+                        "charging": false,
+                        "paused": false,
+                        "paused_at": "2026-01-01T00:00:00.000Z",
+                        "pause_reason": "<pause_reason>",
+                        "max_loss_usd": 0
+                      },
+                      "options": {
+                        "top_up": {
+                          "available": false,
+                          "max_per_month": 0
+                        },
+                        "overage": {
+                          "available": false,
+                          "plan_max": 0,
+                          "max_loss_usd": 0
+                        },
+                        "card": {
+                          "provider": "<provider>",
+                          "brand": "<brand>",
+                          "last4": "<last4>",
+                          "chargeable": false
+                        }
+                      }
+                    }
+                  },
+                  "info": "Charge again the automatic payment that failed (the pause ends when it succeeds)"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
     "/me/credits/history": {
       "get": {
         "operationId": "getMeCreditsHistory",
@@ -29836,6 +30292,14 @@
                       "minimum": 0
                     },
                     "description": "3.1.3: credit type -> the most unused credits that pass to the next period, for example { \"ai\": 1000 } (up to twice a month of 1000); they are lost when the plan goes down or ends, and a free period never passes any. When sent it replaces them ({} = none)"
+                  },
+                  "credits_overage": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "description": "3.1.3: credit type -> the most credits a customer may use before paying them (the overage, with CREDITS.OVERAGE.ENABLED and a card), for example { \"ai\": 500 }. Each customer sets its own limit up to this. When sent it replaces them ({} = none)"
                   }
                 }
               },
@@ -30302,6 +30766,14 @@
                       "minimum": 0
                     },
                     "description": "3.1.3: credit type -> the most unused credits that pass to the next period, for example { \"ai\": 1000 } (up to twice a month of 1000); they are lost when the plan goes down or ends, and a free period never passes any. When sent it replaces them ({} = none)"
+                  },
+                  "credits_overage": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "description": "3.1.3: credit type -> the most credits a customer may use before paying them (the overage, with CREDITS.OVERAGE.ENABLED and a card), for example { \"ai\": 500 }. Each customer sets its own limit up to this. When sent it replaces them ({} = none)"
                   }
                 }
               },
@@ -43355,6 +43827,194 @@
           }
         }
       },
+      "CreditAutoPay": {
+        "type": "object",
+        "required": [
+          "setting",
+          "options"
+        ],
+        "properties": {
+          "setting": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "What the owner chose; null = nothing (the AI stops when the credits run out)",
+            "required": [
+              "mode",
+              "is_active",
+              "pack_id",
+              "threshold",
+              "max_per_month",
+              "overage_limit",
+              "owed",
+              "charges_this_month",
+              "charging",
+              "paused",
+              "paused_at",
+              "pause_reason",
+              "max_loss_usd"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "top_up",
+                  "overage"
+                ]
+              },
+              "is_active": {
+                "type": "boolean"
+              },
+              "pack_id": {
+                "type": "integer",
+                "description": "The pack it buys, or whose price per credit the overage pays"
+              },
+              "threshold": {
+                "type": "integer",
+                "description": "top_up: it buys when the available credits go below this"
+              },
+              "max_per_month": {
+                "type": "integer",
+                "description": "top_up: the most purchases a month"
+              },
+              "overage_limit": {
+                "type": "integer",
+                "description": "overage: the most credits used and not paid yet"
+              },
+              "owed": {
+                "type": "integer",
+                "description": "overage: the credits used and not paid yet"
+              },
+              "charges_this_month": {
+                "type": "integer",
+                "description": "top_up: the purchases started this month"
+              },
+              "charging": {
+                "type": "boolean",
+                "description": "A charge is on its way"
+              },
+              "paused": {
+                "type": "boolean",
+                "description": "A charge failed: nothing is charged by itself until POST /me/credits/auto-pay/retry (an overage owed also pauses the AI)"
+              },
+              "paused_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "pause_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "max_loss_usd": {
+                "type": "number",
+                "description": "overage: what the AI of the limit costs the platform if it is never paid (US dollars)"
+              }
+            }
+          },
+          "options": {
+            "type": "object",
+            "required": [
+              "top_up",
+              "overage",
+              "card"
+            ],
+            "properties": {
+              "top_up": {
+                "type": "object",
+                "required": [
+                  "available",
+                  "max_per_month"
+                ],
+                "properties": {
+                  "available": {
+                    "type": "boolean"
+                  },
+                  "max_per_month": {
+                    "type": "integer",
+                    "description": "The most a customer may choose (CREDITS.AUTO_TOP_UP.MAX_PER_MONTH)"
+                  }
+                }
+              },
+              "overage": {
+                "type": "object",
+                "required": [
+                  "available",
+                  "plan_max",
+                  "max_loss_usd"
+                ],
+                "properties": {
+                  "available": {
+                    "type": "boolean"
+                  },
+                  "plan_max": {
+                    "type": "integer",
+                    "description": "The overage_max of the plan (0 = none)"
+                  },
+                  "max_loss_usd": {
+                    "type": "number",
+                    "description": "What the AI of plan_max costs if it is never paid (US dollars): shown before turning it on"
+                  }
+                }
+              },
+              "card": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "provider",
+                  "brand",
+                  "last4",
+                  "chargeable"
+                ],
+                "description": "The principal card that pays (null = none: add one in /me/payment_methods)",
+                "properties": {
+                  "provider": {
+                    "type": "string"
+                  },
+                  "brand": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "last4": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "chargeable": {
+                    "type": "boolean",
+                    "description": "It can be charged by itself (a transfer or SINPE cannot)"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "CreditAutoPayRetry": {
+        "type": "object",
+        "required": [
+          "payment",
+          "auto_pay"
+        ],
+        "properties": {
+          "payment": {
+            "$ref": "#/components/schemas/BillingPayment"
+          },
+          "auto_pay": {
+            "$ref": "#/components/schemas/CreditAutoPay"
+          }
+        }
+      },
       "CreditHistory": {
         "type": "object",
         "required": [
@@ -47993,7 +48653,8 @@
               "required": [
                 "type",
                 "credits",
-                "rollover_max"
+                "rollover_max",
+                "overage_max"
               ],
               "properties": {
                 "type": {
@@ -48005,6 +48666,10 @@
                 "rollover_max": {
                   "type": "integer",
                   "description": "3.1.3: the most unused credits that pass to the next period while the plan stays (0 = they expire at its end)"
+                },
+                "overage_max": {
+                  "type": "integer",
+                  "description": "3.1.3: the most credits a customer may use and pay later (the overage; 0 = none)"
                 }
               }
             },
@@ -48784,7 +49449,8 @@
               "required": [
                 "type",
                 "credits",
-                "rollover_max"
+                "rollover_max",
+                "overage_max"
               ],
               "properties": {
                 "type": {
@@ -48796,6 +49462,10 @@
                 "rollover_max": {
                   "type": "integer",
                   "description": "3.1.3: the most unused credits that pass to the next period while the plan stays (0 = they expire at its end)"
+                },
+                "overage_max": {
+                  "type": "integer",
+                  "description": "3.1.3: the most credits a customer may use and pay later (the overage; 0 = none)"
                 }
               }
             },

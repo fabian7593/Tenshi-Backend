@@ -95,7 +95,7 @@ export class PlanAdminService {
             }));
             await this.writeSets(manager, plan.id, input);
             await eventBus.publish("plan.created", { id: plan.id, planId: plan.id, planCode: plan.code,
-                changes: { name: plan.name, ...(plan.translations ? { translations: plan.translations } : {}), is_public: plan.is_public, is_default: plan.is_default, limits: input.limits ?? {}, features: input.features ?? [], credits: input.credits ?? {}, credits_rollover: input.creditsRollover ?? {} }, context });
+                changes: { name: plan.name, ...(plan.translations ? { translations: plan.translations } : {}), is_public: plan.is_public, is_default: plan.is_default, limits: input.limits ?? {}, features: input.features ?? [], credits: input.credits ?? {}, credits_rollover: input.creditsRollover ?? {}, credits_overage: input.creditsOverage ?? {} }, context });
             return plan.id;
         });
     }
@@ -122,6 +122,7 @@ export class PlanAdminService {
                 if (input[key] !== undefined) changes[key] = input[key];
             }
             if (input.creditsRollover !== undefined) changes.credits_rollover = input.creditsRollover;
+            if (input.creditsOverage !== undefined) changes.credits_overage = input.creditsOverage;
             await eventBus.publish("plan.updated", { id, planId: id, planCode: plan.code, changes, context });
         });
     }
@@ -176,16 +177,22 @@ export class PlanAdminService {
                     "ON DUPLICATE KEY UPDATE credits = VALUES(credits), is_deleted = 0", [planId, type, credits]);
             }
         }
-        if (input.creditsRollover !== undefined) {
-            // 3.1.3: only a kind of credits the plan gives can be kept
-            const given: Array<{ credit_type: string }> = await manager.query("SELECT credit_type FROM plan_credits WHERE plan_id = ? AND is_deleted = 0 AND credits > 0", [planId]);
-            const kinds = new Set(given.map(row => String(row.credit_type)));
-            const wrong = Object.entries(input.creditsRollover).filter(([type, keep]) => keep > 0 && !kinds.has(type)).map(([type]) => type);
-            if (wrong.length > 0) throw new BillingRuleError("invalid", `credits_rollover keeps credits the plan does not give: ${wrong.join(", ")} (set them in credits first)`);
-            await manager.query("UPDATE plan_credits SET rollover_max = 0 WHERE plan_id = ?", [planId]);
-            for (const [type, keep] of Object.entries(input.creditsRollover)) {
-                await manager.query("UPDATE plan_credits SET rollover_max = ? WHERE plan_id = ? AND credit_type = ?", [keep, planId, type]);
-            }
+        // 3.1.3: what is kept for the next period, and what may be used and paid later
+        await this.writeCreditColumn(manager, planId, "rollover_max", "credits_rollover", input.creditsRollover);
+        await this.writeCreditColumn(manager, planId, "overage_max", "credits_overage", input.creditsOverage);
+    }
+
+    /** 3.1.3: a number per kind of credits the plan gives ([values] replaces them all; undefined = nothing changes). */
+    private async writeCreditColumn(manager: EntityManager, planId: number, column: "rollover_max" | "overage_max", field: string,
+                                    values: Record<string, number> | undefined): Promise<void> {
+        if (values === undefined) return;
+        const given: Array<{ credit_type: string }> = await manager.query("SELECT credit_type FROM plan_credits WHERE plan_id = ? AND is_deleted = 0 AND credits > 0", [planId]);
+        const kinds = new Set(given.map(row => String(row.credit_type)));
+        const wrong = Object.entries(values).filter(([type, value]) => value > 0 && !kinds.has(type)).map(([type]) => type);
+        if (wrong.length > 0) throw new BillingRuleError("invalid", `${field} names credits the plan does not give: ${wrong.join(", ")} (set them in credits first)`);
+        await manager.query(`UPDATE plan_credits SET ${column} = 0 WHERE plan_id = ?`, [planId]);
+        for (const [type, value] of Object.entries(values)) {
+            await manager.query(`UPDATE plan_credits SET ${column} = ? WHERE plan_id = ? AND credit_type = ?`, [value, planId, type]);
         }
     }
 

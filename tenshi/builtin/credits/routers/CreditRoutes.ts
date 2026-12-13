@@ -2,7 +2,7 @@ import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes
 import CreditController from "@TenshiJS/builtin/credits/controllers/CreditController";
 import { IDEMPOTENCY_KEY_HEADERS } from "@TenshiJS/openapi/RouteRegistry";
 import { CREDIT_LEDGER_LIST } from "@TenshiJS/generics/CoreListSpecs";
-import { CREDIT_ACTION_EXAMPLE, CREDIT_ACTION_PRICES_ON_SALE, CREDIT_ADJUSTMENT, CREDIT_BALANCE, CREDIT_HISTORY, CREDIT_PACK_QUOTE, CREDIT_PACKS, CREDIT_PURCHASE, CREDIT_WALLET } from "@TenshiJS/builtin/credits/CreditSchemas";
+import { CREDIT_ACTION_EXAMPLE, CREDIT_ACTION_PRICES_ON_SALE, CREDIT_ADJUSTMENT, CREDIT_AUTO_PAY, CREDIT_AUTO_PAY_RETRY, CREDIT_BALANCE, CREDIT_HISTORY, CREDIT_PACK_QUOTE, CREDIT_PACKS, CREDIT_PURCHASE, CREDIT_WALLET } from "@TenshiJS/builtin/credits/CreditSchemas";
 import { RETURN_HOST } from "@TenshiJS/builtin/billing/BillingSchemas";
 import { declareCreditAction } from "@TenshiJS/credits/CreditActions";
 
@@ -41,6 +41,12 @@ const PACK_EXAMPLE = { id: 1, name: "Small", credits: 1000, price: 700, currency
  *   POST /me/credits/packs/:id/purchase { provider?, flow?, payment_method_token?, manual_method?, return_host? }   (Idempotency-Key)
  *                                             { payment, next_action }: the credits come when the payment succeeds
  *                                             (multi-tenant: organization.billing)
+ *   GET    /me/credits/auto-pay                3.1.3: how the wallet pays by itself (null = nothing) and what may be chosen
+ *   PUT    /me/credits/auto-pay { mode, pack_id, threshold?, max_per_month?, overage_limit? }   top_up or overage, with
+ *                                             the principal card (the member who sends it pays the charges)
+ *   DELETE /me/credits/auto-pay                off (an overage owed is still charged when its month ends)
+ *   POST   /me/credits/auto-pay/retry          charges again what failed; when it succeeds the pause ends
+ *                                             (the four: multi-tenant organization.billing)
  *   GET  /credits/wallets/:ownerType/:ownerId?page=&size=        admin (credits.read): a wallet and its ledger
  *   POST /credits/wallets/:ownerType/:ownerId/adjust { amount, reason }   admin (credits.adjust, Idempotency-Key):
  *                                             a new row "adjust" (the ledger is never edited), always audited
@@ -87,6 +93,45 @@ class CreditRoutes extends GenericRoutes {
         });
         this.router.get("/me/credits/packs/:id/quote", (req: Request, res: Response) => controller().quotePack(this.handler(req, res, "quoteCreditPack")));
         this.router.post("/me/credits/packs/:id/purchase", (req: Request, res: Response) => controller().purchase(this.handler(req, res, "purchaseCreditPack")));
+        // 3.1.3: how the wallet pays by itself when the credits run out
+        this.router.get("/me/credits/auto-pay", (req: Request, res: Response) => controller().autoPay(this.handler(req, res, "getCreditAutoPay")));
+        this.router.put("/me/credits/auto-pay", (req: Request, res: Response) => controller().chooseAutoPay(this.handler(req, res, "chooseCreditAutoPay")));
+        this.router.delete("/me/credits/auto-pay", (req: Request, res: Response) => controller().turnOffAutoPay(this.handler(req, res, "turnOffCreditAutoPay")));
+        this.router.post("/me/credits/auto-pay/retry", (req: Request, res: Response) => controller().retryAutoPay(this.handler(req, res, "retryCreditAutoPay")));
+        const autoPayExample = {
+            setting: { mode: "top_up", is_active: true, pack_id: 1, threshold: 200, max_per_month: 3, overage_limit: 0, owed: 0, charges_this_month: 1,
+                       charging: false, paused: false, paused_at: null, pause_reason: null, max_loss_usd: 0 },
+            options: { top_up: { available: true, max_per_month: 10 }, overage: { available: false, plan_max: 0, max_loss_usd: 0 },
+                       card: { provider: "stripe", brand: "visa", last4: "4242", chargeable: true } },
+        };
+        this.describe("get", "/me/credits/auto-pay", {
+            summary: "How my AI credits are paid by themselves when they run out (top-up or overage), and what I may choose",
+            description: "options says what the platform and the plan offer, the principal card that would pay, and (overage) the most the platform can lose. Multi-tenant: organization.billing. Added in 3.1.3.",
+            response: CREDIT_AUTO_PAY, responseExample: autoPayExample,
+        });
+        this.describe("put", "/me/credits/auto-pay", {
+            summary: "Choose how my AI credits are paid by themselves",
+            description: "top_up: when the available credits go below threshold the pack is bought with the principal card, at most max_per_month times a month (prepaid). " +
+                "overage: when the credits run out the AI goes on up to overage_limit credits (never more than the overage_max of the plan), charged at the price per credit of the pack: " +
+                "a pack each time the debt reaches its credits and the rest when the month ends; a charge that fails pauses the AI (402, data.paused = payment_failed) until POST /me/credits/auto-pay/retry. " +
+                "One way at a time; both need a principal card that can be charged by itself (409 no_payment_method); 409 auto_pay_unavailable when the platform or the plan does not offer it.",
+            response: CREDIT_AUTO_PAY, responseExample: autoPayExample,
+            body: { type: "object", required: ["mode", "pack_id"], properties: {
+                mode: { type: "string", enum: ["top_up", "overage"] }, pack_id: { type: "integer", minimum: 1 },
+                threshold: { type: "integer", minimum: 1, description: "top_up (required): it buys when the available credits go below this" },
+                max_per_month: { type: "integer", minimum: 1, description: "top_up (required): the most purchases a month (up to CREDITS.AUTO_TOP_UP.MAX_PER_MONTH)" },
+                overage_limit: { type: "integer", minimum: 1, description: "overage (required): the most credits used and not paid yet (up to the overage_max of the plan)" } } },
+            example: { mode: "top_up", pack_id: 1, threshold: 200, max_per_month: 3 },
+        });
+        this.describe("delete", "/me/credits/auto-pay", {
+            noBody: true, summary: "Stop paying my AI credits by themselves (an overage owed is still charged when its month ends)",
+            response: CREDIT_AUTO_PAY, responseExample: { ...autoPayExample, setting: { ...autoPayExample.setting, is_active: false } },
+        });
+        this.describe("post", "/me/credits/auto-pay/retry", {
+            noBody: true, summary: "Charge again the automatic payment that failed (the pause ends when it succeeds)",
+            description: "The whole debt of the overage, or the pack of the top-up, with the principal card now. 404 when nothing waits for a retry; 402 payment_failed when it fails again.",
+            response: CREDIT_AUTO_PAY_RETRY,
+        });
 
         this.router.get(admin, (req: Request, res: Response) => controller().wallet(this.handler(req, res, "getCreditWallet", CREDITS_READ_PERMISSION)));
         this.router.post(`${admin}/adjust`, (req: Request, res: Response) => controller().adjust(this.handler(req, res, "adjustCredits", CREDITS_ADJUST_PERMISSION)));

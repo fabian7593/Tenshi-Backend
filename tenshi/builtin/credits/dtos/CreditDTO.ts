@@ -4,6 +4,28 @@ import { CreditOwner } from "@TenshiJS/credits/CreditOwner";
 import { Payment } from "@TenshiJS/entity/Payment";
 import { toDecimalString } from "@TenshiJS/payments/Money";
 import { parseMetadata } from "@TenshiJS/payments/PaymentMetadata";
+import { AutoPayState, isCharging, monthKey } from "@TenshiJS/credits/AutoPay";
+
+/** 3.1.3: GET /me/credits/auto-pay: what the owner chose (null = nothing) and what it may choose, with the most it can lose. */
+export function autoPayToResponse(state: AutoPayState, now: Date = new Date()): any {
+    const { setting, options } = state;
+    const usd = (credits: number) => Math.round(credits * options.overage.usdPerCredit * 100) / 100;
+    return {
+        setting: setting === null ? null : {
+            mode: setting.mode, is_active: setting.is_active, pack_id: setting.pack_id,
+            threshold: setting.threshold, max_per_month: setting.max_per_month, overage_limit: setting.overage_limit,
+            owed: setting.owed, charges_this_month: setting.month === monthKey(now) ? setting.charges : 0,
+            charging: isCharging(setting.charging_since, now), paused: setting.paused_at !== null,
+            paused_at: setting.paused_at ? new Date(setting.paused_at).toISOString() : null, pause_reason: setting.pause_reason,
+            max_loss_usd: setting.mode === "overage" ? usd(setting.overage_limit) : 0,
+        },
+        options: {
+            top_up: { available: options.topUp.available, max_per_month: options.topUp.maxPerMonth },
+            overage: { available: options.overage.available, plan_max: options.overage.planMax, max_loss_usd: usd(options.overage.planMax) },
+            card: options.card === null ? null : { provider: options.card.provider, brand: options.card.brand, last4: options.card.last4, chargeable: options.chargeable },
+        },
+    };
+}
 
 /** The credits of a wallet as GET /me/credits answers them. */
 export function balanceToResponse(owner: CreditOwner, balance: CreditBalance): any {

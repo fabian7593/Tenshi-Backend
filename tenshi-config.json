@@ -517,7 +517,11 @@
     "CREDITS": {
         "ROLLOVER": false,
         "RESERVATION_MINUTES": 15,
-        "EXPIRING_SOON_DAYS": 7
+        "EXPIRING_SOON_DAYS": 7,
+        "PACK_EXPIRY_MONTHS": 12,
+        "TRIAL_AI_BUDGET_USD": 0,
+        "AUTO_TOP_UP": { "ENABLED": true, "MAX_PER_MONTH": 10 },
+        "OVERAGE": { "ENABLED": false }
     },
     "NOTIFICATIONS": {
         "TYPES": ["GENERAL", "SYSTEM", "SECURITY", "BILLING"],

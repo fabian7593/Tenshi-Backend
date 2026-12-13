@@ -129,5 +129,9 @@
     "marginBlocked.subject": "Se pausó el modelo de IA {model}",
     "marginBlocked.below_margin": "{model} ahora deja un margen de {margin} % y el mínimo es {minimum} %: puede que el proveedor subiera el precio o que haya un crédito más barato a la venta. Nadie lo puede usar hasta que subas su tarifa de créditos (Créditos > Tarifas de IA) o revises su precio.",
     "marginBlocked.no_price": "{model} no tiene precio en AI.PRICES, así que su costo es desconocido. Nadie lo puede usar hasta que agregues su precio por millón de tokens y el día en que lo revisaste.",
-    "marginBlocked.no_credit_value": "{model} es de pago y no se sabe cuánto vale un crédito: todavía no se venden créditos, o un paquete o plan está en una moneda sin AI.MARGIN.USD_RATES. Nadie lo puede usar hasta que exista un paquete o plan pagado y cada moneda tenga su tipo de cambio."
+    "marginBlocked.no_credit_value": "{model} es de pago y no se sabe cuánto vale un crédito: todavía no se venden créditos, o un paquete o plan está en una moneda sin AI.MARGIN.USD_RATES. Nadie lo puede usar hasta que exista un paquete o plan pagado y cada moneda tenga su tipo de cambio.",
+    "autoPayFailed.subject.top_up": "Tu recarga automática de créditos de IA se detuvo",
+    "autoPayFailed.subject.overage": "La IA está en pausa: un cobro falló",
+    "autoPayFailed.top_up": "No pudimos comprar tu paquete de créditos de IA de forma automática ({reason}). La IA sigue funcionando con los créditos que tienes, pero no se compran más paquetes hasta que revises tu tarjeta y reintentes (Facturación > Créditos de IA).",
+    "autoPayFailed.overage": "No pudimos cobrar los {owed} créditos de IA que usaste para pagar después ({reason}). La IA está en pausa hasta que se paguen: revisa tu tarjeta y reintenta el pago (Facturación > Créditos de IA)."
 }

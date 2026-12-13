@@ -28,9 +28,10 @@ import { BILLING_PERMISSION, mayManageBilling } from "@TenshiJS/builtin/billing/
 import { organizationDomainService } from "@TenshiJS/builtin/organization/services/OrganizationDomain";
 import { paymentToResponse } from "@TenshiJS/builtin/payments/dtos/PaymentDTO";
 import { packQuoteToResponse, packToResponse } from "@TenshiJS/builtin/credits/dtos/CreditPackDTO";
-import { balanceToResponse, entryToResponse, paymentIdOfEntry, purchasePaymentToResponse } from "@TenshiJS/builtin/credits/dtos/CreditDTO";
+import { autoPayToResponse, balanceToResponse, entryToResponse, paymentIdOfEntry, purchasePaymentToResponse } from "@TenshiJS/builtin/credits/dtos/CreditDTO";
+import { autoPayService } from "@TenshiJS/credits/AutoPay";
 import { CreditPackAdminService } from "@TenshiJS/builtin/credits/services/CreditPackAdminService";
-import { parseAdjustBody, walletOwnerOf } from "@TenshiJS/builtin/credits/validations/CreditValidations";
+import { parseAdjustBody, parseAutoPayBody, walletOwnerOf } from "@TenshiJS/builtin/credits/validations/CreditValidations";
 import { CREDIT_RULES } from "@TenshiJS/builtin/credits/utils/CreditErrorRules";
 
 /** A text of the body, or null. */
@@ -172,6 +173,49 @@ export default class CreditController extends ActionController {
             return httpExec.successAction({ payment: paymentToResponse(started.payment, true), next_action: started.nextAction,
                                             credits: balanceToResponse(owner, await creditService().balanceOf(owner)) },
                 started.payment.status === "unknown" ? "PAYMENT_BEING_VERIFIED_STARTED" : "CREDITS_PURCHASE_STARTED");
+        });
+    }
+
+    //*************************************** */
+    //   3.1.3: how the wallet pays by itself (multi-tenant: organization.billing)
+    //*************************************** */
+
+    /** GET /me/credits/auto-pay: what the owner chose and what it may choose */
+    async autoPay(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            if (!(await mayManageBilling(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            return httpExec.successAction(autoPayToResponse(await autoPayService().read(this.ownerOf(viewer.userId))), ConstHTTPRequest.GET_BY_ID_SUCCESS);
+        });
+    }
+
+    /** PUT /me/credits/auto-pay { mode, pack_id, threshold?, max_per_month?, overage_limit? }: the member who sends it pays the charges */
+    async chooseAutoPay(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            if (!(await mayManageBilling(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            const owner = this.ownerOf(viewer.userId);
+            await autoPayService().choose(owner, viewer.userId, parseAutoPayBody(reqHandler.getRequest().body));
+            return httpExec.successAction(autoPayToResponse(await autoPayService().read(owner)), ConstHTTPRequest.UPDATE_SUCCESS);
+        });
+    }
+
+    /** DELETE /me/credits/auto-pay: off (an overage owed is still charged when its month ends) */
+    async turnOffAutoPay(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            if (!(await mayManageBilling(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            const owner = this.ownerOf(viewer.userId);
+            await autoPayService().turnOff(owner);
+            return httpExec.successAction(autoPayToResponse(await autoPayService().read(owner)), ConstHTTPRequest.DELETE_SUCCESS);
+        });
+    }
+
+    /** POST /me/credits/auto-pay/retry: charges again what failed; when it succeeds the pause ends (402 payment_failed when it fails again) */
+    async retryAutoPay(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ jwt, viewer, httpExec }) => {
+            if (!(await mayManageBilling(jwt))) return httpExec.forbiddenError(ConstMessagesJson.ROLE_AUTH_ERROR);
+            const owner = this.ownerOf(viewer.userId);
+            const payment = await autoPayService().retry(owner);
+            return httpExec.successAction({ payment: paymentToResponse(payment, true), auto_pay: autoPayToResponse(await autoPayService().read(owner)) },
+                                          ConstHTTPRequest.UPDATE_SUCCESS);
         });
     }
 

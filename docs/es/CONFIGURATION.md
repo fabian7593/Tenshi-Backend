@@ -972,6 +972,9 @@ modelos están en la base de datos (`credit_packs`, `ai_credit_rates`). Mira [Cr
 | `CREDITS.RESERVATION_MINUTES` | número | `15` | live | — | Minutos que una llamada de IA puede mantener su reserva; después un trabajo («job») la libera (una llamada que nunca terminó). |
 | `CREDITS.EXPIRING_SOON_DAYS` | número | `7` (`0` permitido) | live | — | `GET /me/credits` lista los créditos que expiran dentro de estos días. |
 | `CREDITS.PACK_EXPIRY_MONTHS` | número 0–120 | `12` | live | — | 3.1.3: los meses que duran los créditos de un paquete después de su pago; `0` = nunca vencen. Se usan primero los que vencen antes. |
+| `CREDITS.AUTO_TOP_UP.ENABLED` | booleano | `true` | live | — | 3.1.3: los clientes pueden elegir comprar un paquete solos cuando les quedan pocos créditos (`PUT /me/credits/auto-pay`, modo `top_up`). Prepago: sin riesgo. `false` lo esconde para todos. |
+| `CREDITS.AUTO_TOP_UP.MAX_PER_MONTH` | número 1–100 | `10` | live | — | 3.1.3: el máximo de compras al mes que puede elegir un cliente. |
+| `CREDITS.OVERAGE.ENABLED` | booleano | `false` | live | — | 3.1.3: los clientes de planes con `credits_overage` pueden usar créditos y pagarlos después, cobrados por tramos y al terminar el mes. Una tarjeta puede fallar: lo más que se puede perder se muestra antes de encenderlo. Ver [créditos](modules/credits.md). |
 | `CREDITS.TRIAL_AI_BUDGET_USD` | número | `0` | live | — | 3.1.3: los dólares estadounidenses de IA de pago que puede costar una prueba gratis. Una prueba recibe los créditos de su plan mientras todos los modelos cuestan cero; con modelos de pago, solo lo que paga este presupuesto. Ver [créditos](modules/credits.md). |
 
 La clave `AI.CREDITS.PAUSE_AT_PERCENT` está en la sección [AI](#ai).

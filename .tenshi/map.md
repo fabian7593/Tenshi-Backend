@@ -27,7 +27,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | preferences | optional, on by default | - | 3 | 1 |
 | billing | optional, on by default | - | 42 | 18 |
 | payments | optional | billing, queue | 28 | 7 |
-| credits | optional | billing | 22 | 7 |
+| credits | optional | billing | 26 | 8 |
 | vector | optional | - | 0 | 1 |
 | embeddings | optional | vector, queue | 2 | 2 |
 | semantic | optional | vector | 3 | 1 |
@@ -293,7 +293,7 @@ Notifications and the notifications of each user
 - routers: NotificationRoutes.ts, UserNotificationRoutes.ts
 - controllers: NotificationController.ts, UserNotificationController.ts
 - tests: test/unit/NotificationUtils.test.ts, test/e2e/ModulesReview.e2e.test.ts
-- events: ai.model_blocked, organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.domain_failed, organization.domain_verified, organization.plan_fit_enforced, organization.reactivated, organization.suspended, payment.refunded, payment_method.backup_charged, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.renewal_due, subscription.renewal_failed, subscription.renewed, subscription.resumed, subscription.trial_ending, user.registered
+- events: ai.model_blocked, credits.auto_pay_failed, organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.domain_failed, organization.domain_verified, organization.plan_fit_enforced, organization.reactivated, organization.suspended, payment.refunded, payment_method.backup_charged, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.renewal_due, subscription.renewal_failed, subscription.renewed, subscription.resumed, subscription.trial_ending, user.registered
 - tables: notifications, user_notifications
 - routes (who may call them):
   - POST /Notification/add [notification.create]
@@ -588,7 +588,7 @@ AI credits: wallets, ledger, credits of the plans, packs and rates of the models
 - services: AiCreditRateAdminService.ts, CreditActionPriceAdminService.ts, CreditFileService.ts, CreditPackAdminService.ts
 - tests: test/unit/Credits.test.ts, test/integration/Credits.test.ts
 - events: ai_credit_rate.created, ai_credit_rate.deleted, ai_credit_rate.updated, billing.period_started, credit_action_price.updated, credit_pack.created, credit_pack.deleted, credit_pack.updated, credits.adjusted, subscription.canceled, subscription.changed, subscription.expired
-- tables: ai_credit_rates, credit_action_prices, credit_ledger, credit_lots, credit_packs, credit_reservations, credit_wallets
+- tables: ai_credit_rates, credit_action_prices, credit_auto_pay, credit_ledger, credit_lots, credit_packs, credit_reservations, credit_wallets
 - routes (who may call them):
   - POST /ai_credit_rate/add [role:AI_CREDIT_RATE]
   - DELETE /ai_credit_rate/delete [role:AI_CREDIT_RATE]
@@ -607,6 +607,10 @@ AI credits: wallets, ledger, credits of the plans, packs and rates of the models
   - POST /credits/wallets/{ownerType}/{ownerId}/adjust [credits.adjust]
   - POST /examples/credits/export [login]
   - GET /me/credits [login]
+  - DELETE /me/credits/auto-pay [login]
+  - GET /me/credits/auto-pay [login]
+  - PUT /me/credits/auto-pay [login]
+  - POST /me/credits/auto-pay/retry [login]
   - GET /me/credits/history [login]
   - GET /me/credits/packs [login]
   - POST /me/credits/packs/{id}/purchase [login]

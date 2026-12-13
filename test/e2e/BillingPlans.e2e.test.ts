@@ -113,7 +113,7 @@ describeWithDb('e2e: plans, prices and coupons in the database; trials, changes 
         expect(plan.status).toBe(200);
         starter = plan.body.data;
         created.plans.push(starter.id);
-        expect(starter).toEqual(expect.objectContaining({ code: `starter-${run}`, status: 'active', features: ['exports'], credits: [{ type: 'ai', credits: 300, rollover_max: 0 }] }));
+        expect(starter).toEqual(expect.objectContaining({ code: `starter-${run}`, status: 'active', features: ['exports'], credits: [{ type: 'ai', credits: 300, rollover_max: 0, overage_max: 0 }] }));
         expect((await post('/plan/add', 'admin', { code: `starter-${run}`, name: 'Again' })).status).toBe(409);
         expect((await post('/plan/add', 'admin', { code: 'Bad Code', name: 'x' })).status).toBe(400);
 

@@ -129,5 +129,9 @@
     "marginBlocked.subject": "The AI model {model} was paused",
     "marginBlocked.below_margin": "{model} now leaves a margin of {margin} % and the minimum is {minimum} %: its provider may have raised the price, or a cheaper credit is on sale. Nobody can use it until you raise its credit rate (Credits > AI rates) or check its price.",
     "marginBlocked.no_price": "{model} has no price in AI.PRICES, so its cost is unknown. Nobody can use it until you add its price per million tokens and the day you checked it.",
-    "marginBlocked.no_credit_value": "{model} is paid, and the value of a credit is unknown: nothing sells credits yet, or a pack or plan is in a currency without AI.MARGIN.USD_RATES. Nobody can use it until a paid pack or plan exists and every currency has its rate."
+    "marginBlocked.no_credit_value": "{model} is paid, and the value of a credit is unknown: nothing sells credits yet, or a pack or plan is in a currency without AI.MARGIN.USD_RATES. Nobody can use it until a paid pack or plan exists and every currency has its rate.",
+    "autoPayFailed.subject.top_up": "Your automatic top-up of AI credits stopped",
+    "autoPayFailed.subject.overage": "The AI is paused: a charge failed",
+    "autoPayFailed.top_up": "We could not buy your pack of AI credits by itself ({reason}). The AI keeps working with the credits you have, but no more packs are bought until you check your card and retry (Billing > AI credits).",
+    "autoPayFailed.overage": "We could not charge the {owed} AI credits you used and pay later ({reason}). The AI is paused until they are paid: check your card and retry the payment (Billing > AI credits)."
 }

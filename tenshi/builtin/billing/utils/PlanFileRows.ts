@@ -29,6 +29,7 @@ export interface StoredPlan extends Record<string, unknown> {
     features: string[];
     credits: Record<string, number>;
     creditsRollover: Record<string, number>;
+    creditsOverage: Record<string, number>;
     prices: StoredPrice[];
 }
 
@@ -65,6 +66,7 @@ export async function storedPlans(manager: EntityManager): Promise<StoredPlan[]>
         features: of(features, plan).map(row => String(row.feature)).sort(),
         credits: Object.fromEntries(of(credits, plan).map(row => [row.credit_type, Number(row.credits)])),
         creditsRollover: Object.fromEntries(of(credits, plan).filter(row => Number(row.rollover_max ?? 0) > 0).map(row => [row.credit_type, Number(row.rollover_max)])),
+        creditsOverage: Object.fromEntries(of(credits, plan).filter(row => Number(row.overage_max ?? 0) > 0).map(row => [row.credit_type, Number(row.overage_max)])),
         prices: of(prices, plan).filter(row => row.status === "active").sort((a, b) => a.sort_order - b.sort_order || a.id - b.id).map(storedPrice),
     }));
 }
@@ -108,6 +110,7 @@ export function planSetsText(input: PlanInput): string {
         ...(input.features && input.features.length > 0 ? [`features ${input.features.join(", ")}`] : []),
         ...Object.entries(input.credits ?? {}).map(([type, credits]) => `${credits} ${type} credits`),
         ...Object.entries(input.creditsRollover ?? {}).filter(([, keep]) => keep > 0).map(([type, keep]) => `keeps up to ${keep} ${type} credits`),
+        ...Object.entries(input.creditsOverage ?? {}).filter(([, most]) => most > 0).map(([type, most]) => `lets use up to ${most} ${type} credits and pay later`),
     ];
     return parts.length > 0 ? `, ${parts.join(", ")}` : "";
 }
@@ -133,6 +136,7 @@ export function planToFile(plan: StoredPlan): Record<string, unknown> {
         is_public: plan.isPublic, is_default: plan.isDefault, sort_order: plan.sortOrder, limits: plan.limits, features: plan.features,
         credits: isModuleLoaded("credits") || Object.keys(plan.credits).length > 0 ? plan.credits : undefined,
         credits_rollover: Object.keys(plan.creditsRollover).length > 0 ? plan.creditsRollover : undefined,
+        credits_overage: Object.keys(plan.creditsOverage).length > 0 ? plan.creditsOverage : undefined,
         prices: plan.prices.map((price, index) => compact({
             type: price.type, amount: price.amount, currency: price.currency, interval: price.interval ?? undefined,
             interval_count: price.intervalCount !== 1 ? price.intervalCount : undefined, period_count: price.periodCount ?? undefined,

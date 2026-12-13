@@ -214,9 +214,25 @@ Paso a paso:
 
 **Periodos de más de un mes (3.1.3).** Los créditos de un plan se dan cada mes: un precio anual da el primer mes al empezar el periodo y el job da los siguientes (claves `period:<id>:m<k>`, una vez cada una), y cada uno vence un mes después. **Las pruebas gratis** dan los créditos del plan solo mientras todos los modelos cuestan cero; con modelos de pago, los que paga `CREDITS.TRIAL_AI_BUDGET_USD` (0 por defecto: ninguno). `GET /ai/margins` muestra `trial_budget_usd` y `trial_credits_max`, el costo de conseguir un cliente, aparte del margen.
 
+**Cuando se acaban los créditos: pagos automáticos (3.1.3).** Cada dueño puede elegir una forma para que su billetera pague sola, con su tarjeta principal (una que se pueda cobrar sola; transferencia y SINPE quedan para paquetes comprados a mano). `GET /me/credits/auto-pay` dice qué eligió y qué puede elegir; `PUT` elige, `DELETE` lo apaga, `POST /me/credits/auto-pay/retry` vuelve a cobrar lo que falló (multi-tenant: `organization.billing`; el miembro que elige paga los cobros).
+
+- **Recarga automática** (`mode: "top_up"`, encendida para la plataforma por defecto con `CREDITS.AUTO_TOP_UP.ENABLED`): cuando los créditos disponibles bajan de `threshold`, se compra el paquete `pack_id`, como mucho `max_per_month` veces al mes (hasta `CREDITS.AUTO_TOP_UP.MAX_PER_MONTH`). Sigue siendo prepago: la plataforma no arriesga nada.
+- **Extra con tope** (`mode: "overage"`, apagado por defecto con `CREDITS.OVERAGE.ENABLED`, y solo para planes con `credits_overage`): cuando se acaban los créditos, a una llamada se le presta lo que le falta (una fila `overage` del libro) hasta `overage_limit`, nunca más que el `overage_max` del plan. Se cobra al precio por crédito del paquete: un paquete cada vez que la deuda llega a sus créditos, y el resto cuando termina el mes. `max_loss_usd` dice cuánto le cuesta a la plataforma la IA del tope si nunca se paga, antes de encenderlo.
+- **Un cobro que falla** lo pausa y le avisa al que paga (aviso y correo). Una recarga deja que la IA siga con los créditos que quedan; un extra adeudado también pausa la IA (`402`, `data.paused: "payment_failed"`) hasta que el reintento lo pague. Un cobro que el banco pide confirmar cuenta como fallido (no hay nadie para confirmarlo).
+- **Las reglas**, que valida el código (y siguen las pantallas y los skills): una forma a la vez; la forma tiene que estar ofrecida (`409 auto_pay_unavailable`); una tarjeta principal que se pueda cobrar sola (`409 no_payment_method`); un paquete a la venta; `threshold` de al menos 1, `max_per_month` de 1 al máximo de la plataforma, `overage_limit` de 1 al máximo del plan (`400`). Solo un cobro va en camino a la vez, cada uno con su propia Idempotency-Key.
+
+**¿Cuál elijo? (cuando se acaban los créditos)**
+
+| Quieres | Elige | Riesgo para la plataforma |
+|---|---|---|
+| Que la IA se corte y el cliente compre un paquete a mano | nada (lo de cada cliente por defecto) | ninguno |
+| Que el cliente nunca se quede sin créditos ni reciba una cuenta después | `top_up`: cuando quedan 200 compra 1 000, como mucho 3 al mes | ninguno: es prepago (así lo hacen OpenAI y Anthropic) |
+| Un cliente grande que quiere pagar a fin de mes | `overage` con un `overage_limit` chico, en los planes que elijas | el costo del tope si la tarjeta falla (se muestra como `max_loss_usd`) |
+| Transferencia o SINPE | paquetes a mano | ninguno: no se pueden cobrar solos |
+
 **¿Cuál elijo? (lo que se guarda)**
 
-| Querés | Configurá | Ejemplo |
+| Quieres | Configura | Ejemplo |
 |---|---|---|
 | Simple y predecible: cada mes empieza de cero | nada (`rollover_max` 0) | Adobe Firefly, Cursor |
 | Que un cliente que pagó no pierda lo que no usó | `credits_rollover: { "ai": <los créditos de un mes> }`: como mucho el doble de un mes | ElevenLabs guarda hasta dos meses |
@@ -290,6 +306,8 @@ Se combinan: una ruta puede tener una cuota del plan **y** un precio en crédito
 | `CREDITS.ROLLOVER` | `false` | `true`: los créditos de un periodo se acumulan en lugar de vencer (todos, en todos los planes; un plan puede guardar una parte con `credits_rollover`). |
 | `CREDITS.PACK_EXPIRY_MONTHS` | `12` | 3.1.3: los meses que dura un paquete después de su pago; `0` = nunca. |
 | `CREDITS.TRIAL_AI_BUDGET_USD` | `0` | 3.1.3: los dólares estadounidenses de IA de pago que puede costar una prueba gratis. |
+| `CREDITS.AUTO_TOP_UP` | `{ ENABLED: true, MAX_PER_MONTH: 10 }` | 3.1.3: si los clientes pueden elegir la recarga automática, y el máximo de compras al mes que pueden elegir. |
+| `CREDITS.OVERAGE` | `{ ENABLED: false }` | 3.1.3: si los clientes de planes con `credits_overage` pueden usar créditos y pagarlos después. |
 | `CREDITS.RESERVATION_MINUTES` | `15` | Cuánto vive una retención sin terminar antes de que el job la libere. |
 | `CREDITS.EXPIRING_SOON_DAYS` | `7` | La ventana de `expiring_soon`. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | `90` | Las ejecuciones de agente se pausan antes de pasar este porcentaje. |
@@ -306,7 +324,7 @@ Se combinan: una ruta puede tener una cuota del plan **y** un precio en crédito
 
 **¿Cuál elijo? (los márgenes)**
 
-| Vendés | Configurá | Ejemplo |
+| Vendes | Configura | Ejemplo |
 |---|---|---|
 | Solo modelos locales (Ollama) | Nada: cuestan 0, toda tarifa es margen | un asistente interno |
 | Modelos de pago, créditos en paquetes | `AI.PRICES` de cada modelo, y luego las tarifas que sugiere `GET /ai/margins` (`min_rate`) | US$ 10 por 10 000 créditos: un crédito vale US$ 0,001 |

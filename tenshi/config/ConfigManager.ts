@@ -625,6 +625,16 @@ export interface CreditsConfig {
      * while every model costs nothing, or as many as this budget pays in the most expensive model
      */
     TRIAL_AI_BUDGET_USD: number;
+    /**
+     * 3.1.3: buying a pack by itself when the credits are low, with the principal card. Each customer turns it on
+     * (PUT /me/credits/auto-pay); ENABLED false hides it from everyone. MAX_PER_MONTH: the most a customer may choose.
+     */
+    AUTO_TOP_UP: { ENABLED: boolean; MAX_PER_MONTH: number };
+    /**
+     * 3.1.3: using credits before paying them, up to the overage_max of the plan and the limit of the customer,
+     * charged by tranches (a pack) and at the end of the month. Off by default: a card can fail.
+     */
+    OVERAGE: { ENABLED: boolean };
 }
 
 /** One rule of CACHE.HTTP.RULES: the Cache-Control and ETag of the answers of a route (see tenshi/middlewares/HttpCacheMiddleware.ts). */
@@ -2579,6 +2589,11 @@ export function normalizeCreditsConfig(raw: unknown): CreditsConfig {
         EXPIRING_SOON_DAYS: nonNegativeNumber(credits.EXPIRING_SOON_DAYS, 7),
         PACK_EXPIRY_MONTHS: Math.min(120, Math.floor(nonNegativeNumber(credits.PACK_EXPIRY_MONTHS, 12))),
         TRIAL_AI_BUDGET_USD: nonNegativeNumber(credits.TRIAL_AI_BUDGET_USD, 0),
+        AUTO_TOP_UP: {
+            ENABLED: flag(objectOrEmpty(credits.AUTO_TOP_UP).ENABLED, true),
+            MAX_PER_MONTH: Math.max(1, Math.min(100, Math.floor(positiveNumber(objectOrEmpty(credits.AUTO_TOP_UP).MAX_PER_MONTH, 10)))),
+        },
+        OVERAGE: { ENABLED: flag(objectOrEmpty(credits.OVERAGE).ENABLED, false) },
     };
 }
 

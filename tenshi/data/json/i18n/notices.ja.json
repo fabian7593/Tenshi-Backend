@@ -129,5 +129,9 @@
     "marginBlocked.subject": "AIモデル {model} を一時停止しました",
     "marginBlocked.below_margin": "{model} の利益率は現在 {margin} % で、最低ラインは {minimum} % です。プロバイダーの値上げ、またはより安いクレジットの販売が原因の可能性があります。クレジット料金（クレジット > AI料金）を上げるか価格を確認するまで、誰も使えません。",
     "marginBlocked.no_price": "{model} は AI.PRICES に価格がないため、コストが不明です。100万トークンあたりの価格と確認日を追加するまで、誰も使えません。",
-    "marginBlocked.no_credit_value": "{model} は有料モデルですが、クレジットの価値が不明です。まだクレジットが販売されていないか、AI.MARGIN.USD_RATES のない通貨のパックやプランがあります。有料のパックかプランを用意し、すべての通貨にレートを設定するまで、誰も使えません。"
+    "marginBlocked.no_credit_value": "{model} は有料モデルですが、クレジットの価値が不明です。まだクレジットが販売されていないか、AI.MARGIN.USD_RATES のない通貨のパックやプランがあります。有料のパックかプランを用意し、すべての通貨にレートを設定するまで、誰も使えません。",
+    "autoPayFailed.subject.top_up": "AI クレジットの自動チャージが停止しました",
+    "autoPayFailed.subject.overage": "AI が一時停止しました：請求に失敗しました",
+    "autoPayFailed.top_up": "AI クレジットのパックを自動で購入できませんでした（{reason}）。AI は残りのクレジットで引き続き使えますが、カードを確認して再試行するまでパックは購入されません（請求 > AI クレジット）。",
+    "autoPayFailed.overage": "後払いで使用した {owed} AI クレジットを請求できませんでした（{reason}）。支払いが完了するまで AI は一時停止します。カードを確認して支払いを再試行してください（請求 > AI クレジット）。"
 }

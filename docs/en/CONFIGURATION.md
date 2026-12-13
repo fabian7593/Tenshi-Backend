@@ -970,6 +970,9 @@ models are in the database (`credit_packs`, `ai_credit_rates`). See [AI credits]
 | `CREDITS.RESERVATION_MINUTES` | number | `15` | live | — | Minutes an AI call may hold its reservation; then a job releases it (a call that never ended). |
 | `CREDITS.EXPIRING_SOON_DAYS` | number | `7` (`0` allowed) | live | — | `GET /me/credits` lists the credits that expire within these days. |
 | `CREDITS.PACK_EXPIRY_MONTHS` | number 0–120 | `12` | live | — | 3.1.3: the months the credits of a pack last after its payment; `0` = they never expire. The ones that expire first are used first. |
+| `CREDITS.AUTO_TOP_UP.ENABLED` | boolean | `true` | live | — | 3.1.3: customers may choose to buy a pack by themselves when their credits are low (`PUT /me/credits/auto-pay`, mode `top_up`). Prepaid: no risk. `false` hides it from everyone. |
+| `CREDITS.AUTO_TOP_UP.MAX_PER_MONTH` | number 1–100 | `10` | live | — | 3.1.3: the most purchases a month a customer may choose. |
+| `CREDITS.OVERAGE.ENABLED` | boolean | `false` | live | — | 3.1.3: customers of plans with `credits_overage` may use credits and pay them later, charged by tranches and when the month ends. A card can fail: the most it can lose is shown before turning it on. See [credits](modules/credits.md). |
 | `CREDITS.TRIAL_AI_BUDGET_USD` | number | `0` | live | — | 3.1.3: the US dollars of paid AI a free trial may cost. A trial gets the credits of its plan while every model costs nothing; with paid models, only what this budget pays. See [credits](modules/credits.md). |
 
 The key `AI.CREDITS.PAUSE_AT_PERCENT` is in the [AI](#ai) section.

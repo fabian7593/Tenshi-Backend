@@ -25,6 +25,7 @@ import GenericValidation from '@TenshiJS/generics/Validation/GenericValidation';
 import RequestHandlerBuilder from '@TenshiJS/generics/RequestHandler/RequestHandlerBuilder';
 import { Payment } from '@TenshiJS/entity/Payment';
 import { creditsModule } from '@TenshiJS/builtin/credits/CreditsModule';
+import { autoPayService } from '@TenshiJS/credits/AutoPay';
 import CreditRoutes from '@TenshiJS/builtin/credits/routers/CreditRoutes';
 import { parseAdjustBody, parsePackBody, parseRateBody, rowIdOf, walletOwnerOf } from '@TenshiJS/builtin/credits/validations/CreditValidations';
 import { answerRuleErrorOrGeneral } from '@TenshiJS/errors/answerRuleError';
@@ -369,8 +370,11 @@ describe('The module credits', () => {
 
     it('its job runs the maintenance, its seed adds the default rate, its subscriber gives the period, its load sets the meter and the payments of packs', async () => {
         const maintenance = jest.spyOn(creditService(), 'runMaintenance').mockResolvedValue({ released: 0, expired: 0 });
+        // 3.1.3: then the automatic payments (when the payments are on)
+        const autoPay = jest.spyOn(autoPayService(), 'runMaintenance').mockResolvedValue(0);
         await creditsModule.jobs![0].handler();
         expect(maintenance).toHaveBeenCalled();
+        autoPay.mockRestore();
         const query = jest.fn();
         await creditsModule.seed!({ query } as any, config);
         expect(query).toHaveBeenCalledWith(expect.stringContaining("('*', '*', 1000, 4000)"));
@@ -412,6 +416,7 @@ describe('The ledger is insert only', () => {
             .filter((layer: any) => layer.route)
             .map((layer: any) => `${Object.keys(layer.route.methods)[0].toUpperCase()} ${layer.route.path}`);
         expect(routes).toEqual(expect.arrayContaining(['GET /me/credits', 'GET /me/credits/history', 'POST /credits/wallets/:ownerType/:ownerId/adjust']));
-        expect(routes.filter((route: string) => /^(PUT|PATCH|DELETE) /.test(route))).toEqual([]);
+        // 3.1.3: the automatic payment is a choice of the owner (credit_auto_pay), never a row of the ledger
+        expect(routes.filter((route: string) => /^(PUT|PATCH|DELETE) /.test(route) && !route.endsWith('/me/credits/auto-pay'))).toEqual([]);
     });
 });

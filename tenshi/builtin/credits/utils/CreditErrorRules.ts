@@ -12,6 +12,9 @@ import { PAYMENT_RULES } from "@TenshiJS/builtin/payments/utils/PaymentErrorRule
         invalid                    400
         in_use, below_zero         409
         idempotency_key_reused     422
+        auto_pay_unavailable       409 (3.1.3)
+        no_payment_method          409 (3.1.3)
+        payment_failed             402, data { reason: "insufficient_credits", paused: "payment_failed" } (3.1.3)
         an error of the payments   as every payment route (PaymentErrorRules.ts: 400 without
                                    Idempotency-Key, 422 with another request, 502 the provider...)
 */
@@ -26,6 +29,11 @@ export const CREDIT_RULES: RuleTable[] = [
             in_use: ConstStatusJson.CONFLICT,
             below_zero: ConstStatusJson.CONFLICT,
             idempotency_key_reused: { status: ConstStatusJson.UNPROCESSABLE_ENTITY, key: ConstMessagesJson.IDEMPOTENCY_KEY_REUSED },
+            auto_pay_unavailable: ConstStatusJson.CONFLICT,
+            no_payment_method: ConstStatusJson.CONFLICT,
+            // The AI is paused until the overage is paid: the screen offers to retry the charge
+            payment_failed: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, textOf(error, httpExec),
+                dataOf(error, insufficientCreditsData({ paused: "payment_failed" }))),
         },
         otherwise: ConstStatusJson.VALIDATIONS,
     },

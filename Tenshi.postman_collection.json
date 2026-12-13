@@ -1579,6 +1579,139 @@
           "response": []
         },
         {
+          "name": "How my AI credits are paid by themselves when they run out (top-up or overage), and what I may choose",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/credits/auto-pay",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "credits",
+                "auto-pay"
+              ]
+            },
+            "description": "options says what the platform and the plan offer, the principal card that would pay, and (overage) the most the platform can lose. Multi-tenant: organization.billing. Added in 3.1.3."
+          },
+          "response": []
+        },
+        {
+          "name": "Choose how my AI credits are paid by themselves",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/credits/auto-pay",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "credits",
+                "auto-pay"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"mode\": \"top_up\",\n    \"pack_id\": 1,\n    \"threshold\": 200,\n    \"max_per_month\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "top_up: when the available credits go below threshold the pack is bought with the principal card, at most max_per_month times a month (prepaid). overage: when the credits run out the AI goes on up to overage_limit credits (never more than the overage_max of the plan), charged at the price per credit of the pack: a pack each time the debt reaches its credits and the rest when the month ends; a charge that fails pauses the AI (402, data.paused = payment_failed) until POST /me/credits/auto-pay/retry. One way at a time; both need a principal card that can be charged by itself (409 no_payment_method); 409 auto_pay_unavailable when the platform or the plan does not offer it."
+          },
+          "response": []
+        },
+        {
+          "name": "Stop paying my AI credits by themselves (an overage owed is still charged when its month ends)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/credits/auto-pay",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "credits",
+                "auto-pay"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Charge again the automatic payment that failed (the pause ends when it succeeds)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/me/credits/auto-pay/retry",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "me",
+                "credits",
+                "auto-pay",
+                "retry"
+              ]
+            },
+            "description": "The whole debt of the overage, or the pack of the top-up, with the principal card now. 404 when nothing waits for a retry; 402 payment_failed when it fails again."
+          },
+          "response": []
+        },
+        {
           "name": "My AI credit ledger, the newest first",
           "request": {
             "method": "GET",

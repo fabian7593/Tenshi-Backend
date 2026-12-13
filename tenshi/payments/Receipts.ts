@@ -259,7 +259,7 @@ export class ReceiptService {
         } else if (payment.purpose === "change" && !change?.added_seats_until) {
             // The charge of a change is prorated: the seats are said in its text, and the line is one amount (not seats x price)
             line = lineOf(language, { kind: "change", ...named, interval: null, credits: null, ...seats }, total + discount);
-        } else if (payment.purpose === "credit_pack") {
+        } else if (payment.purpose === "credit_pack" || payment.purpose === "credit_overage") {
             line = lineOf(language, { kind: "credits", name: null, interval: null, credits: Number(metadata.credits) || null }, total + discount);
         } else {
             // Also seats paid too late: nothing was added and the money is a credit (SubscriptionService.applyPaidSeats)

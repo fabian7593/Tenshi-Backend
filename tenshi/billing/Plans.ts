@@ -115,8 +115,9 @@ export function planToResponse(plan: CatalogPlan, language: Language | null): Re
         prices: prices.map(priceToResponse),
         features: [...plan.features],
         limits: Object.entries(plan.limits).map(([metric, limit]) => ({ metric, limit, period: metricPeriod(metric) })),
-        // 3.1.3: rollover_max, the most unused credits that pass to the next period (0 = they expire)
-        credits: Object.entries(plan.credits).map(([type, credits]) => ({ type, credits, rollover_max: plan.creditsRollover?.[type] ?? 0 })),
+        // 3.1.3: rollover_max, the most unused credits that pass to the next period (0 = they expire); overage_max, the most used and paid later
+        credits: Object.entries(plan.credits).map(([type, credits]) => ({ type, credits, rollover_max: plan.creditsRollover?.[type] ?? 0,
+                                                                        overage_max: plan.creditsOverage?.[type] ?? 0 })),
         is_default: plan.isDefault,
     };
 }

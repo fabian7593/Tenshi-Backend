@@ -413,6 +413,16 @@ export interface CreditBalance {
     expiring_soon: Array<{ credits: number; expires_at: string }>;
 }
 
+export interface CreditAutoPay {
+    setting: { mode: string; is_active: boolean; pack_id: number; threshold: number; max_per_month: number; overage_limit: number; owed: number; charges_this_month: number; charging: boolean; paused: boolean; paused_at: string | null; pause_reason: string | null; max_loss_usd: number } | null;
+    options: { top_up: { available: boolean; max_per_month: number }; overage: { available: boolean; plan_max: number; max_loss_usd: number }; card: { provider: string; brand: string | null; last4: string | null; chargeable: boolean } | null };
+}
+
+export interface CreditAutoPayRetry {
+    payment: BillingPayment;
+    auto_pay: CreditAutoPay;
+}
+
 export interface CreditHistory {
     rows: Array<CreditLedgerEntry>;
     pagination: Pagination;
@@ -1092,7 +1102,7 @@ export interface PlanAdmin {
     trial_days: number;
     features: Array<string>;
     limits: Array<{ metric: string; limit: number; period: string }>;
-    credits: Array<{ type: string; credits: number; rollover_max: number }>;
+    credits: Array<{ type: string; credits: number; rollover_max: number; overage_max: number }>;
     is_default: boolean;
     translations: Translations;
     prices: Array<PlanPriceAdmin>;
@@ -1188,7 +1198,7 @@ export interface Plan {
     trial_days: number;
     features: Array<string>;
     limits: Array<{ metric: string; limit: number; period: string }>;
-    credits: Array<{ type: string; credits: number; rollover_max: number }>;
+    credits: Array<{ type: string; credits: number; rollover_max: number; overage_max: number }>;
     is_default: boolean;
     prices: Array<PlanPrice>;
 }
@@ -2008,6 +2018,26 @@ export class TenshiClient {
         return this.request<ApiEnvelope<CreditBalance>>("GET", "/me/credits");
     }
 
+    /** How my AI credits are paid by themselves when they run out (top-up or overage), and what I may choose */
+    getMeCreditsAutoPay(): Promise<ApiEnvelope<CreditAutoPay>> {
+        return this.request<ApiEnvelope<CreditAutoPay>>("GET", "/me/credits/auto-pay");
+    }
+
+    /** Choose how my AI credits are paid by themselves */
+    putMeCreditsAutoPay(options: { body: { mode: string; pack_id: number; threshold: number; max_per_month: number; overage_limit: number } }): Promise<ApiEnvelope<CreditAutoPay>> {
+        return this.request<ApiEnvelope<CreditAutoPay>>("PUT", "/me/credits/auto-pay", options);
+    }
+
+    /** Stop paying my AI credits by themselves (an overage owed is still charged when its month ends) */
+    deleteMeCreditsAutoPay(): Promise<ApiEnvelope<CreditAutoPay>> {
+        return this.request<ApiEnvelope<CreditAutoPay>>("DELETE", "/me/credits/auto-pay");
+    }
+
+    /** Charge again the automatic payment that failed (the pause ends when it succeeds) */
+    postMeCreditsAutoPayRetry(): Promise<ApiEnvelope<CreditAutoPayRetry>> {
+        return this.request<ApiEnvelope<CreditAutoPayRetry>>("POST", "/me/credits/auto-pay/retry");
+    }
+
     /** My AI credit ledger, the newest first */
     getMeCreditsHistory(options?: { query?: { sort?: string; order?: string; q?: string; type?: string; created_date_from?: string; created_date_to?: string } }): Promise<ApiEnvelope<CreditHistory>> {
         return this.request<ApiEnvelope<CreditHistory>>("GET", "/me/credits/history", options);
@@ -2689,7 +2719,7 @@ export class TenshiClient {
     }
 
     /** Create a plan */
-    postPlanAdd(options: { body: { code: string; name: string; description: string | null; translations: Record<string, unknown> | null; is_public: boolean; is_default: boolean; sort_order: number; limits: Record<string, unknown>; features: Array<string>; credits: Record<string, unknown>; credits_rollover: Record<string, unknown> } }): Promise<ApiEnvelope<PlanAdmin>> {
+    postPlanAdd(options: { body: { code: string; name: string; description: string | null; translations: Record<string, unknown> | null; is_public: boolean; is_default: boolean; sort_order: number; limits: Record<string, unknown>; features: Array<string>; credits: Record<string, unknown>; credits_rollover: Record<string, unknown>; credits_overage: Record<string, unknown> } }): Promise<ApiEnvelope<PlanAdmin>> {
         return this.request<ApiEnvelope<PlanAdmin>>("POST", "/plan/add", options);
     }
 
@@ -2704,7 +2734,7 @@ export class TenshiClient {
     }
 
     /** Edit a plan (its code never changes) */
-    putPlanEdit(options: { query: { id: string | number }; body: { name: string; description: string | null; translations: Record<string, unknown> | null; is_public: boolean; is_default: boolean; sort_order: number; limits: Record<string, unknown>; features: Array<string>; credits: Record<string, unknown>; credits_rollover: Record<string, unknown> } }): Promise<ApiEnvelope<PlanAdmin>> {
+    putPlanEdit(options: { query: { id: string | number }; body: { name: string; description: string | null; translations: Record<string, unknown> | null; is_public: boolean; is_default: boolean; sort_order: number; limits: Record<string, unknown>; features: Array<string>; credits: Record<string, unknown>; credits_rollover: Record<string, unknown>; credits_overage: Record<string, unknown> } }): Promise<ApiEnvelope<PlanAdmin>> {
         return this.request<ApiEnvelope<PlanAdmin>>("PUT", "/plan/edit", options);
     }
 

@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { EntityManager } from "typeorm";
 import { ListQuery } from "tenshi/generics/ListQuery";
 import ConfigManager from "tenshi/config/ConfigManager";
@@ -56,7 +57,7 @@ export interface CreditBalance {
 
 /** A movement that adds credits (it creates a lot). */
 export interface CreditGrant {
-    type: "grant" | "purchase" | "adjust";
+    type: "grant" | "purchase" | "adjust" | "overage";
     credits: number;
     reason: string;
     reference: string | null;
@@ -98,6 +99,24 @@ let reservationCheck: ReservationCheck | null = null;
 /** F1 hook: [check] runs before every reservation from now on (null = none). */
 export function setReservationCheck(check: ReservationCheck | null): void {
     reservationCheck = check;
+}
+
+/** 3.1.3: the automatic payments of the wallets (tenshi/credits/AutoPay.ts), kept apart from the payments. */
+export interface AutoPayHooks {
+    /**
+     * Inside a reservation, with the wallet locked: throws CreditError when a failed charge of the overage paused the
+     * AI; else answers the credits the overage lends now for the [missing] ones (0 = none).
+     */
+    lend(manager: EntityManager, wallet: CreditWallet, missing: number): Promise<number>;
+    /** After a call used credits (outside its transaction): buys a pack when the wallet is low. It never throws. */
+    used(walletId: number): void;
+}
+
+let autoPay: AutoPayHooks | null = null;
+
+/** 3.1.3: the automatic payments from now on (null = none). */
+export function setAutoPayHooks(hooks: AutoPayHooks | null): void {
+    autoPay = hooks;
 }
 
 /** The most rows one run of the job handles (the rest waits for the next run). */
@@ -222,7 +241,16 @@ export class CreditService {
         await this.repository.ensureWallet(owner);
         return withTransaction(async (manager) => {
             const wallet = await this.repository.lockWallet(manager, owner);
-            const available = wallet.balance - wallet.reserved;
+            let available = wallet.balance - wallet.reserved;
+            // 3.1.3: the overage lends what is missing (used now, paid later), or the AI waits for a failed charge
+            const lent = autoPay !== null ? await autoPay.lend(manager, wallet, Math.max(0, amount - available)) : 0;
+            if (lent > 0) {
+                await this.addCredits(manager, wallet, {
+                    type: "overage", credits: lent, reason: "overage: used now, paid later", reference: null,
+                    key: `overage:${wallet.id}:${randomUUID()}`, expiresAt: null, paymentId: null, createdBy: null,
+                });
+                available += lent;
+            }
             if (reservationCheck !== null) {
                 await reservationCheck({ owner, walletId: wallet.id, balance: wallet.balance, reserved: wallet.reserved, available, amount, purpose, runId });
             }
@@ -248,8 +276,10 @@ export class CreditService {
      * the same reservation settled again charges nothing more.
      */
     async settle(reservationId: number, credits: number, reason: string, reference: string | null): Promise<number> {
-        return withTransaction(async (manager) => {
+        let walletId = 0;
+        const charged = await withTransaction(async (manager) => {
             const { wallet, reservation } = await this.lockReservation(manager, reservationId);
+            walletId = wallet.id;
             if (reservation.status === "settled") return reservation.consumed;
             // An expired reservation was already freed by the job: only the real usage is charged
             await this.freeHold(manager, wallet, reservation, reason);
@@ -262,6 +292,9 @@ export class CreditService {
             await this.repository.saveNumbers(manager, wallet);
             return charged;
         });
+        // 3.1.3: a wallet that went low buys its pack by itself (the top-up)
+        if (charged > 0 && autoPay !== null) autoPay.used(walletId);
+        return charged;
     }
 
     /** Frees the hold of a call that failed ("released") or never ended ("expired", the job). false = it was not active. */

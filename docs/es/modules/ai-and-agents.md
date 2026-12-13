@@ -232,8 +232,8 @@ Las filas por `day` van de la más vieja; las demás, de la que gastó más cré
 
 **¿Cuál elijo? (`AI.USAGE.CUSTOMERS_SEE`)**
 
-- `"tiers"` (por defecto): los clientes ven niveles del producto (`fast`, `smart`), no quién vende el modelo. Elegilo cuando vendés «IA estándar» e «IA avanzada» y querés cambiar de proveedor sin explicarlo. Ejemplo: un CRM con un asistente que usa un modelo local en el plan gratis y uno de pago en Pro.
-- `"models"`: los clientes ven también el proveedor y el modelo, y pueden agrupar por modelo. Elegilo cuando el modelo es parte de lo que vendés. Ejemplo: una herramienta para programadores donde el cliente elige entre dos modelos con nombre.
+- `"tiers"` (por defecto): los clientes ven niveles del producto (`fast`, `smart`), no quién vende el modelo. Elígelo cuando vendes «IA estándar» e «IA avanzada» y quieres cambiar de proveedor sin explicarlo. Ejemplo: un CRM con un asistente que usa un modelo local en el plan gratis y uno de pago en Pro.
+- `"models"`: los clientes ven también el proveedor y el modelo, y pueden agrupar por modelo. Elígelo cuando el modelo es parte de lo que vendes. Ejemplo: una herramienta para programadores donde el cliente elige entre dos modelos con nombre.
 
 En los dos casos los dólares no salen de la plataforma: un cliente ve créditos.
 

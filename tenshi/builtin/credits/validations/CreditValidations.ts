@@ -1,5 +1,7 @@
 import { Request } from "express";
 import { CreditError } from "@TenshiJS/credits/CreditErrors";
+import type { AutoPayChoice } from "@TenshiJS/credits/AutoPay";
+import type { AutoPayMode } from "@TenshiJS/entity/CreditAutoPay";
 import { CreditOwner, organizationOwner, userOwner } from "@TenshiJS/credits/CreditOwner";
 import { CREDIT_ACTION_TEXTS } from "@TenshiJS/credits/CreditActions";
 import { TranslatedField, TranslationsChange, translationsChange, translationsMessage } from "@TenshiJS/i18n/Translations";
@@ -140,6 +142,21 @@ export function parseAdjustBody(body: unknown): { amount: number; reason: string
         amount: field<number>(source, "amount", (value) => Number.isSafeInteger(value) && value !== 0, "a whole number other than 0 (negative takes credits)", true) as number,
         reason: field<string>(source, "reason", isText(250), "a text of 1 to 250 characters (why: it is written in the ledger and the audit)", true) as string,
     };
+}
+
+/**
+ * 3.1.3: PUT /me/credits/auto-pay { mode, pack_id, threshold?, max_per_month?, overage_limit? }. The ranges that
+ * depend on the platform and the plan (max_per_month, overage_limit) are checked by AutoPayService.choose.
+ */
+export function parseAutoPayBody(body: unknown): AutoPayChoice {
+    const source = bodyOf(body);
+    const mode = field<string>(source, "mode", (value) => value === "top_up" || value === "overage", "top_up (buy a pack when the credits are low) or overage (use now, pay later)", true) as AutoPayMode;
+    const whole = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+    const packId = field<number>(source, "pack_id", (value) => Number.isSafeInteger(value) && (value as number) > 0, "the id of a pack on sale (GET /me/credits/packs)", true) as number;
+    const threshold = field<number>(source, "threshold", whole, "a whole number of credits (it buys when the available credits go below it)", mode === "top_up");
+    const maxPerMonth = field<number>(source, "max_per_month", whole, "a whole number (the most purchases a month)", mode === "top_up");
+    const overageLimit = field<number>(source, "overage_limit", whole, "a whole number of credits (the most used and paid later)", mode === "overage");
+    return { mode, packId, threshold: Number(threshold ?? 0), maxPerMonth: Number(maxPerMonth ?? 0), overageLimit: Number(overageLimit ?? 0) };
 }
 
 /** The ?id= of an admin route, a positive whole number. */
