@@ -8,6 +8,8 @@ import { creditOwnerOf } from "tenshi/credits/CreditOwner";
 import { CreditError } from "tenshi/credits/CreditErrors";
 import { creditsOf } from "tenshi/credits/CreditMath";
 import { insertLogBackend } from "tenshi/utils/logsUtils";
+import ConfigManager from "tenshi/config/ConfigManager";
+import { aiTierService, AITierService, modelRefusal } from "tenshi/ai/AITiers";
 
 /*
     The meter of the AI calls with the wallets of the database (; the module credits sets
@@ -30,10 +32,15 @@ import { insertLogBackend } from "tenshi/utils/logsUtils";
     F1, the runs of agents: settle tells the call context what was charged (context.onCredits, the
     credits of each step), balanceOf answers the credits of the owner (POST /ai/runs/:id/continue
     answers 402 with them when none are left) and releaseRun frees what a run that ended still holds.
+
+    3.1.4, what the plan of the owner may use (tenshi/ai/AITiers.ts): a free plan only the models that
+    cost nothing, and only a plan with the advanced AI the models of that level. Anything else is refused
+    before anything is held: AIError "model_not_in_plan" (403), whatever feature made the call.
 */
 export class DatabaseCreditMeter implements IAICreditMeter {
     constructor(private readonly credits: CreditService,
-                private readonly margins: Pick<MarginService, "statusOf"> = getMarginService()) {}
+                private readonly margins: Pick<MarginService, "statusOf"> = getMarginService(),
+                private readonly tiers: Pick<AITierService, "accessOf"> = aiTierService()) {}
 
     async reserve(estimate: AICallEstimate, context: AIToolContext): Promise<AICreditHold | null> {
         if (!isModuleActive("credits")) return null;
@@ -44,6 +51,13 @@ export class DatabaseCreditMeter implements IAICreditMeter {
         }
         const owner = creditOwnerOf(context.userId ?? null);
         if (owner === null) return null;
+        const refusal = modelRefusal(ConfigManager.getInstance().getConfig().AI, await this.tiers.accessOf(owner.id), estimate.provider, estimate.model);
+        if (refusal !== null) {
+            throw new AIError("model_not_in_plan", refusal === "free_plan"
+                ? "A free plan only uses the AI models that cost nothing: change the plan to use this one. Nothing was sent to the model."
+                : "This AI model is part of the advanced AI, which the plan does not include: change the plan to use it. Nothing was sent to the model.",
+                { provider: estimate.provider });
+        }
         const amount = creditsOf(await this.credits.repository.rateFor(estimate.provider, estimate.model), estimate);
         if (amount === 0) return null;
         const reservation = await this.credits.reserve(owner, amount, context.purpose, context.runId ?? null).catch((error: unknown) => {

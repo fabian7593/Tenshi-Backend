@@ -209,6 +209,10 @@
             "GEMINI": { "BASE_URL": "", "API_KEY": "" }
         },
         "FALLBACK_PROFILE": "",
+        "TIERS": {
+            "standard": ["default"],
+            "advanced": ["smart"]
+        },
         "TIMEOUT_MS": 120000,
         "MAX_RETRIES": 2,
         "RETRY_BASE_DELAY_MS": 500,

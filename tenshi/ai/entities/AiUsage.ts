@@ -47,6 +47,10 @@ export class AiUsage {
   @Column({ type: "varchar", length: 50 })
   profile: string;
 
+  /** 3.1.4: the level of AI of the call ("standard", "advanced"); null when the call named a profile itself */
+  @Column({ type: "varchar", length: 20, nullable: true, default: null })
+  tier: string | null;
+
   @Column({ type: "int", unsigned: true, default: 0 })
   input_tokens: number;
 

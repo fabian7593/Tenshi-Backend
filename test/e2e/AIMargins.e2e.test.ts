@@ -159,10 +159,12 @@ describeWithDb('e2e: the margins of the AI (never at a loss)', () => {
     it('a plan never gives more AI than it pays', async () => {
         const worst = (await margins()).worst_usd_per_credit;
         expect(worst).toBeGreaterThan(0);
-        // A free plan with AI credits for a paid model
+        // 3.1.4: a free plan with AI credits is safe: its customers only use the models that cost nothing
         const free = await post('/plan/add', { code: `free-${run}`.slice(0, 50), name: 'Free AI', credits: { ai: 100 } });
-        expect(free.status).toBe(400);
-        expect(JSON.stringify(free.body)).toContain('free');
+        expect(free.status).toBe(200);
+        created.plans.push(free.body.data.id);
+        expect((await margins()).plans.find((entry: any) => entry.plan_id === free.body.data.id))
+            .toEqual(expect.objectContaining({ ok: true, max_ai_cost_usd: 0, free_models_only: true, advanced_ai: false }));
 
         const plan = await post('/plan/add', { code: `pro-${run}`.slice(0, 50), name: 'Pro AI' });
         expect(plan.status).toBe(200);

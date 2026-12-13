@@ -120,6 +120,7 @@ export function usageRowToResponse(row: AiUsage, view: UsageView) {
         operation: row.operation,
         ...(view.models ? { provider: row.provider, model: row.model } : {}),
         profile: row.profile,
+        tier: row.tier ?? null,
         input_tokens: row.input_tokens,
         output_tokens: row.output_tokens,
         total_tokens: row.total_tokens,
@@ -193,6 +194,7 @@ export function marginReportToResponse(report: MarginReport) {
             plan_id: plan.planId, code: plan.code, name: plan.name, price_id: plan.priceId, currency: plan.currency,
             lifetime: plan.lifetime, price_usd: plan.priceUsd === null ? null : roundTo(plan.priceUsd, 2), credits: plan.credits,
             max_ai_cost_usd: roundTo(plan.maxAiCostUsd, 4), percent: plan.percent === null ? null : roundTo(plan.percent, 1), ok: plan.ok,
+            advanced_ai: plan.advanced, free_models_only: plan.freeOnly,
         })),
     };
 }

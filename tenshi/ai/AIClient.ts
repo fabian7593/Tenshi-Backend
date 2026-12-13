@@ -295,6 +295,7 @@ export class AIClient {
                 // The version of the registry of prompts the call used
                 promptKey: context.prompt?.key ?? null,
                 promptVersion: context.prompt?.version ?? null,
+                tier: context.tier ?? null,
                 ...call,
             });
             return typeof id === "number" ? id : null;

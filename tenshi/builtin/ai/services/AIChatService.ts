@@ -8,6 +8,7 @@ import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { ChatInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { usageToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
+import { aiTierService, AITier } from "@TenshiJS/ai/AITiers";
 
 /*
     The sample chat with memory (POST /ai/chat). Each message is stored in the conversation of the
@@ -17,8 +18,6 @@ import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
     of others); an id of another user answers 404, like an id that does not exist.
 */
 
-/** The profile of the chat. */
-export const CHAT_PROFILE = "default";
 
 /** The system prompt of the chat in the registry of prompts (tenshi/ai/prompts/seeds/ai.chat.md). */
 export const CHAT_PROMPT = "ai.chat";
@@ -48,12 +47,12 @@ export class AIChatService {
      * The request for the model: the system prompt (the prompt "ai.chat" of the registry, F2b), the
      * history (if any) and the new message; and the context of the call, with the version it used.
      */
-    private async requestFor(viewer: AIViewer, conversation: AiConversation | null, message: string): Promise<{ request: AIChatRequest; context: AICallContext }> {
+    private async requestFor(viewer: AIViewer, conversation: AiConversation | null, message: string, tier: AITier): Promise<{ request: AIChatRequest; context: AICallContext }> {
         const history = conversation ? await this.store().history(conversation.id, config.AI.CHAT.HISTORY_MESSAGES) : [];
         const prompt = await prompts.get(CHAT_PROMPT).render({}, { userId: viewer.userId, role: viewer.role ?? null });
         return {
             request: prompt.toRequest([...history, { role: "user", content: message }]),
-            context: prompt.context({ purpose: "chat", userId: viewer.userId }),
+            context: { ...prompt.context({ purpose: "chat", userId: viewer.userId }), tier },
         };
     }
 
@@ -61,8 +60,8 @@ export class AIChatService {
      * Stores the question and the answer, and returns what the route answers. A new conversation is
      * created only now, after the model answered: a failed first call leaves no empty conversation.
      */
-    private async saveAndAnswer(viewer: AIViewer, existing: AiConversation | null, message: string, result: AIChatResult) {
-        const conversation = existing ?? await this.store().create(viewer.userId, message, CHAT_PROFILE);
+    private async saveAndAnswer(viewer: AIViewer, existing: AiConversation | null, message: string, result: AIChatResult, profile: string) {
+        const conversation = existing ?? await this.store().create(viewer.userId, message, profile);
         await this.store().append(conversation.id, [
             { role: "user", content: message },
             { role: "assistant", content: result.text, usage: result.usage, model: result.model },
@@ -78,18 +77,33 @@ export class AIChatService {
         };
     }
 
+    /** 3.1.4: the profile of a chat of [tier]: the first of AI.TIERS[tier] the plan of the owner may use and the margins do not block. */
+    private async profileFor(viewer: AIViewer, tier: AITier): Promise<string> {
+        const tiers = aiTierService();
+        return tiers.profileFor(tier, await tiers.accessOfUser(viewer.userId));
+    }
+
+    /** GET /ai/tiers: the levels of AI the plan of the owner of [viewer] may use now (never the models). */
+    async tiers(viewer: AIViewer) {
+        const service = aiTierService();
+        const access = await service.accessOfUser(viewer.userId);
+        return { plan: access.plan, tiers: await service.tiersFor(access) };
+    }
+
     async send(viewer: AIViewer, input: ChatInput) {
         const conversation = await this.existingConversation(viewer, input);
-        const { request, context } = await this.requestFor(viewer, conversation, input.message);
-        const result = await getAIClient(CHAT_PROFILE).chat(request, context);
-        return this.saveAndAnswer(viewer, conversation, input.message, result);
+        const profile = await this.profileFor(viewer, input.tier);
+        const { request, context } = await this.requestFor(viewer, conversation, input.message, input.tier);
+        const result = await getAIClient(profile).chat(request, context);
+        return this.saveAndAnswer(viewer, conversation, input.message, result, profile);
     }
 
     /** The same, with the answer streamed piece by piece to [onDelta]. */
     async sendStream(viewer: AIViewer, input: ChatInput, onDelta: (text: string) => void) {
         const conversation = await this.existingConversation(viewer, input);
-        const { request, context } = await this.requestFor(viewer, conversation, input.message);
-        const result = await getAIClient(CHAT_PROFILE).chatStream(request, context, onDelta);
-        return this.saveAndAnswer(viewer, conversation, input.message, result);
+        const profile = await this.profileFor(viewer, input.tier);
+        const { request, context } = await this.requestFor(viewer, conversation, input.message, input.tier);
+        const result = await getAIClient(profile).chatStream(request, context, onDelta);
+        return this.saveAndAnswer(viewer, conversation, input.message, result, profile);
     }
 }

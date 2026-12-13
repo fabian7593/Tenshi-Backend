@@ -28,7 +28,7 @@ export interface UsageFilter {
 }
 
 /** How the summary groups the rows. */
-export const USAGE_GROUPS = ["day", "purpose", "profile", "user", "model", "organization"] as const;
+export const USAGE_GROUPS = ["day", "purpose", "profile", "tier", "user", "model", "organization"] as const;
 export type UsageGroup = typeof USAGE_GROUPS[number];
 
 /**
@@ -39,6 +39,8 @@ const GROUP_KEY_SQL: Record<UsageGroup, string> = {
     day: "DATE_FORMAT(entry.created_date, '%Y-%m-%d')",
     purpose: "entry.purpose",
     profile: "entry.profile",
+    // 3.1.4: the calls that named a profile themselves have no level
+    tier: "COALESCE(entry.tier, '')",
     user: "entry.user_id",
     model: "CONCAT(entry.provider, '/', entry.model)",
     organization: "entry.organization_id",

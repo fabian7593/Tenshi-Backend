@@ -32,6 +32,8 @@ export interface AIUsageEntry {
     /** The prompt of the registry the call used (null: none) */
     promptKey?: string | null;
     promptVersion?: number | null;
+    /** 3.1.4: the level of AI of the call (null: it named a profile itself) */
+    tier?: string | null;
     /** What the guardrails did ("sensitive_data:redacted"), never the text */
     guardrails?: string | null;
     /** The credits the call was charged; set after the call by recordCredits (0 until then) */
@@ -91,6 +93,7 @@ export class DatabaseUsageRecorder implements IAIUsageRecorder {
                 run_id: entry.runId,
                 prompt_key: entry.promptKey?.slice(0, 150) ?? null,
                 prompt_version: entry.promptVersion ?? null,
+                tier: entry.tier?.slice(0, 20) ?? null,
                 guardrails: entry.guardrails?.slice(0, 255) ?? null,
                 credits: entry.credits ?? 0,
             });

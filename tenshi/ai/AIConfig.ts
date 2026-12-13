@@ -124,7 +124,22 @@ export function aiConfigProblems(ai: AIConfig): string[] {
     if (!(AI_USAGE_VISIBILITIES as readonly string[]).includes(ai.USAGE.CUSTOMERS_SEE)) {
         problems.push(`AI.USAGE.CUSTOMERS_SEE must be one of ${AI_USAGE_VISIBILITIES.join(", ")} (it is "${ai.USAGE.CUSTOMERS_SEE}")`);
     }
-    return [...problems, ...marginConfigProblems(ai)];
+    return [...problems, ...tierConfigProblems(ai), ...marginConfigProblems(ai)];
+}
+
+/** 3.1.4: every profile of AI.TIERS must exist and answer chats (a typo never leaves a level without a model). */
+function tierConfigProblems(ai: AIConfig): string[] {
+    const problems: string[] = [];
+    for (const tier of ["standard", "advanced"] as const) {
+        for (const name of ai.TIERS?.[tier] ?? []) {
+            if (name !== DEFAULT_PROFILE && ai.PROFILES?.[name] === undefined) {
+                problems.push(`AI.TIERS.${tier} names the profile "${name}", which is not in AI.PROFILES`);
+            } else if (resolveAIProfile(ai, name).model === "") {
+                problems.push(`AI.TIERS.${tier} names the profile "${name}", which has no MODEL (a level answers chats)`);
+            }
+        }
+    }
+    return problems;
 }
 
 /** 3.1.2: the numbers of AI.MARGIN and AI.PRICES must be real (a typo never lowers a margin without a word). */
@@ -174,6 +189,25 @@ export function configuredModels(ai: AIConfig): Array<{ provider: string; model:
         }
     }
     return [...seen.values()];
+}
+
+/**
+ * 3.1.4: the models (provider/model) only the advanced level reaches: the chat model of a profile of
+ * AI.TIERS.advanced that no other profile uses (a profile outside the levels, used by an agent or a
+ * feature, counts as standard). A plan without the advanced AI never uses them.
+ */
+export function advancedOnlyModels(ai: AIConfig): Set<string> {
+    const advanced = new Set(ai.TIERS?.advanced ?? []);
+    const standard = new Set(ai.TIERS?.standard ?? []);
+    const open = new Set<string>();
+    const onlyAdvanced = new Set<string>();
+    for (const name of [DEFAULT_PROFILE, ...Object.keys(ai.PROFILES ?? {})]) {
+        const profile = resolveAIProfile(ai, name);
+        if (profile.model === "") continue;
+        (advanced.has(name) && !standard.has(name) ? onlyAdvanced : open).add(`${profile.provider}/${profile.model}`);
+    }
+    for (const key of open) onlyAdvanced.delete(key);
+    return onlyAdvanced;
 }
 
 /**

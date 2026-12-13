@@ -1,7 +1,7 @@
 import { EntityManager } from "typeorm";
 import { config } from "tenshi/index";
 import { Database } from "tenshi/persistance/TypeORMConnection";
-import { configuredModels, isLocalProvider } from "tenshi/ai/AIConfig";
+import { advancedOnlyModels, configuredModels, isLocalProvider } from "tenshi/ai/AIConfig";
 import { CreditRate } from "tenshi/credits/CreditMath";
 import { eventBus } from "tenshi/events/EventBus";
 import { systemContext } from "tenshi/events/EventContext";
@@ -62,6 +62,10 @@ export interface PlanMargin extends PlanAiCheck {
     currency: string | null;
     /** A price paid once ("lifetime") that gives credits every period: the AI is never paid again */
     lifetime: boolean;
+    /** 3.1.4: the plan includes the advanced AI (the feature ai_advanced, and it is paid) */
+    advanced: boolean;
+    /** 3.1.4: the plan is free: its customers only use the models that cost nothing */
+    freeOnly: boolean;
 }
 
 export interface MarginReport {
@@ -75,7 +79,12 @@ export interface MarginReport {
 }
 
 interface RateRow { provider: string; model: string; input_per_million: number; output_per_million: number; cached_input_per_million: number | null }
-interface PlanRow { plan_id: number; code: string; name: string; credits: number; price_id: number | null; amount: number | null; currency: string | null; type: string | null; period_count: number | null }
+interface PlanRow {
+    plan_id: number; code: string; name: string; credits: number; price_id: number | null; amount: number | null; currency: string | null;
+    type: string | null; period_count: number | null;
+    /** 3.1.4: 1 when the plan has the feature ai_advanced (absent = 0) */
+    advanced?: number | string | null;
+}
 
 /** The price of [model] in AI.PRICES, or null. */
 export function priceOf(model: string): ModelPrice | null {
@@ -151,15 +160,25 @@ export function buildMarginReport(rates: RateRow[], packs: CreditSource[], planR
         };
     });
 
-    // The credits of a plan can only reach the models that are not blocked
-    const worst = models.filter(m => !m.blocked).reduce((max, m) => Math.max(max, worstUsdPerCredit(m.price, m.rate ?? { inputPerMillion: 0, outputPerMillion: 0, cachedInputPerMillion: null })), 0);
+    // The credits of a plan can only reach the models that are not blocked (3.1.4: and that its plan may use)
+    const costOf = (m: ModelMargin) => worstUsdPerCredit(m.price, m.rate ?? { inputPerMillion: 0, outputPerMillion: 0, cachedInputPerMillion: null });
+    const worst = models.filter(m => !m.blocked).reduce((max, m) => Math.max(max, costOf(m)), 0);
+    const onlyAdvanced = advancedOnlyModels(config.AI);
+    const zeroCost = (m: ModelMargin) => m.local ? isFree(m.price) : m.price !== null && isFree(m.price);
+    const worstFor = (advanced: boolean, freeOnly: boolean) => models
+        .filter(m => !m.blocked && (!freeOnly || zeroCost(m)) && (advanced || !onlyAdvanced.has(`${m.provider}/${m.model}`)))
+        .reduce((max, m) => Math.max(max, costOf(m)), 0);
+    // A plan is free when none of its active prices costs something (what AITiers.ts decides for its customers)
+    const paidPlans = new Set(planRows.filter(row => row.price_id !== null && Number(row.amount) > 0).map(row => row.plan_id));
     const plans: PlanMargin[] = planRows.map(row => {
         const lifetime = row.type === "lifetime";
         const perPeriod = lifetime ? null : planPeriodAmount(row);
         const priceUsd = row.price_id === null ? 0 : perPeriod === null ? (lifetime ? 0 : null) : usdOf(perPeriod, row.currency!, margin.USD_RATES);
+        const freeOnly = !paidPlans.has(row.plan_id);
+        const advanced = !freeOnly && Number(row.advanced ?? 0) > 0;
         return {
-            ...checkPlanAi(priceUsd, Number(row.credits), worst, margin.PLAN_MAX_PERCENT),
-            planId: row.plan_id, code: row.code, name: row.name, priceId: row.price_id, currency: row.currency, lifetime,
+            ...checkPlanAi(priceUsd, Number(row.credits), worstFor(advanced, freeOnly), margin.PLAN_MAX_PERCENT),
+            planId: row.plan_id, code: row.code, name: row.name, priceId: row.price_id, currency: row.currency, lifetime, advanced, freeOnly,
         };
     });
     return { creditValue, minPercent: margin.MIN_PERCENT, planMaxPercent: margin.PLAN_MAX_PERCENT, models, plans, worstUsdPerCredit: worst };
@@ -185,7 +204,8 @@ export class MarginService {
         const packs: Array<{ id: number; name: string; credits: number; price: number; currency: string }> = await db.query(
             "SELECT id, name, credits, price, currency FROM credit_packs WHERE is_deleted = 0 AND is_active = 1");
         const plans: PlanRow[] = await db.query(
-            "SELECT p.id AS plan_id, p.code, p.name, pc.credits, pp.id AS price_id, pp.amount, pp.currency, pp.type, pp.period_count " +
+            "SELECT p.id AS plan_id, p.code, p.name, pc.credits, pp.id AS price_id, pp.amount, pp.currency, pp.type, pp.period_count, " +
+            "EXISTS (SELECT 1 FROM plan_features pf WHERE pf.plan_id = p.id AND pf.is_deleted = 0 AND pf.feature = 'ai_advanced') AS advanced " +
             "FROM plans p JOIN plan_credits pc ON pc.plan_id = p.id AND pc.is_deleted = 0 AND pc.credit_type = 'ai' AND pc.credits > 0 " +
             "LEFT JOIN plan_prices pp ON pp.plan_id = p.id AND pp.is_deleted = 0 AND pp.status = 'active' " +
             "WHERE p.is_deleted = 0 AND p.status = 'active' ORDER BY p.id, pp.id");

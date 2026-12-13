@@ -223,7 +223,7 @@ GET /ai/usage/summary?scope=organization&group_by=user&from=2026-12-01&to=2026-1
 | Parameter | Values | Default |
 |---|---|---|
 | `scope` | `mine` (my calls; in multi-tenant mode, in the active organization), `organization` (every person of the active organization; needs `ai.usage_organization`), `platform` (every organization; super admin only) | `mine` |
-| `group_by` | `day`, `purpose`, `profile`, `user`, `model` (platform, or `CUSTOMERS_SEE: "models"`), `organization` (platform only) | `day` |
+| `group_by` | `day`, `purpose`, `profile`, `tier` (3.1.4), `user`, `model` (platform, or `CUSTOMERS_SEE: "models"`), `organization` (platform only) | `day` |
 | `from`, `to` | `YYYY-MM-DD`, both included, days of the clock of the server; at most 366 days | the 1st of this month, today |
 | `user_id` | one person (scopes `organization` and `platform`) | everybody |
 
@@ -231,12 +231,34 @@ The rows by `day` go from the oldest; the others from the one that spent more cr
 
 **Which one do I choose? (`AI.USAGE.CUSTOMERS_SEE`)**
 
-- `"tiers"` (default): the customers see levels of the product (`fast`, `smart`), not who sells the model. Choose it when you sell "standard AI" and "advanced AI" and want to change the provider without explaining it. Example: a CRM with an assistant that runs on a local model for the free plan and on a paid one for Pro.
+- `"tiers"` (default): the customers see levels of the product (the profile, and since 3.1.4 the level `standard` or `advanced`), not who sells the model. Choose it when you sell "standard AI" and "advanced AI" and want to change the provider without explaining it. Example: a CRM with an assistant that runs on a local model for the free plan and on a paid one for Pro.
 - `"models"`: the customers also see the provider and the model, and can group by model. Choose it when the model is part of what you sell. Example: a tool for developers where the customer picks between two named models.
 
 Either way the dollars never leave the platform: a customer sees credits.
 
 **Never at a loss (3.1.2).** With the module `credits`, a paid model needs its price in `AI.PRICES`, a credit rate must keep `AI.MARGIN.MIN_PERCENT`, a plan may not give more AI than it pays, and a model that falls under the margin answers `503 model_blocked` (the super admins are told). `GET /ai/margins` shows the margin of every model and plan. See [AI credits](credits.md).
+
+**Levels of AI: standard and advanced (3.1.4).** What a customer buys is a level, not a model. `AI.TIERS` gives each level an ordered list of profiles (N models):
+
+```json
+"TIERS": { "standard": ["default"], "advanced": ["smart"] }
+```
+
+- `POST /ai/chat` takes `tier` (`standard` by default, or `advanced`). The call uses the first profile of the level that the plan may use and the margins do not block: when a model falls under the margin (3.1.2) the next one answers, and only when none is left the call answers `503 model_blocked`.
+- **The plan decides.** The advanced level is for the paid plans with the feature `ai_advanced` (`features` of the plan). Without it, `tier: "advanced"` answers `403 model_not_in_plan`, and so does any call to a model that only the advanced profiles use (an agent that names that profile, too). A free plan (the default one, without a price) only uses the models that cost nothing, like a local one: its credits never cost the platform money.
+- `GET /ai/tiers` says which levels my plan may use now (`reason`: `not_in_plan`, `paused`, `not_configured`), without the models, so the screen shows a level or the button to change the plan.
+- Every call of a level says it in `ai_usage.tier`; the usage summary groups by it (`group_by=tier`), so a customer sees "standard" and "advanced" and never the provider.
+- The margins count for each plan only the models it may reach: a free plan only the local one, a plan without the advanced AI never the advanced model (rule 4, `AI.MARGIN.PLAN_MAX_PERCENT`). `GET /ai/margins` shows `advanced_ai` and `free_models_only` for every plan.
+- Every profile in `AI.TIERS` must exist and have a chat model: a typo stops the server with the name.
+- Only while the module `billing` is on; without it (or without any plan, a platform that only sells packs) every model is open.
+
+**Which one do I choose? (the levels of a plan)**
+
+| You sell | `AI.TIERS` | Plans |
+|---|---|---|
+| One AI for everybody | `standard: ["default"]`, `advanced: []` | nothing to set |
+| A free plan on a local model and paid plans on a better one | `standard: ["cheap", "default"]` | the free plan only uses `default` (local); the paid plans use `cheap` and fall back to `default` |
+| A premium AI for the top plans | `standard: ["cheap"]`, `advanced: ["smart", "cheap"]` | feature `ai_advanced` in the plans that include it |
 
 ## 3. How it works inside
 

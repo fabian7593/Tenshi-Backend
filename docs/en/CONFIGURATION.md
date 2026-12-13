@@ -625,6 +625,8 @@ See [AI and agents](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 | `AI.PROVIDERS.<NAME>.BASE_URL` | string (URL) | the known address of the provider | live | `TENSHI_AI_<NAME>_BASE_URL` | Where the provider lives (`OLLAMA`, `OPENAI`, `ANTHROPIC`, `GEMINI`, `OPENAI_COMPATIBLE`...). |
 | `AI.PROVIDERS.<NAME>.API_KEY` | string (secret) | `""` | live | `TENSHI_AI_<NAME>_API_KEY` | Its key. Local providers (Ollama, LM Studio, vLLM) need none. |
 | `AI.FALLBACK_PROFILE` | string | `""` | live | — | Profile used when the provider of a call is down (unreachable, timeout, 5xx). Empty = none. |
+| `AI.TIERS.standard` | list of profiles | `["default"]` | live | — | 3.1.4: the standard AI, its profiles in the order they are tried (the next one answers when a model is paused by the margins). |
+| `AI.TIERS.advanced` | list of profiles | `[]` | live | — | 3.1.4: the advanced AI, for the paid plans with the feature `ai_advanced`. Empty = not offered. See [AI and agents](modules/ai-and-agents.md). |
 | `AI.TIMEOUT_MS` | number | `60000` | live | — | The most one HTTP call to a provider may take. |
 | `AI.MAX_RETRIES` | number | `2` (`0` allowed) | live | — | Retries of a call answered 429 or 5xx (exponential backoff). |
 | `AI.RETRY_BASE_DELAY_MS` | number | `500` | live | — | First wait of the backoff. |

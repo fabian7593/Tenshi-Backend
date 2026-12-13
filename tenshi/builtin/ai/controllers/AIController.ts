@@ -78,7 +78,12 @@ export default class AIController extends GenericController {
         }
     }
 
-    /** POST /ai/chat { message, conversation_id?, stream? } */
+    /** GET /ai/tiers: 3.1.4, the levels of AI the plan of the owner may use now */
+    async tiers(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_ALL, viewer => this.chatService.tiers(viewer));
+    }
+
+    /** POST /ai/chat { message, conversation_id?, stream?, tier? } */
     async chat(reqHandler: RequestHandler): Promise<any> {
         return this.getService().insertService(reqHandler, async (jwtData, httpExec) => {
             let input: ChatInput;

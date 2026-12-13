@@ -224,7 +224,7 @@ GET /ai/usage/summary?scope=organization&group_by=user&from=2026-12-01&to=2026-1
 | Parámetro | Valores | Por defecto |
 |---|---|---|
 | `scope` | `mine` (mis llamadas; en modo multiempresa, en la empresa activa), `organization` (todas las personas de la empresa activa; pide `ai.usage_organization`), `platform` (todas las empresas; solo el super admin) | `mine` |
-| `group_by` | `day`, `purpose`, `profile`, `user`, `model` (plataforma, o `CUSTOMERS_SEE: "models"`), `organization` (solo plataforma) | `day` |
+| `group_by` | `day`, `purpose`, `profile`, `tier` (3.1.4), `user`, `model` (plataforma, o `CUSTOMERS_SEE: "models"`), `organization` (solo plataforma) | `day` |
 | `from`, `to` | `YYYY-MM-DD`, ambos incluidos, días del reloj del servidor; como mucho 366 días | el 1 de este mes, hoy |
 | `user_id` | una persona (alcances `organization` y `platform`) | todos |
 
@@ -238,6 +238,28 @@ Las filas por `day` van de la más vieja; las demás, de la que gastó más cré
 En los dos casos los dólares no salen de la plataforma: un cliente ve créditos.
 
 **Nunca a pérdida (3.1.2).** Con el módulo `credits`, un modelo de pago necesita su precio en `AI.PRICES`, una tarifa de créditos debe guardar `AI.MARGIN.MIN_PERCENT`, un plan no puede dar más IA de la que paga, y un modelo que cae bajo el margen responde `503 model_blocked` (los super admins reciben aviso). `GET /ai/margins` muestra el margen de cada modelo y plan. Ver [créditos de IA](credits.md).
+
+**Niveles de IA: estándar y avanzada (3.1.4).** Lo que compra un cliente es un nivel, no un modelo. `AI.TIERS` le da a cada nivel una lista ordenada de perfiles (N modelos):
+
+```json
+"TIERS": { "standard": ["default"], "advanced": ["smart"] }
+```
+
+- `POST /ai/chat` recibe `tier` (`standard` por defecto, o `advanced`). La llamada usa el primer perfil del nivel que el plan puede usar y que los márgenes no bloquean: cuando un modelo cae bajo el margen (3.1.2) responde el siguiente, y solo cuando no queda ninguno la llamada responde `503 model_blocked`.
+- **El plan decide.** El nivel avanzado es para los planes pagos con la función `ai_advanced` (`features` del plan). Sin ella, `tier: "advanced"` responde `403 model_not_in_plan`, y lo mismo cualquier llamada a un modelo que solo usan los perfiles avanzados (también un agente que nombra ese perfil). Un plan gratis (el de por defecto, sin precio) solo usa los modelos que no cuestan nada, como uno local: sus créditos nunca le cuestan plata a la plataforma.
+- `GET /ai/tiers` dice qué niveles puede usar mi plan ahora (`reason`: `not_in_plan`, `paused`, `not_configured`), sin los modelos, para que la pantalla muestre el nivel o el botón de cambiar de plan.
+- Cada llamada de un nivel lo dice en `ai_usage.tier`; el resumen de uso agrupa por él (`group_by=tier`), así el cliente ve «estándar» y «avanzada» y nunca el proveedor.
+- Los márgenes cuentan para cada plan solo los modelos que alcanza: un plan gratis solo el local, un plan sin IA avanzada nunca el modelo avanzado (regla 4, `AI.MARGIN.PLAN_MAX_PERCENT`). `GET /ai/margins` muestra `advanced_ai` y `free_models_only` de cada plan.
+- Cada perfil de `AI.TIERS` tiene que existir y tener un modelo de chat: un error de tipeo detiene el servidor con el nombre.
+- Solo con el módulo `billing` encendido; sin él (o sin ningún plan, una plataforma que solo vende paquetes) todos los modelos están abiertos.
+
+**¿Cuál elijo? (los niveles de un plan)**
+
+| Vendes | `AI.TIERS` | Planes |
+|---|---|---|
+| Una sola IA para todos | `standard: ["default"]`, `advanced: []` | nada que configurar |
+| Un plan gratis con un modelo local y planes pagos con uno mejor | `standard: ["cheap", "default"]` | el plan gratis solo usa `default` (local); los pagos usan `cheap` y caen a `default` |
+| Una IA premium para los planes altos | `standard: ["cheap"]`, `advanced: ["smart", "cheap"]` | la función `ai_advanced` en los planes que la incluyen |
 
 ## 3. Cómo funciona por dentro
 

@@ -47,6 +47,8 @@ export interface AIToolContext {
     onCredits?: (credits: number) => void;
     /** The prompt of the registry this call uses (recorded in ai_usage; set by RenderedPrompt.context()) */
     prompt?: { key: string; version: number } | null;
+    /** 3.1.4: the level of AI the call was made for ("standard", "advanced"; recorded in ai_usage) */
+    tier?: string | null;
     /** Guardrails this call of the code skips by name (an eval that must see the raw answer); use it rarely */
     guardrails?: { skip?: string[] };
     /** Whether the user of the call has a permission (the tools with a permission need it: OWASP LLM06) */

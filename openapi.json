@@ -739,11 +739,20 @@
                   "stream": {
                     "type": "boolean",
                     "description": "true: the answer comes in pieces (Server-Sent Events)"
+                  },
+                  "tier": {
+                    "type": "string",
+                    "enum": [
+                      "standard",
+                      "advanced"
+                    ],
+                    "description": "3.1.4: the level of AI (default standard); advanced needs a plan that includes it (403 model_not_in_plan)"
                   }
                 }
               },
               "example": {
-                "message": "What can you do?"
+                "message": "What can you do?",
+                "tier": "standard"
               }
             }
           }
@@ -1876,6 +1885,86 @@
         "x-role-module": "AI"
       }
     },
+    "/ai/tiers": {
+      "get": {
+        "operationId": "getAiTiers",
+        "summary": "The levels of AI my plan may use now",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.4: standard and advanced AI (AI.TIERS). A level is available when a chat of it would find a model: reason not_in_plan (the plan does not include it, or a free plan has no model of it that costs nothing), paused (every model of it is paused to keep the margin) or not_configured (AI.TIERS has no profile for it). In multi-tenant mode, the plan of the active organization. The models are never shown.",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "plan": "pro",
+                    "tiers": [
+                      {
+                        "tier": "standard",
+                        "available": true,
+                        "reason": null
+                      },
+                      {
+                        "tier": "advanced",
+                        "available": false,
+                        "reason": "not_in_plan"
+                      }
+                    ]
+                  },
+                  "info": "The levels of AI my plan may use now"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      }
+    },
     "/ai/usage": {
       "get": {
         "operationId": "getAiUsage",
@@ -2018,11 +2107,12 @@
                 "day",
                 "purpose",
                 "profile",
+                "tier",
                 "user",
                 "model",
                 "organization"
               ],
-              "description": "How the rows are grouped (default day)"
+              "description": "How the rows are grouped (default day; tier: 3.1.4)"
             }
           },
           {

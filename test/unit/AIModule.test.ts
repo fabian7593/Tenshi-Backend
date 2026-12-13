@@ -17,8 +17,8 @@ const ai = ConfigManager.getInstance().getConfig().AI;
 describe('AI module: reading the bodies', () => {
     it('reads the chat input (trimmed, sized, optional conversation and stream)', () => {
         expect(readChatInput({ message: '  hola ', conversation_id: 'c-1', stream: true, role: 'system' }, ai))
-            .toEqual({ message: 'hola', conversationId: 'c-1', stream: true });
-        expect(readChatInput({ message: 'x', stream: 'yes' }, ai)).toEqual({ message: 'x', conversationId: null, stream: false });
+            .toEqual({ message: 'hola', conversationId: 'c-1', stream: true, tier: 'standard' });
+        expect(readChatInput({ message: 'x', stream: 'yes' }, ai)).toEqual({ message: 'x', conversationId: null, stream: false, tier: 'standard' });
         expect(() => readChatInput({}, ai)).toThrow('"message" is required');
         expect(() => readChatInput({ message: 5 }, ai)).toThrow(AIRequestError);
         expect(() => readChatInput({ message: 'x'.repeat(ai.LIMITS.MAX_INPUT_CHARS + 1) }, ai)).toThrow('longer than');

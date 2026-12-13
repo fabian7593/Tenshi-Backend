@@ -1,6 +1,7 @@
 import { AIConfig } from "@TenshiJS/config/ConfigManager";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { USAGE_GROUPS, UsageGroup } from "@TenshiJS/ai/usage/UsageRepository";
+import { AI_TIERS, AITier, tierOf } from "@TenshiJS/ai/AITiers";
 
 /*
     Reads and checks the bodies of the AI routes. Only the listed fields are read (nothing else of
@@ -12,6 +13,8 @@ export interface ChatInput {
     message: string;
     conversationId: string | null;
     stream: boolean;
+    /** 3.1.4: the level of AI ("standard" when the body does not say) */
+    tier: AITier;
 }
 
 export interface EmbedInput {
@@ -63,7 +66,15 @@ export function readChatInput(body: any, ai: AIConfig): ChatInput {
         message: requiredText(body, "message", ai.LIMITS.MAX_INPUT_CHARS),
         conversationId: conversationId === "" ? null : conversationId,
         stream: body?.stream === true,
+        tier: readTier(body),
     };
+}
+
+/** 3.1.4: the level of AI of a request ("standard" when missing). */
+export function readTier(body: any): AITier {
+    const tier = tierOf(body?.tier);
+    if (tier === null) throw AIRequestError.invalid(`"tier" must be one of ${AI_TIERS.join(", ")}`, "tier", "invalid", { allowed: AI_TIERS.join(", ") });
+    return tier;
 }
 
 export function readEmbedInput(body: any, ai: AIConfig): EmbedInput {

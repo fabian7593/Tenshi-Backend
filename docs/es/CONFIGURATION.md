@@ -627,6 +627,8 @@ Mira [IA y agentes](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 | `AI.PROVIDERS.<NAME>.BASE_URL` | texto (URL) | la dirección conocida del proveedor | live | `TENSHI_AI_<NAME>_BASE_URL` | Dónde está el proveedor (`OLLAMA`, `OPENAI`, `ANTHROPIC`, `GEMINI`, `OPENAI_COMPATIBLE`...). |
 | `AI.PROVIDERS.<NAME>.API_KEY` | texto (secreto) | `""` | live | `TENSHI_AI_<NAME>_API_KEY` | Su llave. Los proveedores locales (Ollama, LM Studio, vLLM) no necesitan ninguna. |
 | `AI.FALLBACK_PROFILE` | texto | `""` | live | — | Perfil que se usa cuando el proveedor de una llamada está caído (inalcanzable, tiempo agotado, 5xx). Vacío = ninguno. |
+| `AI.TIERS.standard` | lista de perfiles | `["default"]` | live | — | 3.1.4: la IA estándar, sus perfiles en el orden en que se prueban (responde el siguiente cuando los márgenes pausan un modelo). |
+| `AI.TIERS.advanced` | lista de perfiles | `[]` | live | — | 3.1.4: la IA avanzada, para los planes pagos con la función `ai_advanced`. Vacío = no se ofrece. Ver [IA y agentes](modules/ai-and-agents.md). |
 | `AI.TIMEOUT_MS` | número | `60000` | live | — | Lo máximo que puede tardar una llamada HTTP a un proveedor. |
 | `AI.MAX_RETRIES` | número | `2` (`0` permitido) | live | — | Reintentos de una llamada que respondió 429 o 5xx (espera creciente exponencial, «backoff»). |
 | `AI.RETRY_BASE_DELAY_MS` | número | `500` | live | — | Primera espera del «backoff». |

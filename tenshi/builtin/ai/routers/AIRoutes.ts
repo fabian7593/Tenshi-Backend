@@ -11,7 +11,8 @@ export const AI_MODULE = "AI";
  * the module ai is off (MODULES.ai, read on every request: no restart needed). Every route needs a JWT and the
  * role module "AI", and shares the limit AI.RATE_LIMIT per user (on top of SERVER.RATE_LIMIT).
  *
- *   POST /ai/chat              { message, conversation_id?, stream? }   chat with memory
+ *   POST /ai/chat              { message, conversation_id?, stream?, tier? }   chat with memory (3.1.4: tier standard or advanced)
+ *   GET  /ai/tiers                                                       3.1.4: the levels of AI my plan may use now
  *   POST /ai/structured        { text }                                  a task as validated JSON
  *   POST /ai/embed             { texts: [...] }                          embeddings
  *   POST /ai/runs { agent, input, conversation_id? }: a run of agents (a job of the queue)
@@ -25,7 +26,7 @@ export const AI_MODULE = "AI";
  *   GET  /ai/usage             ?page=&size=&user_id=                     tokens and credits (own; admin all, with the cost)
  *   GET  /ai/margins                                                     3.1.2: the value of a credit, the margin of each model
  *                                                                        and the AI cost of each plan (the platform)
- *   GET  /ai/usage/summary     ?scope=&group_by=&from=&to=&user_id=     the usage of a period by day, purpose, profile, user,
+ *   GET  /ai/usage/summary     ?scope=&group_by=&from=&to=&user_id=     the usage of a period by day, purpose, profile, tier, user,
  *                                                                        model or organization (mine; organization with
  *                                                                        ai.usage_organization; platform for the super admin)
  *
@@ -61,8 +62,23 @@ class AIRoutes extends GenericRoutes {
                 message: { type: "string", minLength: 1, description: "What the user says" },
                 conversation_id: { type: "string", description: "A conversation of the user to go on with" },
                 stream: { type: "boolean", description: "true: the answer comes in pieces (Server-Sent Events)" },
+                tier: { type: "string", enum: ["standard", "advanced"], description: "3.1.4: the level of AI (default standard); advanced needs a plan that includes it (403 model_not_in_plan)" },
             } },
-            example: { message: "What can you do?" },
+            example: { message: "What can you do?", tier: "standard" },
+        });
+
+        this.router.get(`${base}/tiers`, limit, (req: Request, res: Response) =>
+            controller().tiers(this.handler(req, res, "aiTiers")));
+        this.describe("get", `${base}/tiers`, {
+            summary: "The levels of AI my plan may use now",
+            description: "3.1.4: standard and advanced AI (AI.TIERS). A level is available when a chat of it would find a model: reason "
+                + "not_in_plan (the plan does not include it, or a free plan has no model of it that costs nothing), paused (every model of it "
+                + "is paused to keep the margin) or not_configured (AI.TIERS has no profile for it). In multi-tenant mode, the plan of the "
+                + "active organization. The models are never shown.",
+            responseExample: {
+                plan: "pro",
+                tiers: [{ tier: "standard", available: true, reason: null }, { tier: "advanced", available: false, reason: "not_in_plan" }],
+            },
         });
 
         this.router.post(`${base}/structured`, limit, (req: Request, res: Response) =>
@@ -179,7 +195,7 @@ class AIRoutes extends GenericRoutes {
             errors: [403],
             query: {
                 scope: { type: "string", enum: ["mine", "organization", "platform"], description: "Whose usage (default mine)" },
-                group_by: { type: "string", enum: ["day", "purpose", "profile", "user", "model", "organization"], description: "How the rows are grouped (default day)" },
+                group_by: { type: "string", enum: ["day", "purpose", "profile", "tier", "user", "model", "organization"], description: "How the rows are grouped (default day; tier: 3.1.4)" },
                 from: { type: "string", format: "date", description: "First day, included (YYYY-MM-DD; default the first day of this month)" },
                 to: { type: "string", format: "date", description: "Last day, included (YYYY-MM-DD; default today)" },
                 user_id: { type: "string", description: "Only this person (scopes organization and platform)" },

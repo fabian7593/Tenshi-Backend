@@ -793,6 +793,12 @@ export interface AIProfileConfig {
     MAX_TOKENS?: number;
 }
 
+/** 3.1.4: the profiles of each level of AI, in the order they are tried (AI.TIERS). */
+export interface AITiersConfig {
+    standard: string[];
+    advanced: string[];
+}
+
 /** Where a provider lives and its key (AI.PROVIDERS.<NAME>). The key is a secret: TENSHI_AI_<NAME>_API_KEY. */
 export interface AIProviderConnectionConfig {
     /** Empty = the known address of the provider (see tenshi/ai/AIConfig.ts) */
@@ -842,6 +848,12 @@ export interface AIConfig {
     PROVIDERS: Record<string, AIProviderConnectionConfig>;
     /** A profile used when the provider of a call is down (unreachable, timeout, 5xx). Empty = none */
     FALLBACK_PROFILE: string;
+    /**
+     * 3.1.4: the levels of AI the customers buy ("standard" and "advanced" AI), each an ordered list of
+     * profiles: a call of a level uses the first one its plan may use and the margins do not block.
+     * The advanced level is for the plans with the feature "ai_advanced"; empty = not offered.
+     */
+    TIERS: AITiersConfig;
     /** The most one HTTP call to a provider may take */
     TIMEOUT_MS: number;
     /** Retries of a call answered 429 or 5xx (with exponential backoff) */
@@ -1850,6 +1862,7 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
         PROFILES: objectOrEmpty(ai.PROFILES),
         PROVIDERS: objectOrEmpty(ai.PROVIDERS),
         FALLBACK_PROFILE: String(ai.FALLBACK_PROFILE ?? ""),
+        TIERS: aiTiers(ai.TIERS),
         TIMEOUT_MS: positiveNumber(ai.TIMEOUT_MS, 60000),
         MAX_RETRIES: nonNegativeNumber(ai.MAX_RETRIES, 2),
         RETRY_BASE_DELAY_MS: positiveNumber(ai.RETRY_BASE_DELAY_MS, 500),
@@ -1993,6 +2006,14 @@ export const DEFAULT_MATCHER_THRESHOLDS = Object.freeze({
     EMBEDDINGS: Object.freeze({ COVERS: 0.75, PARTIAL: 0.5 }),
     KEYWORDS: Object.freeze({ COVERS: 0.8, PARTIAL: 0.4 }),
 });
+
+/** AI.TIERS with both levels as lists of profile names, without repeats (standard: the profile "default" when it is missing). */
+function aiTiers(raw: unknown): AITiersConfig {
+    const tiers = objectOrEmpty(raw);
+    const names = (value: unknown): string[] => Array.isArray(value) ? [...new Set(value.map(item => String(item ?? "").trim()).filter(Boolean))] : [];
+    const standard = names(tiers.standard);
+    return { standard: standard.length > 0 ? standard : ["default"], advanced: names(tiers.advanced) };
+}
 
 /** MATCHER with every profile filled (there is always a "default" one). */
 export function normalizeMatcherConfig(raw: unknown): MatcherConfig {

@@ -1948,7 +1948,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"message\": \"What can you do?\"\n}",
+              "raw": "{\n    \"message\": \"What can you do?\",\n    \"tier\": \"standard\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2361,6 +2361,36 @@
                 }
               }
             }
+          },
+          "response": []
+        },
+        {
+          "name": "The levels of AI my plan may use now",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/tiers",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "tiers"
+              ]
+            },
+            "description": "3.1.4: standard and advanced AI (AI.TIERS). A level is available when a chat of it would find a model: reason not_in_plan (the plan does not include it, or a free plan has no model of it that costs nothing), paused (every model of it is paused to keep the margin) or not_configured (AI.TIERS has no profile for it). In multi-tenant mode, the plan of the active organization. The models are never shown."
           },
           "response": []
         },

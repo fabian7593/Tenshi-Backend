@@ -143,7 +143,8 @@ describe('The report of the margins', () => {
             plan(5, 1000, 15, 50_000, 'lifetime'),
         ]);
         const ok = Object.fromEntries(report.plans.map(p => [p.code, p.ok]));
-        expect(ok).toEqual({ p1: true, p2: false, p3: false, p4: true, p5: false });
+        // 3.1.4: the free plan p3 only uses the local model (its customers never reach claude-sonnet): safe
+        expect(ok).toEqual({ p1: true, p2: false, p3: true, p4: true, p5: false });
         expect(report.plans.find(p => p.code === 'p5')?.lifetime).toBe(true);
     });
 

@@ -1439,7 +1439,7 @@ export class TenshiClient {
     }
 
     /** Chat with the assistant, with the memory of a conversation */
-    postAiChat(options: { body: { message: string; conversation_id: string; stream: boolean } }): Promise<ApiEnvelope<unknown>> {
+    postAiChat(options: { body: { message: string; conversation_id: string; stream: boolean; tier: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/chat", options);
     }
 
@@ -1496,6 +1496,11 @@ export class TenshiClient {
     /** A task as validated JSON */
     postAiStructured(options: { body: { text: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/structured", options);
+    }
+
+    /** The levels of AI my plan may use now */
+    getAiTiers(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/tiers");
     }
 
     /** My use of the AI, the newest first (the super admin sees every user, or one with user_id, and the cost) */

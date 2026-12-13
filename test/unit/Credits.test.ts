@@ -13,6 +13,7 @@ import { CreditError } from '@TenshiJS/credits/CreditErrors';
 import { creditOwnerOf, organizationOwner, ownerOfPayment, ownerOfPeriod, userOwner } from '@TenshiJS/credits/CreditOwner';
 import { CreditService, creditService } from '@TenshiJS/credits/CreditService';
 import { DatabaseCreditMeter } from '@TenshiJS/credits/DatabaseCreditMeter';
+import { OPEN_ACCESS } from '@TenshiJS/ai/AITiers';
 import { hasCredits, requireCredits } from '@TenshiJS/credits/RequireCredits';
 import { packOfPayment } from '@TenshiJS/credits/CreditPurchases';
 import { seedCreditRates } from '@TenshiJS/credits/CreditSeeder';
@@ -237,7 +238,8 @@ describe('The cached input tokens reported by the provider', () => {
 describe('The meter of the database', () => {
     const service = new CreditService();
     let blocked: { blocked: boolean; reason: any } = { blocked: false, reason: null };
-    const meter = new DatabaseCreditMeter(service, { statusOf: async () => blocked });
+    // 3.1.4: no plan says what the owner may use (every model is open); AITiers.test.ts checks the plans
+    const meter = new DatabaseCreditMeter(service, { statusOf: async () => blocked }, { accessOf: async () => OPEN_ACCESS });
     const estimate: AICallEstimate = { operation: 'chat', provider: 'fake', model: 'fake-chat', inputTokens: 1000, outputTokens: 250 };
 
     it('needs nothing while the module is off, for the system, or for a model whose rate is 0', async () => {

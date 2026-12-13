@@ -71,6 +71,8 @@ function useFakeAI(): void {
     process.env.TENSHI__AI__MODEL = 'fake-chat';
     process.env.TENSHI__AI__EMBEDDING_MODEL = 'fake-hashing-embeddings';
     process.env.TENSHI__AI__PROFILES = '{}';
+    // 3.1.4: without profiles the levels are the default ones (standard: the default profile; no advanced)
+    process.env.TENSHI__AI__TIERS = '{}';
     process.env.TENSHI__AI__FALLBACK_PROFILE = '';
     // The deterministic embeddings too (the local model is never loaded by the tests)
     process.env.TENSHI__EMBEDDINGS__PROVIDER = 'fake';
