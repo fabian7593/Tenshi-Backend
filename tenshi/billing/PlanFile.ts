@@ -1,4 +1,6 @@
 import fs from "fs";
+import { marginGuard } from "tenshi/ai/margin/MarginGuard";
+import { getMarginService } from "tenshi/ai/margin/MarginService";
 import path from "path";
 import { isDeepStrictEqual } from "util";
 import { EntityManager } from "typeorm";
@@ -177,7 +179,7 @@ function sectionProblems(file: Record<string, unknown>, parts: PlanFilePart[]): 
 export async function applyPlanFile(file: Record<string, unknown>, parts: PlanFilePart[], options: { dryRun?: boolean; context?: EventContext } = {}): Promise<PlanFileResult> {
     const wrong = sectionProblems(file, parts);
     if (wrong.length > 0) throw new PlanFileError(wrong);
-    return withTransaction(async (manager) => {
+    const result = await withTransaction(async (manager) => {
         const reviews: PlanFileReview[] = [];
         for (const part of parts) reviews.push(await part.review(file, manager));
         const problems = reviews.flatMap(review => review.problems);
@@ -185,7 +187,11 @@ export async function applyPlanFile(file: Record<string, unknown>, parts: PlanFi
         const changes = reviews.flatMap(review => review.changes);
         const run: PlanFileRun = { context: options.context ?? systemContext(), planIds: new Map() };
         if (options.dryRun !== true) {
+            // 3.1.2: the file never leaves a plan that gives AI away nor a model below its margin (nothing is written)
+            const before = await marginGuard.before(manager);
             for (const change of changes) await change.run(run);
+            const losses = await marginGuard.changeProblems(manager, before);
+            if (losses.length > 0) throw new PlanFileError(losses);
         }
         const unchanged = reviews.reduce((total, review) => total + review.unchanged, 0);
         return {
@@ -198,6 +204,8 @@ export async function applyPlanFile(file: Record<string, unknown>, parts: PlanFi
             written: options.dryRun !== true && changes.length > 0,
         };
     });
+    getMarginService().invalidate();
+    return result;
 }
 
 /** What the database sells now, with the shape of the file. */

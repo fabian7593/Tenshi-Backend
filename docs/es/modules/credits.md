@@ -278,6 +278,27 @@ Se combinan: una ruta puede tener una cuota del plan **y** un precio en crédito
 | `CREDITS.EXPIRING_SOON_DAYS` | `7` | La ventana de `expiring_soon`. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | `90` | Las ejecuciones de agente se pausan antes de pasar este porcentaje. |
 
+**Nunca a pérdida (3.1.2).** Con el módulo encendido, una llamada de IA nunca le cuesta a la plataforma más de lo que cobra. Cinco reglas que revisa el servidor:
+
+1. **Un precio por modelo, con su día.** Cada modelo de pago (todo proveedor que no sea local: Ollama, LM Studio, vLLM, un servidor compatible con OpenAI y el falso son locales y cuestan 0) necesita `AI.PRICES.<model>` con `INPUT_PER_MILLION`, `OUTPUT_PER_MILLION`, opcionalmente `CACHED_INPUT_PER_MILLION`, y `SINCE` (el día en que lo revisaste). Sin eso el arranque se detiene (`config check`). Un precio con más de `AI.MARGIN.PRICE_REVIEW_DAYS` días queda marcado para revisar.
+2. **Una tarifa guarda el margen mínimo.** Un crédito vale lo que deja el crédito más barato que se vende: el paquete activo más barato, o el plan pagado que da más créditos por dólar (otras monedas pasan por `AI.MARGIN.USD_RATES`). El margen de un modelo es `1 - costo / cobrado` para su entrada, su salida y su entrada en caché; cuenta el menor. Una tarifa (`/ai_credit_rate/add` o `edit`) que deja un modelo bajo `AI.MARGIN.MIN_PERCENT` responde `400` y dice la tarifa mínima que lo guarda. Borrar una tarifa que dejaría un modelo con otra más barata también responde `400`.
+3. **La reserva es el peor caso.** Antes de una llamada, la entrada se cuenta como sus bytes UTF-8 (un token nunca es menos de un byte) más 16 tokens por mensaje y 64 por llamada, y la salida como `max_tokens`. El cobro después de la llamada nunca se recorta a favor del cliente.
+4. **Un plan nunca regala IA.** Los créditos de un plan, gastados en el modelo más caro que no está bloqueado, cuestan como mucho `AI.MARGIN.PLAN_MAX_PERCENT` del precio de un periodo. Un plan gratis, o uno de pago único (de por vida), solo da créditos cuando todos los modelos cuestan 0. Un plan, un precio o un paquete que lo rompe responde `400`, y también `plans apply` (no escribe nada).
+5. **Sin deudas.** Un modelo sin precio, sin valor para el crédito o bajo el margen queda **bloqueado**: sus llamadas responden `503` `model_blocked`, no se reserva nada, el error va al log y los super admins reciben un aviso (`AI_MODEL_BLOCKED`, una vez por proceso). Se vuelve a usar en cuanto se arregla su tarifa o su precio.
+
+`GET /ai/margins` (solo el super admin) lo muestra todo: `credit_value_usd` y la `cheapest_source`, cada modelo con su `price`, `price_stale`, `rate`, `margin_percent`, `min_rate` y `status`, y cada plan con `max_ai_cost_usd`, `percent` y `ok`.
+
+**¿Cuál elijo? (los márgenes)**
+
+| Vendés | Configurá | Ejemplo |
+|---|---|---|
+| Solo modelos locales (Ollama) | Nada: cuestan 0, toda tarifa es margen | un asistente interno |
+| Modelos de pago, créditos en paquetes | `AI.PRICES` de cada modelo, y luego las tarifas que sugiere `GET /ai/margins` (`min_rate`) | US$ 10 por 10 000 créditos: un crédito vale US$ 0,001 |
+| Modelos de pago, créditos en el plan | Lo mismo, y planes cuyos créditos quedan bajo el 35 % del precio | Pro a US$ 29 con 14 000 créditos cuando un crédito cuesta como mucho US$ 0,0007 |
+| Un plan gratis con IA | Solo modelos locales (3.1.4 permitirá elegir los modelos de cada plan) | 5 000 créditos gratis de Ollama |
+
+Subir `MIN_PERCENT` protege más contra un proveedor que sube el precio; 30 % es el piso usual de los SaaS de IA (estándar de la industria). Los precios en otras monedas necesitan su tipo de cambio en `AI.MARGIN.USD_RATES` (`{ "CRC": 0.002 }`); si no, el valor del crédito es desconocido y los modelos de pago quedan bloqueados.
+
 **Multi-tenant.** La billetera, el ledger, las reservas y los lotes son entidades del tenant: en modo multi, `/me/credits` es la billetera de la **organización activa**, y una llamada fuera de toda organización falla cerrado («fail closed», 403). Cuando un proyecto pasa entre `single` y `multi`, `npm run tenancy:to-multi` y `tenancy:to-single` mueven la billetera con su libro, reservas y lotes entre el usuario y la organización de la que es dueño (con `to-multi --strategy=per-user` cada cliente es dueño de una organización propia, así que los registros de cada cliente van a la suya) (nunca mezclan dos billeteras; los casos ambiguos se listan, ver la [guía multi-tenant](multi-tenant.md)).
 
 ## 4. Por qué se hizo así
@@ -303,6 +324,7 @@ Se combinan: una ruta puede tener una cuota del plan **y** un precio en crédito
 - **Manipulación.** No hay `UPDATE` ni `DELETE` del ledger en el código ni una ruta PUT/PATCH/DELETE sobre él (una prueba unitaria lo busca).
 - **Filtraciones entre clientes.** Dos dueños nunca comparten créditos; en modo multi-tenant la billetera es de la organización y el filtro falla cerrado ([ADR 0018](../adr/0018-tenant-filter-fails-closed.md)).
 - **Privacidad.** La exportación tiene una sección `credits` y borrar una cuenta anonimiza la billetera; las filas del ledger no se reescriben.
+- **Vender a pérdida.** Una tarifa, un paquete o un plan que deja un modelo bajo el margen mínimo no se guarda, y un modelo que cae bajo él se bloquea (`503 model_blocked`) en vez de endeudarse (3.1.2).
 
 Errores comunes que evita: cobrar dos veces una llamada de IA después de un reintento, perder un crédito cuando el proceso muere a mitad de la llamada (la retención vence), y entregar un paquete dos veces porque tres cosas confirman un pago.
 
@@ -313,6 +335,7 @@ Errores comunes que evita: cobrar dos veces una llamada de IA después de un rei
 | `test/unit/Credits.test.ts` | `describe('The arithmetic of the credits')`: redondeo hacia arriba y tarifas en caché. `describe('The ledger is insert only')`: ningún SQL ni ruta edita el ledger. `describe('AIClient holds, settles and releases ...')`: el orden reservar, llamar, liquidar. |
 | `test/integration/Credits.test.ts` | `10 reservations at the same moment with credits for 3 give exactly 3`; `the same period twice gives its credits once`; `a refund of a pack takes back its share`; `two owners never share credits`. |
 | `test/e2e/Credits.e2e.test.ts` | `without credits the AI answers 402 and the model is never called`; `a pack confirmed by the answer, a webhook and the reconciliation gives its credits once`; `with MODULES.credits false the AI works as before`. |
+| `test/unit/AIMargins.test.ts` y `test/e2e/AIMargins.e2e.test.ts` | 3.1.2: `the value of a credit`, `the smallest rate that keeps 30 %`, `a plan never gives more AI than it pays`; de punta a punta, `a rate below the minimum margin is not saved`, `a pack that makes credits too cheap is not saved`, `a paid model without price is blocked and the super admins are told once`. |
 | `test/e2e/CreditsMulti.e2e.test.ts` | `A member of A spends the credits of A; B never sees nor spends them`. |
 | `test/e2e/CreditPackQuote.e2e.test.ts` | La cotización de un paquete y su pago con el mismo número: sin cupón, uno del 50 %, uno limitado a planes, uno que cubre todo, yenes. |
 | `test/integration/CreditActions.test.ts` | El precio de una acción (2.1p.2): la siembra nunca pisa un precio; reservar y luego cobrar con la acción en el ledger; liberado con un `500`; cobrado cuando el trabajo se hizo y la página se cerró, y guardado para el job cuando nadie responde (2.1v); apagada o en `0` es gratis; dos pedidos a la vez con créditos para uno: pasa exactamente uno; un código no declarado falla cerrado. |

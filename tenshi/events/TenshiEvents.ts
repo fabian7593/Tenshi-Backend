@@ -245,6 +245,18 @@ export interface TenshiEventMap {
     "ai_run.paused": AgentRunEventPayload & { reason: string };
     "ai_run.completed": AgentRunEventPayload & { partial: boolean };
     "ai_run.failed": AgentRunEventPayload & { error: string };
+    // 3.1.2: a model was blocked to keep the margin (each process tells it once; the super admins get a notice)
+    "ai.model_blocked": AiModelBlockedPayload;
+}
+
+/** A model that cannot be called until its price, its rate or the value of a credit leaves the minimum margin. */
+export interface AiModelBlockedPayload {
+    provider: string;
+    model: string;
+    reason: "no_price" | "no_credit_value" | "below_margin";
+    /** The margin it has now (null when it cannot be known) */
+    marginPercent: number | null;
+    context: EventContext;
 }
 
 /** What the events of a run of agents carry (ids and the name, never the input nor the output). */

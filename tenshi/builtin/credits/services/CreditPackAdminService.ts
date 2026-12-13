@@ -6,6 +6,8 @@ import { withTransaction } from "@TenshiJS/persistance/Transaction";
 import { CreditError } from "@TenshiJS/credits/CreditErrors";
 import { translationsAfter } from "@TenshiJS/i18n/Translations";
 import { PackInput } from "@TenshiJS/builtin/credits/validations/CreditValidations";
+import { marginGuard } from "@TenshiJS/ai/margin/MarginGuard";
+import { getMarginService } from "@TenshiJS/ai/margin/MarginService";
 
 /*
     The admin side of the packs of credits. Every change is one transaction and an event
@@ -33,7 +35,7 @@ export class CreditPackAdminService {
     }
 
     async create(input: PackInput, context: EventContext): Promise<number> {
-        return withTransaction(async (manager) => {
+        return this.change(async (manager) => {
             const pack = await manager.save(CreditPack, Object.assign(new CreditPack(), { is_active: true, sort_order: 0, ...input, translations: translationsAfter(null, input.translations) }));
             await eventBus.publish("credit_pack.created", { id: pack.id, changes: { ...input }, context });
             return pack.id;
@@ -42,11 +44,27 @@ export class CreditPackAdminService {
 
     /** The name, its translations, is_active and sort_order (what it sells never changes). */
     async update(id: number, input: PackInput, context: EventContext): Promise<void> {
-        await withTransaction(async (manager) => {
+        await this.change(async (manager) => {
             const pack = await this.lock(manager, id);
             await manager.save(CreditPack, Object.assign(pack, { ...input, translations: translationsAfter(pack.translations, input.translations) }));
             await eventBus.publish("credit_pack.updated", { id, changes: { ...input }, context });
         });
+    }
+
+    /**
+     * 3.1.2: a pack sells credits at its price; a cheaper credit lowers the value of every credit, so a
+     * pack that would leave a model below its margin is refused (raise the price, or the rates first).
+     */
+    private async change<T>(work: (manager: EntityManager) => Promise<T>): Promise<T> {
+        const result = await withTransaction(async (manager) => {
+            const before = await marginGuard.before(manager);
+            const value = await work(manager);
+            const problems = await marginGuard.changeProblems(manager, before);
+            if (problems.length > 0) throw new CreditError("invalid", `This pack would sell credits below their cost: ${problems.join("; ")}`);
+            return value;
+        });
+        getMarginService().invalidate();
+        return result;
     }
 
     async remove(id: number, context: EventContext): Promise<void> {

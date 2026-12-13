@@ -236,6 +236,8 @@ The rows by `day` go from the oldest; the others from the one that spent more cr
 
 Either way the dollars never leave the platform: a customer sees credits.
 
+**Never at a loss (3.1.2).** With the module `credits`, a paid model needs its price in `AI.PRICES`, a credit rate must keep `AI.MARGIN.MIN_PERCENT`, a plan may not give more AI than it pays, and a model that falls under the margin answers `503 model_blocked` (the super admins are told). `GET /ai/margins` shows the margin of every model and plan. See [AI credits](credits.md).
+
 ## 3. How it works inside
 
 **Layers of one chat call**

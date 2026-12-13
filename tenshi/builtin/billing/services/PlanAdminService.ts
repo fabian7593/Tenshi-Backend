@@ -4,6 +4,8 @@ import { PlanPrice } from "@TenshiJS/entity/PlanPrice";
 import { EventContext } from "@TenshiJS/events/TenshiEvents";
 import { eventBus } from "@TenshiJS/events/EventBus";
 import { withTransaction } from "@TenshiJS/persistance/Transaction";
+import { marginGuard } from "@TenshiJS/ai/margin/MarginGuard";
+import { getMarginService } from "@TenshiJS/ai/margin/MarginService";
 import { bumpStamp } from "@TenshiJS/cache/VersionStamps";
 import { getPlanCatalog } from "@TenshiJS/billing/PlanCatalog";
 import { isModuleLoaded } from "@TenshiJS/modules/ModuleRegistry";
@@ -56,14 +58,23 @@ export class PlanAdminService {
         return isModuleLoaded("payments") && (await manager.query("SELECT id FROM payments WHERE price_id = ? LIMIT 1", [id])).length > 0;
     }
 
-    /** Runs [work] in one transaction that moves the stamp "plans"; the cache of this process is emptied after the commit. */
-    private async change<T>(work: (manager: EntityManager) => Promise<T>): Promise<T> {
+    /**
+     * Runs [work] in one transaction that moves the stamp "plans"; the cache of this process is emptied after the commit.
+     * 3.1.2: before the commit, a change that would make a plan give away AI (or a model lose its margin) is refused;
+     * [work] says which plan it touched (touch), so a plan that was already wrong must be fixed when it is edited.
+     */
+    private async change<T>(work: (manager: EntityManager, touch: (planId: number) => void) => Promise<T>): Promise<T> {
         const result = await withTransaction(async (manager) => {
-            const value = await work(manager);
+            const before = await marginGuard.before(manager);
+            let touched: number | null = null;
+            const value = await work(manager, planId => { touched = planId; });
+            const problems = await marginGuard.changeProblems(manager, before, touched);
+            if (problems.length > 0) throw new BillingRuleError("invalid", `This change would sell AI at a loss: ${problems.join("; ")}`);
             await bumpStamp("plans", manager);
             return value;
         });
         getPlanCatalog().invalidate();
+        getMarginService().invalidate();
         return result;
     }
 
@@ -91,7 +102,8 @@ export class PlanAdminService {
 
     /** Changes the fields of a plan (a plan has no money: it can always be edited; its prices cannot once used). */
     async updatePlan(id: number, input: PlanInput, context: EventContext): Promise<void> {
-        await this.change(async (manager) => {
+        await this.change(async (manager, touch) => {
+            touch(id);
             const plan = await this.lockPlan(manager, id);
             const changes: Record<string, unknown> = {};
             const set = (field: keyof Plan, value: unknown) => {
@@ -170,8 +182,9 @@ export class PlanAdminService {
     //*************************************** */
 
     async createPrice(input: PriceInput, context: EventContext): Promise<number> {
-        return this.change(async (manager) => {
+        return this.change(async (manager, touch) => {
             const plan = await this.lockPlan(manager, input.planId as number);
+            touch(plan.id);
             if (plan.status === "archived") throw new BillingRuleError("invalid", "The plan is archived: it takes no new prices");
             const price = await manager.save(PlanPrice, Object.assign(new PlanPrice(), this.priceColumns(input), { plan_id: plan.id, status: "active" }));
             await eventBus.publish("plan_price.created", { id: price.id, planId: plan.id, planCode: plan.code, changes: this.priceColumns(input), context });
@@ -181,7 +194,7 @@ export class PlanAdminService {
 
     /** Only a price nobody used yet; a used one answers 409 (archive it and create another). */
     async updatePrice(id: number, input: PriceInput, context: EventContext): Promise<void> {
-        await this.change(async (manager) => {
+        await this.change(async (manager, touch) => {
             const price = await this.lockPrice(manager, id);
             if (await this.priceInUse(manager, id)) {
                 throw new BillingRuleError("in_use",
@@ -189,6 +202,7 @@ export class PlanAdminService {
             }
             if (price.status === "archived") throw new BillingRuleError("invalid", "An archived price is not edited: create a new one");
             const plan = await this.lockPlan(manager, price.plan_id);
+            touch(plan.id);
             await manager.save(PlanPrice, Object.assign(price, this.priceColumns(input)));
             await eventBus.publish("plan_price.updated", { id, planId: plan.id, planCode: plan.code, changes: this.priceColumns(input), context });
         });

@@ -32,7 +32,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | embeddings | optional | vector, queue | 2 | 2 |
 | semantic | optional | vector | 3 | 1 |
 | prompts | optional | - | 13 | 2 |
-| ai | optional | - | 13 | 5 |
+| ai | optional | - | 14 | 5 |
 | rag | optional | queue | 6 | 2 |
 | uploads | optional, on by default | document, queue | 17 | 3 |
 | openapi | optional, on by default | - | 3 | 0 |
@@ -293,7 +293,7 @@ Notifications and the notifications of each user
 - routers: NotificationRoutes.ts, UserNotificationRoutes.ts
 - controllers: NotificationController.ts, UserNotificationController.ts
 - tests: test/unit/NotificationUtils.test.ts, test/e2e/ModulesReview.e2e.test.ts
-- events: organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.domain_failed, organization.domain_verified, organization.plan_fit_enforced, organization.reactivated, organization.suspended, payment.refunded, payment_method.backup_charged, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.renewal_due, subscription.renewal_failed, subscription.renewed, subscription.resumed, subscription.trial_ending, user.registered
+- events: ai.model_blocked, organization.closed, organization.closing_canceled, organization.closing_scheduled, organization.domain_failed, organization.domain_verified, organization.plan_fit_enforced, organization.reactivated, organization.suspended, payment.refunded, payment_method.backup_charged, subscription.activated, subscription.canceled, subscription.changed, subscription.expired, subscription.renewal_due, subscription.renewal_failed, subscription.renewed, subscription.resumed, subscription.trial_ending, user.registered
 - tables: notifications, user_notifications
 - routes (who may call them):
   - POST /Notification/add [notification.create]
@@ -701,6 +701,7 @@ Chat, structured output, embeddings, agents and RAG
   - POST /ai/chat [role:AI]
   - GET /ai/conversations/{id} [role:AI]
   - POST /ai/embed [role:AI]
+  - GET /ai/margins [role:AI]
   - GET /ai/runs [role:AI]
   - POST /ai/runs [role:AI]
   - GET /ai/runs/{id} [role:AI]

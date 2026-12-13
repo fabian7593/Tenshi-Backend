@@ -1203,6 +1203,7 @@
         }
       ],
       "events": [
+        "ai.model_blocked",
         "organization.closed",
         "organization.closing_canceled",
         "organization.closing_scheduled",
@@ -2672,6 +2673,11 @@
         {
           "method": "POST",
           "path": "/ai/embed",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/margins",
           "access": "role:AI"
         },
         {

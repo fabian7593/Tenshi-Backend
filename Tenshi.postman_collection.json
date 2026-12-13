@@ -1895,6 +1895,36 @@
           "response": []
         },
         {
+          "name": "The margins of the AI: what a credit brings, the margin of each model and the AI cost of each plan (the platform)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/margins",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "margins"
+              ]
+            },
+            "description": "Only the super admin (403 for anybody else); 409 while the module credits is off. A credit is worth what the cheapest credit sold brings (a pack, or the paid plan that gives the most credits per dollar). A model is blocked (its calls answer 503 model_blocked) when it is paid and has no price in AI.PRICES, when the value of a credit is unknown, or when its rate leaves less than AI.MARGIN.MIN_PERCENT; min_rate is the smallest rate that keeps it. A plan is ok when its credits, all spent in the most expensive model that is not blocked, cost at most AI.MARGIN.PLAN_MAX_PERCENT of the price of a period. Added in 3.1.2."
+          },
+          "response": []
+        },
+        {
           "name": "My runs of agents, the newest first",
           "request": {
             "method": "GET",

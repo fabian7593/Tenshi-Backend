@@ -633,6 +633,12 @@ Mira [IA y agentes](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 | `AI.MAX_CONCURRENCY` | número | `4` | live | — | Llamadas en vuelo a un proveedor, por proceso. |
 | `AI.PRICES.<model>.INPUT_PER_MILLION` | número | `{}` (los modelos desconocidos cuestan 0) | live | — | Dólares estadounidenses por millón de tokens de entrada, para la columna `cost` de `ai_usage`. |
 | `AI.PRICES.<model>.OUTPUT_PER_MILLION` | número | — | live | — | Dólares estadounidenses por millón de tokens de salida. |
+| `AI.PRICES.<model>.CACHED_INPUT_PER_MILLION` | número | — (el precio de entrada) | live | — | Dólares estadounidenses por millón de tokens de entrada en caché. |
+| `AI.PRICES.<model>.SINCE` | `YYYY-MM-DD` | — | live | — | El día en que se revisó el precio; con más de `AI.MARGIN.PRICE_REVIEW_DAYS` días queda marcado para revisar en `GET /ai/margins`. Con el módulo `credits`, cada modelo de pago necesita su entrada en `AI.PRICES` o el arranque se detiene. |
+| `AI.MARGIN.MIN_PERCENT` | número 0–95 | `30` | live | — | El margen mínimo que puede dejar una tarifa de créditos (3.1.2): una tarifa menor no se guarda, y un modelo bajo él se bloquea (`503 model_blocked`). Ver [créditos](modules/credits.md). |
+| `AI.MARGIN.PLAN_MAX_PERCENT` | número 1–100 | `35` | live | — | Lo máximo que pueden costar los créditos de IA de un plan, como porcentaje del precio de un periodo. |
+| `AI.MARGIN.PRICE_REVIEW_DAYS` | número 0–3650 | `90` | live | — | Después de estos días un precio queda marcado para revisar (`0`: nunca). |
+| `AI.MARGIN.USD_RATES` | objeto | `{}` | live | — | Dólares estadounidenses de una unidad de cada otra moneda de paquetes y planes (`{ "CRC": 0.002 }`); una moneda sin tipo de cambio deja desconocido el valor del crédito. |
 | `AI.USAGE.PERSIST` | booleano | `true` | live | — | Escribe una fila de `ai_usage` por llamada (tokens, créditos, costo, latencia, empresa; nunca el prompt). |
 | `AI.USAGE.CUSTOMERS_SEE` | `tiers` \| `models` | `tiers` | live | — | Qué ven los clientes de su uso de IA: `tiers` solo el perfil; `models` también el proveedor y el modelo. El costo en dólares es solo de la plataforma. Otro valor detiene el arranque (`config check`). Ver [IA y agentes](modules/ai-and-agents.md). |
 | `AI.RATE_LIMIT.ENABLED` | booleano | `true` | live | — | Límite de las rutas `/ai` por persona, además de `SERVER.RATE_LIMIT`. |

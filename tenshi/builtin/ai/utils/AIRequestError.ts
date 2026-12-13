@@ -29,6 +29,11 @@ export class AIRequestError extends Error {
         return new AIRequestError(ConstStatusJson.NOT_FOUND, `${what} not found`);
     }
 
+    /** It cannot be done in the state the platform is in (409). */
+    static conflict(message: string): AIRequestError {
+        return new AIRequestError(ConstStatusJson.CONFLICT, message);
+    }
+
     /** The user is known but may not read or do this (403). */
     static forbidden(message: string): AIRequestError {
         return new AIRequestError(ConstStatusJson.FORBIDDEN, message);

@@ -7,6 +7,7 @@ import UserNotificationRoutes from "@TenshiJS/builtin/notification/routers/UserN
 import { registerWelcomeNotification } from "@TenshiJS/builtin/notification/subscribers/WelcomeNotificationSubscriber";
 import { registerOrganizationClosingNotices } from "@TenshiJS/builtin/notification/subscribers/OrganizationClosingNotices";
 import { registerOrganizationSuspensionNotices } from "@TenshiJS/builtin/notification/subscribers/OrganizationSuspensionNotices";
+import { registerAiMarginNotices } from "@TenshiJS/builtin/notification/subscribers/AiMarginNotices";
 import { registerBillingNotices } from "@TenshiJS/builtin/notification/subscribers/BillingNotices";
 import { registerPlanFitNotices } from "@TenshiJS/builtin/notification/subscribers/PlanFitNotices";
 import { registerCustomDomainNotices } from "@TenshiJS/builtin/notification/subscribers/CustomDomainNotices";
@@ -29,6 +30,7 @@ export const notificationModule = defineModule({
         registerWelcomeNotification(bus);
         registerOrganizationClosingNotices(bus);
         registerOrganizationSuspensionNotices(bus);
+        registerAiMarginNotices(bus);
         registerBillingNotices(bus);
         registerPlanFitNotices(bus);
         registerCustomDomainNotices(bus);

@@ -1,4 +1,5 @@
-import { AICreditsError } from "tenshi/ai/AIErrors";
+import { AICreditsError, AIError } from "tenshi/ai/AIErrors";
+import { getMarginService, MarginService } from "tenshi/ai/margin/MarginService";
 import type { AIToolContext } from "tenshi/ai/tools/ToolLoop";
 import { AICallEstimate, AICreditBalance, AICreditHold, IAICreditMeter } from "tenshi/ai/usage/CreditMeter";
 import { isModuleActive } from "tenshi/modules/ModuleRegistry";
@@ -6,6 +7,7 @@ import { CreditService } from "tenshi/credits/CreditService";
 import { creditOwnerOf } from "tenshi/credits/CreditOwner";
 import { CreditError } from "tenshi/credits/CreditErrors";
 import { creditsOf } from "tenshi/credits/CreditMath";
+import { insertLogBackend } from "tenshi/utils/logsUtils";
 
 /*
     The meter of the AI calls with the wallets of the database (; the module credits sets
@@ -20,15 +22,26 @@ import { creditsOf } from "tenshi/credits/CreditMath";
     While the module credits is off, a call without an owner (the system), or a model whose rate
     is 0, needs no credits (null: the call runs as before).
 
+    3.1.2 "never at a loss": the estimate is the worst case (every input byte a token, the output at
+    its max_tokens), so the real usage never passes the hold and the charge is never cut. A model the
+    margins block (tenshi/ai/margin) is refused before anything is held: AIError "model_blocked" (503),
+    also for the calls of the system, which spend the money of the platform too.
+
     F1, the runs of agents: settle tells the call context what was charged (context.onCredits, the
     credits of each step), balanceOf answers the credits of the owner (POST /ai/runs/:id/continue
     answers 402 with them when none are left) and releaseRun frees what a run that ended still holds.
 */
 export class DatabaseCreditMeter implements IAICreditMeter {
-    constructor(private readonly credits: CreditService) {}
+    constructor(private readonly credits: CreditService,
+                private readonly margins: Pick<MarginService, "statusOf"> = getMarginService()) {}
 
     async reserve(estimate: AICallEstimate, context: AIToolContext): Promise<AICreditHold | null> {
         if (!isModuleActive("credits")) return null;
+        const status = await this.margins.statusOf(estimate.provider, estimate.model);
+        if (status.blocked) {
+            throw new AIError("model_blocked", `The AI model ${estimate.provider}/${estimate.model} is paused to keep the margin (${status.reason}): ` +
+                "the platform has to check its price or its credit rate. Nothing was sent to the model.", { provider: estimate.provider });
+        }
         const owner = creditOwnerOf(context.userId ?? null);
         if (owner === null) return null;
         const amount = creditsOf(await this.credits.repository.rateFor(estimate.provider, estimate.model), estimate);
@@ -39,6 +52,11 @@ export class DatabaseCreditMeter implements IAICreditMeter {
         return {
             settle: async (outcome) => {
                 const used = creditsOf(await this.credits.repository.rateFor(outcome.provider, outcome.model), outcome.usage);
+                if (used > amount) {
+                    // The worst case is a ceiling: a provider that passed it (more output than max_tokens) is worth knowing
+                    void insertLogBackend("settle", "DatabaseCreditMeter", `The call used ${used} credits and ${amount} were held ` +
+                        `(${outcome.provider}/${outcome.model}): what passes the hold is charged only while there are credits`, null, "ERROR", null, null).catch(() => undefined);
+                }
                 const charged = await this.credits.settle(reservation.id, used, `${estimate.operation} ${outcome.provider}/${outcome.model}`,
                     outcome.usageId === null ? null : `ai_usage:${outcome.usageId}`);
                 // A run adds the credits of each call to its step

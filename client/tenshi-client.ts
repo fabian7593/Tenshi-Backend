@@ -1443,6 +1443,11 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/embed", options);
     }
 
+    /** The margins of the AI: what a credit brings, the margin of each model and the AI cost of each plan (the platform) */
+    getAiMargins(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/margins");
+    }
+
     /** My runs of agents, the newest first */
     getAiRuns(options?: { query?: { status?: string; page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/runs", options);

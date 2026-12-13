@@ -631,6 +631,12 @@ See [AI and agents](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 | `AI.MAX_CONCURRENCY` | number | `4` | live | — | Calls in flight to one provider, per process. |
 | `AI.PRICES.<model>.INPUT_PER_MILLION` | number | `{}` (unknown models cost 0) | live | — | US dollars per million input tokens, for the `cost` column of `ai_usage`. |
 | `AI.PRICES.<model>.OUTPUT_PER_MILLION` | number | — | live | — | US dollars per million output tokens. |
+| `AI.PRICES.<model>.CACHED_INPUT_PER_MILLION` | number | — (the input price) | live | — | US dollars per million cached input tokens. |
+| `AI.PRICES.<model>.SINCE` | `YYYY-MM-DD` | — | live | — | The day the price was checked; older than `AI.MARGIN.PRICE_REVIEW_DAYS` it is marked to review in `GET /ai/margins`. With the module `credits`, every paid model needs its `AI.PRICES` entry or the start stops. |
+| `AI.MARGIN.MIN_PERCENT` | number 0–95 | `30` | live | — | The smallest margin a credit rate may leave (3.1.2): a lower rate is not saved, and a model under it is blocked (`503 model_blocked`). See [credits](modules/credits.md). |
+| `AI.MARGIN.PLAN_MAX_PERCENT` | number 1–100 | `35` | live | — | The most the AI credits of a plan may cost, as a percent of the price of one period. |
+| `AI.MARGIN.PRICE_REVIEW_DAYS` | number 0–3650 | `90` | live | — | After these days a price is marked to review (`0`: never). |
+| `AI.MARGIN.USD_RATES` | object | `{}` | live | — | US dollars of one unit of each other currency of packs and plans (`{ "CRC": 0.002 }`); a currency without rate leaves the value of a credit unknown. |
 | `AI.USAGE.PERSIST` | boolean | `true` | live | — | Write one `ai_usage` row per call (tokens, credits, cost, latency, organization; never the prompt). |
 | `AI.USAGE.CUSTOMERS_SEE` | `tiers` \| `models` | `tiers` | live | — | What the customers see of their AI usage: `tiers` only the profile; `models` also the provider and the model. The cost in dollars is only for the platform. Another value stops the start (`config check`). See [AI and agents](modules/ai-and-agents.md). |
 | `AI.RATE_LIMIT.ENABLED` | boolean | `true` | live | — | Limit of the `/ai` routes per user, on top of `SERVER.RATE_LIMIT`. |

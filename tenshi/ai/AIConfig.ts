@@ -124,5 +124,65 @@ export function aiConfigProblems(ai: AIConfig): string[] {
     if (!(AI_USAGE_VISIBILITIES as readonly string[]).includes(ai.USAGE.CUSTOMERS_SEE)) {
         problems.push(`AI.USAGE.CUSTOMERS_SEE must be one of ${AI_USAGE_VISIBILITIES.join(", ")} (it is "${ai.USAGE.CUSTOMERS_SEE}")`);
     }
+    return [...problems, ...marginConfigProblems(ai)];
+}
+
+/** 3.1.2: the numbers of AI.MARGIN and AI.PRICES must be real (a typo never lowers a margin without a word). */
+function marginConfigProblems(ai: AIConfig): string[] {
+    const problems: string[] = [];
+    const margin = ai.MARGIN;
+    const between = (value: number, min: number, max: number) => Number.isFinite(value) && value >= min && value <= max;
+    if (!between(margin.MIN_PERCENT, 0, 95)) problems.push(`AI.MARGIN.MIN_PERCENT must be a number from 0 to 95 (it is ${margin.MIN_PERCENT})`);
+    if (!between(margin.PLAN_MAX_PERCENT, 1, 100)) problems.push(`AI.MARGIN.PLAN_MAX_PERCENT must be a number from 1 to 100 (it is ${margin.PLAN_MAX_PERCENT})`);
+    if (!between(margin.PRICE_REVIEW_DAYS, 0, 3650)) problems.push(`AI.MARGIN.PRICE_REVIEW_DAYS must be a number of days from 0 to 3650 (it is ${margin.PRICE_REVIEW_DAYS})`);
+    for (const [currency, rate] of Object.entries(margin.USD_RATES)) {
+        if (!/^[A-Z]{3}$/.test(currency) || !(Number.isFinite(rate) && rate > 0)) {
+            problems.push(`AI.MARGIN.USD_RATES.${currency} must be the US dollars of one unit of a currency of 3 letters, more than 0 (it is ${rate})`);
+        }
+    }
+    for (const [model, price] of Object.entries(ai.PRICES ?? {})) {
+        for (const key of ["INPUT_PER_MILLION", "OUTPUT_PER_MILLION", "CACHED_INPUT_PER_MILLION"] as const) {
+            const value = (price as any)?.[key];
+            if (key === "CACHED_INPUT_PER_MILLION" && value === undefined) continue;
+            if (!(Number.isFinite(Number(value)) && Number(value) >= 0)) problems.push(`AI.PRICES.${model}.${key} must be a number of US dollars, 0 or more (it is ${value})`);
+        }
+        const since = (price as any)?.SINCE;
+        if (since !== undefined && !isDay(String(since))) problems.push(`AI.PRICES.${model}.SINCE must be a day written YYYY-MM-DD (it is "${since}")`);
+    }
     return problems;
+}
+
+/** Whether [text] is a real day written YYYY-MM-DD. */
+function isDay(text: string): boolean {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+    const date = new Date(`${text}T00:00:00Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
+}
+
+/** Whether a provider runs on a server of the project (it needs no key): its models cost nothing unless AI.PRICES says otherwise. */
+export function isLocalProvider(provider: string): boolean {
+    return KEYLESS_PROVIDERS.has(provider);
+}
+
+/** Every provider and model the profiles use (the chat model and the embeddings model of each), without repeats. */
+export function configuredModels(ai: AIConfig): Array<{ provider: string; model: string }> {
+    const seen = new Map<string, { provider: string; model: string }>();
+    for (const name of [DEFAULT_PROFILE, ...Object.keys(ai.PROFILES ?? {})]) {
+        const profile = resolveAIProfile(ai, name);
+        for (const model of [profile.model, profile.embeddingModel]) {
+            if (model !== "") seen.set(`${profile.provider}/${model}`, { provider: profile.provider, model });
+        }
+    }
+    return [...seen.values()];
+}
+
+/**
+ * 3.1.2, with the module credits on: every model of a provider that is paid needs its price in
+ * AI.PRICES (without it, its cost is unknown and the margin cannot be kept).
+ */
+export function paidModelProblems(ai: AIConfig): string[] {
+    return configuredModels(ai)
+        .filter(entry => !isLocalProvider(entry.provider) && ai.PRICES?.[entry.model] === undefined)
+        .map(entry => `AI.PRICES.${entry.model} is missing: ${entry.provider}/${entry.model} is paid and the module credits needs its price to keep the margin ` +
+                      "(INPUT_PER_MILLION, OUTPUT_PER_MILLION in US dollars, and SINCE, the day it was checked)");
 }

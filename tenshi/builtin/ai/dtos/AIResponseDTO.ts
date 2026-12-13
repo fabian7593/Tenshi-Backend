@@ -9,6 +9,8 @@ import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { AiMessage } from "@TenshiJS/ai/entities/AiMessage";
 import { AiUsage } from "@TenshiJS/ai/entities/AiUsage";
 import { UsageSummaryRow, UsageTotals } from "@TenshiJS/ai/usage/UsageRepository";
+import { MarginReport } from "@TenshiJS/ai/margin/MarginService";
+import { CreditRate } from "@TenshiJS/credits/CreditMath";
 
 /*
     What the AI routes answer (snake_case, like the rest of the API). Only these fields leave the
@@ -149,4 +151,43 @@ export function totalsToResponse(totals: UsageTotals, view: UsageView) {
 /** One group of GET /ai/usage/summary: its key, a readable label when it has one, and its totals. */
 export function summaryRowToResponse(row: UsageSummaryRow, label: string | null, view: UsageView) {
     return { key: row.key, label, ...totalsToResponse(row, view) };
+}
+
+const roundTo = (value: number, decimals: number) => Math.round(value * 10 ** decimals) / 10 ** decimals;
+const rateToResponse = (rate: CreditRate | null) => rate === null ? null : {
+    input_per_million: rate.inputPerMillion, output_per_million: rate.outputPerMillion, cached_input_per_million: rate.cachedInputPerMillion,
+};
+
+/** GET /ai/margins (3.1.2, the platform): the value of a credit, each model with its margin and each plan with its AI cost. */
+export function marginReportToResponse(report: MarginReport) {
+    return {
+        credit_value_usd: report.creditValue.usdPerCredit,
+        cheapest_source: report.creditValue.cheapest === null ? null
+            : { kind: report.creditValue.cheapest.kind, id: report.creditValue.cheapest.id, name: report.creditValue.cheapest.name },
+        unconverted_currencies: report.creditValue.unconverted,
+        min_margin_percent: report.minPercent,
+        plan_max_percent: report.planMaxPercent,
+        worst_usd_per_credit: roundTo(report.worstUsdPerCredit, 8),
+        models: report.models.map(model => ({
+            provider: model.provider,
+            model: model.model,
+            local: model.local,
+            price: model.price === null ? null : {
+                input_per_million: model.price.inputPerMillion, output_per_million: model.price.outputPerMillion,
+                cached_input_per_million: model.price.cachedInputPerMillion, since: model.price.since,
+            },
+            price_stale: model.stale,
+            rate: rateToResponse(model.rate),
+            rate_source: model.rateSource,
+            margin_percent: model.margin === null ? null : roundTo(model.margin * 100, 1),
+            min_rate: rateToResponse(model.minRate),
+            status: model.blocked ? "blocked" : "active",
+            reason: model.reason,
+        })),
+        plans: report.plans.map(plan => ({
+            plan_id: plan.planId, code: plan.code, name: plan.name, price_id: plan.priceId, currency: plan.currency,
+            lifetime: plan.lifetime, price_usd: plan.priceUsd === null ? null : roundTo(plan.priceUsd, 2), credits: plan.credits,
+            max_ai_cost_usd: roundTo(plan.maxAiCostUsd, 4), percent: plan.percent === null ? null : roundTo(plan.percent, 1), ok: plan.ok,
+        })),
+    };
 }

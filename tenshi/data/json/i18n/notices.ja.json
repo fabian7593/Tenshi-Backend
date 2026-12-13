@@ -125,5 +125,9 @@
     "backupCharged.message": "{plan} プランの {principal} への請求が拒否されたため、{backup} で支払われました。次回の更新が通るように、メインの支払い方法を更新してください。",
     "backupCharged.short": "メインのカードが拒否され、予備のカードで支払われました",
     "backupCharged.principalCard": "メインのカード",
-    "backupCharged.backupCard": "予備のカード"
+    "backupCharged.backupCard": "予備のカード",
+    "marginBlocked.subject": "AIモデル {model} を一時停止しました",
+    "marginBlocked.below_margin": "{model} の利益率は現在 {margin} % で、最低ラインは {minimum} % です。プロバイダーの値上げ、またはより安いクレジットの販売が原因の可能性があります。クレジット料金（クレジット > AI料金）を上げるか価格を確認するまで、誰も使えません。",
+    "marginBlocked.no_price": "{model} は AI.PRICES に価格がないため、コストが不明です。100万トークンあたりの価格と確認日を追加するまで、誰も使えません。",
+    "marginBlocked.no_credit_value": "{model} は有料モデルですが、クレジットの価値が不明です。まだクレジットが販売されていないか、AI.MARGIN.USD_RATES のない通貨のパックやプランがあります。有料のパックかプランを用意し、すべての通貨にレートを設定するまで、誰も使えません。"
 }

@@ -7,7 +7,7 @@ import { FakeProvider } from '@TenshiJS/ai/providers/FakeProvider';
 import { OpenAICompatibleProvider } from '@TenshiJS/ai/providers/OpenAICompatibleProvider';
 import { usageOf } from '@TenshiJS/ai/AITypes';
 import { MemoryUsageRecorder } from '@TenshiJS/ai/usage/UsageRecorder';
-import { AICallEstimate, AICallOutcome, estimateInputTokens, IAICreditMeter, useCreditMeter } from '@TenshiJS/ai/usage/CreditMeter';
+import { AICallEstimate, AICallOutcome, worstCaseInputTokens, IAICreditMeter, useCreditMeter } from '@TenshiJS/ai/usage/CreditMeter';
 import { creditsOf, refundShare, takePlan } from '@TenshiJS/credits/CreditMath';
 import { CreditError } from '@TenshiJS/credits/CreditErrors';
 import { creditOwnerOf, organizationOwner, ownerOfPayment, ownerOfPeriod, userOwner } from '@TenshiJS/credits/CreditOwner';
@@ -77,9 +77,14 @@ describe('The arithmetic of the credits', () => {
         expect(takePlan(lots, 500)).toEqual([{ id: 1, take: 30 }, { id: 2, take: 50 }, { id: 3, take: 100 }]);
     });
 
-    it('estimates the input tokens on the safe side (3 characters per token)', () => {
-        expect(estimateInputTokens(0)).toBe(0);
-        expect(estimateInputTokens(7)).toBe(3);
+    it('3.1.2: holds the worst case of the input, one token per byte of UTF-8 plus the frame (any language)', () => {
+        expect(worstCaseInputTokens([], 0)).toBe(0);
+        // 7 bytes, one message: 7 + 16 + 64
+        expect(worstCaseInputTokens(['refunds'])).toBe(87);
+        // Chinese is 3 bytes a character and emoji 4: the ceiling grows with them, so a long text in Chinese is never held short
+        expect(worstCaseInputTokens(['退款政策'])).toBe(12 + 16 + 64);
+        expect(worstCaseInputTokens(['🙂'])).toBe(4 + 16 + 64);
+        expect(worstCaseInputTokens(['a', 'b'], 3)).toBe(2 + 48 + 64);
     });
 });
 
@@ -193,7 +198,8 @@ describe('AIClient holds, settles and releases the credits of every model call',
         useCreditMeter(meter);
         const fake = new FakeProvider({ dimensions: 4 });
         await new AIClient(fake, { profile: 'embeddings' }).embed(['abcdef', 'ghi'], context);
-        expect(meter.estimates[0]).toEqual({ operation: 'embed', provider: 'fake', model: 'fake-hashing-embeddings', inputTokens: 3, outputTokens: 0 });
+        // 3.1.2 the worst case: 9 bytes, two texts (16 each) and the call (64)
+        expect(meter.estimates[0]).toEqual({ operation: 'embed', provider: 'fake', model: 'fake-hashing-embeddings', inputTokens: 105, outputTokens: 0 });
         // The recorder of the client gives no id: the settle says so
         expect(meter.settled[0].usageId).toBeNull();
 
@@ -229,7 +235,8 @@ describe('The cached input tokens reported by the provider', () => {
 
 describe('The meter of the database', () => {
     const service = new CreditService();
-    const meter = new DatabaseCreditMeter(service);
+    let blocked: { blocked: boolean; reason: any } = { blocked: false, reason: null };
+    const meter = new DatabaseCreditMeter(service, { statusOf: async () => blocked });
     const estimate: AICallEstimate = { operation: 'chat', provider: 'fake', model: 'fake-chat', inputTokens: 1000, outputTokens: 250 };
 
     it('needs nothing while the module is off, for the system, or for a model whose rate is 0', async () => {
@@ -264,6 +271,19 @@ describe('The meter of the database', () => {
         await expect(meter.reserve(estimate, { purpose: 'chat', userId: 'u1' })).rejects.toBeInstanceOf(AICreditsError);
         jest.spyOn(service, 'reserve').mockRejectedValueOnce(new Error('db down'));
         await expect(meter.reserve(estimate, { purpose: 'chat', userId: 'u1' })).rejects.toThrow('db down');
+    });
+
+    it('3.1.2: a model the margins block is refused before anything is held, also for the system', async () => {
+        config.MODULES.credits = true;
+        const reserve = jest.spyOn(service, 'reserve');
+        blocked = { blocked: true, reason: 'below_margin' };
+        try {
+            await expect(meter.reserve(estimate, { purpose: 'chat', userId: 'u1' })).rejects.toMatchObject({ code: 'model_blocked' });
+            await expect(meter.reserve(estimate, { purpose: 'chat' })).rejects.toMatchObject({ code: 'model_blocked' });
+            expect(reserve).not.toHaveBeenCalled();
+        } finally {
+            blocked = { blocked: false, reason: null };
+        }
     });
 });
 

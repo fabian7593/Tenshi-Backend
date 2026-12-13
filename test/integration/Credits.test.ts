@@ -152,13 +152,14 @@ describeWithDb('AI credits in MariaDB (wallet, insert-only ledger, reservations,
     it('an AI call is charged what it used (its ai_usage row) and frees the rest; a failure frees everything; not enough credits: no call', async () => {
         useCreditMeter(new DatabaseCreditMeter(credits));
         const who = owner('ai');
-        await give(who, 50);
+        // 3.1.2: the hold is the worst case (124 here: 34 bytes, 16 for the message, 64 for the call and 10 of output)
+        await give(who, 200);
         const fake = new FakeProvider({ model: MODEL, replies: [{ text: 'ok', usage: { inputTokens: 3, outputTokens: 2 } }, { error: new AIError('timeout', 'slow') }] });
         const client = new AIClient(fake, { profile: 'x', recorder: new DatabaseUsageRecorder(), maxOutputTokens: 10 });
         await client.chat({ messages: [{ role: 'user', content: 'hi' }] }, { purpose: 'chat', userId: who.id });
         const used = await walletOf(who);
-        expect(used.wallet).toEqual(expect.objectContaining({ balance: 45, reserved: 0 }));
-        expect(used.types).toEqual(['grant 50', expect.stringMatching(/^reserve -\d+$/), expect.stringMatching(/^release \d+$/), 'consume -5']);
+        expect(used.wallet).toEqual(expect.objectContaining({ balance: 195, reserved: 0 }));
+        expect(used.types).toEqual(['grant 200', expect.stringMatching(/^reserve -\d+$/), expect.stringMatching(/^release \d+$/), 'consume -5']);
         const consume = used.rows[3];
         expect(consume.reason).toBe(`chat fake/${MODEL}`);
         const usageId = Number(String(consume.reference).replace('ai_usage:', ''));
@@ -166,7 +167,7 @@ describeWithDb('AI credits in MariaDB (wallet, insert-only ledger, reservations,
 
         await expect(client.chat({ messages: [{ role: 'user', content: 'hi' }] }, { purpose: 'chat', userId: who.id })).rejects.toThrow('slow');
         const failed = await walletOf(who);
-        expect(failed.wallet).toEqual(expect.objectContaining({ balance: 45, reserved: 0 }));
+        expect(failed.wallet).toEqual(expect.objectContaining({ balance: 195, reserved: 0 }));
         expect(failed.types.slice(-2)).toEqual([expect.stringMatching(/^reserve /), expect.stringMatching(/^release /)]);
 
         const poor = new FakeProvider({ model: MODEL });

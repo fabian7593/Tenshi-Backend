@@ -31,7 +31,7 @@ export { extractJson } from "tenshi/ai/json/extractJson";
 export type { AITool, ApprovalHook, ToolLoopOptions, ToolLoopResult, ToolLoopState, ToolDecision } from "tenshi/ai/tools/ToolLoop";
 export { DatabaseUsageRecorder, MemoryUsageRecorder, NoopUsageRecorder, costOf } from "tenshi/ai/usage/UsageRecorder";
 export type { IAIUsageRecorder, AIUsageEntry } from "tenshi/ai/usage/UsageRecorder";
-export { useCreditMeter, currentCreditMeter, estimateInputTokens } from "tenshi/ai/usage/CreditMeter";
+export { useCreditMeter, currentCreditMeter, worstCaseInputTokens } from "tenshi/ai/usage/CreditMeter";
 export type { IAICreditMeter, AICreditHold, AICallEstimate, AICallOutcome, AICreditBalance } from "tenshi/ai/usage/CreditMeter";
 
 export { chunkText } from "tenshi/ai/rag/TextChunker";

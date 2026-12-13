@@ -375,10 +375,11 @@ describeWithDb('Runs of agents in MariaDB (queue, checkpoints, leases, budget, w
         const who = userOwner(userOf('planned'));
         await ds.query("INSERT INTO subscriptions (user_id, plan_code, status, current_owner, current_period_start, current_period_end) VALUES (?, ?, 'active', ?, ?, ?)",
             [who.id, `pause-${run}`, who.id, new Date(), new Date(Date.now() + 86_400_000)]);
-        await give(who, 1000);
+        await give(who, 2000);
         const name = define('planned', async (o) => (await o.pipeline([{ agent: agent('one') }, { agent: agent('two') }], 'x')).pop().text);
         fake.reply(used('1'));
-        // AI.CREDITS.PAUSE_AT_PERCENT is 90; the plan says 20: after 200 of 1000 the next call would pass it
+        // AI.CREDITS.PAUSE_AT_PERCENT is 90; the plan says 20 (400 of 2000): the first call fits, and after its 200 the
+        // worst case of the next one (its bytes, 16 per message, 64 per call and its max_tokens) would pass it
         const paused = await drain((await start('planned', name)).run.id);
         expect(paused).toEqual(expect.objectContaining({ status: 'paused', pause_reason: 'budget' }));
         expect(JSON.parse(paused.pause_detail!).percent).toBe(20);

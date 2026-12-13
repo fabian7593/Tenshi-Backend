@@ -20,6 +20,7 @@ export type AIErrorCode =
     | "limit"             // a bound of Tenshi was reached (input too long, too many texts...)
     | "approval_required" // a tool with side effects needs a human approval
     | "insufficient_credits" // The owner has not enough AI credits for the call (module credits)
+    | "model_blocked"     // 3.1.2: the model is blocked to keep the margin (no price, no value of a credit, or below the minimum)
     | "guardrail";        // A guardrail refused the call (a prompt injection...): nothing was sent
 
 /** Codes worth trying again with another provider (AI.FALLBACK_PROFILE). */

@@ -73,13 +73,19 @@ export function currentCreditMeter(): IAICreditMeter | null {
     return meter;
 }
 
-/**
- * Characters per token of the estimate before a call. 3 is on the safe side: English text is about
- * 4 characters per token, Spanish, code and JSON are fewer. What is charged is always the real
- * usage the provider reports; the estimate only decides how much is held while the call runs.
- */
-export const ESTIMATE_CHARS_PER_TOKEN = 3;
+/** Tokens added for the frame of each message (its role, the separators) and of each call: generous on purpose. */
+export const MESSAGE_OVERHEAD_TOKENS = 16;
+export const CALL_OVERHEAD_TOKENS = 64;
 
-export function estimateInputTokens(characters: number): number {
-    return Math.ceil(characters / ESTIMATE_CHARS_PER_TOKEN);
+/**
+ * 3.1.2, the reserve of the worst case: the most input tokens [texts] can be. The tokenizers of the
+ * models (byte-pair encoding, and SentencePiece with byte fallback) never make more than one token
+ * of one byte of UTF-8, so the bytes are a ceiling in any language (English, Spanish, Chinese,
+ * emoji...), plus the frame of each message and of the call. With the output at its max_tokens, the
+ * real usage never passes what was held, and the charge is never cut in favor of the customer.
+ */
+export function worstCaseInputTokens(texts: string[], messages: number = texts.length): number {
+    const bytes = texts.reduce((sum, text) => sum + Buffer.byteLength(text, "utf8"), 0);
+    if (bytes === 0 && messages === 0) return 0;
+    return bytes + messages * MESSAGE_OVERHEAD_TOKENS + CALL_OVERHEAD_TOKENS;
 }

@@ -6,7 +6,7 @@ import { parseStructuredAnswer, retryInstructions, structuredInstructions } from
 import { IAIProvider } from "tenshi/ai/providers/IAIProvider";
 import { AITool, AIToolContext, runToolLoop, ToolLoopOptions, ToolLoopResult } from "tenshi/ai/tools/ToolLoop";
 import { AIUsageEntry, costOf, IAIUsageRecorder, NoopUsageRecorder } from "tenshi/ai/usage/UsageRecorder";
-import { AICallEstimate, AICallOutcome, AICreditHold, currentCreditMeter, estimateInputTokens } from "tenshi/ai/usage/CreditMeter";
+import { AICallEstimate, AICallOutcome, AICreditHold, currentCreditMeter, worstCaseInputTokens } from "tenshi/ai/usage/CreditMeter";
 import { AICacheOptions, aiCacheKey, AI_CACHE_OPTIONS, checkedCacheOptions } from "tenshi/ai/AICache";
 import { cacheNamespace } from "tenshi/cache/CacheFactory";
 import { debuggingMessage } from "tenshi/utils/logsUtils";
@@ -199,7 +199,7 @@ export class AIClient {
         }
         const estimate: AICallEstimate = {
             operation: "embed", provider: this.provider.name, model: this.provider.defaultEmbeddingModel,
-            inputTokens: estimateInputTokens(texts.join("").length), outputTokens: 0,
+            inputTokens: worstCaseInputTokens(texts), outputTokens: 0,
         };
         return this.tracked("embed", context, estimate, () => this.provider.embed({ input: texts }));
     }
@@ -217,12 +217,13 @@ export class AIClient {
         }
     }
 
-    /** What a chat call may use (its text, its tools and its max_tokens), for the credits held before it. */
+    /** The most a chat call may use (its text, its tools and its max_tokens: the worst case), for the credits held before it. */
     private chatEstimate(request: AIChatRequest): AICallEstimate {
-        const characters = (request.system ?? "").length + JSON.stringify(request.messages).length + JSON.stringify(request.tools ?? []).length;
+        const texts = [request.system ?? "", JSON.stringify(request.messages), JSON.stringify(request.tools ?? [])];
         return {
             operation: "chat", provider: this.provider.name, model: request.model || this.provider.defaultModel,
-            inputTokens: estimateInputTokens(characters), outputTokens: request.maxTokens ?? this.options.maxOutputTokens ?? 0,
+            inputTokens: worstCaseInputTokens(texts, request.messages.length + (request.system ? 1 : 0)),
+            outputTokens: request.maxTokens ?? this.options.maxOutputTokens ?? 0,
         };
     }
 

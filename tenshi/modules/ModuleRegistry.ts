@@ -9,7 +9,7 @@ import {
 import { tenancyProblems } from "tenshi/tenancy/Tenancy";
 import { uploadsProblems } from "tenshi/uploads/UploadSettings";
 import { embeddingsProblems } from "tenshi/embeddings/EmbeddingsSettings";
-import { aiConfigProblems } from "tenshi/ai/AIConfig";
+import { aiConfigProblems, paidModelProblems } from "tenshi/ai/AIConfig";
 import { requiredConsentProblems } from "tenshi/privacy/RequiredConsents";
 import { languageProblems } from "tenshi/i18n/Languages";
 import { receiptFontProblems } from "tenshi/payments/ReceiptFonts";
@@ -211,6 +211,8 @@ export class ModuleRegistry {
         // Every choice of the AI section is one of its values
         if (this.modules.has("ai") && this.enabledIn(config, "ai")) {
             problems.push(...aiConfigProblems(config.AI));
+            // 3.1.2: a paid model sold with credits needs its price (never at a loss)
+            if (this.modules.has("credits") && this.enabledIn(config, "credits")) problems.push(...paidModelProblems(config.AI));
         }
         // The provider of the embeddings must be able to work (the local model and its packages, or the module ai)
         if (this.modules.has("embeddings") && this.enabledIn(config, "embeddings")) {

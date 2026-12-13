@@ -237,6 +237,8 @@ Las filas por `day` van de la más vieja; las demás, de la que gastó más cré
 
 En los dos casos los dólares no salen de la plataforma: un cliente ve créditos.
 
+**Nunca a pérdida (3.1.2).** Con el módulo `credits`, un modelo de pago necesita su precio en `AI.PRICES`, una tarifa de créditos debe guardar `AI.MARGIN.MIN_PERCENT`, un plan no puede dar más IA de la que paga, y un modelo que cae bajo el margen responde `503 model_blocked` (los super admins reciben aviso). `GET /ai/margins` muestra el margen de cada modelo y plan. Ver [créditos de IA](credits.md).
+
 ## 3. Cómo funciona por dentro
 
 **Capas de una llamada de chat**

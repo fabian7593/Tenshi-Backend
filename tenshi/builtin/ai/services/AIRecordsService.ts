@@ -1,9 +1,11 @@
 import { config } from "@TenshiJS/index";
 import { AIViewer, ConversationStore } from "@TenshiJS/ai/memory/ConversationStore";
 import { UsageFilter, UsageRepository } from "@TenshiJS/ai/usage/UsageRepository";
-import { conversationToResponse, summaryRowToResponse, totalsToResponse, usageRowToResponse, UsageView } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
+import { conversationToResponse, marginReportToResponse, summaryRowToResponse, totalsToResponse, usageRowToResponse, UsageView } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 import { nextDay, parseDay, UsageScope, UsageSummaryQuery } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
+import { getMarginService } from "@TenshiJS/ai/margin/MarginService";
+import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
 
 /*
     Reads what the AI routes saved: conversations (with the runs of agents in them) and usage.
@@ -92,6 +94,18 @@ export class AIRecordsService {
             totals: totalsToResponse(totals, view),
             rows: rows.map(row => summaryRowToResponse(row, row.key === null ? null : labels.get(row.key) ?? null, view)),
         };
+    }
+
+    /**
+     * 3.1.2, GET /ai/margins: what each credit brings, the margin of each model and the AI cost of each
+     * plan, read now (the platform only). Without the module credits nothing is sold: 409 says so.
+     */
+    async margins(reader: UsageReader) {
+        if (!reader.isPlatform) throw AIRequestError.forbidden("Only the platform (the super admin) sees the margins");
+        if (!isModuleActive("credits")) throw AIRequestError.conflict("The margins need the module credits: without it nothing sells AI");
+        const service = getMarginService();
+        service.invalidate();
+        return marginReportToResponse(await service.report());
     }
 
     /** The user and the organization a summary of [query.scope] reads (403 when [reader] may not). */

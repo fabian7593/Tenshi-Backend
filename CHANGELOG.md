@@ -16,6 +16,14 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - **What the customers see.** New setting `AI.USAGE.CUSTOMERS_SEE` (`tiers`, default, or `models`): with `tiers` a customer sees the profile but not the provider nor the model (`group_by=model` answers 403). The cost in dollars (`cost_usd`) is only for the platform now, also in `GET /ai/usage`. A value out of the list stops the start.
   - Migration `AiUsageOrganizationAndCredits`: run `npm run migration:run`; it adds the two columns and an index on (`organization_id`, `created_date`) and deletes nothing. The calls made before it have no organization and 0 credits.
 
+- **Never at a loss (3.1.2).** With the module `credits`, the AI cannot cost the platform more than it charges. ([AI credits](docs/en/modules/credits.md))
+  - **A price per model, with its day.** `AI.PRICES.<model>` adds `CACHED_INPUT_PER_MILLION` and `SINCE` (`YYYY-MM-DD`). Every paid model (any provider that is not local) needs its price or the start stops.
+  - **New settings `AI.MARGIN.*`**: `MIN_PERCENT` (30), `PLAN_MAX_PERCENT` (35), `PRICE_REVIEW_DAYS` (90) and `USD_RATES` (the US dollars of other currencies). A value out of range stops the start.
+  - **Saving checks the margin.** A credit rate that leaves a model under the minimum answers 400 with the smallest rate that keeps it; deleting a rate, saving a pack, a plan or a price, and `plans apply` answer 400 when they would leave a model under the margin or a plan giving more AI than it pays (a free or lifetime plan only gives credits for models that cost 0).
+  - **The hold is the worst case.** The estimate counts the UTF-8 bytes of the input plus 16 tokens per message and 64 per call, and `max_tokens` of output (`worstCaseInputTokens` replaces `estimateInputTokens`). A call that used more than its hold is logged.
+  - **A model below the margin is blocked**: its calls answer 503 `model_blocked` and nothing is held; the event `ai.model_blocked` notifies the super admins (notice `AI_MODEL_BLOCKED`, in five languages).
+  - **New `GET /ai/margins`** (only the super admin): the value of a credit and its cheapest source, each model with its price, rate, margin, smallest rate and status, and each plan with its AI cost.
+
 ## [2.1.0] - 2026-11-30
 
 Tenshi 2.1 adds what a web front end needs from the backend. It is a minor version: a 2.0 client keeps working with the default settings. How to move from 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.md), section 16.

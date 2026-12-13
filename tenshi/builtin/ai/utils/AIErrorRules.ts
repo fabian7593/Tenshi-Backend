@@ -22,6 +22,7 @@ import { REASON_PROVIDER_RATE_LIMITED, insufficientCreditsData } from "@TenshiJS
         unavailable, timeout, config,
         not_supported, approval_required       503  (AI is not available right now)
         insufficient_credits 402 (not enough AI credits; nothing was sent to the model)
+        model_blocked 503 (3.1.2: the model is blocked to keep the margin until the platform fixes it)
         guardrail 422 (a guardrail refused it, e.g. a prompt injection; nothing was sent)
 
     F1, the runs of agents (AgentRunError): not_found 404, invalid and unknown_agent 400, not_paused
@@ -60,6 +61,7 @@ const STATUS_BY_CODE: Record<AIErrorCode, string> = {
     not_supported: ConstStatusJson.AI_UNAVAILABLE,
     approval_required: ConstStatusJson.AI_UNAVAILABLE,
     insufficient_credits: ConstStatusJson.PAYMENT_REQUIRED,
+    model_blocked: ConstStatusJson.SERVICE_UNAVAILABLE,
     guardrail: ConstStatusJson.UNPROCESSABLE_ENTITY,
 };
 

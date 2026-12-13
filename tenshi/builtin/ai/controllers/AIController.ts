@@ -235,6 +235,14 @@ export default class AIController extends GenericController {
         });
     }
 
+    /** GET /ai/margins (3.1.2: the platform; the value of a credit, the margin of each model and plan) */
+    async margins(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_ALL, async () => {
+            const jwtData: JWTObject | null = reqHandler.getResponse().locals.jwtData ?? null;
+            return this.recordsService.margins(await usageReaderOf(jwtData));
+        });
+    }
+
     /** GET /ai/usage/summary?scope=&group_by=&from=&to=&user_id= (see AIRecordsService for who reads what) */
     async usageSummary(reqHandler: RequestHandler): Promise<any> {
         return this.withRole(reqHandler, ConstFunctions.GET_ALL, async () => {

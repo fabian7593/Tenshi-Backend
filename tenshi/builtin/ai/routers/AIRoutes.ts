@@ -23,6 +23,8 @@ export const AI_MODULE = "AI";
  *   POST /ai/runs/:id/cancel                                             the run ends with its partial result
  *   GET  /ai/conversations/:id                                           a conversation and its messages
  *   GET  /ai/usage             ?page=&size=&user_id=                     tokens and credits (own; admin all, with the cost)
+ *   GET  /ai/margins                                                     3.1.2: the value of a credit, the margin of each model
+ *                                                                        and the AI cost of each plan (the platform)
  *   GET  /ai/usage/summary     ?scope=&group_by=&from=&to=&user_id=     the usage of a period by day, purpose, profile, user,
  *                                                                        model or organization (mine; organization with
  *                                                                        ai.usage_organization; platform for the super admin)
@@ -135,6 +137,33 @@ class AIRoutes extends GenericRoutes {
         this.router.get(`${base}/conversations/:id`, limit, (req: Request, res: Response) =>
             controller().getConversation(this.handler(req, res, "aiGetConversation")));
         this.describe("get", `${base}/conversations/:id`, { summary: "One of my conversations and its messages (another one answers 404)" });
+
+        this.router.get(`${base}/margins`, limit, (req: Request, res: Response) =>
+            controller().margins(this.handler(req, res, "aiMargins")));
+        this.describe("get", `${base}/margins`, {
+            summary: "The margins of the AI: what a credit brings, the margin of each model and the AI cost of each plan (the platform)",
+            description: "Only the super admin (403 for anybody else); 409 while the module credits is off. A credit is worth what the cheapest "
+                + "credit sold brings (a pack, or the paid plan that gives the most credits per dollar). A model is blocked (its calls answer 503 "
+                + "model_blocked) when it is paid and has no price in AI.PRICES, when the value of a credit is unknown, or when its rate leaves less "
+                + "than AI.MARGIN.MIN_PERCENT; min_rate is the smallest rate that keeps it. A plan is ok when its credits, all spent in the most "
+                + "expensive model that is not blocked, cost at most AI.MARGIN.PLAN_MAX_PERCENT of the price of a period. Added in 3.1.2.",
+            errors: [403, 409],
+            responseExample: {
+                credit_value_usd: 0.001, cheapest_source: { kind: "pack", id: 3, name: "Pack 10 000" }, unconverted_currencies: [],
+                min_margin_percent: 30, plan_max_percent: 35, worst_usd_per_credit: 0.0005,
+                models: [
+                    { provider: "ollama", model: "qwen2.5:7b-instruct", local: true, price: null, price_stale: false,
+                      rate: { input_per_million: 1000, output_per_million: 3000, cached_input_per_million: null }, rate_source: "default",
+                      margin_percent: 100, min_rate: null, status: "active", reason: null },
+                    { provider: "anthropic", model: "claude-sonnet", local: false,
+                      price: { input_per_million: 3, output_per_million: 15, cached_input_per_million: 0.3, since: "2026-12-01" }, price_stale: false,
+                      rate: { input_per_million: 6000, output_per_million: 30000, cached_input_per_million: 600 }, rate_source: "model",
+                      margin_percent: 50, min_rate: { input_per_million: 4286, output_per_million: 21429, cached_input_per_million: 429 }, status: "active", reason: null },
+                ],
+                plans: [{ plan_id: 2, code: "pro", name: "Pro", price_id: 5, currency: "USD", lifetime: false, price_usd: 29, credits: 20000,
+                          max_ai_cost_usd: 10, percent: 34.5, ok: true }],
+            },
+        });
 
         // Before /usage only for reading order: the two paths never match each other
         this.router.get(`${base}/usage/summary`, limit, (req: Request, res: Response) =>

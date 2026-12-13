@@ -277,6 +277,27 @@ They combine: a route may have a quota of the plan **and** a price in credits. N
 | `CREDITS.EXPIRING_SOON_DAYS` | `7` | The window of `expiring_soon`. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | `90` | Agent runs pause before passing this percent. |
 
+**Never at a loss (3.1.2).** With the module on, an AI call can never cost the platform more than it charges. Five rules, checked by the server:
+
+1. **A price per model, with its day.** Every paid model (any provider that is not local: Ollama, LM Studio, vLLM, an OpenAI-compatible server and the fake one are local and cost 0) needs `AI.PRICES.<model>` with `INPUT_PER_MILLION`, `OUTPUT_PER_MILLION`, optionally `CACHED_INPUT_PER_MILLION`, and `SINCE` (the day you checked it). Without it the start stops (`config check`). A price older than `AI.MARGIN.PRICE_REVIEW_DAYS` is marked to review.
+2. **A rate keeps the minimum margin.** A credit is worth what the cheapest credit sold brings: the cheapest active pack, or the paid plan that gives the most credits per dollar (other currencies through `AI.MARGIN.USD_RATES`). The margin of a model is `1 - cost / charged` for its input, output and cached input; the smallest counts. A rate (`/ai_credit_rate/add` or `edit`) that leaves a model below `AI.MARGIN.MIN_PERCENT` answers `400` and says the smallest rate that keeps it. Deleting a rate that would leave a model on a cheaper one answers `400` too.
+3. **The hold is the worst case.** Before a call, the input is counted as its UTF-8 bytes (a token is never less than one byte) plus 16 tokens per message and 64 per call, and the output as `max_tokens`. The charge after the call is never cut in favor of the customer.
+4. **A plan never gives AI away.** The credits of a plan, spent in the most expensive model that is not blocked, cost at most `AI.MARGIN.PLAN_MAX_PERCENT` of the price of one period. A free plan, or one paid once (lifetime), only gives credits when every model costs 0. A plan, a price or a pack that breaks it answers `400`, and so does `plans apply` (nothing is written).
+5. **No debt.** A model with no price, with no value for a credit, or below the margin is **blocked**: its calls answer `503` `model_blocked`, nothing is held, the error goes to the log and the super admins get a notice (`AI_MODEL_BLOCKED`, once per process). It is used again as soon as its rate or price is fixed.
+
+`GET /ai/margins` (only the super admin) shows all of it: `credit_value_usd` and the `cheapest_source`, each model with its `price`, `price_stale`, `rate`, `margin_percent`, `min_rate` and `status`, and each plan with `max_ai_cost_usd`, `percent` and `ok`.
+
+**Which one do I choose? (the margins)**
+
+| You sell | Set | Example |
+|---|---|---|
+| Only local models (Ollama) | Nothing: they cost 0, every rate is pure margin | an internal assistant |
+| Paid models, credits in packs | `AI.PRICES` of each model, then the rates `GET /ai/margins` suggests (`min_rate`) | US$ 10 for 10 000 credits: a credit is worth US$ 0.001 |
+| Paid models, credits in the plan | The same, and plans whose credits stay under 35 % of the price | Pro at US$ 29 with 14 000 credits when a credit costs at most US$ 0.0007 |
+| A free plan with AI | Only local models in it (3.1.4 will let each plan choose its models) | 5 000 free credits of Ollama |
+
+Raising `MIN_PERCENT` protects more against a provider that raises its price; 30 % is the usual floor of AI SaaS. Prices in other currencies need their rate in `AI.MARGIN.USD_RATES` (`{ "CRC": 0.002 }`), or the value of a credit is unknown and paid models are blocked.
+
 **Multi-tenant.** The wallet, ledger, reservations and lots are tenant entities: in multi mode `/me/credits` is the wallet of the **active organization**, and a call outside any organization fails closed (403). When a project moves between `single` and `multi`, `npm run tenancy:to-multi` and `tenancy:to-single` move the wallet with its ledger, reservations and lots between the user and the organization that user owns (with `to-multi --strategy=per-user` every customer owns an organization of its own, so each customer's records follow it there) (never merging two wallets; the ambiguous cases are listed, see the [multi-tenant guide](multi-tenant.md)).
 
 ## 4. Why it was built this way
@@ -302,6 +323,7 @@ They combine: a route may have a quota of the plan **and** a price in credits. N
 - **Tampering.** There is no `UPDATE` or `DELETE` of the ledger in the code and no PUT/PATCH/DELETE route on it (a unit test scans for it).
 - **Leaks between customers.** Two owners never share credits; in multi-tenant mode the wallet is of the organization and the filter fails closed ([ADR 0018](../adr/0018-tenant-filter-fails-closed.md)).
 - **Privacy.** The export has a `credits` section and deleting an account anonymizes the wallet; the ledger rows are not rewritten.
+- **Selling at a loss.** A rate, pack or plan that leaves a model under the minimum margin is not saved, and a model that falls under it is blocked (`503 model_blocked`) instead of going into debt (3.1.2).
 
 Common mistakes it avoids: charging an AI call twice after a retry, losing a credit when the process dies mid-call (the hold expires), and giving a pack twice because three things confirm a payment.
 
@@ -312,6 +334,7 @@ Common mistakes it avoids: charging an AI call twice after a retry, losing a cre
 | `test/unit/Credits.test.ts` | `describe('The arithmetic of the credits')`: rounding up and cached rates. `describe('The ledger is insert only')`: no SQL or route edits the ledger. `describe('AIClient holds, settles and releases ...')`: the order reserve, call, settle. |
 | `test/integration/Credits.test.ts` | `10 reservations at the same moment with credits for 3 give exactly 3`; `the same period twice gives its credits once`; `a refund of a pack takes back its share`; `two owners never share credits`. |
 | `test/e2e/Credits.e2e.test.ts` | `without credits the AI answers 402 and the model is never called`; `a pack confirmed by the answer, a webhook and the reconciliation gives its credits once`; `with MODULES.credits false the AI works as before`. |
+| `test/unit/AIMargins.test.ts` and `test/e2e/AIMargins.e2e.test.ts` | 3.1.2: `the value of a credit`, `the smallest rate that keeps 30 %`, `a plan never gives more AI than it pays`; end to end, `a rate below the minimum margin is not saved`, `a pack that makes credits too cheap is not saved`, `a paid model without price is blocked and the super admins are told once`. |
 | `test/e2e/CreditsMulti.e2e.test.ts` | `A member of A spends the credits of A; B never sees nor spends them`. |
 | `test/e2e/CreditPackQuote.e2e.test.ts` | The quote of a pack and its payment with the same number: no coupon, one of 50 %, one limited to plans, one that covers everything, yen. |
 | `test/integration/CreditActions.test.ts` | The price of an action (2.1p.2): the seed never overwrites a price; reserve then charge with the action in the ledger; released on a `500`; charged when the work was done and the page was closed, and held for the job when nobody answers (2.1v); turned off or `0` is free; two requests at once with credits for one: exactly one passes; an undeclared code fails closed. |

@@ -125,5 +125,9 @@
     "backupCharged.message": "A cobrança do seu plano {plan} em {principal} foi recusada, então {backup} pagou. Atualize sua forma de pagamento principal para que a próxima renovação seja aprovada.",
     "backupCharged.short": "Cartão principal recusado: o cartão reserva pagou",
     "backupCharged.principalCard": "seu cartão principal",
-    "backupCharged.backupCard": "seu cartão reserva"
+    "backupCharged.backupCard": "seu cartão reserva",
+    "marginBlocked.subject": "O modelo de IA {model} foi pausado",
+    "marginBlocked.below_margin": "{model} agora deixa uma margem de {margin} % e o mínimo é {minimum} %: o provedor pode ter aumentado o preço, ou há um crédito mais barato à venda. Ninguém pode usá-lo até você aumentar a tarifa de créditos (Créditos > Tarifas de IA) ou revisar o preço.",
+    "marginBlocked.no_price": "{model} não tem preço em AI.PRICES, então o custo é desconhecido. Ninguém pode usá-lo até você adicionar o preço por milhão de tokens e o dia em que o conferiu.",
+    "marginBlocked.no_credit_value": "{model} é pago e o valor de um crédito é desconhecido: ainda não se vendem créditos, ou um pacote ou plano está em uma moeda sem AI.MARGIN.USD_RATES. Ninguém pode usá-lo até existir um pacote ou plano pago e cada moeda ter sua cotação."
 }

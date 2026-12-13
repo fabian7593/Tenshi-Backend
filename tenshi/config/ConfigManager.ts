@@ -787,10 +787,28 @@ export interface AIProviderConnectionConfig {
 export const AI_USAGE_VISIBILITIES = ["tiers", "models"] as const;
 export type AIUsageVisibility = typeof AI_USAGE_VISIBILITIES[number];
 
-/** Price of a model in US dollars per million tokens (AI.PRICES.<model>), for the cost of ai_usage. */
+/** Price of a model in US dollars per million tokens (AI.PRICES.<model>), for the cost of ai_usage and the margins. */
 export interface AIPriceConfig {
     INPUT_PER_MILLION: number;
     OUTPUT_PER_MILLION: number;
+    /** 3.1.2: the cached input (prompt caching) when the provider charges it apart; without it, the input price */
+    CACHED_INPUT_PER_MILLION?: number;
+    /** 3.1.2: the day the price was checked at the provider (YYYY-MM-DD); an old or missing day marks it to review */
+    SINCE?: string;
+}
+
+/**
+ * 3.1.2 "never at a loss" (tenshi/ai/margin): with the module credits on, a credit rate that leaves
+ * less than MIN_PERCENT of margin cannot be saved and a model below it is blocked; a plan whose
+ * credits, spent in the most expensive model, cost more than PLAN_MAX_PERCENT of its price cannot
+ * be saved. USD_RATES converts the prices of packs and plans in other currencies (US dollars of one
+ * unit: { "CRC": 0.002 }); PRICE_REVIEW_DAYS marks a price of AI.PRICES to review (0 = never).
+ */
+export interface AIMarginConfig {
+    MIN_PERCENT: number;
+    PLAN_MAX_PERCENT: number;
+    PRICE_REVIEW_DAYS: number;
+    USD_RATES: Record<string, number>;
 }
 
 export interface AIConfig {
@@ -845,6 +863,8 @@ export interface AIConfig {
      * database (plan_limits, metric "ai_credits_pause_at_percent"): this is only the default.
      */
     CREDITS: { PAUSE_AT_PERCENT: number };
+    /** 3.1.2: the margins that keep every call above its cost (see AIMarginConfig) */
+    MARGIN: AIMarginConfig;
     /**
      * Retrieval-augmented generation (module rag): the size of the chunks, how many chunks answer, and
      * the k of the Reciprocal Rank Fusion that merges the keyword and the vector rankings (with the
@@ -1846,6 +1866,7 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
             EVENTS_MAX_SECONDS: positiveNumber(agents.EVENTS_MAX_SECONDS, 300),
         },
         CREDITS: { PAUSE_AT_PERCENT: pausePercent(objectOrEmpty(ai.CREDITS).PAUSE_AT_PERCENT) },
+        MARGIN: normalizeMarginConfig(ai.MARGIN),
         RAG: {
             CHUNK_SIZE: positiveNumber(rag.CHUNK_SIZE, 800),
             CHUNK_OVERLAP: nonNegativeNumber(rag.CHUNK_OVERLAP, 100),
@@ -2523,6 +2544,25 @@ export function normalizeUploadsConfig(raw: unknown): UploadsConfig {
         EXTRACT_MAX_CHARS: Math.floor(positiveNumber(uploads.EXTRACT_MAX_CHARS, 2_000_000)),
     };
 }
+/**
+ * AI.MARGIN with every key filled (30 %, 35 %, 90 days, no exchange rates). A number out of its range
+ * is kept as it is so aiConfigProblems refuses it: a typo never lowers the margin without a word.
+ */
+export function normalizeMarginConfig(raw: unknown): AIMarginConfig {
+    const margin = objectOrEmpty(raw);
+    const numberOr = (value: unknown, fallback: number) => value === undefined || value === null || value === "" ? fallback : Number(value);
+    const rates: Record<string, number> = {};
+    for (const [currency, value] of Object.entries(objectOrEmpty(margin.USD_RATES))) {
+        rates[currency.trim().toUpperCase()] = Number(value);
+    }
+    return {
+        MIN_PERCENT: numberOr(margin.MIN_PERCENT, 30),
+        PLAN_MAX_PERCENT: numberOr(margin.PLAN_MAX_PERCENT, 35),
+        PRICE_REVIEW_DAYS: numberOr(margin.PRICE_REVIEW_DAYS, 90),
+        USD_RATES: rates,
+    };
+}
+
 /** CREDITS with every key filled (: the credits of a period expire at its end by default). */
 export function normalizeCreditsConfig(raw: unknown): CreditsConfig {
     const credits = objectOrEmpty(raw);
