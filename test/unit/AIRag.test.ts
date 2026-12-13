@@ -79,8 +79,8 @@ describe('retrieval helpers', () => {
         expect(cosineSimilarity([1, 0], [1, 0])).toBeCloseTo(1);
         expect(cosineSimilarity([1, 0], [0, 1])).toBeCloseTo(0);
         expect(cosineSimilarity([0, 0], [1, 1])).toBe(0);
-        expect(scopeKeyOf({ ownerId: 'u1', collection: 'manuals' })).toBe('u1/manuals');
-        expect(scopeKeyOf({ ownerId: null, collection: 'default' })).toBe('*/default');
+        expect(scopeKeyOf({ space: 'u1', collection: 'manuals' })).toBe('u1/manuals');
+        expect(scopeKeyOf({ space: '*', collection: 'default' })).toBe('*/default');
     });
 
     it('builds a grounded prompt with numbered sources and checks the citations in code', async () => {

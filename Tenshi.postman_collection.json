@@ -13499,7 +13499,7 @@
           "response": []
         },
         {
-          "name": "My documents of the RAG, the newest first",
+          "name": "The sources of my space, the newest first",
           "request": {
             "method": "GET",
             "header": [
@@ -13545,7 +13545,8 @@
                   "disabled": true
                 }
               ]
-            }
+            },
+            "description": "The space is the owner of the wallet: my own sources (single mode), or the ones of the active company, which every member reads. uploaded_by is who added the current version."
           },
           "response": []
         },
@@ -13619,6 +13620,46 @@
           "response": []
         },
         {
+          "name": "An agency shares a source, read only, with its client workspaces (or stops sharing it)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/rag/documents/{{document_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "rag",
+                "documents",
+                "{{document_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"shared_with_clients\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Only an agency (TENANCY.SUB_ACCOUNTS) shares; anything else answers 409. The client workspaces it still owns find the source in their searches and answers (from_agency), and can neither change nor delete it."
+          },
+          "response": []
+        },
+        {
           "name": "DELETE /rag/documents/{id}",
           "request": {
             "method": "DELETE",
@@ -13645,6 +13686,38 @@
                 "{{document_id}}"
               ]
             }
+          },
+          "response": []
+        },
+        {
+          "name": "Who added each version of a source and when, the newest first",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/rag/documents/{{document_id}}/versions",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "rag",
+                "documents",
+                "{{document_id}}",
+                "versions"
+              ]
+            },
+            "description": "Each new text for the same source is a new version; only the current one is searched and kept."
           },
           "response": []
         },
@@ -13684,6 +13757,58 @@
               }
             },
             "description": "mode \"keywords\" (FULLTEXT) without the module embeddings; \"hybrid\" (vectors + keywords, Reciprocal Rank Fusion) with it."
+          },
+          "response": []
+        },
+        {
+          "name": "The sources my agency shares with this client workspace (read only)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/rag/shared",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "rag",
+                "shared"
+              ],
+              "query": [
+                {
+                  "key": "collection",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Empty when the active company is not a client workspace an agency still owns."
           },
           "response": []
         }

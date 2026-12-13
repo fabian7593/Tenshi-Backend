@@ -11,6 +11,7 @@ import { Log } from '@TenshiJS/entity/Log';
 import { Job } from '@TenshiJS/entity/Job';
 import { RagDocument } from '@TenshiJS/entity/RagDocument';
 import { RagChunk } from '@TenshiJS/entity/RagChunk';
+import { RagDocumentVersion } from '@TenshiJS/entity/RagDocumentVersion';
 import { TextExtraction } from '@TenshiJS/entity/TextExtraction';
 import { AiUsage } from '@TenshiJS/ai/entities';
 import { AIProviderFactory } from '@TenshiJS/ai/AIProviderFactory';
@@ -79,6 +80,7 @@ describeWithDb('e2e: the RAG (documents by the queue, keyword search, answers wi
         }
         if (documents.length > 0) {
             await ds.getRepository(RagChunk).delete({ document_id: In(documents.map(document => document.id)) });
+            await ds.getRepository(RagDocumentVersion).delete({ document_id: In(documents.map(document => document.id)) });
             await ds.getRepository(RagDocument).delete({ id: In(documents.map(document => document.id)) });
         }
         await ds.getRepository(TextExtraction).delete({ user_id: In(userIds) });
@@ -115,8 +117,13 @@ describeWithDb('e2e: the RAG (documents by the queue, keyword search, answers wi
         expect(again.status).toBe(200);
         expect(again.body.data).toEqual(expect.objectContaining({ id, revision: 1, status: 'indexed' }));
         const changed = await ingest('ana', { source: 'refunds.md', text: 'Refund policy. You can ask for a refund within 30 days. Shipping is free.', collection: 'manuals' });
-        expect(changed.body.data).toEqual(expect.objectContaining({ id, revision: 2, status: 'queued' }));
+        expect(changed.body.data).toEqual(expect.objectContaining({ id, revision: 2, status: 'queued', uploaded_by: ids.ana, shared_with_clients: false, from_agency: false }));
         await worker.runUntilIdle();
+        // 3.1.8: each new text is a version that says who added it; only its owner sees them
+        const versions = await api().get(`/rag/documents/${id}/versions`).set(as('ana'));
+        expect(versions.status).toBe(200);
+        expect(versions.body.data.map((version: any) => [version.revision, version.uploaded_by])).toEqual([[2, ids.ana], [1, ids.ana]]);
+        expect((await api().get(`/rag/documents/${id}/versions`).set(as('bob'))).status).toBe(404);
         // The ingestion is audited (only when something changed)
         const ds = await Database.getInstance();
         const audits = await ds.getRepository(AuditLog).find({ where: { action: 'rag_document.ingested', entity_id: String(id) } });
@@ -205,6 +212,16 @@ describeWithDb('e2e: the RAG (documents by the queue, keyword search, answers wi
         // A role without the permissions of the module RAG
         expect((await api().post('/rag/search').set(as('analyst')).send({ query: 'refund' })).status).toBe(403);
         expect((await api().get('/rag/documents').set(as('analyst'))).status).toBe(403);
+    });
+
+    it('3.1.8, single mode: nothing is shared (403 without rag.manage, 409 for the admin), and /rag/shared is empty', async () => {
+        const document = await ingest('ana', { source: 'share.md', text: 'A text the admin would like to share.' });
+        const patch = (who: string, body: Record<string, unknown>) => api().patch(`/rag/documents/${document.body.data.id}`).set(as(who)).send(body);
+        expect((await patch('ana', { shared_with_clients: true })).status).toBe(403);
+        expect((await patch('boss', {})).status).toBe(400);
+        expect((await patch('boss', { shared_with_clients: true })).status).toBe(409);
+        const shared = await api().get('/rag/shared').set(as('ana'));
+        expect({ status: shared.status, data: shared.body.data }).toEqual({ status: 200, data: [] });
     });
 
     it('the export of the account has the documents with their text, and the erasure removes documents and chunks', async () => {

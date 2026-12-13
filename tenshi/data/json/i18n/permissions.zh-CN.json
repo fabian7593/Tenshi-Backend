@@ -175,6 +175,8 @@
     "rag.get_all.description": "查看知识库的文档列表。",
     "rag.get_by_id.name": "查看知识库文档详情",
     "rag.get_by_id.description": "查看知识库中某个文档的详细信息和状态。",
+    "rag.manage.name": "管理公司的资料来源",
+    "rag.manage.description": "添加、替换和删除公司知识库的资料来源，代理机构还可以与其客户共享。",
     "role.assign.name": "分配角色",
     "role.assign.description": "为他人分配角色。仅限级别低于你的角色。",
     "role.get_all.name": "查看角色",

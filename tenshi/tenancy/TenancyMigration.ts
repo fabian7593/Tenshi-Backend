@@ -13,6 +13,7 @@ import { BillingMoveSummary, existingBillingTables, moveBillingOwners } from "te
 import { fillMissingSlugs } from "tenshi/tenancy/OrgSlugFill";
 import { LeftOutRows, PerUserTablePlan, planPerUser, runPerUser, tenantTableInfos } from "tenshi/tenancy/PerUserMove";
 import type { TenancyStrategy } from "tenshi/tenancy/TenancyStrategy";
+import { realignRagSpacesWith } from "tenshi/ai/rag/RagScopeKeys";
 
 /*
     Moving an application between single and multi-tenant. Nothing is ever deleted.
@@ -258,6 +259,8 @@ export async function migrateToMulti(dataSource: DataSource, registry: Pick<Modu
                 [ownerRole, organizationId, owner.id]);
             membershipsCreated = Number(inserted?.affectedRows ?? 0);
         }
+        // 3.1.8: the sources of the RAG are their organization's now (their space, key and scopes follow; it can be undone by moving back)
+        const ragSources = await realignRagSpacesWith((sql, params) => manager.query(sql, params as any[]), true);
         // The admin becomes the administrator of an organization (level 60, organization permissions only)
         const adminRole = await applyAdminRole(manager, "multi", permissionCatalog(registry.permissions()));
         // The billing of a user goes to the organization the user owns (the memberships above exist by now)
@@ -266,7 +269,8 @@ export async function migrateToMulti(dataSource: DataSource, registry: Pick<Modu
             action: "organization.created", entity: "Organization", entityId: organizationId ?? "per-user", context: systemContext(), security: true,
             changes: { via: "tenancy:to-multi", strategy, reused: plan.reuse !== null, owner_id: ownerId, organizations_created: organizationsCreated,
                        memberships: membershipsCreated, rows: rowsFilled, left_out: leftOut.map(item => ({ table: item.table, rows: item.rows })),
-                       admin_role: adminRole, billing_moved: billing.moved.length, billing_skipped: billing.skipped.length },
+                       admin_role: adminRole, billing_moved: billing.moved.length, billing_skipped: billing.skipped.length,
+                       rag_sources: ragSources.documents },
         }, manager);
         return { strategy, organizationId, organizationCreated: organizationsCreated > 0, organizationsCreated, membershipsCreated, rowsFilled, leftOut, adminRole, billing };
     });
@@ -316,9 +320,12 @@ export async function migrateToSingle(dataSource: DataSource, registry: Pick<Mod
     const { result, billing } = await dataSource.transaction(async (manager) => {
         const changed = await applyAdminRole(manager, "single", permissionCatalog(registry.permissions()));
         const moved = await moveBillingOwners(manager, "to-user", ownerRole);
+        // 3.1.8: each source of the RAG goes to the person who added it (tenant_id stays: moving back gives it to the organization again)
+        const ragSources = await realignRagSpacesWith((sql, params) => manager.query(sql, params as any[]), false);
         await recordAudit({
             action: "role.permissions_changed", entity: "Role", entityId: "admin", context: systemContext(), security: true,
-            changes: { via: "tenancy:to-single", ...changed, billing_moved: moved.moved.length, billing_skipped: moved.skipped.length },
+            changes: { via: "tenancy:to-single", ...changed, billing_moved: moved.moved.length, billing_skipped: moved.skipped.length,
+                       rag_sources: ragSources.documents },
         }, manager);
         return { result: changed, billing: moved };
     });

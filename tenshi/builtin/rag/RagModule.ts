@@ -3,6 +3,8 @@ import { coreModuleMigrationsDir } from "@TenshiJS/persistance/MigrationRunner";
 import { ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { RagDocument } from "@TenshiJS/entity/RagDocument";
 import { RagChunk } from "@TenshiJS/entity/RagChunk";
+import { RagDocumentVersion } from "@TenshiJS/entity/RagDocumentVersion";
+import { RAG_MANAGE_PERMISSION } from "@TenshiJS/builtin/rag/utils/RagPermissions";
 import { registerRagIngestJob } from "@TenshiJS/ai/rag/RagService";
 import { ragChunkSource } from "@TenshiJS/ai/rag/RagRepository";
 import { registerEmbeddingSource } from "@TenshiJS/embeddings/EmbeddingSources";
@@ -25,10 +27,11 @@ export const ragModule = defineModule({
     dependsOn: ["queue"],
     routes: () => [new RagRoutes()],
     disabledMessage: ConstMessagesJson.RAG_DISABLED,
-    entities: [RagDocument, RagChunk],
-    // A document is its account's; a chunk follows its document
+    entities: [RagDocument, RagDocumentVersion, RagChunk],
+    // A document is its account's (3.1.8: in multi-tenant mode, the source of its organization); a chunk and a version follow their document
     tenantEntities: [
         { entity: RagDocument, ownedBy: { userColumn: "user_id" } },
+        { entity: RagDocumentVersion, ownedBy: { parent: RagDocument, column: "document_id" } },
         { entity: RagChunk, ownedBy: { parent: RagDocument, column: "document_id" } },
     ],
     migrations: [coreModuleMigrationsDir("rag")],
@@ -39,8 +42,12 @@ export const ragModule = defineModule({
     privacy: [ragPrivacyHandler],
     permissions: [
         { module: "RAG", actions: ["CREATE", "GET_ALL", "GET_BY_ID", "DELETE"], description: "Ingest documents, search them and ask questions", grantTo: ["admin", "client"] },
+        {
+            key: RAG_MANAGE_PERMISSION, scope: "organization", grantTo: ["admin", "owner"],
+            description: "Add, replace, delete and (an agency) share the sources of the company (multi-tenant)",
+        },
     ],
-    auditedActions: ["rag_document.ingested", "rag_document.deleted"],
+    auditedActions: ["rag_document.ingested", "rag_document.deleted", "rag_document.sharing_changed"],
     // What the MCP server of Tenshi offers of this module (module mcp): the searches of my documents
     mcpTools: [
         {

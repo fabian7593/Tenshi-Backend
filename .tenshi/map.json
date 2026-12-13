@@ -2855,17 +2855,34 @@
           "access": "role:RAG"
         },
         {
+          "method": "PATCH",
+          "path": "/rag/documents/{id}",
+          "access": "rag.manage"
+        },
+        {
+          "method": "GET",
+          "path": "/rag/documents/{id}/versions",
+          "access": "role:RAG"
+        },
+        {
           "method": "POST",
           "path": "/rag/search",
+          "access": "role:RAG"
+        },
+        {
+          "method": "GET",
+          "path": "/rag/shared",
           "access": "role:RAG"
         }
       ],
       "events": [
         "rag_document.deleted",
-        "rag_document.ingested"
+        "rag_document.ingested",
+        "rag_document.sharing_changed"
       ],
       "tables": [
         "rag_chunks",
+        "rag_document_versions",
         "rag_documents"
       ],
       "tests": [

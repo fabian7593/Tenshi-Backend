@@ -2,13 +2,15 @@ import { In, MoreThan } from "typeorm";
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { RagDocument, RagDocumentStatus } from "tenshi/entity/RagDocument";
 import { RagChunk } from "tenshi/entity/RagChunk";
+import { RagDocumentVersion } from "tenshi/entity/RagDocumentVersion";
 import { RagHit } from "tenshi/ai/rag/RagTypes";
 import type { EmbeddingSource, EmbeddingSourceItem } from "tenshi/embeddings/EmbeddingSources";
 
 /*
-    The tables of the RAG (module rag): rag_documents and rag_chunks. Every query keeps to the
-    organization of the request (multi-tenant: tenantWhere); a search also keeps to one scope (owner
-    and collection, the scope_key of the chunks) and skips the deleted documents.
+    The tables of the RAG (module rag): rag_documents, rag_document_versions and rag_chunks. Every query keeps
+    to the organization of the request (multi-tenant: tenantWhere); a search also keeps to one scope (space and
+    collection, the scope_key of the chunks) and skips the deleted documents. [sharedOnly] keeps to the documents
+    an agency shares with its client workspaces (3.1.8: read inside the organization of the agency).
 
     The keyword search is the FULLTEXT index of rag_chunks.content (MATCH ... AGAINST in natural
     language mode): it ranks by relevance, it works in any MariaDB/MySQL and needs no vectors.
@@ -19,6 +21,8 @@ const RELEVANCE_SQL = "MATCH(chunk.content) AGAINST (:terms IN NATURAL LANGUAGE 
 const MATCHES_SQL = "MATCH(chunk.content) AGAINST (:terms IN NATURAL LANGUAGE MODE) > 0";
 /** The document of a chunk, when it is not deleted. */
 const LIVE_DOCUMENT_SQL = "document.id = chunk.document_id AND document.is_deleted = 0";
+/** ... and shared by an agency with its client workspaces. */
+const SHARED_DOCUMENT_SQL = `${LIVE_DOCUMENT_SQL} AND document.shared_with_clients = 1`;
 
 /** Rows per INSERT when storing the chunks of a document. */
 const INSERT_BATCH = 100;
@@ -48,20 +52,25 @@ export class RagDocumentRepository extends GenericRepository {
         }) as RagDocument | null;
     }
 
-    /** A document the request may see: not deleted, of its organization, and of [userId] unless it is null (scope "all"). */
-    async findVisible(id: number, userId: string | null): Promise<RagDocument | null> {
+    /**
+     * A document the request may see: not deleted, of its organization, and of [space] unless it is null (every
+     * space of the organization); with [sharedOnly], only when its agency shares it.
+     */
+    async findVisible(id: number, space: string | null, sharedOnly: boolean = false): Promise<RagDocument | null> {
         await this.ready();
         const where: Record<string, unknown> = { id, is_deleted: false, ...this.tenantWhere() };
-        if (userId !== null) where.user_id = userId;
+        if (space !== null) where.space = space;
+        if (sharedOnly) where.shared_with_clients = true;
         return await this.getRepository().findOne({ where: where as any }) as RagDocument | null;
     }
 
-    /** A page of documents, the newest first (see findVisible for [userId]). */
-    async list(userId: string | null, filters: { collection: string | null; status: RagDocumentStatus | null },
-               page: number, size: number): Promise<{ rows: RagDocument[]; total: number }> {
+    /** A page of documents, the newest first (see findVisible for [space] and [sharedOnly]). */
+    async list(space: string | null, filters: { collection: string | null; status: RagDocumentStatus | null },
+               page: number, size: number, sharedOnly: boolean = false): Promise<{ rows: RagDocument[]; total: number }> {
         await this.ready();
         const where: Record<string, unknown> = { is_deleted: false, ...this.tenantWhere() };
-        if (userId !== null) where.user_id = userId;
+        if (space !== null) where.space = space;
+        if (sharedOnly) where.shared_with_clients = true;
         if (filters.collection !== null) where.collection = filters.collection;
         if (filters.status !== null) where.status = filters.status;
         const [rows, total] = await this.getRepository().findAndCount({ where: where as any, order: { id: "DESC" }, skip: (page - 1) * size, take: size });
@@ -87,6 +96,25 @@ export class RagDocumentRepository extends GenericRepository {
         await this.ready();
         if (document.id === undefined) document.tenant_id = this.tenantWhere()?.tenant_id ?? null;
         return await this.getRepository().save(document) as RagDocument;
+    }
+}
+
+/** The versions of the sources (3.1.8): who added each one and when, never its text. */
+export class RagDocumentVersionRepository extends GenericRepository {
+    constructor() {
+        super(RagDocumentVersion);
+    }
+
+    /** Keeps a new version (in the organization of the request). */
+    async add(version: Pick<RagDocumentVersion, "document_id" | "revision" | "title" | "content_hash" | "char_count" | "uploaded_by">): Promise<void> {
+        await this.ready();
+        await this.getRepository().save(Object.assign(new RagDocumentVersion(), { ...version, tenant_id: this.tenantWhere()?.tenant_id ?? null }));
+    }
+
+    /** The versions of a document, the newest first. */
+    async of(documentId: number): Promise<RagDocumentVersion[]> {
+        await this.ready();
+        return await this.getRepository().find({ where: { document_id: documentId, ...this.tenantWhere() }, order: { revision: "DESC" } }) as RagDocumentVersion[];
     }
 }
 
@@ -120,10 +148,10 @@ export class RagChunkRepository extends GenericRepository {
     }
 
     /** The [limit] chunks of a scope with more of [terms], by FULLTEXT relevance (the keyword half of the search). */
-    async keyword(scopeKey: string, terms: string[], limit: number): Promise<RagHit[]> {
+    async keyword(scopeKey: string, terms: string[], limit: number, sharedOnly: boolean = false): Promise<RagHit[]> {
         if (terms.length === 0) return [];
         await this.ready();
-        const rows = await this.searchQuery(scopeKey)
+        const rows = await this.searchQuery(scopeKey, sharedOnly)
             .addSelect(RELEVANCE_SQL, "relevance")
             .andWhere(MATCHES_SQL)
             .orderBy(RELEVANCE_SQL, "DESC")
@@ -135,17 +163,17 @@ export class RagChunkRepository extends GenericRepository {
     }
 
     /** The chunks of [ids] that are in the scope (the vector half of the search), in the order of [ids]. */
-    async inScope(scopeKey: string, ids: number[]): Promise<Map<number, RagHit>> {
+    async inScope(scopeKey: string, ids: number[], sharedOnly: boolean = false): Promise<Map<number, RagHit>> {
         if (ids.length === 0) return new Map();
         await this.ready();
-        const rows = await this.searchQuery(scopeKey).andWhere({ id: In(ids) }).getRawMany();
+        const rows = await this.searchQuery(scopeKey, sharedOnly).andWhere({ id: In(ids) }).getRawMany();
         return new Map(rows.map(row => [Number(row.chunk_id), hitOf(row, 0, ["vectors"])]));
     }
 
     /** The chunks and their document, of one scope of the organization of the request. */
-    private searchQuery(scopeKey: string) {
+    private searchQuery(scopeKey: string, sharedOnly: boolean) {
         return this.getRepository().createQueryBuilder("chunk")
-            .innerJoin(RagDocument, "document", LIVE_DOCUMENT_SQL)
+            .innerJoin(RagDocument, "document", sharedOnly ? SHARED_DOCUMENT_SQL : LIVE_DOCUMENT_SQL)
             .select("chunk.id", "chunk_id")
             .addSelect("chunk.document_id", "document_id")
             .addSelect("chunk.chunk_index", "chunk_index")

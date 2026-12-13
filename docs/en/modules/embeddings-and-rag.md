@@ -255,9 +255,39 @@ A chunk that is first in both lists gets `1/61 + 1/61 = 0.0328`, exactly the fir
 
 | Route | Permission | Notes |
 |---|---|---|
-| `POST /rag/documents`, `GET /rag/documents`, `GET /rag/documents/:id`, `DELETE /rag/documents/:id` | `rag.create`, `rag.get_all`, `rag.get_by_id`, `rag.delete` (admin, client) | Each user sees their own; an admin lists, reads and deletes those of the organization. Audited: `rag_document.ingested`, `rag_document.deleted`. |
-| `POST /rag/search` (`rag.get_all`), `POST /rag/ask` (`rag.create`, it calls a model) | `rag.get_all`, `rag.create` | Always over the user's own documents. `/rag/ask` answers 503 if the module `ai` is off. Shares `AI.RATE_LIMIT`. |
+| `POST /rag/documents`, `GET /rag/documents`, `GET /rag/documents/:id`, `DELETE /rag/documents/:id` | `rag.create`, `rag.get_all`, `rag.get_by_id`, `rag.delete` (admin, client) | The sources of the space (see below): single mode, each user their own and an admin all; multi-tenant, the ones of the company, and adding or deleting also needs `rag.manage`. Audited: `rag_document.ingested`, `rag_document.deleted`. |
+| `GET /rag/documents/:id/versions`, `PATCH /rag/documents/:id`, `GET /rag/shared` | `rag.get_by_id`, `rag.manage` (admin, owner), `rag.get_all` | Versions of a source; an agency shares a source with its client workspaces; what the agency shares (3.1.8). |
+| `POST /rag/search` (`rag.get_all`), `POST /rag/ask` (`rag.create`, it calls a model) | `rag.get_all`, `rag.create` | Always over the space of the request (the person, or the company), plus what its agency shares. `/rag/ask` answers 503 if the module `ai` is off. Shares `AI.RATE_LIMIT`. |
 | `GET /embeddings/status`, `POST /embeddings/reindex` | `embeddings.read`, `embeddings.reindex` (admin) | Reindex is audited as `embeddings.reindex_started`. |
+
+**Sources of each space (3.1.8).** The documents of the RAG are the sources of a *space*: the same owner as the wallet of credits, so there is nothing new to set.
+
+| SaaS shape | Whose sources | Who reads them | Who changes them |
+|---|---|---|---|
+| No companies (single mode) | Each person | Only that person (an admin lists, reads and deletes all) | That person (`rag.create`, `rag.delete`) |
+| Per company (multi-tenant) | The company | Every member with `rag.get_all` | Who also has `rag.manage` (admin and owner by default) |
+| Agency (`TENANCY.SUB_ACCOUNTS`) | The agency, and each client workspace apart | Each one its own; a client workspace also reads, read only, what its agency shares | Each one its own; only the agency shares |
+
+- A new text for the same source is a **version**: `GET /rag/documents/:id/versions` says who added each one and when. Only the current text is kept and searched. `uploaded_by` in a document is who added its current version.
+- The agency shares with `PATCH /rag/documents/:id` and `{ "shared_with_clients": true }` (`rag.manage`, audited as `rag_document.sharing_changed`). The client workspaces it still owns (not handed over) find that source in `/rag/search` and `/rag/ask` with `from_agency: true`, list it in `GET /rag/shared`, open it and read its versions. They never change, delete nor share it, and never see who of the agency added it. Anything that is not an agency answers 409.
+- Moving the platform between modes (`tenancy:to-multi`, `tenancy:to-single`) gives each source the space of the new mode: to its company, or back to the person who added it. Moving back undoes it.
+- Erasing an account deletes the sources of its own space. In a company the sources stay; only who added them is forgotten.
+
+```bash
+# The agency shares source 42 with its client workspaces
+curl -X PATCH https://api.example.com/rag/documents/42 \
+  -H "Authorization: Bearer $TOKEN" -H "x-api-key: $API_KEY" \
+  -H "Content-Type: application/json" -d '{"shared_with_clients": true}'
+```
+
+**Which one do I choose?** (¿Cuál elijo?)
+
+| You want | Do this |
+|---|---|
+| Each person keeps private notes | No companies (single mode): each person's sources are theirs. |
+| A team shares one knowledge base and a few people curate it | Per company: give `rag.manage` only to the curators. |
+| An agency gives all its clients the same base documents (a style guide, the terms) | Agency: share those sources; each client adds its own on top. |
+| A client must not see a draft of the agency | Do not share it, or stop sharing it: it ends at once. |
 
 **Configuration** (see [CONFIGURATION.md](../CONFIGURATION.md)): `MODULES.vector`, `MODULES.embeddings` (off by default; it depends on `vector` and `queue`), `MODULES.rag` (on), `EMBEDDINGS.PROVIDER` (`local`), `EMBEDDINGS.BATCH_SIZE` (32), `EMBEDDINGS.LOCAL.*` (model, path, 384 dimensions, 128 tokens), `VECTOR.DIMENSIONS` (384), `AI.RAG.*`, and `MATCHER.PROFILES.<name>.EMBEDDINGS|KEYWORDS.{COVERS, PARTIAL}` for the matcher thresholds.
 

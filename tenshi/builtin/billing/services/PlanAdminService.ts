@@ -1,4 +1,5 @@
 import { EntityManager } from "typeorm";
+import { quoteIdentifier } from "@TenshiJS/persistance/MigrationHelpers";
 import { Plan } from "@TenshiJS/entity/Plan";
 import { PlanPrice } from "@TenshiJS/entity/PlanPrice";
 import { EventContext } from "@TenshiJS/events/TenshiEvents";
@@ -190,9 +191,9 @@ export class PlanAdminService {
         const kinds = new Set(given.map(row => String(row.credit_type)));
         const wrong = Object.entries(values).filter(([type, value]) => value > 0 && !kinds.has(type)).map(([type]) => type);
         if (wrong.length > 0) throw new BillingRuleError("invalid", `${field} names credits the plan does not give: ${wrong.join(", ")} (set them in credits first)`);
-        await manager.query(`UPDATE plan_credits SET ${column} = 0 WHERE plan_id = ?`, [planId]);
+        await manager.query(`UPDATE plan_credits SET ${quoteIdentifier(column)} = 0 WHERE plan_id = ?`, [planId]);
         for (const [type, value] of Object.entries(values)) {
-            await manager.query(`UPDATE plan_credits SET ${column} = ? WHERE plan_id = ? AND credit_type = ?`, [value, planId, type]);
+            await manager.query(`UPDATE plan_credits SET ${quoteIdentifier(column)} = ? WHERE plan_id = ? AND credit_type = ?`, [value, planId, type]);
         }
     }
 

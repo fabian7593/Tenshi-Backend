@@ -2903,7 +2903,7 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/rag/ask", options);
     }
 
-    /** My documents of the RAG, the newest first */
+    /** The sources of my space, the newest first */
     getRagDocuments(options?: { query?: { collection?: string; status?: string; page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/rag/documents", options);
     }
@@ -2918,14 +2918,29 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/rag/documents/{id}", options);
     }
 
+    /** An agency shares a source, read only, with its client workspaces (or stops sharing it) */
+    patchRagDocumentsById(options: { params: { id: string }; body: { shared_with_clients: boolean } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PATCH", "/rag/documents/{id}", options);
+    }
+
     /** DELETE /rag/documents/{id} */
     deleteRagDocumentsById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("DELETE", "/rag/documents/{id}", options);
     }
 
+    /** Who added each version of a source and when, the newest first */
+    getRagDocumentsByIdVersions(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/rag/documents/{id}/versions", options);
+    }
+
     /** The chunks of my documents most related to a query (no model answers) */
     postRagSearch(options: { body: { query: string; collection: string; k: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/rag/search", options);
+    }
+
+    /** The sources my agency shares with this client workspace (read only) */
+    getRagShared(options?: { query?: { collection?: string; status?: string; page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/rag/shared", options);
     }
 
     /** GET /ready */

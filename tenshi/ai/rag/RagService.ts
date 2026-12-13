@@ -1,4 +1,5 @@
 import { createHash } from "crypto";
+import { EntityManager } from "typeorm";
 import ConfigManager from "tenshi/config/ConfigManager";
 import { AIClient, AICallContext } from "tenshi/ai/AIClient";
 import { getAIClient } from "tenshi/ai/AI";
@@ -8,8 +9,10 @@ import { extractCitations, GROUNDED_ANSWER_PROMPT, groundedQuestion } from "tens
 import { prompts } from "tenshi/ai/prompts/PromptRegistry";
 import { RagHit, RagScope, RagSearchMode, scopeKeyOf } from "tenshi/ai/rag/RagTypes";
 import { keywordTerms, reciprocalRankFusion } from "tenshi/ai/rag/Retrieval";
-import { RAG_CHUNK_SOURCE, RagChunkRepository, RagDocumentRepository } from "tenshi/ai/rag/RagRepository";
+import { RAG_CHUNK_SOURCE, RagChunkRepository, RagDocumentRepository, RagDocumentVersionRepository } from "tenshi/ai/rag/RagRepository";
+import { defaultUploaderOf, documentKeyOf, ORGANIZATION_SPACE_PREFIX } from "tenshi/ai/rag/RagSpace";
 import { RagDocument } from "tenshi/entity/RagDocument";
+import { RagDocumentVersion } from "tenshi/entity/RagDocumentVersion";
 import { TextExtraction } from "tenshi/entity/TextExtraction";
 import { activeEmbedder, isEmbeddingsActive } from "tenshi/embeddings/EmbedderFactory";
 import { IEmbedder } from "tenshi/embeddings/EmbeddingTypes";
@@ -20,6 +23,7 @@ import { withTransaction } from "tenshi/persistance/Transaction";
 import { jobQueue, JobContext, JobQueue } from "tenshi/queue/JobQueue";
 import { errorText, isDuplicateKeyError } from "tenshi/queue/JobRepository";
 import { runWithTenant, withoutTenant } from "tenshi/tenancy/TenantContext";
+import { agencyEnabled, ownedByAgency, parentOf } from "tenshi/tenancy/AgencyAccess";
 import { RuleError } from "@TenshiJS/errors/RuleError";
 
 /*
@@ -38,8 +42,11 @@ import { RuleError } from "@TenshiJS/errors/RuleError";
                instructions are the prompt "rag.answer" of the registry, every source goes fenced as
                data, and an answer without a citation becomes UNCONFIRMED_ANSWER (AI.RAG.REQUIRE_CITATIONS).
 
-    Every row belongs to the scope (owner + collection) and, multi-tenant, to the organization of the
-    request: a search never reaches the chunks of another one.
+    Every row belongs to the scope (space + collection) and, multi-tenant, to the organization of the
+    request: a search never reaches the chunks of another one. 3.1.8: the space is the owner of the wallet
+    (RagSpace.ts); each new text of a source is a version (who and when); a client workspace an agency still
+    owns also reads, read only, the sources the agency shares with its clients (the only reach out of the
+    organization of the request, made inside the organization of the agency and only for shared documents).
 */
 
 export const RAG_INGEST_JOB = "rag.ingest";
@@ -59,13 +66,15 @@ const MAX_TERMS = 16;
 const EXCERPT_CHARS = 200;
 
 /** A refusal with the words of the API (the routes map the code to a status). */
-export class RagError extends RuleError<"NOT_FOUND" | "NOT_READY" | "UNAVAILABLE"> {}
+export class RagError extends RuleError<"NOT_FOUND" | "NOT_READY" | "UNAVAILABLE" | "FORBIDDEN" | "NOT_AGENCY"> {}
 
 export interface IngestInput {
     scope: RagScope;
     source: string;
     text: string;
     title?: string | null;
+    /** Who adds this version (default: the person of a personal space, else nobody) */
+    uploadedBy?: string | null;
     /** The text extraction it came from (set by ingestExtraction) */
     extractionId?: number | null;
 }
@@ -85,6 +94,8 @@ export interface RagCitation {
     chunkIndex: number;
     /** The beginning of the cited chunk */
     excerpt: string;
+    /** 3.1.8: a source the agency shares with this client workspace */
+    fromAgency?: boolean;
 }
 
 export interface RagSearchResult {
@@ -122,7 +133,8 @@ export class RagService {
                 private readonly chunks: RagChunkRepository = new RagChunkRepository(),
                 private readonly vectors: EmbeddingVectorRepository = new EmbeddingVectorRepository(),
                 private readonly queue: Pick<JobQueue, "enqueue"> = jobQueue,
-                private readonly chatClient: () => AIClient = () => getAIClient("default")) {}
+                private readonly chatClient: () => AIClient = () => getAIClient("default"),
+                private readonly versions: RagDocumentVersionRepository = new RagDocumentVersionRepository()) {}
 
     private settings() {
         return ConfigManager.getInstance().getConfig().AI.RAG;
@@ -137,6 +149,7 @@ export class RagService {
      * answers the document as it is (changed = false).
      */
     async ingest(input: IngestInput): Promise<IngestResult> {
+        if (input.scope.space.trim() === "") throw new RagError("NOT_FOUND", "A document needs a space");
         try {
             return await this.storeAndQueue(input);
         } catch (error) {
@@ -149,29 +162,34 @@ export class RagService {
     private storeAndQueue(input: IngestInput): Promise<IngestResult> {
         return withTransaction(async (manager) => {
             const tenantId = this.documents.tenantWhere()?.tenant_id ?? null;
-            const key = sha256(JSON.stringify([tenantId, input.scope.ownerId, input.scope.collection, input.source]));
+            const key = documentKeyOf(tenantId, input.scope.space, input.scope.collection, input.source);
             const hash = sha256(input.text);
             const existing = await this.documents.lockByKey(key);
             if (existing !== null && !existing.is_deleted && existing.content_hash === hash && existing.status !== "failed") {
                 return { document: existing, changed: false };
             }
 
+            const uploadedBy = input.uploadedBy === undefined ? defaultUploaderOf(input.scope.space) : input.uploadedBy;
             const document = existing ?? Object.assign(new RagDocument(), {
-                document_key: key, user_id: input.scope.ownerId, collection: input.scope.collection, source: input.source, revision: 0,
+                document_key: key, space: input.scope.space, collection: input.scope.collection, source: input.source, revision: 0,
+                shared_with_clients: false,
             });
             Object.assign(document, {
-                title: input.title ?? null, content: input.text, content_hash: hash, char_count: input.text.length,
+                title: input.title ?? null, content: input.text, content_hash: hash, char_count: input.text.length, user_id: uploadedBy,
                 revision: document.revision + 1, status: "queued", error_message: null, extraction_id: input.extractionId ?? null,
                 is_deleted: false,
             });
             const saved = await this.documents.store(document);
+            // 3.1.8: who added this version and when (the text is only kept for the current one)
+            await this.versions.add({ document_id: saved.id, revision: saved.revision, title: saved.title, content_hash: hash,
+                                      char_count: saved.char_count, uploaded_by: uploadedBy });
             await this.queue.enqueue(RAG_INGEST_JOB, { documentId: saved.id, revision: saved.revision, tenantId } as IngestPayload,
                 { idempotencyKey: `${RAG_INGEST_JOB}:${saved.id}:${saved.revision}`, queue: "rag", manager });
             return { document: saved, changed: true };
         });
     }
 
-    /** Ingests the text of a finished extraction of [userId] (module uploads). */
+    /** Ingests the text of a finished extraction of [userId] (module uploads), as a version added by [userId]. */
     async ingestExtraction(scope: RagScope, userId: string, extractionId: number, title: string | null = null): Promise<IngestResult> {
         if (!isModuleActive("uploads")) {
             throw new RagError("UNAVAILABLE", "The text extractions need the module uploads (MODULES.uploads)");
@@ -181,7 +199,7 @@ export class RagService {
         if (extraction.status !== "completed" || !extraction.text) {
             throw new RagError("NOT_READY", "The text is not extracted yet");
         }
-        return this.ingest({ scope, source: extraction.source_name, text: extraction.text, title, extractionId: extraction.id });
+        return this.ingest({ scope, source: extraction.source_name, text: extraction.text, title, extractionId: extraction.id, uploadedBy: userId });
     }
 
     /** The job rag.ingest: splits, embeds and stores the chunks of one revision (an older revision does nothing). */
@@ -206,7 +224,7 @@ export class RagService {
                 const locked = await this.documents.findForJob(document.id, true);
                 // Changed or deleted meanwhile: the newer job (or nobody) indexes it
                 if (locked === null || locked.is_deleted || locked.revision !== payload.revision) return;
-                const scopeKey = scopeKeyOf({ ownerId: locked.user_id, collection: locked.collection });
+                const scopeKey = scopeKeyOf({ space: locked.space, collection: locked.collection });
                 await this.removeChunks(locked.id);
                 const saved = await this.chunks.insertMany(pieces.map((content, index) => ({
                     document_id: locked.id, scope_key: scopeKey, chunk_index: index, content,
@@ -246,10 +264,10 @@ export class RagService {
         await this.chunks.removeOf(documentId);
     }
 
-    /** Deletes a document of [userId] (null = any of the organization): it is marked deleted and its chunks and vectors go. */
-    async remove(userId: string | null, id: number): Promise<RagDocument> {
+    /** Deletes a document of [space] (null = any of the organization): it is marked deleted and its chunks and vectors go. */
+    async remove(space: string | null, id: number): Promise<RagDocument> {
         return withTransaction(async () => {
-            const document = await this.documents.findVisible(id, userId);
+            const document = await this.documents.findVisible(id, space);
             if (document === null) throw new RagError("NOT_FOUND", "Document not found");
             await this.removeChunks(document.id);
             await this.documents.patch(document.id, { is_deleted: true, chunk_count: 0 });
@@ -257,47 +275,104 @@ export class RagService {
         });
     }
 
-    async get(userId: string | null, id: number): Promise<RagDocument> {
-        const document = await this.documents.findVisible(id, userId);
-        if (document === null) throw new RagError("NOT_FOUND", "Document not found");
-        return document;
+    /**
+     * A document of [space] (null = any of the organization). In a client workspace of [agencyId], a document the
+     * agency shares is found too (fromAgency: read only).
+     */
+    async get(space: string | null, id: number, agencyId: string | null = null): Promise<RagDocument & { fromAgency?: boolean }> {
+        const document = await this.documents.findVisible(id, space);
+        if (document !== null) return document;
+        const shared = agencyId === null ? null : await runWithTenant(agencyId, () => this.documents.findVisible(id, null, true));
+        if (shared === null) throw new RagError("NOT_FOUND", "Document not found");
+        return { ...shared, fromAgency: true };
     }
 
-    list(userId: string | null, filters: Parameters<RagDocumentRepository["list"]>[1], page: number, size: number) {
-        return this.documents.list(userId, filters, page, size);
+    list(space: string | null, filters: Parameters<RagDocumentRepository["list"]>[1], page: number, size: number) {
+        return this.documents.list(space, filters, page, size);
+    }
+
+    /** The sources [agencyId] shares with its client workspaces (read only), the newest first. */
+    listShared(agencyId: string, filters: Parameters<RagDocumentRepository["list"]>[1], page: number, size: number) {
+        return runWithTenant(agencyId, () => this.documents.list(null, filters, page, size, true));
+    }
+
+    /**
+     * The versions of a document of [space] (or one its agency shares): who added each one and when, the newest first.
+     * fromAgency: it is a source of the agency (who added it is not shown to the client workspace).
+     */
+    async versionsOf(space: string | null, id: number, agencyId: string | null = null): Promise<{ fromAgency: boolean; versions: RagDocumentVersion[] }> {
+        const document = await this.get(space, id, agencyId);
+        if (!document.fromAgency) return { fromAgency: false, versions: await this.versions.of(document.id) };
+        return { fromAgency: true, versions: await runWithTenant(agencyId!, () => this.versions.of(document.id)) };
+    }
+
+    /**
+     * An agency shares (or stops sharing) a document of its own with the client workspaces it still owns. Only the
+     * agency shape (TENANCY.SUB_ACCOUNTS) has client workspaces, and a client workspace shares nothing (NOT_AGENCY).
+     */
+    async setShared(organizationId: string | null, id: number, shared: boolean): Promise<RagDocument> {
+        if (organizationId === null || !agencyEnabled() || (await parentOf(organizationId)) !== null) {
+            throw new RagError("NOT_AGENCY", "Only an agency shares its sources with its client workspaces (TENANCY.SUB_ACCOUNTS)");
+        }
+        const document = await this.documents.findVisible(id, `${ORGANIZATION_SPACE_PREFIX}${organizationId}`);
+        if (document === null) throw new RagError("NOT_FOUND", "Document not found");
+        if (document.shared_with_clients !== shared) await this.documents.patch(document.id, { shared_with_clients: shared });
+        return { ...document, shared_with_clients: shared };
+    }
+
+    /** The agency whose shared sources [organizationId] reads: it is a client workspace the agency still owns (else null). */
+    async sharingAgencyOf(organizationId: string | null, manager: EntityManager | null = null): Promise<string | null> {
+        if (organizationId === null || !agencyEnabled() || !(await ownedByAgency(organizationId, manager))) return null;
+        return parentOf(organizationId, manager);
     }
 
     //*************************************** */
     //   Search and answers
     //*************************************** */
 
-    /** The [k] chunks of [scope] most related to [query] (see the top for the two modes). */
-    async search(scope: RagScope, query: string, k: number, context: AICallContext): Promise<RagSearchResult> {
-        const scopeKey = scopeKeyOf(scope);
+    /**
+     * The [k] chunks of [scope] most related to [query] (see the top for the two modes). In a client workspace of
+     * [agencyId], the sources the agency shares (same collection) are searched too, ranked the same way, and their
+     * hits say fromAgency.
+     */
+    async search(scope: RagScope, query: string, k: number, context: AICallContext, agencyId: string | null = null): Promise<RagSearchResult> {
         const candidates = Math.min(MAX_CANDIDATES, k * CANDIDATES_PER_HIT);
-        const byKeywords = await this.chunks.keyword(scopeKey, keywordTerms(query, MAX_TERMS), candidates);
-        if (!isEmbeddingsActive()) {
-            return { hits: byKeywords.slice(0, k), mode: "keywords" };
-        }
-
+        const terms = keywordTerms(query, MAX_TERMS);
         // Only the vectors of the active model (and its dimensions): a re-indexing never mixes two models
-        const embedder = activeEmbedder();
-        const [vector] = await embedder.embed([query], "query", context);
-        const nearest = await this.vectors.nearest(RAG_CHUNK_SOURCE, scopeKey, embedder.modelKey, vector, candidates);
-        const found = await this.chunks.inScope(scopeKey, nearest.map(neighbour => Number(neighbour.sourceId)));
+        const embedder = isEmbeddingsActive() ? activeEmbedder() : null;
+        const vector = embedder === null ? null : (await embedder.embed([query], "query", context))[0];
+        const wanted = { terms, candidates, embedder, vector };
+        const mode: RagSearchMode = embedder === null ? "keywords" : "hybrid";
+        const own = await this.rank(scopeKeyOf(scope), wanted, false);
+        if (agencyId === null) return { hits: own.slice(0, k), mode };
+        const agencyScope = scopeKeyOf({ space: `${ORGANIZATION_SPACE_PREFIX}${agencyId}`, collection: scope.collection });
+        const shared = await runWithTenant(agencyId, () => this.rank(agencyScope, wanted, true));
+        // The same ranking on both sides (FULLTEXT relevance, or RRF): the scores compare
+        const hits = [...own, ...shared.map(hit => ({ ...hit, fromAgency: true }))].sort((a, b) => b.score - a.score);
+        return { hits: hits.slice(0, k), mode };
+    }
+
+    /** The chunks of one scope, by keywords or by keywords and vectors (in the organization of the context). */
+    private async rank(scopeKey: string, wanted: { terms: string[]; candidates: number; embedder: IEmbedder | null; vector: number[] | null },
+                       sharedOnly: boolean): Promise<RagHit[]> {
+        const byKeywords = await this.chunks.keyword(scopeKey, wanted.terms, wanted.candidates, sharedOnly);
+        if (wanted.embedder === null || wanted.vector === null) return byKeywords;
+        const nearest = await this.vectors.nearest(RAG_CHUNK_SOURCE, scopeKey, wanted.embedder.modelKey, wanted.vector, wanted.candidates);
+        const found = await this.chunks.inScope(scopeKey, nearest.map(neighbour => Number(neighbour.sourceId)), sharedOnly);
         const byVectors = nearest
             .filter(neighbour => found.has(Number(neighbour.sourceId)))
             .map(neighbour => ({ ...found.get(Number(neighbour.sourceId))!, score: neighbour.similarity }));
-        return { hits: reciprocalRankFusion([byVectors, byKeywords], this.settings().RRF_K).slice(0, k), mode: "hybrid" };
+        return reciprocalRankFusion([byVectors, byKeywords], this.settings().RRF_K);
     }
 
-    /** Answers [question] from the documents of [scope], with the citations checked by the code. */
-    async ask(scope: RagScope, question: string, context: AICallContext, k: number = this.settings().TOP_K): Promise<RagAnswer> {
+    /** Answers [question] from the documents of [scope] (and the ones [agencyId] shares), with the citations checked by the code. */
+    async ask(scope: RagScope, question: string, context: AICallContext, k: number = this.settings().TOP_K,
+              agencyId: string | null = null): Promise<RagAnswer> {
         // The answers are written by a model of the AI layer: the documents and the searches work without it
         if (!isModuleActive("ai")) {
             throw new RagError("UNAVAILABLE", "The answers of the RAG need the module ai (MODULES.ai); POST /rag/search works without it");
         }
-        const found = await this.search(scope, question, k, context);
+        const found = await this.search(scope, question, k, context, agencyId);
         const chat = this.chatClient();
         if (found.hits.length === 0) {
             return { answer: NOTHING_FOUND_ANSWER, citations: [], grounded: false, hits: [], mode: found.mode, usage: emptyUsage(),
@@ -314,7 +389,8 @@ export class RagService {
             answer,
             citations: cited.map(n => {
                 const hit = found.hits[n - 1];
-                return { n, documentId: hit.documentId, source: hit.source, title: hit.title, chunkIndex: hit.chunkIndex, excerpt: hit.content.slice(0, EXCERPT_CHARS) };
+                return { n, documentId: hit.documentId, source: hit.source, title: hit.title, chunkIndex: hit.chunkIndex,
+                         excerpt: hit.content.slice(0, EXCERPT_CHARS), fromAgency: hit.fromAgency === true };
             }),
             grounded: cited.length > 0,
             hits: found.hits,

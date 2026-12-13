@@ -6,25 +6,54 @@ import { ConstFunctions, ConstHTTPRequest, ConstMessagesJson, ConstStatusJson } 
 import { idParam, pageOf, paginationOf, textQuery } from "@TenshiJS/helpers/RequestParams";
 import { recordAudit } from "@TenshiJS/audit/AuditRecorder";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
-import { ragService } from "@TenshiJS/ai/rag/RagService";
+import { RagError, ragService } from "@TenshiJS/ai/rag/RagService";
+import { spaceKeyOf } from "@TenshiJS/ai/rag/RagSpace";
+import { creditOwnerOf } from "@TenshiJS/credits/CreditOwner";
+import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
+import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
+import { currentOrganizationId } from "@TenshiJS/tenancy/TenantContext";
 import { RAG_RULES } from "@TenshiJS/builtin/rag/utils/RagErrorRules";
+import { RAG_MANAGE_PERMISSION } from "@TenshiJS/builtin/rag/utils/RagPermissions";
 import {
-    answerToResponse, collectionOf, documentToResponse, hitToResponse, RAG_DOCUMENT_STATES, readDocumentInput, readQueryInput,
+    answerToResponse, collectionOf, documentToResponse, hitToResponse, RAG_DOCUMENT_STATES, readDocumentInput, readQueryInput, readShareInput,
+    versionToResponse,
 } from "@TenshiJS/builtin/rag/dtos/RagDTO";
 
 /** The status of the answer of each refusal of the RAG. */
+/** 3.1.8: the space of the request, the owner of its wallet of credits: the person (single mode) or the active organization. */
+function spaceOf(viewer: RequestViewer): string {
+    return spaceKeyOf(creditOwnerOf(viewer.userId));
+}
+
 /**
- * Whose documents a request lists, reads and deletes: everybody their own; the super admin and the admin
- * role the ones of their organization (all of them in single mode). Searches and questions always read
- * the documents of the user: an admin does not search inside the documents of others.
+ * Whose documents a request lists, reads and deletes. Multi-tenant: the sources of the active organization. Single mode:
+ * everybody their own; the super admin and the admin role every one (null). Searches and questions always read the space
+ * of the request: an admin does not search inside the documents of others.
  */
-function ownerFilterOf(viewer: RequestViewer): string | null {
+function readerSpaceOf(viewer: RequestViewer): string | null {
+    if (isMultiTenant()) return spaceOf(viewer);
     return viewer.isAdmin || viewer.role === config.ROLES.ADMIN_ROLE ? null : viewer.userId;
+}
+
+/** Multi-tenant: adding, replacing or deleting a source of the organization needs rag.manage too (403). */
+async function assertManages(viewer: RequestViewer): Promise<void> {
+    if (!isMultiTenant()) return;
+    const organizationId = currentOrganizationId();
+    if (!(await getPermissionService().check(viewer.role, RAG_MANAGE_PERMISSION, organizationId)).allowed) {
+        throw new RagError("FORBIDDEN", `Changing the sources of the company needs the permission ${RAG_MANAGE_PERMISSION}`);
+    }
+}
+
+/** The agency whose shared sources the request reads too (a client workspace it still owns), else null. */
+async function agencyOfRequest(): Promise<string | null> {
+    return isMultiTenant() ? ragService().sharingAgencyOf(currentOrganizationId()) : null;
 }
 
 /*
     The documents, searches and questions of the RAG (see RagRoutes.ts). A document is indexed by a job
     of the queue: its answer says "queued", and GET /rag/documents/:id says when it is "indexed".
+    3.1.8: the documents are the sources of a space (RagSpace.ts), with their versions; an agency shares
+    some of its sources, read only, with the client workspaces it still owns.
 */
 export default class RagController extends ActionController {
 
@@ -35,11 +64,12 @@ export default class RagController extends ActionController {
     /** POST /rag/documents { source, text } | { extraction_id }, collection?, title? */
     async ingest(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.CREATE, async ({ viewer, httpExec }) => {
+            await assertManages(viewer);
             const input = readDocumentInput(reqHandler.getRequest().body, config.AI);
-            const scope = { ownerId: viewer.userId, collection: input.collection };
+            const scope = { space: spaceOf(viewer), collection: input.collection };
             const result = input.extractionId !== null
                 ? await ragService().ingestExtraction(scope, viewer.userId, input.extractionId, input.title)
-                : await ragService().ingest({ scope, source: input.source!, text: input.text!, title: input.title });
+                : await ragService().ingest({ scope, source: input.source!, text: input.text!, title: input.title, uploadedBy: viewer.userId });
             if (result.changed) {
                 await recordAudit({
                     action: "rag_document.ingested", entity: "rag_document", entityId: String(result.document.id),
@@ -63,8 +93,27 @@ export default class RagController extends ActionController {
                 return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.VALIDATIONS, `status must be one of: ${RAG_DOCUMENT_STATES.join(", ")}`);
             }
             const collection = request.query.collection === undefined ? null : collectionOf(request.query.collection);
-            const { rows, total } = await ragService().list(ownerFilterOf(viewer), { collection, status: status as RagDocumentStatus | null }, page, size);
-            return httpExec.successAction(rows.map(documentToResponse), ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
+            const { rows, total } = await ragService().list(readerSpaceOf(viewer), { collection, status: status as RagDocumentStatus | null }, page, size);
+            return httpExec.successAction(rows.map(row => documentToResponse(row)), ConstHTTPRequest.GET_ALL_SUCCESS, paginationOf(total, page, size));
+        });
+    }
+
+    /** GET /rag/shared?collection=&status=&page=&size=: the sources the agency shares with this client workspace (read only) */
+    async listShared(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ httpExec }) => {
+            const request = reqHandler.getRequest();
+            const { page, size } = pageOf(request);
+            const status = textQuery(request.query.status, 20);
+            if (status !== null && !RAG_DOCUMENT_STATES.includes(status as RagDocumentStatus)) {
+                return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.VALIDATIONS, `status must be one of: ${RAG_DOCUMENT_STATES.join(", ")}`);
+            }
+            const collection = request.query.collection === undefined ? null : collectionOf(request.query.collection);
+            const agencyId = await agencyOfRequest();
+            // Not a client workspace of an agency: nothing is shared with it
+            const { rows, total } = agencyId === null ? { rows: [], total: 0 }
+                : await ragService().listShared(agencyId, { collection, status: status as RagDocumentStatus | null }, page, size);
+            return httpExec.successAction(rows.map(row => documentToResponse({ ...row, fromAgency: true })), ConstHTTPRequest.GET_ALL_SUCCESS,
+                paginationOf(total, page, size));
         });
     }
 
@@ -73,7 +122,34 @@ export default class RagController extends ActionController {
         return this.run(reqHandler, ConstFunctions.GET_BY_ID, async ({ viewer, httpExec }) => {
             const id = idParam(reqHandler.getRequest());
             if (id === null) return httpExec.paramsError();
-            return httpExec.successAction(documentToResponse(await ragService().get(ownerFilterOf(viewer), id)), ConstHTTPRequest.GET_BY_ID_SUCCESS);
+            return httpExec.successAction(documentToResponse(await ragService().get(readerSpaceOf(viewer), id, await agencyOfRequest())),
+                ConstHTTPRequest.GET_BY_ID_SUCCESS);
+        });
+    }
+
+    /** GET /rag/documents/:id/versions: who added each version of the source and when, the newest first */
+    async versions(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, ConstFunctions.GET_BY_ID, async ({ viewer, httpExec }) => {
+            const id = idParam(reqHandler.getRequest());
+            if (id === null) return httpExec.paramsError();
+            const { fromAgency, versions } = await ragService().versionsOf(readerSpaceOf(viewer), id, await agencyOfRequest());
+            return httpExec.successAction(versions.map(version => versionToResponse(version, fromAgency)), ConstHTTPRequest.GET_ALL_SUCCESS);
+        });
+    }
+
+    /** PATCH /rag/documents/:id { shared_with_clients }: an agency shares (or stops sharing) a source with its client workspaces */
+    async share(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, null, async ({ httpExec }) => {
+            const id = idParam(reqHandler.getRequest());
+            if (id === null) return httpExec.paramsError();
+            const shared = readShareInput(reqHandler.getRequest().body);
+            const document = await ragService().setShared(isMultiTenant() ? currentOrganizationId() : null, id, shared);
+            await recordAudit({
+                action: "rag_document.sharing_changed", entity: "rag_document", entityId: String(document.id),
+                changes: { source: document.source, collection: document.collection, shared_with_clients: shared },
+                context: eventContextOf(reqHandler.getResponse()),
+            });
+            return httpExec.successAction(documentToResponse(document), ConstHTTPRequest.UPDATE_SUCCESS);
         });
     }
 
@@ -82,7 +158,8 @@ export default class RagController extends ActionController {
         return this.run(reqHandler, ConstFunctions.DELETE, async ({ viewer, httpExec }) => {
             const id = idParam(reqHandler.getRequest());
             if (id === null) return httpExec.paramsError();
-            const document = await ragService().remove(ownerFilterOf(viewer), id);
+            await assertManages(viewer);
+            const document = await ragService().remove(readerSpaceOf(viewer), id);
             await recordAudit({
                 action: "rag_document.deleted", entity: "rag_document", entityId: String(document.id),
                 changes: { source: document.source, collection: document.collection }, context: eventContextOf(reqHandler.getResponse()),
@@ -95,8 +172,8 @@ export default class RagController extends ActionController {
     async search(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ viewer, httpExec }) => {
             const input = readQueryInput(reqHandler.getRequest().body, "query", config.AI);
-            const found = await ragService().search({ ownerId: viewer.userId, collection: input.collection }, input.text,
-                input.k ?? config.AI.RAG.TOP_K, { purpose: "rag:search", userId: viewer.userId });
+            const found = await ragService().search({ space: spaceOf(viewer), collection: input.collection }, input.text,
+                input.k ?? config.AI.RAG.TOP_K, { purpose: "rag:search", userId: viewer.userId }, await agencyOfRequest());
             return httpExec.successAction({ mode: found.mode, hits: found.hits.map(hitToResponse) }, ConstHTTPRequest.GET_ALL_SUCCESS);
         });
     }
@@ -105,8 +182,8 @@ export default class RagController extends ActionController {
     async ask(reqHandler: RequestHandler): Promise<any> {
         return this.run(reqHandler, ConstFunctions.CREATE, async ({ viewer, httpExec }) => {
             const input = readQueryInput(reqHandler.getRequest().body, "question", config.AI);
-            const answer = await ragService().ask({ ownerId: viewer.userId, collection: input.collection }, input.text,
-                { purpose: "rag:ask", userId: viewer.userId }, input.k ?? config.AI.RAG.TOP_K);
+            const answer = await ragService().ask({ space: spaceOf(viewer), collection: input.collection }, input.text,
+                { purpose: "rag:ask", userId: viewer.userId }, input.k ?? config.AI.RAG.TOP_K, await agencyOfRequest());
             return httpExec.successAction(answerToResponse(answer), ConstHTTPRequest.GET_ALL_SUCCESS);
         });
     }

@@ -1,0 +1,173 @@
+import request from 'supertest';
+import { Express } from 'express';
+import { In, Like, MoreThanOrEqual } from 'typeorm';
+import ConfigManager from '@TenshiJS/config/ConfigManager';
+import { Database } from '@TenshiJS/persistance/TypeORMConnection';
+import EmailService from '@TenshiJS/services/EmailServices/EmailService';
+import { hashPassword } from '@TenshiJS/utils/encryptionUtils';
+import { User } from '@TenshiJS/entity/User';
+import { AuditLog } from '@TenshiJS/entity/AuditLog';
+import { Log } from '@TenshiJS/entity/Log';
+import { Job } from '@TenshiJS/entity/Job';
+import { RagDocument } from '@TenshiJS/entity/RagDocument';
+import { RagDocumentVersion } from '@TenshiJS/entity/RagDocumentVersion';
+import { RagChunk } from '@TenshiJS/entity/RagChunk';
+import { RAG_INGEST_JOB } from '@TenshiJS/ai/rag/RagService';
+import { JobWorker } from '@TenshiJS/queue/JobWorker';
+import { resetRateLimitForTests } from '@TenshiJS/middlewares/RateLimitMiddleware';
+import { resetCapabilitiesCacheForTests } from '@TenshiJS/builtin/auth/services/CapabilitiesService';
+import { createApp } from '@TenshiJS/app/App';
+import { describeWithDb, newRunId } from '../support/testEnv';
+
+/*
+    3.1.8 in multi-tenant mode with the agency shape: the sources of the RAG belong to the company (the owner of the
+    wallet). Every member reads and searches them; only rag.manage adds, replaces or deletes them; each new text is a
+    version that says who added it. An agency shares a source, read only, with the client workspace it owns: the
+    workspace finds it (from_agency) but can neither change, delete nor share it, and another company never sees it.
+    It removes only the rows it created.
+*/
+
+const config = ConfigManager.getInstance().getConfig();
+// Before the app starts: this process runs as multi-tenant, with client workspaces
+config.TENANCY.MODE = 'multi';
+const originalShape = config.TENANCY.SUB_ACCOUNTS;
+config.TENANCY.SUB_ACCOUNTS = true;
+const run = newRunId();
+const startedAt = new Date(Date.now() - 5000);
+const apiKey = config.SERVER.SECRET_API_KEY;
+const PASSWORD = 'Valid#Pass1';
+const emailOf = (who: string) => `${run}-${who}@example.com`;
+
+describeWithDb('e2e 3.1.8 multi-tenant: the sources of each space, their versions, and what an agency shares', () => {
+    let app: Express;
+    const api = () => request(app);
+    const tokens: Record<string, string> = {};
+    const ids: Record<string, string> = {};
+    const orgs: Record<string, string> = {};
+    const as = (who: string) => ({ authorization: `Bearer ${tokens[who]}`, 'x-api-key': apiKey });
+    const worker = new JobWorker({ settings: () => ({ ...config.QUEUE, CONCURRENCY: 2, BACKOFF_BASE_MS: 10, BACKOFF_MAX_MS: 20 }) });
+    let policyId = 0;
+
+    async function switchTo(who: string, organizationId: string) {
+        const res = await api().post('/me/organization').set(as(who)).send({ organization_id: organizationId });
+        expect(res.status).toBe(200);
+        tokens[who] = res.body.data.access_token;
+    }
+    const ingest = (who: string, body: Record<string, unknown>) => api().post('/rag/documents').set(as(who)).send(body);
+    const search = async (who: string, query: string) =>
+        (await api().post('/rag/search').set(as(who)).send({ query, collection: 'policies' })).body.data.hits.map((hit: any) => [hit.source, hit.from_agency]);
+
+    beforeAll(async () => {
+        jest.spyOn(EmailService.prototype, 'sendEmail').mockImplementation(async () => true);
+        resetCapabilitiesCacheForTests();
+        app = await createApp();
+        const ds = await Database.getInstance();
+        for (const who of ['agOwner', 'member', 'wsOwner', 'bOwner']) {
+            const user = await ds.getRepository(User).save(Object.assign(new User(), {
+                email: emailOf(who), first_name: 'Ana', last_name: `Ejemplo ${who}`, password: await hashPassword(PASSWORD),
+                role_code: config.ROLES.CLIENT_ROLE, account_status: 'active', is_active_from_email: true,
+            }));
+            ids[who] = String(user.id);
+            tokens[who] = (await api().post('/auth/login').set('x-api-key', apiKey).send({ email: emailOf(who), password: PASSWORD })).body.data.access_token;
+        }
+        for (const [who, org] of [['agOwner', 'A'], ['wsOwner', 'W'], ['bOwner', 'B']]) {
+            const created = await api().post('/organization/add').set(as(who)).send({ name: `Org ${org} ${run}` });
+            expect(created.status).toBe(200);
+            orgs[org] = created.body.data.id;
+        }
+        // W is a client workspace the agency A still owns (made here as a company, then put under A); the member is a client of A
+        await ds.query("UPDATE organizations SET parent_id = ?, billing_mode = 'each' WHERE id = ?", [orgs.A, orgs.W]);
+        await ds.query("INSERT INTO organization_members (organization_id, user_id, role_code, status, added_by) VALUES (?, ?, ?, 'active', ?)",
+            [orgs.A, ids.member, config.ROLES.CLIENT_ROLE, ids.agOwner]);
+        await switchTo('agOwner', orgs.A);
+        await switchTo('member', orgs.A);
+        await switchTo('wsOwner', orgs.W);
+        await switchTo('bOwner', orgs.B);
+    });
+
+    afterAll(async () => {
+        const ds = await Database.getInstance();
+        const orgIds = Object.values(orgs);
+        const documents = await ds.getRepository(RagDocument).find({ where: { space: In(orgIds.map(id => `org:${id}`)) } });
+        const documentIds = documents.map(document => document.id);
+        if (documentIds.length > 0) {
+            for (const id of documentIds) await ds.getRepository(Job).delete({ idempotency_key: Like(`${RAG_INGEST_JOB}:${id}:%`) });
+            await ds.getRepository(RagChunk).delete({ document_id: In(documentIds) });
+            await ds.getRepository(RagDocumentVersion).delete({ document_id: In(documentIds) });
+            await ds.getRepository(RagDocument).delete({ id: In(documentIds) });
+        }
+        if (orgIds.length > 0) {
+            await ds.query('UPDATE organizations SET parent_id = NULL WHERE id IN (?)', [orgIds]);
+            await ds.query('DELETE FROM organization_members WHERE organization_id IN (?)', [orgIds]);
+            await ds.query('DELETE FROM organizations WHERE id IN (?)', [orgIds]);
+        }
+        await ds.getRepository(AuditLog).delete({ created_date: MoreThanOrEqual(startedAt) });
+        await ds.getRepository(Log).delete({ created_date: MoreThanOrEqual(startedAt) });
+        await ds.query('DELETE FROM user_sessions WHERE created_date >= ?', [startedAt]);
+        await ds.getRepository(User).delete({ email: Like(`${run}-%`) });
+        config.TENANCY.SUB_ACCOUNTS = originalShape;
+        resetCapabilitiesCacheForTests();
+        resetRateLimitForTests();
+        await Database.closeConnection();
+        jest.restoreAllMocks();
+    });
+
+    it('the sources are the company\'s: every member reads and searches them, only rag.manage changes them, and each version says who', async () => {
+        const added = await ingest('agOwner', { source: 'policy.md', text: 'Quasar refunds take 10 days.', collection: 'policies' });
+        expect(added.status).toBe(200);
+        expect(added.body.data).toEqual(expect.objectContaining({ uploaded_by: ids.agOwner, shared_with_clients: false, from_agency: false }));
+        policyId = added.body.data.id;
+        // A member without rag.manage reads and searches, but neither adds nor deletes
+        expect((await ingest('member', { source: 'mine.md', text: 'A note of the member.', collection: 'policies' })).status).toBe(403);
+        await worker.runUntilIdle();
+        expect((await api().get('/rag/documents').set(as('member'))).body.data.map((document: any) => document.source)).toEqual(['policy.md']);
+        expect(await search('member', 'quasar refunds')).toEqual([['policy.md', false]]);
+        expect((await api().delete(`/rag/documents/${policyId}`).set(as('member'))).status).toBe(403);
+        // A new text from another person with rag.manage would be a new version of the same source: here, the owner again
+        const replaced = await ingest('agOwner', { source: 'policy.md', text: 'Quasar refunds take 12 days.', collection: 'policies' });
+        expect(replaced.body.data).toEqual(expect.objectContaining({ id: policyId, revision: 2 }));
+        await worker.runUntilIdle();
+        const versions = await api().get(`/rag/documents/${policyId}/versions`).set(as('member'));
+        expect(versions.status).toBe(200);
+        expect(versions.body.data.map((version: any) => [version.revision, version.uploaded_by])).toEqual([[2, ids.agOwner], [1, ids.agOwner]]);
+        // Another company sees nothing of it
+        expect((await api().get(`/rag/documents/${policyId}`).set(as('bOwner'))).status).toBe(404);
+        expect(await search('bOwner', 'quasar refunds')).toEqual([]);
+    });
+
+    it('an agency shares a source read only with its client workspace; the workspace can neither change, delete nor share it', async () => {
+        expect(await search('wsOwner', 'quasar refunds')).toEqual([]);
+        expect((await api().get('/rag/shared').set(as('wsOwner'))).body.data).toEqual([]);
+        const share = (who: string, shared: boolean, id: number = policyId) =>
+            api().patch(`/rag/documents/${id}`).set(as(who)).send({ shared_with_clients: shared });
+        expect((await share('member', true)).status).toBe(403);
+        const shared = await share('agOwner', true);
+        expect({ status: shared.status, shared: shared.body.data?.shared_with_clients }).toEqual({ status: 200, shared: true });
+
+        expect(await search('wsOwner', 'quasar refunds')).toEqual([['policy.md', true]]);
+        const listed = await api().get('/rag/shared').set(as('wsOwner'));
+        expect(listed.body.data.map((document: any) => [document.source, document.from_agency, document.uploaded_by])).toEqual([['policy.md', true, null]]);
+        // Its own sources stay apart
+        expect((await api().get('/rag/documents').set(as('wsOwner'))).body.data).toEqual([]);
+        const opened = await api().get(`/rag/documents/${policyId}`).set(as('wsOwner'));
+        expect(opened.body.data).toEqual(expect.objectContaining({ id: policyId, from_agency: true, uploaded_by: null }));
+        const versions = await api().get(`/rag/documents/${policyId}/versions`).set(as('wsOwner'));
+        expect(versions.body.data.map((version: any) => version.uploaded_by)).toEqual([null, null]);
+        // Read only: not deleted, not shared again from the workspace; its own source cannot be shared (it is not an agency)
+        expect((await api().delete(`/rag/documents/${policyId}`).set(as('wsOwner'))).status).toBe(404);
+        const own = await ingest('wsOwner', { source: 'own.md', text: 'The own quasar delivery rule of the workspace.', collection: 'policies' });
+        expect(own.status).toBe(200);
+        await worker.runUntilIdle();
+        expect((await share('wsOwner', true, own.body.data.id)).status).toBe(409);
+        expect((await search('wsOwner', 'quasar')).sort()).toEqual([['own.md', false], ['policy.md', true]]);
+        // Another company is no client of the agency
+        expect(await search('bOwner', 'quasar refunds')).toEqual([]);
+        expect((await api().get('/rag/shared').set(as('bOwner'))).body.data).toEqual([]);
+
+        // Stopping the sharing ends it at once; both changes are audited
+        expect((await share('agOwner', false)).status).toBe(200);
+        expect(await search('wsOwner', 'quasar refunds')).toEqual([['own.md', false]]);
+        const ds = await Database.getInstance();
+        expect(await ds.getRepository(AuditLog).count({ where: { action: 'rag_document.sharing_changed', entity_id: String(policyId) } })).toBe(2);
+    });
+});

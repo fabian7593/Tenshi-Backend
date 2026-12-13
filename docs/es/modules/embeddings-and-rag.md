@@ -256,9 +256,39 @@ Un fragmento que es el primero en las dos listas obtiene `1/61 + 1/61 = 0.0328`,
 
 | Ruta | Permiso | Notas |
 |---|---|---|
-| `POST /rag/documents`, `GET /rag/documents`, `GET /rag/documents/:id`, `DELETE /rag/documents/:id` | `rag.create`, `rag.get_all`, `rag.get_by_id`, `rag.delete` (admin, client) | Cada usuario ve los suyos; un admin lista, lee y borra los de la organización. Auditado: `rag_document.ingested`, `rag_document.deleted`. |
-| `POST /rag/search` (`rag.get_all`), `POST /rag/ask` (`rag.create`, llama a un modelo) | `rag.get_all`, `rag.create` | Siempre sobre los documentos del propio usuario. `/rag/ask` responde 503 si el módulo `ai` está apagado. Comparte `AI.RATE_LIMIT`. |
+| `POST /rag/documents`, `GET /rag/documents`, `GET /rag/documents/:id`, `DELETE /rag/documents/:id` | `rag.create`, `rag.get_all`, `rag.get_by_id`, `rag.delete` (admin, client) | Las fuentes del espacio (ver abajo): en modo simple, cada usuario las suyas y un admin todas; en multiempresa, las de la empresa, y agregar o borrar pide además `rag.manage`. Auditado: `rag_document.ingested`, `rag_document.deleted`. |
+| `GET /rag/documents/:id/versions`, `PATCH /rag/documents/:id`, `GET /rag/shared` | `rag.get_by_id`, `rag.manage` (admin, dueño), `rag.get_all` | Las versiones de una fuente; una agencia comparte una fuente con sus espacios de cliente; lo que la agencia comparte (3.1.8). |
+| `POST /rag/search` (`rag.get_all`), `POST /rag/ask` (`rag.create`, llama a un modelo) | `rag.get_all`, `rag.create` | Siempre sobre el espacio de la petición (la persona, o la empresa), más lo que comparte su agencia. `/rag/ask` responde 503 si el módulo `ai` está apagado. Comparte `AI.RATE_LIMIT`. |
 | `GET /embeddings/status`, `POST /embeddings/reindex` | `embeddings.read`, `embeddings.reindex` (admin) | El reindex se audita como `embeddings.reindex_started`. |
+
+**Fuentes de cada espacio (3.1.8).** Los documentos del RAG son las fuentes de un *espacio*: el mismo dueño que la billetera de créditos, así que no hay nada nuevo que configurar.
+
+| Forma del SaaS | De quién son | Quién las lee | Quién las cambia |
+|---|---|---|---|
+| Sin empresas (modo simple) | De cada persona | Solo esa persona (un admin lista, lee y borra todas) | Esa persona (`rag.create`, `rag.delete`) |
+| Por empresa (multiempresa) | De la empresa | Cada miembro con `rag.get_all` | Quien además tiene `rag.manage` (admin y dueño por defecto) |
+| Agencia (`TENANCY.SUB_ACCOUNTS`) | De la agencia, y de cada espacio de cliente por separado | Cada uno las suyas; un espacio de cliente también lee, en solo lectura, lo que su agencia comparte | Cada uno las suyas; solo la agencia comparte |
+
+- Un texto nuevo para la misma fuente es una **versión**: `GET /rag/documents/:id/versions` dice quién agregó cada una y cuándo. Solo se guarda y se busca el texto vigente. `uploaded_by` en un documento es quién agregó su versión vigente.
+- La agencia comparte con `PATCH /rag/documents/:id` y `{ "shared_with_clients": true }` (`rag.manage`, auditado como `rag_document.sharing_changed`). Los espacios de cliente que todavía son suyos (no entregados) encuentran esa fuente en `/rag/search` y `/rag/ask` con `from_agency: true`, la ven en `GET /rag/shared`, la abren y leen sus versiones. Nunca la cambian, la borran ni la comparten, y nunca ven quién de la agencia la agregó. Lo que no es una agencia responde 409.
+- Pasar la plataforma de un modo a otro (`tenancy:to-multi`, `tenancy:to-single`) le da a cada fuente el espacio del modo nuevo: a su empresa, o de vuelta a la persona que la agregó. Volver atrás lo deshace.
+- Borrar una cuenta borra las fuentes de su propio espacio. En una empresa las fuentes se quedan; solo se olvida quién las agregó.
+
+```bash
+# La agencia comparte la fuente 42 con sus espacios de cliente
+curl -X PATCH https://api.example.com/rag/documents/42 \
+  -H "Authorization: Bearer $TOKEN" -H "x-api-key: $API_KEY" \
+  -H "Content-Type: application/json" -d '{"shared_with_clients": true}'
+```
+
+**¿Cuál elijo?**
+
+| Quieres | Haz esto |
+|---|---|
+| Que cada persona guarde notas privadas | Sin empresas (modo simple): las fuentes de cada persona son suyas. |
+| Que un equipo comparta una base de conocimiento y unos pocos la cuiden | Por empresa: da `rag.manage` solo a quienes la cuidan. |
+| Que una agencia les dé a todos sus clientes los mismos documentos base (una guía de estilo, los términos) | Agencia: comparte esas fuentes; cada cliente agrega las suyas encima. |
+| Que un cliente no vea un borrador de la agencia | No lo compartas, o deja de compartirlo: termina al instante. |
 
 **Configuración** (ver [CONFIGURATION.md](../CONFIGURATION.md)): `MODULES.vector`, `MODULES.embeddings` (apagado por defecto; depende de `vector` y `queue`), `MODULES.rag` (activo), `EMBEDDINGS.PROVIDER` (`local`), `EMBEDDINGS.BATCH_SIZE` (32), `EMBEDDINGS.LOCAL.*` (modelo, ruta, 384 dimensiones, 128 tokens), `VECTOR.DIMENSIONS` (384), `AI.RAG.*` y `MATCHER.PROFILES.<name>.EMBEDDINGS|KEYWORDS.{COVERS, PARTIAL}` para los umbrales del matcher.
 

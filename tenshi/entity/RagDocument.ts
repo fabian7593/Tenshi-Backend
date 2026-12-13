@@ -10,12 +10,14 @@ export type RagDocumentStatus = "queued" | "indexing" | "indexed" | "failed";
  * searches read. A new text for the same source gets a new revision, and a job of the queue
  * (rag.ingest) splits and indexes it again.
  *
- * document_key is the sha256 of (organization, owner, collection, source): one document per source
- * and scope, also in single mode (a UNIQUE index of nullable columns would not stop a duplicate).
+ * document_key is the sha256 of (organization, space, collection, source): one document per source
+ * and scope, also in single mode (a UNIQUE index of nullable columns would not stop a duplicate). The
+ * same source again is a new version of the same document (3.1.8: rag_document_versions keeps who and when).
  */
 @Entity("rag_documents")
 @Index("IDX_rag_documents_key", ["document_key"], { unique: true })
 @Index("IDX_rag_documents_owner", ["user_id", "collection"])
+@Index("IDX_rag_documents_space", ["space", "collection"])
 @Index("IDX_rag_documents_tenant", ["tenant_id"])
 export class RagDocument {
   @PrimaryGeneratedColumn({ type: "int", unsigned: true })
@@ -28,9 +30,16 @@ export class RagDocument {
   @Column({ type: "varchar", length: 36, nullable: true, default: null })
   tenant_id: string | null;
 
-  /** The owner: a user only searches their own documents (null = documents of the system) */
+  /** Who added its current version (null = the system, or a person whose account was deleted) */
   @Column({ type: "varchar", length: 100, nullable: true, default: null })
   user_id: string | null;
+
+  /**
+   * 3.1.8: whose source it is, the same owner as the wallet of credits (tenshi/ai/rag/RagSpace.ts): a person (its id),
+   * an organization ("org:<id>") or "*" (the system). Its chunks are searched with the scope "<space>/<collection>".
+   */
+  @Column({ type: "varchar", length: 120, default: "*" })
+  space: string;
 
   /** A group of documents ("default", "manuals"...): a question searches one collection */
   @Column({ type: "varchar", length: 100, default: "default" })
@@ -65,6 +74,10 @@ export class RagDocument {
 
   @Column({ type: "varchar", length: 300, nullable: true, default: null })
   error_message: string | null;
+
+  /** 3.1.8: an agency shares it, read only, with the client workspaces it still owns */
+  @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
+  shared_with_clients: boolean;
 
   /** The text extraction it came from, if any */
   @Column({ type: "int", unsigned: true, nullable: true, default: null })

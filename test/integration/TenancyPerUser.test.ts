@@ -48,6 +48,8 @@ describeWithDb('integration: tenancy:to-multi --strategy=per-user', () => {
     let ds: DataSource;
     const users: Record<string, string> = {};
     let restoreAdminRole: () => Promise<void> = async () => undefined;
+    // 3.1.8: the move gives the document of the RAG a new space and key, and its chunk and vector a new scope: removed by id
+    const rag = { documents: [] as number[], chunks: [] as number[] };
     const idsBefore = new Set<string>();
 
     const count = async (sql: string, params: unknown[] = []) => Number((await ds.query(sql, params))[0].total);
@@ -81,8 +83,14 @@ describeWithDb('integration: tenancy:to-multi --strategy=per-user', () => {
         }
         await ds.query('DELETE FROM tenshi_test_tenant_notes WHERE code LIKE ?', [`${run}%`]);
         await ds.query('DELETE FROM embedding_vectors WHERE source_id LIKE ?', [`${run}%`]);
-        await ds.query('DELETE FROM rag_chunks WHERE scope_key LIKE ?', [`${run}%`]);
-        await ds.query('DELETE FROM rag_documents WHERE document_key LIKE ?', [`${run}%`]);
+        if (rag.chunks.length > 0) {
+            await ds.query("DELETE FROM embedding_vectors WHERE source = 'rag_chunk' AND source_id IN (?)", [rag.chunks.map(String)]);
+            await ds.query('DELETE FROM rag_chunks WHERE id IN (?)', [rag.chunks]);
+        }
+        if (rag.documents.length > 0) {
+            await ds.query('DELETE FROM rag_document_versions WHERE document_id IN (?)', [rag.documents]);
+            await ds.query('DELETE FROM rag_documents WHERE id IN (?)', [rag.documents]);
+        }
         await ds.query('DELETE FROM uploads WHERE upload_id LIKE ?', [`${run}%`]);
         await ds.query('DELETE FROM ai_conversations WHERE title LIKE ?', [`${run}%`]);
         await ds.query('DELETE FROM subscriptions WHERE user_id IN (?)', [mine]);
@@ -134,6 +142,8 @@ describeWithDb('integration: tenancy:to-multi --strategy=per-user', () => {
         // RAG: the chunk follows its document, the vector follows its chunk (only the vectors of the RAG)
         const doc = await ds.query("INSERT INTO rag_documents (document_key, user_id, source, content, content_hash) VALUES (?, ?, 'test', 'c', 'h')", [`${run}-doc`, users.ana]);
         const chunk = await ds.query("INSERT INTO rag_chunks (document_id, scope_key, content) VALUES (?, ?, 'c')", [doc.insertId, `${run}-scope`]);
+        rag.documents.push(Number(doc.insertId));
+        rag.chunks.push(Number(chunk.insertId));
         await ds.query("INSERT INTO embedding_vectors (source, source_id, scope_key, model, dimensions, embedding) VALUES ('rag_chunk', ?, ?, 'fake', 1, 'x')", [String(chunk.insertId), `${run}-s`]);
         await ds.query("INSERT INTO embedding_vectors (source, source_id, scope_key, model, dimensions, embedding) VALUES ('other', ?, ?, 'fake', 1, 'x')", [`${run}-other`, `${run}-s`]);
         // Uploads: owner_id is the owner of the quota (the user now, the organization after)
@@ -184,7 +194,10 @@ describeWithDb('integration: tenancy:to-multi --strategy=per-user', () => {
         expect(left.accounts).toEqual(expect.arrayContaining([users.gone, users.super]));
 
         // By parent: the document by its account, the chunk by its document, the vector by its chunk (the other source stays)
-        expect((await ds.query('SELECT tenant_id FROM rag_documents WHERE document_key = ?', [`${run}-doc`]))[0].tenant_id).toBe(ana[0].id);
+        const [movedDocument] = await ds.query('SELECT tenant_id, space FROM rag_documents WHERE id = ?', [doc.insertId]);
+        // 3.1.8: the source is the organization's now (its space; its chunk and vector are searched with that scope)
+        expect(movedDocument).toEqual({ tenant_id: ana[0].id, space: `org:${ana[0].id}` });
+        expect((await ds.query('SELECT scope_key FROM rag_chunks WHERE id = ?', [chunk.insertId]))[0].scope_key).toBe(`org:${ana[0].id}/default`);
         expect((await ds.query('SELECT tenant_id FROM rag_chunks WHERE id = ?', [chunk.insertId]))[0].tenant_id).toBe(ana[0].id);
         expect((await ds.query("SELECT tenant_id FROM embedding_vectors WHERE source = 'rag_chunk' AND source_id = ?", [String(chunk.insertId)]))[0].tenant_id).toBe(ana[0].id);
         expect((await ds.query("SELECT tenant_id FROM embedding_vectors WHERE source = 'other' AND source_id = ?", [`${run}-other`]))[0].tenant_id).toBeNull();

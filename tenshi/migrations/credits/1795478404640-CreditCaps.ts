@@ -1,5 +1,5 @@
 import { MigrationInterface, QueryRunner } from "typeorm";
-import { addColumnIfMissing, assertMySqlFamily, createIndexIfMissing, dropColumnIfExists, hasIndex } from "tenshi/persistance/MigrationHelpers";
+import { addColumnIfMissing, assertMySqlFamily, createIndexIfMissing, dropColumnIfExists, hasIndex, quoteIdentifier } from "tenshi/persistance/MigrationHelpers";
 
 /**
  * Phase 3.1.5 (module credits): the monthly caps of the AI credits (tenshi/entity/CreditCap.ts).
@@ -37,7 +37,7 @@ export class CreditCaps1795478404640 implements MigrationInterface {
 
     public async down(queryRunner: QueryRunner): Promise<void> {
         for (const index of ["IDX_credit_reservations_wallet_user", "IDX_credit_reservations_wallet_created"]) {
-            if (await hasIndex(queryRunner, "credit_reservations", index)) await queryRunner.query(`DROP INDEX \`${index}\` ON \`credit_reservations\``);
+            if (await hasIndex(queryRunner, "credit_reservations", index)) await queryRunner.query(`DROP INDEX ${quoteIdentifier(index)} ON \`credit_reservations\``);
         }
         await dropColumnIfExists(queryRunner, "credit_reservations", "user_id");
         await queryRunner.query("DROP TABLE IF EXISTS `credit_caps`");

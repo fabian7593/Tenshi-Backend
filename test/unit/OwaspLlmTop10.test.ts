@@ -283,7 +283,7 @@ describe('LLM09 Misinformation', () => {
         jest.spyOn(ModuleRegistry, 'isModuleActive').mockReturnValue(true);
         const rag = new RagService({} as any, {} as any, {} as any, { enqueue: jest.fn() } as any);
         jest.spyOn(rag, 'search').mockResolvedValue({ hits, mode: 'keywords' });
-        return rag.ask({ ownerId: 'u-1', collection: 'default' }, 'How long?', context);
+        return rag.ask({ space: 'u-1', collection: 'default' }, 'How long?', context);
     }
 
     afterAll(() => resetAI());

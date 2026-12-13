@@ -53,7 +53,7 @@ describe('RAG module: the answers', () => {
         expect(answer).toEqual(expect.objectContaining({ id: 3, status: 'indexed', revision: 2, chunk_count: 1 }));
         expect(answer).not.toHaveProperty('content');
         expect(answer).not.toHaveProperty('user_id');
-        expect(hitToResponse(hit, 0)).toEqual({ n: 1, document_id: 3, source: 'manual.md', title: 'Manual', chunk_index: 2, content: 'Refunds take 30 days.', score: 0.5, matched_by: ['keywords', 'vectors'] });
+        expect(hitToResponse(hit, 0)).toEqual({ n: 1, document_id: 3, source: 'manual.md', title: 'Manual', chunk_index: 2, content: 'Refunds take 30 days.', score: 0.5, matched_by: ['keywords', 'vectors'], from_agency: false });
         expect(answerToResponse({
             answer: 'In 30 days [1].', grounded: true, hits: [hit], mode: 'hybrid', model: 'fake-chat', provider: 'fake',
             usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
@@ -61,8 +61,8 @@ describe('RAG module: the answers', () => {
         })).toEqual({
             answer: 'In 30 days [1].', grounded: true, mode: 'hybrid', model: 'fake-chat', provider: 'fake',
             usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
-            citations: [{ n: 1, document_id: 3, source: 'manual.md', title: 'Manual', chunk_index: 2, excerpt: 'Refunds take' }],
-            sources: [{ n: 1, document_id: 3, source: 'manual.md', chunk_index: 2, score: 0.5 }],
+            citations: [{ n: 1, document_id: 3, source: 'manual.md', title: 'Manual', chunk_index: 2, excerpt: 'Refunds take', from_agency: false }],
+            sources: [{ n: 1, document_id: 3, source: 'manual.md', chunk_index: 2, score: 0.5, from_agency: false }],
         });
     });
 });
@@ -100,8 +100,8 @@ describe('RAG module: the status of each error', () => {
 
     it('declares the module: it needs only the queue (the answers check the module ai), its tables belong to the organization, and every client can use it', () => {
         expect(ragModule.dependsOn).toEqual(['queue']);
-        expect(ragModule.tenantEntities?.length).toBe(2);
+        expect(ragModule.tenantEntities?.length).toBe(3);
         expect(ragModule.permissions?.[0]).toEqual(expect.objectContaining({ module: 'RAG', grantTo: ['admin', 'client'] }));
-        expect(ragModule.auditedActions).toEqual(['rag_document.ingested', 'rag_document.deleted']);
+        expect(ragModule.auditedActions).toEqual(['rag_document.ingested', 'rag_document.deleted', 'rag_document.sharing_changed']);
     });
 });

@@ -34170,10 +34170,11 @@
     "/rag/documents": {
       "get": {
         "operationId": "getRagDocuments",
-        "summary": "My documents of the RAG, the newest first",
+        "summary": "The sources of my space, the newest first",
         "tags": [
           "rag"
         ],
+        "description": "The space is the owner of the wallet: my own sources (single mode), or the ones of the active company, which every member reads. uploaded_by is who added the current version.",
         "parameters": [
           {
             "name": "collection",
@@ -34259,7 +34260,7 @@
                     "http_code": 200
                   },
                   "data": null,
-                  "info": "My documents of the RAG, the newest first",
+                  "info": "The sources of my space, the newest first",
                   "pagination": {
                     "total": 1,
                     "page": 1,
@@ -34470,6 +34471,108 @@
         },
         "x-role-module": "RAG"
       },
+      "patch": {
+        "operationId": "patchRagDocumentsById",
+        "summary": "An agency shares a source, read only, with its client workspaces (or stops sharing it)",
+        "tags": [
+          "rag"
+        ],
+        "description": "Only an agency (TENANCY.SUB_ACCOUNTS) shares; anything else answers 409. The client workspaces it still owns find the source in their searches and answers (from_agency), and can neither change nor delete it.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "shared_with_clients"
+                ],
+                "properties": {
+                  "shared_with_clients": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "example": {
+                "shared_with_clients": true
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "An agency shares a source, read only, with its client workspaces (or stops sharing it)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-permission": "rag.manage",
+        "x-role-module": "RAG"
+      },
       "delete": {
         "operationId": "deleteRagDocumentsById",
         "summary": "DELETE /rag/documents/{id}",
@@ -34524,6 +34627,88 @@
                   },
                   "data": null,
                   "info": "DELETE /rag/documents/{id}"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "RAG"
+      }
+    },
+    "/rag/documents/{id}/versions": {
+      "get": {
+        "operationId": "getRagDocumentsByIdVersions",
+        "summary": "Who added each version of a source and when, the newest first",
+        "tags": [
+          "rag"
+        ],
+        "description": "Each new text for the same source is a new version; only the current one is searched and kept.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "Who added each version of a source and when, the newest first"
                 }
               }
             }
@@ -34628,6 +34813,129 @@
                   },
                   "data": null,
                   "info": "The chunks of my documents most related to a query (no model answers)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "RAG"
+      }
+    },
+    "/rag/shared": {
+      "get": {
+        "operationId": "getRagShared",
+        "summary": "The sources my agency shares with this client workspace (read only)",
+        "tags": [
+          "rag"
+        ],
+        "description": "Empty when the active company is not a client workspace an agency still owns.",
+        "parameters": [
+          {
+            "name": "collection",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "indexing",
+                "indexed",
+                "failed"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "The sources my agency shares with this client workspace (read only)",
+                  "pagination": {
+                    "total": 1,
+                    "page": 1,
+                    "size": 50,
+                    "total_pages": 1
+                  }
                 }
               }
             }

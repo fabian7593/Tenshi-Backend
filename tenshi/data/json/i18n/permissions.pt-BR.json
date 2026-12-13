@@ -175,6 +175,8 @@
     "rag.get_all.description": "Ver a lista de documentos da base de conhecimento.",
     "rag.get_by_id.name": "Abrir um documento da base de conhecimento",
     "rag.get_by_id.description": "Ver os detalhes e o status de um documento da base de conhecimento.",
+    "rag.manage.name": "Gerenciar as fontes da empresa",
+    "rag.manage.description": "Adicionar, substituir e excluir as fontes da base de conhecimento da empresa e, em uma agência, compartilhá-las com seus clientes.",
     "role.assign.name": "Atribuir funções",
     "role.assign.description": "Atribuir uma função a uma pessoa. Somente funções abaixo do seu nível.",
     "role.get_all.name": "Ver funções",

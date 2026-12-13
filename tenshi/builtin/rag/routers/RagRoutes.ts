@@ -2,8 +2,9 @@ import { config } from "@TenshiJS/index";
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
 import { routeRateLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
 import RagController from "@TenshiJS/builtin/rag/controllers/RagController";
+import { RAG_MANAGE_PERMISSION } from "@TenshiJS/builtin/rag/utils/RagPermissions";
 
-/** Permission module of the routes of the RAG: rag.create, rag.get_all, rag.get_by_id, rag.delete. */
+/** Permission module of the routes of the RAG: rag.create, rag.get_all, rag.get_by_id, rag.delete (and rag.manage, 3.1.8). */
 export const RAG_MODULE = "RAG";
 
 /**
@@ -12,9 +13,15 @@ export const RAG_MODULE = "RAG";
  * route needs a JWT and the role module RAG, and shares the limit AI.RATE_LIMIT per user.
  *
  *   POST   /rag/documents       { source, text, collection?, title? } or { extraction_id, collection?, title? }   (rag.create)
- *   GET    /rag/documents       ?collection=&status=&page=&size=   my documents (admin: the ones of the organization)   (rag.get_all)
+ *   GET    /rag/documents       ?collection=&status=&page=&size=   the sources of my space (admin, single mode: all)  (rag.get_all)
  *   GET    /rag/documents/:id   its state: queued, indexing, indexed or failed                                    (rag.get_by_id)
+ *   GET    /rag/documents/:id/versions   who added each version and when                                         (rag.get_by_id)
+ *   PATCH  /rag/documents/:id   { shared_with_clients }: an agency shares it with its client workspaces           (rag.manage)
  *   DELETE /rag/documents/:id   it leaves the searches                                                            (rag.delete)
+ *   GET    /rag/shared          ?collection=&status=&page=&size=   what the agency shares with this workspace       (rag.get_all)
+ *
+ * 3.1.8: the space is the owner of the wallet (a person, or the active organization). Multi-tenant, adding, replacing
+ * and deleting a source of the organization also needs rag.manage.
  *   POST   /rag/search          { query, collection?, k? }      the chunks found (keywords, or hybrid with embeddings)  (rag.get_all)
  *   POST   /rag/ask             { question, collection?, k? }   an answer with its citations (it calls a model)     (rag.create)
  */
@@ -24,8 +31,9 @@ class RagRoutes extends GenericRoutes {
     }
 
     /** The request handler of a route: role of the module RAG, and the required fields. */
-    private handler(req: Request, res: Response, method: string, requiredFields: unknown[] | null = null): RequestHandler {
+    private handler(req: Request, res: Response, method: string, requiredFields: unknown[] | null = null, permission: string | null = null): RequestHandler {
         const builder = new RequestHandlerBuilder(res, req).setMethod(method).isValidateRole(RAG_MODULE);
+        if (permission !== null) builder.requirePermission(permission);
         if (requiredFields !== null) {
             builder.setRequiredFiles(requiredFields as string[]);
         }
@@ -44,6 +52,12 @@ class RagRoutes extends GenericRoutes {
             controller().list(this.handler(req, res, "getRagDocuments")));
         this.router.get(`${base}/documents/:id`, limit, (req: Request, res: Response) =>
             controller().get(this.handler(req, res, "getRagDocument")));
+        this.router.get(`${base}/documents/:id/versions`, limit, (req: Request, res: Response) =>
+            controller().versions(this.handler(req, res, "getRagDocumentVersions")));
+        this.router.patch(`${base}/documents/:id`, limit, (req: Request, res: Response) =>
+            controller().share(this.handler(req, res, "shareRagDocument", null, RAG_MANAGE_PERMISSION)));
+        this.router.get(`${base}/shared`, limit, (req: Request, res: Response) =>
+            controller().listShared(this.handler(req, res, "getRagSharedDocuments")));
         this.router.delete(`${base}/documents/:id`, limit, (req: Request, res: Response) =>
             controller().remove(this.handler(req, res, "deleteRagDocument")));
         this.router.post(`${base}/search`, limit, (req: Request, res: Response) =>
@@ -65,9 +79,28 @@ class RagRoutes extends GenericRoutes {
             } },
             example: { source: "refund-policy.md", text: "Refunds are accepted within 30 days of the purchase.", collection: "manuals" },
         });
+        const listQuery = { collection: { type: "string" }, status: { type: "string", enum: ["queued", "indexing", "indexed", "failed"] } };
         this.describe("get", `${base}/documents`, {
-            summary: "My documents of the RAG, the newest first",
-            paged: true, query: { collection: { type: "string" }, status: { type: "string", enum: ["queued", "indexing", "indexed", "failed"] } },
+            summary: "The sources of my space, the newest first",
+            description: "The space is the owner of the wallet: my own sources (single mode), or the ones of the active company, which " +
+                "every member reads. uploaded_by is who added the current version.",
+            paged: true, query: listQuery,
+        });
+        this.describe("get", `${base}/documents/:id/versions`, {
+            summary: "Who added each version of a source and when, the newest first",
+            description: "Each new text for the same source is a new version; only the current one is searched and kept.",
+        });
+        this.describe("patch", `${base}/documents/:id`, {
+            summary: "An agency shares a source, read only, with its client workspaces (or stops sharing it)",
+            description: "Only an agency (TENANCY.SUB_ACCOUNTS) shares; anything else answers 409. The client workspaces it still owns " +
+                "find the source in their searches and answers (from_agency), and can neither change nor delete it.",
+            body: { type: "object", required: ["shared_with_clients"], properties: { shared_with_clients: { type: "boolean" } } },
+            example: { shared_with_clients: true },
+        });
+        this.describe("get", `${base}/shared`, {
+            summary: "The sources my agency shares with this client workspace (read only)",
+            description: "Empty when the active company is not a client workspace an agency still owns.",
+            paged: true, query: listQuery,
         });
         this.describe("post", `${base}/search`, {
             summary: "The chunks of my documents most related to a query (no model answers)",

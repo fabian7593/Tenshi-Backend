@@ -11,6 +11,9 @@ import { RAG_CHUNK_SOURCE, ragChunkSource, RagDocumentRepository } from '@Tenshi
 import { ragFulltextHealth, rebuildRagFulltext } from '@TenshiJS/ai/rag/RagMaintenance';
 import { RagDocument } from '@TenshiJS/entity/RagDocument';
 import { RagChunk } from '@TenshiJS/entity/RagChunk';
+import { RagDocumentVersion } from '@TenshiJS/entity/RagDocumentVersion';
+import { realignRagSpacesWith } from '@TenshiJS/ai/rag/RagScopeKeys';
+import { documentKeyOf } from '@TenshiJS/ai/rag/RagSpace';
 import { EmbeddingVector } from '@TenshiJS/entity/EmbeddingVector';
 import { EmbeddingModel } from '@TenshiJS/entity/EmbeddingModel';
 import { Job } from '@TenshiJS/entity/Job';
@@ -40,8 +43,8 @@ import { MappedEmbedder } from '../support/embeddingFixtures';
 const config = ConfigManager.getInstance().getConfig();
 const run = newRunId();
 const context = { purpose: 'rag:test', userId: `${run}-alice` };
-const alice = { ownerId: `${run}-alice`, collection: 'manuals' };
-const bob = { ownerId: `${run}-bob`, collection: 'manuals' };
+const alice = { space: `${run}-alice`, collection: 'manuals' };
+const bob = { space: `${run}-bob`, collection: 'manuals' };
 
 /** A fake embedder whose model key belongs to this run (the table of the models is shared by every run). */
 function runEmbedder(dimensions: number): IEmbedder {
@@ -89,14 +92,19 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
         useEmbedder(null);
         resetAI();
         if (dataSource?.isInitialized) {
-            const documents = await dataSource.getRepository(RagDocument).find({ where: { user_id: Like(`${run}-%`) } });
+            // 3.1.8: the sources of an organization may have no person (space "org:<id>")
+            const documents = await dataSource.getRepository(RagDocument).find({
+                where: [{ user_id: Like(`${run}-%`) }, { space: Like(`${run}-%`) }, { space: Like(`org:${run}-%`) }],
+            });
             const ids = documents.map(document => document.id);
             if (ids.length > 0) {
                 await dataSource.getRepository(RagChunk).delete({ document_id: In(ids) });
+                await dataSource.getRepository(RagDocumentVersion).delete({ document_id: In(ids) });
                 await dataSource.getRepository(RagDocument).delete({ id: In(ids) });
                 for (const id of ids) await dataSource.getRepository(Job).delete({ idempotency_key: Like(`${RAG_INGEST_JOB}:${id}:%`) });
             }
             await dataSource.getRepository(EmbeddingVector).delete({ scope_key: Like(`${run}-%`) });
+            await dataSource.getRepository(EmbeddingVector).delete({ scope_key: Like(`org:${run}-%`) });
             const rows = await dataSource.getRepository(EmbeddingModel).find({ where: { model: In([...models]) } });
             for (const row of rows) await dataSource.getRepository(Job).delete({ idempotency_key: Like(`${EMBEDDINGS_REINDEX_JOB}:${row.id}:%`) });
             if (rows.length > 0) await dataSource.getRepository(EmbeddingModel).delete({ id: In(rows.map(row => row.id)) });
@@ -221,14 +229,14 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
         await rag.runIngest({ documentId: first.document.id, revision: 1, tenantId: null });
         expect((await chunksOf(first.document.id)).map(chunk => chunk.id)).toEqual(chunks.map(chunk => chunk.id));
 
-        const removed = await rag.remove(alice.ownerId, first.document.id);
+        const removed = await rag.remove(alice.space, first.document.id);
         expect(removed.id).toBe(first.document.id);
         const deleted = await documentOf(first.document.id);
         expect(Boolean(deleted.is_deleted)).toBe(true);
         expect(deleted.chunk_count).toBe(0);
         expect(await chunksOf(first.document.id)).toEqual([]);
-        await expect(rag.remove(bob.ownerId, first.document.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
-        await expect(rag.get(alice.ownerId, first.document.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        await expect(rag.remove(bob.space, first.document.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        await expect(rag.get(alice.space, first.document.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
         // Ingested again after the delete: the same row comes back
         const back = await ingest(alice, 'policy', 'Returns. A refund needs the receipt.');
         expect(back.document).toEqual(expect.objectContaining({ id: first.document.id, revision: 3, is_deleted: false }));
@@ -252,7 +260,7 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
     });
 
     it('hybrid: the vectors and the keywords merged with Reciprocal Rank Fusion, in the order a case built by hand expects', async () => {
-        const scope = { ownerId: `${run}-carol`, collection: 'zoo' };
+        const scope = { space: `${run}-carol`, collection: 'zoo' };
         const texts = {
             A: 'zebra lion zebra lion',
             B: 'lion',
@@ -304,7 +312,7 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
     });
 
     it('a new model re-indexes by the queue: the searches use only its vectors meanwhile, and two dimensions never mix', async () => {
-        const scope = { ownerId: `${run}-dave`, collection: 'docs' };
+        const scope = { space: `${run}-dave`, collection: 'docs' };
         const small = runEmbedder(32);
         use(small);
         for (const [i, text] of ['refund within thirty days', 'shipping takes two days', 'office opens at nine'].entries()) {
@@ -361,12 +369,12 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
 
     it('two processes at the same time: one document for one source, and one row and one job for one new model', async () => {
         use(runEmbedder(32));
-        const scope = { ownerId: `${run}-frank`, collection: 'race' };
+        const scope = { space: `${run}-frank`, collection: 'race' };
         const text = 'Concurrent ingestion of the same warranty text.';
         const both = await Promise.all([rag.ingest({ scope, source: 'same', text }), rag.ingest({ scope, source: 'same', text })]);
         expect(both[0].document.id).toBe(both[1].document.id);
         expect(both.filter(result => result.changed)).toHaveLength(1);
-        expect(await dataSource.getRepository(RagDocument).count({ where: { user_id: scope.ownerId } })).toBe(1);
+        expect(await dataSource.getRepository(RagDocument).count({ where: { user_id: scope.space } })).toBe(1);
         await worker.runUntilIdle();
 
         // A second request that loses the race for a new document reads the one of the first (a duplicate key, tried again)
@@ -403,11 +411,11 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
         const uploads = config.MODULES.uploads;
         config.MODULES.uploads = false;
         try {
-            await expect(rag.ingestExtraction(alice, alice.ownerId!, 1)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+            await expect(rag.ingestExtraction(alice, alice.space!, 1)).rejects.toMatchObject({ code: 'UNAVAILABLE' });
         } finally {
             config.MODULES.uploads = uploads;
         }
-        await expect(rag.ingestExtraction(alice, alice.ownerId!, 2_000_000_000)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        await expect(rag.ingestExtraction(alice, alice.space!, 2_000_000_000)).rejects.toMatchObject({ code: 'NOT_FOUND' });
         // The semantic matcher uses the embeddings by itself while the module is on
         expect(new SemanticMatcher().mode).toBe('embeddings');
         // A storage error that is not a race is not tried again
@@ -480,7 +488,7 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
         setTenancyModeForTests('multi');
         const orgA = `${run}-orgA`;
         const orgB = `${run}-orgB`;
-        const erin = { ownerId: `${run}-erin`, collection: 'shared' };
+        const erin = { space: `${run}-erin`, collection: 'shared' };
         try {
             await runWithTenant(orgA, () => ingest(erin, 'contract', 'The secret contract of organization alpha mentions quasar pricing.'));
             await runWithTenant(orgB, () => ingest(erin, 'contract', 'The contract of organization beta mentions nebula pricing.'));
@@ -490,9 +498,9 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
             expect(inB.hits.map(hit => hit.content)).toEqual([expect.stringContaining('beta')]);
             expect(inB.hits.some(hit => hit.content.includes('quasar'))).toBe(false);
             // The same source in two organizations is two documents, each one with its organization
-            const rows = await dataSource.getRepository(RagDocument).find({ where: { user_id: erin.ownerId } });
+            const rows = await dataSource.getRepository(RagDocument).find({ where: { user_id: erin.space } });
             expect(rows.map(row => row.tenant_id).sort()).toEqual([orgA, orgB].sort());
-            const vectorTenants = await dataSource.query('SELECT DISTINCT tenant_id FROM embedding_vectors WHERE scope_key = ?', [`${erin.ownerId}/shared`]);
+            const vectorTenants = await dataSource.query('SELECT DISTINCT tenant_id FROM embedding_vectors WHERE scope_key = ?', [`${erin.space}/shared`]);
             expect(vectorTenants.map((row: any) => row.tenant_id).sort()).toEqual([orgA, orgB].sort());
             // Without an organization the rows of a tenant are never read (fail closed)
             await expect(rag.search(erin, 'quasar', 5, context)).rejects.toBeInstanceOf(TenantRequiredError);
@@ -500,11 +508,101 @@ describeWithDb('RAG and embeddings on MariaDB: keywords, the queue, hybrid with 
             use(runEmbedder(40));
             await index.syncActiveModel();
             await worker.runUntilIdle();
-            const reindexed = await dataSource.query('SELECT tenant_id, model FROM embedding_vectors WHERE scope_key = ?', [`${erin.ownerId}/shared`]);
+            const reindexed = await dataSource.query('SELECT tenant_id, model FROM embedding_vectors WHERE scope_key = ?', [`${erin.space}/shared`]);
             expect(reindexed.map((row: any) => row.tenant_id).sort()).toEqual([orgA, orgB].sort());
             expect(reindexed.every((row: any) => row.model === `fake:${run}-40`)).toBe(true);
             expect((await runWithTenant(orgB, () => rag.search(erin, 'quasar pricing contract', 5, context))).hits.map(hit => hit.matchedBy))
                 .toEqual([['vectors', 'keywords']]);
+        } finally {
+            setTenancyModeForTests(null);
+        }
+    });
+    it('3.1.8: each new text of a source is a version (who added it and when); the same text adds none; another space sees none', async () => {
+        const scope = { space: `${run}-gina`, collection: 'versions' };
+        const first = await rag.ingest({ scope, source: 'v.md', text: 'First text about comets.' });
+        expect((await rag.ingest({ scope, source: 'v.md', text: 'First text about comets.' })).changed).toBe(false);
+        await rag.ingest({ scope, source: 'v.md', text: 'Second text about comets.', uploadedBy: `${run}-hank` });
+        await worker.runUntilIdle();
+        const { fromAgency, versions } = await rag.versionsOf(scope.space, first.document.id);
+        expect(fromAgency).toBe(false);
+        expect(versions.map(version => [version.revision, version.uploaded_by, version.char_count]))
+            .toEqual([[2, `${run}-hank`, 25], [1, `${run}-gina`, 24]]);
+        // The document keeps its space; user_id is who added the current version
+        expect(await documentOf(first.document.id)).toEqual(expect.objectContaining({ space: scope.space, user_id: `${run}-hank`, revision: 2 }));
+        await expect(rag.versionsOf(`${run}-bob`, first.document.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        expect((await rag.search(scope, 'comets', 5, context)).hits.map(hit => hit.content)).toEqual(['Second text about comets.']);
+    });
+
+    it('3.1.8: an agency shares sources read only: its client workspace finds only the shared ones (fromAgency), never changes them', async () => {
+        const originalShape = config.TENANCY.SUB_ACCOUNTS;
+        setTenancyModeForTests('multi');
+        config.TENANCY.SUB_ACCOUNTS = true;
+        const agency = `${run}-agency`;
+        const client = `${run}-client`;
+        const agencyScope = { space: `org:${agency}`, collection: 'policies' };
+        const clientScope = { space: `org:${client}`, collection: 'policies' };
+        try {
+            const shared = await runWithTenant(agency, () => ingest(agencyScope, 'shared.md', 'The agency policy about zephyr refunds is shared.'));
+            const kept = await runWithTenant(agency, () => ingest(agencyScope, 'private.md', 'The private agency note about zephyr margins.'));
+            await runWithTenant(client, () => ingest(clientScope, 'own.md', 'The own client rule about zephyr delivery.'));
+            const inClient = (agencyId: string | null) => runWithTenant(client, () => rag.search(clientScope, 'zephyr', 5, context, agencyId));
+            // Nothing shared yet: only its own
+            expect((await inClient(agency)).hits.map(hit => [hit.source, hit.fromAgency === true])).toEqual([['own.md', false]]);
+            const updated = await runWithTenant(agency, () => rag.setShared(agency, shared.document.id, true));
+            expect(updated.shared_with_clients).toBe(true);
+            const found = (await inClient(agency)).hits.map(hit => [hit.source, hit.fromAgency === true]).sort();
+            expect(found).toEqual([['own.md', false], ['shared.md', true]]);
+            // Without its agency (not a client workspace) the shared ones are not read
+            expect((await inClient(null)).hits.map(hit => hit.source)).toEqual(['own.md']);
+            // Read only: listed, opened and its versions read; never deleted nor reached when not shared
+            const listed = await runWithTenant(client, () => rag.listShared(agency, { collection: null, status: null }, 1, 10));
+            expect(listed.rows.map(row => row.source)).toEqual(['shared.md']);
+            expect(await runWithTenant(client, () => rag.get(clientScope.space, shared.document.id, agency))).toEqual(expect.objectContaining({ fromAgency: true }));
+            const agencyVersions = await runWithTenant(client, () => rag.versionsOf(clientScope.space, shared.document.id, agency));
+            expect({ fromAgency: agencyVersions.fromAgency, revisions: agencyVersions.versions.map(version => version.revision) }).toEqual({ fromAgency: true, revisions: [1] });
+            await expect(runWithTenant(client, () => rag.get(clientScope.space, kept.document.id, agency))).rejects.toMatchObject({ code: 'NOT_FOUND' });
+            await expect(runWithTenant(client, () => rag.remove(clientScope.space, shared.document.id))).rejects.toMatchObject({ code: 'NOT_FOUND' });
+            // Stopping the sharing ends it at once
+            await runWithTenant(agency, () => rag.setShared(agency, shared.document.id, false));
+            expect((await inClient(agency)).hits.map(hit => hit.source)).toEqual(['own.md']);
+            // Without the agency shape nobody shares
+            config.TENANCY.SUB_ACCOUNTS = false;
+            await expect(runWithTenant(agency, () => rag.setShared(agency, shared.document.id, true))).rejects.toMatchObject({ code: 'NOT_AGENCY' });
+            expect(await rag.sharingAgencyOf(client)).toBeNull();
+        } finally {
+            config.TENANCY.SUB_ACCOUNTS = originalShape;
+            setTenancyModeForTests(null);
+        }
+    });
+
+    it('3.1.8: a move of the platform gives each source the space of the new mode; its key and the scopes of its chunks follow', async () => {
+        setTenancyModeForTests('multi');
+        const org = `${run}-moved`;
+        // Two people of the organization had added the same file (before 3.1.8 each one had its own document)
+        const ivan = { space: `${run}-ivan`, collection: 'moved' };
+        const judy = { space: `${run}-judy`, collection: 'moved' };
+        try {
+            const first = await runWithTenant(org, () => ingest(ivan, 'same.md', 'The orbit of the moon of ivan.'));
+            const second = await runWithTenant(org, () => ingest(judy, 'same.md', 'The orbit of the moon of judy.'));
+            const ids = [first.document.id, second.document.id];
+            const realign = (multi: boolean) => realignRagSpacesWith((sql, params) => dataSource.query(sql, params as any[]), multi, ids);
+            const moved = await realign(true);
+            expect(moved.documents).toBe(2);
+            const rows = await dataSource.getRepository(RagDocument).find({ where: { id: In(ids) }, order: { id: 'ASC' } });
+            expect(rows.map(row => row.space)).toEqual([`org:${org}`, `org:${org}`]);
+            // One takes the key of the source in the organization; the other keeps its own (both stay)
+            const key = documentKeyOf(org, `org:${org}`, 'moved', 'same.md');
+            expect(rows.filter(row => row.document_key === key)).toHaveLength(1);
+            expect((await chunksOf(first.document.id)).map(chunk => chunk.scope_key)).toEqual([`org:${org}/moved`]);
+            const orgScope = { space: `org:${org}`, collection: 'moved' };
+            expect((await runWithTenant(org, () => rag.search(orgScope, 'orbit moon', 5, context))).hits).toHaveLength(2);
+            // Nothing left to do: a second run changes nothing
+            expect(await realign(true)).toEqual({ documents: 0, chunks: 0, vectors: 0 });
+            // Back to single mode: each one goes to who added it
+            await realign(false);
+            expect((await documentOf(first.document.id)).space).toBe(ivan.space);
+            expect((await runWithTenant(org, () => rag.search(ivan, 'orbit moon', 5, context))).hits.map(hit => hit.content))
+                .toEqual(['The orbit of the moon of ivan.']);
         } finally {
             setTenancyModeForTests(null);
         }

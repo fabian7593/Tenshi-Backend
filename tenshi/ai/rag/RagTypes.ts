@@ -3,10 +3,13 @@
     what it finds.
 */
 
-/** Whose documents and which group: a search never leaves its scope (nor, multi-tenant, its organization). */
+/**
+ * Whose documents and which group: a search never leaves its scope (nor, multi-tenant, its organization).
+ * 3.1.8: the documents are the sources of a space, the same owner as the wallet of credits (see RagSpace.ts).
+ */
 export interface RagScope {
-    /** The owner of the documents (null = documents of the system) */
-    ownerId: string | null;
+    /** The space of the documents (spaceKeyOf): a person (its id), an organization ("org:<id>") or "*" (the system) */
+    space: string;
     /** A group of documents ("default", "manuals"...) */
     collection: string;
 }
@@ -27,9 +30,11 @@ export interface RagHit {
     score: number;
     /** Which searches found it */
     matchedBy: Array<"keywords" | "vectors">;
+    /** 3.1.8: a source the agency shares with this client workspace (read only), not one of the workspace */
+    fromAgency?: boolean;
 }
 
-/** The key of a scope in the tables ("<owner>/<collection>"; "*" is the owner of the documents of the system). */
+/** The key of a scope in the tables ("<space>/<collection>"; "*" is the space of the documents of the system). */
 export function scopeKeyOf(scope: RagScope): string {
-    return `${scope.ownerId ?? "*"}/${scope.collection}`;
+    return `${scope.space}/${scope.collection}`;
 }

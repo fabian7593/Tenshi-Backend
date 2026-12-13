@@ -175,6 +175,8 @@
     "rag.get_all.description": "ナレッジベースのドキュメントの一覧を確認できます。",
     "rag.get_by_id.name": "ナレッジベースのドキュメント詳細の閲覧",
     "rag.get_by_id.description": "ナレッジベースのドキュメントの詳細とステータスを確認できます。",
+    "rag.manage.name": "会社のソースを管理",
+    "rag.manage.description": "会社のナレッジベースのソースを追加、置き換え、削除し、代理店ではクライアントと共有します。",
     "role.assign.name": "ロールの付与",
     "role.assign.description": "ユーザーにロールを付与できます。対象は自分より下位のロールに限られます。",
     "role.get_all.name": "ロールの閲覧",

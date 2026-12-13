@@ -1,6 +1,7 @@
 import { AIConfig } from "@TenshiJS/config/ConfigManager";
 import { FieldError, FieldErrorCode, FieldErrorParams, fieldError } from "@TenshiJS/errors/FieldErrors";
 import { RagDocument, RagDocumentStatus } from "@TenshiJS/entity/RagDocument";
+import { RagDocumentVersion } from "@TenshiJS/entity/RagDocumentVersion";
 import { RagHit } from "@TenshiJS/ai/rag/RagTypes";
 import { RagAnswer } from "@TenshiJS/ai/rag/RagService";
 import { usageToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
@@ -98,7 +99,22 @@ export function readQueryInput(body: any, field: "query" | "question", ai: AICon
     };
 }
 
-export function documentToResponse(document: RagDocument) {
+/** PATCH /rag/documents/:id { shared_with_clients }: whether an agency shares the document with its client workspaces. */
+export function readShareInput(body: any): boolean {
+    const value = body?.shared_with_clients;
+    if (typeof value !== "boolean") {
+        throw new RagRequestError('"shared_with_clients" is required and must be true or false', "shared_with_clients",
+            value === undefined || value === null ? "required" : "invalid");
+    }
+    return value;
+}
+
+/**
+ * A document. 3.1.8: uploaded_by is who added its current version, shared_with_clients whether its agency shares it, and
+ * from_agency marks a source the agency shares with this client workspace (read only; who added it is not shown).
+ */
+export function documentToResponse(document: RagDocument & { fromAgency?: boolean }) {
+    const fromAgency = document.fromAgency === true;
     return {
         id: document.id,
         collection: document.collection,
@@ -106,6 +122,9 @@ export function documentToResponse(document: RagDocument) {
         title: document.title,
         status: document.status,
         revision: document.revision,
+        uploaded_by: fromAgency ? null : document.user_id,
+        shared_with_clients: document.shared_with_clients === true,
+        from_agency: fromAgency,
         char_count: document.char_count,
         chunk_count: document.chunk_count,
         error_message: document.error_message,
@@ -116,8 +135,20 @@ export function documentToResponse(document: RagDocument) {
     };
 }
 
+/** A version of a source: who added it (hidden for a source of the agency) and when. */
+export function versionToResponse(version: RagDocumentVersion, fromAgency: boolean) {
+    return {
+        revision: version.revision,
+        title: version.title,
+        char_count: version.char_count,
+        uploaded_by: fromAgency ? null : version.uploaded_by,
+        created_date: version.created_date,
+    };
+}
+
 export function hitToResponse(hit: RagHit, index: number) {
     return {
+        from_agency: hit.fromAgency === true,
         n: index + 1,
         document_id: hit.documentId,
         source: hit.source,
@@ -135,9 +166,10 @@ export function answerToResponse(answer: RagAnswer) {
         grounded: answer.grounded,
         citations: answer.citations.map(citation => ({
             n: citation.n, document_id: citation.documentId, source: citation.source, title: citation.title,
-            chunk_index: citation.chunkIndex, excerpt: citation.excerpt,
+            chunk_index: citation.chunkIndex, excerpt: citation.excerpt, from_agency: citation.fromAgency === true,
         })),
-        sources: answer.hits.map((hit, index) => ({ n: index + 1, document_id: hit.documentId, source: hit.source, chunk_index: hit.chunkIndex, score: hit.score })),
+        sources: answer.hits.map((hit, index) => ({ n: index + 1, document_id: hit.documentId, source: hit.source, chunk_index: hit.chunkIndex, score: hit.score,
+                                                    from_agency: hit.fromAgency === true })),
         mode: answer.mode,
         usage: usageToResponse(answer.usage),
         model: answer.model,

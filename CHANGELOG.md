@@ -50,6 +50,12 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - New `GET /ai/conversations?page=&size=&q=` (my conversations, the last used first; `q` in the title), `PATCH /ai/conversations/{id}` (`title`, it keeps its place in the list) and `DELETE /ai/conversations/{id}` (for good, with its messages; `409` while a run of agents still works in it). Only the owner renames or deletes.
   - New permission `ai.delete` (admin and client roles); `ai.update` also renames. Texts in five languages.
   - The privacy export has the `kind` of every message (`stopped` for an answer the person stopped).
+- **Sources of each space (3.1.8).** ([Embeddings and RAG](docs/en/modules/embeddings-and-rag.md))
+  - The documents of the RAG belong to the same owner as the wallet of credits: each person (single mode), the company (multi-tenant: every member reads them), or the agency and each client workspace apart. New column `rag_documents.space`; `uploaded_by` in the answers is who added the current version.
+  - New permission `rag.manage` (admin and owner roles, texts in five languages): in a company, adding, replacing and deleting its sources needs it too.
+  - Each new text of a source is a version: new table `rag_document_versions` and `GET /rag/documents/{id}/versions` (who and when; only the current text is kept).
+  - An agency shares a source, read only, with the client workspaces it still owns: `PATCH /rag/documents/{id}` (`shared_with_clients`, audited as `rag_document.sharing_changed`), `GET /rag/shared`, and `from_agency` in documents, hits and citations. Anything that is not an agency answers `409`.
+  - Moving between single and multi-tenant mode gives each source the space of the new mode (and back). Erasing an account deletes the sources of its own space; in a company only who added them is forgotten.
 
 ## [2.1.0] - 2026-11-30
 

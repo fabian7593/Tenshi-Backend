@@ -185,7 +185,7 @@ export function configuredModels(ai: AIConfig): Array<{ provider: string; model:
     for (const name of [DEFAULT_PROFILE, ...Object.keys(ai.PROFILES ?? {})]) {
         const profile = resolveAIProfile(ai, name);
         for (const model of [profile.model, profile.embeddingModel]) {
-            if (model !== "") seen.set(`${profile.provider}/${model}`, { provider: profile.provider, model });
+            if (model !== "") seen.set([profile.provider, model].join("/"), { provider: profile.provider, model });
         }
     }
     return [...seen.values()];

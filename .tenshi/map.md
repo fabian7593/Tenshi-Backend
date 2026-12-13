@@ -33,7 +33,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | semantic | optional | vector | 3 | 1 |
 | prompts | optional | - | 13 | 2 |
 | ai | optional | - | 18 | 5 |
-| rag | optional | queue | 6 | 2 |
+| rag | optional | queue | 9 | 3 |
 | uploads | optional, on by default | document, queue | 17 | 3 |
 | openapi | optional, on by default | - | 3 | 0 |
 | mcp | optional | - | 13 | 2 |
@@ -732,15 +732,18 @@ Documents split in chunks by the queue, keyword or hybrid search, and answers wi
 - routers: RagRoutes.ts
 - controllers: RagController.ts
 - tests: test/unit/RagModule.test.ts, test/e2e/Rag.e2e.test.ts
-- events: rag_document.deleted, rag_document.ingested
-- tables: rag_chunks, rag_documents
+- events: rag_document.deleted, rag_document.ingested, rag_document.sharing_changed
+- tables: rag_chunks, rag_document_versions, rag_documents
 - routes (who may call them):
   - POST /rag/ask [role:RAG]
   - GET /rag/documents [role:RAG]
   - POST /rag/documents [role:RAG]
   - DELETE /rag/documents/{id} [role:RAG]
   - GET /rag/documents/{id} [role:RAG]
+  - PATCH /rag/documents/{id} [rag.manage]
+  - GET /rag/documents/{id}/versions [role:RAG]
   - POST /rag/search [role:RAG]
+  - GET /rag/shared [role:RAG]
 
 ## uploads
 
