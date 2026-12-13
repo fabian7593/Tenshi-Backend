@@ -658,6 +658,9 @@ See [AI and agents](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 | `AI.CHAT.MAX_ATTACHMENTS` | number | `5` (`0` allowed) | live | — | 3.1.9: the files one conversation keeps at a time (module `rag`); one more answers `409`. `0` turns the attachments off. |
 | `AI.FEEDBACK.REASONS` | list of keys | `["incorrect", "incomplete", "ignored_instructions", "wrong_sources", "too_long", "unsafe", "other"]` | live | — | 3.1.10: the reasons a person may pick for an answer that was not useful. Keys of lowercase letters, digits and `_` (at most 30); one that is not is left out, and none left means the default list. The web translates them. |
 | `AI.FEEDBACK.MAX_COMMENT_CHARS` | number | `1000` | live | — | 3.1.10: the longest comment of a vote; a longer one answers `400`. |
+| `AI.FEATURES.<PIECE>` | true / false | `true` | live | — | 3.1.14: each piece of the AI on or off (`CHAT`, `ATTACHMENTS`, `AGENTS`, `COMPLETE`, `SEARCH`, `SHARE`, `FEEDBACK`). Off: its routes answer `404` and `GET /ai/features` says `off`; its tables stay. Attachments, sharing and feedback are off with the chat. |
+| `AI.PLAN_FEATURES` | list of pieces | `[]` | live | — | 3.1.14: the pieces a plan must include (`attachments`, `agents`, `complete`, `search`, `share`), with the plan feature `ai_<piece>`; without it `403`. Only with the module `billing`. |
+| `AI.FREE_PLAN_PAID_MODELS` | `packs` or `never` | `packs` | live | — | 3.1.14: whether a free plan may use the models that cost money: `packs` = only with the credits it bought (only those pay them); `never` = only the models that cost nothing. |
 
 **Agents** (resumable runs: jobs of the durable queue)
 

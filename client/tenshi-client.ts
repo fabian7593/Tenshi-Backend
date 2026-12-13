@@ -1533,6 +1533,11 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/embed", options);
     }
 
+    /** The pieces of the AI I find, so the screens show only those */
+    getAiFeatures(): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/features");
+    }
+
     /** What people said of the answers, with the comments, the newest first (the platform) */
     getAiFeedback(options?: { query?: { useful?: string; reason?: string; prompt_key?: string; from?: string; to?: string; page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/feedback", options);

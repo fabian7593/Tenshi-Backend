@@ -276,7 +276,7 @@ The generator never overwrites a file (existing files are reported as `kept`). A
 | Skill | Use it to |
 |---|---|
 | `tenshi-init` | install the project (runs `npm run tenshi init` for you, never asks for a password in chat) |
-| `tenshi-saas-shape`, `tenshi-billing-setup`, `tenshi-payments-setup`, `tenshi-languages` | set the model, the plans, the payments and the languages by answering questions ([The skills](SKILLS.md)) |
+| `tenshi-saas-shape`, `tenshi-billing-setup`, `tenshi-payments-setup`, `tenshi-ai-setup`, `tenshi-languages` | set the model, the plans, the payments, the AI and the languages by answering questions ([The skills](SKILLS.md)) |
 | `tenshi-feature` | build a feature from a conversation: spec, generator, business rule, tests |
 | `tenshi-module` | add or change a module, an entity or an endpoint |
 | `tenshi-verify` | run typecheck, lint, tests and the contract check |

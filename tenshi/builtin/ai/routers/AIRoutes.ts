@@ -2,6 +2,7 @@ import { config } from "@TenshiJS/index";
 import { Request, Response, RequestHandler, RequestHandlerBuilder, GenericRoutes } from "@TenshiJS/modules/index";
 import { routeRateLimit } from "@TenshiJS/middlewares/RateLimitMiddleware";
 import AIController from "@TenshiJS/builtin/ai/controllers/AIController";
+import { AI_PIECES, AIPiece, aiPieceGate } from "@TenshiJS/ai/AIFeatures";
 
 /** Permission module of the AI routes. */
 export const AI_MODULE = "AI";
@@ -12,6 +13,7 @@ export const AI_MODULE = "AI";
  * role module "AI", and shares the limit AI.RATE_LIMIT per user (on top of SERVER.RATE_LIMIT).
  *
  *   POST /ai/chat              { message, conversation_id?, stream?, tier? }   chat with memory (3.1.4: tier standard or advanced)
+ *   GET  /ai/features                                                    3.1.14: the pieces of the AI I find (on, off, not_in_plan)
  *   GET  /ai/tiers                                                       3.1.4: the levels of AI my plan may use now
  *   POST /ai/structured        { text }                                  a task as validated JSON
  *   GET  /ai/search?q=&limit=                                            3.1.13: sources and conversations about q (by meaning)
@@ -62,8 +64,10 @@ class AIRoutes extends GenericRoutes {
         const controller = () => this.getController() as AIController;
         // Read on every request: a change of AI.RATE_LIMIT applies without a restart
         const limit = routeRateLimit("ai", () => config.AI.RATE_LIMIT);
+        // 3.1.14: each piece answers 404 while it is off (AI.FEATURES) and 403 when the plan must include it and does not
+        const gate = Object.fromEntries(AI_PIECES.map(piece => [piece, aiPieceGate(piece)])) as Record<AIPiece, ReturnType<typeof aiPieceGate>>;
 
-        this.router.post(`${base}/chat`, limit, (req: Request, res: Response) =>
+        this.router.post(`${base}/chat`, limit, gate.chat, (req: Request, res: Response) =>
             controller().chat(this.handler(req, res, "aiChat", [req.body?.message])));
         // Also the input of the MCP tool ai_chat (module mcp)
         this.describe("post", `${base}/chat`, {
@@ -84,13 +88,32 @@ class AIRoutes extends GenericRoutes {
             example: { message: "What can you do?", tier: "standard", sources: true },
         });
 
+        this.router.get(`${base}/features`, limit, (req: Request, res: Response) =>
+            controller().features(this.handler(req, res, "aiFeatures")));
+        this.describe("get", `${base}/features`, {
+            summary: "The pieces of the AI I find, so the screens show only those",
+            description: "3.1.14: each piece is on, off (AI.FEATURES: its routes answer 404 and the screens hide it) or not_in_plan "
+                + "(AI.PLAN_FEATURES: the plan of the owner must have the feature ai_<piece>; its routes answer 403, the screens offer a better plan). "
+                + "sources is the module rag. search_mode: hybrid with the module embeddings, else keywords. by_plan: the pieces a plan must "
+                + "include (the editor of plans shows a switch for their features). free_plan_paid_models: "
+                + "packs (a free plan uses the models that cost money only with the credits it bought) or never.",
+            responseExample: {
+                plan: "free",
+                features: { chat: "on", attachments: "on", agents: "not_in_plan", complete: "on", search: "on", share: "on", feedback: "on", sources: "on" },
+                search_mode: "hybrid",
+                by_plan: ["agents", "complete", "share"],
+                free_plan_paid_models: "packs",
+            },
+        });
+
         this.router.get(`${base}/tiers`, limit, (req: Request, res: Response) =>
             controller().tiers(this.handler(req, res, "aiTiers")));
         this.describe("get", `${base}/tiers`, {
             summary: "The levels of AI my plan may use now",
             description: "3.1.4: standard and advanced AI (AI.TIERS). A level is available when a chat of it would find a model: reason "
                 + "not_in_plan (the plan does not include it, or a free plan has no model of it that costs nothing), paused (every model of it "
-                + "is paused to keep the margin) or not_configured (AI.TIERS has no profile for it). In multi-tenant mode, the plan of the "
+                + "is paused to keep the margin), not_configured (AI.TIERS has no profile for it) or needs_pack (3.1.14: a free plan could use it "
+                + "with the credits bought in a pack, and none are left). In multi-tenant mode, the plan of the "
                 + "active organization. The models are never shown.",
             responseExample: {
                 plan: "pro",
@@ -118,7 +141,7 @@ class AIRoutes extends GenericRoutes {
         });
 
         // 3.1.13: the search by meaning (the section of Ctrl+K)
-        this.router.get(`${base}/search`, limit, (req: Request, res: Response) =>
+        this.router.get(`${base}/search`, limit, gate.search, (req: Request, res: Response) =>
             controller().search(this.handler(req, res, "aiSearch")));
         this.describe("get", `${base}/search`, {
             summary: "The sources and the conversations I may read that are about a query, even in other words",
@@ -141,7 +164,7 @@ class AIRoutes extends GenericRoutes {
         });
 
         // 3.1.12: "Complete with AI" in the forms registered in the server (tenshi/ai/forms/AIForms.ts)
-        this.router.get(`${base}/forms`, limit, (req: Request, res: Response) =>
+        this.router.get(`${base}/forms`, limit, gate.complete, (req: Request, res: Response) =>
             controller().forms(this.handler(req, res, "aiForms")));
         this.describe("get", `${base}/forms`, {
             summary: "The forms I may fill with AI",
@@ -154,7 +177,7 @@ class AIRoutes extends GenericRoutes {
             }],
         });
 
-        this.router.post(`${base}/forms/:id/complete`, limit, (req: Request, res: Response) =>
+        this.router.post(`${base}/forms/:id/complete`, limit, gate.complete, (req: Request, res: Response) =>
             controller().completeForm(this.handler(req, res, "aiCompleteForm")));
         this.describe("post", `${base}/forms/:id/complete`, {
             summary: "A proposal of the AI for a form, from what I describe (it never saves)",
@@ -181,25 +204,25 @@ class AIRoutes extends GenericRoutes {
         });
 
         // The runs of agents (jobs of the durable queue, a checkpoint per step)
-        this.router.post(`${base}/runs`, limit, (req: Request, res: Response) =>
+        this.router.post(`${base}/runs`, limit, gate.agents, (req: Request, res: Response) =>
             controller().startRun(this.handler(req, res, "aiStartRun", [req.body?.agent])));
 
-        this.router.get(`${base}/runs`, limit, (req: Request, res: Response) =>
+        this.router.get(`${base}/runs`, limit, gate.agents, (req: Request, res: Response) =>
             controller().listRuns(this.handler(req, res, "aiListRuns")));
 
-        this.router.get(`${base}/runs/:id`, limit, (req: Request, res: Response) =>
+        this.router.get(`${base}/runs/:id`, limit, gate.agents, (req: Request, res: Response) =>
             controller().getRun(this.handler(req, res, "aiGetRun")));
 
-        this.router.get(`${base}/runs/:id/events`, limit, (req: Request, res: Response) =>
+        this.router.get(`${base}/runs/:id/events`, limit, gate.agents, (req: Request, res: Response) =>
             controller().runEvents(this.handler(req, res, "aiRunEvents")));
 
-        this.router.post(`${base}/runs/:id/continue`, limit, (req: Request, res: Response) =>
+        this.router.post(`${base}/runs/:id/continue`, limit, gate.agents, (req: Request, res: Response) =>
             controller().continueRun(this.handler(req, res, "aiContinueRun")));
 
-        this.router.post(`${base}/runs/:id/close`, limit, (req: Request, res: Response) =>
+        this.router.post(`${base}/runs/:id/close`, limit, gate.agents, (req: Request, res: Response) =>
             controller().closeRun(this.handler(req, res, "aiCloseRun")));
 
-        this.router.post(`${base}/runs/:id/cancel`, limit, (req: Request, res: Response) =>
+        this.router.post(`${base}/runs/:id/cancel`, limit, gate.agents, (req: Request, res: Response) =>
             controller().cancelRun(this.handler(req, res, "aiCancelRun")));
 
         this.describe("post", `${base}/runs`, {
@@ -230,7 +253,7 @@ class AIRoutes extends GenericRoutes {
         this.describe("post", `${base}/runs/:id/close`, { noBody: true, summary: "A paused run ends with its partial result as its answer" });
         this.describe("post", `${base}/runs/:id/cancel`, { noBody: true, summary: "The run ends with its partial result (a running one at its next step)" });
 
-        this.router.get(`${base}/conversations`, limit, (req: Request, res: Response) =>
+        this.router.get(`${base}/conversations`, limit, gate.chat, (req: Request, res: Response) =>
             controller().listConversations(this.handler(req, res, "aiListConversations")));
         this.describe("get", `${base}/conversations`, {
             summary: "My conversations, the last used first",
@@ -239,7 +262,7 @@ class AIRoutes extends GenericRoutes {
         });
 
         // 3.1.11: before /conversations/:id, so "shared" is not read as an id
-        this.router.get(`${base}/conversations/shared`, limit, (req: Request, res: Response) =>
+        this.router.get(`${base}/conversations/shared`, limit, gate.share, (req: Request, res: Response) =>
             controller().sharedConversations(this.handler(req, res, "aiSharedConversations")));
         this.describe("get", `${base}/conversations/shared`, {
             summary: "The conversations of others shared with me, the last shared first",
@@ -248,7 +271,7 @@ class AIRoutes extends GenericRoutes {
             paged: true,
         });
 
-        this.router.get(`${base}/conversations/:id`, limit, (req: Request, res: Response) =>
+        this.router.get(`${base}/conversations/:id`, limit, gate.chat, (req: Request, res: Response) =>
             controller().getConversation(this.handler(req, res, "aiGetConversation")));
         this.describe("get", `${base}/conversations/:id`, {
             summary: "One of my conversations and its messages, or one shared with me (another one answers 404)",
@@ -256,7 +279,7 @@ class AIRoutes extends GenericRoutes {
                 + "conversation of another person shared with me answers read_only true and its owner; mine, read_only false and owner null.",
         });
 
-        this.router.get(`${base}/conversations/:id/share`, limit, (req: Request, res: Response) =>
+        this.router.get(`${base}/conversations/:id/share`, limit, gate.share, (req: Request, res: Response) =>
             controller().getShare(this.handler(req, res, "aiGetShare")));
         this.describe("get", `${base}/conversations/:id/share`, {
             summary: "Who reads one of my conversations",
@@ -265,7 +288,7 @@ class AIRoutes extends GenericRoutes {
                                shared_date: "2026-12-13T15:04:05.000Z" },
         });
 
-        this.router.put(`${base}/conversations/:id/share`, limit, (req: Request, res: Response) =>
+        this.router.put(`${base}/conversations/:id/share`, limit, gate.share, (req: Request, res: Response) =>
             controller().putShare(this.handler(req, res, "aiPutShare")));
         this.describe("put", `${base}/conversations/:id/share`, {
             summary: "Share one of my conversations inside the organization, read only, or stop sharing it",
@@ -282,7 +305,7 @@ class AIRoutes extends GenericRoutes {
             example: { audience: "people", user_ids: ["7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f"] },
         });
 
-        this.router.post(`${base}/conversations/:id/copy`, limit, (req: Request, res: Response) =>
+        this.router.post(`${base}/conversations/:id/copy`, limit, gate.share, (req: Request, res: Response) =>
             controller().copyConversation(this.handler(req, res, "aiCopyConversation")));
         this.describe("post", `${base}/conversations/:id/copy`, {
             noBody: true,
@@ -294,7 +317,7 @@ class AIRoutes extends GenericRoutes {
                                copied_from: "0b6f3c4e-2f7a-4d1e-9a51-3c2d8e7f6a10", messages: 4 },
         });
 
-        this.router.patch(`${base}/conversations/:id`, limit, (req: Request, res: Response) =>
+        this.router.patch(`${base}/conversations/:id`, limit, gate.chat, (req: Request, res: Response) =>
             controller().renameConversation(this.handler(req, res, "aiRenameConversation")));
         this.describe("patch", `${base}/conversations/:id`, {
             summary: "Rename one of my conversations",
@@ -303,7 +326,7 @@ class AIRoutes extends GenericRoutes {
             example: { title: "Refund policy" },
         });
 
-        this.router.delete(`${base}/conversations/:id`, limit, (req: Request, res: Response) =>
+        this.router.delete(`${base}/conversations/:id`, limit, gate.chat, (req: Request, res: Response) =>
             controller().deleteConversation(this.handler(req, res, "aiDeleteConversation")));
         this.describe("delete", `${base}/conversations/:id`, {
             noBody: true,
@@ -313,7 +336,7 @@ class AIRoutes extends GenericRoutes {
         });
 
         // 3.1.10: useful / not useful
-        this.router.put(`${base}/conversations/:id/messages/:messageId/feedback`, limit, (req: Request, res: Response) =>
+        this.router.put(`${base}/conversations/:id/messages/:messageId/feedback`, limit, gate.feedback, (req: Request, res: Response) =>
             controller().putFeedback(this.handler(req, res, "aiPutFeedback")));
         this.describe("put", `${base}/conversations/:id/messages/:messageId/feedback`, {
             summary: "Say whether an answer of the AI was useful",
@@ -333,7 +356,7 @@ class AIRoutes extends GenericRoutes {
                                comment: "It left out the restaurants.", updated_date: "2026-12-13T15:04:05.000Z" },
         });
 
-        this.router.delete(`${base}/conversations/:id/messages/:messageId/feedback`, limit, (req: Request, res: Response) =>
+        this.router.delete(`${base}/conversations/:id/messages/:messageId/feedback`, limit, gate.feedback, (req: Request, res: Response) =>
             controller().deleteFeedback(this.handler(req, res, "aiDeleteFeedback")));
         this.describe("delete", `${base}/conversations/:id/messages/:messageId/feedback`, {
             noBody: true,
@@ -342,7 +365,7 @@ class AIRoutes extends GenericRoutes {
             responseExample: { message_id: 812, deleted: true },
         });
 
-        this.router.get(`${base}/feedback/options`, limit, (req: Request, res: Response) =>
+        this.router.get(`${base}/feedback/options`, limit, gate.feedback, (req: Request, res: Response) =>
             controller().feedbackOptions(this.handler(req, res, "aiFeedbackOptions")));
         this.describe("get", `${base}/feedback/options`, {
             summary: "The reasons a person may pick for an answer that was not useful",
@@ -350,7 +373,7 @@ class AIRoutes extends GenericRoutes {
             responseExample: { reasons: ["incorrect", "incomplete", "ignored_instructions", "wrong_sources", "too_long", "unsafe", "other"], max_comment_chars: 1000 },
         });
 
-        this.router.get(`${base}/feedback/summary`, limit, (req: Request, res: Response) =>
+        this.router.get(`${base}/feedback/summary`, limit, gate.feedback, (req: Request, res: Response) =>
             controller().feedbackSummary(this.handler(req, res, "aiFeedbackSummary")));
         this.describe("get", `${base}/feedback/summary`, {
             summary: "How many answers of a period were useful, grouped by day, reason, level, model or version of the prompt",
@@ -377,7 +400,7 @@ class AIRoutes extends GenericRoutes {
             },
         });
 
-        this.router.get(`${base}/feedback`, limit, (req: Request, res: Response) =>
+        this.router.get(`${base}/feedback`, limit, gate.feedback, (req: Request, res: Response) =>
             controller().feedbackList(this.handler(req, res, "aiFeedbackList")));
         this.describe("get", `${base}/feedback`, {
             summary: "What people said of the answers, with the comments, the newest first (the platform)",
@@ -395,7 +418,7 @@ class AIRoutes extends GenericRoutes {
         });
 
         // 3.1.9: a conversation that starts with a file, and the attachments of a conversation (module rag)
-        this.router.post(`${base}/conversations`, limit, (req: Request, res: Response) =>
+        this.router.post(`${base}/conversations`, limit, gate.chat, (req: Request, res: Response) =>
             controller().createConversation(this.handler(req, res, "aiCreateConversation")));
         this.describe("post", `${base}/conversations`, {
             summary: "A new empty conversation of mine (a chat that starts with a file)",
@@ -404,14 +427,14 @@ class AIRoutes extends GenericRoutes {
             example: { title: "supplier-contract.pdf" },
         });
 
-        this.router.get(`${base}/conversations/:id/attachments`, limit, (req: Request, res: Response) =>
+        this.router.get(`${base}/conversations/:id/attachments`, limit, gate.attachments, (req: Request, res: Response) =>
             controller().listAttachments(this.handler(req, res, "aiListAttachments")));
         this.describe("get", `${base}/conversations/:id/attachments`, {
             summary: "The attachments of one of my conversations, the newest first",
             description: "3.1.9: each one says its status (queued, indexing, indexed, failed): a question reads it once it is indexed. Empty without the module rag.",
         });
 
-        this.router.post(`${base}/conversations/:id/attachments`, limit, (req: Request, res: Response) =>
+        this.router.post(`${base}/conversations/:id/attachments`, limit, gate.attachments, (req: Request, res: Response) =>
             controller().addAttachment(this.handler(req, res, "aiAddAttachment")));
         this.describe("post", `${base}/conversations/:id/attachments`, {
             summary: "Attach a file to one of my conversations (only that conversation reads it, and it goes with it)",
@@ -431,7 +454,7 @@ class AIRoutes extends GenericRoutes {
             example: { source: "supplier-contract.pdf", text: "Late deliveries pay a penalty of 2% per day." },
         });
 
-        this.router.delete(`${base}/conversations/:id/attachments/:attachmentId`, limit, (req: Request, res: Response) =>
+        this.router.delete(`${base}/conversations/:id/attachments/:attachmentId`, limit, gate.attachments, (req: Request, res: Response) =>
             controller().removeAttachment(this.handler(req, res, "aiRemoveAttachment")));
         this.describe("delete", `${base}/conversations/:id/attachments/:attachmentId`, {
             noBody: true,
@@ -439,7 +462,7 @@ class AIRoutes extends GenericRoutes {
             description: "3.1.9: its text, chunks and vectors are deleted; the answers that cited it keep their citations.",
         });
 
-        this.router.post(`${base}/conversations/:id/attachments/:attachmentId/save`, limit, (req: Request, res: Response) =>
+        this.router.post(`${base}/conversations/:id/attachments/:attachmentId/save`, limit, gate.attachments, (req: Request, res: Response) =>
             controller().saveAttachment(this.handler(req, res, "aiSaveAttachment")));
         this.describe("post", `${base}/conversations/:id/attachments/:attachmentId/save`, {
             noBody: true,

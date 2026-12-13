@@ -23,6 +23,7 @@ Una **skill** es una receta que sigue un agente de IA (Claude Code, o cualquier 
 | Decidir el modelo de tu SaaS: una persona, equipos, agencias; la marca de cada empresa | `tenshi-saas-shape` | `npm run tenshi config set` |
 | Planes, precios, prueba, cupones, créditos, en cada idioma | `tenshi-billing-setup` | `npm run tenshi plans apply` |
 | Cobrar con Stripe, PayPal, Tilopay o una transferencia | `tenshi-payments-setup` | `npm run tenshi config set` |
+| La IA: qué piezas, qué modelos, quién la paga, qué puede usar un plan gratis | `tenshi-ai-setup` | `npm run tenshi config set` |
 | Elegir los idiomas | `tenshi-languages` | `npm run tenshi config set` |
 | Una función nueva: tablas, endpoints, permisos | `tenshi-feature` | `npm run tenshi generate` |
 | Prender o apagar un módulo | `tenshi-module` | `npm run tenshi module` |
@@ -42,8 +43,9 @@ No tienes que recordar los nombres. Di «quiero cobrar por persona» o «lo quie
 3. El instalador escribe la configuración, tú escribes tus contraseñas en `.env`, y `npm run setup` crea las tablas.
 4. `tenshi-billing-setup`, si vendes planes.
 5. `tenshi-payments-setup`, si cobras.
-6. `tenshi-languages`.
-7. `tenshi-verify`.
+6. `tenshi-ai-setup`, si el proyecto tiene IA.
+7. `tenshi-languages`.
+8. `tenshi-verify`.
 
 Puedes dejar cualquiera para después: un proyecto nuevo ya trae planes de ejemplo, un proveedor de pagos de prueba y cinco idiomas. Cada una también funciona sola, meses después, cuando cambias de idea.
 
@@ -54,9 +56,10 @@ Puedes dejar cualquiera para después: un proyecto nuevo ya trae planes de ejemp
 | `tenshi-saas-shape` | ¿Quién inicia sesión? ¿Quién paga? ¿Cada cliente ve su marca, o usa su propio dominio? | `TENANCY.MODE`, `SEATS`, `SUB_ACCOUNTS`, `SUB_ACCOUNT_BILLING`, `ORG_BRANDING`, `CUSTOM_DOMAINS` |
 | `tenshi-billing-setup` | ¿Qué crece cuando un cliente crece? ¿Por tamaño o por persona? ¿Plan gratis o prueba? ¿Algo te cuesta dinero cada vez? | Los planes, precios, límites, cupones y paquetes de la base de datos, y `PLANS.*` |
 | `tenshi-payments-setup` | ¿Dónde está registrada tu empresa? ¿Cómo pagan tus clientes? | `PAYMENTS.*`. Las claves las escribes tú en `.env` |
+| `tenshi-ai-setup` | ¿El proyecto usa IA? ¿Qué hace? ¿Con qué modelos? ¿Quién la paga? ¿Qué pasa cuando se acaban los créditos? ¿Un plan gratis puede usar los modelos de pago con créditos comprados? | `MODULES.ai`, `AI.FEATURES`, `AI.PLAN_FEATURES`, `AI.TIERS`, `AI.FREE_PLAN_PAID_MODELS`, `CREDITS.*`. Las claves de los proveedores las escribes tú en `.env` |
 | `tenshi-languages` | ¿Dónde están tus primeros clientes? | `PREFERENCES.LANGUAGES`, `SERVER.DEFAULT_LANGUAGE`, `PAYMENTS.RECEIPTS.FONTS` |
 
-Las cuatro trabajan igual: leen lo que tienes, preguntan, **muestran qué cambiaría** (`--dry-run`), esperan tu sí, escriben y terminan con `tenshi-verify`. Al final te dicen qué falta en la web, que tiene sus propias skills.
+Las cinco trabajan igual: leen lo que tienes, preguntan, **muestran qué cambiaría** (`--dry-run`), esperan tu sí, escriben y terminan con `tenshi-verify`. Al final te dicen qué falta en la web, que tiene sus propias skills.
 
 ## 4. Un ejemplo
 

@@ -131,6 +131,7 @@ These tests are **skipped by default** because they need something that is not i
 | Test file | Variable(s) | What you need | What it checks |
 |-----------|-------------|---------------|----------------|
 | `test/unit/OllamaSmoke.test.ts` | `TENSHI_AI_OLLAMA_TESTS=1`; optional `TENSHI_OLLAMA_TEST_URL` (default `http://127.0.0.1:11434`) and `TENSHI_OLLAMA_TEST_MODEL` (default `qwen2.5:7b-instruct`) | a local Ollama with that model installed | the real provider and an agent run end to end: the shape of the answers and the parts that code verifies (a model's wording varies) |
+| `test/e2e/AIRealOllama.e2e.test.ts` | `TENSHI_AI_OLLAMA_TESTS=1`, the same optional variables, and the test database | a local Ollama with that model, and the database of the e2e tests | 3.1.14: what a person does with the real local model: the switches (`GET /ai/features`), a chat and a streamed chat, Complete with AI in every active language, and the search. Nothing is charged; it removes what it created |
 | `test/unit/LocalEmbeddingsSmoke.test.ts` | `TENSHI_EMBEDDINGS_REAL_TESTS=1`; optional `TENSHI_EMBEDDINGS_TEST_PATH` | `onnxruntime-node` installed and the model files (`npm run embeddings:download -- --yes`) | the real local model: vector shape, and that sentences with the same meaning are nearer than unrelated ones. It never downloads anything. |
 | `test/integration/Cache.test.ts` (block `C`) | `TENSHI_TEST_REDIS_URL=redis://127.0.0.1:6379` | a real Redis server | the Redis cache backend behaves like the memory one (store, expire, tags, single-flight, clear) |
 

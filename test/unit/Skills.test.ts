@@ -16,7 +16,7 @@ import { readConfigValues } from '../../tenshi/config/ConfigWrite';
 const ROOT = path.resolve(__dirname, '../..');
 const SKILLS_DIR = path.join(ROOT, '.claude', 'skills');
 /** The ones that interview and write the configuration or the plans; tenshi-init calls them in this order. */
-const SETUP_SKILLS = ['tenshi-saas-shape', 'tenshi-billing-setup', 'tenshi-payments-setup', 'tenshi-languages'];
+const SETUP_SKILLS = ['tenshi-saas-shape', 'tenshi-billing-setup', 'tenshi-payments-setup', 'tenshi-ai-setup', 'tenshi-languages'];
 const EXPECTED = ['tenshi-feature', 'tenshi-init', 'tenshi-module', 'tenshi-upgrade', 'tenshi-verify', ...SETUP_SKILLS].sort();
 const packageJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const read = (file: string) => fs.readFileSync(file, 'utf8');

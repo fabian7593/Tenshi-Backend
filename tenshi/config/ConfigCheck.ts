@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import {
-    AppConfig, ENV_OVERRIDES, ENVIRONMENT_NAME, activeEnvironment, applyEnvOverrides, defaultSearchDirs, environmentConfigFile,
+    AI_CHAT_PIECES, AI_FEATURE_PIECES, AI_FREE_PLAN_PAID_MODELS, AI_PLAN_FEATURE_PIECES, AppConfig, ENV_OVERRIDES, ENVIRONMENT_NAME, activeEnvironment, applyEnvOverrides, defaultSearchDirs, environmentConfigFile,
     normalizeConfig, notificationTypesProblems, removedConfigKeysIn, resolveConfigPath, DEV_CONFIG_FILE, PASSWORD_POLICY_LIMITS,
 } from "tenshi/config/ConfigManager";
 import { loadEnvFile, loadNamedEnvFile } from "tenshi/config/EnvFile";
@@ -165,6 +165,44 @@ function moduleRequirements(config: AppConfig): string[] {
 }
 
 /**
+ * 3.1.14, the switches of the AI as the file wrote them ([raw] = its section AI) and what they mean once read ([config]):
+ * names it does not know, a piece by plan that is off, the pieces of the chat with the chat off. Only warnings: the
+ * server starts with what it understood (an unknown name is left out).
+ */
+export function aiSwitchAdvice(raw: unknown, config: AppConfig): string[] {
+    if (config.MODULES?.ai === false) return [];
+    const advice: string[] = [];
+    const ai = isPlainObject(raw) ? raw : {};
+    const pieces = AI_FEATURE_PIECES.map(piece => piece.toUpperCase());
+    if (isPlainObject(ai.FEATURES)) {
+        for (const [key, value] of Object.entries(ai.FEATURES)) {
+            if (key === "//" || key.startsWith("_")) continue;
+            if (!pieces.includes(key)) advice.push(PLAIN_KEY.test(key) ? `AI.FEATURES.${key} is not a piece of the AI (${pieces.join(", ")})` : "AI.FEATURES has a key with a name that is not a plain word");
+            else if (typeof value !== "boolean") advice.push(`AI.FEATURES.${key} must be true or false`);
+        }
+    }
+    if (Array.isArray(ai.PLAN_FEATURES)) {
+        for (const name of ai.PLAN_FEATURES) {
+            if (!(AI_PLAN_FEATURE_PIECES as readonly string[]).includes(String(name).trim().toLowerCase())) {
+                advice.push(PLAIN_KEY.test(String(name)) ? `AI.PLAN_FEATURES has "${String(name)}", which a plan cannot include (${AI_PLAN_FEATURE_PIECES.join(", ")})` : "AI.PLAN_FEATURES has a name that is not a plain word");
+            }
+        }
+    }
+    if (ai.FREE_PLAN_PAID_MODELS !== undefined && !(AI_FREE_PLAN_PAID_MODELS as readonly unknown[]).includes(ai.FREE_PLAN_PAID_MODELS)) {
+        advice.push(`AI.FREE_PLAN_PAID_MODELS must be ${AI_FREE_PLAN_PAID_MODELS.map(value => `"${value}"`).join(" or ")}: "packs" is used`);
+    }
+    const on = (piece: string) => config.AI.FEATURES[piece.toUpperCase() as keyof AppConfig["AI"]["FEATURES"]] !== false;
+    for (const piece of config.AI.PLAN_FEATURES) {
+        if (!on(piece)) advice.push(`AI.PLAN_FEATURES has "${piece}", which is off (AI.FEATURES): no plan will find it`);
+    }
+    if (!on("chat")) {
+        const inChat = AI_CHAT_PIECES.filter(piece => on(piece));
+        if (inChat.length > 0) advice.push(`AI.FEATURES.CHAT is off, so ${inChat.join(", ")} are off too (they live in the chat)`);
+    }
+    return advice;
+}
+
+/**
  * The shape of SERVER.API_KEYS as the file wrote it (names and positions only, never a hash): a list; every entry with an id
  * (letters, digits, . _ -), a name, a hash of 64 hex characters (the SHA-256 of the key) and enabled true or false; no id twice.
  */
@@ -312,6 +350,10 @@ export function checkConfig(options: ConfigCheckOptions = {}): ConfigCheckResult
         result.problems.push(...moduleRegistry.problems(config));
         result.warnings.push(...moduleRegistry.warnings(config));
         result.warnings.push(...moduleRequirements(config));
+    }
+    result.warnings.push(...aiSwitchAdvice(isPlainObject(raw) ? raw.AI : undefined, config));
+    if (config.MODULES?.ai !== false && config.AI.FEATURES.SEARCH && config.MODULES?.embeddings !== true) {
+        result.notes.push("the AI search works by words: the search by meaning needs the module embeddings");
     }
 
     // The production start guard: the same rules the server applies when NODE_ENV=production

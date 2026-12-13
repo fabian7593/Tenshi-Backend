@@ -31,6 +31,7 @@ import { currentOrganizationId } from "@TenshiJS/tenancy/TenantContext";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { answerRuleErrorOrGeneral } from "@TenshiJS/errors/answerRuleError";
 import { AI_RULES } from "@TenshiJS/builtin/ai/utils/AIErrorRules";
+import { featuresOf } from "@TenshiJS/ai/AIFeatures";
 
 /*
     The controller of the AI sample module. Like every Tenshi controller it lets GenericService
@@ -106,6 +107,11 @@ export default class AIController extends GenericController {
         } catch (error) {
             return answerRuleErrorOrGeneral(httpExec, error, AI_RULES, { method: reqHandler.getMethod(), controller: this.getControllerName(), userId: jwtData ? String(jwtData.id) : null });
         }
+    }
+
+    /** GET /ai/features: 3.1.14, the pieces of the AI the owner finds (on, off, not_in_plan) */
+    async features(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_ALL, viewer => featuresOf(viewer.userId));
     }
 
     /** GET /ai/tiers: 3.1.4, the levels of AI the plan of the owner may use now */

@@ -68,7 +68,8 @@ questions, write an answers file, run the commands and keep the secrets out of e
    1. `tenshi-saas-shape`: only the switches that are left (who pays for a workspace, brand, domain), with `npm run tenshi config set`.
    2. `tenshi-billing-setup`, if the module `billing` is on: plans, prices, trial, coupons and credits.
    3. `tenshi-payments-setup`, if the module `payments` is on: the providers with their test keys and webhooks.
-   4. `tenshi-languages`: which languages are active and which one is the default.
+   4. `tenshi-ai-setup`, if the module `ai` is on: the pieces, the models of each level, who pays the AI and what a free plan may use.
+   5. `tenshi-languages`: which languages are active and which one is the default.
    Each environment has its file: what they write goes to every one the user chose (`--env=<name>`).
 9. **Check:** `npm run module:status` (the modules are on or off as agreed), `npm run tenshi config check -- --env=<environment>`
    for each environment written (it prints names, never values), then follow the skill `tenshi-verify`.

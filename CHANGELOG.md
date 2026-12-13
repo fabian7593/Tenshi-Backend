@@ -77,6 +77,11 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
 - **Search by meaning over the sources and the conversations (3.1.13).** ([AI and agents](docs/en/modules/ai-and-agents.md))
   - `GET /ai/search?q=&limit=`: the sources the chat with sources reads (the hybrid search of the RAG) and the conversations a person may read (theirs in the active organization and the ones shared with them), one per conversation with an excerpt and its owner. By words always, and by meaning with the module embeddings (`mode`), fused with RRF. It never calls a chat model.
   - The messages of the chat are a source of the module embeddings (`ai_message`): a job (`ai.index_messages`) embeds them after each answer, and a new model embeds them again. Their vectors go with the conversation and with the account.
+- **The switches of the AI, and the packs of a free plan (3.1.14).** ([AI and agents](docs/en/modules/ai-and-agents.md))
+  - `AI.FEATURES`: chat, attachments, agents, complete with AI, search, sharing and useful / not useful, each on or off. A piece that is off answers 404 and the screens hide it (`GET /ai/features`); its tables stay. `AI.PLAN_FEATURES`: the pieces a plan must include (the plan feature `ai_<piece>`), else 403 `not_in_plan`.
+  - `AI.FREE_PLAN_PAID_MODELS`: `packs` (default) lets a free plan use the models that cost money only with the credits it bought, and only those pay them (`credit_reservations.lot_source`, migration `ReservationLotSource`); `never` keeps it on the models that cost nothing. `GET /ai/tiers` says `needs_pack` when only a pack would open a level.
+  - `npm run tenshi config check` warns about the combinations that make no sense, and the skill `tenshi-ai-setup` asks all of it one question at a time.
+  - Closure of step 1 of the AI: the full suites pass; the form of the notification templates moved to `notification/utils` (the folders of the standard), and an opt-in real run against a local Ollama (`test/e2e/AIRealOllama.e2e.test.ts`, `TENSHI_AI_OLLAMA_TESTS=1`).
 
 ## [2.1.0] - 2026-11-30
 

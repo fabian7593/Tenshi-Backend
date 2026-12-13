@@ -398,6 +398,24 @@ A trial is given **once per owner** (`PLANS.TRIAL_PER_OWNER_ACCOUNT`, `true`): o
 
 **How they pay you.** Stripe, PayPal, Tilopay, or by hand: a bank transfer or SINPE Móvil, where the customer uploads the receipt and a person of your team approves it. The module `payments` is off until you turn it on, and the provider `fake` is only to develop ([Payments](modules/payments.md)).
 
+### 4.8 How to charge the AI
+
+The AI is the one thing that costs you money each time somebody uses it. Tenshi measures it in credits, as GitHub Copilot or Cursor do: each plan brings some credits a month, and each model spends a different amount (a local model almost nothing, a big paid one more).
+
+- **Two levels.** «Standard AI» answers with the cheap or the local model; «Advanced AI» with a bigger one, only in the paid plans. The customer buys a level, never a model: you can change the model later.
+- **What the plan brings.** The credits of the month, the level, and the pieces you choose to keep for the paid plans (agents, Complete with AI, sharing). A free plan chats; Pro also automates.
+- **When the credits run out.** A pack (always), a pack bought by itself when they are low, or "use now, pay at the end of the month" with a cap. Without any of them, the AI waits until next month.
+- **A free customer who buys a pack.** By default the credits they bought may use the paid models, and only those credits pay them: the free credits of the plan keep using only the free model. So a free customer never costs you money, and one who wants more can pay for it without changing plan. You can turn it off: then a free plan stays on the free model.
+- **Never at a loss.** Tenshi pauses a model whose price no longer leaves you a margin, and does not let you save a plan whose AI could cost more than what it charges.
+
+| Which one do I choose? | Choose | Example |
+|---|---|---|
+| You are starting | Credits included in each plan, plus packs | A writing tool: Free with 200 credits, Pro with 5 000, packs of 500 |
+| Your customers are companies with a card on file | Add "pay at the end of the month" with a cap | An agency that does not want the AI to stop in the middle of a campaign |
+| You do not want free customers on the paid models, ever | Turn off the packs on a free plan | The paid models need a contract with each customer |
+
+The skill `tenshi-ai-setup` asks all of this one question at a time, and the details are in [AI and agents](modules/ai-and-agents.md) and [Credits](modules/credits.md).
+
 ## 5. What you can do and what you cannot
 
 ### You can

@@ -1,7 +1,7 @@
 import ConfigManager, { normalizeAIConfig } from '@TenshiJS/config/ConfigManager';
 import { aiConfigProblems } from '@TenshiJS/ai/AIConfig';
-import { AIError } from '@TenshiJS/ai/AIErrors';
-import { accessOfPlan, advancedOnlyModels, AITierService, isFreePlan, modelRefusal, OPEN_ACCESS, tierOf } from '@TenshiJS/ai/AITiers';
+import { AICreditsError, AIError } from '@TenshiJS/ai/AIErrors';
+import { accessOfPlan, advancedOnlyModels, AITierService, isFreePlan, modelRefusal, OPEN_ACCESS, paidWithBoughtCredits, tierOf } from '@TenshiJS/ai/AITiers';
 import { buildMarginReport } from '@TenshiJS/ai/margin/MarginService';
 import { DatabaseCreditMeter } from '@TenshiJS/credits/DatabaseCreditMeter';
 import { readChatInput } from '@TenshiJS/builtin/ai/dtos/AIRequestDTO';
@@ -73,15 +73,23 @@ describe('What a plan may use', () => {
         expect(isFreePlan({ prices: [price(0), price(900, 'archived')] })).toBe(true);
         expect(isFreePlan({ prices: [price(0), price(900)] })).toBe(false);
         expect(accessOfPlan(null)).toEqual(OPEN_ACCESS);
-        expect(accessOfPlan(plan('free', [], ['ai_advanced']))).toEqual({ plan: 'free', advanced: false, freeOnly: true });
-        expect(accessOfPlan(plan('pro', [price(2900)], ['ai_advanced']))).toEqual({ plan: 'pro', advanced: true, freeOnly: false });
-        expect(accessOfPlan(plan('starter', [price(900)]))).toEqual({ plan: 'starter', advanced: false, freeOnly: false });
+        expect(accessOfPlan(plan('free', [], ['ai_advanced']))).toEqual({ plan: 'free', advanced: false, freeOnly: true, features: ['ai_advanced'], boughtCredits: 0 });
+        expect(accessOfPlan(plan('pro', [price(2900)], ['ai_advanced']))).toEqual({ plan: 'pro', advanced: true, freeOnly: false, features: ['ai_advanced'], boughtCredits: 0 });
+        expect(accessOfPlan(plan('starter', [price(900)]))).toEqual({ plan: 'starter', advanced: false, freeOnly: false, features: [], boughtCredits: 0 });
 
         useAI();
         const free = accessOfPlan(plan('free', []));
         const starter = accessOfPlan(plan('starter', [price(900)]));
         expect(modelRefusal(config.AI, free, 'ollama', 'qwen2.5:7b-instruct')).toBeNull();
-        expect(modelRefusal(config.AI, free, 'anthropic', 'claude-haiku')).toBe('free_plan');
+        // 3.1.14: "packs" (the default): a model that costs money only with the credits it bought; "never": not at all
+        expect(modelRefusal(config.AI, free, 'anthropic', 'claude-haiku')).toBe('packs_only');
+        expect(modelRefusal(config.AI, { ...free, boughtCredits: 50 }, 'anthropic', 'claude-haiku')).toBeNull();
+        expect(paidWithBoughtCredits({ ...free, boughtCredits: 50 }, 'anthropic', 'claude-haiku')).toBe(true);
+        expect(paidWithBoughtCredits(free, 'ollama', 'qwen2.5:7b-instruct')).toBe(false);
+        expect(paidWithBoughtCredits(starter, 'anthropic', 'claude-haiku')).toBe(false);
+        useAI({ FREE_PLAN_PAID_MODELS: 'never' });
+        expect(modelRefusal(config.AI, { ...free, boughtCredits: 50 }, 'anthropic', 'claude-haiku')).toBe('free_plan');
+        useAI();
         expect(modelRefusal(config.AI, starter, 'anthropic', 'claude-haiku')).toBeNull();
         expect(modelRefusal(config.AI, starter, 'anthropic', 'claude-sonnet')).toBe('advanced');
         expect(modelRefusal(config.AI, OPEN_ACCESS, 'anthropic', 'claude-sonnet')).toBeNull();
@@ -113,12 +121,16 @@ describe('What a plan may use', () => {
         ]);
         status.mockRestore();
         // A free plan without a model that costs nothing in the level, and a level without profiles
-        useAI({ TIERS: { standard: ['cheap'], advanced: [] } });
+        useAI({ TIERS: { standard: ['cheap'], advanced: [] }, FREE_PLAN_PAID_MODELS: 'never' });
         config.MODULES.credits = false;
         expect(await tiers.tiersFor(accessOfPlan(plan('free', [])))).toEqual([
             { tier: 'standard', available: false, reason: 'not_in_plan' },
             { tier: 'advanced', available: false, reason: 'not_configured' },
         ]);
+        // 3.1.14, "packs": the paid model with the credits bought in a pack, and none are left
+        useAI({ TIERS: { standard: ['cheap'], advanced: [] } });
+        expect((await tiers.tiersFor(accessOfPlan(plan('free', []))))[0]).toEqual({ tier: 'standard', available: false, reason: 'needs_pack' });
+        expect(await tiers.profileFor('standard', { ...accessOfPlan(plan('free', [])), boughtCredits: 10 })).toBe('cheap');
     });
 });
 
@@ -150,7 +162,7 @@ describe('The margin of each plan counts the models it may reach', () => {
 
 describe('The meter refuses a model out of the plan before holding anything', () => {
     it('a free plan with a paid model, a plan without the advanced AI with an advanced model: 403 model_not_in_plan', async () => {
-        useAI();
+        useAI({ FREE_PLAN_PAID_MODELS: 'never' });
         config.MODULES.credits = true;
         const reserve = jest.fn();
         const credits = { reserve, repository: { rateFor: jest.fn().mockResolvedValue({ inputPerMillion: 1000, outputPerMillion: 1000 }) } } as any;
@@ -166,5 +178,30 @@ describe('The meter refuses a model out of the plan before holding anything', ()
         expect(advanced).toMatchObject({ code: 'model_not_in_plan' });
         expect(advanced.message).toMatch(/advanced AI/);
         expect(reserve).not.toHaveBeenCalled();
+    });
+});
+
+describe('3.1.14: a free plan pays a model that costs money only with the credits it bought', () => {
+    it('"packs": held only from the bought lots, or 402 without them; nothing is held for a model that costs nothing', async () => {
+        useAI();
+        config.MODULES.credits = true;
+        const reserve = jest.fn().mockResolvedValue({ id: 7 });
+        const credits = { reserve, repository: { rateFor: jest.fn().mockResolvedValue({ inputPerMillion: 1000, outputPerMillion: 1000 }) } } as any;
+        const margins = { statusOf: jest.fn().mockResolvedValue({ blocked: false, reason: null }) };
+        const estimate = { provider: 'anthropic', model: 'claude-haiku', operation: 'chat', inputTokens: 10, outputTokens: 10 } as any;
+        const meter = (access: any) => new DatabaseCreditMeter(credits, margins as any, { accessOf: async () => access }, { assertSomeCredits: async () => undefined });
+        const free = accessOfPlan(plan('free', []));
+
+        const none = await meter(free).reserve(estimate, { purpose: 'chat', userId: 'user-1' }).catch(error => error);
+        expect(none).toBeInstanceOf(AICreditsError);
+        expect(none.message).toMatch(/bought in a pack/);
+        expect(reserve).not.toHaveBeenCalled();
+
+        await meter({ ...free, boughtCredits: 500 }).reserve(estimate, { purpose: 'chat', userId: 'user-1' });
+        expect(reserve).toHaveBeenLastCalledWith(expect.anything(), expect.any(Number), 'chat', null, 'user-1', 'purchase');
+        await meter({ ...free, boughtCredits: 500 }).reserve({ ...estimate, provider: 'ollama', model: 'qwen2.5:7b-instruct' }, { purpose: 'chat', userId: 'user-1' });
+        expect(reserve).toHaveBeenLastCalledWith(expect.anything(), expect.any(Number), 'chat', null, 'user-1', null);
+        await meter(accessOfPlan(plan('starter', [price(900)]))).reserve(estimate, { purpose: 'chat', userId: 'user-1' });
+        expect(reserve).toHaveBeenLastCalledWith(expect.anything(), expect.any(Number), 'chat', null, 'user-1', null);
     });
 });

@@ -815,6 +815,26 @@ export interface AIProviderConnectionConfig {
 export const AI_USAGE_VISIBILITIES = ["tiers", "models"] as const;
 export type AIUsageVisibility = typeof AI_USAGE_VISIBILITIES[number];
 
+/** 3.1.14: the pieces of the module ai that can be turned off (AI.FEATURES, tenshi/ai/AIFeatures.ts). */
+export const AI_FEATURE_PIECES = ["chat", "attachments", "agents", "complete", "search", "share", "feedback"] as const;
+/** 3.1.14: the pieces a plan may have to include (AI.PLAN_FEATURES): the chat is never by plan. */
+export const AI_PLAN_FEATURE_PIECES = ["attachments", "agents", "complete", "search", "share"] as const;
+/** 3.1.14: the pieces that live in the chat: off with it. */
+export const AI_CHAT_PIECES = ["attachments", "share", "feedback"] as const;
+/** 3.1.14: whether a free plan may use the models that cost money (AI.FREE_PLAN_PAID_MODELS). */
+export const AI_FREE_PLAN_PAID_MODELS = ["packs", "never"] as const;
+
+/** AI.FEATURES: each piece on (true) or off (false). */
+export interface AIFeaturesConfig {
+    CHAT: boolean;
+    ATTACHMENTS: boolean;
+    AGENTS: boolean;
+    COMPLETE: boolean;
+    SEARCH: boolean;
+    SHARE: boolean;
+    FEEDBACK: boolean;
+}
+
 /** Price of a model in US dollars per million tokens (AI.PRICES.<model>), for the cost of ai_usage and the margins. */
 export interface AIPriceConfig {
     INPUT_PER_MILLION: number;
@@ -917,6 +937,15 @@ export interface AIConfig {
     EVALS: AIEvalsConfig;
     /** The guardrails of every AI call (tenshi/ai/guardrails), the safe ones on by default */
     GUARDRAILS: AIGuardrailsConfig;
+    /**
+     * 3.1.14, the switches (tenshi/ai/AIFeatures.ts). FEATURES: each piece on or off; one that is off answers 404 and
+     * the web does not show it (its tables stay). PLAN_FEATURES: the pieces a plan must include (the plan feature
+     * "ai_<piece>"), while the module billing is on. FREE_PLAN_PAID_MODELS: a free plan and the models that cost
+     * money: "packs" (only with the credits it bought; the credits of the plan never pay them) or "never".
+     */
+    FEATURES: AIFeaturesConfig;
+    PLAN_FEATURES: Array<typeof AI_PLAN_FEATURE_PIECES[number]>;
+    FREE_PLAN_PAID_MODELS: typeof AI_FREE_PLAN_PAID_MODELS[number];
 }
 
 /**
@@ -1924,7 +1953,23 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
         PROMPTS: normalizePromptsConfig(ai.PROMPTS),
         EVALS: normalizeEvalsConfig(ai.EVALS),
         GUARDRAILS: normalizeGuardrailsConfig(ai.GUARDRAILS),
+        FEATURES: normalizeAIFeatures(ai.FEATURES),
+        PLAN_FEATURES: planFeaturePieces(ai.PLAN_FEATURES),
+        FREE_PLAN_PAID_MODELS: (AI_FREE_PLAN_PAID_MODELS as readonly string[]).includes(String(ai.FREE_PLAN_PAID_MODELS))
+            ? String(ai.FREE_PLAN_PAID_MODELS) as AIConfig["FREE_PLAN_PAID_MODELS"] : "packs",
     };
+}
+
+/** AI.FEATURES with every piece: a piece not written is on, only false turns it off. */
+function normalizeAIFeatures(raw: unknown): AIFeaturesConfig {
+    const features = objectOrEmpty(raw);
+    return Object.fromEntries(AI_FEATURE_PIECES.map(piece => [piece.toUpperCase(), features[piece.toUpperCase()] !== false])) as unknown as AIFeaturesConfig;
+}
+
+/** AI.PLAN_FEATURES: the known pieces only, without repeats (a name it does not know is left out: the config check says it). */
+function planFeaturePieces(raw: unknown): AIConfig["PLAN_FEATURES"] {
+    const names = Array.isArray(raw) ? raw.map(name => String(name).trim().toLowerCase()) : [];
+    return AI_PLAN_FEATURE_PIECES.filter(piece => names.includes(piece));
 }
 
 /** AI.PROMPTS with every key filled (the prompt files of the application are in src/prompts). */

@@ -39,13 +39,13 @@ Everything repetitive is done by a script; you decide with the user what to buil
 | Plans, prices, coupons | `npm run tenshi plans -- apply --file=plans.json --dry-run`, `plans export` |
 | Verify | `npm run typecheck`, `npm audit`, `npm run test:unit`, `npm run test:integration`, `npm run test:e2e` (or `npm run test:modules`: only the core and the modules that are on) |
 
-Spec examples and its JSON Schema: `automation/specs/`.
+Spec examples and schema: `automation/specs/`.
 
 Configuration: `TENSHI_ENV=staging` reads `tenshi-config.staging.json` (no secrets: they go in `.env` or `TENSHI_*` variables). `npm run tenshi init` asks a shortcut first (Basic, SaaS, SaaS with AI, one by one) and writes a small config: only the core and the chosen modules.
 Commits carry `Signed-off-by` (`git commit -s`, the DCO). The code of conduct is `CODE_OF_CONDUCT.md`.
 
 ## Workflows
 
-Step by step in `.claude/skills/<name>/SKILL.md` (read it if your tool has no skills): `tenshi-init` (start a project),
-`tenshi-saas-shape` (model, brand), `tenshi-billing-setup` (plans), `tenshi-payments-setup`, `tenshi-languages`,
+Step by step in `.claude/skills/<name>/SKILL.md` (if your tool lacks skills): `tenshi-init` (new project),
+`tenshi-saas-shape` (model, brand), `tenshi-billing-setup` (plans), `tenshi-payments-setup`, `tenshi-ai-setup`, `tenshi-languages`,
 `tenshi-feature`, `tenshi-module`, `tenshi-verify` and `tenshi-upgrade` (from 1.x).

@@ -4,7 +4,7 @@ import {
 } from '@TenshiJS/ai/forms/AIForms';
 import { validateJsonSchema } from '@TenshiJS/ai/json/JsonSchema';
 import { readFormCompleteInput } from '@TenshiJS/builtin/ai/dtos/AIRequestDTO';
-import { notificationTemplateForm } from '@TenshiJS/builtin/notification/ai/NotificationTemplateForm';
+import { notificationTemplateForm } from '@TenshiJS/builtin/notification/utils/NotificationTemplateForm';
 
 /*
     3.1.12, "Complete with AI": the forms registered in the server, the schema the answer must follow (one value per

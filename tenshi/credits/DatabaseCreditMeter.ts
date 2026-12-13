@@ -9,7 +9,7 @@ import { CreditError } from "tenshi/credits/CreditErrors";
 import { creditsOf } from "tenshi/credits/CreditMath";
 import { insertLogBackend } from "tenshi/utils/logsUtils";
 import ConfigManager from "tenshi/config/ConfigManager";
-import { aiTierService, AITierService, modelRefusal } from "tenshi/ai/AITiers";
+import { aiTierService, AITierService, BOUGHT_LOTS, modelRefusal, paidWithBoughtCredits } from "tenshi/ai/AITiers";
 import { CreditCapService, creditCaps } from "tenshi/credits/CreditCaps";
 
 /*
@@ -57,7 +57,13 @@ export class DatabaseCreditMeter implements IAICreditMeter {
         }
         const owner = creditOwnerOf(context.userId ?? null);
         if (owner === null) return null;
-        const refusal = modelRefusal(ConfigManager.getInstance().getConfig().AI, await this.tiers.accessOf(owner.id), estimate.provider, estimate.model);
+        const access = await this.tiers.accessOf(owner.id);
+        const refusal = modelRefusal(ConfigManager.getInstance().getConfig().AI, access, estimate.provider, estimate.model);
+        if (refusal === "packs_only") {
+            // 3.1.14: a free plan pays a model that costs money only with the credits it bought
+            throw new AICreditsError("A free plan uses this AI model only with the credits bought in a pack, and none are left: buy a pack " +
+                "(GET /me/credits/packs) or use a model that costs nothing. Nothing was sent to the model.");
+        }
         if (refusal !== null) {
             throw new AIError("model_not_in_plan", refusal === "free_plan"
                 ? "A free plan only uses the AI models that cost nothing: change the plan to use this one. Nothing was sent to the model."
@@ -76,7 +82,8 @@ export class DatabaseCreditMeter implements IAICreditMeter {
             await this.caps.assertSomeCredits(owner, context.userId ?? null).catch((error: unknown) => { throw asAICredits(error); });
             return null;
         }
-        const reservation = await this.credits.reserve(owner, amount, context.purpose, context.runId ?? null, context.userId ?? null)
+        const lotSource = paidWithBoughtCredits(access, estimate.provider, estimate.model) ? BOUGHT_LOTS : null;
+        const reservation = await this.credits.reserve(owner, amount, context.purpose, context.runId ?? null, context.userId ?? null, lotSource)
             .catch((error: unknown) => { throw asAICredits(error); });
         return {
             settle: async (outcome) => {

@@ -13,6 +13,7 @@ import { ORGANIZATION_SPACE_PREFIX } from "@TenshiJS/ai/rag/RagSpace";
 import { AI_MESSAGE_SOURCE, conversationScopeKey, SEARCHED_KINDS } from "@TenshiJS/ai/search/ConversationIndex";
 import { CHAT_COLLECTION } from "@TenshiJS/builtin/ai/services/AIChatService";
 import { SearchQuery } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
+import { isAIPieceOn } from "tenshi/ai/AIFeatures";
 
 /*
     3.1.13, the search by meaning (GET /ai/search, the section of Ctrl+K): what a person may read that is about the query,
@@ -111,7 +112,9 @@ export class AISearchService {
     async search(viewer: AIViewer, query: SearchQuery) {
         const embedder = isEmbeddingsActive() ? activeEmbedder() : null;
         const terms = keywordTerms(query.q);
-        const [sources, conversations] = [await this.sources(viewer, query), await this.conversations(viewer, query, terms, embedder)];
+        // 3.1.14: with the chat off (AI.FEATURES.CHAT) its conversations cannot be opened, so they are not searched
+        const conversations = isAIPieceOn("chat") ? await this.conversations(viewer, query, terms, embedder) : [];
+        const sources = await this.sources(viewer, query);
         return { query: query.q, mode: embedder === null ? "keywords" : "hybrid", sources, conversations };
     }
 

@@ -660,6 +660,9 @@ Mira [IA y agentes](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 | `AI.CHAT.MAX_ATTACHMENTS` | número | `5` (`0` permitido) | live | — | 3.1.9: los archivos que una conversación guarda a la vez (módulo `rag`); uno más responde `409`. `0` apaga los adjuntos. |
 | `AI.FEEDBACK.REASONS` | lista de claves | `["incorrect", "incomplete", "ignored_instructions", "wrong_sources", "too_long", "unsafe", "other"]` | live | — | 3.1.10: los motivos que una persona puede elegir para una respuesta que no sirvió. Claves de minúsculas, dígitos y `_` (máximo 30); una que no lo es se deja fuera, y si no queda ninguna se usa la lista de fábrica. La web las traduce. |
 | `AI.FEEDBACK.MAX_COMMENT_CHARS` | número | `1000` | live | — | 3.1.10: el comentario más largo de un voto; uno más largo responde `400`. |
+| `AI.FEATURES.<PIECE>` | true / false | `true` | live | — | 3.1.14: cada pieza de la IA encendida o apagada (`CHAT`, `ATTACHMENTS`, `AGENTS`, `COMPLETE`, `SEARCH`, `SHARE`, `FEEDBACK`). Apagada: sus rutas responden `404` y `GET /ai/features` dice `off`; sus tablas quedan. Los adjuntos, compartir y las valoraciones se apagan con el chat. |
+| `AI.PLAN_FEATURES` | lista de piezas | `[]` | live | — | 3.1.14: las piezas que el plan tiene que traer (`attachments`, `agents`, `complete`, `search`, `share`), con el rasgo del plan `ai_<pieza>`; sin él, `403`. Solo con el módulo `billing`. |
+| `AI.FREE_PLAN_PAID_MODELS` | `packs` o `never` | `packs` | live | — | 3.1.14: si un plan gratis puede usar los modelos de pago: `packs` = solo con los créditos que compró (solo esos los pagan); `never` = solo los modelos que no cuestan nada. |
 
 **Agentes** (ejecuciones que se pueden reanudar: trabajos de la cola durable)
 

@@ -471,6 +471,28 @@ Tipos de campo: `text`, `long_text`, `number`, `integer`, `boolean`, `date` (YYY
 | Solo los fragmentos de una colección | `POST /rag/search` | la búsqueda del RAG, sin conversaciones |
 | Buscar sin una base de vectores | deja apagado el módulo embeddings | encuentra por palabras (`mode: "keywords"`), sin tablas ni modelos extra |
 
+**Encender y apagar las piezas (3.1.14).** No todo SaaS quiere todas las piezas de la IA. Cada una es un interruptor en `AI.FEATURES` (todas encendidas de fábrica):
+
+```json
+"FEATURES": { "CHAT": true, "ATTACHMENTS": true, "AGENTS": true, "COMPLETE": true, "SEARCH": true, "SHARE": true, "FEEDBACK": true },
+"PLAN_FEATURES": ["agents", "complete", "share"],
+"FREE_PLAN_PAID_MODELS": "packs"
+```
+
+- Una pieza apagada no existe para la gente: sus rutas responden 404 y `GET /ai/features` dice `off`, así que las pantallas la ocultan. Sus tablas quedan: si la enciendes meses después, encuentras todo como estaba. Los adjuntos, compartir y «útil / no útil» viven en el chat, así que se apagan con él, y la búsqueda entonces solo encuentra las fuentes.
+- Las fuentes son el módulo `rag`; la búsqueda por significado necesita el módulo `embeddings` (sin él busca por palabras).
+- `AI.PLAN_FEATURES` (con el módulo `billing` encendido): las piezas que el plan tiene que traer, con el rasgo del plan `ai_<pieza>` (`ai_agents`, `ai_complete`, `ai_share`…). Sin él, las rutas responden 403 (`data.reason: "not_in_plan"`) y `GET /ai/features` dice `not_in_plan`, así que las pantallas ofrecen un plan mejor. El chat nunca va por plan: el plan lo controla con sus créditos y sus niveles.
+- `AI.FREE_PLAN_PAID_MODELS`: ¿un plan gratis que compró un paquete puede usar los modelos de pago? `packs` (de fábrica): sí, y **solo los créditos comprados los pagan** (la reserva dice `lot_source: "purchase"`); los créditos gratis del plan siguen pagando solo los modelos que no cuestan nada, así que un cliente gratis nunca le cuesta plata a la plataforma. Sin créditos comprados, el nivel se salta el modelo de pago (responde el local), y una llamada que lo nombra responde 402. `never`: un plan gratis usa solo los modelos que no cuestan nada.
+- `npm run tenshi config check` avisa de una combinación que no tiene sentido (una pieza por plan que está apagada, un nombre que no conoce). El skill `tenshi-ai-setup` pregunta todo esto de a una pregunta.
+
+| ¿Cuál elijo? | Elige | Ejemplo |
+|---|---|---|
+| Todos los planes traen todas las piezas | `PLAN_FEATURES: []` | Una herramienta interna, o un producto con un solo plan |
+| Los planes pagos traen agentes, completar y compartir | `PLAN_FEATURES: ["agents", "complete", "share"]` | Un CRM: el plan gratis chatea, Pro además automatiza |
+| Un cliente gratis que compra un paquete puede usar los modelos de pago | `FREE_PLAN_PAID_MODELS: "packs"` | Una escritora con plan gratis compra 500 créditos para usar el modelo avanzado en un texto largo |
+| Un plan gratis se queda en el modelo gratis, compre lo que compre | `FREE_PLAN_PAID_MODELS: "never"` | Los paquetes son solo para los planes pagos, o los modelos de pago piden un contrato |
+| Un producto sin chat, solo «Completar con IA» | `CHAT: false` | Un armador de formularios: la IA llena los campos, nadie chatea |
+
 ## 3. Cómo funciona por dentro
 
 **Capas de una llamada de chat**

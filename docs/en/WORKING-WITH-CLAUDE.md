@@ -52,10 +52,11 @@ Nine skills live in `.claude/skills/` (what each one asks and the order to use t
 
 | Skill | Use it when | What it does |
 |-------|-------------|--------------|
-| `tenshi-init` | you start a project | Interviews you one topic at a time (project, database, modules, tenancy, payments, AI, cache, files, email, first admin). Writes an `answers.json` **without secrets**, previews with `--dry-run`, runs `npm run tenshi init`, tells **you** to fill the secrets in `.env`, then runs `npm run setup` and calls the four skills below. |
+| `tenshi-init` | you start a project | Interviews you one topic at a time (project, database, modules, tenancy, payments, AI, cache, files, email, first admin). Writes an `answers.json` **without secrets**, previews with `--dry-run`, runs `npm run tenshi init`, tells **you** to fill the secrets in `.env`, then runs `npm run setup` and calls the five skills below. |
 | `tenshi-saas-shape` | you decide who signs in and who pays | Recommends a model with a real product as an example (Slack, GoHighLevel...) and writes its switches with `npm run tenshi config set`. |
 | `tenshi-billing-setup` | you set plans, prices, a trial, coupons or credits | Proposes a table, writes `plans.json` and applies it with `npm run tenshi plans apply`. |
 | `tenshi-payments-setup` | you connect Stripe, PayPal, Tilopay or a transfer | Names the variables **you** write in `.env`, writes the rest with `config set` and tests it. |
+| `tenshi-ai-setup` | you add, change or turn off the AI | Asks one question at a time (pieces, models per level, who pays, packs on a free plan, trial, margins, caps, privacy), proposes a table and writes it with `config set`. |
 | `tenshi-languages` | you choose the languages | Writes the active ones, the default one and the fonts of the receipts. |
 | `tenshi-feature` | you want a new module, table, CRUD, relation or endpoint | Interviews you (tables, fields, relations, tenant, extra endpoints, who may use them), writes a spec, previews and generates, then writes the **business rule** where the `TODO` is, replaces the `it.todo` tests with real ones, and runs the contract. |
 | `tenshi-module` | you turn a framework module on or off | Uses `npm run tenshi module status / enable / disable`; explains dependencies; `purge` (deleting data) only when **you** decide and type the confirmation. |

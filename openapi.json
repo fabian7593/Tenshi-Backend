@@ -2386,6 +2386,91 @@
         "x-role-module": "AI"
       }
     },
+    "/ai/features": {
+      "get": {
+        "operationId": "getAiFeatures",
+        "summary": "The pieces of the AI I find, so the screens show only those",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.14: each piece is on, off (AI.FEATURES: its routes answer 404 and the screens hide it) or not_in_plan (AI.PLAN_FEATURES: the plan of the owner must have the feature ai_<piece>; its routes answer 403, the screens offer a better plan). sources is the module rag. search_mode: hybrid with the module embeddings, else keywords. by_plan: the pieces a plan must include (the editor of plans shows a switch for their features). free_plan_paid_models: packs (a free plan uses the models that cost money only with the credits it bought) or never.",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "plan": "free",
+                    "features": {
+                      "chat": "on",
+                      "attachments": "on",
+                      "agents": "not_in_plan",
+                      "complete": "on",
+                      "search": "on",
+                      "share": "on",
+                      "feedback": "on",
+                      "sources": "on"
+                    },
+                    "search_mode": "hybrid",
+                    "by_plan": [
+                      "agents",
+                      "complete",
+                      "share"
+                    ],
+                    "free_plan_paid_models": "packs"
+                  },
+                  "info": "The pieces of the AI I find, so the screens show only those"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      }
+    },
     "/ai/feedback": {
       "get": {
         "operationId": "getAiFeedback",
@@ -4039,7 +4124,7 @@
         "tags": [
           "ai"
         ],
-        "description": "3.1.4: standard and advanced AI (AI.TIERS). A level is available when a chat of it would find a model: reason not_in_plan (the plan does not include it, or a free plan has no model of it that costs nothing), paused (every model of it is paused to keep the margin) or not_configured (AI.TIERS has no profile for it). In multi-tenant mode, the plan of the active organization. The models are never shown.",
+        "description": "3.1.4: standard and advanced AI (AI.TIERS). A level is available when a chat of it would find a model: reason not_in_plan (the plan does not include it, or a free plan has no model of it that costs nothing), paused (every model of it is paused to keep the margin), not_configured (AI.TIERS has no profile for it) or needs_pack (3.1.14: a free plan could use it with the credits bought in a pack, and none are left). In multi-tenant mode, the plan of the active organization. The models are never shown.",
         "security": [
           {
             "bearerAuth": [],

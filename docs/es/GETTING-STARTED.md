@@ -276,7 +276,7 @@ El generador nunca sobrescribe un archivo (los que ya existen se reportan como `
 | Skill | Úsala para |
 |---|---|
 | `tenshi-init` | instalar el proyecto (ejecuta `npm run tenshi init` por ti y nunca te pide una contraseña en el chat) |
-| `tenshi-saas-shape`, `tenshi-billing-setup`, `tenshi-payments-setup`, `tenshi-languages` | poner el modelo, los planes, los pagos y los idiomas respondiendo preguntas ([Las skills](SKILLS.md)) |
+| `tenshi-saas-shape`, `tenshi-billing-setup`, `tenshi-payments-setup`, `tenshi-ai-setup`, `tenshi-languages` | poner el modelo, los planes, los pagos, la IA y los idiomas respondiendo preguntas ([Las skills](SKILLS.md)) |
 | `tenshi-feature` | construir una funcionalidad desde una conversación: spec, generador, regla de negocio, pruebas |
 | `tenshi-module` | agregar o cambiar un módulo, una entidad o un endpoint |
 | `tenshi-verify` | ejecutar typecheck, lint, pruebas y la revisión del contrato |

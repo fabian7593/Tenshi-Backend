@@ -14,7 +14,7 @@ import { registerCustomDomainNotices } from "@TenshiJS/builtin/notification/subs
 import { registerSubscriptionNotices } from "@TenshiJS/builtin/notification/subscribers/SubscriptionNotices";
 import { seedSystemNotices } from "@TenshiJS/builtin/notification/utils/NoticeTexts";
 import { notificationPrivacyHandler } from "@TenshiJS/builtin/notification/privacy/NotificationPrivacy";
-import { registerNotificationForms } from "@TenshiJS/builtin/notification/ai/NotificationTemplateForm";
+import { registerNotificationForms } from "@TenshiJS/builtin/notification/utils/NotificationTemplateForm";
 
 /** Sample module notification: the notifications and what each user received (with the welcome one). */
 export const notificationModule = defineModule({

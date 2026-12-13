@@ -1,6 +1,6 @@
 import ConfigManager, { AIConfig } from "tenshi/config/ConfigManager";
 export { advancedOnlyModels } from "tenshi/ai/AIConfig";
-import { AIError } from "tenshi/ai/AIErrors";
+import { AICreditsError, AIError } from "tenshi/ai/AIErrors";
 import { advancedOnlyModels, isLocalProvider, resolveAIProfile } from "tenshi/ai/AIConfig";
 import { isFree } from "tenshi/ai/margin/MarginMath";
 import { getMarginService, priceOf } from "tenshi/ai/margin/MarginService";
@@ -9,6 +9,8 @@ import { ownerPlanOf } from "tenshi/billing/OwnerPlan";
 import { getPlan } from "tenshi/billing/Plans";
 import { isMultiTenant } from "tenshi/tenancy/Tenancy";
 import { currentOrganizationId } from "tenshi/tenancy/TenantContext";
+import { creditService } from "tenshi/credits/CreditService";
+import { organizationOwner, userOwner } from "tenshi/credits/CreditOwner";
 import type { CatalogPlan } from "tenshi/billing/PlanCatalog";
 
 /*
@@ -24,8 +26,10 @@ import type { CatalogPlan } from "tenshi/billing/PlanCatalog";
     What a plan may use (only while the module billing is on; without it, or without any plan, every
     model is open: a platform that only sells packs):
       - the advanced level: the plans with the feature "ai_advanced" that are paid;
-      - a free plan (no price that costs something) uses only the models that cost nothing (a local
-        model): its credits never cost the platform money;
+      - a free plan (no price that costs something) pays only the models that cost nothing (a local
+        model) with the credits of the plan: they never cost the platform money. 3.1.14, AI.FREE_PLAN_PAID_MODELS:
+        "packs" (the default) lets it use the models that cost money with the credits it bought (a pack), and only
+        with those (the reservation says lot_source "purchase"); "never" keeps it on the models that cost nothing;
       - a model that only the advanced profiles reach is "advanced": a plan without the level cannot
         use it, also through an agent or another feature that names the profile.
     The meter of the credits (tenshi/credits/DatabaseCreditMeter.ts) checks the last two on every call
@@ -45,15 +49,25 @@ export interface TierAccess {
     plan: string | null;
     /** It may use the advanced level */
     advanced: boolean;
-    /** Its plan is free: only the models that cost nothing */
+    /** Its plan is free: the credits of the plan pay only the models that cost nothing */
     freeOnly: boolean;
+    /** 3.1.14: the features of its plan (null: no plan, every piece of the AI is open) */
+    features: string[] | null;
+    /** 3.1.14: a free plan with AI.FREE_PLAN_PAID_MODELS "packs": the credits it bought that are free (they pay the models that cost money) */
+    boughtCredits: number;
 }
 
 /** Without plans every model is open. */
-export const OPEN_ACCESS: TierAccess = { plan: null, advanced: true, freeOnly: false };
+export const OPEN_ACCESS: TierAccess = { plan: null, advanced: true, freeOnly: false, features: null, boughtCredits: 0 };
 
-/** Why a level cannot be used: its plan, every model of it paused by the margins, or no profile in AI.TIERS. */
-export type TierBlock = "not_in_plan" | "paused" | "not_configured";
+/** 3.1.14: the source of the lots that pay a model that costs money on a free plan (the packs it bought). */
+export const BOUGHT_LOTS = "purchase";
+
+/**
+ * Why a level cannot be used: its plan, every model of it paused by the margins, or no profile in AI.TIERS. 3.1.14:
+ * "needs_pack" = a free plan that could use it with the credits it bought, and it has none free.
+ */
+export type TierBlock = "not_in_plan" | "paused" | "not_configured" | "needs_pack";
 
 const modelKey = (provider: string, model: string) => `${provider}/${model}`;
 
@@ -63,11 +77,22 @@ export function isZeroCostModel(provider: string, model: string): boolean {
     return isLocalProvider(provider) ? isFree(price) : price !== null && isFree(price);
 }
 
-/** Whether [access] may use [provider]/[model]; null when it may, else why not. */
-export function modelRefusal(ai: AIConfig, access: TierAccess, provider: string, model: string): "free_plan" | "advanced" | null {
-    if (access.freeOnly && !isZeroCostModel(provider, model)) return "free_plan";
+/**
+ * Whether [access] may use [provider]/[model]; null when it may, else why not. 3.1.14: "packs_only" = a free plan may use
+ * it only with the credits it bought, and it has none free.
+ */
+export function modelRefusal(ai: AIConfig, access: TierAccess, provider: string, model: string): "free_plan" | "packs_only" | "advanced" | null {
+    if (access.freeOnly && !isZeroCostModel(provider, model)) {
+        if (ai.FREE_PLAN_PAID_MODELS !== "packs") return "free_plan";
+        if (access.boughtCredits <= 0) return "packs_only";
+    }
     if (!access.advanced && advancedOnlyModels(ai).has(modelKey(provider, model))) return "advanced";
     return null;
+}
+
+/** 3.1.14: a call of [access] to [provider]/[model] that only the credits it bought may pay (a free plan, a model that costs money). */
+export function paidWithBoughtCredits(access: TierAccess, provider: string, model: string): boolean {
+    return access.freeOnly && !isZeroCostModel(provider, model);
 }
 
 /** A plan is free when none of its active prices costs something. */
@@ -79,7 +104,7 @@ export function isFreePlan(plan: Pick<CatalogPlan, "prices">): boolean {
 export function accessOfPlan(plan: Pick<CatalogPlan, "code" | "prices" | "features"> | null): TierAccess {
     if (plan === null) return OPEN_ACCESS;
     const free = isFreePlan(plan);
-    return { plan: plan.code, advanced: !free && plan.features.includes(ADVANCED_FEATURE), freeOnly: free };
+    return { plan: plan.code, advanced: !free && plan.features.includes(ADVANCED_FEATURE), freeOnly: free, features: [...plan.features], boughtCredits: 0 };
 }
 
 /** The level of a request: "standard" when it does not say; anything else is not a level (null). */
@@ -97,7 +122,10 @@ export class AITierService {
     async accessOf(ownerId: string | null): Promise<TierAccess> {
         if (ownerId === null || !isModuleActive("billing")) return OPEN_ACCESS;
         const { code } = await ownerPlanOf(ownerId);
-        return accessOfPlan(await getPlan(code));
+        const access = accessOfPlan(await getPlan(code));
+        if (!access.freeOnly || this.ai.FREE_PLAN_PAID_MODELS !== "packs" || !isModuleActive("credits")) return access;
+        const owner = isMultiTenant() ? organizationOwner(ownerId) : userOwner(ownerId);
+        return { ...access, boughtCredits: await creditService().repository.freeCreditsOf(owner, BOUGHT_LOTS) };
     }
 
     /** What the plan of the owner of the calls of [userId] may use: its organization in multi-tenant mode, else the person. */
@@ -108,7 +136,8 @@ export class AITierService {
     /**
      * The profile a call of [tier] uses for [access]: the first of AI.TIERS[tier] the plan may use and the
      * margins do not block. AIError "model_not_in_plan" (403) when the plan does not include the level or
-     * has no model of it; "model_blocked" (503) when every model it may use is paused.
+     * has no model of it; "model_blocked" (503) when every model it may use is paused. 3.1.14: AICreditsError (402)
+     * when a free plan could use one with the credits it bought and has none free.
      */
     async profileFor(tier: AITier, access: TierAccess): Promise<string> {
         const names = this.ai.TIERS?.[tier] ?? [];
@@ -119,9 +148,12 @@ export class AITierService {
         }
         if (names.length === 0) throw new AIError("model_not_in_plan", `The ${tier} AI is not offered (AI.TIERS.${tier} is empty).`);
         let paused = false;
+        let needsPack = false;
         for (const name of names) {
             const profile = resolveAIProfile(this.ai, name);
-            if (modelRefusal(this.ai, access, profile.provider, profile.model) !== null) continue;
+            const refusal = modelRefusal(this.ai, access, profile.provider, profile.model);
+            needsPack ||= refusal === "packs_only";
+            if (refusal !== null) continue;
             if (isModuleActive("credits") && (await getMarginService().statusOf(profile.provider, profile.model)).blocked) {
                 paused = true;
                 continue;
@@ -129,6 +161,7 @@ export class AITierService {
             return name;
         }
         if (paused) throw new AIError("model_blocked", `Every model of the ${tier} AI is paused to keep the margin: the platform has to check their prices.`);
+        if (needsPack) throw new AICreditsError(`On a free plan the ${tier} AI is paid with the credits bought in a pack, and none are left: buy a pack (GET /me/credits/packs).`);
         throw new AIError("model_not_in_plan", `The ${tier} AI has no model that costs nothing, and a free plan only uses those: change the plan to use it.`);
     }
 
@@ -143,6 +176,7 @@ export class AITierService {
             const reason = await this.profileFor(tier, access).then(() => null, (error: unknown) => {
                 if (error instanceof AIError && error.code === "model_blocked") return "paused" as const;
                 if (error instanceof AIError && error.code === "model_not_in_plan") return "not_in_plan" as const;
+                if (error instanceof AICreditsError) return "needs_pack" as const;
                 throw error;
             });
             answer.push({ tier, available: reason === null, reason });

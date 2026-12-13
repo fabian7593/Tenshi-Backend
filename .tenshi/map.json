@@ -2795,6 +2795,11 @@
         },
         {
           "method": "GET",
+          "path": "/ai/features",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
           "path": "/ai/feedback",
           "access": "role:AI"
         },

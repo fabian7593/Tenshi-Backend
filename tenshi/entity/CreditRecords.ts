@@ -156,6 +156,13 @@ export class CreditReservation {
   @Column({ type: "datetime" })
   expires_at: Date;
 
+  /**
+   * 3.1.14: only the lots of this source pay it ("purchase": a free plan that uses a paid model with the credits it bought,
+   * AI.FREE_PLAN_PAID_MODELS "packs"); null = any lot
+   */
+  @Column({ type: "varchar", length: 20, nullable: true, default: null })
+  lot_source: string | null;
+
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 

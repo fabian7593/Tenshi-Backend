@@ -23,6 +23,7 @@ A **skill** is a recipe that an AI agent follows (Claude Code, or any tool that 
 | Decide the model of your SaaS: one person, teams, agencies; the brand of each company | `tenshi-saas-shape` | `npm run tenshi config set` |
 | Plans, prices, trial, coupons, credits, in each language | `tenshi-billing-setup` | `npm run tenshi plans apply` |
 | Charge with Stripe, PayPal, Tilopay or a transfer | `tenshi-payments-setup` | `npm run tenshi config set` |
+| The AI: which pieces, which models, who pays it, what a free plan may use | `tenshi-ai-setup` | `npm run tenshi config set` |
 | Choose the languages | `tenshi-languages` | `npm run tenshi config set` |
 | A new function: tables, endpoints, permissions | `tenshi-feature` | `npm run tenshi generate` |
 | Turn a module on or off | `tenshi-module` | `npm run tenshi module` |
@@ -42,8 +43,9 @@ You do not have to remember the names. Say "I want to charge per person" or "I w
 3. The installer writes the configuration, you write your passwords in `.env`, and `npm run setup` creates the tables.
 4. `tenshi-billing-setup`, if you sell plans.
 5. `tenshi-payments-setup`, if you charge.
-6. `tenshi-languages`.
-7. `tenshi-verify`.
+6. `tenshi-ai-setup`, if the project has AI.
+7. `tenshi-languages`.
+8. `tenshi-verify`.
 
 You can leave any of them for later: a new project already has sample plans, a test payment provider and five languages. Each one also works alone, months later, when you change your mind.
 
@@ -54,9 +56,10 @@ You can leave any of them for later: a new project already has sample plans, a t
 | `tenshi-saas-shape` | Who signs in? Who pays? Does each customer see its own brand, or use its own domain? | `TENANCY.MODE`, `SEATS`, `SUB_ACCOUNTS`, `SUB_ACCOUNT_BILLING`, `ORG_BRANDING`, `CUSTOM_DOMAINS` |
 | `tenshi-billing-setup` | What grows when a customer grows? By size or per person? A free plan or a trial? Does something cost you money each time? | The plans, prices, limits, coupons and packs of the database, and `PLANS.*` |
 | `tenshi-payments-setup` | Where is your company registered? How do your customers pay? | `PAYMENTS.*`. You write the keys in `.env` |
+| `tenshi-ai-setup` | Does the project use AI? What does it do? Which models? Who pays it? What happens when the credits run out? May a free plan use the paid models with credits it bought? | `MODULES.ai`, `AI.FEATURES`, `AI.PLAN_FEATURES`, `AI.TIERS`, `AI.FREE_PLAN_PAID_MODELS`, `CREDITS.*`. The keys of the providers you write in `.env` |
 | `tenshi-languages` | Where are your first customers? | `PREFERENCES.LANGUAGES`, `SERVER.DEFAULT_LANGUAGE`, `PAYMENTS.RECEIPTS.FONTS` |
 
-The four work the same way: they read what you have, ask, **show what would change** (`--dry-run`), wait for your yes, write, and end with `tenshi-verify`. At the end they tell you what is left in the web, which has its own skills.
+The five work the same way: they read what you have, ask, **show what would change** (`--dry-run`), wait for your yes, write, and end with `tenshi-verify`. At the end they tell you what is left in the web, which has its own skills.
 
 ## 4. An example
 

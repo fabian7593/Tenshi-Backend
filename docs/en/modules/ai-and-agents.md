@@ -470,6 +470,28 @@ Field types: `text`, `long_text`, `number`, `integer`, `boolean`, `date` (YYYY-M
 | Only the chunks of one collection | `POST /rag/search` | the search of the RAG, without conversations |
 | Search by meaning without a vector database | leave the module embeddings off | it finds by words (`mode: "keywords"`), with no extra table or model |
 
+**Turning the pieces on and off (3.1.14).** Not every SaaS wants every piece of the AI. Each one is a switch in `AI.FEATURES` (all on by default):
+
+```json
+"FEATURES": { "CHAT": true, "ATTACHMENTS": true, "AGENTS": true, "COMPLETE": true, "SEARCH": true, "SHARE": true, "FEEDBACK": true },
+"PLAN_FEATURES": ["agents", "complete", "share"],
+"FREE_PLAN_PAID_MODELS": "packs"
+```
+
+- A piece that is off does not exist for the people: its routes answer 404 and `GET /ai/features` says `off`, so the screens hide it. Its tables stay: turning it on again months later finds everything as it was. Attachments, sharing and "useful / not useful" live in the chat, so they are off with it, and the search then finds only the sources.
+- The sources are the module `rag`; the search by meaning needs the module `embeddings` (without it the search works by words).
+- `AI.PLAN_FEATURES` (with the module `billing` on): the pieces a plan must include, with the plan feature `ai_<piece>` (`ai_agents`, `ai_complete`, `ai_share`...). Without it the routes answer 403 (`data.reason: "not_in_plan"`) and `GET /ai/features` says `not_in_plan`, so the screens offer a better plan. The chat is never by plan: the plan controls it with its credits and its levels.
+- `AI.FREE_PLAN_PAID_MODELS`: may a free plan that bought a pack use the models that cost money? `packs` (the default): yes, and **only the credits it bought pay them** (the reservation says `lot_source: "purchase"`); the free credits of the plan keep paying only the models that cost nothing, so a free customer never costs the platform money. With no credits bought, the level skips the paid model (the local one answers), and a call that names it answers 402. `never`: a free plan uses only the models that cost nothing.
+- `npm run tenshi config check` warns about a combination that makes no sense (a piece by plan that is off, a name it does not know). The skill `tenshi-ai-setup` asks all of this one question at a time.
+
+| Which one do I choose? | Choose | Example |
+|---|---|---|
+| Every plan gets every piece | `PLAN_FEATURES: []` | An internal tool, or a product with one plan |
+| The paid plans bring agents, complete and sharing | `PLAN_FEATURES: ["agents", "complete", "share"]` | A CRM: the free plan chats, Pro also automates |
+| A free customer who buys a pack may use the paid models | `FREE_PLAN_PAID_MODELS: "packs"` | A free writer buys 500 credits to use the advanced model for one long text |
+| A free plan stays on the free model, whatever it buys | `FREE_PLAN_PAID_MODELS: "never"` | The packs are only for the paid plans, or the paid models need a contract |
+| A product without chat, only Complete with AI | `CHAT: false` | A form builder: the AI fills the fields, nobody chats |
+
 ## 3. How it works inside
 
 **Layers of one chat call**

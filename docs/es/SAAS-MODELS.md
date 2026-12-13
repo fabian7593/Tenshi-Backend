@@ -398,6 +398,24 @@ La prueba se da **una vez por dueño** (`PLANS.TRIAL_PER_OWNER_ACCOUNT`, `true`)
 
 **Cómo te pagan.** Stripe, PayPal, Tilopay, o a mano: transferencia bancaria o SINPE Móvil, donde el cliente sube el comprobante y una persona de tu equipo lo aprueba. El módulo `payments` está apagado hasta que lo enciendes, y el proveedor `fake` es solo para desarrollar ([Pagos](modules/payments.md)).
 
+### 4.8 Cómo cobrar la IA
+
+La IA es lo único que te cuesta plata cada vez que alguien la usa. Tenshi la mide en créditos, como GitHub Copilot o Cursor: cada plan trae unos créditos al mes, y cada modelo gasta distinto (un modelo local casi nada, uno grande de pago más).
+
+- **Dos niveles.** La «IA estándar» responde con el modelo barato o el local; la «IA avanzada», con uno más grande, solo en los planes pagos. El cliente compra un nivel, nunca un modelo: puedes cambiar el modelo después.
+- **Qué trae el plan.** Los créditos del mes, el nivel y las piezas que decidas guardar para los planes pagos (agentes, «Completar con IA», compartir). Un plan gratis chatea; Pro además automatiza.
+- **Cuando se acaban los créditos.** Un paquete (siempre), un paquete que se compra solo cuando quedan pocos, o «usar ahora y pagar a fin de mes» con un tope. Sin ninguno, la IA espera al mes siguiente.
+- **Un cliente gratis que compra un paquete.** De fábrica, los créditos que compró pueden usar los modelos de pago, y solo esos créditos los pagan: los créditos gratis del plan siguen usando solo el modelo gratis. Así un cliente gratis nunca te cuesta plata, y el que quiere más lo paga sin cambiar de plan. Lo puedes apagar: entonces un plan gratis se queda en el modelo gratis.
+- **Nunca a pérdida.** Tenshi pausa un modelo cuyo precio ya no te deja margen, y no te deja guardar un plan cuya IA podría costar más de lo que cobra.
+
+| ¿Cuál elijo? | Elige | Ejemplo |
+|---|---|---|
+| Estás empezando | Créditos incluidos en cada plan, más paquetes | Una herramienta para escribir: Free con 200 créditos, Pro con 5 000, paquetes de 500 |
+| Tus clientes son empresas con tarjeta guardada | Suma «pagar a fin de mes» con tope | Una agencia que no quiere que la IA se corte en medio de una campaña |
+| No quieres clientes gratis en los modelos de pago, nunca | Apaga los paquetes con plan gratis | Los modelos de pago piden un contrato con cada cliente |
+
+El skill `tenshi-ai-setup` pregunta todo esto de a una pregunta, y el detalle está en [IA y agentes](modules/ai-and-agents.md) y [Créditos](modules/credits.md).
+
 ## 5. Qué se puede y qué no
 
 ### Se puede

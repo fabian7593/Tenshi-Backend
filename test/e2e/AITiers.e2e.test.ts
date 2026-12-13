@@ -10,7 +10,9 @@ import { MoneyWorld, createMoneyWorld, useMoneyWorldMode } from '../support/mone
       - a plan without the feature ai_advanced gets 403 for the advanced AI; one with it uses the bigger model;
       - a model the margins pause is skipped: the next profile of the level answers;
       - a free plan only uses the model that costs nothing, also when a call names the paid one;
-      - every call of a level says it in ai_usage, and the customers see their usage by level.
+      - every call of a level says it in ai_usage, and the customers see their usage by level;
+      - 3.1.14: a free plan uses the paid model only with the credits it bought in a pack (AI.FREE_PLAN_PAID_MODELS
+        "packs"), and those credits alone pay it; the switches of the pieces (AI.FEATURES, AI.PLAN_FEATURES).
     It only removes the rows it created.
 */
 
@@ -42,7 +44,7 @@ describeWithDb('e2e: the levels of AI of the plans (standard and advanced)', () 
         resetAI();
         getMarginService().invalidate();
 
-        for (const [key, amount, features] of [['starter', 900, []], ['pro', 2900, ['ai_advanced']], ['free', null, []]] as const) {
+        for (const [key, amount, features] of [['starter', 900, []], ['pro', 2900, ['ai_advanced', 'ai_agents']], ['free', null, []]] as const) {
             const code = `tier-${key}-${run}`;
             const plan = await world.api().post('/plan/add').set(world.as('root')).send({ code, name: key, features });
             expect({ status: plan.status, message: plan.body.message }).toEqual(expect.objectContaining({ status: 200 }));
@@ -117,6 +119,7 @@ describeWithDb('e2e: the levels of AI of the plans (standard and advanced)', () 
     });
 
     it('a free plan only uses the model that costs nothing; the margins count only that model for its credits', async () => {
+        config.AI.FREE_PLAN_PAID_MODELS = 'never';
         expect(await tiers('free')).toEqual({ plan: plans.free.code, tiers: [
             { tier: 'standard', available: true, reason: null }, { tier: 'advanced', available: false, reason: 'not_in_plan' }] });
         expect((await chat('free', {})).body.data.model).toBe('fake-local');
@@ -127,5 +130,79 @@ describeWithDb('e2e: the levels of AI of the plans (standard and advanced)', () 
         const refused = await runWithTenant(world.orgs.free, () => getAIClient('cheap').chat({ messages: [{ role: 'user', content: 'Hi' }] }, { purpose: 'test', userId: world.ids.free }))
             .catch((error: any) => error);
         expect(refused).toMatchObject({ code: 'model_not_in_plan' });
+        config.AI.FREE_PLAN_PAID_MODELS = 'packs';
+    });
+
+    it('3.1.14, "packs": a free plan uses the paid model only with the credits it bought, and only those pay it', async () => {
+        config.AI.FREE_PLAN_PAID_MODELS = 'packs';
+        const { getAIClient } = require('@TenshiJS/ai/AI');
+        const { runWithTenant } = require('@TenshiJS/tenancy/TenantContext');
+        const { creditService } = require('@TenshiJS/credits/CreditService');
+        const { organizationOwner } = require('@TenshiJS/credits/CreditOwner');
+        // The 100 000 credits of the test were given by the platform (adjust), not bought: the local model answers
+        expect((await chat('free', {})).body.data.model).toBe('fake-local');
+        const refused = await runWithTenant(world.orgs.free, () => getAIClient('cheap').chat({ messages: [{ role: 'user', content: 'Hi' }] }, { purpose: 'test', userId: world.ids.free }))
+            .catch((error: any) => error);
+        expect(refused).toMatchObject({ code: 'insufficient_credits' });
+        expect(refused.message).toMatch(/bought in a pack/);
+
+        // A pack bought: the standard AI now uses the cheap paid model, paid only by the bought lot
+        expect(await creditService().grant(organizationOwner(world.orgs.free), {
+            type: 'purchase', credits: 5000, reason: 'pack of the test', reference: null, key: `tiers-pack-${run}`, expiresAt: null, paymentId: null, createdBy: null,
+        })).toBe(true);
+        const lots = async () => Object.fromEntries((await world.sql(
+            `SELECT source, SUM(remaining) AS remaining FROM credit_lots WHERE wallet_id IN (SELECT id FROM credit_wallets WHERE owner_id = ?) GROUP BY source`,
+            [world.orgs.free])).map((row: any) => [row.source, Number(row.remaining)]));
+        const before = await lots();
+        const paid = await chat('free', {});
+        expect({ status: paid.status, model: paid.body.data?.model }).toEqual({ status: 200, model: 'fake-cheap' });
+        const after = await lots();
+        expect(after.adjust).toBe(before.adjust);
+        expect(after.purchase).toBeLessThan(5000);
+        const [reservation] = await world.sql(
+            'SELECT lot_source, consumed FROM credit_reservations WHERE wallet_id IN (SELECT id FROM credit_wallets WHERE owner_id = ?) ORDER BY id DESC LIMIT 1', [world.orgs.free]);
+        expect({ lot_source: reservation.lot_source, consumed: Number(reservation.consumed) }).toEqual({ lot_source: 'purchase', consumed: 5000 - after.purchase });
+        expect((await tiers('free')).tiers[0]).toEqual({ tier: 'standard', available: true, reason: null });
+
+        // "never": the bought credits do not open the paid model
+        config.AI.FREE_PLAN_PAID_MODELS = 'never';
+        try {
+            expect((await chat('free', {})).body.data.model).toBe('fake-local');
+        } finally {
+            config.AI.FREE_PLAN_PAID_MODELS = 'packs';
+        }
+    });
+
+    it('3.1.14, the switches: a piece that is off answers 404, one the plan must include answers 403 without it', async () => {
+        const features = async (who: string) => (await world.api().get('/ai/features').set(world.as(who))).body.data;
+        const savedSwitches = { features: { ...config.AI.FEATURES }, plan: [...config.AI.PLAN_FEATURES] };
+        try {
+            expect(await features('starter')).toEqual({
+                plan: plans.starter.code,
+                features: { chat: 'on', attachments: 'on', agents: 'on', complete: 'on', search: 'on', share: 'on', feedback: 'on', sources: expect.any(String) },
+                search_mode: expect.any(String),
+                by_plan: [],
+                free_plan_paid_models: 'packs',
+            });
+            config.AI.PLAN_FEATURES = ['agents'];
+            expect((await features('starter')).by_plan).toEqual(['agents']);
+            expect((await features('starter')).features.agents).toBe('not_in_plan');
+            expect((await features('pro')).features.agents).toBe('on');
+            const run = await world.api().post('/ai/runs').set(world.as('starter')).send({ agent: 'writer', input: 'Hi' });
+            expect(reasonOf(run)).toEqual({ status: 403, reason: 'not_in_plan' });
+
+            config.AI.FEATURES.SHARE = false;
+            expect((await features('pro')).features.share).toBe('off');
+            expect((await world.api().get('/ai/conversations/shared').set(world.as('pro'))).status).toBe(404);
+            config.AI.FEATURES.CHAT = false;
+            const off = await features('pro');
+            expect([off.features.chat, off.features.attachments, off.features.feedback, off.features.agents]).toEqual(['off', 'off', 'off', 'on']);
+            expect((await chat('pro', {})).status).toBe(404);
+            expect((await world.api().get('/ai/conversations').set(world.as('pro'))).status).toBe(404);
+        } finally {
+            config.AI.FEATURES = savedSwitches.features;
+            config.AI.PLAN_FEATURES = savedSwitches.plan;
+        }
+        expect((await chat('pro', {})).status).toBe(200);
     });
 });

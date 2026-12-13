@@ -118,10 +118,34 @@ export class CreditRepository extends GenericRepository {
         await manager.insert(CreditLot, row);
     }
 
-    /** The lots of a wallet with credits left, locked, in the order they are used: the ones that expire first, the ones that never expire last. */
-    async lotsWithCredits(manager: EntityManager, walletId: number): Promise<LotLeft[]> {
-        const rows = await manager.query("SELECT * FROM credit_lots WHERE wallet_id = ? AND remaining > 0 ORDER BY expires_at IS NULL, expires_at, id FOR UPDATE", [walletId]);
+    /**
+     * The lots of a wallet with credits left, locked, in the order they are used: the ones that expire first, the ones that never expire last.
+     * 3.1.14: [source] = only the lots of that source ("purchase").
+     */
+    async lotsWithCredits(manager: EntityManager, walletId: number, source: string | null = null): Promise<LotLeft[]> {
+        const rows = source === null
+            ? await manager.query("SELECT * FROM credit_lots WHERE wallet_id = ? AND remaining > 0 ORDER BY expires_at IS NULL, expires_at, id FOR UPDATE", [walletId])
+            : await manager.query("SELECT * FROM credit_lots WHERE wallet_id = ? AND source = ? AND remaining > 0 ORDER BY expires_at IS NULL, expires_at, id FOR UPDATE",
+                [walletId, source]);
         return rows.map(lotOf);
+    }
+
+    /**
+     * 3.1.14: the credits left in the lots of [source] of the wallet [walletId] that no reservation paid only by them
+     * holds ([manager]: the one of the transaction that locked the wallet).
+     */
+    async freeCreditsFrom(manager: EntityManager, walletId: number, source: string): Promise<number> {
+        const [row] = await manager.query(
+            "SELECT COALESCE((SELECT SUM(remaining) FROM credit_lots WHERE wallet_id = ? AND source = ? AND remaining > 0), 0) - "
+            + "COALESCE((SELECT SUM(amount) FROM credit_reservations WHERE wallet_id = ? AND status = 'active' AND lot_source = ?), 0) AS free",
+            [walletId, source, walletId, source]);
+        return Math.max(0, Number(row?.free ?? 0));
+    }
+
+    /** 3.1.14: the same for the wallet of [owner], without a lock (0 when it has no wallet). */
+    async freeCreditsOf(owner: CreditOwner, source: string): Promise<number> {
+        const wallet = await this.findWallet(owner);
+        return wallet === null ? 0 : this.freeCreditsFrom(await this.getEntityManager(), wallet.id, source);
     }
 
     async setLotRemaining(manager: EntityManager, id: number, remaining: number): Promise<void> {
@@ -215,7 +239,8 @@ export class CreditRepository extends GenericRepository {
     //   Reservations
     //*************************************** */
 
-    async insertReservation(manager: EntityManager, row: Pick<CreditReservation, "wallet_id" | "tenant_id" | "amount" | "purpose" | "run_id" | "expires_at"> & { user_id?: string | null }): Promise<CreditReservation> {
+    async insertReservation(manager: EntityManager, row: Pick<CreditReservation, "wallet_id" | "tenant_id" | "amount" | "purpose" | "run_id" | "expires_at">
+                            & { user_id?: string | null; lot_source?: string | null }): Promise<CreditReservation> {
         const result = await manager.insert(CreditReservation, { ...row, status: "active" });
         return manager.findOneByOrFail(CreditReservation, { id: Number(result.identifiers[0].id) });
     }

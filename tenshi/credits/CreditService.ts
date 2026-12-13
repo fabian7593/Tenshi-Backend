@@ -241,14 +241,24 @@ export class CreditService {
     /**
      * Holds [amount] credits for a call of [userId] (CreditError "insufficient_credits" when they are not available, "cap_reached"
      * when a monthly cap of the owner would be passed: the check of the reservations decides it with the wallet locked).
+     * 3.1.14: [lotSource] = only the lots of that source pay it ("purchase": a free plan that uses a model that costs money
+     * with the credits it bought); nothing is lent for it.
      */
-    async reserve(owner: CreditOwner, amount: number, purpose: string, runId: string | null, userId: string | null = null): Promise<CreditReservation> {
+    async reserve(owner: CreditOwner, amount: number, purpose: string, runId: string | null, userId: string | null = null,
+                  lotSource: string | null = null): Promise<CreditReservation> {
         await this.repository.ensureWallet(owner);
         return withTransaction(async (manager) => {
             const wallet = await this.repository.lockWallet(manager, owner);
             let available = wallet.balance - wallet.reserved;
+            if (lotSource !== null) {
+                const bought = await this.repository.freeCreditsFrom(manager, wallet.id, lotSource);
+                if (amount > Math.min(bought, available)) {
+                    throw new CreditError("insufficient_credits", `A free plan pays this AI model only with the credits it bought: it needs ${amount} ` +
+                        `and ${Math.min(bought, available)} are left. Buy a pack (GET /me/credits/packs) or use a model that costs nothing`).withAvailable(Math.min(bought, available));
+                }
+            }
             // 3.1.3: the overage lends what is missing (used now, paid later), or the AI waits for a failed charge
-            const lent = autoPay !== null ? await autoPay.lend(manager, wallet, Math.max(0, amount - available)) : 0;
+            const lent = autoPay !== null && lotSource === null ? await autoPay.lend(manager, wallet, Math.max(0, amount - available)) : 0;
             if (lent > 0) {
                 await this.addCredits(manager, wallet, {
                     type: "overage", credits: lent, reason: "overage: used now, paid later", reference: null,
@@ -266,7 +276,7 @@ export class CreditService {
             const minutes = ConfigManager.getInstance().getConfig().CREDITS.RESERVATION_MINUTES;
             const reservation = await this.repository.insertReservation(manager, {
                 wallet_id: wallet.id, tenant_id: wallet.tenant_id, amount, purpose: purpose.slice(0, 100), run_id: runId,
-                user_id: userId === null ? null : userId.slice(0, 100), expires_at: new Date(Date.now() + minutes * 60_000),
+                user_id: userId === null ? null : userId.slice(0, 100), expires_at: new Date(Date.now() + minutes * 60_000), lot_source: lotSource,
             });
             wallet.reserved += amount;
             await this.write(manager, wallet, "reserve", -amount, { reason: purpose, reference: `reservation:${reservation.id}`, key: `reserve:${reservation.id}`, createdBy: null });
@@ -288,9 +298,15 @@ export class CreditService {
             if (reservation.status === "settled") return reservation.consumed;
             // An expired reservation was already freed by the job: only the real usage is charged
             await this.freeHold(manager, wallet, reservation, reason);
-            const charged = Math.min(credits, wallet.balance - wallet.reserved);
+            let charged = Math.min(credits, wallet.balance - wallet.reserved);
+            // 3.1.14: a call paid only by the lots of one source takes nothing from the others
+            const source = reservation.lot_source ?? null;
+            if (source !== null) {
+                const lots = await this.repository.lotsWithCredits(manager, wallet.id, source);
+                charged = Math.min(charged, lots.reduce((sum, lot) => sum + lot.remaining, 0));
+            }
             if (charged > 0) {
-                await this.takeFromLots(manager, wallet, charged);
+                await this.takeFromLots(manager, wallet, charged, source);
                 await this.write(manager, wallet, "consume", -charged, { reason, reference, key: `consume:${reservation.id}`, createdBy: null });
             }
             await this.repository.closeReservation(manager, reservation.id, "settled", charged);
@@ -489,9 +505,9 @@ export class CreditService {
         });
     }
 
-    /** Takes [amount] from the lots (the ones that expire first) and from the balance. */
-    private async takeFromLots(manager: EntityManager, wallet: CreditWallet, amount: number): Promise<void> {
-        const lots = await this.repository.lotsWithCredits(manager, wallet.id);
+    /** Takes [amount] from the lots of [wallet] in the order they are used (3.1.14: [source] = only the lots of that source). */
+    private async takeFromLots(manager: EntityManager, wallet: CreditWallet, amount: number, source: string | null = null): Promise<void> {
+        const lots = await this.repository.lotsWithCredits(manager, wallet.id, source);
         for (const step of takePlan(lots, amount)) {
             const lot = lots.find(item => item.id === step.id) as { remaining: number };
             await this.repository.setLotRemaining(manager, step.id, lot.remaining - step.take);
