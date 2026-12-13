@@ -150,7 +150,7 @@ class AIRoutes extends GenericRoutes {
             errors: [403, 409],
             responseExample: {
                 credit_value_usd: 0.001, cheapest_source: { kind: "pack", id: 3, name: "Pack 10 000" }, unconverted_currencies: [],
-                min_margin_percent: 30, plan_max_percent: 35, worst_usd_per_credit: 0.0005,
+                min_margin_percent: 30, plan_max_percent: 35, worst_usd_per_credit: 0.0005, trial_budget_usd: 2, trial_credits_max: 4000,
                 models: [
                     { provider: "ollama", model: "qwen2.5:7b-instruct", local: true, price: null, price_stale: false,
                       rate: { input_per_million: 1000, output_per_million: 3000, cached_input_per_million: null }, rate_source: "default",

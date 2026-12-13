@@ -207,7 +207,21 @@ Step by step:
 - **Packs.** `credit_packs` are what the admin sells. A purchase starts a payment with the purpose `credit_pack`; the credits are added **inside the same transaction** that marks the payment as succeeded, whichever way it was confirmed (see [Payments](payments.md)). Its name can have [one version per language](i18n.md#your-plans-packs-and-actions-in-several-languages-21r2), and `return_host` brings back who buys at the [domain of a company](multi-tenant.md#39-custom-domain-21q).
 - **Adjustments.** An admin adds or takes credits with a reason.
 
-**Lots and expiry.** Each period or pack becomes a `credit_lots` row with `remaining`. Consumption takes first from the lots that expire first. With `CREDITS.ROLLOVER = false` (default) the credits of a period end with the period: the job writes an `expire` row. Packs and adjustments never expire.
+**Lots and expiry.** Each period or pack becomes a `credit_lots` row with `remaining`. Consumption takes first from the lots that expire first. With `CREDITS.ROLLOVER = false` (default) the credits of a period end with the period: the job writes an `expire` row. A pack expires `CREDITS.PACK_EXPIRY_MONTHS` after its payment (12 by default; `0` = never); adjustments never expire.
+
+**Rollover per plan (3.1.3).** A plan may keep the credits a period did not use: `credits_rollover: { "ai": 1000 }` in `POST /plan/add` or `PUT /plan/edit` (and in the plans file) is the most credits that pass to the next period. When a period ends, the job moves what is free, up to that number counting what the wallet already carries, to a lot `rollover` that lasts until the end of the next month; the rest expires (`expire`, with "N passed to the next period" in its reason). It only happens while the subscription is paid and active on that plan, or on one that gives at least as many credits. A free trial, a free period, a downgrade, a cancellation or the end of the plan keep nothing (`subscription.changed` downgrade, `subscription.canceled` now, `subscription.expired` expire the lots `rollover`). `GET /plans` shows `rollover_max` in each credit.
+
+**Periods longer than a month (3.1.3).** The credits of a plan are given each month: an annual price gives the first month when the period starts and the job gives the next ones (keys `period:<id>:m<k>`, once each), each one expiring a month later. **Free trials** give the credits of the plan only while every model costs nothing; with paid models, as many as `CREDITS.TRIAL_AI_BUDGET_USD` pays (0 by default: none). `GET /ai/margins` shows `trial_budget_usd` and `trial_credits_max`, the cost of getting a customer, apart from the margin.
+
+**Which one do I choose? (what is kept)**
+
+| You want | Set | Example |
+|---|---|---|
+| Simple and predictable: each month starts again | nothing (`rollover_max` 0) | Adobe Firefly, Cursor |
+| A customer who paid does not lose what they did not use | `credits_rollover: { "ai": <the credits of a month> }`: at most twice a month | ElevenLabs keeps up to two months |
+| Credits that never expire (a law asks for it) | `CREDITS.ROLLOVER: true` and `CREDITS.PACK_EXPIRY_MONTHS: 0` | prepaid balances in some countries |
+| An annual plan that cannot spend the year in a day | nothing: an annual price gives its credits every month | industry standard |
+| A trial with paid AI | `CREDITS.TRIAL_AI_BUDGET_USD: 2` | two dollars of AI per new customer |
 
 **Rates.** `ai_credit_rates` say how many credits one million tokens cost (input, output, optionally cached input). The lookup order is: the exact provider and model, then the provider with model `*`, then `*` with the model, then the default row `*`/`*` (seeded with 1000/4000, cannot be deleted).
 
@@ -272,7 +286,9 @@ They combine: a route may have a quota of the plan **and** a price in credits. N
 | Key | Default | Meaning |
 |---|---|---|
 | `MODULES.credits` | `false` | Turns the module on. Off: AI works with no credits; routes answer 404 `CREDITS_DISABLED`; the data stays. |
-| `CREDITS.ROLLOVER` | `false` | `true`: credits of a period carry over instead of expiring. |
+| `CREDITS.ROLLOVER` | `false` | `true`: credits of a period carry over instead of expiring (all of them, every plan; a plan can keep a part with `credits_rollover`). |
+| `CREDITS.PACK_EXPIRY_MONTHS` | `12` | 3.1.3: the months a pack lasts after its payment; `0` = never. |
+| `CREDITS.TRIAL_AI_BUDGET_USD` | `0` | 3.1.3: the US dollars of paid AI a free trial may cost. |
 | `CREDITS.RESERVATION_MINUTES` | `15` | How long an unfinished hold lives before the job frees it. |
 | `CREDITS.EXPIRING_SOON_DAYS` | `7` | The window of `expiring_soon`. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | `90` | Agent runs pause before passing this percent. |

@@ -618,6 +618,13 @@ export interface CreditsConfig {
     RESERVATION_MINUTES: number;
     /** GET /me/credits lists the credits that expire within these days */
     EXPIRING_SOON_DAYS: number;
+    /** 3.1.3: the months a pack bought lasts (12 by default; 0 = it never expires, where a law asks for it) */
+    PACK_EXPIRY_MONTHS: number;
+    /**
+     * 3.1.3: the US dollars of AI a free trial may cost (0 by default): a trial gets the credits of its plan only
+     * while every model costs nothing, or as many as this budget pays in the most expensive model
+     */
+    TRIAL_AI_BUDGET_USD: number;
 }
 
 /** One rule of CACHE.HTTP.RULES: the Cache-Control and ETag of the answers of a route (see tenshi/middlewares/HttpCacheMiddleware.ts). */
@@ -2570,6 +2577,8 @@ export function normalizeCreditsConfig(raw: unknown): CreditsConfig {
         ROLLOVER: flag(credits.ROLLOVER, false),
         RESERVATION_MINUTES: positiveNumber(credits.RESERVATION_MINUTES, 15),
         EXPIRING_SOON_DAYS: nonNegativeNumber(credits.EXPIRING_SOON_DAYS, 7),
+        PACK_EXPIRY_MONTHS: Math.min(120, Math.floor(nonNegativeNumber(credits.PACK_EXPIRY_MONTHS, 12))),
+        TRIAL_AI_BUDGET_USD: nonNegativeNumber(credits.TRIAL_AI_BUDGET_USD, 0),
     };
 }
 

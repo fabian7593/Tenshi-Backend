@@ -208,7 +208,21 @@ Paso a paso:
 - **Paquetes.** Los `credit_packs` son lo que vende el admin. Una compra inicia un pago con el propósito `credit_pack`; los créditos se agregan **dentro de la misma transacción** que marca el pago como exitoso, sin importar por qué vía se confirmó (ver [Pagos](payments.md)). Su nombre puede tener [una versión por idioma](i18n.md#tus-planes-paquetes-y-acciones-en-varios-idiomas-21r2), y `return_host` devuelve a quien compra al [dominio de una empresa](multi-tenant.md#39-dominio-propio-21q).
 - **Ajustes.** Un admin suma o resta créditos con una razón.
 
-**Lotes y vencimiento.** Cada periodo o paquete se vuelve una fila de `credit_lots` con `remaining`. El consumo toma primero de los lotes que vencen antes. Con `CREDITS.ROLLOVER = false` (por defecto) los créditos de un periodo terminan con el periodo: el job escribe una fila `expire`. Los paquetes y los ajustes nunca vencen.
+**Lotes y vencimiento.** Cada periodo o paquete se vuelve una fila de `credit_lots` con `remaining`. El consumo toma primero de los lotes que vencen antes. Con `CREDITS.ROLLOVER = false` (por defecto) los créditos de un periodo terminan con el periodo: el job escribe una fila `expire`. Un paquete vence `CREDITS.PACK_EXPIRY_MONTHS` después de su pago (12 por defecto; `0` = nunca); los ajustes nunca vencen.
+
+**Acumulación por plan (3.1.3).** Un plan puede guardar los créditos que un periodo no usó: `credits_rollover: { "ai": 1000 }` en `POST /plan/add` o `PUT /plan/edit` (y en el archivo de planes) es lo máximo que pasa al periodo siguiente. Cuando un periodo termina, el job mueve lo libre, hasta ese número contando lo que la billetera ya trae guardado, a un lote `rollover` que dura hasta el fin del mes siguiente; el resto vence (`expire`, con «N passed to the next period» en el motivo). Solo pasa mientras la suscripción está pagada y activa en ese plan, o en uno que da al menos los mismos créditos. Una prueba gratis, un periodo gratis, bajar de plan, cancelar o el fin del plan no guardan nada (`subscription.changed` downgrade, `subscription.canceled` inmediato y `subscription.expired` vencen los lotes `rollover`). `GET /plans` muestra `rollover_max` en cada crédito.
+
+**Periodos de más de un mes (3.1.3).** Los créditos de un plan se dan cada mes: un precio anual da el primer mes al empezar el periodo y el job da los siguientes (claves `period:<id>:m<k>`, una vez cada una), y cada uno vence un mes después. **Las pruebas gratis** dan los créditos del plan solo mientras todos los modelos cuestan cero; con modelos de pago, los que paga `CREDITS.TRIAL_AI_BUDGET_USD` (0 por defecto: ninguno). `GET /ai/margins` muestra `trial_budget_usd` y `trial_credits_max`, el costo de conseguir un cliente, aparte del margen.
+
+**¿Cuál elijo? (lo que se guarda)**
+
+| Querés | Configurá | Ejemplo |
+|---|---|---|
+| Simple y predecible: cada mes empieza de cero | nada (`rollover_max` 0) | Adobe Firefly, Cursor |
+| Que un cliente que pagó no pierda lo que no usó | `credits_rollover: { "ai": <los créditos de un mes> }`: como mucho el doble de un mes | ElevenLabs guarda hasta dos meses |
+| Créditos que nunca vencen (una ley lo pide) | `CREDITS.ROLLOVER: true` y `CREDITS.PACK_EXPIRY_MONTHS: 0` | saldos prepagos en algunos países |
+| Un plan anual que no se gaste el año en un día | nada: un precio anual da sus créditos cada mes | estándar de la industria |
+| Una prueba con IA de pago | `CREDITS.TRIAL_AI_BUDGET_USD: 2` | dos dólares de IA por cliente nuevo |
 
 **Tarifas.** `ai_credit_rates` dice cuántos créditos cuesta un millón de tokens (entrada, salida y, opcionalmente, entrada en caché). El orden de búsqueda es: el proveedor y modelo exactos, luego el proveedor con modelo `*`, luego `*` con el modelo, y por último la fila por defecto `*`/`*` (sembrada con 1000/4000, no se puede borrar).
 
@@ -273,7 +287,9 @@ Se combinan: una ruta puede tener una cuota del plan **y** un precio en crédito
 | Llave | Por defecto | Significado |
 |---|---|---|
 | `MODULES.credits` | `false` | Activa el módulo. Apagado: la IA funciona sin créditos; las rutas responden 404 `CREDITS_DISABLED`; los datos se quedan. |
-| `CREDITS.ROLLOVER` | `false` | `true`: los créditos de un periodo se acumulan en lugar de vencer. |
+| `CREDITS.ROLLOVER` | `false` | `true`: los créditos de un periodo se acumulan en lugar de vencer (todos, en todos los planes; un plan puede guardar una parte con `credits_rollover`). |
+| `CREDITS.PACK_EXPIRY_MONTHS` | `12` | 3.1.3: los meses que dura un paquete después de su pago; `0` = nunca. |
+| `CREDITS.TRIAL_AI_BUDGET_USD` | `0` | 3.1.3: los dólares estadounidenses de IA de pago que puede costar una prueba gratis. |
 | `CREDITS.RESERVATION_MINUTES` | `15` | Cuánto vive una retención sin terminar antes de que el job la libere. |
 | `CREDITS.EXPIRING_SOON_DAYS` | `7` | La ventana de `expiring_soon`. |
 | `AI.CREDITS.PAUSE_AT_PERCENT` | `90` | Las ejecuciones de agente se pausan antes de pasar este porcentaje. |

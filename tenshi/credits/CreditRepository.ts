@@ -19,6 +19,31 @@ import { CreditError } from "tenshi/credits/CreditErrors";
     filter of the request: these queries do not go through the filter of GenericRepository.
 */
 
+/** 3.1.3: the period a lot of the plan came from, and its subscription now. */
+export interface PeriodOfLot {
+    periodId: number;
+    periodPlan: string;
+    subscriptionId: number;
+    status: string;
+    planCode: string;
+    priceId: number | null;
+    paused: boolean;
+    currentStart: Date;
+    currentEnd: Date;
+}
+
+/** 3.1.3: a period longer than a month that runs now. */
+export interface LongPeriod {
+    periodId: number;
+    subscriptionId: number;
+    tenantId: string | null;
+    ownerId: string;
+    planCode: string;
+    start: Date;
+    end: Date;
+    trial: boolean;
+}
+
 function lotOf(row: any): CreditLot {
     return Object.assign(new CreditLot(), row, { credits: Number(row.credits), remaining: Number(row.remaining) });
 }
@@ -118,6 +143,64 @@ export class CreditRepository extends GenericRepository {
     async dueLots(now: Date, limit: number): Promise<Array<{ id: number; wallet_id: number }>> {
         const manager = await this.getEntityManager();
         return manager.query("SELECT id, wallet_id FROM credit_lots WHERE expires_at <= ? AND remaining > 0 ORDER BY id LIMIT ?", [now, limit]);
+    }
+
+    //*************************************** */
+    //   3.1.3: rollover and the months of a long period
+    //*************************************** */
+
+    /** The period of the plan a ledger row granted ("period:<id>" or "period:<id>:m<k>"), with its subscription now. */
+    async periodOfEntry(manager: EntityManager, ledgerId: number): Promise<PeriodOfLot | null> {
+        const rows = await manager.query(
+            "SELECT p.id AS period_id, p.plan_code AS period_plan, s.id AS subscription_id, s.status, s.plan_code, s.price_id, " +
+            "s.current_period_start, s.current_period_end, s.paused_at FROM credit_ledger l " +
+            "JOIN subscription_periods p ON l.reference = CONCAT('period:', p.id) OR l.reference LIKE CONCAT('period:', p.id, ':m%') " +
+            "JOIN subscriptions s ON s.id = p.subscription_id WHERE l.id = ? LIMIT 1", [ledgerId]);
+        if (rows.length === 0) return null;
+        const row = rows[0];
+        return {
+            periodId: Number(row.period_id), periodPlan: String(row.period_plan), subscriptionId: Number(row.subscription_id), status: String(row.status),
+            planCode: String(row.plan_code), priceId: row.price_id === null ? null : Number(row.price_id), paused: row.paused_at !== null,
+            currentStart: new Date(row.current_period_start), currentEnd: new Date(row.current_period_end),
+        };
+    }
+
+    /** The credits a wallet carries now from earlier periods (lots "rollover" that did not expire yet). */
+    async carriedCredits(manager: EntityManager, walletId: number, now: Date): Promise<number> {
+        const rows = await manager.query("SELECT COALESCE(SUM(remaining), 0) AS carried FROM credit_lots WHERE wallet_id = ? AND source = 'rollover' " +
+                                         "AND remaining > 0 AND expires_at > ?", [walletId, now]);
+        return Number(rows[0]?.carried ?? 0);
+    }
+
+    /** The lots of [source] with credits left of a wallet (no lock: each one is locked when it expires). */
+    async lotsOfSource(walletId: number, source: string): Promise<Array<{ id: number }>> {
+        const manager = await this.getEntityManager();
+        return manager.query("SELECT id FROM credit_lots WHERE wallet_id = ? AND source = ? AND remaining > 0 ORDER BY id", [walletId, source]);
+    }
+
+    /**
+     * The last period of each subscription that runs now and lasts more than a month (an annual plan): the
+     * job gives its credits every month. A trial says so (its credits have the cap of a trial).
+     */
+    async longPeriods(now: Date, limit: number): Promise<LongPeriod[]> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query(
+            "SELECT p.id, p.subscription_id, p.tenant_id, p.owner_id, p.plan_code, p.period_start, p.period_end, s.status FROM subscription_periods p " +
+            "JOIN subscriptions s ON s.id = p.subscription_id " +
+            "WHERE p.period_start <= ? AND p.period_end > ? AND p.period_end > DATE_ADD(p.period_start, INTERVAL 31 DAY) " +
+            "AND s.status IN ('active', 'trialing', 'past_due') AND s.paused_at IS NULL " +
+            "AND p.id = (SELECT MAX(q.id) FROM subscription_periods q WHERE q.subscription_id = p.subscription_id) ORDER BY p.id LIMIT ?", [now, now, limit]);
+        return rows.map((row: any) => ({
+            periodId: Number(row.id), subscriptionId: Number(row.subscription_id), tenantId: row.tenant_id ?? null, ownerId: String(row.owner_id),
+            planCode: String(row.plan_code), start: new Date(row.period_start), end: new Date(row.period_end), trial: row.status === "trialing",
+        }));
+    }
+
+    /** Whether the subscription of a period is a free trial now. */
+    async isTrial(subscriptionId: number): Promise<boolean> {
+        const manager = await this.getEntityManager();
+        const rows = await manager.query("SELECT status FROM subscriptions WHERE id = ?", [subscriptionId]);
+        return rows[0]?.status === "trialing";
     }
 
     /** What expires before [until], by date (GET /me/credits). */

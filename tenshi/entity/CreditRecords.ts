@@ -184,7 +184,7 @@ export class CreditLot {
   @Column({ type: "int", unsigned: true })
   ledger_id: number;
 
-  /** grant (a period of the plan), purchase (a pack) or adjust */
+  /** grant (a period of the plan), purchase (a pack), adjust, or rollover (3.1.3: what a period kept for the next one) */
   @Column({ type: "varchar", length: 20 })
   source: string;
 
@@ -198,7 +198,7 @@ export class CreditLot {
   @Column({ type: "bigint", unsigned: true, transformer: bigintAsNumber })
   remaining: number;
 
-  /** null = they never expire (packs and adjustments; the periods with CREDITS.ROLLOVER) */
+  /** null = they never expire (adjustments; packs with CREDITS.PACK_EXPIRY_MONTHS 0; the periods with CREDITS.ROLLOVER) */
   @Column({ type: "datetime", nullable: true, default: null })
   expires_at: Date | null;
 

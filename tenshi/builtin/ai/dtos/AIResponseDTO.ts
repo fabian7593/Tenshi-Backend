@@ -1,3 +1,4 @@
+import ConfigManager from "@TenshiJS/config/ConfigManager";
 import { AIUsage } from "@TenshiJS/ai/AITypes";
 import { StoredRun } from "@TenshiJS/ai/agents/RunRepository";
 import { RunStep } from "@TenshiJS/ai/agents/RunStore";
@@ -168,6 +169,10 @@ export function marginReportToResponse(report: MarginReport) {
         min_margin_percent: report.minPercent,
         plan_max_percent: report.planMaxPercent,
         worst_usd_per_credit: roundTo(report.worstUsdPerCredit, 8),
+        // 3.1.3: what a free trial may cost in AI (the cost of getting a customer, apart from the margin)
+        trial_budget_usd: ConfigManager.getInstance().getConfig().CREDITS.TRIAL_AI_BUDGET_USD,
+        trial_credits_max: report.worstUsdPerCredit > 0
+            ? Math.floor(ConfigManager.getInstance().getConfig().CREDITS.TRIAL_AI_BUDGET_USD / report.worstUsdPerCredit + 1e-9) : null,
         models: report.models.map(model => ({
             provider: model.provider,
             model: model.model,

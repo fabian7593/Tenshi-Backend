@@ -12,6 +12,8 @@ import { getPlanCatalog } from '@TenshiJS/billing/PlanCatalog';
 import { CreditLedgerEntry, CreditLot, CreditReservation, CreditWallet } from '@TenshiJS/entity/CreditRecords';
 import { Payment } from '@TenshiJS/entity/Payment';
 import { Refund } from '@TenshiJS/entity/Refund';
+import { PlanPrice } from '@TenshiJS/entity/PlanPrice';
+import { Subscription } from '@TenshiJS/entity/Subscription';
 import { CreditService, setReservationCheck } from '@TenshiJS/credits/CreditService';
 import { CreditOwner, organizationOwner, userOwner } from '@TenshiJS/credits/CreditOwner';
 import { DatabaseCreditMeter } from '@TenshiJS/credits/DatabaseCreditMeter';
@@ -147,6 +149,72 @@ describeWithDb('AI credits in MariaDB (wallet, insert-only ledger, reservations,
         const expired = await walletOf(who);
         expect(expired.types).toEqual(['grant 100', 'grant 100', 'expire -100']);
         expect(expired.wallet.balance).toBe(100);
+    });
+
+    it('3.1.3: a paid plan keeps up to rollover_max for the next period (a trial or a downgrade keeps nothing); an annual plan gets its credits every month', async () => {
+        const DAY = 86_400_000;
+        const now = Date.now();
+        const code = `roll-${run}`;
+        const { insertId: planId } = await ds.query("INSERT INTO plans (code, name) VALUES (?, 'Roll')", [code]);
+        planIds.push(planId);
+        await ds.query("INSERT INTO plan_credits (plan_id, credit_type, credits, rollover_max) VALUES (?, 'ai', 100, 60)", [planId]);
+        const priceOf = async (interval: string, amount: number) => (await ds.getRepository(PlanPrice).save(Object.assign(new PlanPrice(),
+            { plan_id: planId, currency: 'USD', interval, interval_count: 1, type: 'recurring', amount }))).id;
+        const monthly = await priceOf('month', 1000);
+        const yearly = await priceOf('year', 10000);
+        getPlanCatalog().invalidate();
+        const subscriptions: number[] = [];
+        // A subscription of [who] whose period [start, end] gave its credits (billing.period_started)
+        const subscribe = async (who: CreditOwner, price: number, status: string, start: Date, end: Date, current: [Date, Date]) => {
+            const sub = await ds.getRepository(Subscription).save(Object.assign(new Subscription(), {
+                user_id: who.id, plan_code: code, price_id: price, status, current_owner: who.id, tenant_id: null, current_period_start: current[0], current_period_end: current[1],
+            }));
+            subscriptions.push(sub.id);
+            const { insertId: periodId } = await ds.query('INSERT INTO subscription_periods (subscription_id, owner_id, plan_code, price_id, period_start, period_end) VALUES (?, ?, ?, ?, ?, ?)',
+                [sub.id, who.id, code, price, start, end]);
+            await credits.grantPeriod({ periodId, subscriptionId: sub.id, planCode: code, priceId: price, periodStart: start.toISOString(), periodEnd: end.toISOString(),
+                                        owner: { type: 'user', id: who.id }, userId: who.id, organizationId: null, context: {} as any });
+            return periodId;
+        };
+        try {
+            // A month that ends now, 30 used: 60 of the 70 left pass to the next month, 10 expire
+            const who = owner('roll');
+            const ended = new Date(now - 1000);
+            await subscribe(who, monthly, 'active', new Date(now - 30 * DAY), ended, [ended, new Date(now + 30 * DAY)]);
+            await credits.settle((await credits.reserve(who, 30, 'chat', null)).id, 30, 'chat', null);
+            await credits.runMaintenance(new Date(now));
+            const kept = await walletOf(who);
+            expect(kept.wallet.balance).toBe(60);
+            expect(kept.types.slice(-1)).toEqual(['expire -10']);
+            expect(kept.rows[kept.rows.length - 1].reason).toBe('the period of these credits ended (60 passed to the next period)');
+            const carried = await ds.getRepository(CreditLot).find({ where: { wallet_id: kept.wallet.id, source: 'rollover' } });
+            expect(carried).toEqual([expect.objectContaining({ credits: 60, remaining: 60 })]);
+            expect(carried[0].expires_at!.getTime()).toBeGreaterThan(now + 29 * DAY);
+            // The plan went down: what it kept is lost
+            expect(await credits.forfeitRollover(who, 'the plan went down')).toBe(60);
+            expect((await walletOf(who)).wallet.balance).toBe(0);
+
+            // A free trial keeps nothing
+            const trial = owner('roll-trial');
+            await subscribe(trial, monthly, 'trialing', new Date(now - 14 * DAY), ended, [ended, new Date(now + 30 * DAY)]);
+            await credits.runMaintenance(new Date(now));
+            expect((await walletOf(trial)).types).toEqual(['grant 100', 'expire -100']);
+
+            // An annual plan 40 days in: the first month passed (60 kept, 40 expired) and the second month gave its 100
+            const annual = owner('roll-annual');
+            const began = new Date(now - 40 * DAY);
+            const periodId = await subscribe(annual, yearly, 'active', began, new Date(began.getTime() + 365 * DAY), [began, new Date(began.getTime() + 365 * DAY)]);
+            await credits.runMaintenance(new Date(now));
+            const year = await walletOf(annual);
+            expect(year.wallet.balance).toBe(160);
+            expect(year.rows.map(row => row.idempotency_key)).toEqual(expect.arrayContaining([`period:${periodId}`, `period:${periodId}:m1`]));
+            await credits.runMaintenance(new Date(now));
+            expect((await walletOf(annual)).wallet.balance).toBe(160);
+        } finally {
+            await ds.query('DELETE FROM subscription_periods WHERE subscription_id IN (?)', [subscriptions.length > 0 ? subscriptions : [0]]);
+            await ds.query('DELETE FROM subscriptions WHERE id IN (?)', [subscriptions.length > 0 ? subscriptions : [0]]);
+            await ds.query('DELETE FROM plan_prices WHERE plan_id = ?', [planId]);
+        }
     });
 
     it('an AI call is charged what it used (its ai_usage row) and frees the rest; a failure frees everything; not enough credits: no call', async () => {

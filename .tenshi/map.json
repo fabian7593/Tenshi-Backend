@@ -2376,7 +2376,10 @@
         "credit_pack.created",
         "credit_pack.deleted",
         "credit_pack.updated",
-        "credits.adjusted"
+        "credits.adjusted",
+        "subscription.canceled",
+        "subscription.changed",
+        "subscription.expired"
       ],
       "tables": [
         "ai_credit_rates",

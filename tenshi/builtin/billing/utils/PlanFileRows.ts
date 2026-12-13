@@ -28,6 +28,7 @@ export interface StoredPlan extends Record<string, unknown> {
     limits: Record<string, number>;
     features: string[];
     credits: Record<string, number>;
+    creditsRollover: Record<string, number>;
     prices: StoredPrice[];
 }
 
@@ -63,6 +64,7 @@ export async function storedPlans(manager: EntityManager): Promise<StoredPlan[]>
         limits: Object.fromEntries(of(limits, plan).map(row => [row.metric, Number(row.limit_value)])),
         features: of(features, plan).map(row => String(row.feature)).sort(),
         credits: Object.fromEntries(of(credits, plan).map(row => [row.credit_type, Number(row.credits)])),
+        creditsRollover: Object.fromEntries(of(credits, plan).filter(row => Number(row.rollover_max ?? 0) > 0).map(row => [row.credit_type, Number(row.rollover_max)])),
         prices: of(prices, plan).filter(row => row.status === "active").sort((a, b) => a.sort_order - b.sort_order || a.id - b.id).map(storedPrice),
     }));
 }
@@ -105,6 +107,7 @@ export function planSetsText(input: PlanInput): string {
         ...Object.entries(input.limits ?? {}).map(([metric, limit]) => `${metric} ${limit}`),
         ...(input.features && input.features.length > 0 ? [`features ${input.features.join(", ")}`] : []),
         ...Object.entries(input.credits ?? {}).map(([type, credits]) => `${credits} ${type} credits`),
+        ...Object.entries(input.creditsRollover ?? {}).filter(([, keep]) => keep > 0).map(([type, keep]) => `keeps up to ${keep} ${type} credits`),
     ];
     return parts.length > 0 ? `, ${parts.join(", ")}` : "";
 }
@@ -129,6 +132,7 @@ export function planToFile(plan: StoredPlan): Record<string, unknown> {
         code: plan.code, name: plan.name, description: plan.description, translations: storedTranslations(parseTranslations(plan.translations)) ?? undefined,
         is_public: plan.isPublic, is_default: plan.isDefault, sort_order: plan.sortOrder, limits: plan.limits, features: plan.features,
         credits: isModuleLoaded("credits") || Object.keys(plan.credits).length > 0 ? plan.credits : undefined,
+        credits_rollover: Object.keys(plan.creditsRollover).length > 0 ? plan.creditsRollover : undefined,
         prices: plan.prices.map((price, index) => compact({
             type: price.type, amount: price.amount, currency: price.currency, interval: price.interval ?? undefined,
             interval_count: price.intervalCount !== 1 ? price.intervalCount : undefined, period_count: price.periodCount ?? undefined,

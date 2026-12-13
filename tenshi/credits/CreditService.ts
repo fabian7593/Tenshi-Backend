@@ -7,11 +7,13 @@ import { CreditEntryType, CreditLedgerEntry, CreditReservation, CreditWallet } f
 import { Payment } from "tenshi/entity/Payment";
 import { Refund } from "tenshi/entity/Refund";
 import { BillingPeriodEventPayload } from "tenshi/events/TenshiEvents";
-import { getPlan } from "tenshi/billing/Plans";
-import { CreditRepository } from "tenshi/credits/CreditRepository";
-import { CreditOwner, ownerOfPeriod } from "tenshi/credits/CreditOwner";
+import { getPlan, getPrice } from "tenshi/billing/Plans";
+import { CreditRepository, LongPeriod } from "tenshi/credits/CreditRepository";
+import { CreditOwner, organizationOwner, ownerOfPeriod, userOwner } from "tenshi/credits/CreditOwner";
 import { CreditError } from "tenshi/credits/CreditErrors";
-import { refundShare, takePlan } from "tenshi/credits/CreditMath";
+import { addMonths, carryOf, monthSlot, refundShare, startedSlots, takePlan, trialCredits } from "tenshi/credits/CreditMath";
+import { getMarginService } from "tenshi/ai/margin/MarginService";
+import { isModuleActive } from "tenshi/modules/ModuleRegistry";
 
 /*
     The wallet of AI credits of an owner. Every movement is ONE transaction with the
@@ -24,7 +26,9 @@ import { refundShare, takePlan } from "tenshi/credits/CreditMath";
         release    the hold ends (the call ended, failed, or the job found it expired)
         consume    what the call really used (never more than what is available: never below 0)
         refund     a refund of a pack takes back its share, only what is left unused of that pack
-        expire     the credits of a period that ended (CREDITS.ROLLOVER false), what is left of them
+        expire     the credits of a period that ended (CREDITS.ROLLOVER false), what is left of them; a pack
+                   after CREDITS.PACK_EXPIRY_MONTHS; what a plan keeps (rollover_max) passes to the next
+                   period instead (3.1.3)
         adjust     an admin adds or takes credits (with a reason; always audited)
 
     The available credits are balance - reserved = the sum of the amounts of the ledger. The credits
@@ -99,6 +103,14 @@ export function setReservationCheck(check: ReservationCheck | null): void {
 /** The most rows one run of the job handles (the rest waits for the next run). */
 const MAINTENANCE_BATCH = 500;
 
+/** 3.1.3: why the credits of a lot expired, by where they came from. */
+const EXPIRE_REASONS: Readonly<Record<string, string>> = {
+    grant: "the period of these credits ended",
+    purchase: "the pack expired (CREDITS.PACK_EXPIRY_MONTHS)",
+    rollover: "the credits kept from an earlier period expired",
+    adjust: "these credits expired",
+};
+
 export class CreditService {
     constructor(readonly repository: CreditRepository = new CreditRepository()) {}
 
@@ -138,16 +150,67 @@ export class CreditService {
         });
     }
 
-    /** The credits of the plan for a period that started (billing.period_started), once per period. */
+    /**
+     * The credits of the plan for a period that started (billing.period_started), once per period. 3.1.3: a
+     * period longer than a month gives its first month now (the job gives the next ones, grantDueMonths),
+     * and a free trial gets them only within CREDITS.TRIAL_AI_BUDGET_USD (trialCredits).
+     */
     async grantPeriod(event: BillingPeriodEventPayload): Promise<boolean> {
-        const plan = await getPlan(event.planCode);
-        const credits = Number(plan?.credits.ai ?? 0);
+        const credits = await this.creditsOfPeriod(event.planCode, await this.repository.isTrial(event.subscriptionId));
         if (credits <= 0) return false;
-        const rollover = ConfigManager.getInstance().getConfig().CREDITS.ROLLOVER;
+        const slot = monthSlot(new Date(event.periodStart), new Date(event.periodEnd), 0);
         return this.grant(ownerOfPeriod(event), {
             type: "grant", credits, reason: `plan ${event.planCode}`, reference: `period:${event.periodId}`, key: `period:${event.periodId}`,
-            expiresAt: rollover ? null : new Date(event.periodEnd), paymentId: null, createdBy: null,
+            expiresAt: this.periodExpiry(slot.to), paymentId: null, createdBy: null,
         });
+    }
+
+    /** 3.1.3: the months of the long periods (an annual plan) that began and have no credits yet. Answers how many grants. */
+    async grantDueMonths(now: Date = new Date()): Promise<number> {
+        let granted = 0;
+        for (const period of await this.repository.longPeriods(now, MAINTENANCE_BATCH)) {
+            for (let index = 1; index < startedSlots(period.start, period.end, now); index++) {
+                if (await this.grantMonth(period, index)) granted++;
+            }
+        }
+        return granted;
+    }
+
+    private async grantMonth(period: LongPeriod, index: number): Promise<boolean> {
+        const credits = await this.creditsOfPeriod(period.planCode, period.trial);
+        if (credits <= 0) return false;
+        const owner = period.tenantId ? organizationOwner(period.ownerId) : userOwner(period.ownerId);
+        return this.grant(owner, {
+            type: "grant", credits, reason: `plan ${period.planCode} (month ${index + 1})`, reference: `period:${period.periodId}:m${index}`,
+            key: `period:${period.periodId}:m${index}`, expiresAt: this.periodExpiry(monthSlot(period.start, period.end, index).to), paymentId: null, createdBy: null,
+        });
+    }
+
+    /** The AI credits a month of [planCode] gives; in a free trial, only what CREDITS.TRIAL_AI_BUDGET_USD pays. */
+    private async creditsOfPeriod(planCode: string, trial: boolean): Promise<number> {
+        const credits = Number((await getPlan(planCode))?.credits.ai ?? 0);
+        if (credits <= 0 || !trial) return credits;
+        const worst = isModuleActive("credits") ? (await getMarginService().report()).worstUsdPerCredit : 0;
+        return trialCredits(credits, ConfigManager.getInstance().getConfig().CREDITS.TRIAL_AI_BUDGET_USD, worst);
+    }
+
+    /** When the credits of a period expire (never with CREDITS.ROLLOVER: they add up). */
+    private periodExpiry(end: Date): Date | null {
+        return ConfigManager.getInstance().getConfig().CREDITS.ROLLOVER ? null : end;
+    }
+
+    /**
+     * 3.1.3: what the plan kept (lots "rollover") is lost when the plan goes down, is canceled or expires.
+     * Answers the credits that expired (what running calls hold expires on the next run of the job).
+     */
+    async forfeitRollover(owner: CreditOwner, reason: string): Promise<number> {
+        const wallet = await this.repository.findWallet(owner);
+        if (wallet === null) return 0;
+        let expired = 0;
+        for (const lot of await this.repository.lotsOfSource(wallet.id, "rollover")) {
+            expired += await this.expireLot(lot.id, wallet.id, new Date(), reason);
+        }
+        return expired;
     }
 
     //*************************************** */
@@ -312,29 +375,67 @@ export class CreditService {
             }
             let expired = 0;
             for (const due of await this.repository.dueLots(now, MAINTENANCE_BATCH)) {
-                expired += await this.expireLot(due.id, due.wallet_id);
+                expired += await this.expireLot(due.id, due.wallet_id, now);
             }
+            // 3.1.3: the next month of an annual plan
+            await this.grantDueMonths(now);
             return { released, expired };
         });
     }
 
     /**
      * Expires what is left of a lot whose date passed, but keeps what the running calls hold (the
-     * next run expires it once they end): the available credits never go below 0.
+     * next run expires it once they end): the available credits never go below 0. 3.1.3: what the
+     * plan keeps passes to a lot "rollover" of the next period instead (never with a [reason]: the
+     * plan went down or ended).
      */
-    private async expireLot(lotId: number, walletId: number): Promise<number> {
+    private async expireLot(lotId: number, walletId: number, now: Date, reason: string | null = null): Promise<number> {
         return withTransaction(async (manager) => {
             const wallet = await this.repository.lockWalletById(manager, walletId);
             const lot = await this.repository.lockLot(manager, lotId);
-            const amount = Math.min(lot.remaining, wallet.balance - wallet.reserved);
-            if (amount <= 0) return 0;
-            await this.repository.setLotRemaining(manager, lot.id, lot.remaining - amount);
-            wallet.balance -= amount;
-            await this.write(manager, wallet, "expire", -amount, { reason: "the period of these credits ended", reference: `lot:${lot.id}`,
-                                                                   key: `expire:${lot.id}:${lot.remaining}`, createdBy: null });
+            const free = Math.min(lot.remaining, wallet.balance - wallet.reserved);
+            if (free <= 0) return 0;
+            const carry = reason === null && lot.source === "grant" ? await this.carryOfLot(manager, wallet, lot, free, now) : null;
+            const amount = free - (carry?.credits ?? 0);
+            await this.repository.setLotRemaining(manager, lot.id, lot.remaining - free);
+            if (carry !== null && carry.credits > 0) {
+                await this.repository.insertLot(manager, {
+                    wallet_id: wallet.id, tenant_id: wallet.tenant_id, ledger_id: lot.ledger_id, source: "rollover", payment_id: null,
+                    credits: carry.credits, remaining: carry.credits, expires_at: carry.until,
+                });
+            }
+            if (amount > 0) {
+                wallet.balance -= amount;
+                const why = reason ?? EXPIRE_REASONS[lot.source] ?? EXPIRE_REASONS.grant;
+                await this.write(manager, wallet, "expire", -amount, {
+                    reason: carry !== null && carry.credits > 0 ? `${why} (${carry.credits} passed to the next period)` : why,
+                    reference: `lot:${lot.id}`, key: `expire:${lot.id}:${lot.remaining}`, createdBy: null,
+                });
+            }
             await this.repository.saveNumbers(manager, wallet);
             return amount;
         });
+    }
+
+    /**
+     * 3.1.3: what a lot of a period passes to the next one. Only while the subscription is paid and active on
+     * the same plan, or on one that gives at least as many credits (it went up), and the plan keeps credits
+     * (rollover_max): up to that number, counting what it already carries. A trial or a free period keeps nothing.
+     */
+    private async carryOfLot(manager: EntityManager, wallet: CreditWallet, lot: { ledger_id: number }, free: number, now: Date): Promise<{ credits: number; until: Date } | null> {
+        const period = await this.repository.periodOfEntry(manager, lot.ledger_id);
+        if (period === null || period.paused || (period.status !== "active" && period.status !== "past_due")) return null;
+        const [plan, before, price] = await Promise.all([getPlan(period.planCode), getPlan(period.periodPlan), period.priceId === null ? null : getPrice(period.priceId)]);
+        const keep = Number(plan?.creditsRollover?.ai ?? 0);
+        if (keep <= 0 || !price || price.amount <= 0) return null;
+        if (period.planCode !== period.periodPlan && Number(plan?.credits.ai ?? 0) < Number(before?.credits.ai ?? 0)) return null;
+        const credits = carryOf(free, keep, await this.repository.carriedCredits(manager, wallet.id, now));
+        if (credits <= 0) return null;
+        // Until the end of the month of the period that runs now (or a month from now while its renewal is being charged)
+        const until = period.currentEnd > now
+            ? monthSlot(period.currentStart, period.currentEnd, startedSlots(period.currentStart, period.currentEnd, now) - 1).to
+            : addMonths(now, 1);
+        return { credits, until };
     }
 
     //*************************************** */

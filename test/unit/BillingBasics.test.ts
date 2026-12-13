@@ -98,7 +98,7 @@ describe('plans of the database (B1, through the catalog)', () => {
         const listed = await listPublicPlans(null);
         expect(listed.map(plan => plan.code)).toEqual(['free', 'pro']);
         expect(listed[1]).toEqual(expect.objectContaining({ price: 700, price_display: '7.00', is_default: false, interval: 'month',
-            limits: [{ metric: 'exports_per_month', limit: 50, period: 'month' }], credits: [{ type: 'ai', credits: 1000 }] }));
+            limits: [{ metric: 'exports_per_month', limit: 50, period: 'month' }], credits: [{ type: 'ai', credits: 1000, rollover_max: 0 }] }));
         expect(listed[0]).toEqual(expect.objectContaining({ price: 0, currency: 'USD', interval: null, prices: [], is_default: true }));
         expect(JSON.stringify(listed)).not.toMatch(/price_x|providerPriceIds|provider_price_ids/);
         expect(await getPlan(null)).toBeNull();

@@ -95,7 +95,7 @@ export class PlanAdminService {
             }));
             await this.writeSets(manager, plan.id, input);
             await eventBus.publish("plan.created", { id: plan.id, planId: plan.id, planCode: plan.code,
-                changes: { name: plan.name, ...(plan.translations ? { translations: plan.translations } : {}), is_public: plan.is_public, is_default: plan.is_default, limits: input.limits ?? {}, features: input.features ?? [], credits: input.credits ?? {} }, context });
+                changes: { name: plan.name, ...(plan.translations ? { translations: plan.translations } : {}), is_public: plan.is_public, is_default: plan.is_default, limits: input.limits ?? {}, features: input.features ?? [], credits: input.credits ?? {}, credits_rollover: input.creditsRollover ?? {} }, context });
             return plan.id;
         });
     }
@@ -121,6 +121,7 @@ export class PlanAdminService {
             for (const key of ["limits", "features", "credits"] as const) {
                 if (input[key] !== undefined) changes[key] = input[key];
             }
+            if (input.creditsRollover !== undefined) changes.credits_rollover = input.creditsRollover;
             await eventBus.publish("plan.updated", { id, planId: id, planCode: plan.code, changes, context });
         });
     }
@@ -173,6 +174,17 @@ export class PlanAdminService {
             for (const [type, credits] of Object.entries(input.credits)) {
                 await manager.query("INSERT INTO plan_credits (plan_id, credit_type, credits, is_deleted) VALUES (?, ?, ?, 0) " +
                     "ON DUPLICATE KEY UPDATE credits = VALUES(credits), is_deleted = 0", [planId, type, credits]);
+            }
+        }
+        if (input.creditsRollover !== undefined) {
+            // 3.1.3: only a kind of credits the plan gives can be kept
+            const given: Array<{ credit_type: string }> = await manager.query("SELECT credit_type FROM plan_credits WHERE plan_id = ? AND is_deleted = 0 AND credits > 0", [planId]);
+            const kinds = new Set(given.map(row => String(row.credit_type)));
+            const wrong = Object.entries(input.creditsRollover).filter(([type, keep]) => keep > 0 && !kinds.has(type)).map(([type]) => type);
+            if (wrong.length > 0) throw new BillingRuleError("invalid", `credits_rollover keeps credits the plan does not give: ${wrong.join(", ")} (set them in credits first)`);
+            await manager.query("UPDATE plan_credits SET rollover_max = 0 WHERE plan_id = ?", [planId]);
+            for (const [type, keep] of Object.entries(input.creditsRollover)) {
+                await manager.query("UPDATE plan_credits SET rollover_max = ? WHERE plan_id = ? AND credit_type = ?", [keep, planId, type]);
             }
         }
     }

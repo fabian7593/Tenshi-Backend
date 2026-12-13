@@ -1092,7 +1092,7 @@ export interface PlanAdmin {
     trial_days: number;
     features: Array<string>;
     limits: Array<{ metric: string; limit: number; period: string }>;
-    credits: Array<{ type: string; credits: number }>;
+    credits: Array<{ type: string; credits: number; rollover_max: number }>;
     is_default: boolean;
     translations: Translations;
     prices: Array<PlanPriceAdmin>;
@@ -1188,7 +1188,7 @@ export interface Plan {
     trial_days: number;
     features: Array<string>;
     limits: Array<{ metric: string; limit: number; period: string }>;
-    credits: Array<{ type: string; credits: number }>;
+    credits: Array<{ type: string; credits: number; rollover_max: number }>;
     is_default: boolean;
     prices: Array<PlanPrice>;
 }
@@ -2689,7 +2689,7 @@ export class TenshiClient {
     }
 
     /** Create a plan */
-    postPlanAdd(options: { body: { code: string; name: string; description: string | null; translations: Record<string, unknown> | null; is_public: boolean; is_default: boolean; sort_order: number; limits: Record<string, unknown>; features: Array<string>; credits: Record<string, unknown> } }): Promise<ApiEnvelope<PlanAdmin>> {
+    postPlanAdd(options: { body: { code: string; name: string; description: string | null; translations: Record<string, unknown> | null; is_public: boolean; is_default: boolean; sort_order: number; limits: Record<string, unknown>; features: Array<string>; credits: Record<string, unknown>; credits_rollover: Record<string, unknown> } }): Promise<ApiEnvelope<PlanAdmin>> {
         return this.request<ApiEnvelope<PlanAdmin>>("POST", "/plan/add", options);
     }
 
@@ -2704,7 +2704,7 @@ export class TenshiClient {
     }
 
     /** Edit a plan (its code never changes) */
-    putPlanEdit(options: { query: { id: string | number }; body: { name: string; description: string | null; translations: Record<string, unknown> | null; is_public: boolean; is_default: boolean; sort_order: number; limits: Record<string, unknown>; features: Array<string>; credits: Record<string, unknown> } }): Promise<ApiEnvelope<PlanAdmin>> {
+    putPlanEdit(options: { query: { id: string | number }; body: { name: string; description: string | null; translations: Record<string, unknown> | null; is_public: boolean; is_default: boolean; sort_order: number; limits: Record<string, unknown>; features: Array<string>; credits: Record<string, unknown>; credits_rollover: Record<string, unknown> } }): Promise<ApiEnvelope<PlanAdmin>> {
         return this.request<ApiEnvelope<PlanAdmin>>("PUT", "/plan/edit", options);
     }
 

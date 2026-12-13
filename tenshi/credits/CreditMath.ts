@@ -56,3 +56,55 @@ export function takePlan(lots: LotLeft[], amount: number): Array<{ id: number; t
     }
     return plan;
 }
+
+//*************************************** */
+//   3.1.3: months of a long period, rollover and trials
+//*************************************** */
+
+/** [date] plus [months] months (UTC); a day the month does not have becomes its last day (Jan 31 + 1 = Feb 28 or 29). */
+export function addMonths(date: Date, months: number): Date {
+    const result = new Date(date.getTime());
+    const day = result.getUTCDate();
+    result.setUTCDate(1);
+    result.setUTCMonth(result.getUTCMonth() + months);
+    const last = new Date(Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0)).getUTCDate();
+    result.setUTCDate(Math.min(day, last));
+    return result;
+}
+
+/** How many monthly parts a period has: 1 for a month or less, 12 for a year (an annual plan gets its credits every month). */
+export function monthsIn(start: Date, end: Date): number {
+    let months = 1;
+    while (months < 1200 && addMonths(start, months).getTime() < end.getTime()) months++;
+    return months;
+}
+
+/** The part [index] (0 = the first) of the period from [start] to [end]: it ends a month later, or at the end of the period. */
+export function monthSlot(start: Date, end: Date, index: number): { from: Date; to: Date } {
+    const from = addMonths(start, index);
+    const next = addMonths(start, index + 1);
+    return { from, to: next.getTime() < end.getTime() ? next : end };
+}
+
+/** The parts of the period that already began at [now] (at least the first one). */
+export function startedSlots(start: Date, end: Date, now: Date): number {
+    const total = monthsIn(start, end);
+    let started = 1;
+    while (started < total && addMonths(start, started).getTime() <= now.getTime()) started++;
+    return started;
+}
+
+/** What passes to the next period: what is free, up to what the plan keeps minus what it already carries. */
+export function carryOf(free: number, keep: number, alreadyCarried: number): number {
+    return Math.max(0, Math.min(free, keep - alreadyCarried));
+}
+
+/**
+ * The credits of a free trial: all of the plan while the most expensive model costs nothing, else as many
+ * as [budgetUsd] pays at [worstUsdPerCredit] (CREDITS.TRIAL_AI_BUDGET_USD, 0 by default: none).
+ */
+export function trialCredits(planCredits: number, budgetUsd: number, worstUsdPerCredit: number): number {
+    if (!(worstUsdPerCredit > 0)) return planCredits;
+    if (!Number.isFinite(worstUsdPerCredit)) return 0;
+    return Math.max(0, Math.min(planCredits, Math.floor(budgetUsd / worstUsdPerCredit + 1e-9)));
+}

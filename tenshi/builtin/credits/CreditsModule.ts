@@ -9,6 +9,7 @@ import { BillingPeriodEventPayload } from "@TenshiJS/events/TenshiEvents";
 import { useCreditMeter } from "@TenshiJS/ai/usage/CreditMeter";
 import { creditService, setReservationCheck } from "@TenshiJS/credits/CreditService";
 import { runBudgetCheck } from "@TenshiJS/credits/CreditBudget";
+import { organizationOwner, userOwner } from "@TenshiJS/credits/CreditOwner";
 import { DatabaseCreditMeter } from "@TenshiJS/credits/DatabaseCreditMeter";
 import { registerCreditPurchases } from "@TenshiJS/credits/CreditPurchases";
 import { seedCreditRates } from "@TenshiJS/credits/CreditSeeder";
@@ -55,6 +56,18 @@ export const creditsModule = defineModule({
         } else {
             bus.on("billing.period_started", grantPeriod, { name: "credits:period-grant" });
         }
+        // 3.1.3: what a plan kept for the next period is lost when the plan goes down, is canceled now or expires
+        const ownerOf = (event: { organizationId?: string | null; userId: string }) =>
+            event.organizationId ? organizationOwner(event.organizationId) : userOwner(event.userId);
+        bus.on("subscription.changed", async (event) => {
+            if (event.kind === "downgrade") await creditService().forfeitRollover(ownerOf(event), "the plan went down: the credits kept from earlier periods are lost");
+        }, { name: "credits:rollover-lost-on-downgrade" });
+        bus.on("subscription.canceled", async (event) => {
+            if (!event.atPeriodEnd) await creditService().forfeitRollover(ownerOf(event), "the plan was canceled: the credits kept from earlier periods are lost");
+        }, { name: "credits:rollover-lost-on-cancel" });
+        bus.on("subscription.expired", async (event) => {
+            await creditService().forfeitRollover(ownerOf(event), "the plan ended: the credits kept from earlier periods are lost");
+        }, { name: "credits:rollover-lost-on-expiry" });
     },
     // Every AI call goes through the meter, and a payment of a pack gives its credits. A run of
     // agents pauses before the call that would pass the percent of the credits of the period

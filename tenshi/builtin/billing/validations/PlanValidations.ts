@@ -67,6 +67,8 @@ export interface PlanInput {
     features?: string[];
     /** credit type -> credits of each period; when sent it replaces them */
     credits?: Record<string, number>;
+    /** 3.1.3: credit type -> the most unused credits passed to the next period; when sent it replaces them ({} = none) */
+    creditsRollover?: Record<string, number>;
 }
 
 /** A map of whole numbers (limits, credits) with keys of [KEY]. */
@@ -114,6 +116,7 @@ export function parsePlanBody(body: any, creating: boolean): PlanInput {
     input.sortOrder = wholeNumber(body?.sort_order, "sort_order", -1_000_000, 1_000_000);
     input.limits = numberMap(body?.limits, "limits", 4_294_967_295);
     input.credits = numberMap(body?.credits, "credits", Number.MAX_SAFE_INTEGER);
+    input.creditsRollover = numberMap(body?.credits_rollover, "credits_rollover", Number.MAX_SAFE_INTEGER);
     if (body?.features !== undefined && body.features !== null) {
         if (!Array.isArray(body.features) || body.features.some((item: unknown) => typeof item !== "string" || !KEY.test(item))) {
             throw invalid("features", "invalid", 'features must be a list of names (letters, digits or "_")');

@@ -587,7 +587,7 @@ AI credits: wallets, ledger, credits of the plans, packs and rates of the models
 - controllers: AiCreditRateController.ts, CreditActionPriceController.ts, CreditController.ts, CreditPackController.ts
 - services: AiCreditRateAdminService.ts, CreditActionPriceAdminService.ts, CreditFileService.ts, CreditPackAdminService.ts
 - tests: test/unit/Credits.test.ts, test/integration/Credits.test.ts
-- events: ai_credit_rate.created, ai_credit_rate.deleted, ai_credit_rate.updated, billing.period_started, credit_action_price.updated, credit_pack.created, credit_pack.deleted, credit_pack.updated, credits.adjusted
+- events: ai_credit_rate.created, ai_credit_rate.deleted, ai_credit_rate.updated, billing.period_started, credit_action_price.updated, credit_pack.created, credit_pack.deleted, credit_pack.updated, credits.adjusted, subscription.canceled, subscription.changed, subscription.expired
 - tables: ai_credit_rates, credit_action_prices, credit_ledger, credit_lots, credit_packs, credit_reservations, credit_wallets
 - routes (who may call them):
   - POST /ai_credit_rate/add [role:AI_CREDIT_RATE]

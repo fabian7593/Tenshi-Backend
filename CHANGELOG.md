@@ -23,6 +23,11 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - **The hold is the worst case.** The estimate counts the UTF-8 bytes of the input plus 16 tokens per message and 64 per call, and `max_tokens` of output (`worstCaseInputTokens` replaces `estimateInputTokens`). A call that used more than its hold is logged.
   - **A model below the margin is blocked**: its calls answer 503 `model_blocked` and nothing is held; the event `ai.model_blocked` notifies the super admins (notice `AI_MODEL_BLOCKED`, in five languages).
   - **New `GET /ai/margins`** (only the super admin): the value of a credit and its cheapest source, each model with its price, rate, margin, smallest rate and status, and each plan with its AI cost.
+- **What is kept, and when credits arrive (3.1.3, part 1).** ([AI credits](docs/en/modules/credits.md))
+  - **Rollover per plan.** New `credits_rollover` (`{ "ai": n }`) in `POST /plan/add`, `PUT /plan/edit` and the plans file: the most unused credits a period passes to the next one, while the subscription is paid and stays on the plan or goes up. A downgrade, a cancellation, the end of the plan, a trial or a free period keep nothing. `GET /plans` shows `rollover_max`. Migration `PlanCreditRollover` adds `plan_credits.rollover_max` (0 for every plan: nothing changes until a plan sets it).
+  - **Packs expire.** New `CREDITS.PACK_EXPIRY_MONTHS` (12; 0 = never): the credits of a pack bought from now on expire that many months after the payment, and the ones that expire first are used first.
+  - **An annual plan gets its credits every month.** A period longer than a month gives the credits of the plan each month (the job `tenshi:credits` gives the next months), instead of once for the whole period.
+  - **Free trials.** New `CREDITS.TRIAL_AI_BUDGET_USD` (0): a trial gets the credits of its plan while every model costs nothing; with paid models, only what this budget pays. `GET /ai/margins` shows it.
 
 ## [2.1.0] - 2026-11-30
 

@@ -19,7 +19,7 @@ import { StoredPlan, StoredPrice, planSetsText, planToFile, priceText, storedPla
         would leave none is refused. A product with no free plan has a default plan that is not public, with its limits at 0.
 */
 
-const PLAN_KEYS = ["code", "name", "description", "translations", "status", "is_public", "is_default", "sort_order", "limits", "features", "credits", "prices"];
+const PLAN_KEYS = ["code", "name", "description", "translations", "status", "is_public", "is_default", "sort_order", "limits", "features", "credits", "credits_rollover", "prices"];
 const PRICE_KEYS = ["type", "amount", "currency", "interval", "interval_count", "period_count", "trial_days", "per_seat", "sort_order", "provider_price_ids"];
 
 /** One plan of the file after the parser read it. */

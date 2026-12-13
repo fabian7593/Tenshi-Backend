@@ -64,7 +64,9 @@ const PLAN_FIELDS = {
     trial_days: integer(),
     features: { type: "array", items: text(), description: "The feature flags of the plan" },
     limits: { type: "array", items: { type: "object", required: ["metric", "limit", "period"], properties: { metric: text(), limit: integer(), period: QUOTA_PERIOD } } },
-    credits: { type: "array", items: { type: "object", required: ["type", "credits"], properties: { type: text(), credits: integer() } }, description: "Credits the plan gives at the start of each period" },
+    credits: { type: "array", items: { type: "object", required: ["type", "credits", "rollover_max"], properties: { type: text(), credits: integer(),
+        rollover_max: integer("3.1.3: the most unused credits that pass to the next period while the plan stays (0 = they expire at its end)") } },
+        description: "Credits the plan gives at the start of each period (every month in a period longer than a month)" },
     is_default: { type: "boolean", description: "The plan of whoever has no subscription" },
 };
 const PLAN_REQUIRED = ["id", "code", "name", "price", "price_display", "per_seat", "currency", "trial_days", "prices", "features", "limits", "credits", "is_default"];
@@ -96,6 +98,8 @@ const PLAN_BODY_FIELDS = {
     limits: { type: "object", additionalProperties: { type: "integer", minimum: 0, maximum: 4294967295 }, description: "metric -> limit, for example { \"members\": 2, \"exports_per_month\": 5 }; when sent it replaces every limit of the plan" },
     features: { type: "array", items: text(), description: "The feature flags of the plan (letters, digits, \"_\" or \".\"); when sent it replaces them" },
     credits: { type: "object", additionalProperties: { type: "integer", minimum: 0 }, description: "credit type -> credits each period, for example { \"ai\": 100 }; when sent it replaces them" },
+    credits_rollover: { type: "object", additionalProperties: { type: "integer", minimum: 0 },
+        description: "3.1.3: credit type -> the most unused credits that pass to the next period, for example { \"ai\": 1000 } (up to twice a month of 1000); they are lost when the plan goes down or ends, and a free period never passes any. When sent it replaces them ({} = none)" },
 };
 
 /** The body of POST /plan/add (admin). */
