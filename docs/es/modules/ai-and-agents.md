@@ -304,6 +304,45 @@ botonDetener.onclick = () => stop.abort();
 | Ordenar sin perder nada | `PATCH` con un título claro | sigue en la lista y en la exportación |
 | Quitar algo privado | `DELETE` | se va para siempre, como borrar un chat en ChatGPT; no se puede recuperar |
 
+**Fuentes y adjuntos en el chat (3.1.9).** Con el módulo `rag`, una pregunta de `POST /ai/chat` puede leer archivos:
+
+| Cuerpo | Qué lee la pregunta |
+|---|---|
+| `"sources": true` | Las fuentes de mi espacio ([embeddings-and-rag](embeddings-and-rag.md), 3.1.8), y las que mi agencia comparte con mi espacio de cliente. |
+| (siempre) | Los adjuntos de la conversación, cuando ya están `indexed`. |
+
+- El modelo recibe los fragmentos encontrados como fuentes numeradas (prompt `ai.chat.grounded`) y las cita como `[1]`, `[2]`. La respuesta trae `citations` (`n`, `document_id`, `source`, `title`, `chunk_index`, `excerpt`, `from_agency`, `attachment`) y `grounded` (citó al menos una; `null` cuando no leyó ninguna fuente). Las citas se guardan con el mensaje: `GET /ai/conversations/{id}` las vuelve a mostrar.
+- Si no encuentra nada, **no** llama al modelo: `finish_reason: "no_sources"`, la respuesta lo dice, no se guarda nada y no se cobra nada más (solo la búsqueda, gratis con los embeddings locales). La pantalla ofrece «agregar un archivo» o «preguntar sin fuentes».
+- `sources: true` sin el módulo `rag` responde `400`.
+
+Un **adjunto** es un archivo para un momento: solo esa conversación lo lee, nunca cuenta en los límites de las fuentes y se borra para siempre con la conversación.
+
+| Ruta | Qué hace |
+|---|---|
+| `POST /ai/conversations` `{ "title": "..." }` | Una conversación nueva y vacía (un chat que empieza con un archivo). |
+| `POST /ai/conversations/{id}/attachments` `{ "source", "text" }` o `{ "extraction_id" }` | Adjunta un archivo (`status: "queued"`, luego `"indexed"`). `409` si pasa de `AI.CHAT.MAX_ATTACHMENTS` (5) o sin el módulo `rag`. |
+| `GET /ai/conversations/{id}/attachments` | Sus adjuntos con su estado. |
+| `DELETE /ai/conversations/{id}/attachments/{attachmentId}` | Quita uno para siempre. |
+| `POST /ai/conversations/{id}/attachments/{attachmentId}/save` | Lo pasa a las fuentes de mi espacio (se indexa otra vez), dentro de los límites del plan (`402 rag_limit`) y, en una empresa, con `rag.manage` (`403`). |
+
+- Solo el dueño de la conversación toca sus adjuntos (otra persona recibe `404`). Borrar la conversación los borra; la exportación de privacidad los trae y borrar la cuenta los borra.
+
+```bash
+# Un chat que empieza con un contrato
+curl -X POST localhost:3000/ai/conversations -H "Authorization: Bearer $TOKEN" -d '{"title":"contrato-proveedor.pdf"}'
+curl -X POST localhost:3000/ai/conversations/$ID/attachments -H "Authorization: Bearer $TOKEN" \
+  -d '{"source":"contrato-proveedor.pdf","text":"Las entregas tardías pagan una multa del 2 % por día."}'
+curl -X POST localhost:3000/ai/chat -H "Authorization: Bearer $TOKEN" \
+  -d '{"conversation_id":"'$ID'","message":"¿Qué pasa si entregamos tarde?"}'
+```
+
+**¿Cuál elijo? (dónde va un archivo)**
+
+| El archivo | Ponlo | Por qué |
+|---|---|---|
+| Le sirve a todo el equipo por meses (lista de precios, políticas) | En las fuentes (`POST /rag/documents`) y pregunta con `sources: true` | todos lo leen, con versiones; cuenta en el plan |
+| Sirve para una pregunta (un contrato que te acaba de llegar) | Como adjunto de la conversación | no llena las fuentes de todos y se va con el chat |
+| Era un adjunto y resultó útil para todos | `.../save` | pasa a las fuentes con una llamada, sin subirlo otra vez |
 ## 3. Cómo funciona por dentro
 
 **Capas de una llamada de chat**

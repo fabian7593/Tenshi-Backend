@@ -1,4 +1,10 @@
-import { defaultUploaderOf, documentKeyOf, documentSpaceOf, isOrganizationSpace, spaceKeyOf, SYSTEM_SPACE } from '@TenshiJS/ai/rag/RagSpace';
+import {
+    conversationSpaceOf, defaultUploaderOf, documentKeyOf, documentSpaceOf, isConversationSpace, isOrganizationSpace, spaceKeyOf, SYSTEM_SPACE,
+} from '@TenshiJS/ai/rag/RagSpace';
+import { citationOf, RagError } from '@TenshiJS/ai/rag/RagService';
+import { RagLimitError } from '@TenshiJS/ai/rag/RagLimits';
+import { liveCounterOf, registerLiveUsage } from '@TenshiJS/billing/LiveUsage';
+import { AI_RULES } from '@TenshiJS/builtin/ai/utils/AIErrorRules';
 import { scopeKeyOf } from '@TenshiJS/ai/rag/RagTypes';
 import { documentToResponse, hitToResponse, readShareInput, versionToResponse } from '@TenshiJS/builtin/rag/dtos/RagDTO';
 import { RAG_RULES } from '@TenshiJS/builtin/rag/utils/RagErrorRules';
@@ -44,7 +50,44 @@ describe('3.1.8: the sources of each space', () => {
     it('sharing takes a true or false, and its refusals answer 403 and 409', () => {
         expect([readShareInput({ shared_with_clients: true }), readShareInput({ shared_with_clients: false })]).toEqual([true, false]);
         for (const body of [{}, { shared_with_clients: 'yes' }, null]) expect(() => readShareInput(body)).toThrow('shared_with_clients');
-        const codes = (RAG_RULES[1] as any).codes;
+        const codes = (RAG_RULES.find(rule => rule.errorClass === RagError) as any).codes;
         expect([codes.FORBIDDEN, codes.NOT_AGENCY]).toEqual([ConstStatusJson.FORBIDDEN, ConstStatusJson.CONFLICT]);
+    });
+});
+
+describe('3.1.9: attachments, citations and the limits of the sources', () => {
+    it('an attachment lives in the space of its conversation, which nobody uploads to by default', () => {
+        expect(conversationSpaceOf('c-1')).toBe('conv:c-1');
+        expect([isConversationSpace('conv:c-1'), isConversationSpace('org:o1'), isConversationSpace('u1')]).toEqual([true, false, false]);
+        expect(defaultUploaderOf('conv:c-1')).toBeNull();
+    });
+
+    it('a citation says whether it is an attachment or a source of the agency', () => {
+        const hit = { chunkId: 1, documentId: 7, source: 'contract.pdf', title: null, chunkIndex: 0, content: 'x'.repeat(500), score: 1,
+                      matchedBy: ['keywords' as const], attachment: true };
+        expect(citationOf(2, hit)).toEqual({ n: 2, documentId: 7, source: 'contract.pdf', title: null, chunkIndex: 0, excerpt: 'x'.repeat(200),
+                                             fromAgency: false, attachment: true });
+    });
+
+    it('a source past a limit answers 402 rag_limit with the numbers, in the RAG and in the AI routes', () => {
+        const error = new RagLimitError('no room', { metric: 'rag.documents', limit: 3, used: 3, plan: 'free', upgrade_available: true });
+        expect(error).toBeInstanceOf(RagError);
+        expect(error.code).toBe('LIMIT_REACHED');
+        const sent: unknown[] = [];
+        const httpExec = { dynamicErrorMessageDirectly: (...args: unknown[]) => sent.push(args) };
+        for (const rules of [RAG_RULES, AI_RULES]) {
+            (rules.find(rule => rule.errorClass === RagError) as any).codes.LIMIT_REACHED(error, httpExec);
+        }
+        expect(sent).toEqual([0, 1].map(() => [ConstStatusJson.PAYMENT_REQUIRED, 'no room',
+            { reason: 'rag_limit', metric: 'rag.documents', limit: 3, used: 3, plan: 'free', upgrade_available: true }]));
+    });
+
+    it('a stock a person has too counts in single mode; a stock of organizations only does not', () => {
+        const counter = async () => 4;
+        registerLiveUsage('test.person_stock', counter, { everyMode: true });
+        registerLiveUsage('test.org_stock', counter);
+        expect([liveCounterOf('test.person_stock'), liveCounterOf('test.person_stock', true)]).toEqual([counter, counter]);
+        expect([liveCounterOf('test.org_stock'), liveCounterOf('test.org_stock', true)]).toEqual([counter, undefined]);
+        expect(liveCounterOf('test.nothing')).toBeUndefined();
     });
 });

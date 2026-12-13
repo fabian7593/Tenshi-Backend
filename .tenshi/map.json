@@ -2449,6 +2449,7 @@
           "tenshi/builtin/ai/controllers/AIController.ts"
         ],
         "services": [
+          "tenshi/builtin/ai/services/AIAttachmentsService.ts",
           "tenshi/builtin/ai/services/AIBasicService.ts",
           "tenshi/builtin/ai/services/AIChatService.ts",
           "tenshi/builtin/ai/services/AIRecordsService.ts",
@@ -2691,6 +2692,7 @@
           "tenshi/builtin/ai/controllers/AIController.ts"
         ],
         "services": [
+          "tenshi/builtin/ai/services/AIAttachmentsService.ts",
           "tenshi/builtin/ai/services/AIBasicService.ts",
           "tenshi/builtin/ai/services/AIChatService.ts",
           "tenshi/builtin/ai/services/AIRecordsService.ts",
@@ -2709,6 +2711,11 @@
           "access": "role:AI"
         },
         {
+          "method": "POST",
+          "path": "/ai/conversations",
+          "access": "role:AI"
+        },
+        {
           "method": "DELETE",
           "path": "/ai/conversations/{id}",
           "access": "role:AI"
@@ -2721,6 +2728,26 @@
         {
           "method": "PATCH",
           "path": "/ai/conversations/{id}",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/conversations/{id}/attachments",
+          "access": "role:AI"
+        },
+        {
+          "method": "POST",
+          "path": "/ai/conversations/{id}/attachments",
+          "access": "role:AI"
+        },
+        {
+          "method": "DELETE",
+          "path": "/ai/conversations/{id}/attachments/{attachmentId}",
+          "access": "role:AI"
+        },
+        {
+          "method": "POST",
+          "path": "/ai/conversations/{id}/attachments/{attachmentId}/save",
           "access": "role:AI"
         },
         {
@@ -2862,6 +2889,11 @@
         {
           "method": "GET",
           "path": "/rag/documents/{id}/versions",
+          "access": "role:RAG"
+        },
+        {
+          "method": "GET",
+          "path": "/rag/limits",
           "access": "role:RAG"
         },
         {

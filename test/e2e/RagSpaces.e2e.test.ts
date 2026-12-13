@@ -13,6 +13,10 @@ import { RagDocument } from '@TenshiJS/entity/RagDocument';
 import { RagDocumentVersion } from '@TenshiJS/entity/RagDocumentVersion';
 import { RagChunk } from '@TenshiJS/entity/RagChunk';
 import { RAG_INGEST_JOB } from '@TenshiJS/ai/rag/RagService';
+import { AiConversation, AiMessage, AiUsage } from '@TenshiJS/ai/entities';
+import { AIProviderFactory } from '@TenshiJS/ai/AIProviderFactory';
+import { resetAI } from '@TenshiJS/ai/AI';
+import { FakeProvider } from '@TenshiJS/ai/providers/FakeProvider';
 import { JobWorker } from '@TenshiJS/queue/JobWorker';
 import { resetRateLimitForTests } from '@TenshiJS/middlewares/RateLimitMiddleware';
 import { resetCapabilitiesCacheForTests } from '@TenshiJS/builtin/auth/services/CapabilitiesService';
@@ -96,6 +100,15 @@ describeWithDb('e2e 3.1.8 multi-tenant: the sources of each space, their version
             await ds.getRepository(RagDocumentVersion).delete({ document_id: In(documentIds) });
             await ds.getRepository(RagDocument).delete({ id: In(documentIds) });
         }
+        // 3.1.9: the chat of the last test
+        const userIds = Object.values(ids);
+        if (userIds.length > 0) {
+            const conversations = (await ds.getRepository(AiConversation).find({ where: { user_id: In(userIds) } })).map(conversation => conversation.id);
+            if (conversations.length > 0) await ds.getRepository(AiMessage).delete({ conversation_id: In(conversations) });
+            await ds.getRepository(AiConversation).delete({ user_id: In(userIds) });
+            await ds.getRepository(AiUsage).delete({ user_id: In(userIds) });
+        }
+        resetAI();
         if (orgIds.length > 0) {
             await ds.query('UPDATE organizations SET parent_id = NULL WHERE id IN (?)', [orgIds]);
             await ds.query('DELETE FROM organization_members WHERE organization_id IN (?)', [orgIds]);
@@ -169,5 +182,21 @@ describeWithDb('e2e 3.1.8 multi-tenant: the sources of each space, their version
         expect(await search('wsOwner', 'quasar refunds')).toEqual([['own.md', false]]);
         const ds = await Database.getInstance();
         expect(await ds.getRepository(AuditLog).count({ where: { action: 'rag_document.sharing_changed', entity_id: String(policyId) } })).toBe(2);
+    });
+
+    it('3.1.9: the chat of a client workspace with sources reads the ones its agency shares, and says so', async () => {
+        resetAI();
+        AIProviderFactory.useProvider(new FakeProvider({ handler: (req) => (req.system?.includes('numbered sources') ? 'Write short sentences [1].' : null) }));
+        const guide = await ingest('agOwner', { source: 'guide.md', text: 'Zircon style guide: write short sentences.' });
+        expect(guide.status).toBe(200);
+        expect((await api().patch(`/rag/documents/${guide.body.data.id}`).set(as('agOwner')).send({ shared_with_clients: true })).status).toBe(200);
+        await worker.runUntilIdle();
+
+        const asked = await api().post('/ai/chat').set(as('wsOwner')).send({ message: 'What does the zircon style guide say?', sources: true });
+        expect(asked.status).toBe(200);
+        expect(asked.body.data.citations.map((citation: any) => [citation.source, citation.from_agency])).toEqual([['guide.md', true]]);
+        // Another company is no client of the agency: nothing found, no model
+        expect((await api().post('/ai/chat').set(as('bOwner')).send({ message: 'What does the zircon style guide say?', sources: true })).body.data.finish_reason)
+            .toBe('no_sources');
     });
 });

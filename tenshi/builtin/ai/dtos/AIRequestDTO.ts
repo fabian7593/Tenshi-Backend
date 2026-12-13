@@ -15,6 +15,16 @@ export interface ChatInput {
     stream: boolean;
     /** 3.1.4: the level of AI ("standard" when the body does not say) */
     tier: AITier;
+    /** 3.1.9: read the sources of my space (the attachments of the conversation are always read) */
+    sources: boolean;
+}
+
+/** 3.1.9: POST /ai/conversations/:id/attachments { source, text } | { extraction_id }, title? */
+export interface AttachmentInput {
+    extractionId: number | null;
+    source: string | null;
+    text: string | null;
+    title: string | null;
 }
 
 export interface EmbedInput {
@@ -72,7 +82,33 @@ export function readChatInput(body: any, ai: AIConfig): ChatInput {
         conversationId: conversationId === "" ? null : conversationId,
         stream: body?.stream === true,
         tier: readTier(body),
+        sources: optionalBoolean(body, "sources", false),
     };
+}
+
+/** An optional boolean (default when missing); anything else than true or false is refused. */
+function optionalBoolean(body: any, field: string, fallback: boolean): boolean {
+    const value = body?.[field];
+    if (value === undefined || value === null) return fallback;
+    if (typeof value !== "boolean") throw AIRequestError.invalid(`"${field}" must be true or false`, field, "invalid");
+    return value;
+}
+
+/** 3.1.9: the file of an attachment: a text with its name, or a finished text extraction (module uploads). */
+export function readAttachmentInput(body: any, ai: AIConfig): AttachmentInput {
+    const extractionId = optionalInteger(body, "extraction_id", 1, 2_147_483_647);
+    const title = optionalText(body, "title", 250, "");
+    if (extractionId !== null) {
+        if (body?.text !== undefined) throw AIRequestError.invalid(`send "text" or "extraction_id", not both`, "text", "invalid");
+        return { extractionId, source: null, text: null, title: title === "" ? null : title };
+    }
+    return { extractionId: null, source: requiredText(body, "source", 350), text: requiredText(body, "text", ai.LIMITS.MAX_DOCUMENT_CHARS),
+             title: title === "" ? null : title };
+}
+
+/** 3.1.9: POST /ai/conversations { title? }: the title of a new empty conversation ("Conversation" when missing). */
+export function readNewConversationTitle(body: any): string {
+    return optionalText(body, "title", 200, "Conversation").replace(/\s+/g, " ") || "Conversation";
 }
 
 /** 3.1.4: the level of AI of a request ("standard" when missing). */

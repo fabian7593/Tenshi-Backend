@@ -1,5 +1,7 @@
 import HttpAction from "@TenshiJS/helpers/HttpAction";
-import { ConstStatusJson } from "@TenshiJS/consts/Const";
+import { ConstMessagesJson, ConstStatusJson } from "@TenshiJS/consts/Const";
+import { RagError } from "@TenshiJS/ai/rag/RagService";
+import { RagLimitError } from "@TenshiJS/ai/rag/RagLimits";
 import { RuleContext, RuleTable, dataOf } from "@TenshiJS/errors/answerRuleError";
 import { AICreditsError, AIError, AIErrorCode } from "@TenshiJS/ai/AIErrors";
 import { VectorValidationError } from "@TenshiJS/persistance/Vector/VectorSupport";
@@ -94,6 +96,24 @@ function answerRunError(error: AgentRunError, httpExec: HttpAction): any {
     return httpExec.dynamicErrorMessageDirectly(STATUS_BY_RUN_CODE[error.code], error.message, dataOf(error, data));
 }
 
+/**
+ * The refusals of the sources of the RAG, in its routes and in the chat with sources and attachments (3.1.9): a missing
+ * document 404, one not ready 409, changing the sources of a company without rag.manage 403, sharing from what is not an
+ * agency 409, a source past the limits of the plan 402 (reason rag_limit, with the numbers), the rest 503.
+ */
+export const RAG_ERROR_RULE: RuleTable = {
+    errorClass: RagError,
+    codes: {
+        NOT_FOUND: { status: ConstStatusJson.NOT_FOUND, key: ConstMessagesJson.RAG_NOT_FOUND },
+        NOT_READY: ConstStatusJson.CONFLICT,
+        FORBIDDEN: ConstStatusJson.FORBIDDEN,
+        NOT_AGENCY: ConstStatusJson.CONFLICT,
+        LIMIT_REACHED: (error, httpExec) => httpExec.dynamicErrorMessageDirectly(ConstStatusJson.PAYMENT_REQUIRED, error.message,
+            { reason: "rag_limit", ...(error as RagLimitError).limitData }),
+    },
+    otherwise: ConstStatusJson.SERVICE_UNAVAILABLE,
+};
+
 export const AI_RULES: RuleTable[] = [
     { errorClass: AIRequestError, codes: {}, otherwise: (error: AIRequestError, httpExec) => httpExec.dynamicErrorMessageDirectly(error.status, error.message, dataOf(error, null)) },
     {
@@ -102,5 +122,6 @@ export const AI_RULES: RuleTable[] = [
         otherwise: answerRunError,
     },
     { errorClass: VectorValidationError, codes: {}, otherwise: ConstStatusJson.VALIDATIONS },
+    RAG_ERROR_RULE,
     { errorClass: AIError, codes: {}, otherwise: answerAIProviderError },
 ];

@@ -289,6 +289,25 @@ curl -X PATCH https://api.example.com/rag/documents/42 \
 | An agency gives all its clients the same base documents (a style guide, the terms) | Agency: share those sources; each client adds its own on top. |
 | A client must not see a draft of the agency | Do not share it, or stop sharing it: it ends at once. |
 
+**Limits of the sources (3.1.9).** A plan says how much a space keeps, with two plan limits the admin of the plans edits:
+
+| Plan limit | What it counts | Past it |
+|---|---|---|
+| `rag.documents` | The sources of the space (not deleted) | `402` with `reason: "rag_limit"`, `metric`, `limit`, `used`, `plan`, `upgrade_available` |
+| `rag.storage_mb` | The text they keep, in MB (1 MB = 1 048 576 characters) | the same |
+
+- A plan without one of them has no such limit; without the module `billing` there are none. They are checked when a source is added or replaced (a replacement that does not grow always passes). A plan with a lower limit deletes nothing: it only stops new sources until they fit.
+- Both count what exists now, in both modes, so `GET /me/usage` shows them as they are.
+- The attachments of a conversation never count (see [ai-and-agents](ai-and-agents.md), 3.1.9). One file is limited by `uploads.max_file_mb` and the text of one document by `AI.LIMITS.MAX_DOCUMENT_CHARS`.
+- `GET /rag/limits?chars=12000` shows all of it **before** an upload: `documents` and `storage_mb` (`used`, `limit`), `max_file_mb`, `max_document_chars` and `index_credits`, about how many credits indexing that text costs (`0` with local embeddings).
+
+**Which one do I choose? (limits of the sources)**
+
+| Your SaaS | Set | Why |
+|---|---|---|
+| Free plan to try it | `rag.documents` 5, `rag.storage_mb` 1 | enough to see answers with citations, not to replace a paid plan |
+| Paid plans | grow both with the price | the text kept and its vectors are what the sources cost you |
+| One plan, few customers | no limit | nothing to explain; `AI.LIMITS.MAX_DOCUMENT_CHARS` still caps one document |
 **Configuration** (see [CONFIGURATION.md](../CONFIGURATION.md)): `MODULES.vector`, `MODULES.embeddings` (off by default; it depends on `vector` and `queue`), `MODULES.rag` (on), `EMBEDDINGS.PROVIDER` (`local`), `EMBEDDINGS.BATCH_SIZE` (32), `EMBEDDINGS.LOCAL.*` (model, path, 384 dimensions, 128 tokens), `VECTOR.DIMENSIONS` (384), `AI.RAG.*`, and `MATCHER.PROFILES.<name>.EMBEDDINGS|KEYWORDS.{COVERS, PARTIAL}` for the matcher thresholds.
 
 **Maintenance CLI.** After an abrupt shutdown of MariaDB the FULLTEXT index can find nothing even if the rows are there. `npm run rag:rebuild-fulltext` rebuilds it (`OPTIMIZE TABLE`), deletes nothing and prints the rows before and after. It works **with the module `ai` turned off** too (it is maintenance of a table that exists). Since 2.1m the damage is found for you: `npm run doctor` checks the index (it takes a word of each of the newest chunks and looks for that same chunk with `MATCH ... AGAINST`; a chunk that is not found by its own word means the index is damaged, even if the old ones are found) and prints the exact command; the server writes the same warning at start without stopping; and the setup of jest (`test/support/globalSetupDb.ts`) repairs the index of the **test databases** (integration and e2e, only the ones of the test settings) when it is damaged, so a hard stop of the MariaDB of the tests does not break `Rag`, `Embeddings` nor `Journey`.

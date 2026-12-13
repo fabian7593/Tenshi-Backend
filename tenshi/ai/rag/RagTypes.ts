@@ -32,6 +32,8 @@ export interface RagHit {
     matchedBy: Array<"keywords" | "vectors">;
     /** 3.1.8: a source the agency shares with this client workspace (read only), not one of the workspace */
     fromAgency?: boolean;
+    /** 3.1.9: an attachment of the conversation, not one of the sources */
+    attachment?: boolean;
 }
 
 /** The key of a scope in the tables ("<space>/<collection>"; "*" is the space of the documents of the system). */

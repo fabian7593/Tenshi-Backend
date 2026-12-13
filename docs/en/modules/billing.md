@@ -131,7 +131,8 @@ counted as they are now: `members` (its seats: active members plus pending invit
 workspaces an agency still owns). Their limit is checked where the rows are made, and `GET /me/usage` shows that same count:
 the module that owns the rows registers how to count them (`registerLiveUsage` in `tenshi/billing/LiveUsage.ts`). A metric
 of your own that is a stock (projects that exist, say) can do the same; without a counter it is read from the consumption
-counters. Single mode has no organization, so every metric is a counter there.
+counters. Single mode has no organization, so every metric is a counter there, except a stock a person has too: the
+sources of the RAG (`rag.documents`, `rag.storage_mb`, 3.1.9) register with `{ everyMode: true }` and count for the person.
 
 **Admin: a plan and a price.** The admin needs the permissions `plan.*` and `plan_price.*` (a customer gets `403`).
 
@@ -302,6 +303,7 @@ A client decides what to show by `data.reason`, never by the text of `info`: the
 | 402 | `quota_exceeded` | `metric`, `limit`, `resets_at` | Change plan (a better plan allows more) |
 | 429 | `quota_exceeded` | `metric`, `limit`, `resets_at`; header `Retry-After` | Wait until `resets_at` (no plan allows more) |
 | 402 | `seats_limit`, `client_workspaces_limit` | `metric`, `limit`, `used`, `plan`... and `per_seat` in `seats_limit` | Change plan; with `per_seat: true`, buy more seats (`POST /me/subscription/seats`, [3.12](#312-per-seat-billing-21r)) |
+| 402 | `rag_limit` | `metric` (`rag.documents` or `rag.storage_mb`), `limit`, `used`, `plan`, `upgrade_available` | Delete a source, or change plan (3.1.9, see [embeddings-and-rag](embeddings-and-rag.md)) |
 | 402 | `feature_not_in_plan` | `feature`, `plan`, `upgrade_available` | Change plan |
 | 429 | `rate_limited` | header `Retry-After` | Wait a moment (too many requests) |
 | 429 | `provider_rate_limited` | none | Try again later (the AI provider is limiting; it is not the quota of the person) |

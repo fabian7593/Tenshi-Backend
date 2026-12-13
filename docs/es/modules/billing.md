@@ -133,7 +133,8 @@ la organización, contado como está ahora: `members` (sus asientos: miembros ac
 `GET /me/usage` muestra esa misma cuenta: el módulo dueño de las filas registra cómo contarlas (`registerLiveUsage` en
 `tenshi/billing/LiveUsage.ts`). Una métrica tuya que sea un inventario (los proyectos que existen, por ejemplo) puede hacer
 lo mismo; sin contador se lee de los contadores de consumo. El modo single no tiene organización, así que ahí toda métrica
-es un contador.
+es un contador, salvo un inventario que también tiene una persona: las fuentes del RAG (`rag.documents`, `rag.storage_mb`,
+3.1.9) se registran con `{ everyMode: true }` y cuentan para la persona.
 
 **Admin: un plan y un precio.** El admin necesita los permisos `plan.*` y `plan_price.*` (un cliente recibe `403`).
 
@@ -304,6 +305,7 @@ Un cliente decide qué mostrar por `data.reason`, nunca por el texto de `info`: 
 | 402 | `quota_exceeded` | `metric`, `limit`, `resets_at` | Cambiar de plan (un plan mejor permite más) |
 | 429 | `quota_exceeded` | `metric`, `limit`, `resets_at`; encabezado `Retry-After` | Esperar hasta `resets_at` (ningún plan permite más) |
 | 402 | `seats_limit`, `client_workspaces_limit` | `metric`, `limit`, `used`, `plan`... y `per_seat` en `seats_limit` | Cambiar de plan; con `per_seat: true`, comprar más asientos (`POST /me/subscription/seats`, [3.12](#312-cobro-por-asiento-21r)) |
+| 402 | `rag_limit` | `metric` (`rag.documents` o `rag.storage_mb`), `limit`, `used`, `plan`, `upgrade_available` | Borrar una fuente, o cambiar de plan (3.1.9, ver [embeddings-and-rag](embeddings-and-rag.md)) |
 | 402 | `feature_not_in_plan` | `feature`, `plan`, `upgrade_available` | Cambiar de plan |
 | 429 | `rate_limited` | encabezado `Retry-After` | Esperar un momento (demasiadas peticiones) |
 | 429 | `provider_rate_limited` | ninguno | Reintentar más tarde (el proveedor de IA está limitando; no es la cuota de la persona) |

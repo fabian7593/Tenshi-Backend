@@ -883,7 +883,8 @@ export interface AIConfig {
      */
     LIMITS: { MAX_INPUT_CHARS: number; MAX_DOCUMENT_CHARS: number; MAX_EMBED_TEXTS: number; MAX_OUTPUT_TOKENS: number; MAX_MESSAGES: number };
     /** The example chat: how many earlier messages are sent to the model (its system prompt is the prompt "ai.chat", F2b) */
-    CHAT: { HISTORY_MESSAGES: number };
+    /** MAX_ATTACHMENTS (3.1.9): the files one conversation keeps at a time (0 = no attachments) */
+    CHAT: { HISTORY_MESSAGES: number; MAX_ATTACHMENTS: number };
     /**
      * Bounds of the agents: rounds of a writer/reviewer loop, steps of a tool loop. F1, the runs of
      * agents (jobs of the durable queue): STUCK_MINUTES without progress and nobody working on it
@@ -1892,6 +1893,7 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
         },
         CHAT: {
             HISTORY_MESSAGES: nonNegativeNumber(chat.HISTORY_MESSAGES, 20),
+            MAX_ATTACHMENTS: Math.floor(nonNegativeNumber(chat.MAX_ATTACHMENTS, 5)),
         },
         AGENTS: {
             MAX_ROUNDS: positiveNumber(agents.MAX_ROUNDS, 3),

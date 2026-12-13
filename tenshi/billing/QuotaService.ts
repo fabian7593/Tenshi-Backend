@@ -84,10 +84,10 @@ export class QuotaService {
         const metrics = [];
         for (const [metric, limit] of limits) {
             const period = metricPeriod(metric);
-            // A stock belongs to an organization: in single mode (no tenant) every metric is a counter
-            const live = owner.tenantId === null ? undefined : liveCounterOf(metric);
-            const used = live !== undefined && owner.tenantId !== null
-                ? await live(owner.tenantId)
+            // A stock belongs to an organization: in single mode (no tenant) only the ones a person has too (3.1.9) count live
+            const live = liveCounterOf(metric, owner.tenantId === null);
+            const used = live !== undefined
+                ? await live(owner.tenantId ?? owner.ownerId)
                 : await this.repository.countOf(owner.ownerId, metric, periodKey(period, now));
             metrics.push({ metric, period, limit, used, remaining: Math.max(0, limit - used), resetsAt: periodResetsAt(period, now) });
         }

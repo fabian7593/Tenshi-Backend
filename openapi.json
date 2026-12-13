@@ -716,7 +716,7 @@
         "tags": [
           "ai"
         ],
-        "description": "Without conversation_id a new conversation starts; the answer has its id. stream true answers Server-Sent Events: \"start\" with the conversation_id (with the first piece), \"delta\" events with pieces of text, then \"done\" with the same data as the JSON answer (or \"error\"). 3.1.6, Stop: the client closes the connection (aborts its request); the model stops, what was generated is saved in the conversation (finish_reason \"stopped\") and only that is charged: the input and the text generated.",
+        "description": "Without conversation_id a new conversation starts; the answer has its id. stream true answers Server-Sent Events: \"start\" with the conversation_id (with the first piece), \"delta\" events with pieces of text, then \"done\" with the same data as the JSON answer (or \"error\"). 3.1.6, Stop: the client closes the connection (aborts its request); the model stops, what was generated is saved in the conversation (finish_reason \"stopped\") and only that is charged: the input and the text generated. 3.1.9 (module rag): sources true also reads the sources of my space (and the ones my agency shares); the attachments of the conversation are read always. The answer cites them ([1], [2]): citations lists them and grounded says whether it cited one (null: it read no source). When nothing is found the model is not called: finish_reason \"no_sources\", nothing stored.",
         "requestBody": {
           "required": true,
           "content": {
@@ -747,12 +747,17 @@
                       "advanced"
                     ],
                     "description": "3.1.4: the level of AI (default standard); advanced needs a plan that includes it (403 model_not_in_plan)"
+                  },
+                  "sources": {
+                    "type": "boolean",
+                    "description": "3.1.9: read the sources of my space too (default false; needs the module rag)"
                   }
                 }
               },
               "example": {
                 "message": "What can you do?",
-                "tier": "standard"
+                "tier": "standard",
+                "sources": true
               }
             }
           }
@@ -906,6 +911,92 @@
                     "size": 50,
                     "total_pages": 1
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      },
+      "post": {
+        "operationId": "postAiConversations",
+        "summary": "A new empty conversation of mine (a chat that starts with a file)",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.9: add its attachments, then ask with POST /ai/chat and its conversation_id. title: \"Conversation\" when missing.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              },
+              "example": {
+                "title": "supplier-contract.pdf"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "A new empty conversation of mine (a chat that starts with a file)"
                 }
               }
             }
@@ -1168,6 +1259,384 @@
                   },
                   "data": null,
                   "info": "Delete one of my conversations for good, with its messages"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      }
+    },
+    "/ai/conversations/{id}/attachments": {
+      "get": {
+        "operationId": "getAiConversationsByIdAttachments",
+        "summary": "The attachments of one of my conversations, the newest first",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.9: each one says its status (queued, indexing, indexed, failed): a question reads it once it is indexed. Empty without the module rag.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "The attachments of one of my conversations, the newest first"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      },
+      "post": {
+        "operationId": "postAiConversationsByIdAttachments",
+        "summary": "Attach a file to one of my conversations (only that conversation reads it, and it goes with it)",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.9: a text with its name (source, text) or a finished text extraction of the module uploads (extraction_id). It is indexed by the queue (status queued, then indexed); every question of the conversation reads it, with or without sources. It never counts in the limits of the sources. 409 past AI.CHAT.MAX_ATTACHMENTS or without the module rag; 404 for a conversation that is not mine.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 350,
+                    "description": "The name of the file"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Its text (at most AI.LIMITS.MAX_DOCUMENT_CHARS)"
+                  },
+                  "extraction_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Instead of source and text: a finished text extraction"
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 250
+                  }
+                }
+              },
+              "example": {
+                "source": "supplier-contract.pdf",
+                "text": "Late deliveries pay a penalty of 2% per day."
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "Attach a file to one of my conversations (only that conversation reads it, and it goes with it)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      }
+    },
+    "/ai/conversations/{id}/attachments/{attachmentId}": {
+      "delete": {
+        "operationId": "deleteAiConversationsByIdAttachmentsByAttachmentId",
+        "summary": "Remove an attachment of one of my conversations, for good",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.9: its text, chunks and vectors are deleted; the answers that cited it keep their citations.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attachmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "Remove an attachment of one of my conversations, for good"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      }
+    },
+    "/ai/conversations/{id}/attachments/{attachmentId}/save": {
+      "post": {
+        "operationId": "postAiConversationsByIdAttachmentsByAttachmentIdSave",
+        "summary": "Move an attachment to the sources of my space",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.9: it becomes a source (or a new version of the source with its name), is indexed again and leaves the conversation. Inside the limits of the plan (402 with reason rag_limit) and, in a company, with the permission rag.manage (403). changed false: the sources already had that text.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "attachmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "Move an attachment to the sources of my space"
                 }
               }
             }
@@ -34724,6 +35193,87 @@
           },
           "404": {
             "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "RAG"
+      }
+    },
+    "/rag/limits": {
+      "get": {
+        "operationId": "getRagLimits",
+        "summary": "Before an upload: my sources against my plan, the limits of one file, and what indexing a text costs",
+        "tags": [
+          "rag"
+        ],
+        "description": "3.1.9. documents (rag.documents) and storage_mb (rag.storage_mb, 1 MB = 1 048 576 characters) with what is used now and the limit of the plan (null: no limit); max_file_mb (uploads.max_file_mb, null without the module uploads); max_document_chars (AI.LIMITS.MAX_DOCUMENT_CHARS); index_credits: about how many credits indexing ?chars= characters costs (0 with local embeddings; null without chars). Adding a source past a limit answers 402 with reason rag_limit.",
+        "parameters": [
+          {
+            "name": "chars",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "The characters of the text to upload, for index_credits"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": null,
+                  "info": "Before an upload: my sources against my plan, the limits of one file, and what indexing a text costs"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
           },
           "429": {
             "$ref": "#/components/responses/Error429"

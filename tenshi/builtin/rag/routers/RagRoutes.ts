@@ -58,6 +58,8 @@ class RagRoutes extends GenericRoutes {
             controller().share(this.handler(req, res, "shareRagDocument", null, RAG_MANAGE_PERMISSION)));
         this.router.get(`${base}/shared`, limit, (req: Request, res: Response) =>
             controller().listShared(this.handler(req, res, "getRagSharedDocuments")));
+        this.router.get(`${base}/limits`, limit, (req: Request, res: Response) =>
+            controller().limits(this.handler(req, res, "getRagLimits")));
         this.router.delete(`${base}/documents/:id`, limit, (req: Request, res: Response) =>
             controller().remove(this.handler(req, res, "deleteRagDocument")));
         this.router.post(`${base}/search`, limit, (req: Request, res: Response) =>
@@ -101,6 +103,14 @@ class RagRoutes extends GenericRoutes {
             summary: "The sources my agency shares with this client workspace (read only)",
             description: "Empty when the active company is not a client workspace an agency still owns.",
             paged: true, query: listQuery,
+        });
+        this.describe("get", `${base}/limits`, {
+            summary: "Before an upload: my sources against my plan, the limits of one file, and what indexing a text costs",
+            description: "3.1.9. documents (rag.documents) and storage_mb (rag.storage_mb, 1 MB = 1 048 576 characters) with what is used "
+                + "now and the limit of the plan (null: no limit); max_file_mb (uploads.max_file_mb, null without the module uploads); "
+                + "max_document_chars (AI.LIMITS.MAX_DOCUMENT_CHARS); index_credits: about how many credits indexing ?chars= characters "
+                + "costs (0 with local embeddings; null without chars). Adding a source past a limit answers 402 with reason rag_limit.",
+            query: { chars: { type: "integer", minimum: 0, description: "The characters of the text to upload, for index_credits" } },
         });
         this.describe("post", `${base}/search`, {
             summary: "The chunks of my documents most related to a query (no model answers)",

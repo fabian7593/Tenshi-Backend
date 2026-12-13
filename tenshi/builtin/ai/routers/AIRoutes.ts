@@ -60,14 +60,17 @@ class AIRoutes extends GenericRoutes {
             description: "Without conversation_id a new conversation starts; the answer has its id. stream true answers Server-Sent Events: \"start\" with the "
                 + "conversation_id (with the first piece), \"delta\" events with pieces of text, then \"done\" with the same data as the JSON answer (or \"error\"). 3.1.6, Stop: the client closes the connection (aborts its "
                 + "request); the model stops, what was generated is saved in the conversation (finish_reason \"stopped\") and only that is charged: the input and the "
-                + "text generated.",
+                + "text generated. 3.1.9 (module rag): sources true also reads the sources of my space (and the ones my agency shares); the attachments of the "
+                + "conversation are read always. The answer cites them ([1], [2]): citations lists them and grounded says whether it cited one (null: it read no "
+                + "source). When nothing is found the model is not called: finish_reason \"no_sources\", nothing stored.",
             body: { type: "object", required: ["message"], properties: {
                 message: { type: "string", minLength: 1, description: "What the user says" },
                 conversation_id: { type: "string", description: "A conversation of the user to go on with" },
                 stream: { type: "boolean", description: "true: the answer comes in pieces (Server-Sent Events)" },
                 tier: { type: "string", enum: ["standard", "advanced"], description: "3.1.4: the level of AI (default standard); advanced needs a plan that includes it (403 model_not_in_plan)" },
+                sources: { type: "boolean", description: "3.1.9: read the sources of my space too (default false; needs the module rag)" },
             } },
-            example: { message: "What can you do?", tier: "standard" },
+            example: { message: "What can you do?", tier: "standard", sources: true },
         });
 
         this.router.get(`${base}/tiers`, limit, (req: Request, res: Response) =>
@@ -184,6 +187,61 @@ class AIRoutes extends GenericRoutes {
             summary: "Delete one of my conversations for good, with its messages",
             description: "3.1.7: only its owner (another one answers 404); nothing to restore. 409 while a run of agents still works in it "
                 + "(close or cancel it first); the runs that ended keep their own record (GET /ai/runs).",
+        });
+
+        // 3.1.9: a conversation that starts with a file, and the attachments of a conversation (module rag)
+        this.router.post(`${base}/conversations`, limit, (req: Request, res: Response) =>
+            controller().createConversation(this.handler(req, res, "aiCreateConversation")));
+        this.describe("post", `${base}/conversations`, {
+            summary: "A new empty conversation of mine (a chat that starts with a file)",
+            description: "3.1.9: add its attachments, then ask with POST /ai/chat and its conversation_id. title: \"Conversation\" when missing.",
+            body: { type: "object", properties: { title: { type: "string", maxLength: 200 } } },
+            example: { title: "supplier-contract.pdf" },
+        });
+
+        this.router.get(`${base}/conversations/:id/attachments`, limit, (req: Request, res: Response) =>
+            controller().listAttachments(this.handler(req, res, "aiListAttachments")));
+        this.describe("get", `${base}/conversations/:id/attachments`, {
+            summary: "The attachments of one of my conversations, the newest first",
+            description: "3.1.9: each one says its status (queued, indexing, indexed, failed): a question reads it once it is indexed. Empty without the module rag.",
+        });
+
+        this.router.post(`${base}/conversations/:id/attachments`, limit, (req: Request, res: Response) =>
+            controller().addAttachment(this.handler(req, res, "aiAddAttachment")));
+        this.describe("post", `${base}/conversations/:id/attachments`, {
+            summary: "Attach a file to one of my conversations (only that conversation reads it, and it goes with it)",
+            description: "3.1.9: a text with its name (source, text) or a finished text extraction of the module uploads (extraction_id). It is "
+                + "indexed by the queue (status queued, then indexed); every question of the conversation reads it, with or without sources. "
+                + "It never counts in the limits of the sources. 409 past AI.CHAT.MAX_ATTACHMENTS or without the module rag; 404 for a "
+                + "conversation that is not mine.",
+            body: {
+                type: "object",
+                properties: {
+                    source: { type: "string", minLength: 1, maxLength: 350, description: "The name of the file" },
+                    text: { type: "string", minLength: 1, description: "Its text (at most AI.LIMITS.MAX_DOCUMENT_CHARS)" },
+                    extraction_id: { type: "integer", minimum: 1, description: "Instead of source and text: a finished text extraction" },
+                    title: { type: "string", maxLength: 250 },
+                },
+            },
+            example: { source: "supplier-contract.pdf", text: "Late deliveries pay a penalty of 2% per day." },
+        });
+
+        this.router.delete(`${base}/conversations/:id/attachments/:attachmentId`, limit, (req: Request, res: Response) =>
+            controller().removeAttachment(this.handler(req, res, "aiRemoveAttachment")));
+        this.describe("delete", `${base}/conversations/:id/attachments/:attachmentId`, {
+            noBody: true,
+            summary: "Remove an attachment of one of my conversations, for good",
+            description: "3.1.9: its text, chunks and vectors are deleted; the answers that cited it keep their citations.",
+        });
+
+        this.router.post(`${base}/conversations/:id/attachments/:attachmentId/save`, limit, (req: Request, res: Response) =>
+            controller().saveAttachment(this.handler(req, res, "aiSaveAttachment")));
+        this.describe("post", `${base}/conversations/:id/attachments/:attachmentId/save`, {
+            noBody: true,
+            summary: "Move an attachment to the sources of my space",
+            description: "3.1.9: it becomes a source (or a new version of the source with its name), is indexed again and leaves the "
+                + "conversation. Inside the limits of the plan (402 with reason rag_limit) and, in a company, with the permission "
+                + "rag.manage (403). changed false: the sources already had that text.",
         });
 
         this.router.get(`${base}/margins`, limit, (req: Request, res: Response) =>

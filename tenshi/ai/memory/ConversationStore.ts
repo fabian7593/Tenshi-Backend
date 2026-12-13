@@ -39,6 +39,8 @@ export interface StoredMessageInput {
     kind?: AiMessageKind;
     /** The run of agents it belongs to */
     runId?: string | null;
+    /** 3.1.9: the citations of an answer that read sources or attachments (kept as JSON, as the API answers them) */
+    citations?: unknown[] | null;
 }
 
 /** The kinds a model receives as the history of a chat. */
@@ -90,6 +92,7 @@ export class ConversationStore {
                 input_tokens: entry.usage?.inputTokens ?? 0,
                 output_tokens: entry.usage?.outputTokens ?? 0,
                 model: entry.model ? entry.model.slice(0, 150) : null,
+                citations: entry.citations ? JSON.stringify(entry.citations) : null,
             }));
         }
         await this.conversations.ready();

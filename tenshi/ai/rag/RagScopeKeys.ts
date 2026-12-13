@@ -1,4 +1,4 @@
-import { documentKeyOf, documentSpaceOf } from "tenshi/ai/rag/RagSpace";
+import { documentKeyOf, documentSpaceOf, isConversationSpace } from "tenshi/ai/rag/RagSpace";
 
 /*
     3.1.8: every document of the RAG keeps its space (RagSpace.ts), and its chunks (and their vectors) are searched
@@ -48,7 +48,9 @@ export async function realignRagSpacesWith(run: RunSql, multi: boolean, document
         if (rows.length === 0) break;
         for (const row of rows) {
             afterId = Number(row.id);
-            const space = documentSpaceOf({ tenant_id: row.tenant_id ?? null, user_id: row.user_id ?? null }, multi);
+            // 3.1.9: an attachment stays in its conversation (only its key follows the organization)
+            const space = isConversationSpace(String(row.space)) ? String(row.space)
+                : documentSpaceOf({ tenant_id: row.tenant_id ?? null, user_id: row.user_id ?? null }, multi);
             const key = documentKeyOf(row.tenant_id ?? null, space, String(row.collection), String(row.source));
             // Another document has that key: keep the old one (see the top)
             const newKey = key === row.document_key || taken.has(key) ? String(row.document_key) : key;

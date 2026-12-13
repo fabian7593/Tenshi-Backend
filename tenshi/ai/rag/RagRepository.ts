@@ -91,6 +91,26 @@ export class RagDocumentRepository extends GenericRepository {
         await this.getRepository().update({ id, ...this.tenantWhere() }, fields);
     }
 
+    /** 3.1.9: the ids of every document of [space] (deleted or not) of the organization of the request. */
+    async idsInSpace(space: string): Promise<number[]> {
+        await this.ready();
+        const rows = await this.getRepository().find({ select: { id: true } as any, where: { space, ...this.tenantWhere() } as any });
+        return rows.map((row: any) => Number(row.id));
+    }
+
+    /** 3.1.9: how many documents [space] keeps (not deleted). */
+    async countInSpace(space: string): Promise<number> {
+        await this.ready();
+        return await this.getRepository().count({ where: { space, is_deleted: false, ...this.tenantWhere() } as any });
+    }
+
+    /** 3.1.9: deletes the documents [ids] for good (their chunks, vectors and versions go first). */
+    async removeIds(ids: number[]): Promise<void> {
+        if (ids.length === 0) return;
+        await this.ready();
+        await this.getRepository().delete({ id: In(ids), ...this.tenantWhere() } as any);
+    }
+
     /** Saves a new or changed document (the organization of the request is written in a new one). */
     async store(document: RagDocument): Promise<RagDocument> {
         await this.ready();
@@ -109,6 +129,13 @@ export class RagDocumentVersionRepository extends GenericRepository {
     async add(version: Pick<RagDocumentVersion, "document_id" | "revision" | "title" | "content_hash" | "char_count" | "uploaded_by">): Promise<void> {
         await this.ready();
         await this.getRepository().save(Object.assign(new RagDocumentVersion(), { ...version, tenant_id: this.tenantWhere()?.tenant_id ?? null }));
+    }
+
+    /** 3.1.9: deletes every version of the documents [documentIds]. */
+    async removeOf(documentIds: number[]): Promise<void> {
+        if (documentIds.length === 0) return;
+        await this.ready();
+        await this.getRepository().delete({ document_id: In(documentIds), ...this.tenantWhere() } as any);
     }
 
     /** The versions of a document, the newest first. */

@@ -6,23 +6,20 @@ import { ConstFunctions, ConstHTTPRequest, ConstMessagesJson, ConstStatusJson } 
 import { idParam, pageOf, paginationOf, textQuery } from "@TenshiJS/helpers/RequestParams";
 import { recordAudit } from "@TenshiJS/audit/AuditRecorder";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
-import { RagError, ragService } from "@TenshiJS/ai/rag/RagService";
-import { spaceKeyOf } from "@TenshiJS/ai/rag/RagSpace";
-import { creditOwnerOf } from "@TenshiJS/credits/CreditOwner";
-import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
+import { ragService } from "@TenshiJS/ai/rag/RagService";
+import { assertManagesSources, sharingAgencyOfRequest, spaceOfUser } from "@TenshiJS/ai/rag/RagAccess";
+import { assertSourceRoom, sourceLimitsOf } from "@TenshiJS/ai/rag/RagLimits";
 import { isMultiTenant } from "@TenshiJS/tenancy/Tenancy";
 import { currentOrganizationId } from "@TenshiJS/tenancy/TenantContext";
 import { RAG_RULES } from "@TenshiJS/builtin/rag/utils/RagErrorRules";
-import { RAG_MANAGE_PERMISSION } from "@TenshiJS/builtin/rag/utils/RagPermissions";
 import {
     answerToResponse, collectionOf, documentToResponse, hitToResponse, RAG_DOCUMENT_STATES, readDocumentInput, readQueryInput, readShareInput,
     versionToResponse,
 } from "@TenshiJS/builtin/rag/dtos/RagDTO";
 
-/** The status of the answer of each refusal of the RAG. */
 /** 3.1.8: the space of the request, the owner of its wallet of credits: the person (single mode) or the active organization. */
 function spaceOf(viewer: RequestViewer): string {
-    return spaceKeyOf(creditOwnerOf(viewer.userId));
+    return spaceOfUser(viewer.userId);
 }
 
 /**
@@ -36,17 +33,13 @@ function readerSpaceOf(viewer: RequestViewer): string | null {
 }
 
 /** Multi-tenant: adding, replacing or deleting a source of the organization needs rag.manage too (403). */
-async function assertManages(viewer: RequestViewer): Promise<void> {
-    if (!isMultiTenant()) return;
-    const organizationId = currentOrganizationId();
-    if (!(await getPermissionService().check(viewer.role, RAG_MANAGE_PERMISSION, organizationId)).allowed) {
-        throw new RagError("FORBIDDEN", `Changing the sources of the company needs the permission ${RAG_MANAGE_PERMISSION}`);
-    }
+function assertManages(viewer: RequestViewer): Promise<void> {
+    return assertManagesSources(viewer.role);
 }
 
 /** The agency whose shared sources the request reads too (a client workspace it still owns), else null. */
-async function agencyOfRequest(): Promise<string | null> {
-    return isMultiTenant() ? ragService().sharingAgencyOf(currentOrganizationId()) : null;
+function agencyOfRequest(): Promise<string | null> {
+    return sharingAgencyOfRequest();
 }
 
 /*
@@ -67,9 +60,11 @@ export default class RagController extends ActionController {
             await assertManages(viewer);
             const input = readDocumentInput(reqHandler.getRequest().body, config.AI);
             const scope = { space: spaceOf(viewer), collection: input.collection };
+            // 3.1.9: the limits of the sources of the plan (402 rag_limit)
+            const checkRoom = (change: { newDocument: boolean; chars: number }) => assertSourceRoom(viewer.userId, scope.space, change);
             const result = input.extractionId !== null
-                ? await ragService().ingestExtraction(scope, viewer.userId, input.extractionId, input.title)
-                : await ragService().ingest({ scope, source: input.source!, text: input.text!, title: input.title, uploadedBy: viewer.userId });
+                ? await ragService().ingestExtraction(scope, viewer.userId, input.extractionId, input.title, checkRoom)
+                : await ragService().ingest({ scope, source: input.source!, text: input.text!, title: input.title, uploadedBy: viewer.userId, checkRoom });
             if (result.changed) {
                 await recordAudit({
                     action: "rag_document.ingested", entity: "rag_document", entityId: String(result.document.id),
@@ -165,6 +160,19 @@ export default class RagController extends ActionController {
                 changes: { source: document.source, collection: document.collection }, context: eventContextOf(reqHandler.getResponse()),
             });
             return httpExec.successAction(documentToResponse({ ...document, is_deleted: true, chunk_count: 0 }), ConstHTTPRequest.DELETE_SUCCESS);
+        });
+    }
+
+    /** GET /rag/limits?chars=: 3.1.9, the sources of my space against my plan, the limits of one file, and what indexing [chars] costs */
+    async limits(reqHandler: RequestHandler): Promise<any> {
+        return this.run(reqHandler, ConstFunctions.GET_ALL, async ({ viewer, httpExec }) => {
+            const raw = reqHandler.getRequest().query.chars;
+            const chars = raw === undefined || raw === "" ? null : Number(raw);
+            if (chars !== null && (!Number.isInteger(chars) || chars < 0 || chars > config.AI.LIMITS.MAX_DOCUMENT_CHARS)) {
+                return httpExec.dynamicErrorMessageDirectly(ConstStatusJson.VALIDATIONS,
+                    `chars must be an integer between 0 and ${config.AI.LIMITS.MAX_DOCUMENT_CHARS}`);
+            }
+            return httpExec.successAction(await sourceLimitsOf(viewer.userId, spaceOf(viewer), chars), ConstHTTPRequest.GET_ALL_SUCCESS);
         });
     }
 

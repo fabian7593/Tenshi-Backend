@@ -5,7 +5,9 @@ import { conversationRowToResponse, conversationToResponse, marginReportToRespon
 import { nextDay, parseDay, UsageScope, UsageSummaryQuery } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { getMarginService } from "@TenshiJS/ai/margin/MarginService";
-import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
+import { isModuleActive, isModuleLoaded } from "@TenshiJS/modules/ModuleRegistry";
+import { ragService } from "@TenshiJS/ai/rag/RagService";
+import { conversationSpaceOf } from "@TenshiJS/ai/rag/RagSpace";
 
 /*
     Reads what the AI routes saved: conversations (with the runs of agents in them) and usage.
@@ -59,7 +61,7 @@ export class AIRecordsService {
     }
 
     /**
-     * 3.1.7: deletes one of my conversations and its messages for good (only its owner). While a run of agents
+     * 3.1.7: deletes one of my conversations, its messages and (3.1.9) its attachments for good (only its owner). While a run of agents
      * still works in it (queued, running or paused) it answers 409: close or cancel the run first.
      */
     async deleteConversation(viewer: AIViewer, id: string) {
@@ -68,6 +70,8 @@ export class AIRecordsService {
         if (await store.activeRuns(conversation.id) > 0) {
             throw AIRequestError.conflict("A run of agents still works in this conversation: close or cancel it first");
         }
+        // 3.1.9: its attachments go with it, for good (also with the module rag off, while its tables exist)
+        if (isModuleLoaded("rag")) await ragService().purgeSpace(conversationSpaceOf(conversation.id));
         await store.remove(conversation.id);
         return { id: conversation.id, deleted: true };
     }

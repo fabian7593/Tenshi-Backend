@@ -66,7 +66,7 @@ const MAX_TERMS = 16;
 const EXCERPT_CHARS = 200;
 
 /** A refusal with the words of the API (the routes map the code to a status). */
-export class RagError extends RuleError<"NOT_FOUND" | "NOT_READY" | "UNAVAILABLE" | "FORBIDDEN" | "NOT_AGENCY"> {}
+export class RagError extends RuleError<"NOT_FOUND" | "NOT_READY" | "UNAVAILABLE" | "FORBIDDEN" | "NOT_AGENCY" | "LIMIT_REACHED"> {}
 
 export interface IngestInput {
     scope: RagScope;
@@ -77,6 +77,11 @@ export interface IngestInput {
     uploadedBy?: string | null;
     /** The text extraction it came from (set by ingestExtraction) */
     extractionId?: number | null;
+    /**
+     * 3.1.9: refuses the change when the plan has no room for it (the limits of the sources, RagLimits.ts). It runs
+     * inside the transaction, once the document of the key is known; the attachments of a conversation do not pass it.
+     */
+    checkRoom?: (change: { newDocument: boolean; chars: number }) => Promise<void>;
 }
 
 export interface IngestResult {
@@ -96,6 +101,17 @@ export interface RagCitation {
     excerpt: string;
     /** 3.1.8: a source the agency shares with this client workspace */
     fromAgency?: boolean;
+    /** 3.1.9: an attachment of the conversation */
+    attachment?: boolean;
+}
+
+/** 3.1.9: one place a search reads: a scope of the request, the sources an agency shares, or the attachments of a conversation. */
+export interface RagSearchPart {
+    scope: RagScope;
+    /** The agency that shares the sources of this part (they are read in the agency, only the shared ones) */
+    agencyId?: string | null;
+    /** The attachments of a conversation */
+    attachment?: boolean;
 }
 
 export interface RagSearchResult {
@@ -121,6 +137,12 @@ export interface IngestPayload {
     documentId: number;
     revision: number;
     tenantId: string | null;
+}
+
+/** The citation [n] of an answer, for the chunk [hit]. */
+export function citationOf(n: number, hit: RagHit): RagCitation {
+    return { n, documentId: hit.documentId, source: hit.source, title: hit.title, chunkIndex: hit.chunkIndex,
+             excerpt: hit.content.slice(0, EXCERPT_CHARS), fromAgency: hit.fromAgency === true, attachment: hit.attachment === true };
 }
 
 /** The sha256 of a text (hex). */
@@ -169,6 +191,8 @@ export class RagService {
                 return { document: existing, changed: false };
             }
 
+            const alive = existing !== null && !existing.is_deleted;
+            if (input.checkRoom) await input.checkRoom({ newDocument: !alive, chars: input.text.length - (alive ? existing!.char_count : 0) });
             const uploadedBy = input.uploadedBy === undefined ? defaultUploaderOf(input.scope.space) : input.uploadedBy;
             const document = existing ?? Object.assign(new RagDocument(), {
                 document_key: key, space: input.scope.space, collection: input.scope.collection, source: input.source, revision: 0,
@@ -190,7 +214,8 @@ export class RagService {
     }
 
     /** Ingests the text of a finished extraction of [userId] (module uploads), as a version added by [userId]. */
-    async ingestExtraction(scope: RagScope, userId: string, extractionId: number, title: string | null = null): Promise<IngestResult> {
+    async ingestExtraction(scope: RagScope, userId: string, extractionId: number, title: string | null = null,
+                           checkRoom?: IngestInput["checkRoom"]): Promise<IngestResult> {
         if (!isModuleActive("uploads")) {
             throw new RagError("UNAVAILABLE", "The text extractions need the module uploads (MODULES.uploads)");
         }
@@ -199,7 +224,7 @@ export class RagService {
         if (extraction.status !== "completed" || !extraction.text) {
             throw new RagError("NOT_READY", "The text is not extracted yet");
         }
-        return this.ingest({ scope, source: extraction.source_name, text: extraction.text, title, extractionId: extraction.id, uploadedBy: userId });
+        return this.ingest({ scope, source: extraction.source_name, text: extraction.text, title, extractionId: extraction.id, uploadedBy: userId, checkRoom });
     }
 
     /** The job rag.ingest: splits, embeds and stores the chunks of one revision (an older revision does nothing). */
@@ -275,6 +300,47 @@ export class RagService {
         });
     }
 
+    /** 3.1.9: deletes for good every document of [space] (the attachments of a conversation), with their chunks, vectors and versions. */
+    async purgeSpace(space: string): Promise<number> {
+        return withTransaction(async () => {
+            const ids = await this.documents.idsInSpace(space);
+            for (const id of ids) await this.removeChunks(id);
+            await this.versions.removeOf(ids);
+            await this.documents.removeIds(ids);
+            return ids.length;
+        });
+    }
+
+    /** 3.1.9: deletes for good one document of [space] (an attachment), with its chunks, vectors and versions. */
+    async purgeDocument(space: string, id: number): Promise<RagDocument> {
+        return withTransaction(async () => {
+            const document = await this.documents.findVisible(id, space);
+            if (document === null) throw new RagError("NOT_FOUND", "Document not found");
+            await this.removeChunks(document.id);
+            await this.versions.removeOf([document.id]);
+            await this.documents.removeIds([document.id]);
+            return document;
+        });
+    }
+
+    /** 3.1.9: how many documents [space] keeps. */
+    countInSpace(space: string): Promise<number> {
+        return this.documents.countInSpace(space);
+    }
+
+    /**
+     * 3.1.9: moves the document [id] of [fromSpace] (an attachment) to [target] (the sources): it is added there as a new
+     * source, or as a new version of the source with its name (indexed again), and leaves [fromSpace].
+     */
+    async moveTo(fromSpace: string, id: number, target: RagScope, uploadedBy: string, checkRoom?: IngestInput["checkRoom"]): Promise<IngestResult> {
+        const document = await this.documents.findVisible(id, fromSpace);
+        if (document === null) throw new RagError("NOT_FOUND", "Document not found");
+        const result = await this.ingest({ scope: target, source: document.source, text: document.content, title: document.title, uploadedBy,
+                                           extractionId: document.extraction_id, checkRoom });
+        await this.purgeDocument(fromSpace, document.id);
+        return result;
+    }
+
     /**
      * A document of [space] (null = any of the organization). In a client workspace of [agencyId], a document the
      * agency shares is found too (fromAgency: read only).
@@ -336,20 +402,38 @@ export class RagService {
      * hits say fromAgency.
      */
     async search(scope: RagScope, query: string, k: number, context: AICallContext, agencyId: string | null = null): Promise<RagSearchResult> {
+        const parts: RagSearchPart[] = [{ scope }];
+        if (agencyId !== null) parts.push({ scope: { space: `${ORGANIZATION_SPACE_PREFIX}${agencyId}`, collection: scope.collection }, agencyId });
+        return this.searchParts(parts, query, k, context);
+    }
+
+    /**
+     * 3.1.9: the [k] chunks most related to [query] among [parts] (the sources of the request, the ones an agency shares,
+     * the attachments of a conversation), each part ranked the same way, so their scores compare.
+     */
+    async searchParts(parts: RagSearchPart[], query: string, k: number, context: AICallContext): Promise<RagSearchResult> {
         const candidates = Math.min(MAX_CANDIDATES, k * CANDIDATES_PER_HIT);
         const terms = keywordTerms(query, MAX_TERMS);
         // Only the vectors of the active model (and its dimensions): a re-indexing never mixes two models
         const embedder = isEmbeddingsActive() ? activeEmbedder() : null;
+        const mode: RagSearchMode = embedder === null ? "keywords" : "hybrid";
+        if (parts.length === 0) return { hits: [], mode };
         const vector = embedder === null ? null : (await embedder.embed([query], "query", context))[0];
         const wanted = { terms, candidates, embedder, vector };
-        const mode: RagSearchMode = embedder === null ? "keywords" : "hybrid";
-        const own = await this.rank(scopeKeyOf(scope), wanted, false);
-        if (agencyId === null) return { hits: own.slice(0, k), mode };
-        const agencyScope = scopeKeyOf({ space: `${ORGANIZATION_SPACE_PREFIX}${agencyId}`, collection: scope.collection });
-        const shared = await runWithTenant(agencyId, () => this.rank(agencyScope, wanted, true));
-        // The same ranking on both sides (FULLTEXT relevance, or RRF): the scores compare
-        const hits = [...own, ...shared.map(hit => ({ ...hit, fromAgency: true }))].sort((a, b) => b.score - a.score);
-        return { hits: hits.slice(0, k), mode };
+        const hits: RagHit[] = [];
+        for (const part of parts) {
+            const scopeKey = scopeKeyOf(part.scope);
+            if (part.agencyId) {
+                const agencyId = part.agencyId;
+                const shared = await runWithTenant(agencyId, () => this.rank(scopeKey, wanted, true));
+                hits.push(...shared.map(hit => ({ ...hit, fromAgency: true })));
+            } else {
+                const found = await this.rank(scopeKey, wanted, false);
+                hits.push(...(part.attachment ? found.map(hit => ({ ...hit, attachment: true })) : found));
+            }
+        }
+        // The same ranking in every part (FULLTEXT relevance, or RRF): the scores compare (a stable sort keeps the order of ties)
+        return { hits: hits.sort((a, b) => b.score - a.score).slice(0, k), mode };
     }
 
     /** The chunks of one scope, by keywords or by keywords and vectors (in the organization of the context). */
@@ -387,11 +471,7 @@ export class RagService {
         const answer = cited.length === 0 && this.settings().REQUIRE_CITATIONS ? UNCONFIRMED_ANSWER : result.text;
         return {
             answer,
-            citations: cited.map(n => {
-                const hit = found.hits[n - 1];
-                return { n, documentId: hit.documentId, source: hit.source, title: hit.title, chunkIndex: hit.chunkIndex,
-                         excerpt: hit.content.slice(0, EXCERPT_CHARS), fromAgency: hit.fromAgency === true };
-            }),
+            citations: cited.map(n => citationOf(n, found.hits[n - 1])),
             grounded: cited.length > 0,
             hits: found.hits,
             mode: found.mode,

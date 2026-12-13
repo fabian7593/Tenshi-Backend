@@ -9,7 +9,10 @@ import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { AIError } from "@TenshiJS/ai/AIErrors";
 import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { AIViewer } from "@TenshiJS/ai/memory/ConversationStore";
-import { readChatInput, readContinueInput, readConversationTitle, readEmbedInput, readRunStartInput, readUsageSummaryQuery, requiredText, ChatInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
+import { readAttachmentInput, readChatInput, readContinueInput, readConversationTitle, readEmbedInput, readNewConversationTitle, readRunStartInput, readUsageSummaryQuery, requiredText, ChatInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
+import { attachmentToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
+import { AIAttachmentsService } from "@TenshiJS/builtin/ai/services/AIAttachmentsService";
+import { recordAudit } from "@TenshiJS/audit/AuditRecorder";
 import { textQuery } from "@TenshiJS/helpers/RequestParams";
 import { AIChatService } from "@TenshiJS/builtin/ai/services/AIChatService";
 import { AIBasicService } from "@TenshiJS/builtin/ai/services/AIBasicService";
@@ -58,11 +61,19 @@ async function usageReaderOf(jwtData: JWTObject | null): Promise<UsageReader> {
     return { userId: viewer.userId, isPlatform: viewer.isAdmin, organizationId, canReadOrganization };
 }
 
+/** 3.1.9: the :attachmentId of the path (one that is not a whole number is not found). */
+function attachmentIdOf(reqHandler: RequestHandler): number {
+    const id = Number(reqHandler.getRequest().params.attachmentId);
+    if (!Number.isInteger(id) || id < 1) throw AIRequestError.notFound("Attachment");
+    return id;
+}
+
 export default class AIController extends GenericController {
     private readonly chatService = new AIChatService();
     private readonly basicService = new AIBasicService();
     private readonly runService = new AIRunService();
     private readonly recordsService = new AIRecordsService();
+    private readonly attachmentsService = new AIAttachmentsService();
 
     constructor() {
         super(AiConversation);
@@ -263,6 +274,48 @@ export default class AIController extends GenericController {
         return this.withRole(reqHandler, ConstFunctions.UPDATE,
             (viewer, id) => this.recordsService.renameConversation(viewer, id, readConversationTitle(reqHandler.getRequest().body)),
             ConstHTTPRequest.UPDATE_SUCCESS);
+    }
+
+    /** POST /ai/conversations { title? } (3.1.9: a new empty conversation, for a chat that starts with a file) */
+    async createConversation(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.CREATE,
+            viewer => this.attachmentsService.createConversation(viewer, readNewConversationTitle(reqHandler.getRequest().body)),
+            ConstHTTPRequest.INSERT_SUCCESS);
+    }
+
+    /** GET /ai/conversations/:id/attachments (3.1.9: only its owner) */
+    async listAttachments(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_BY_ID, (viewer, id) => this.attachmentsService.list(viewer, id));
+    }
+
+    /** POST /ai/conversations/:id/attachments { source, text } | { extraction_id }, title? (3.1.9) */
+    async addAttachment(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.CREATE,
+            (viewer, id) => this.attachmentsService.add(viewer, id, readAttachmentInput(reqHandler.getRequest().body, config.AI)),
+            ConstHTTPRequest.INSERT_SUCCESS);
+    }
+
+    /** DELETE /ai/conversations/:id/attachments/:attachmentId (3.1.9: for good) */
+    async removeAttachment(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.DELETE,
+            (viewer, id) => this.attachmentsService.remove(viewer, id, attachmentIdOf(reqHandler)), ConstHTTPRequest.DELETE_SUCCESS);
+    }
+
+    /** POST /ai/conversations/:id/attachments/:attachmentId/save (3.1.9: moves it to the sources of my space) */
+    async saveAttachment(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.CREATE, async (viewer, id) => {
+            const result = await this.attachmentsService.save(viewer, id, attachmentIdOf(reqHandler));
+            const document = result.document;
+            if (result.changed) {
+                await recordAudit({
+                    action: "rag_document.ingested", entity: "rag_document", entityId: String(document.id),
+                    changes: { source: document.source, collection: document.collection, revision: document.revision, char_count: document.char_count,
+                               from_conversation: id },
+                    context: eventContextOf(reqHandler.getResponse()),
+                });
+            }
+            return { ...attachmentToResponse(document), collection: document.collection, revision: document.revision, changed: result.changed };
+        }, ConstHTTPRequest.INSERT_SUCCESS);
     }
 
     /** DELETE /ai/conversations/:id (3.1.7: only its owner; for good, with its messages) */

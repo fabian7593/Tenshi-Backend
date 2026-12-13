@@ -175,7 +175,7 @@ describe('AI configuration', () => {
         // REQUIRE_CITATIONS (an answer without a citation is not given as a fact)
         expect(config.AI.RAG).toEqual({ CHUNK_SIZE: 800, CHUNK_OVERLAP: 100, TOP_K: 4, RRF_K: 60, REQUIRE_CITATIONS: true });
         // The chat keeps only its history size (its system prompt is the prompt ai.chat)
-        expect(config.AI.CHAT).toEqual({ HISTORY_MESSAGES: 20 });
+        expect(config.AI.CHAT).toEqual({ HISTORY_MESSAGES: 20, MAX_ATTACHMENTS: 5 });
         expect(config.AI.PROMPTS).toEqual({ SEED_DIRS: ['src/prompts'], CACHE_SECONDS: 30 });
         expect(config.AI.EVALS).toEqual({ DIR: 'evals', MIN_CASES: 10, BOOTSTRAP_SAMPLES: 1000, CONFIDENCE: 0.95, SEED: 42 });
         expect(config.AI.GUARDRAILS.ENABLED).toBe(true);

@@ -49,6 +49,10 @@ export class AiMessage {
   @Column({ type: "varchar", length: 150, nullable: true, default: null })
   model: string | null;
 
+  /** 3.1.9: the citations of an answer that read sources or attachments (JSON, as the API answers them); null otherwise */
+  @Column({ type: "text", nullable: true, default: null })
+  citations: string | null;
+
   @Column({ type: "datetime", default: () => "CURRENT_TIMESTAMP" })
   created_date: Date;
 }

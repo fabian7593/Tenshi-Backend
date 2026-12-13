@@ -8,6 +8,8 @@ import { parseDetail } from "@TenshiJS/ai/agents/AgentRunService";
 import { AiRun } from "@TenshiJS/ai/entities/AiRun";
 import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { AiMessage } from "@TenshiJS/ai/entities/AiMessage";
+import type { RagCitation } from "@TenshiJS/ai/rag/RagService";
+import type { RagDocument } from "@TenshiJS/entity/RagDocument";
 import { AiUsage } from "@TenshiJS/ai/entities/AiUsage";
 import { UsageSummaryRow, UsageTotals } from "@TenshiJS/ai/usage/UsageRepository";
 import { MarginReport } from "@TenshiJS/ai/margin/MarginService";
@@ -93,6 +95,47 @@ export function conversationRowToResponse(conversation: AiConversation) {
     };
 }
 
+/** The citations kept with a message (an empty list when it has none, or when the text is not a list). */
+function citationsOf(stored: string | null | undefined): unknown[] {
+    if (!stored) return [];
+    try {
+        const parsed = JSON.parse(stored);
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+}
+
+/** 3.1.9: an attachment of a conversation (a document of the RAG in the space of the conversation). */
+export function attachmentToResponse(document: RagDocument) {
+    return {
+        id: document.id,
+        source: document.source,
+        title: document.title,
+        status: document.status,
+        char_count: document.char_count,
+        chunk_count: document.chunk_count,
+        error_message: document.error_message,
+        extraction_id: document.extraction_id,
+        indexed_date: document.indexed_date,
+        created_date: document.created_date,
+    };
+}
+
+/** 3.1.9: a citation of the chat as the API answers it (the same fields as POST /rag/ask). */
+export function chatCitationToResponse(citation: RagCitation) {
+    return {
+        n: citation.n,
+        document_id: citation.documentId,
+        source: citation.source,
+        title: citation.title,
+        chunk_index: citation.chunkIndex,
+        excerpt: citation.excerpt,
+        from_agency: citation.fromAgency === true,
+        attachment: citation.attachment === true,
+    };
+}
+
 export function conversationToResponse(conversation: AiConversation, messages: AiMessage[]) {
     return {
         id: conversation.id,
@@ -106,6 +149,8 @@ export function conversationToResponse(conversation: AiConversation, messages: A
             run_id: message.run_id,
             content: message.content,
             model: message.model,
+            // 3.1.9: the citations of an answer that read sources or attachments
+            citations: citationsOf(message.citations),
             created_date: message.created_date,
         })),
     };

@@ -1449,13 +1449,18 @@ export class TenshiClient {
     }
 
     /** Chat with the assistant, with the memory of a conversation */
-    postAiChat(options: { body: { message: string; conversation_id: string; stream: boolean; tier: string } }): Promise<ApiEnvelope<unknown>> {
+    postAiChat(options: { body: { message: string; conversation_id: string; stream: boolean; tier: string; sources: boolean } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/chat", options);
     }
 
     /** My conversations, the last used first */
     getAiConversations(options?: { query?: { q?: string; page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/conversations", options);
+    }
+
+    /** A new empty conversation of mine (a chat that starts with a file) */
+    postAiConversations(options: { body: { title: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/ai/conversations", options);
     }
 
     /** One of my conversations and its messages (another one answers 404) */
@@ -1471,6 +1476,26 @@ export class TenshiClient {
     /** Delete one of my conversations for good, with its messages */
     deleteAiConversationsById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("DELETE", "/ai/conversations/{id}", options);
+    }
+
+    /** The attachments of one of my conversations, the newest first */
+    getAiConversationsByIdAttachments(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/conversations/{id}/attachments", options);
+    }
+
+    /** Attach a file to one of my conversations (only that conversation reads it, and it goes with it) */
+    postAiConversationsByIdAttachments(options: { params: { id: string }; body: { source: string; text: string; extraction_id: number; title: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/ai/conversations/{id}/attachments", options);
+    }
+
+    /** Remove an attachment of one of my conversations, for good */
+    deleteAiConversationsByIdAttachmentsByAttachmentId(options: { params: { id: string; attachmentId: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("DELETE", "/ai/conversations/{id}/attachments/{attachmentId}", options);
+    }
+
+    /** Move an attachment to the sources of my space */
+    postAiConversationsByIdAttachmentsByAttachmentIdSave(options: { params: { id: string; attachmentId: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("POST", "/ai/conversations/{id}/attachments/{attachmentId}/save", options);
     }
 
     /** The embeddings of a list of texts */
@@ -2931,6 +2956,11 @@ export class TenshiClient {
     /** Who added each version of a source and when, the newest first */
     getRagDocumentsByIdVersions(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/rag/documents/{id}/versions", options);
+    }
+
+    /** Before an upload: my sources against my plan, the limits of one file, and what indexing a text costs */
+    getRagLimits(options?: { query?: { chars?: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/rag/limits", options);
     }
 
     /** The chunks of my documents most related to a query (no model answers) */

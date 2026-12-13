@@ -655,6 +655,7 @@ See [AI and agents](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 | `AI.LIMITS.MAX_OUTPUT_TOKENS` | number | `4096` | live | — | The most `max_tokens` one call may ask for (a bigger value is lowered to it). |
 | `AI.LIMITS.MAX_MESSAGES` | number | `200` | live | — | The most messages of one request. |
 | `AI.CHAT.HISTORY_MESSAGES` | number | `20` (`0` allowed) | live | — | Earlier messages sent to the model by the example chat. Its system prompt is the prompt `ai.chat` of the registry. |
+| `AI.CHAT.MAX_ATTACHMENTS` | number | `5` (`0` allowed) | live | — | 3.1.9: the files one conversation keeps at a time (module `rag`); one more answers `409`. `0` turns the attachments off. |
 
 **Agents** (resumable runs: jobs of the durable queue)
 

@@ -290,6 +290,25 @@ curl -X PATCH https://api.example.com/rag/documents/42 \
 | Que una agencia les dé a todos sus clientes los mismos documentos base (una guía de estilo, los términos) | Agencia: comparte esas fuentes; cada cliente agrega las suyas encima. |
 | Que un cliente no vea un borrador de la agencia | No lo compartas, o deja de compartirlo: termina al instante. |
 
+**Límites de las fuentes (3.1.9).** Un plan dice cuánto guarda un espacio, con dos límites de plan que edita quien administra los planes:
+
+| Límite de plan | Qué cuenta | Al pasarlo |
+|---|---|---|
+| `rag.documents` | Las fuentes del espacio (no borradas) | `402` con `reason: "rag_limit"`, `metric`, `limit`, `used`, `plan`, `upgrade_available` |
+| `rag.storage_mb` | El texto que guardan, en MB (1 MB = 1 048 576 caracteres) | lo mismo |
+
+- Un plan sin alguno de ellos no tiene ese límite; sin el módulo `billing` no hay ninguno. Se revisan al agregar o reemplazar una fuente (un reemplazo que no crece siempre pasa). Un plan con un límite menor no borra nada: solo frena las fuentes nuevas hasta que quepan.
+- Los dos cuentan lo que existe ahora, en los dos modos, así que `GET /me/usage` los muestra tal como están.
+- Los adjuntos de una conversación nunca cuentan (mira [ai-and-agents](ai-and-agents.md), 3.1.9). Un archivo lo limita `uploads.max_file_mb` y el texto de un documento `AI.LIMITS.MAX_DOCUMENT_CHARS`.
+- `GET /rag/limits?chars=12000` muestra todo **antes** de subir: `documents` y `storage_mb` (`used`, `limit`), `max_file_mb`, `max_document_chars` e `index_credits`, más o menos cuántos créditos cuesta indexar ese texto (`0` con embeddings locales).
+
+**¿Cuál elijo? (límites de las fuentes)**
+
+| Tu SaaS | Pon | Por qué |
+|---|---|---|
+| Plan gratis para probar | `rag.documents` 5, `rag.storage_mb` 1 | alcanza para ver respuestas con citas, no para reemplazar un plan de pago |
+| Planes de pago | sube los dos con el precio | el texto guardado y sus vectores son lo que te cuestan las fuentes |
+| Un solo plan, pocos clientes | sin límite | nada que explicar; `AI.LIMITS.MAX_DOCUMENT_CHARS` igual limita un documento |
 **Configuración** (ver [CONFIGURATION.md](../CONFIGURATION.md)): `MODULES.vector`, `MODULES.embeddings` (apagado por defecto; depende de `vector` y `queue`), `MODULES.rag` (activo), `EMBEDDINGS.PROVIDER` (`local`), `EMBEDDINGS.BATCH_SIZE` (32), `EMBEDDINGS.LOCAL.*` (modelo, ruta, 384 dimensiones, 128 tokens), `VECTOR.DIMENSIONS` (384), `AI.RAG.*` y `MATCHER.PROFILES.<name>.EMBEDDINGS|KEYWORDS.{COVERS, PARTIAL}` para los umbrales del matcher.
 
 **CLI de mantenimiento.** Después de un apagado brusco de MariaDB el índice FULLTEXT puede no encontrar nada aunque las filas estén ahí. `npm run rag:rebuild-fulltext` lo reconstruye (`OPTIMIZE TABLE`), no borra nada e imprime las filas antes y después. Funciona también **con el módulo `ai` apagado** (es mantenimiento de una tabla que existe). Desde la 2.1m el daño se encuentra solo: `npm run doctor` revisa el índice (toma una palabra de cada uno de los chunks más nuevos y busca ese mismo chunk con `MATCH ... AGAINST`; un chunk que no se encuentra por su propia palabra significa que el índice está dañado, aunque los viejos sí se encuentren) e imprime el comando exacto; el servidor escribe el mismo aviso al arrancar sin detenerse; y el setup de jest (`test/support/globalSetupDb.ts`) repara el índice de las **bases de prueba** (integración y e2e, solo las de la configuración de pruebas) cuando está dañado, así que un apagado brusco de la MariaDB de pruebas no rompe `Rag`, `Embeddings` ni `Journey`.

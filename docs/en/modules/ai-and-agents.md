@@ -303,6 +303,45 @@ stopButton.onclick = () => stop.abort();
 | Tidy up without losing anything | `PATCH` with a clear title | it stays in the list and in the export |
 | Remove something private | `DELETE` | it is gone for good, like deleting a chat in ChatGPT; it cannot be restored |
 
+**Sources and attachments in the chat (3.1.9).** With the module `rag`, a question of `POST /ai/chat` can read files:
+
+| Body | What the question reads |
+|---|---|
+| `"sources": true` | The sources of my space ([embeddings-and-rag](embeddings-and-rag.md), 3.1.8), and the ones my agency shares with my client workspace. |
+| (always) | The attachments of the conversation, once they are `indexed`. |
+
+- The model gets the chunks found as numbered sources (prompt `ai.chat.grounded`) and cites them as `[1]`, `[2]`. The answer has `citations` (`n`, `document_id`, `source`, `title`, `chunk_index`, `excerpt`, `from_agency`, `attachment`) and `grounded` (it cited at least one; `null` when it read no source). The citations are kept with the message: `GET /ai/conversations/{id}` shows them again.
+- When nothing is found, the model is **not** called: `finish_reason: "no_sources"`, the answer says it, nothing is stored and nothing more is charged (only the search, free with local embeddings). The screen offers "add a file" or "ask without sources".
+- `sources: true` without the module `rag` answers `400`.
+
+An **attachment** is a file for one moment: only that conversation reads it, it never counts in the limits of the sources, and it is deleted for good with the conversation.
+
+| Route | What it does |
+|---|---|
+| `POST /ai/conversations` `{ "title": "..." }` | A new empty conversation (a chat that starts with a file). |
+| `POST /ai/conversations/{id}/attachments` `{ "source", "text" }` or `{ "extraction_id" }` | Attaches a file (`status: "queued"`, then `"indexed"`). `409` past `AI.CHAT.MAX_ATTACHMENTS` (5) or without the module `rag`. |
+| `GET /ai/conversations/{id}/attachments` | Its attachments with their status. |
+| `DELETE /ai/conversations/{id}/attachments/{attachmentId}` | Removes one for good. |
+| `POST /ai/conversations/{id}/attachments/{attachmentId}/save` | Moves it to the sources of my space (indexed again), inside the limits of the plan (`402 rag_limit`) and, in a company, with `rag.manage` (`403`). |
+
+- Only the owner of the conversation touches its attachments (another one answers `404`). Deleting the conversation deletes them; the privacy export has them, and deleting the account deletes them.
+
+```bash
+# A chat that starts with a contract
+curl -X POST localhost:3000/ai/conversations -H "Authorization: Bearer $TOKEN" -d '{"title":"supplier-contract.pdf"}'
+curl -X POST localhost:3000/ai/conversations/$ID/attachments -H "Authorization: Bearer $TOKEN" \
+  -d '{"source":"supplier-contract.pdf","text":"Late deliveries pay a penalty of 2% per day."}'
+curl -X POST localhost:3000/ai/chat -H "Authorization: Bearer $TOKEN" \
+  -d '{"conversation_id":"'$ID'","message":"What happens if we deliver late?"}'
+```
+
+**Which one do I choose? (where a file goes)**
+
+| The file | Put it | Why |
+|---|---|---|
+| Matters to the whole team for months (price list, policies) | In the sources (`POST /rag/documents`) and ask with `sources: true` | everybody reads it, with versions; it counts in the plan |
+| Matters for one question (a contract you just got) | As an attachment of the conversation | it does not fill the sources of everybody and goes with the chat |
+| Was an attachment and turned out useful for everybody | `.../save` | it moves to the sources with one call, no upload again |
 ## 3. How it works inside
 
 **Layers of one chat call**

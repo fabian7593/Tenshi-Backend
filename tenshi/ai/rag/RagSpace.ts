@@ -11,6 +11,9 @@ import type { CreditOwner } from "tenshi/credits/CreditOwner";
       agency (sub-accounts)  the agency and each client workspace, apart; the agency shares some of its
                              sources, read only, with the client workspaces it still owns (not handed over)
 
+    3.1.9: the attachments of a conversation have the space of that conversation ("conv:<id>"): only the chat of that
+    conversation reads them, they never count in the limits of the sources, and they go with it.
+
     A document keeps its space (rag_documents.space). A move of the platform between single and multi-tenant
     mode gives every document the space of the new mode (documentSpaceOf, RagScopeKeys.ts); rag_documents.user_id
     is only who added its current version.
@@ -18,6 +21,9 @@ import type { CreditOwner } from "tenshi/credits/CreditOwner";
 
 /** The prefix of the space of an organization. */
 export const ORGANIZATION_SPACE_PREFIX = "org:";
+
+/** 3.1.9: the prefix of the space of the attachments of one conversation. */
+export const CONVERSATION_SPACE_PREFIX = "conv:";
 
 /** The space of the system (documents of nobody, ingested by code). */
 export const SYSTEM_SPACE = "*";
@@ -33,9 +39,19 @@ export function isOrganizationSpace(space: string): boolean {
     return space.startsWith(ORGANIZATION_SPACE_PREFIX);
 }
 
+/** 3.1.9: the space of the attachments of the conversation [conversationId]. */
+export function conversationSpaceOf(conversationId: string): string {
+    return `${CONVERSATION_SPACE_PREFIX}${conversationId}`;
+}
+
+/** Whether [space] is the space of the attachments of a conversation. */
+export function isConversationSpace(space: string): boolean {
+    return space.startsWith(CONVERSATION_SPACE_PREFIX);
+}
+
 /** Who added a document of [space] when the caller does not say it: the person of a personal space, else nobody. */
 export function defaultUploaderOf(space: string): string | null {
-    return space === SYSTEM_SPACE || isOrganizationSpace(space) ? null : space;
+    return space === SYSTEM_SPACE || isOrganizationSpace(space) || isConversationSpace(space) ? null : space;
 }
 
 /**

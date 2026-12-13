@@ -56,6 +56,11 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - Each new text of a source is a version: new table `rag_document_versions` and `GET /rag/documents/{id}/versions` (who and when; only the current text is kept).
   - An agency shares a source, read only, with the client workspaces it still owns: `PATCH /rag/documents/{id}` (`shared_with_clients`, audited as `rag_document.sharing_changed`), `GET /rag/shared`, and `from_agency` in documents, hits and citations. Anything that is not an agency answers `409`.
   - Moving between single and multi-tenant mode gives each source the space of the new mode (and back). Erasing an account deletes the sources of its own space; in a company only who added them is forgotten.
+- **Sources and attachments in the chat, and limits of the sources (3.1.9).** ([AI and agents](docs/en/modules/ai-and-agents.md), [Embeddings and RAG](docs/en/modules/embeddings-and-rag.md))
+  - `POST /ai/chat` takes `sources: true` to read the sources of my space (and the ones my agency shares); the attachments of the conversation are read always. The answer cites them (`citations`, `grounded`), with the new prompt `ai.chat.grounded`, and the citations are kept with the message (new column `ai_messages.citations`). When nothing is found the model is not called: `finish_reason` `no_sources`, nothing stored.
+  - Attachments of a conversation: `POST /ai/conversations` (a new empty one), `POST`/`GET /ai/conversations/{id}/attachments`, `DELETE .../attachments/{attachmentId}` and `.../save` (moves it to the sources). Only that conversation reads them, they never count in the limits, and they are deleted with it and with the account. `AI.CHAT.MAX_ATTACHMENTS` (5).
+  - Plan limits `rag.documents` and `rag.storage_mb` (`402` with reason `rag_limit`), counted as they are now in both modes (`GET /me/usage`), and `GET /rag/limits?chars=` with what is used, the limits of one file and what indexing a text costs.
+  - The refusals of the RAG answer the same in the AI routes; `registerLiveUsage` takes `{ everyMode: true }` for a stock a person has too.
 
 ## [2.1.0] - 2026-11-30
 
