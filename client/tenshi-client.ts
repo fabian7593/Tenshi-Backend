@@ -1453,9 +1453,24 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/chat", options);
     }
 
+    /** My conversations, the last used first */
+    getAiConversations(options?: { query?: { q?: string; page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/conversations", options);
+    }
+
     /** One of my conversations and its messages (another one answers 404) */
     getAiConversationsById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/conversations/{id}", options);
+    }
+
+    /** Rename one of my conversations */
+    patchAiConversationsById(options: { params: { id: string }; body: { title: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("PATCH", "/ai/conversations/{id}", options);
+    }
+
+    /** Delete one of my conversations for good, with its messages */
+    deleteAiConversationsById(options: { params: { id: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("DELETE", "/ai/conversations/{id}", options);
     }
 
     /** The embeddings of a list of texts */

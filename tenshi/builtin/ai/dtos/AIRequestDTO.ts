@@ -40,6 +40,11 @@ export function requiredText(body: any, field: string, maxChars: number): string
     return value.trim();
 }
 
+/** 3.1.7: the new title of a conversation (1 to 200 characters; the spaces in a row become one). */
+export function readConversationTitle(body: any): string {
+    return requiredText(body, "title", 200).replace(/\s+/g, " ");
+}
+
 /** An optional text (default when missing), at most [maxChars] characters. */
 export function optionalText(body: any, field: string, maxChars: number, fallback: string): string {
     const value = body?.[field];

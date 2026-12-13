@@ -2705,6 +2705,21 @@
         },
         {
           "method": "GET",
+          "path": "/ai/conversations",
+          "access": "role:AI"
+        },
+        {
+          "method": "DELETE",
+          "path": "/ai/conversations/{id}",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/conversations/{id}",
+          "access": "role:AI"
+        },
+        {
+          "method": "PATCH",
           "path": "/ai/conversations/{id}",
           "access": "role:AI"
         },

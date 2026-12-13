@@ -282,6 +282,27 @@ stopButton.onclick = () => stop.abort();
 | An answer for your own code (a summary to save, a classification) | `stream: false` (the default) | one JSON answer, simpler to handle |
 | An agent that works for minutes | a run (`POST /ai/runs`) | it has its own events, pauses and budget (step 3 above) |
 
+**Conversations (3.1.7).** Every person sees and arranges their own chats:
+
+| Route | What it does |
+|---|---|
+| `GET /ai/conversations?page=&size=&q=` | My conversations, the last used first, without the messages. `q` looks in the title. In multi-tenant mode, the ones of the active organization. |
+| `GET /ai/conversations/{id}` | One conversation with its messages (`kind`: `message`, `stopped` or the ones of a run of agents). |
+| `PATCH /ai/conversations/{id}` `{ "title": "..." }` | A new title (1 to 200 characters). It keeps its place in the list. |
+| `DELETE /ai/conversations/{id}` | Deletes it for good, with its messages. `409` while a run of agents still works in it (close or cancel the run first); the runs that ended keep their own record. |
+
+- Only the owner renames or deletes (another person's conversation answers `404`, also for the super admin, who may only read it).
+- Permissions: `ai.get_all` (the list), `ai.update` (rename) and the new `ai.delete` (delete), given to the admin and the client roles.
+- Privacy: the export (`GET /privacy/export`) has every conversation with its messages and their `kind`; deleting the account deletes them all. A deleted conversation is not exported: it no longer exists.
+
+**Which one do I choose? (keep or delete a chat)**
+
+| You want | Do | Why |
+|---|---|---|
+| Find an old chat | `GET /ai/conversations?q=refund` | the title is the beginning of the first message, or the one the person gave |
+| Tidy up without losing anything | `PATCH` with a clear title | it stays in the list and in the export |
+| Remove something private | `DELETE` | it is gone for good, like deleting a chat in ChatGPT; it cannot be restored |
+
 ## 3. How it works inside
 
 **Layers of one chat call**
@@ -349,8 +370,10 @@ sequenceDiagram
 | `POST /ai/chat`, `/ai/structured`, `/ai/embed` | `ai.create` | Shared rate limit `AI.RATE_LIMIT`. |
 | `POST /ai/runs` | `ai.create` | 400 unknown agent, 503 when `MODULES.queue` is off. |
 | `GET /ai/runs`, `GET /ai/runs/:id`, `/events`, `GET /ai/conversations/:id`, `GET /ai/usage` | `ai.get_all` / `ai.get_by_id` | Own data; super admin reads all. |
+| `GET /ai/conversations` | `ai.get_all` | Always my own (the super admin too). |
 | `GET /ai/usage/summary` | `ai.get_all`, plus `ai.usage_organization` for `scope=organization` | `mine` for everybody; `organization` for the owner and the admins of the organization; `platform` for the super admin. |
 | `POST /ai/runs/:id/continue`, `/close`, `/cancel` | `ai.update` | Only the owner (not even the super admin). |
+| `PATCH /ai/conversations/:id` / `DELETE /ai/conversations/:id` | `ai.update` / `ai.delete` | Only the owner (not even the super admin). |
 
 Audited actions: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.canceled`, `ai.guardrail_blocked`. The module is on by default (`MODULES.ai`); turn it off and its routes answer 404 without a restart.
 

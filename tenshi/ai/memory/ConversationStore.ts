@@ -1,6 +1,8 @@
 import { randomUUID } from "crypto";
-import { In } from "typeorm";
+import { In, Like } from "typeorm";
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
+import { likePattern } from "tenshi/generics/ListQuery";
+import { withTransaction } from "tenshi/persistance/Transaction";
 import { AIMessage, AIUsage } from "tenshi/ai/AITypes";
 import { AiConversation } from "tenshi/ai/entities/AiConversation";
 import { AiMessage, AiMessageKind } from "tenshi/ai/entities/AiMessage";
@@ -46,8 +48,10 @@ export class ConversationStore {
     private readonly conversations = new GenericRepository(AiConversation);
     private readonly messages = new GenericRepository(AiMessage);
 
-    /** A new conversation of [userId]; its title is the beginning of the first message. */
-    /** A new conversation of [userId] ([id]: chosen before, so a streamed answer can say it before it ends). */
+    /**
+     * A new conversation of [userId]; its title is the beginning of the first message ([id]: chosen before,
+     * so a streamed answer can say it before it ends).
+     */
     async create(userId: string, firstMessage: string, profile: string, id: string = randomUUID()): Promise<AiConversation> {
         const conversation = Object.assign(new AiConversation(), {
             id,
@@ -90,6 +94,47 @@ export class ConversationStore {
         }
         await this.conversations.ready();
         await this.conversations.getRepository().update({ id: conversationId }, { updated_date: new Date() });
+    }
+
+    /**
+     * 3.1.7: a page of the conversations of [userId] (in multi-tenant mode, of the organization of the
+     * request), the last used first; [q]: a text in the title.
+     */
+    async page(userId: string, page: number, size: number, q: string | null): Promise<{ rows: AiConversation[]; total: number }> {
+        const where: Record<string, unknown> = { user_id: userId };
+        if (q !== null) where.title = Like(likePattern(q));
+        const rows: AiConversation[] = await this.conversations.findByOptions(true, true,
+            { where, order: { updated_date: "DESC", id: "ASC" }, skip: (page - 1) * size, take: size });
+        const counted = await this.conversations.count(true, { where });
+        return { rows, total: counted?.total ?? 0 };
+    }
+
+    /** 3.1.7: a new title; the conversation keeps its place in the list (updated_date does not move). */
+    async rename(conversation: AiConversation, title: string): Promise<AiConversation> {
+        await this.conversations.ready();
+        await this.conversations.getRepository().update({ id: conversation.id }, { title, updated_date: conversation.updated_date });
+        return Object.assign(new AiConversation(), conversation, { title });
+    }
+
+    /** 3.1.7: how many runs of agents still work in the conversation (queued, running or paused). */
+    async activeRuns(conversationId: string): Promise<number> {
+        await this.conversations.ready();
+        const [row] = await this.conversations.getRepository().manager.query(
+            "SELECT COUNT(*) AS total FROM ai_runs WHERE conversation_id = ? AND status IN ('queued', 'running', 'paused')", [conversationId]);
+        return Number(row?.total ?? 0);
+    }
+
+    /**
+     * 3.1.7: deletes the conversation and its messages for good (nothing to restore). The runs of agents
+     * written in it keep their own record (GET /ai/runs) without the conversation.
+     */
+    async remove(conversationId: string): Promise<void> {
+        await this.conversations.ready();
+        await withTransaction(async (manager) => {
+            await manager.query("DELETE FROM ai_messages WHERE conversation_id = ?", [conversationId]);
+            await manager.query("UPDATE ai_runs SET conversation_id = NULL WHERE conversation_id = ?", [conversationId]);
+            await manager.query("DELETE FROM ai_conversations WHERE id = ?", [conversationId]);
+        });
     }
 
     /** Every message of a conversation, oldest first (at most [limit]). */

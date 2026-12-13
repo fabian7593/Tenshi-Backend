@@ -153,9 +153,38 @@ class AIRoutes extends GenericRoutes {
         this.describe("post", `${base}/runs/:id/close`, { noBody: true, summary: "A paused run ends with its partial result as its answer" });
         this.describe("post", `${base}/runs/:id/cancel`, { noBody: true, summary: "The run ends with its partial result (a running one at its next step)" });
 
+        this.router.get(`${base}/conversations`, limit, (req: Request, res: Response) =>
+            controller().listConversations(this.handler(req, res, "aiListConversations")));
+        this.describe("get", `${base}/conversations`, {
+            summary: "My conversations, the last used first",
+            description: "3.1.7: without the messages (GET /ai/conversations/{id} has them). q: a text in the title. In multi-tenant mode, the ones of the active organization.",
+            paged: true, query: { q: { type: "string", maxLength: 200, description: "A text in the title" } },
+        });
+
         this.router.get(`${base}/conversations/:id`, limit, (req: Request, res: Response) =>
             controller().getConversation(this.handler(req, res, "aiGetConversation")));
-        this.describe("get", `${base}/conversations/:id`, { summary: "One of my conversations and its messages (another one answers 404)" });
+        this.describe("get", `${base}/conversations/:id`, {
+            summary: "One of my conversations and its messages (another one answers 404)",
+            description: "kind of each message: message, stopped (an answer the person stopped, 3.1.6) or the ones of a run of agents.",
+        });
+
+        this.router.patch(`${base}/conversations/:id`, limit, (req: Request, res: Response) =>
+            controller().renameConversation(this.handler(req, res, "aiRenameConversation")));
+        this.describe("patch", `${base}/conversations/:id`, {
+            summary: "Rename one of my conversations",
+            description: "3.1.7: only its owner (another one answers 404). It keeps its place in the list.",
+            body: { type: "object", required: ["title"], properties: { title: { type: "string", minLength: 1, maxLength: 200 } } },
+            example: { title: "Refund policy" },
+        });
+
+        this.router.delete(`${base}/conversations/:id`, limit, (req: Request, res: Response) =>
+            controller().deleteConversation(this.handler(req, res, "aiDeleteConversation")));
+        this.describe("delete", `${base}/conversations/:id`, {
+            noBody: true,
+            summary: "Delete one of my conversations for good, with its messages",
+            description: "3.1.7: only its owner (another one answers 404); nothing to restore. 409 while a run of agents still works in it "
+                + "(close or cancel it first); the runs that ended keep their own record (GET /ai/runs).",
+        });
 
         this.router.get(`${base}/margins`, limit, (req: Request, res: Response) =>
             controller().margins(this.handler(req, res, "aiMargins")));

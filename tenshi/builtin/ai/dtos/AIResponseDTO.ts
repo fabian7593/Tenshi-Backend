@@ -83,6 +83,16 @@ export function runToResponse(stored: StoredRun) {
     return { ...runRowToResponse(stored.run), steps: stored.steps.map(stepToResponse) };
 }
 
+/** 3.1.7: one conversation of the list (GET /ai/conversations), without its messages. */
+export function conversationRowToResponse(conversation: AiConversation) {
+    return {
+        id: conversation.id,
+        title: conversation.title,
+        created_date: conversation.created_date,
+        updated_date: conversation.updated_date,
+    };
+}
+
 export function conversationToResponse(conversation: AiConversation, messages: AiMessage[]) {
     return {
         id: conversation.id,

@@ -239,6 +239,64 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
         }
     });
 
+    it('conversations: my list with search and pages, rename, and delete for good (3.1.7)', async () => {
+        fake.reply('ok', 'ok');
+        const firstId = (await api().post('/ai/chat').set(auth('alice')).send({ message: `Refund question ${run}` })).body.data.conversation_id;
+        const secondId = (await api().post('/ai/chat').set(auth('alice')).send({ message: `Shipping question ${run}` })).body.data.conversation_id;
+        const search = `/ai/conversations?q=${encodeURIComponent(`question ${run}`)}`;
+        const idsOf = async (path: string, who = 'alice') => (await api().get(path).set(auth(who))).body.data.map((c: any) => c.id);
+
+        // Mine only, the last used first, without the messages; the text of q is literal (% is not a wildcard)
+        const list = await api().get(search).set(auth('alice'));
+        expect(list.status).toBe(200);
+        expect(list.body.data).toEqual([
+            { id: secondId, title: `Shipping question ${run}`, created_date: expect.any(String), updated_date: expect.any(String) },
+            { id: firstId, title: `Refund question ${run}`, created_date: expect.any(String), updated_date: expect.any(String) },
+        ]);
+        expect(list.body.pagination).toEqual(expect.objectContaining({ total: 2, page: 1 }));
+        expect(await idsOf(`${search}&size=1&page=2`)).toEqual([firstId]);
+        expect(await idsOf('/ai/conversations?q=%25')).toEqual([]);
+        expect(await idsOf(search, 'bob')).toEqual([]);
+        expect(await idsOf(search, 'admin')).toEqual([]);
+
+        // Rename: only the owner (not even the super admin); it keeps its place in the list
+        expect((await api().patch(`/ai/conversations/${firstId}`).set(auth('bob')).send({ title: 'x' })).status).toBe(404);
+        expect((await api().patch(`/ai/conversations/${firstId}`).set(auth('admin')).send({ title: 'x' })).status).toBe(404);
+        expect((await api().patch(`/ai/conversations/${firstId}`).set(auth('alice')).send({ title: '   ' })).status).toBe(400);
+        expect((await api().patch(`/ai/conversations/${firstId}`).set(auth('alice')).send({ title: 'x'.repeat(201) })).status).toBe(400);
+        const renamed = await api().patch(`/ai/conversations/${firstId}`).set(auth('alice')).send({ title: `  Refunds   question ${run} ` });
+        expect(renamed.status).toBe(200);
+        expect(renamed.body.data).toEqual(expect.objectContaining({ id: firstId, title: `Refunds question ${run}` }));
+        expect(await idsOf(search)).toEqual([secondId, firstId]);
+
+        // Delete: 409 while a run of agents works in it, then for good with its messages; the run keeps its record
+        const started = await api().post('/ai/runs').set(auth('alice'))
+            .send({ agent: 'draft-verify-refine', input: { text: 'x', max_words: 10 }, conversation_id: secondId });
+        expect(started.status).toBe(200);
+        const busy = await api().delete(`/ai/conversations/${secondId}`).set(auth('alice'));
+        expect(busy.status).toBe(409);
+        expect((await api().post(`/ai/runs/${started.body.data.id}/cancel`).set(auth('alice'))).status).toBe(200);
+        expect((await api().delete(`/ai/conversations/${secondId}`).set(auth('bob'))).status).toBe(404);
+        expect((await api().delete(`/ai/conversations/${secondId}`).set(auth('admin'))).status).toBe(404);
+        const deleted = await api().delete(`/ai/conversations/${secondId}`).set(auth('alice'));
+        expect(deleted.status).toBe(200);
+        expect(deleted.body.data).toEqual({ id: secondId, deleted: true });
+        expect((await api().get(`/ai/conversations/${secondId}`).set(auth('alice'))).status).toBe(404);
+        const ds = await Database.getInstance();
+        expect(await ds.getRepository(AiMessage).count({ where: { conversation_id: secondId } })).toBe(0);
+        const run2 = await api().get(`/ai/runs/${started.body.data.id}`).set(auth('alice'));
+        expect(run2.body.data).toEqual(expect.objectContaining({ close_reason: 'canceled', conversation_id: null }));
+        expect(await idsOf(search)).toEqual([firstId]);
+
+        // Privacy: the export has every conversation with the kind of each message; a deleted one is gone
+        const exported = (await api().get('/privacy/export').set(auth('alice'))).body.data.sections.ai.conversations;
+        const exportedIds = exported.map((c: any) => c.id);
+        expect(exportedIds).toContain(firstId);
+        expect(exportedIds).not.toContain(secondId);
+        expect(exported.find((c: any) => c.id === firstId).messages.map((m: any) => `${m.role}:${m.kind}`)).toEqual(['user:message', 'assistant:message']);
+        expect(exported.flatMap((c: any) => c.messages).some((m: any) => m.kind === 'stopped')).toBe(true);
+    });
+
     //*************************************** */
     //   Structured output and embeddings
     //*************************************** */

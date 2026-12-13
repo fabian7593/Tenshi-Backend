@@ -283,6 +283,27 @@ botonDetener.onclick = () => stop.abort();
 | Una respuesta para tu propio código (un resumen que guardar, una clasificación) | `stream: false` (lo de siempre) | una sola respuesta JSON, más simple de manejar |
 | Un agente que trabaja por minutos | una corrida (`POST /ai/runs`) | tiene sus propios eventos, pausas y presupuesto (paso 3 de arriba) |
 
+**Conversaciones (3.1.7).** Cada persona ve y ordena sus propios chats:
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /ai/conversations?page=&size=&q=` | Mis conversaciones, la última usada primero, sin los mensajes. `q` busca en el título. En modo multiempresa, las de la organización activa. |
+| `GET /ai/conversations/{id}` | Una conversación con sus mensajes (`kind`: `message`, `stopped` o los de una corrida de agentes). |
+| `PATCH /ai/conversations/{id}` `{ "title": "..." }` | Un título nuevo (de 1 a 200 caracteres). Mantiene su lugar en la lista. |
+| `DELETE /ai/conversations/{id}` | La borra para siempre, con sus mensajes. `409` mientras una corrida de agentes siga trabajando en ella (cierra o cancela la corrida primero); las corridas que terminaron guardan su propio registro. |
+
+- Solo su dueño la renombra o la borra (la conversación de otra persona responde `404`, también al super admin, que solo puede leerla).
+- Permisos: `ai.get_all` (la lista), `ai.update` (renombrar) y el nuevo `ai.delete` (borrar), dados a los roles admin y cliente.
+- Privacidad: la exportación (`GET /privacy/export`) trae cada conversación con sus mensajes y su `kind`; borrar la cuenta las borra todas. Una conversación borrada no se exporta: ya no existe.
+
+**¿Cuál elijo? (guardar o borrar un chat)**
+
+| Quieres | Haz | Por qué |
+|---|---|---|
+| Encontrar un chat viejo | `GET /ai/conversations?q=reembolso` | el título es el inicio del primer mensaje, o el que la persona le puso |
+| Ordenar sin perder nada | `PATCH` con un título claro | sigue en la lista y en la exportación |
+| Quitar algo privado | `DELETE` | se va para siempre, como borrar un chat en ChatGPT; no se puede recuperar |
+
 ## 3. Cómo funciona por dentro
 
 **Capas de una llamada de chat**
@@ -349,9 +370,11 @@ sequenceDiagram
 |---|---|---|
 | `POST /ai/chat`, `/ai/structured`, `/ai/embed` | `ai.create` | Límite de peticiones compartido `AI.RATE_LIMIT`. |
 | `POST /ai/runs` | `ai.create` | 400 si el agente no existe, 503 cuando `MODULES.queue` está apagado. |
+| `GET /ai/conversations` | `ai.get_all` | Siempre las mías (también para el super admin). |
 | `GET /ai/runs`, `GET /ai/runs/:id`, `/events`, `GET /ai/conversations/:id`, `GET /ai/usage` | `ai.get_all` / `ai.get_by_id` | Datos propios; el super admin lee todo. |
 | `GET /ai/usage/summary` | `ai.get_all`, y `ai.usage_organization` para `scope=organization` | `mine` para todos; `organization` para el dueño y los administradores de la empresa; `platform` para el super admin. |
 | `POST /ai/runs/:id/continue`, `/close`, `/cancel` | `ai.update` | Solo el dueño (ni siquiera el super admin). |
+| `PATCH /ai/conversations/:id` / `DELETE /ai/conversations/:id` | `ai.update` / `ai.delete` | Solo el dueño (ni siquiera el super admin). |
 
 Acciones auditadas: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.canceled`, `ai.guardrail_blocked`. El módulo viene activo por defecto (`MODULES.ai`); si lo apagas, sus rutas responden 404 sin reiniciar.
 

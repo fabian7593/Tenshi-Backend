@@ -49,7 +49,7 @@ export const aiModule = defineModule({
     ],
     privacy: [aiPrivacyHandler],
     permissions: [
-        { module: "AI", actions: ["CREATE", "UPDATE", "GET_BY_ID", "GET_ALL"], description: "Use the AI routes (UPDATE: continue, close or cancel a run)", grantTo: ["admin", "client"] },
+        { module: "AI", actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Use the AI routes (UPDATE: continue, close or cancel a run, rename a conversation; DELETE: delete a conversation)", grantTo: ["admin", "client"] },
         { key: AI_USAGE_ORGANIZATION_PERMISSION, description: "See the AI usage of every person of the active organization (GET /ai/usage/summary?scope=organization)", grantTo: ["admin", "owner"] },
     ],
     // A call refused by a guardrail (a prompt injection...) is a security event

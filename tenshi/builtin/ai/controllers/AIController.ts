@@ -4,12 +4,13 @@ import { GenericController, RequestHandler, JWTObject } from "@TenshiJS/modules/
 import HttpAction from "@TenshiJS/helpers/HttpAction";
 import GenericService from "@TenshiJS/generics/Services/GenericService";
 import { isSuperAdminRole } from "@TenshiJS/generics/Validation/GenericValidation";
-import { ConstFunctions, ConstMessagesJson } from "@TenshiJS/consts/Const";
+import { ConstFunctions, ConstHTTPRequest, ConstMessagesJson } from "@TenshiJS/consts/Const";
 import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { AIError } from "@TenshiJS/ai/AIErrors";
 import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { AIViewer } from "@TenshiJS/ai/memory/ConversationStore";
-import { readChatInput, readContinueInput, readEmbedInput, readRunStartInput, readUsageSummaryQuery, requiredText, ChatInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
+import { readChatInput, readContinueInput, readConversationTitle, readEmbedInput, readRunStartInput, readUsageSummaryQuery, requiredText, ChatInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
+import { textQuery } from "@TenshiJS/helpers/RequestParams";
 import { AIChatService } from "@TenshiJS/builtin/ai/services/AIChatService";
 import { AIBasicService } from "@TenshiJS/builtin/ai/services/AIBasicService";
 import { AIRunService } from "@TenshiJS/builtin/ai/services/AIRunService";
@@ -242,6 +243,32 @@ export default class AIController extends GenericController {
     /** GET /ai/conversations/:id (the owner, or the super admin) */
     async getConversation(reqHandler: RequestHandler): Promise<any> {
         return this.byId(reqHandler, (viewer, id) => this.recordsService.conversation(viewer, id));
+    }
+
+    /** GET /ai/conversations?page=&size=&q= (3.1.7: my conversations, the last used first) */
+    async listConversations(reqHandler: RequestHandler): Promise<any> {
+        return this.getService().getAllService(reqHandler, async (jwtData, httpExec, page, size) => {
+            try {
+                const q = textQuery(reqHandler.getRequest().query.q, 200);
+                const result = await this.recordsService.conversationPage(viewerOf(jwtData), page, size, q);
+                return httpExec.successAction(result.data, AI_SUCCESS, result.pagination);
+            } catch (error) {
+                return answerRuleErrorOrGeneral(httpExec, error, AI_RULES, { method: reqHandler.getMethod(), controller: this.getControllerName(), userId: jwtData ? String(jwtData.id) : null });
+            }
+        });
+    }
+
+    /** PATCH /ai/conversations/:id { title } (3.1.7: only its owner) */
+    async renameConversation(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.UPDATE,
+            (viewer, id) => this.recordsService.renameConversation(viewer, id, readConversationTitle(reqHandler.getRequest().body)),
+            ConstHTTPRequest.UPDATE_SUCCESS);
+    }
+
+    /** DELETE /ai/conversations/:id (3.1.7: only its owner; for good, with its messages) */
+    async deleteConversation(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.DELETE, (viewer, id) => this.recordsService.deleteConversation(viewer, id),
+            ConstHTTPRequest.DELETE_SUCCESS);
     }
 
     /** GET /ai/usage?page=&size= (own rows; the super admin sees all, or one user with ?user_id=) */

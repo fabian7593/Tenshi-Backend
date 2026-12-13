@@ -5,7 +5,9 @@ import { PrivacyHandler } from "@TenshiJS/privacy/PrivacyRegistry";
     (ai_runs + ai_run_steps) and the usage accounting (ai_usage). The documents of the RAG are the
     module rag (its own privacy handler).
 
-     - export: the chats with their messages, the runs and the totals of the usage;
+     - export: the chats with their messages (and the kind of each one: an answer the person stopped says
+       "stopped"), the runs and the totals of the usage. A conversation the user deleted (3.1.7) is gone: it
+       is not exported;
      - erase: chats and runs are deleted; the usage rows are kept for the accounting of the costs but
        without the user (user_id NULL): they hold only numbers, never prompts.
 */
@@ -17,7 +19,7 @@ export const aiPrivacyHandler: PrivacyHandler = {
             "SELECT id, title, profile, created_date, updated_date FROM ai_conversations WHERE user_id = ? AND is_deleted = 0 ORDER BY created_date", [userId]);
         for (const conversation of conversations) {
             conversation.messages = await manager.query(
-                "SELECT role, content, created_date FROM ai_messages WHERE conversation_id = ? ORDER BY id", [conversation.id]);
+                "SELECT role, kind, content, created_date FROM ai_messages WHERE conversation_id = ? ORDER BY id", [conversation.id]);
         }
         const runs = await manager.query(
             "SELECT id, name, status, output_preview, created_date, finished_date FROM ai_runs WHERE user_id = ? ORDER BY created_date", [userId]);

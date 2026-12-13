@@ -2031,6 +2031,53 @@
           "response": []
         },
         {
+          "name": "My conversations, the last used first",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/conversations",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "conversations"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "size",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "3.1.7: without the messages (GET /ai/conversations/{id} has them). q: a text in the title. In multi-tenant mode, the ones of the active organization."
+          },
+          "response": []
+        },
+        {
           "name": "One of my conversations and its messages (another one answers 404)",
           "request": {
             "method": "GET",
@@ -2056,7 +2103,79 @@
                 "conversations",
                 "{{conversation_id}}"
               ]
-            }
+            },
+            "description": "kind of each message: message, stopped (an answer the person stopped, 3.1.6) or the ones of a run of agents."
+          },
+          "response": []
+        },
+        {
+          "name": "Rename one of my conversations",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/conversations/{{conversation_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "conversations",
+                "{{conversation_id}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"title\": \"Refund policy\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "3.1.7: only its owner (another one answers 404). It keeps its place in the list."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete one of my conversations for good, with its messages",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/conversations/{{conversation_id}}",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "conversations",
+                "{{conversation_id}}"
+              ]
+            },
+            "description": "3.1.7: only its owner (another one answers 404); nothing to restore. 409 while a run of agents still works in it (close or cancel it first); the runs that ended keep their own record (GET /ai/runs)."
           },
           "response": []
         },

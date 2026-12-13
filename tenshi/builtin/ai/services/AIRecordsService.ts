@@ -1,7 +1,7 @@
 import { config } from "@TenshiJS/index";
 import { AIViewer, ConversationStore } from "@TenshiJS/ai/memory/ConversationStore";
 import { UsageFilter, UsageRepository } from "@TenshiJS/ai/usage/UsageRepository";
-import { conversationToResponse, marginReportToResponse, summaryRowToResponse, totalsToResponse, usageRowToResponse, UsageView } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
+import { conversationRowToResponse, conversationToResponse, marginReportToResponse, summaryRowToResponse, totalsToResponse, usageRowToResponse, UsageView } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 import { nextDay, parseDay, UsageScope, UsageSummaryQuery } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { getMarginService } from "@TenshiJS/ai/margin/MarginService";
@@ -38,12 +38,52 @@ export class AIRecordsService {
     private usage: UsageRepository | null = null;
 
     async conversation(viewer: AIViewer, id: string) {
-        this.conversations = this.conversations ?? new ConversationStore();
-        const conversation = await this.conversations.findOwned(id, viewer);
+        const store = this.store();
+        const conversation = await store.findOwned(id, viewer);
         if (conversation === null) {
             throw AIRequestError.notFound("Conversation");
         }
-        return conversationToResponse(conversation, await this.conversations.messagesOf(conversation.id));
+        return conversationToResponse(conversation, await store.messagesOf(conversation.id));
+    }
+
+    /** 3.1.7: a page of my conversations, the last used first ([q]: a text in the title). Always mine, also for the super admin. */
+    async conversationPage(viewer: AIViewer, page: number, size: number, q: string | null) {
+        const { rows, total } = await this.store().page(viewer.userId, page, size, q);
+        return { data: rows.map(conversationRowToResponse), pagination: { total, page, size, total_pages: Math.ceil(total / size) } };
+    }
+
+    /** 3.1.7: renames one of my conversations (only its owner: another one answers 404). */
+    async renameConversation(viewer: AIViewer, id: string, title: string) {
+        const store = this.store();
+        return conversationRowToResponse(await store.rename(await this.ownConversation(viewer, id), title));
+    }
+
+    /**
+     * 3.1.7: deletes one of my conversations and its messages for good (only its owner). While a run of agents
+     * still works in it (queued, running or paused) it answers 409: close or cancel the run first.
+     */
+    async deleteConversation(viewer: AIViewer, id: string) {
+        const store = this.store();
+        const conversation = await this.ownConversation(viewer, id);
+        if (await store.activeRuns(conversation.id) > 0) {
+            throw AIRequestError.conflict("A run of agents still works in this conversation: close or cancel it first");
+        }
+        await store.remove(conversation.id);
+        return { id: conversation.id, deleted: true };
+    }
+
+    /** A conversation the viewer owns (the super admin reads every one, but changes only its own). */
+    private async ownConversation(viewer: AIViewer, id: string) {
+        const conversation = await this.store().findOwned(id, { ...viewer, isAdmin: false });
+        if (conversation === null) {
+            throw AIRequestError.notFound("Conversation");
+        }
+        return conversation;
+    }
+
+    private store(): ConversationStore {
+        this.conversations = this.conversations ?? new ConversationStore();
+        return this.conversations;
     }
 
     /**

@@ -46,6 +46,10 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - `POST /ai/chat` with `stream: true` stops when the client closes the connection (the "Stop" button aborts the request): Tenshi closes its connection to the model, so it stops generating; no retry, no error. A new event `start` with the `conversation_id` comes with the first piece, so a new conversation can go on after "Stop".
   - What was generated is saved in the conversation (`ai_messages.kind = "stopped"`, still history for the next message) and only that is charged: the input and the text that came. A count the provider sent wins; OpenAI and Ollama send it at the end, so for a stopped answer the tokens are estimated the way the models count on average (about 4 letters per token in English, one per character in Chinese or Japanese), never more than the hold. Stopped before the model got the request: nothing.
   - New finish reason `stopped` (`AIFinishReason`); new `AIChatRequest.signal` for code that streams by itself.
+- **Conversations: list, rename and delete (3.1.7).** ([AI and agents](docs/en/modules/ai-and-agents.md))
+  - New `GET /ai/conversations?page=&size=&q=` (my conversations, the last used first; `q` in the title), `PATCH /ai/conversations/{id}` (`title`, it keeps its place in the list) and `DELETE /ai/conversations/{id}` (for good, with its messages; `409` while a run of agents still works in it). Only the owner renames or deletes.
+  - New permission `ai.delete` (admin and client roles); `ai.update` also renames. Texts in five languages.
+  - The privacy export has the `kind` of every message (`stopped` for an answer the person stopped).
 
 ## [2.1.0] - 2026-11-30
 
