@@ -1598,6 +1598,11 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/runs/{id}/events", options);
     }
 
+    /** The sources and the conversations I may read that are about a query, even in other words */
+    getAiSearch(options?: { query?: { q?: string; limit?: number } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/search", options);
+    }
+
     /** A task as validated JSON */
     postAiStructured(options: { body: { text: string } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/structured", options);

@@ -5,6 +5,7 @@ import { likePattern } from "tenshi/generics/ListQuery";
 import { withTransaction } from "tenshi/persistance/Transaction";
 import { AIMessage, AIUsage } from "tenshi/ai/AITypes";
 import { AiConversation } from "tenshi/ai/entities/AiConversation";
+import { queueConversationIndexing, removeConversationVectors, SEARCHED_KINDS } from "tenshi/ai/search/ConversationIndex";
 import { AiMessage, AiMessageKind } from "tenshi/ai/entities/AiMessage";
 
 /*
@@ -108,6 +109,10 @@ export class ConversationStore {
         }
         await this.conversations.ready();
         await this.conversations.getRepository().update({ id: conversationId }, { updated_date: new Date() });
+        // 3.1.13: the new questions and answers get their vectors for the search by meaning (a job; never fails here)
+        if (entries.some(entry => SEARCHED_KINDS.includes(entry.kind ?? "message"))) {
+            await queueConversationIndexing(conversationId, ids[ids.length - 1] ?? null);
+        }
         return ids;
     }
 
@@ -149,6 +154,8 @@ export class ConversationStore {
             // 3.1.10: what was said of its answers goes with them; 3.1.11: and who it was shared with
             await manager.query("DELETE FROM ai_feedback WHERE conversation_id = ?", [conversationId]);
             await manager.query("DELETE FROM ai_conversation_shares WHERE conversation_id = ?", [conversationId]);
+            // 3.1.13: and the vectors of its messages
+            await removeConversationVectors((sql, params) => manager.query(sql, params), conversationId);
             await manager.query("DELETE FROM ai_messages WHERE conversation_id = ?", [conversationId]);
             await manager.query("UPDATE ai_runs SET conversation_id = NULL WHERE conversation_id = ?", [conversationId]);
             await manager.query("DELETE FROM ai_conversations WHERE id = ?", [conversationId]);

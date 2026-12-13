@@ -2456,6 +2456,7 @@
           "tenshi/builtin/ai/services/AIFormService.ts",
           "tenshi/builtin/ai/services/AIRecordsService.ts",
           "tenshi/builtin/ai/services/AIRunService.ts",
+          "tenshi/builtin/ai/services/AISearchService.ts",
           "tenshi/builtin/ai/services/AIShareService.ts"
         ]
       },
@@ -2702,6 +2703,7 @@
           "tenshi/builtin/ai/services/AIFormService.ts",
           "tenshi/builtin/ai/services/AIRecordsService.ts",
           "tenshi/builtin/ai/services/AIRunService.ts",
+          "tenshi/builtin/ai/services/AISearchService.ts",
           "tenshi/builtin/ai/services/AIShareService.ts"
         ]
       },
@@ -2854,6 +2856,11 @@
         {
           "method": "GET",
           "path": "/ai/runs/{id}/events",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/search",
           "access": "role:AI"
         },
         {

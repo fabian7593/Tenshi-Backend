@@ -1,4 +1,5 @@
 import { PrivacyHandler } from "@TenshiJS/privacy/PrivacyRegistry";
+import { removeOwnerVectors } from "@TenshiJS/ai/search/ConversationIndex";
 
 /*
     What the AI layer keeps about a user: chats (ai_conversations + ai_messages), what they said of the answers
@@ -9,7 +10,7 @@ import { PrivacyHandler } from "@TenshiJS/privacy/PrivacyRegistry";
        "stopped") and who they are shared with (3.1.11), their votes (useful or not, reason, comment), the runs
        and the totals of the usage. A conversation the user deleted (3.1.7) is gone: it is not exported; the
        conversations of others shared with them are of their owners;
-     - erase: chats, votes, sharing (theirs, and with them) and runs are deleted; the usage rows are kept for
+     - erase: chats (and their vectors, 3.1.13), votes, sharing (theirs, and with them) and runs are deleted; the usage rows are kept for
        the accounting of the costs but without the user (user_id NULL): they hold only numbers, never prompts.
 */
 export const aiPrivacyHandler: PrivacyHandler = {
@@ -40,6 +41,8 @@ export const aiPrivacyHandler: PrivacyHandler = {
     async erase({ userId, manager }) {
         await manager.query("DELETE FROM ai_feedback WHERE user_id = ? OR conversation_id IN (SELECT id FROM ai_conversations WHERE user_id = ?)", [userId, userId]);
         await manager.query("DELETE FROM ai_conversation_shares WHERE user_id = ? OR conversation_id IN (SELECT id FROM ai_conversations WHERE user_id = ?)", [userId, userId]);
+        // 3.1.13: the vectors of their conversations (the search by meaning)
+        await removeOwnerVectors((sql, params) => manager.query(sql, params), userId);
         await manager.query("DELETE FROM ai_messages WHERE conversation_id IN (SELECT id FROM ai_conversations WHERE user_id = ?)", [userId]);
         await manager.query("DELETE FROM ai_conversations WHERE user_id = ?", [userId]);
         await manager.query("DELETE FROM ai_run_steps WHERE run_id IN (SELECT id FROM ai_runs WHERE user_id = ?)", [userId]);

@@ -207,4 +207,17 @@ describeWithDb('e2e: useful / not useful (3.1.10)', () => {
         expect(copied.body.data).toEqual(expect.objectContaining({ copied_from: answer.conversation_id, messages: 2 }));
         expect((await api().post(`/ai/conversations/${answer.conversation_id}/copy`).set(as('bob'))).status).toBe(404);
     });
+
+    it('3.1.13: without the embeddings the search finds my conversations by their words, never the ones of others', async () => {
+        const mine = await ask('ana', 'Do restaurants get the wholesale price?');
+        await ask('bob', 'Do restaurants get the wholesale price too?');
+        const found = await api().get('/ai/search?q=wholesale%20restaurants').set(as('ana'));
+        expect(found.status).toBe(200);
+        expect(found.body.data.mode).toBe('keywords');
+        const hits = found.body.data.conversations;
+        expect(hits.map((hit: any) => hit.conversation_id)).toContain(mine.conversation_id);
+        expect(hits.every((hit: any) => hit.owner === null && hit.matched_by.join() === 'keywords')).toBe(true);
+        const bobs = (await api().get('/ai/search?q=wholesale%20restaurants').set(as('bob'))).body.data.conversations.map((hit: any) => hit.conversation_id);
+        expect(bobs).not.toContain(mine.conversation_id);
+    });
 });

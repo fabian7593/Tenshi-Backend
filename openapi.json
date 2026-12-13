@@ -3819,6 +3819,128 @@
         "x-role-module": "AI"
       }
     },
+    "/ai/search": {
+      "get": {
+        "operationId": "getAiSearch",
+        "summary": "The sources and the conversations I may read that are about a query, even in other words",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.13: sources: the hybrid search of the RAG over the sources the chat with sources reads (the ones of my company and the ones my agency shares; none without the module rag). conversations: mine in the active organization and the ones shared with me, by their words and, with the module embeddings, by meaning (mode hybrid; else keywords); one per conversation, its best message. It never calls a chat model: with the local embeddings it costs nothing. To ask, POST /ai/chat with sources: true.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "What to look for, in your words"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20,
+              "description": "The most of each kind (5 by default)"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "query": "how much do we charge for shipping",
+                    "mode": "hybrid",
+                    "sources": [
+                      {
+                        "document_id": 12,
+                        "source": "shipping-policy.pdf",
+                        "title": "Shipping policy",
+                        "excerpt": "Delivery inside the city costs ₡2 500…",
+                        "from_agency": false,
+                        "matched_by": [
+                          "vectors"
+                        ]
+                      }
+                    ],
+                    "conversations": [
+                      {
+                        "conversation_id": "0b6f3c4e-2f7a-4d1e-9a51-3c2d8e7f6a10",
+                        "title": "Email to the supplier",
+                        "message_id": 41,
+                        "role": "assistant",
+                        "excerpt": "…the transport is paid by the supplier…",
+                        "owner": null,
+                        "matched_by": [
+                          "keywords",
+                          "vectors"
+                        ]
+                      }
+                    ]
+                  },
+                  "info": "The sources and the conversations I may read that are about a query, even in other words"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      }
+    },
     "/ai/structured": {
       "post": {
         "operationId": "postAiStructured",

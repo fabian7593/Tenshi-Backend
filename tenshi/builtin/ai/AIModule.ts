@@ -13,6 +13,7 @@ import AIRoutes from "@TenshiJS/builtin/ai/routers/AIRoutes";
 import { AI_USAGE_ORGANIZATION_PERMISSION } from "@TenshiJS/builtin/ai/utils/AIPermissions";
 import { aiPrivacyHandler } from "@TenshiJS/builtin/ai/privacy/AIPrivacy";
 import { draftVerifyRefineRun } from "@TenshiJS/builtin/ai/agents/DraftVerifyRefine";
+import { registerConversationEmbeddingSource, registerConversationIndex } from "@TenshiJS/ai/search/ConversationIndex";
 
 /**
  * Module ai: chat, structured output, embeddings, agents and RAG over several providers
@@ -40,9 +41,15 @@ export const aiModule = defineModule({
     onLoad: () => {
         defineCacheNamespace("ai", AI_CACHE_OPTIONS);
         registerAgentRun(draftVerifyRefineRun);
+        // 3.1.13: the messages of the chat are a source of the module embeddings (a new model embeds them again)
+        registerConversationEmbeddingSource();
     },
     // The worker of the runs of agents (every process of a cluster takes them)
-    queueHandlers: (queue) => queue.register(AGENT_RUN_JOB, handleAgentRunJob, { queue: "ai" }),
+    queueHandlers: (queue) => {
+        queue.register(AGENT_RUN_JOB, handleAgentRunJob, { queue: "ai" });
+        // 3.1.13: the vectors of the new messages, for the search by meaning
+        registerConversationIndex(queue);
+    },
     jobs: [
         // No run stays open for ever: the ones nobody works on are paused ("stalled") or failed
         { name: "tenshi:ai-runs", cron: "* * * * *", handler: () => superviseAgentRuns() },

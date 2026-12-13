@@ -25,6 +25,8 @@ import { JobWorker } from '@TenshiJS/queue/JobWorker';
 import { resetRateLimitForTests } from '@TenshiJS/middlewares/RateLimitMiddleware';
 import { createApp } from '@TenshiJS/app/App';
 import { describeWithDb, newRunId } from '../support/testEnv';
+import { unregisterEmbeddingSource } from '@TenshiJS/embeddings/EmbeddingSources';
+import { AI_MESSAGE_SOURCE, registerConversationEmbeddingSource } from '@TenshiJS/ai/search/ConversationIndex';
 
 /*
     The module embeddings end to end, with the provider "ai" (the AI layer with its fake provider: no
@@ -64,6 +66,9 @@ describeWithDb('e2e: the embeddings (provider "ai" with its warning, hybrid sear
         useEmbedder(null);
         AIProviderFactory.useProvider(new FakeProvider({ dimensions: 64, embeddingModel: `${run}-embed` }));
         app = await createApp();
+        // 3.1.13: the messages of the chat are a source too (test/e2e/AISearch.e2e.test.ts); this test counts only the RAG
+        // (after the start: the module ai registers it when it loads)
+        unregisterEmbeddingSource(AI_MESSAGE_SOURCE);
         const ds = await Database.getInstance();
         for (const [who, role] of [['ana', config.ROLES.CLIENT_ROLE], ['boss', config.ROLES.ADMIN_ROLE]]) {
             const user = await ds.getRepository(User).save(Object.assign(new User(), {
@@ -98,6 +103,7 @@ describeWithDb('e2e: the embeddings (provider "ai" with its warning, hybrid sear
         config.MODULES.embeddings = false;
         config.MODULES.vector = false;
         useEmbedder(null);
+        registerConversationEmbeddingSource();
         resetAI();
         resetRateLimitForTests();
         await Database.closeConnection();

@@ -448,6 +448,28 @@ Field types: `text`, `long_text`, `number`, `integer`, `boolean`, `date` (YYYY-M
 | Your own tone or rules for one form | give it its own `prompt` | its versions, votes and A/B tests are separate |
 | AI in every form of the app | not offered | a button that reads the screen is easier to trick and fills wrong; register the forms where it helps |
 
+**Search by meaning (3.1.13).** `GET /ai/search?q=how much do we charge for shipping` finds what a person may read that is about the query, even when it uses other words ("the delivery costs..."). It is the section of Ctrl+K: the screens of always, then what it found; "Ask the AI" takes the query to the chat.
+
+| Part | What it searches |
+|---|---|
+| `sources` | The sources the chat with `sources: true` reads (the ones of the person or company and the ones its agency shares), with the hybrid search of the RAG. Empty without the module rag. |
+| `conversations` | The person's conversations in the active organization and the ones shared with them (3.1.11). One per conversation: its best message, with an `excerpt`, its `owner` (null when it is theirs) and `matched_by`. |
+
+- By words always; by meaning too with the module embeddings (`mode: "hybrid"`, else `"keywords"`). Both rankings are fused with RRF (`AI.RAG.RRF_K`), like the RAG.
+- The messages of the chat get their vectors by a job (`ai.index_messages`) after each answer; a new embeddings model embeds them all again (source `ai_message` of the re-indexing). Each vector stays in the organization of its conversation and in the scope of its owner.
+- Searching never calls a chat model. With the local embeddings model (the default) it costs nothing; with `EMBEDDINGS.PROVIDER: "ai"` the query and the new messages are embedded by the AI layer and charged like any embedding.
+- `limit` (1 to 20, 5 by default) is the most of each part. `q` at most 300 characters.
+- The vectors go with their conversation and with the account of its owner.
+
+**Which one do I choose? (where to look)**
+
+| You want | Use | Why |
+|---|---|---|
+| Find a file or a conversation | `GET /ai/search` (Ctrl+K) | free, and it shows where the answer is |
+| An answer written from the sources | `POST /ai/chat` with `sources: true` | it reads the same sources and cites them; it spends credits |
+| Only the chunks of one collection | `POST /rag/search` | the search of the RAG, without conversations |
+| Search by meaning without a vector database | leave the module embeddings off | it finds by words (`mode: "keywords"`), with no extra table or model |
+
 ## 3. How it works inside
 
 **Layers of one chat call**

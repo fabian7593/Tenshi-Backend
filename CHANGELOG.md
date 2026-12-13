@@ -74,6 +74,9 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - `registerAIForm` (`tenshi/ai/forms/AIForms.ts`): a module registers a form with its fields (text, long text, number, integer, boolean, date, choice, list; translatable ones get one value per active language), the permission of the route that saves it and, if it wants, its own prompt.
   - `GET /ai/forms` lists the forms I may fill; `POST /ai/forms/{key}/complete` answers a proposal validated against the fields (retried when it is not) and the fields it filled. It never saves. Charged like a chat question at the level asked; recorded with `purpose` `form:<key>` and the prompt `ai.form.complete` with its version.
   - Tenshi brings `notification.template`: the texts of a new notification in every active language (`notification.create`).
+- **Search by meaning over the sources and the conversations (3.1.13).** ([AI and agents](docs/en/modules/ai-and-agents.md))
+  - `GET /ai/search?q=&limit=`: the sources the chat with sources reads (the hybrid search of the RAG) and the conversations a person may read (theirs in the active organization and the ones shared with them), one per conversation with an excerpt and its owner. By words always, and by meaning with the module embeddings (`mode`), fused with RRF. It never calls a chat model.
+  - The messages of the chat are a source of the module embeddings (`ai_message`): a job (`ai.index_messages`) embeds them after each answer, and a new model embeds them again. Their vectors go with the conversation and with the account.
 
 ## [2.1.0] - 2026-11-30
 

@@ -32,7 +32,7 @@ public = no JWT needed (the x-api-key header may still be); login = any signed-i
 | embeddings | optional | vector, queue | 2 | 2 |
 | semantic | optional | vector | 3 | 1 |
 | prompts | optional | - | 13 | 2 |
-| ai | optional | - | 34 | 7 |
+| ai | optional | - | 35 | 7 |
 | rag | optional | queue | 10 | 3 |
 | uploads | optional, on by default | document, queue | 17 | 3 |
 | openapi | optional, on by default | - | 3 | 0 |
@@ -627,7 +627,7 @@ Vector support of MariaDB 11.7+ (the vectors of the module embeddings and of the
 - module: AIModule.ts, VectorModule.ts
 - routers: AIRoutes.ts
 - controllers: AIController.ts
-- services: AIAttachmentsService.ts, AIBasicService.ts, AIChatService.ts, AIFeedbackService.ts, AIFormService.ts, AIRecordsService.ts, AIRunService.ts, AIShareService.ts
+- services: AIAttachmentsService.ts, AIBasicService.ts, AIChatService.ts, AIFeedbackService.ts, AIFormService.ts, AIRecordsService.ts, AIRunService.ts, AISearchService.ts, AIShareService.ts
 - tests: test/unit/AIModule.test.ts, test/e2e/AI.e2e.test.ts
 - events: ai_run.canceled, ai_run.closed, ai_run.continued, ai_run.started
 - tables: ai_chunks
@@ -699,7 +699,7 @@ Chat, structured output, embeddings, agents and RAG
 - module: AIModule.ts, VectorModule.ts
 - routers: AIRoutes.ts
 - controllers: AIController.ts
-- services: AIAttachmentsService.ts, AIBasicService.ts, AIChatService.ts, AIFeedbackService.ts, AIFormService.ts, AIRecordsService.ts, AIRunService.ts, AIShareService.ts
+- services: AIAttachmentsService.ts, AIBasicService.ts, AIChatService.ts, AIFeedbackService.ts, AIFormService.ts, AIRecordsService.ts, AIRunService.ts, AISearchService.ts, AIShareService.ts
 - tests: test/unit/AIModule.test.ts, test/e2e/AI.e2e.test.ts
 - events: ai.guardrail_blocked, ai_conversation.shared, ai_run.canceled, ai_run.closed, ai_run.continued, ai_run.started
 - tables: ai_conversation_shares, ai_conversations, ai_feedback, ai_messages, ai_run_steps, ai_runs, ai_usage
@@ -734,6 +734,7 @@ Chat, structured output, embeddings, agents and RAG
   - POST /ai/runs/{id}/close [role:AI]
   - POST /ai/runs/{id}/continue [role:AI]
   - GET /ai/runs/{id}/events [role:AI]
+  - GET /ai/search [role:AI]
   - POST /ai/structured [role:AI]
   - GET /ai/tiers [role:AI]
   - GET /ai/usage [role:AI]

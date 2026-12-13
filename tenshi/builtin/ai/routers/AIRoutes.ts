@@ -14,6 +14,7 @@ export const AI_MODULE = "AI";
  *   POST /ai/chat              { message, conversation_id?, stream?, tier? }   chat with memory (3.1.4: tier standard or advanced)
  *   GET  /ai/tiers                                                       3.1.4: the levels of AI my plan may use now
  *   POST /ai/structured        { text }                                  a task as validated JSON
+ *   GET  /ai/search?q=&limit=                                            3.1.13: sources and conversations about q (by meaning)
  *   GET  /ai/forms                                                       3.1.12: the forms I may fill with AI
  *   POST /ai/forms/:id/complete { description, values?, tier? }          3.1.12: a proposal for the form (never saves)
  *   POST /ai/embed             { texts: [...] }                          embeddings
@@ -114,6 +115,29 @@ class AIRoutes extends GenericRoutes {
                 properties: { texts: { type: "array", minItems: 1, items: { type: "string", minLength: 1 }, description: "At most AI.LIMITS.MAX_EMBED_TEXTS texts, each of at most AI.LIMITS.MAX_INPUT_CHARS characters" } },
             },
             example: { texts: ["refund policy", "shipping times"] },
+        });
+
+        // 3.1.13: the search by meaning (the section of Ctrl+K)
+        this.router.get(`${base}/search`, limit, (req: Request, res: Response) =>
+            controller().search(this.handler(req, res, "aiSearch")));
+        this.describe("get", `${base}/search`, {
+            summary: "The sources and the conversations I may read that are about a query, even in other words",
+            description: "3.1.13: sources: the hybrid search of the RAG over the sources the chat with sources reads (the ones of my company and "
+                + "the ones my agency shares; none without the module rag). conversations: mine in the active organization and the ones "
+                + "shared with me, by their words and, with the module embeddings, by meaning (mode hybrid; else keywords); one per "
+                + "conversation, its best message. It never calls a chat model: with the local embeddings it costs nothing. To ask, "
+                + "POST /ai/chat with sources: true.",
+            query: {
+                q: { type: "string", minLength: 1, maxLength: 300, description: "What to look for, in your words" },
+                limit: { type: "integer", minimum: 1, maximum: 20, description: "The most of each kind (5 by default)" },
+            },
+            responseExample: {
+                query: "how much do we charge for shipping", mode: "hybrid",
+                sources: [{ document_id: 12, source: "shipping-policy.pdf", title: "Shipping policy", excerpt: "Delivery inside the city costs ₡2 500…",
+                            from_agency: false, matched_by: ["vectors"] }],
+                conversations: [{ conversation_id: "0b6f3c4e-2f7a-4d1e-9a51-3c2d8e7f6a10", title: "Email to the supplier", message_id: 41, role: "assistant",
+                                  excerpt: "…the transport is paid by the supplier…", owner: null, matched_by: ["keywords", "vectors"] }],
+            },
         });
 
         // 3.1.12: "Complete with AI" in the forms registered in the server (tenshi/ai/forms/AIForms.ts)

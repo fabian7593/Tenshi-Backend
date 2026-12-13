@@ -3153,6 +3153,48 @@
           "response": []
         },
         {
+          "name": "The sources and the conversations I may read that are about a query, even in other words",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/search",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "3.1.13: sources: the hybrid search of the RAG over the sources the chat with sources reads (the ones of my company and the ones my agency shares; none without the module rag). conversations: mine in the active organization and the ones shared with me, by their words and, with the module embeddings, by meaning (mode hybrid; else keywords); one per conversation, its best message. It never calls a chat model: with the local embeddings it costs nothing. To ask, POST /ai/chat with sources: true."
+          },
+          "response": []
+        },
+        {
           "name": "A task as validated JSON",
           "request": {
             "method": "POST",

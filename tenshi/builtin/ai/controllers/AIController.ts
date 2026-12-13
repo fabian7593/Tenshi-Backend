@@ -11,11 +11,12 @@ import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { AIViewer } from "@TenshiJS/ai/memory/ConversationStore";
 import {
     readAttachmentInput, readChatInput, readContinueInput, readConversationTitle, readEmbedInput, readFeedbackInput, readFeedbackListQuery, readFeedbackSummaryQuery,
-    readFormCompleteInput, readNewConversationTitle, readRunStartInput, readShareInput, readUsageSummaryQuery, requiredText, ChatInput,
+    readFormCompleteInput, readNewConversationTitle, readSearchQuery, readRunStartInput, readShareInput, readUsageSummaryQuery, requiredText, ChatInput,
 } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { AIFeedbackService } from "@TenshiJS/builtin/ai/services/AIFeedbackService";
 import { AIShareService } from "@TenshiJS/builtin/ai/services/AIShareService";
 import { AIFormService } from "@TenshiJS/builtin/ai/services/AIFormService";
+import { AISearchService } from "@TenshiJS/builtin/ai/services/AISearchService";
 import { attachmentToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 import { AIAttachmentsService } from "@TenshiJS/builtin/ai/services/AIAttachmentsService";
 import { recordAudit } from "@TenshiJS/audit/AuditRecorder";
@@ -90,6 +91,7 @@ export default class AIController extends GenericController {
     private readonly feedbackService = new AIFeedbackService();
     private readonly shareService = new AIShareService();
     private readonly formService = new AIFormService();
+    private readonly searchService = new AISearchService();
 
     constructor() {
         super(AiConversation);
@@ -265,6 +267,12 @@ export default class AIController extends GenericController {
             }
             return STREAMED;
         }, AI_SUCCESS);
+    }
+
+    /** GET /ai/search?q=&limit= (3.1.13: the sources and the conversations I may read that are about q) */
+    async search(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_ALL, viewer =>
+            this.searchService.search(viewer, readSearchQuery(reqHandler.getRequest().query)), ConstHTTPRequest.GET_ALL_SUCCESS);
     }
 
     /** GET /ai/forms (3.1.12: the forms I may fill with AI) */

@@ -264,6 +264,22 @@ function readSummaryPeriod(query: any, today: Date): Omit<UsageSummaryQuery, "gr
     return { scope, from, to, userId };
 }
 
+/** 3.1.13: what the search by meaning looks for, and how many of each kind (sources, conversations). */
+export interface SearchQuery {
+    q: string;
+    limit: number;
+}
+
+/** 3.1.13: the most a query of the search may say, and the most hits of each kind. */
+export const SEARCH_QUERY_MAX_CHARS = 300;
+export const SEARCH_MAX_LIMIT = 20;
+
+/** 3.1.13: the query of GET /ai/search (?q=&limit=; 5 of each kind by default). */
+export function readSearchQuery(query: any): SearchQuery {
+    const limit = optionalInteger(query, "limit", 1, SEARCH_MAX_LIMIT);
+    return { q: requiredText(query, "q", SEARCH_QUERY_MAX_CHARS).replace(/\s+/g, " "), limit: limit ?? 5 };
+}
+
 /** 3.1.12: what fills a form with AI: what the person describes, the values already written and the level of AI. */
 export interface FormCompleteInput {
     description: string;

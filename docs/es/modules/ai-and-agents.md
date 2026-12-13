@@ -449,6 +449,28 @@ Tipos de campo: `text`, `long_text`, `number`, `integer`, `boolean`, `date` (YYY
 | Tu propio tono o reglas para un formulario | dale su propio `prompt` | sus versiones, votos y pruebas A/B van aparte |
 | IA en todos los formularios de la app | no existe | un botón que lee la pantalla es más fácil de engañar y llena mal; registra los formularios donde ayuda |
 
+**Búsqueda por significado (3.1.13).** `GET /ai/search?q=cuánto cobramos por envío` encuentra lo que la persona puede leer que trata de la consulta, aunque use otras palabras («el costo de entrega…»). Es la sección de Ctrl+K: las pantallas de siempre y después lo encontrado; «Preguntarle a la IA» lleva la consulta al chat.
+
+| Parte | Qué busca |
+|---|---|
+| `sources` | Las fuentes que lee el chat con `sources: true` (las de la persona o la empresa y las que comparte su agencia), con la búsqueda híbrida del RAG. Vacío sin el módulo rag. |
+| `conversations` | Las conversaciones de la persona en la organización activa y las compartidas con ella (3.1.11). Una por conversación: su mejor mensaje, con un `excerpt`, su `owner` (null si es suya) y `matched_by`. |
+
+- Por palabras siempre; también por significado con el módulo embeddings (`mode: "hybrid"`; si no, `"keywords"`). Las dos listas se combinan con RRF (`AI.RAG.RRF_K`), igual que en el RAG.
+- Los mensajes del chat reciben sus vectores con un trabajo (`ai.index_messages`) después de cada respuesta; un modelo de embeddings nuevo los vuelve a procesar todos (fuente `ai_message` del reindexado). Cada vector queda en la organización de su conversación y en el alcance de su dueño.
+- Buscar nunca llama a un modelo de chat. Con el modelo local de embeddings (el de fábrica) no cuesta nada; con `EMBEDDINGS.PROVIDER: "ai"` la consulta y los mensajes nuevos pasan por la capa de IA y se cobran como cualquier embedding.
+- `limit` (1 a 20, 5 por defecto) es el máximo de cada parte. `q` tiene máximo 300 caracteres.
+- Los vectores se borran con su conversación y con la cuenta de su dueño.
+
+**¿Cuál elijo? (dónde buscar)**
+
+| Quieres | Usa | Por qué |
+|---|---|---|
+| Encontrar un archivo o una conversación | `GET /ai/search` (Ctrl+K) | es gratis y muestra dónde está la respuesta |
+| Una respuesta escrita desde las fuentes | `POST /ai/chat` con `sources: true` | lee las mismas fuentes y las cita; gasta créditos |
+| Solo los fragmentos de una colección | `POST /rag/search` | la búsqueda del RAG, sin conversaciones |
+| Buscar sin una base de vectores | deja apagado el módulo embeddings | encuentra por palabras (`mode: "keywords"`), sin tablas ni modelos extra |
+
 ## 3. Cómo funciona por dentro
 
 **Capas de una llamada de chat**
