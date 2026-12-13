@@ -28,4 +28,9 @@ export class AIRequestError extends Error {
     static notFound(what: string): AIRequestError {
         return new AIRequestError(ConstStatusJson.NOT_FOUND, `${what} not found`);
     }
+
+    /** The user is known but may not read or do this (403). */
+    static forbidden(message: string): AIRequestError {
+        return new AIRequestError(ConstStatusJson.FORBIDDEN, message);
+    }
 }

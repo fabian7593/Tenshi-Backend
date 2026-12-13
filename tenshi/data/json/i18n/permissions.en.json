@@ -7,6 +7,8 @@
     "ai.get_by_id.description": "Open a conversation or an AI task, with its steps and its result.",
     "ai.update.name": "Continue or stop AI tasks",
     "ai.update.description": "Continue an AI task, answer what it asks, close it or cancel it.",
+    "ai.usage_organization.name": "See the AI usage of the company",
+    "ai.usage_organization.description": "See how much AI every person of the company used, in credits and tokens, by day, person, function or level.",
     "ai_credit_rate.create.name": "Add model rates",
     "ai_credit_rate.create.description": "Add how many credits the use of an AI model costs.",
     "ai_credit_rate.delete.name": "Delete model rates",

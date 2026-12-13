@@ -182,11 +182,11 @@ The answer is the run again with `"status": "queued"`, `"pause": null` and `"inf
 {
   "data": {
     "scope": "user",
-    "totals": { "calls": 3, "errors": 0, "input_tokens": 193, "output_tokens": 58, "total_tokens": 251, "cost_usd": 0 },
+    "totals": { "calls": 3, "errors": 0, "input_tokens": 193, "output_tokens": 58, "total_tokens": 251, "credits": 0 },
     "rows": [
       {
-        "id": 2795, "purpose": "agent:refiner", "operation": "chat", "provider": "fake", "model": "fake-chat",
-        "profile": "fast", "input_tokens": 90, "output_tokens": 10, "total_tokens": 100, "cost_usd": 0,
+        "id": 2795, "organization_id": null, "purpose": "agent:refiner", "operation": "chat",
+        "profile": "fast", "input_tokens": 90, "output_tokens": 10, "total_tokens": 100, "credits": 0,
         "status": "ok", "error_code": null,
         "run_id": "f0322b8e-8a7c-4454-88fb-93649c94b432",
         "prompt_key": "ai.sample.refiner", "prompt_version": 1, "guardrails": null
@@ -197,7 +197,44 @@ The answer is the run again with `"status": "queued"`, `"pause": null` and `"inf
 }
 ```
 
-A normal user sees only their own rows (`scope: "user"`); an admin sees all (`scope: "all"`). The prompt text is never stored, only the key and version.
+A normal user sees only their own rows (`scope: "user"`), and in multi-tenant mode only those of the active organization; the super admin sees all (`scope: "all"`). The prompt text is never stored, only the key and version.
+
+Each row keeps the organization the call was made in (`organization_id`, `null` in single-tenant mode) and the credits it was charged (`credits`, 0 while the module `credits` is off or the call was free). A customer sees credits, tokens and the profile; the provider and the model only when `AI.USAGE.CUSTOMERS_SEE` is `"models"`; the real cost in dollars (`cost_usd`) only the platform (the super admin).
+
+**Step 6: the summary of a period.** `GET /ai/usage/summary` adds the calls of a period by one group. Without parameters it is my usage of this month by day:
+
+```
+GET /ai/usage/summary?scope=organization&group_by=user&from=2026-12-01&to=2026-12-13
+```
+
+```json
+{
+  "data": {
+    "scope": "organization", "group_by": "user", "from": "2026-12-01", "to": "2026-12-13",
+    "totals": { "calls": 41, "errors": 1, "input_tokens": 152000, "output_tokens": 34000, "total_tokens": 186000, "credits": 1240 },
+    "rows": [
+      { "key": "7c1d2e3f-...", "label": "Marco Solís", "calls": 23, "errors": 1, "input_tokens": 94000, "output_tokens": 21000, "total_tokens": 115000, "credits": 720 },
+      { "key": "0b6f3c4e-...", "label": "Lucía Mora", "calls": 18, "errors": 0, "input_tokens": 58000, "output_tokens": 13000, "total_tokens": 71000, "credits": 520 }
+    ]
+  }
+}
+```
+
+| Parameter | Values | Default |
+|---|---|---|
+| `scope` | `mine` (my calls; in multi-tenant mode, in the active organization), `organization` (every person of the active organization; needs `ai.usage_organization`), `platform` (every organization; super admin only) | `mine` |
+| `group_by` | `day`, `purpose`, `profile`, `user`, `model` (platform, or `CUSTOMERS_SEE: "models"`), `organization` (platform only) | `day` |
+| `from`, `to` | `YYYY-MM-DD`, both included, days of the clock of the server; at most 366 days | the 1st of this month, today |
+| `user_id` | one person (scopes `organization` and `platform`) | everybody |
+
+The rows by `day` go from the oldest; the others from the one that spent more credits. `label` is the name of the person (`user`) or of the organization (`organization`), `null` for the other groups. A scope the reader may not use answers 403; a wrong value, 400 with the field. At most 500 rows.
+
+**Which one do I choose? (`AI.USAGE.CUSTOMERS_SEE`)**
+
+- `"tiers"` (default): the customers see levels of the product (`fast`, `smart`), not who sells the model. Choose it when you sell "standard AI" and "advanced AI" and want to change the provider without explaining it. Example: a CRM with an assistant that runs on a local model for the free plan and on a paid one for Pro.
+- `"models"`: the customers also see the provider and the model, and can group by model. Choose it when the model is part of what you sell. Example: a tool for developers where the customer picks between two named models.
+
+Either way the dollars never leave the platform: a customer sees credits.
 
 ## 3. How it works inside
 
@@ -266,6 +303,7 @@ sequenceDiagram
 | `POST /ai/chat`, `/ai/structured`, `/ai/embed` | `ai.create` | Shared rate limit `AI.RATE_LIMIT`. |
 | `POST /ai/runs` | `ai.create` | 400 unknown agent, 503 when `MODULES.queue` is off. |
 | `GET /ai/runs`, `GET /ai/runs/:id`, `/events`, `GET /ai/conversations/:id`, `GET /ai/usage` | `ai.get_all` / `ai.get_by_id` | Own data; super admin reads all. |
+| `GET /ai/usage/summary` | `ai.get_all`, plus `ai.usage_organization` for `scope=organization` | `mine` for everybody; `organization` for the owner and the admins of the organization; `platform` for the super admin. |
 | `POST /ai/runs/:id/continue`, `/close`, `/cancel` | `ai.update` | Only the owner (not even the super admin). |
 
 Audited actions: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.canceled`, `ai.guardrail_blocked`. The module is on by default (`MODULES.ai`); turn it off and its routes answer 404 without a restart.

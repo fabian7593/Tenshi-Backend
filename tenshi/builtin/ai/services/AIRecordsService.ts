@@ -1,13 +1,36 @@
+import { config } from "@TenshiJS/index";
 import { AIViewer, ConversationStore } from "@TenshiJS/ai/memory/ConversationStore";
-import { UsageRepository } from "@TenshiJS/ai/usage/UsageRepository";
-import { conversationToResponse, totalsToResponse, usageRowToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
+import { UsageFilter, UsageRepository } from "@TenshiJS/ai/usage/UsageRepository";
+import { conversationToResponse, summaryRowToResponse, totalsToResponse, usageRowToResponse, UsageView } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
+import { nextDay, parseDay, UsageScope, UsageSummaryQuery } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 
 /*
     Reads what the AI routes saved: conversations (with the runs of agents in them) and usage.
-    A user reads only their own rows; the super admin reads every row. The runs are read by
-    AIRunService (GET /ai/runs, GET /ai/runs/:id).
+    The runs are read by AIRunService (GET /ai/runs, GET /ai/runs/:id).
+
+    Who reads which usage (GET /ai/usage and GET /ai/usage/summary):
+
+      mine           everybody: their own calls (in multi-tenant mode, those of the active organization)
+      organization   multi-tenant, with the permission ai.usage_organization: every call of the active
+                     organization, or one person of it with user_id
+      platform       the super admin: every call, or one person with user_id
+
+    The customers (mine, organization) see credits, tokens and the profile; the provider and the model
+    only when AI.USAGE.CUSTOMERS_SEE is "models". The real cost in dollars is only for the platform.
 */
+
+/** Who reads the usage and what they may read (the controller fills it from the token). */
+export interface UsageReader {
+    userId: string;
+    /** The super admin: every organization, the models and the real cost */
+    isPlatform: boolean;
+    /** The active organization of the request (multi-tenant), else null */
+    organizationId: string | null;
+    /** Has the permission ai.usage_organization in the active organization */
+    canReadOrganization: boolean;
+}
+
 export class AIRecordsService {
     private conversations: ConversationStore | null = null;
     private usage: UsageRepository | null = null;
@@ -22,16 +45,83 @@ export class AIRecordsService {
     }
 
     /**
-     * A page of usage rows and the totals. A user sees their own; the super admin sees everybody,
-     * or one user with [filterUserId].
+     * A page of usage rows and the totals. A user sees their own (of the active organization); the
+     * super admin sees everybody, or one user with [filterUserId].
      */
-    async usagePage(viewer: AIViewer, page: number, size: number, filterUserId: string | null) {
-        this.usage = this.usage ?? new UsageRepository();
-        const userId = viewer.isAdmin ? filterUserId : viewer.userId;
-        const [{ rows, total }, totals] = await Promise.all([this.usage.page(userId, page, size), this.usage.totals(userId)]);
+    async usagePage(reader: UsageReader, page: number, size: number, filterUserId: string | null) {
+        const repository = this.repository();
+        const scope: UsageScope = reader.isPlatform ? "platform" : "mine";
+        const filter: UsageFilter = reader.isPlatform
+            ? { userId: filterUserId, organizationId: null }
+            : { userId: reader.userId, organizationId: reader.organizationId };
+        const view = this.viewOf(scope);
+        const [{ rows, total }, totals] = await Promise.all([repository.page(filter, page, size), repository.totals(filter)]);
         return {
-            data: { scope: userId === null ? "all" : "user", totals: totalsToResponse(totals), rows: rows.map(usageRowToResponse) },
+            data: {
+                scope: filter.userId === null ? "all" : "user",
+                totals: totalsToResponse(totals, view),
+                rows: rows.map(row => usageRowToResponse(row, view)),
+            },
             pagination: { total, page, size, total_pages: Math.ceil(total / size) },
         };
+    }
+
+    /** The usage of a period grouped by day, purpose, profile, user, model or organization (see the top). */
+    async usageSummary(reader: UsageReader, query: UsageSummaryQuery) {
+        const view = this.viewOf(query.scope);
+        if (query.group === "model" && !view.models) {
+            throw AIRequestError.forbidden("Only the platform sees the models (AI.USAGE.CUSTOMERS_SEE is \"tiers\")");
+        }
+        if (query.group === "organization" && query.scope !== "platform") {
+            throw AIRequestError.invalid("group_by organization is only for the scope platform", "group_by", "invalid");
+        }
+        const filter: UsageFilter = {
+            ...this.summaryOwner(reader, query),
+            from: parseDay(query.from),
+            // The last day is included: the filter ends at the start of the next one
+            to: nextDay(parseDay(query.to)!),
+        };
+        const repository = this.repository();
+        const [rows, totals] = await Promise.all([repository.summary(filter, query.group), repository.totals(filter)]);
+        const labels = await repository.labels(query.group, rows.map(row => row.key));
+        return {
+            scope: query.scope,
+            group_by: query.group,
+            from: query.from,
+            to: query.to,
+            totals: totalsToResponse(totals, view),
+            rows: rows.map(row => summaryRowToResponse(row, row.key === null ? null : labels.get(row.key) ?? null, view)),
+        };
+    }
+
+    /** The user and the organization a summary of [query.scope] reads (403 when [reader] may not). */
+    private summaryOwner(reader: UsageReader, query: UsageSummaryQuery): Pick<UsageFilter, "userId" | "organizationId"> {
+        if (query.scope === "mine") {
+            return { userId: reader.userId, organizationId: reader.organizationId };
+        }
+        if (query.scope === "organization") {
+            if (reader.organizationId === null) {
+                throw AIRequestError.invalid("The scope organization needs an active organization (multi-tenant mode)", "scope", "invalid");
+            }
+            if (!reader.canReadOrganization && !reader.isPlatform) {
+                throw AIRequestError.forbidden("Seeing the usage of the organization needs the permission ai.usage_organization");
+            }
+            return { userId: query.userId, organizationId: reader.organizationId };
+        }
+        if (!reader.isPlatform) {
+            throw AIRequestError.forbidden("Only the platform (the super admin) sees the usage of every organization");
+        }
+        return { userId: query.userId, organizationId: null };
+    }
+
+    /** What the readers of [scope] see (see the top). */
+    private viewOf(scope: UsageScope): UsageView {
+        const platform = scope === "platform";
+        return { models: platform || config.AI.USAGE.CUSTOMERS_SEE === "models", cost: platform };
+    }
+
+    private repository(): UsageRepository {
+        this.usage = this.usage ?? new UsageRepository();
+        return this.usage;
     }
 }

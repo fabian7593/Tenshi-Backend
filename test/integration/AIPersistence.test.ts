@@ -13,6 +13,8 @@ import { DatabaseRunStore, RunRepository } from '@TenshiJS/ai/agents/RunReposito
 import { RunLeaseLostError } from '@TenshiJS/ai/agents/RunErrors';
 import { ConversationStore } from '@TenshiJS/ai/memory/ConversationStore';
 import { UsageRepository } from '@TenshiJS/ai/usage/UsageRepository';
+import { useCreditMeter } from '@TenshiJS/ai/usage/CreditMeter';
+import { runWithTenant } from '@TenshiJS/tenancy/TenantContext';
 import { describeWithDb, newRunId } from '../support/testEnv';
 
 const run = newRunId();
@@ -70,13 +72,55 @@ describeWithDb('AI persistence on MariaDB: usage accounting, run traces and chat
         expect(JSON.stringify(rows)).not.toContain('private text');
 
         const usage = new UsageRepository();
-        expect(await usage.totals(alice)).toEqual({ calls: 3, errors: 1, inputTokens: 10 + rows[2].input_tokens, outputTokens: 5,
-                                                    totalTokens: 15 + rows[2].total_tokens, costUsd: 0.02 });
-        const page = await usage.page(alice, 1, 2);
+        const ofAlice = { userId: alice, organizationId: null };
+        expect(await usage.totals(ofAlice)).toEqual({ calls: 3, errors: 1, inputTokens: 10 + rows[2].input_tokens, outputTokens: 5,
+                                                      totalTokens: 15 + rows[2].total_tokens, credits: 0, costUsd: 0.02 });
+        const page = await usage.page(ofAlice, 1, 2);
         expect(page.total).toBe(3);
         expect(page.rows.map(r => r.id)).toEqual([rows[2].id, rows[1].id]);
-        expect((await usage.totals(bob)).calls).toBe(1);
-        expect((await usage.totals(null)).calls).toBeGreaterThanOrEqual(4);
+        expect((await usage.totals({ userId: bob, organizationId: null })).calls).toBe(1);
+        expect((await usage.totals({ userId: null, organizationId: null })).calls).toBeGreaterThanOrEqual(4);
+    });
+
+    it('saves the organization of each call and the credits it was charged, and sums them by group and period (3.1.1)', async () => {
+        const acme = randomUUID();
+        const globex = randomUUID();
+        AIProviderFactory.useProvider(new FakeProvider({ replies: [
+            { text: 'a', usage: { inputTokens: 10, outputTokens: 2 } },
+            { text: 'b', usage: { inputTokens: 20, outputTokens: 4 } },
+            { text: 'c', usage: { inputTokens: 30, outputTokens: 6 } },
+        ] }));
+        useCreditMeter({ reserve: async () => ({ settle: async () => 7, release: async () => undefined }) });
+        try {
+            const client = getAIClient('default');
+            await runWithTenant(acme, () => client.chat({ messages: [{ role: 'user', content: 'x' }] }, { purpose: 'chat', userId: alice }));
+            await runWithTenant(acme, () => client.chat({ messages: [{ role: 'user', content: 'y' }] }, { purpose: 'rag:ask', userId: bob }));
+            await runWithTenant(globex, () => client.chat({ messages: [{ role: 'user', content: 'z' }] }, { purpose: 'chat', userId: alice }));
+        } finally {
+            useCreditMeter(null);
+        }
+        const rows = await dataSource.getRepository(AiUsage).find({ where: { organization_id: In([acme, globex]) }, order: { id: 'ASC' } });
+        expect(rows.map(r => [r.organization_id, r.credits])).toEqual([[acme, 7], [acme, 7], [globex, 7]]);
+
+        const usage = new UsageRepository();
+        const ofAcme = { userId: null, organizationId: acme };
+        expect(await usage.totals(ofAcme)).toEqual(expect.objectContaining({ calls: 2, credits: 14, totalTokens: 36 }));
+        expect((await usage.totals({ userId: alice, organizationId: acme })).calls).toBe(1);
+        // The same credits: the one with more tokens first
+        expect((await usage.summary(ofAcme, 'purpose')).map(r => [r.key, r.calls, r.credits])).toEqual([['rag:ask', 1, 7], ['chat', 1, 7]]);
+        expect((await usage.summary(ofAcme, 'user')).map(r => r.key)).toEqual([bob, alice]);
+        const days = await usage.summary(ofAcme, 'day');
+        expect(days).toHaveLength(1);
+        expect(days[0]).toEqual(expect.objectContaining({ calls: 2, credits: 14 }));
+        expect(days[0].key).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        // Alice in each organization: the same credits, the one with more tokens first (the rows without one are her calls of the first test)
+        expect((await usage.summary({ userId: alice, organizationId: null }, 'organization'))
+            .filter(r => r.key !== null).map(r => [r.key, r.credits])).toEqual([[globex, 7], [acme, 7]]);
+        // A period that ends before the calls has none of them
+        expect((await usage.totals({ ...ofAcme, to: new Date(Date.now() - 24 * 60 * 60 * 1000) })).calls).toBe(0);
+        // Users that do not exist have no label; the readable groups need none
+        expect((await usage.labels('user', [alice, null])).size).toBe(0);
+        expect((await usage.labels('purpose', ['chat'])).size).toBe(0);
     });
 
     /** A run row taken by a worker with [token] (what the worker of the queue does before it runs it). */

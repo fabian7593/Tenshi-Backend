@@ -783,6 +783,10 @@ export interface AIProviderConnectionConfig {
     API_KEY?: string;
 }
 
+/** What the customers see of their AI usage (AI.USAGE.CUSTOMERS_SEE). One of the two, never both. */
+export const AI_USAGE_VISIBILITIES = ["tiers", "models"] as const;
+export type AIUsageVisibility = typeof AI_USAGE_VISIBILITIES[number];
+
 /** Price of a model in US dollars per million tokens (AI.PRICES.<model>), for the cost of ai_usage. */
 export interface AIPriceConfig {
     INPUT_PER_MILLION: number;
@@ -812,8 +816,13 @@ export interface AIConfig {
     MAX_CONCURRENCY: number;
     /** Prices by model name, for the cost column of ai_usage (unknown models cost 0) */
     PRICES: Record<string, AIPriceConfig>;
-    /** PERSIST: write one ai_usage row per call (tokens, cost, latency; never the prompt) */
-    USAGE: { PERSIST: boolean };
+    /**
+     * PERSIST: write one ai_usage row per call (tokens, credits, cost, latency; never the prompt).
+     * CUSTOMERS_SEE: what the users and the organizations see of their usage: "tiers" (the profile,
+     * never the provider nor the model) or "models" (also the provider and the model). The real cost
+     * in dollars is only for the platform, whatever this says.
+     */
+    USAGE: { PERSIST: boolean; CUSTOMERS_SEE: AIUsageVisibility };
     /** Limit of the /ai routes per user (or IP), separate from SERVER.RATE_LIMIT */
     RATE_LIMIT: { ENABLED: boolean; MAX_REQUESTS: number; WINDOW_SECONDS: number };
     /**
@@ -1809,7 +1818,11 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
         RETRY_BASE_DELAY_MS: positiveNumber(ai.RETRY_BASE_DELAY_MS, 500),
         MAX_CONCURRENCY: positiveNumber(ai.MAX_CONCURRENCY, 4),
         PRICES: objectOrEmpty(ai.PRICES),
-        USAGE: { PERSIST: flag(usage.PERSIST, true) },
+        USAGE: {
+            PERSIST: flag(usage.PERSIST, true),
+            // A value that is not one of AI_USAGE_VISIBILITIES is kept: aiConfigProblems refuses it (a typo never shows the models)
+            CUSTOMERS_SEE: usage.CUSTOMERS_SEE === undefined ? "tiers" : String(usage.CUSTOMERS_SEE) as AIUsageVisibility,
+        },
         RATE_LIMIT: {
             ENABLED: flag(rateLimit.ENABLED, true),
             MAX_REQUESTS: positiveNumber(rateLimit.MAX_REQUESTS, 30),

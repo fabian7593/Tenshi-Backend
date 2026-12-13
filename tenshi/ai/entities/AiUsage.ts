@@ -7,7 +7,8 @@ export const decimalTransformer: ValueTransformer = {
 };
 
 /**
- * One call to an AI provider (table ai_usage): who, what for, which model, tokens, cost and latency.
+ * One call to an AI provider (table ai_usage): who, in which organization, what for, which model,
+ * tokens, credits, cost and latency.
  * Never the prompt nor the answer: only numbers and names, so the table can be kept and shared
  * for billing and monitoring without exposing what the users wrote.
  */
@@ -15,6 +16,7 @@ export const decimalTransformer: ValueTransformer = {
 @Index("IDX_ai_usage_user_created", ["user_id", "created_date"])
 @Index("IDX_ai_usage_run", ["run_id"])
 @Index("IDX_ai_usage_prompt", ["prompt_key", "prompt_version"])
+@Index("IDX_ai_usage_organization_created", ["organization_id", "created_date"])
 export class AiUsage {
   @PrimaryGeneratedColumn({ type: "int", unsigned: true })
   id: number;
@@ -22,6 +24,10 @@ export class AiUsage {
   /** The user of the request (null for jobs and system calls) */
   @Column({ type: "varchar", length: 100, nullable: true, default: null })
   user_id: string | null;
+
+  /** The active organization of the call (multi-tenant); null in single mode and for system calls */
+  @Column({ type: "varchar", length: 36, nullable: true, default: null })
+  organization_id: string | null;
 
   /** What the call was for ("chat", "rag:ask", "agent:draft"...), chosen by the caller */
   @Column({ type: "varchar", length: 100 })
@@ -53,6 +59,10 @@ export class AiUsage {
   /** US dollars, from AI.PRICES (0 for local models and unknown prices) */
   @Column({ type: "decimal", precision: 14, scale: 6, transformer: decimalTransformer })
   cost_usd: number;
+
+  /** The credits the call was charged (module credits); 0 when it was free or the module is off */
+  @Column({ type: "int", unsigned: true, default: 0 })
+  credits: number;
 
   @Column({ type: "int", unsigned: true, default: 0 })
   latency_ms: number;

@@ -16,6 +16,8 @@ import { maskSecretsForLog } from "tenshi/utils/httpUtils";
 /** One call to a provider, as recorded. */
 export interface AIUsageEntry {
     userId: string | null;
+    /** The active organization of the call (multi-tenant); null in single mode and for the system */
+    organizationId: string | null;
     purpose: string;
     operation: "chat" | "embed";
     provider: string;
@@ -32,11 +34,18 @@ export interface AIUsageEntry {
     promptVersion?: number | null;
     /** What the guardrails did ("sensitive_data:redacted"), never the text */
     guardrails?: string | null;
+    /** The credits the call was charged; set after the call by recordCredits (0 until then) */
+    credits?: number;
 }
 
 export interface IAIUsageRecorder {
     /** Records one call; answers the id of its row when it has one (the credits reference it) */
     record(entry: AIUsageEntry): Promise<number | void>;
+    /**
+     * Writes the credits the call of row [usageId] was charged. The credits are known only after the
+     * call (the charge references the row), so they are written in a second step.
+     */
+    recordCredits?(usageId: number, credits: number): Promise<void>;
 }
 
 /**
@@ -66,6 +75,7 @@ export class DatabaseUsageRecorder implements IAIUsageRecorder {
         try {
             const result = await dataSource.getRepository(AiUsage).insert({
                 user_id: entry.userId,
+                organization_id: entry.organizationId,
                 purpose: entry.purpose.slice(0, 100),
                 operation: entry.operation,
                 provider: entry.provider.slice(0, 50),
@@ -82,14 +92,29 @@ export class DatabaseUsageRecorder implements IAIUsageRecorder {
                 prompt_key: entry.promptKey?.slice(0, 150) ?? null,
                 prompt_version: entry.promptVersion ?? null,
                 guardrails: entry.guardrails?.slice(0, 255) ?? null,
+                credits: entry.credits ?? 0,
             });
             return Number(result.identifiers[0].id);
         } catch (error: any) {
-            if (!this.warned) {
-                this.warned = true;
-                debuggingMessage(`AI usage was not recorded (ai_usage): ${maskSecretsForLog(String(error?.message ?? error))}`);
-            }
+            this.warnOnce(`AI usage was not recorded (ai_usage): ${maskSecretsForLog(String(error?.message ?? error))}`);
         }
+    }
+
+    async recordCredits(usageId: number, credits: number): Promise<void> {
+        const dataSource = Database.current();
+        if (dataSource === null) return;
+        try {
+            await dataSource.getRepository(AiUsage).update({ id: usageId }, { credits });
+        } catch (error: any) {
+            // The ledger of the credits already has the charge; only the copy on the usage row is missing
+            this.warnOnce(`The credits of ai_usage ${usageId} were not recorded: ${maskSecretsForLog(String(error?.message ?? error))}`);
+        }
+    }
+
+    private warnOnce(message: string): void {
+        if (this.warned) return;
+        this.warned = true;
+        debuggingMessage(message);
     }
 }
 
@@ -100,6 +125,11 @@ export class MemoryUsageRecorder implements IAIUsageRecorder {
     async record(entry: AIUsageEntry): Promise<number> {
         // The position of the entry works as its id
         return this.entries.push(entry);
+    }
+
+    async recordCredits(usageId: number, credits: number): Promise<void> {
+        const entry = this.entries[usageId - 1];
+        if (entry) entry.credits = credits;
     }
 }
 

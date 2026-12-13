@@ -1,5 +1,8 @@
+import { In, SelectQueryBuilder } from "typeorm";
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { AiUsage } from "tenshi/ai/entities/AiUsage";
+import { User } from "tenshi/entity/User";
+import { Organization } from "tenshi/entity/Organization";
 
 /** Totals of a set of ai_usage rows. */
 export interface UsageTotals {
@@ -8,49 +11,140 @@ export interface UsageTotals {
     inputTokens: number;
     outputTokens: number;
     totalTokens: number;
+    /** The credits charged (module credits) */
+    credits: number;
     costUsd: number;
 }
 
-/** Reads ai_usage: pages of rows and their totals, for one user or for everybody (null). */
+/**
+ * Which rows a read covers. A null field does not filter: { userId: null, organizationId: null }
+ * is every row (the platform). [from] is inclusive and [to] exclusive.
+ */
+export interface UsageFilter {
+    userId: string | null;
+    organizationId: string | null;
+    from?: Date | null;
+    to?: Date | null;
+}
+
+/** How the summary groups the rows. */
+export const USAGE_GROUPS = ["day", "purpose", "profile", "user", "model", "organization"] as const;
+export type UsageGroup = typeof USAGE_GROUPS[number];
+
+/**
+ * The SQL of the key of each group. A fixed list: the group of a request picks one of these, the text
+ * of the request never reaches the query. The day is the date of created_date (the clock of the server).
+ */
+const GROUP_KEY_SQL: Record<UsageGroup, string> = {
+    day: "DATE_FORMAT(entry.created_date, '%Y-%m-%d')",
+    purpose: "entry.purpose",
+    profile: "entry.profile",
+    user: "entry.user_id",
+    model: "CONCAT(entry.provider, '/', entry.model)",
+    organization: "entry.organization_id",
+};
+
+/** One group of the summary: its key ("2026-12-01", "chat", a user id...) and its totals. */
+export interface UsageSummaryRow extends UsageTotals {
+    /** null: the rows without one (a call of the system has no user, single mode has no organization) */
+    key: string | null;
+}
+
+/** The most groups one summary answers (the biggest first, except the days, in order). */
+export const USAGE_SUMMARY_MAX_ROWS = 500;
+
+/** Reads ai_usage: pages of rows, their totals and summaries by group, inside a UsageFilter. */
 export class UsageRepository extends GenericRepository {
     constructor() {
         super(AiUsage);
     }
 
-    private where(userId: string | null): Record<string, unknown> {
-        return userId === null ? {} : { user_id: userId };
-    }
-
     /** A page of rows, newest first. */
-    async page(userId: string | null, page: number, size: number): Promise<{ rows: AiUsage[]; total: number }> {
+    async page(filter: UsageFilter, page: number, size: number): Promise<{ rows: AiUsage[]; total: number }> {
         await this.ready();
-        const [rows, total] = await this.getRepository().findAndCount({
-            where: this.where(userId), order: { id: "DESC" }, skip: (page - 1) * size, take: size,
-        });
+        const query = this.filtered(filter).orderBy("entry.id", "DESC").skip((page - 1) * size).take(size);
+        const [rows, total] = await query.getManyAndCount();
         return { rows, total };
     }
 
-    /** The sums of every row (all pages). */
-    async totals(userId: string | null): Promise<UsageTotals> {
+    /** The sums of every row of [filter] (all pages). */
+    async totals(filter: UsageFilter): Promise<UsageTotals> {
         await this.ready();
-        const query = this.getRepository().createQueryBuilder("entry")
+        const row = await this.withSums(this.filtered(filter)).getRawOne();
+        return totalsOf(row);
+    }
+
+    /** The sums of the rows of [filter] for each key of [group]. */
+    async summary(filter: UsageFilter, group: UsageGroup): Promise<UsageSummaryRow[]> {
+        await this.ready();
+        const keySql = GROUP_KEY_SQL[group];
+        const query = this.withSums(this.filtered(filter))
+            .addSelect(keySql, "group_key")
+            .groupBy(keySql)
+            .limit(USAGE_SUMMARY_MAX_ROWS);
+        if (group === "day") {
+            query.orderBy("group_key", "ASC");
+        } else {
+            query.orderBy("credits", "DESC").addOrderBy("total_tokens", "DESC").addOrderBy("group_key", "ASC");
+        }
+        const rows = await query.getRawMany();
+        return rows.map(row => ({ key: row.group_key === null || row.group_key === undefined ? null : String(row.group_key), ...totalsOf(row) }));
+    }
+
+    /**
+     * A readable name for the keys of the groups "user" (the full name, else the email) and
+     * "organization" (its name). The other groups are readable already: an empty map.
+     */
+    async labels(group: UsageGroup, keys: Array<string | null>): Promise<Map<string, string>> {
+        await this.ready();
+        const ids = keys.filter((key): key is string => key !== null);
+        const labels = new Map<string, string>();
+        if (ids.length === 0) return labels;
+        if (group === "user") {
+            const users = await this.getDataSource().getRepository(User).find({ where: { id: In(ids) }, select: ["id", "first_name", "last_name", "email"] });
+            for (const user of users) {
+                const name = `${user.first_name ?? ""} ${user.last_name ?? ""}`.trim();
+                labels.set(String(user.id), name !== "" ? name : user.email);
+            }
+        }
+        if (group === "organization") {
+            const organizations = await this.getDataSource().getRepository(Organization).find({ where: { id: In(ids) }, select: ["id", "name"] });
+            for (const organization of organizations) labels.set(organization.id, organization.name);
+        }
+        return labels;
+    }
+
+    /** The rows of [filter]; every value goes as a parameter. */
+    private filtered(filter: UsageFilter): SelectQueryBuilder<AiUsage> {
+        const query = this.getRepository().createQueryBuilder("entry").where("1 = 1");
+        if (filter.userId !== null) query.andWhere("entry.user_id = :userId", { userId: filter.userId });
+        if (filter.organizationId !== null) query.andWhere("entry.organization_id = :organizationId", { organizationId: filter.organizationId });
+        if (filter.from) query.andWhere("entry.created_date >= :from", { from: filter.from });
+        if (filter.to) query.andWhere("entry.created_date < :to", { to: filter.to });
+        return query;
+    }
+
+    private withSums(query: SelectQueryBuilder<AiUsage>): SelectQueryBuilder<AiUsage> {
+        return query
             .select("COUNT(*)", "calls")
             .addSelect("SUM(CASE WHEN entry.status = 'error' THEN 1 ELSE 0 END)", "errors")
             .addSelect("COALESCE(SUM(entry.input_tokens), 0)", "input_tokens")
             .addSelect("COALESCE(SUM(entry.output_tokens), 0)", "output_tokens")
             .addSelect("COALESCE(SUM(entry.total_tokens), 0)", "total_tokens")
+            .addSelect("COALESCE(SUM(entry.credits), 0)", "credits")
             .addSelect("COALESCE(SUM(entry.cost_usd), 0)", "cost_usd");
-        if (userId !== null) {
-            query.where("entry.user_id = :userId", { userId });
-        }
-        const row = await query.getRawOne();
-        return {
-            calls: Number(row?.calls ?? 0),
-            errors: Number(row?.errors ?? 0),
-            inputTokens: Number(row?.input_tokens ?? 0),
-            outputTokens: Number(row?.output_tokens ?? 0),
-            totalTokens: Number(row?.total_tokens ?? 0),
-            costUsd: Number(row?.cost_usd ?? 0),
-        };
     }
+}
+
+/** The sums of one raw row (the driver answers text for SUM and DECIMAL). */
+function totalsOf(row: Record<string, unknown> | undefined): UsageTotals {
+    return {
+        calls: Number(row?.calls ?? 0),
+        errors: Number(row?.errors ?? 0),
+        inputTokens: Number(row?.input_tokens ?? 0),
+        outputTokens: Number(row?.output_tokens ?? 0),
+        totalTokens: Number(row?.total_tokens ?? 0),
+        credits: Number(row?.credits ?? 0),
+        costUsd: Number(row?.cost_usd ?? 0),
+    };
 }

@@ -4,6 +4,8 @@ import { FakeProvider } from '@TenshiJS/ai/providers/FakeProvider';
 import { MemoryUsageRecorder, costOf, DatabaseUsageRecorder, NoopUsageRecorder } from '@TenshiJS/ai/usage/UsageRecorder';
 import { AITool } from '@TenshiJS/ai/tools/ToolLoop';
 import { JsonSchema } from '@TenshiJS/ai/json/JsonSchema';
+import { useCreditMeter } from '@TenshiJS/ai/usage/CreditMeter';
+import { runWithTenant } from '@TenshiJS/tenancy/TenantContext';
 
 const SCHEMA: JsonSchema = {
     type: 'object',
@@ -29,6 +31,22 @@ describe('AIClient: accounting', () => {
             usage: { inputTokens: 1000, outputTokens: 500, totalTokens: 1500 }, costUsd: 0.002, status: 'ok', errorCode: null, runId: 'run-1',
         })]);
         expect(JSON.stringify(recorder.entries)).not.toContain('secret prompt');
+    });
+
+    it('records the organization of the request and the credits its hold charged (3.1.1)', async () => {
+        const fake = new FakeProvider({ replies: ['one', 'two', 'three'] });
+        const { client, recorder } = clientWith(fake);
+        const charges = [4, 0];
+        useCreditMeter({ reserve: async () => ({ settle: async () => charges.shift(), release: async () => undefined }) });
+        try {
+            await runWithTenant('org-1', () => client.chat({ messages: [{ role: 'user', content: 'a' }] }, context));
+            // A free call (0 credits) keeps 0; a meter that answers nothing (an old fake) too
+            await client.chat({ messages: [{ role: 'user', content: 'b' }] }, context);
+            await client.chat({ messages: [{ role: 'user', content: 'c' }] }, context);
+        } finally {
+            useCreditMeter(null);
+        }
+        expect(recorder.entries.map(entry => [entry.organizationId, entry.credits ?? 0])).toEqual([['org-1', 4], [null, 0], [null, 0]]);
     });
 
     it('records failed calls with their code and rethrows them; a broken recorder never breaks a call', async () => {

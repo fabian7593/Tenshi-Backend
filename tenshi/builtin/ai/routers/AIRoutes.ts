@@ -22,7 +22,10 @@ export const AI_MODULE = "AI";
  *   POST /ai/runs/:id/close                                              a paused run ends with its partial result
  *   POST /ai/runs/:id/cancel                                             the run ends with its partial result
  *   GET  /ai/conversations/:id                                           a conversation and its messages
- *   GET  /ai/usage             ?page=&size=&user_id=                     tokens and cost (own; admin all)
+ *   GET  /ai/usage             ?page=&size=&user_id=                     tokens and credits (own; admin all, with the cost)
+ *   GET  /ai/usage/summary     ?scope=&group_by=&from=&to=&user_id=     the usage of a period by day, purpose, profile, user,
+ *                                                                        model or organization (mine; organization with
+ *                                                                        ai.usage_organization; platform for the super admin)
  *
  * The documents and questions of the RAG are the module rag (/rag/documents, /rag/search, /rag/ask).
  */
@@ -133,10 +136,39 @@ class AIRoutes extends GenericRoutes {
             controller().getConversation(this.handler(req, res, "aiGetConversation")));
         this.describe("get", `${base}/conversations/:id`, { summary: "One of my conversations and its messages (another one answers 404)" });
 
+        // Before /usage only for reading order: the two paths never match each other
+        this.router.get(`${base}/usage/summary`, limit, (req: Request, res: Response) =>
+            controller().usageSummary(this.handler(req, res, "aiUsageSummary")));
+        this.describe("get", `${base}/usage/summary`, {
+            summary: "The AI usage of a period grouped by day, purpose, profile, user, model or organization",
+            description: "scope=mine (default) is my own usage (in multi-tenant mode, in the active organization); scope=organization is "
+                + "every person of the active organization and needs the permission ai.usage_organization; scope=platform is every "
+                + "organization and only for the super admin. The customers see credits, tokens and the profile; the provider and the "
+                + "model only when AI.USAGE.CUSTOMERS_SEE is \"models\" (group_by=model answers 403 otherwise); cost_usd only for the platform. "
+                + "The days are those of the clock of the server (UTC on a server in UTC). Without dates the period is this month until today, "
+                + "and it is at most 366 days. Added in 3.1.1.",
+            errors: [403],
+            query: {
+                scope: { type: "string", enum: ["mine", "organization", "platform"], description: "Whose usage (default mine)" },
+                group_by: { type: "string", enum: ["day", "purpose", "profile", "user", "model", "organization"], description: "How the rows are grouped (default day)" },
+                from: { type: "string", format: "date", description: "First day, included (YYYY-MM-DD; default the first day of this month)" },
+                to: { type: "string", format: "date", description: "Last day, included (YYYY-MM-DD; default today)" },
+                user_id: { type: "string", description: "Only this person (scopes organization and platform)" },
+            },
+            responseExample: {
+                scope: "organization", group_by: "user", from: "2026-12-01", to: "2026-12-13",
+                totals: { calls: 41, errors: 1, input_tokens: 152000, output_tokens: 34000, total_tokens: 186000, credits: 1240 },
+                rows: [
+                    { key: "0b6f3c4e-2f7a-4d1e-9a51-3c2d8e7f6a10", label: "Lucía Mora", calls: 18, errors: 0, input_tokens: 58000, output_tokens: 13000, total_tokens: 71000, credits: 520 },
+                    { key: "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f", label: "Marco Solís", calls: 23, errors: 1, input_tokens: 94000, output_tokens: 21000, total_tokens: 115000, credits: 720 },
+                ],
+            },
+        });
+
         this.router.get(`${base}/usage`, limit, (req: Request, res: Response) =>
             controller().usage(this.handler(req, res, "aiUsage")));
         this.describe("get", `${base}/usage`, {
-            summary: "My use of the AI, the newest first (the super admin sees every user, or one with user_id)",
+            summary: "My use of the AI, the newest first (the super admin sees every user, or one with user_id, and the cost)",
             paged: true, query: { user_id: { type: "string", description: "Only this user (the super admin)" } },
         });
     }

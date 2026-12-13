@@ -1483,9 +1483,14 @@ export class TenshiClient {
         return this.request<ApiEnvelope<unknown>>("POST", "/ai/structured", options);
     }
 
-    /** My use of the AI, the newest first (the super admin sees every user, or one with user_id) */
+    /** My use of the AI, the newest first (the super admin sees every user, or one with user_id, and the cost) */
     getAiUsage(options?: { query?: { user_id?: string; page?: number; size?: number } }): Promise<ApiEnvelope<unknown>> {
         return this.request<ApiEnvelope<unknown>>("GET", "/ai/usage", options);
+    }
+
+    /** The AI usage of a period grouped by day, purpose, profile, user, model or organization */
+    getAiUsageSummary(options?: { query?: { scope?: string; group_by?: string; from?: string; to?: string; user_id?: string } }): Promise<ApiEnvelope<unknown>> {
+        return this.request<ApiEnvelope<unknown>>("GET", "/ai/usage/summary", options);
     }
 
     /** What the backend offers (before the sign-in) */

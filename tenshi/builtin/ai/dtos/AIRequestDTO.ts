@@ -1,5 +1,6 @@
 import { AIConfig } from "@TenshiJS/config/ConfigManager";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
+import { USAGE_GROUPS, UsageGroup } from "@TenshiJS/ai/usage/UsageRepository";
 
 /*
     Reads and checks the bodies of the AI routes. Only the listed fields are read (nothing else of
@@ -118,4 +119,99 @@ export function readAgentRunInput(body: any, ai: AIConfig): AgentRunInput {
         keywords: keywords.map((keyword: string) => keyword.trim()),
         useCritic: body?.use_critic === true,
     };
+}
+
+//*************************************** */
+//   GET /ai/usage/summary
+//*************************************** */
+
+/** Whose usage a summary reads: my own, my active organization, or the whole platform. */
+export const USAGE_SCOPES = ["mine", "organization", "platform"] as const;
+export type UsageScope = typeof USAGE_SCOPES[number];
+
+/** The longest period of one summary, in days (a year, leap years included). */
+export const USAGE_SUMMARY_MAX_DAYS = 366;
+
+export interface UsageSummaryQuery {
+    scope: UsageScope;
+    group: UsageGroup;
+    /**
+     * The first and the last day of the period (both included), as YYYY-MM-DD. They are days of the
+     * clock of the server, the same clock that writes created_date (a server in UTC: days in UTC).
+     */
+    from: string;
+    to: string;
+    /** Only this person (the scopes organization and platform) */
+    userId: string | null;
+}
+
+const DAY_FORMAT = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The start of the day [text] (YYYY-MM-DD) on the clock of the server, or null when it is not a real day ("2026-02-30"). */
+export function parseDay(text: string): Date | null {
+    if (!DAY_FORMAT.test(text)) return null;
+    const [year, month, day] = text.split("-").map(Number);
+    const date = new Date(year, month - 1, day);
+    return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day ? date : null;
+}
+
+/** The start of the day after [date] (a calendar day, also on the days the clock changes). */
+export function nextDay(date: Date): Date {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+}
+
+/** [date] as YYYY-MM-DD on the clock of the server. */
+export function dayOf(date: Date): string {
+    const twoDigits = (value: number) => String(value).padStart(2, "0");
+    return `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}`;
+}
+
+/** How many days go from [from] to [to], both included (counted on the calendar, never in hours). */
+function daysBetween(from: string, to: string): number {
+    const calendarDay = (text: string) => {
+        const [year, month, day] = text.split("-").map(Number);
+        return Date.UTC(year, month - 1, day) / DAY_MS;
+    };
+    return calendarDay(to) - calendarDay(from) + 1;
+}
+
+/** One of [allowed], or [fallback] when the query does not have it; anything else is a 400. */
+function oneOf<T extends string>(query: any, field: string, allowed: readonly T[], fallback: T): T {
+    const value = query?.[field];
+    if (value === undefined || value === "") return fallback;
+    if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) {
+        throw AIRequestError.invalid(`${field} must be one of ${allowed.join(", ")}`, field, "invalid", { allowed: allowed.join(",") });
+    }
+    return value as T;
+}
+
+/**
+ * The query of GET /ai/usage/summary. Without dates it is this month until today. The period
+ * is at most USAGE_SUMMARY_MAX_DAYS long; [today] is a parameter so the tests can fix it.
+ */
+export function readUsageSummaryQuery(query: any, today: Date = new Date()): UsageSummaryQuery {
+    const scope = oneOf(query, "scope", USAGE_SCOPES, "mine");
+    const group = oneOf(query, "group_by", USAGE_GROUPS, "day");
+    const todayText = dayOf(today);
+    const from = readDay(query, "from", `${todayText.slice(0, 8)}01`);
+    const to = readDay(query, "to", todayText);
+    const days = daysBetween(from, to);
+    if (days < 1) {
+        throw AIRequestError.invalid("from must be the same day as to or before it", "from", "invalid");
+    }
+    if (days > USAGE_SUMMARY_MAX_DAYS) {
+        throw AIRequestError.invalid(`The period is at most ${USAGE_SUMMARY_MAX_DAYS} days`, "to", "out_of_range", { max: USAGE_SUMMARY_MAX_DAYS });
+    }
+    const userId = typeof query?.user_id === "string" && query.user_id.trim() !== "" ? query.user_id.trim().slice(0, 100) : null;
+    return { scope, group, from, to, userId };
+}
+
+function readDay(query: any, field: string, fallback: string): string {
+    const value = query?.[field];
+    if (value === undefined || value === "") return fallback;
+    if (typeof value !== "string" || parseDay(value) === null) {
+        throw AIRequestError.invalid(`${field} must be a day written YYYY-MM-DD`, field, "format", { format: "YYYY-MM-DD" });
+    }
+    return value;
 }

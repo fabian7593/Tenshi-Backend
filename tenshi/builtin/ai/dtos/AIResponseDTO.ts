@@ -8,7 +8,7 @@ import { AiRun } from "@TenshiJS/ai/entities/AiRun";
 import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { AiMessage } from "@TenshiJS/ai/entities/AiMessage";
 import { AiUsage } from "@TenshiJS/ai/entities/AiUsage";
-import { UsageTotals } from "@TenshiJS/ai/usage/UsageRepository";
+import { UsageSummaryRow, UsageTotals } from "@TenshiJS/ai/usage/UsageRepository";
 
 /*
     What the AI routes answer (snake_case, like the rest of the API). Only these fields leave the
@@ -98,19 +98,30 @@ export function conversationToResponse(conversation: AiConversation, messages: A
     };
 }
 
-export function usageRowToResponse(row: AiUsage) {
+/**
+ * What a reader may see of the usage. The platform sees everything; the customers (a user, an
+ * organization) see the credits and the tokens, the provider and the model only when
+ * AI.USAGE.CUSTOMERS_SEE is "models", and never the real cost in dollars.
+ */
+export interface UsageView {
+    models: boolean;
+    cost: boolean;
+}
+
+export function usageRowToResponse(row: AiUsage, view: UsageView) {
     return {
         id: row.id,
         user_id: row.user_id,
+        organization_id: row.organization_id ?? null,
         purpose: row.purpose,
         operation: row.operation,
-        provider: row.provider,
-        model: row.model,
+        ...(view.models ? { provider: row.provider, model: row.model } : {}),
         profile: row.profile,
         input_tokens: row.input_tokens,
         output_tokens: row.output_tokens,
         total_tokens: row.total_tokens,
-        cost_usd: row.cost_usd,
+        credits: row.credits ?? 0,
+        ...(view.cost ? { cost_usd: row.cost_usd } : {}),
         latency_ms: row.latency_ms,
         status: row.status,
         error_code: row.error_code,
@@ -123,13 +134,19 @@ export function usageRowToResponse(row: AiUsage) {
     };
 }
 
-export function totalsToResponse(totals: UsageTotals) {
+export function totalsToResponse(totals: UsageTotals, view: UsageView) {
     return {
         calls: totals.calls,
         errors: totals.errors,
         input_tokens: totals.inputTokens,
         output_tokens: totals.outputTokens,
         total_tokens: totals.totalTokens,
-        cost_usd: totals.costUsd,
+        credits: totals.credits,
+        ...(view.cost ? { cost_usd: totals.costUsd } : {}),
     };
+}
+
+/** One group of GET /ai/usage/summary: its key, a readable label when it has one, and its totals. */
+export function summaryRowToResponse(row: UsageSummaryRow, label: string | null, view: UsageView) {
+    return { key: row.key, label, ...totalsToResponse(row, view) };
 }

@@ -4,6 +4,18 @@ All notable changes to Tenshi are listed here. The format follows [Keep a Change
 
 How to move a project from 1.x to 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.md). Configuration keys: [docs/en/CONFIGURATION.md](docs/en/CONFIGURATION.md).
 
+## [Unreleased]
+
+The AI of the product (phase 3): what a SaaS needs to sell AI without losing money.
+
+### Added
+
+- **AI usage joined to the credits and to its owner (3.1.1).** ([AI and agents, step 6](docs/en/modules/ai-and-agents.md))
+  - **Each call keeps its organization and its credits.** `ai_usage` adds `organization_id` (the active organization of the request, `null` in single-tenant mode) and `credits` (what the hold of the call charged; 0 while the module `credits` is off). `GET /ai/usage` shows both.
+  - **New `GET /ai/usage/summary`**: the usage of a period (`from`, `to`; this month by default, at most 366 days) grouped by `day`, `purpose`, `profile`, `user`, `model` or `organization`, with labels (the name of the person or of the organization). `scope=mine` for everybody, `scope=organization` with the new permission `ai.usage_organization` (granted to the owner and the admins of the organization), `scope=platform` for the super admin.
+  - **What the customers see.** New setting `AI.USAGE.CUSTOMERS_SEE` (`tiers`, default, or `models`): with `tiers` a customer sees the profile but not the provider nor the model (`group_by=model` answers 403). The cost in dollars (`cost_usd`) is only for the platform now, also in `GET /ai/usage`. A value out of the list stops the start.
+  - Migration `AiUsageOrganizationAndCredits`: run `npm run migration:run`; it adds the two columns and an index on (`organization_id`, `created_date`) and deletes nothing. The calls made before it have no organization and 0 credits.
+
 ## [2.1.0] - 2026-11-30
 
 Tenshi 2.1 adds what a web front end needs from the backend. It is a minor version: a 2.0 client keeps working with the default settings. How to move from 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.md), section 16.

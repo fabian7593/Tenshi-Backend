@@ -155,4 +155,45 @@ describeWithDb('e2e F1 multi-tenant: the runs of agents belong to the organizati
         expect((await api().get('/me/credits').set(as('ownerB'))).body.data.available).toBe(0);
         expect((await api().get('/ai/runs').set(as('ownerA'))).body.data.map((r: any) => r.id)).toEqual([id]);
     });
+
+    it('3.1.1: each AI call keeps its organization and its credits; the owner sees the usage of the organization, a member and B do not', async () => {
+        // The calls of the run of the test above were made in A by ownerA, and charged to A
+        const ds = await Database.getInstance();
+        const rows = await ds.getRepository(AiUsage).find({ where: { user_id: ids.ownerA } });
+        expect(rows.length).toBeGreaterThan(0);
+        expect(rows.every(row => row.organization_id === orgs.A)).toBe(true);
+        expect(rows.reduce((sum, row) => sum + row.credits, 0)).toBeGreaterThan(0);
+
+        const byUser = await api().get('/ai/usage/summary?scope=organization&group_by=user').set(as('ownerA'));
+        expect(byUser.status).toBe(200);
+        expect(byUser.body.data).toEqual(expect.objectContaining({ scope: 'organization', group_by: 'user' }));
+        expect(byUser.body.data.rows).toEqual([expect.objectContaining({ key: ids.ownerA, label: 'Ana Ejemplo ownerA', calls: rows.length })]);
+        expect(byUser.body.data.totals.credits).toBe(rows.reduce((sum, row) => sum + row.credits, 0));
+        // The customers never see the dollars, nor the models while AI.USAGE.CUSTOMERS_SEE is "tiers"
+        expect(JSON.stringify(byUser.body.data)).not.toContain('cost_usd');
+        expect((await api().get('/ai/usage/summary?group_by=model').set(as('ownerA'))).status).toBe(403);
+        const ownRows = (await api().get('/ai/usage').set(as('ownerA'))).body.data.rows;
+        expect(ownRows[0]).toEqual(expect.objectContaining({ organization_id: orgs.A, credits: expect.any(Number) }));
+        expect(ownRows[0]).not.toHaveProperty('model');
+        expect(ownRows[0]).not.toHaveProperty('cost_usd');
+
+        // B, with the same permission in its own organization, sees nothing of A; nobody but the platform sees every organization
+        const ofB = await api().get('/ai/usage/summary?scope=organization').set(as('ownerB'));
+        expect(ofB.status).toBe(200);
+        expect(ofB.body.data.totals.calls).toBe(0);
+        expect((await api().get('/ai/usage/summary?scope=platform').set(as('ownerA'))).status).toBe(403);
+        const platform = await api().get('/ai/usage/summary?scope=platform&group_by=organization').set(as('root'));
+        expect(platform.status).toBe(200);
+        expect(platform.body.data.rows).toEqual(expect.arrayContaining([expect.objectContaining({ key: orgs.A, label: `Org A ${run}`, cost_usd: expect.any(Number) })]));
+
+        // A plain member of A uses the AI but does not see the usage of the whole organization
+        await ds.query("INSERT INTO organization_members (organization_id, user_id, role_code, status, added_by) VALUES (?, ?, ?, 'active', ?)",
+            [orgs.A, ids.ownerB, config.TENANCY.MEMBER_ROLE, ids.ownerA]);
+        await switchTo('ownerB', orgs.A);
+        const denied = await api().get('/ai/usage/summary?scope=organization').set(as('ownerB'));
+        expect(denied.status).toBe(403);
+        const mine = await api().get('/ai/usage/summary').set(as('ownerB'));
+        expect(mine.status).toBe(200);
+        expect(mine.body.data.totals.calls).toBe(0);
+    });
 });

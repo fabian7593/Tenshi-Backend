@@ -9,6 +9,7 @@ import {
 import { tenancyProblems } from "tenshi/tenancy/Tenancy";
 import { uploadsProblems } from "tenshi/uploads/UploadSettings";
 import { embeddingsProblems } from "tenshi/embeddings/EmbeddingsSettings";
+import { aiConfigProblems } from "tenshi/ai/AIConfig";
 import { requiredConsentProblems } from "tenshi/privacy/RequiredConsents";
 import { languageProblems } from "tenshi/i18n/Languages";
 import { receiptFontProblems } from "tenshi/payments/ReceiptFonts";
@@ -206,6 +207,10 @@ export class ModuleRegistry {
         // The parts of a resumable upload with S3 are 5 MB at least
         if (this.modules.has("uploads") && this.enabledIn(config, "uploads")) {
             problems.push(...uploadsProblems(config));
+        }
+        // Every choice of the AI section is one of its values
+        if (this.modules.has("ai") && this.enabledIn(config, "ai")) {
+            problems.push(...aiConfigProblems(config.AI));
         }
         // The provider of the embeddings must be able to work (the local model and its packages, or the module ai)
         if (this.modules.has("embeddings") && this.enabledIn(config, "embeddings")) {

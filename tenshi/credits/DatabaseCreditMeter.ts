@@ -43,6 +43,7 @@ export class DatabaseCreditMeter implements IAICreditMeter {
                     outcome.usageId === null ? null : `ai_usage:${outcome.usageId}`);
                 // A run adds the credits of each call to its step
                 context.onCredits?.(charged);
+                return charged;
             },
             release: async () => {
                 await this.credits.release(reservation.id, "released");

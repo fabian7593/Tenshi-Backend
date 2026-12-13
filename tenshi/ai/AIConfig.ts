@@ -1,4 +1,4 @@
-import { AIConfig, AIProviderConnectionConfig } from "tenshi/config/ConfigManager";
+import { AIConfig, AIProviderConnectionConfig, AI_USAGE_VISIBILITIES } from "tenshi/config/ConfigManager";
 
 /*
     How a profile of the configuration becomes the settings of one provider.
@@ -111,6 +111,18 @@ export function profileProblems(profile: ResolvedAIProfile): string[] {
     }
     if (profile.provider !== "fake" && profile.model === "" && profile.embeddingModel === "") {
         problems.push(`the profile "${profile.name}" has no MODEL nor EMBEDDING_MODEL`);
+    }
+    return problems;
+}
+
+/**
+ * What makes the AI section impossible (the module ai is on): every choice of the section must be one
+ * of its values. A typo stops the server with this message instead of silently using another value.
+ */
+export function aiConfigProblems(ai: AIConfig): string[] {
+    const problems: string[] = [];
+    if (!(AI_USAGE_VISIBILITIES as readonly string[]).includes(ai.USAGE.CUSTOMERS_SEE)) {
+        problems.push(`AI.USAGE.CUSTOMERS_SEE must be one of ${AI_USAGE_VISIBILITIES.join(", ")} (it is "${ai.USAGE.CUSTOMERS_SEE}")`);
     }
     return problems;
 }

@@ -38,7 +38,8 @@ export interface AICallOutcome {
 
 /** The credits held for one call. */
 export interface AICreditHold {
-    settle(outcome: AICallOutcome): Promise<void>;
+    /** Charges what the call really used; answers the credits charged (AIClient copies them to ai_usage) */
+    settle(outcome: AICallOutcome): Promise<number | void>;
     release(): Promise<void>;
 }
 

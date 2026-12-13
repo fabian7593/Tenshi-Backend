@@ -7,6 +7,8 @@
     "ai.get_by_id.description": "Abrir una conversación o una tarea de la IA, con sus pasos y su resultado.",
     "ai.update.name": "Continuar o detener tareas de la IA",
     "ai.update.description": "Continuar una tarea de la IA, responder lo que pregunta, cerrarla o cancelarla.",
+    "ai.usage_organization.name": "Ver el uso de IA de la empresa",
+    "ai.usage_organization.description": "Ver cuánta IA usó cada persona de la empresa, en créditos y tokens, por día, persona, función o nivel.",
     "ai_credit_rate.create.name": "Agregar tarifas de modelos",
     "ai_credit_rate.create.description": "Agregar cuántos créditos cuesta usar un modelo de IA.",
     "ai_credit_rate.delete.name": "Eliminar tarifas de modelos",

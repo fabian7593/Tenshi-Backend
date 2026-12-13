@@ -183,11 +183,11 @@ La respuesta es la ejecución otra vez con `"status": "queued"`, `"pause": null`
 {
   "data": {
     "scope": "user",
-    "totals": { "calls": 3, "errors": 0, "input_tokens": 193, "output_tokens": 58, "total_tokens": 251, "cost_usd": 0 },
+    "totals": { "calls": 3, "errors": 0, "input_tokens": 193, "output_tokens": 58, "total_tokens": 251, "credits": 0 },
     "rows": [
       {
-        "id": 2795, "purpose": "agent:refiner", "operation": "chat", "provider": "fake", "model": "fake-chat",
-        "profile": "fast", "input_tokens": 90, "output_tokens": 10, "total_tokens": 100, "cost_usd": 0,
+        "id": 2795, "organization_id": null, "purpose": "agent:refiner", "operation": "chat",
+        "profile": "fast", "input_tokens": 90, "output_tokens": 10, "total_tokens": 100, "credits": 0,
         "status": "ok", "error_code": null,
         "run_id": "f0322b8e-8a7c-4454-88fb-93649c94b432",
         "prompt_key": "ai.sample.refiner", "prompt_version": 1, "guardrails": null
@@ -198,7 +198,44 @@ La respuesta es la ejecución otra vez con `"status": "queued"`, `"pause": null`
 }
 ```
 
-Un usuario normal ve solo sus propias filas (`scope: "user"`); un administrador ve todas (`scope: "all"`). El texto del prompt nunca se guarda, solo la clave y la versión.
+Un usuario normal ve solo sus propias filas (`scope: "user"`), y en modo multiempresa solo las de la empresa activa; el super admin ve todas (`scope: "all"`). El texto del prompt nunca se guarda, solo la clave y la versión.
+
+Cada fila guarda la empresa en la que se hizo la llamada (`organization_id`, `null` en modo de una sola empresa) y los créditos que se le cobraron (`credits`, 0 mientras el módulo `credits` está apagado o la llamada fue gratis). Un cliente ve créditos, tokens y el perfil; el proveedor y el modelo solo cuando `AI.USAGE.CUSTOMERS_SEE` es `"models"`; el costo real en dólares (`cost_usd`) solo la plataforma (el super admin).
+
+**Paso 6: el resumen de un periodo.** `GET /ai/usage/summary` suma las llamadas de un periodo por un grupo. Sin parámetros es mi uso de este mes por día:
+
+```
+GET /ai/usage/summary?scope=organization&group_by=user&from=2026-12-01&to=2026-12-13
+```
+
+```json
+{
+  "data": {
+    "scope": "organization", "group_by": "user", "from": "2026-12-01", "to": "2026-12-13",
+    "totals": { "calls": 41, "errors": 1, "input_tokens": 152000, "output_tokens": 34000, "total_tokens": 186000, "credits": 1240 },
+    "rows": [
+      { "key": "7c1d2e3f-...", "label": "Marco Solís", "calls": 23, "errors": 1, "input_tokens": 94000, "output_tokens": 21000, "total_tokens": 115000, "credits": 720 },
+      { "key": "0b6f3c4e-...", "label": "Lucía Mora", "calls": 18, "errors": 0, "input_tokens": 58000, "output_tokens": 13000, "total_tokens": 71000, "credits": 520 }
+    ]
+  }
+}
+```
+
+| Parámetro | Valores | Por defecto |
+|---|---|---|
+| `scope` | `mine` (mis llamadas; en modo multiempresa, en la empresa activa), `organization` (todas las personas de la empresa activa; pide `ai.usage_organization`), `platform` (todas las empresas; solo el super admin) | `mine` |
+| `group_by` | `day`, `purpose`, `profile`, `user`, `model` (plataforma, o `CUSTOMERS_SEE: "models"`), `organization` (solo plataforma) | `day` |
+| `from`, `to` | `YYYY-MM-DD`, ambos incluidos, días del reloj del servidor; como mucho 366 días | el 1 de este mes, hoy |
+| `user_id` | una persona (alcances `organization` y `platform`) | todos |
+
+Las filas por `day` van de la más vieja; las demás, de la que gastó más créditos. `label` es el nombre de la persona (`user`) o de la empresa (`organization`), `null` en los otros grupos. Un alcance que quien lee no puede usar responde 403; un valor mal escrito, 400 con el campo. Como mucho 500 filas.
+
+**¿Cuál elijo? (`AI.USAGE.CUSTOMERS_SEE`)**
+
+- `"tiers"` (por defecto): los clientes ven niveles del producto (`fast`, `smart`), no quién vende el modelo. Elegilo cuando vendés «IA estándar» e «IA avanzada» y querés cambiar de proveedor sin explicarlo. Ejemplo: un CRM con un asistente que usa un modelo local en el plan gratis y uno de pago en Pro.
+- `"models"`: los clientes ven también el proveedor y el modelo, y pueden agrupar por modelo. Elegilo cuando el modelo es parte de lo que vendés. Ejemplo: una herramienta para programadores donde el cliente elige entre dos modelos con nombre.
+
+En los dos casos los dólares no salen de la plataforma: un cliente ve créditos.
 
 ## 3. Cómo funciona por dentro
 
@@ -267,6 +304,7 @@ sequenceDiagram
 | `POST /ai/chat`, `/ai/structured`, `/ai/embed` | `ai.create` | Límite de peticiones compartido `AI.RATE_LIMIT`. |
 | `POST /ai/runs` | `ai.create` | 400 si el agente no existe, 503 cuando `MODULES.queue` está apagado. |
 | `GET /ai/runs`, `GET /ai/runs/:id`, `/events`, `GET /ai/conversations/:id`, `GET /ai/usage` | `ai.get_all` / `ai.get_by_id` | Datos propios; el super admin lee todo. |
+| `GET /ai/usage/summary` | `ai.get_all`, y `ai.usage_organization` para `scope=organization` | `mine` para todos; `organization` para el dueño y los administradores de la empresa; `platform` para el super admin. |
 | `POST /ai/runs/:id/continue`, `/close`, `/cancel` | `ai.update` | Solo el dueño (ni siquiera el super admin). |
 
 Acciones auditadas: `ai_run.started`, `ai_run.continued`, `ai_run.closed`, `ai_run.canceled`, `ai.guardrail_blocked`. El módulo viene activo por defecto (`MODULES.ai`); si lo apagas, sus rutas responden 404 sin reiniciar.

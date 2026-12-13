@@ -2202,7 +2202,7 @@
           "response": []
         },
         {
-          "name": "My use of the AI, the newest first (the super admin sees every user, or one with user_id)",
+          "name": "My use of the AI, the newest first (the super admin sees every user, or one with user_id, and the cost)",
           "request": {
             "method": "GET",
             "header": [
@@ -2244,6 +2244,64 @@
                 }
               ]
             }
+          },
+          "response": []
+        },
+        {
+          "name": "The AI usage of a period grouped by day, purpose, profile, user, model or organization",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/usage/summary",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "usage",
+                "summary"
+              ],
+              "query": [
+                {
+                  "key": "scope",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "group_by",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "user_id",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "scope=mine (default) is my own usage (in multi-tenant mode, in the active organization); scope=organization is every person of the active organization and needs the permission ai.usage_organization; scope=platform is every organization and only for the super admin. The customers see credits, tokens and the profile; the provider and the model only when AI.USAGE.CUSTOMERS_SEE is \"models\" (group_by=model answers 403 otherwise); cost_usd only for the platform. The days are those of the clock of the server (UTC on a server in UTC). Without dates the period is this month until today, and it is at most 366 days. Added in 3.1.1."
           },
           "response": []
         }

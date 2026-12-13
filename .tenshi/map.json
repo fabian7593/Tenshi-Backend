@@ -2718,6 +2718,11 @@
           "method": "GET",
           "path": "/ai/usage",
           "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/usage/summary",
+          "access": "role:AI"
         }
       ],
       "events": [

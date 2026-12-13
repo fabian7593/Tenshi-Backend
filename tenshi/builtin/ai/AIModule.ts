@@ -10,6 +10,7 @@ import { registerAgentRun } from "@TenshiJS/ai/agents/AgentRuns";
 import { AGENT_RUN_JOB, handleAgentRunJob } from "@TenshiJS/ai/agents/AgentRunExecutor";
 import { superviseAgentRuns } from "@TenshiJS/ai/agents/RunWatchdog";
 import AIRoutes from "@TenshiJS/builtin/ai/routers/AIRoutes";
+import { AI_USAGE_ORGANIZATION_PERMISSION } from "@TenshiJS/builtin/ai/utils/AIPermissions";
 import { aiPrivacyHandler } from "@TenshiJS/builtin/ai/privacy/AIPrivacy";
 import { draftVerifyRefineRun } from "@TenshiJS/builtin/ai/agents/DraftVerifyRefine";
 
@@ -47,7 +48,10 @@ export const aiModule = defineModule({
         { name: "tenshi:ai-runs", cron: "* * * * *", handler: () => superviseAgentRuns() },
     ],
     privacy: [aiPrivacyHandler],
-    permissions: [{ module: "AI", actions: ["CREATE", "UPDATE", "GET_BY_ID", "GET_ALL"], description: "Use the AI routes (UPDATE: continue, close or cancel a run)", grantTo: ["admin", "client"] }],
+    permissions: [
+        { module: "AI", actions: ["CREATE", "UPDATE", "GET_BY_ID", "GET_ALL"], description: "Use the AI routes (UPDATE: continue, close or cancel a run)", grantTo: ["admin", "client"] },
+        { key: AI_USAGE_ORGANIZATION_PERMISSION, description: "See the AI usage of every person of the active organization (GET /ai/usage/summary?scope=organization)", grantTo: ["admin", "owner"] },
+    ],
     // A call refused by a guardrail (a prompt injection...) is a security event
     auditedActions: ["ai_run.started", "ai_run.continued", "ai_run.closed", "ai_run.canceled", "ai.guardrail_blocked"],
     // What the MCP server of Tenshi offers of this module (module mcp): its routes, with their permission and credits

@@ -14,6 +14,7 @@ import { guardRequest, guardResult, summarizeFindings } from "tenshi/ai/guardrai
 import type { GuardrailFinding } from "tenshi/ai/guardrails/GuardrailTypes";
 import { recordAudit } from "tenshi/audit/AuditRecorder";
 import { Database } from "tenshi/persistance/TypeORMConnection";
+import { currentOrganizationId } from "tenshi/tenancy/TenantContext";
 
 /*
     The service of the AI layer: what the application calls (never a provider directly).
@@ -256,14 +257,22 @@ export class AIClient {
     }
 
     /**
-     * Settles the credits of a call that ended ([outcome]) or frees them (null: it failed).
-     * Like the usage, it never breaks the call: when it cannot be written, the reservation is
-     * released by the job when it expires (CREDITS.RESERVATION_MINUTES).
+     * Settles the credits of a call that ended ([outcome]) or frees them (null: it failed), and
+     * copies the credits charged to its ai_usage row. Like the usage, it never breaks the call: when
+     * it cannot be written, the reservation is released by the job when it expires
+     * (CREDITS.RESERVATION_MINUTES).
      */
     private async closeHold(hold: AICreditHold | null, outcome: AICallOutcome | null): Promise<void> {
         if (hold === null) return;
         try {
-            await (outcome === null ? hold.release() : hold.settle(outcome));
+            if (outcome === null) {
+                await hold.release();
+                return;
+            }
+            const charged = await hold.settle(outcome);
+            if (typeof charged === "number" && charged > 0 && outcome.usageId !== null) {
+                await this.recorder.recordCredits?.(outcome.usageId, charged);
+            }
         } catch (error: any) {
             debuggingMessage(`AI credits were not settled: ${String(error?.message ?? error)}`);
         }
@@ -275,6 +284,8 @@ export class AIClient {
         try {
             const id = await this.recorder.record({
                 userId: context.userId ?? null,
+                // The organization of the request (multi-tenant); null in single mode and inside withoutTenant()
+                organizationId: currentOrganizationId(),
                 purpose: context.purpose,
                 operation,
                 profile: this.profile,

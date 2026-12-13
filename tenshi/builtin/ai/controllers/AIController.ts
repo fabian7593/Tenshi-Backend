@@ -9,11 +9,14 @@ import { eventContextOf } from "@TenshiJS/events/EventContext";
 import { AIError } from "@TenshiJS/ai/AIErrors";
 import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { AIViewer } from "@TenshiJS/ai/memory/ConversationStore";
-import { readChatInput, readContinueInput, readEmbedInput, readRunStartInput, requiredText, ChatInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
+import { readChatInput, readContinueInput, readEmbedInput, readRunStartInput, readUsageSummaryQuery, requiredText, ChatInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { AIChatService } from "@TenshiJS/builtin/ai/services/AIChatService";
 import { AIBasicService } from "@TenshiJS/builtin/ai/services/AIBasicService";
 import { AIRunService } from "@TenshiJS/builtin/ai/services/AIRunService";
-import { AIRecordsService } from "@TenshiJS/builtin/ai/services/AIRecordsService";
+import { AIRecordsService, UsageReader } from "@TenshiJS/builtin/ai/services/AIRecordsService";
+import { getPermissionService } from "@TenshiJS/rbac/PermissionService";
+import { AI_USAGE_ORGANIZATION_PERMISSION } from "@TenshiJS/builtin/ai/utils/AIPermissions";
+import { currentOrganizationId } from "@TenshiJS/tenancy/TenantContext";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { answerRuleErrorOrGeneral } from "@TenshiJS/errors/answerRuleError";
 import { AI_RULES } from "@TenshiJS/builtin/ai/utils/AIErrorRules";
@@ -43,6 +46,15 @@ function viewerOf(jwtData: JWTObject | null): AIViewer {
         throw new AIRequestError("UNAUTHORIZED", "A valid session is required");
     }
     return { userId: String(jwtData.id), isAdmin: isSuperAdminRole(jwtData.role), role: jwtData.role ?? null };
+}
+
+/** Who reads the usage: the user of the token, its active organization and what it may see of it. */
+async function usageReaderOf(jwtData: JWTObject | null): Promise<UsageReader> {
+    const viewer = viewerOf(jwtData);
+    const organizationId = currentOrganizationId();
+    const canReadOrganization = organizationId !== null
+        && (await getPermissionService().check(viewer.role, AI_USAGE_ORGANIZATION_PERMISSION, organizationId)).allowed;
+    return { userId: viewer.userId, isPlatform: viewer.isAdmin, organizationId, canReadOrganization };
 }
 
 export default class AIController extends GenericController {
@@ -215,11 +227,20 @@ export default class AIController extends GenericController {
         return this.getService().getAllService(reqHandler, async (jwtData, httpExec, page, size) => {
             try {
                 const filter = reqHandler.getRequest().query.user_id;
-                const result = await this.recordsService.usagePage(viewerOf(jwtData), page, size, typeof filter === "string" && filter !== "" ? filter : null);
+                const result = await this.recordsService.usagePage(await usageReaderOf(jwtData), page, size, typeof filter === "string" && filter !== "" ? filter : null);
                 return httpExec.successAction(result.data, AI_SUCCESS, result.pagination);
             } catch (error) {
                 return answerRuleErrorOrGeneral(httpExec, error, AI_RULES, { method: reqHandler.getMethod(), controller: this.getControllerName(), userId: jwtData ? String(jwtData.id) : null });
             }
+        });
+    }
+
+    /** GET /ai/usage/summary?scope=&group_by=&from=&to=&user_id= (see AIRecordsService for who reads what) */
+    async usageSummary(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_ALL, async () => {
+            const jwtData: JWTObject | null = reqHandler.getResponse().locals.jwtData ?? null;
+            const query = readUsageSummaryQuery(reqHandler.getRequest().query);
+            return this.recordsService.usageSummary(await usageReaderOf(jwtData), query);
         });
     }
 

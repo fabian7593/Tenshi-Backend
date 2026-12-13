@@ -7,6 +7,8 @@
     "ai.get_by_id.description": "会話やAIタスクを開き、手順と結果を確認できます。",
     "ai.update.name": "AIタスクの続行と停止",
     "ai.update.description": "AIタスクの続行、AIからの質問への回答、タスクの終了やキャンセルができます。",
+    "ai.usage_organization.name": "会社のAI利用状況の閲覧",
+    "ai.usage_organization.description": "会社の各メンバーが使ったAIの量を、クレジットとトークンで、日・人・機能・レベルごとに確認できます。",
     "ai_credit_rate.create.name": "モデル料金の追加",
     "ai_credit_rate.create.description": "AIモデルの利用で消費するクレジット数を追加できます。",
     "ai_credit_rate.delete.name": "モデル料金の削除",

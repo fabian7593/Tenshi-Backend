@@ -7,6 +7,8 @@
     "ai.get_by_id.description": "打开某个 AI 对话或任务，查看其步骤和结果。",
     "ai.update.name": "继续或停止 AI 任务",
     "ai.update.description": "继续、关闭或取消 AI 任务，并回答它提出的问题。",
+    "ai.usage_organization.name": "查看公司的 AI 用量",
+    "ai.usage_organization.description": "按天、人员、功能或级别查看公司每位成员使用的 AI 用量（积分和令牌）。",
     "ai_credit_rate.create.name": "添加模型费率",
     "ai_credit_rate.create.description": "设定使用某个 AI 模型消耗多少积分。",
     "ai_credit_rate.delete.name": "删除模型费率",

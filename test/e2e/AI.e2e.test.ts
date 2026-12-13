@@ -267,6 +267,39 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
         expect(all.body.data.scope).toBe('all');
         const onlyAlice = await api().get(`/ai/usage?user_id=${ids.alice}`).set(auth('admin'));
         expect(onlyAlice.body.data.totals.calls).toBe(own.body.data.totals.calls);
+
+        // 3.1.1: a customer sees credits and tokens, never the dollars nor (with CUSTOMERS_SEE "tiers") the models; the platform sees all
+        expect(own.body.data.rows[0]).toEqual(expect.objectContaining({ credits: expect.any(Number), profile: expect.any(String) }));
+        expect(own.body.data.rows[0]).not.toHaveProperty('model');
+        expect(own.body.data.totals).not.toHaveProperty('cost_usd');
+        expect(all.body.data.rows[0]).toEqual(expect.objectContaining({ model: expect.any(String), cost_usd: expect.any(Number) }));
+    });
+
+    it('usage summary (3.1.1): mine by day, by purpose; the platform by model with the cost; wrong queries are refused', async () => {
+        const byDay = await api().get('/ai/usage/summary').set(auth('alice'));
+        expect(byDay.status).toBe(200);
+        expect(byDay.body.data).toEqual(expect.objectContaining({ scope: 'mine', group_by: 'day' }));
+        expect(byDay.body.data.rows.length).toBeGreaterThan(0);
+        expect(byDay.body.data.rows.every((row: any) => /^\d{4}-\d{2}-\d{2}$/.test(row.key))).toBe(true);
+        expect(byDay.body.data.totals.calls).toBeGreaterThan(5);
+        expect(JSON.stringify(byDay.body.data)).not.toContain('cost_usd');
+        const byPurpose = await api().get('/ai/usage/summary?group_by=purpose').set(auth('alice'));
+        expect(byPurpose.body.data.rows.reduce((sum: number, row: any) => sum + row.calls, 0)).toBe(byDay.body.data.totals.calls);
+
+        expect((await api().get('/ai/usage/summary?group_by=model').set(auth('alice'))).status).toBe(403);
+        expect((await api().get('/ai/usage/summary?scope=platform').set(auth('alice'))).status).toBe(403);
+        // Single-tenant: there is no organization to read
+        expect((await api().get('/ai/usage/summary?scope=organization').set(auth('alice'))).status).toBe(400);
+        const wrong = await api().get('/ai/usage/summary?group_by=everything&from=2026-02-30').set(auth('alice'));
+        expect(wrong.status).toBe(400);
+        expect((await api().get('/ai/usage/summary').set(auth('analyst'))).status).toBe(403);
+
+        const byModel = await api().get(`/ai/usage/summary?scope=platform&group_by=model&user_id=${ids.alice}`).set(auth('admin'));
+        expect(byModel.status).toBe(200);
+        expect(byModel.body.data.rows[0]).toEqual(expect.objectContaining({ key: expect.stringContaining('/'), cost_usd: expect.any(Number) }));
+        expect(byModel.body.data.totals.calls).toBe(byDay.body.data.totals.calls);
+        const byUser = await api().get('/ai/usage/summary?scope=platform&group_by=user').set(auth('admin'));
+        expect(byUser.body.data.rows).toEqual(expect.arrayContaining([expect.objectContaining({ key: ids.alice, label: 'AI alice' })]));
     });
 
     //*************************************** */

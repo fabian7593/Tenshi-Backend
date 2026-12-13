@@ -631,7 +631,8 @@ See [AI and agents](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 | `AI.MAX_CONCURRENCY` | number | `4` | live | — | Calls in flight to one provider, per process. |
 | `AI.PRICES.<model>.INPUT_PER_MILLION` | number | `{}` (unknown models cost 0) | live | — | US dollars per million input tokens, for the `cost` column of `ai_usage`. |
 | `AI.PRICES.<model>.OUTPUT_PER_MILLION` | number | — | live | — | US dollars per million output tokens. |
-| `AI.USAGE.PERSIST` | boolean | `true` | live | — | Write one `ai_usage` row per call (tokens, cost, latency; never the prompt). |
+| `AI.USAGE.PERSIST` | boolean | `true` | live | — | Write one `ai_usage` row per call (tokens, credits, cost, latency, organization; never the prompt). |
+| `AI.USAGE.CUSTOMERS_SEE` | `tiers` \| `models` | `tiers` | live | — | What the customers see of their AI usage: `tiers` only the profile; `models` also the provider and the model. The cost in dollars is only for the platform. Another value stops the start (`config check`). See [AI and agents](modules/ai-and-agents.md). |
 | `AI.RATE_LIMIT.ENABLED` | boolean | `true` | live | — | Limit of the `/ai` routes per user, on top of `SERVER.RATE_LIMIT`. |
 | `AI.RATE_LIMIT.MAX_REQUESTS` | number | `30` | live | — | Requests inside the window. |
 | `AI.RATE_LIMIT.WINDOW_SECONDS` | number | `60` | live | — | Window in seconds. |
