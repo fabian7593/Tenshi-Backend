@@ -70,6 +70,10 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - `GET`/`PUT /ai/conversations/{id}/share`: the owner shares it with the whole organization or with chosen active members, or stops sharing it (audited `ai_conversation.shared`). New columns `ai_conversations.shared_with`/`shared_date` and table `ai_conversation_shares` (migration `ConversationSharing`).
   - `GET /ai/conversations/shared` lists the conversations shared with me; `GET /ai/conversations/{id}` reads one read only (`read_only`, `owner`); `POST /ai/conversations/{id}/copy` goes on in my own copy, free.
   - Who receives it never writes in it, votes it nor sees its attachments; another organization never sees it. Single mode answers `409` (nobody to share with). Privacy: deleting a conversation or an account deletes its sharing.
+- **Complete with AI, in the forms registered in the server (3.1.12).** ([AI and agents](docs/en/modules/ai-and-agents.md))
+  - `registerAIForm` (`tenshi/ai/forms/AIForms.ts`): a module registers a form with its fields (text, long text, number, integer, boolean, date, choice, list; translatable ones get one value per active language), the permission of the route that saves it and, if it wants, its own prompt.
+  - `GET /ai/forms` lists the forms I may fill; `POST /ai/forms/{key}/complete` answers a proposal validated against the fields (retried when it is not) and the fields it filled. It never saves. Charged like a chat question at the level asked; recorded with `purpose` `form:<key>` and the prompt `ai.form.complete` with its version.
+  - Tenshi brings `notification.template`: the texts of a new notification in every active language (`notification.create`).
 
 ## [2.1.0] - 2026-11-30
 

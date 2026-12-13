@@ -408,6 +408,46 @@ curl -X POST localhost:3000/ai/conversations/$ID/copy -H "Authorization: Bearer 
 | Something to try or private | leave it `none` | it is the default: nothing is shared until its owner says so |
 | A team chat where everybody writes | not offered | each copy keeps who paid what and the original never changes; share again from the copy if needed |
 
+**Complete with AI (3.1.12).** A button in a form that fills it from what the person writes in their own words. It never saves: it proposes, the person checks field by field and saves with the usual route. The forms are registered in the server (each one with its fields, its permission and its prompt), so the AI cannot invent a field nor write one the person could not write by hand:
+
+| Route | What it does |
+|---|---|
+| `GET /ai/forms` | The forms I may fill with AI: the ones whose module is on and whose permission I have. Each one says its fields (`type`, `translatable`, `options`, `max_length`) and the active `languages`. |
+| `POST /ai/forms/{key}/complete` `{ "description": "...", "values": {...}, "tier": "standard" }` | A proposal: one value per field (`null` when the description says nothing about it; one per active language for a translatable one) and `filled`, the fields it suggested. `values` are the ones already written: they are kept unless the description asks to change them. |
+
+- Tenshi brings one: `notification.template`, the new notification of the platform in every active language (subject, app text, email text, button, kind and whether it goes by email). It needs `notification.create`, like `POST /notification/add`.
+- The answer is checked by the code against the fields (type, length, options, dates, one value per language, no other field); an answer that does not follow them goes back to the model with its problems (at most 3 attempts).
+- Charged like a question of the chat, at the level asked (`standard` by default), and recorded in the usage with `purpose` `form:<key>` and the prompt and its version (`ai.form.complete`, editable and with A/B tests like any prompt).
+- `404` for a form that does not exist or whose module is off; `403` without its permission.
+
+A module registers its forms when it loads:
+
+```ts
+import { registerAIForm } from "tenshi/ai/forms/AIForms";
+
+registerAIForm({
+    key: "crm.lead", module: "crm", permission: "crm.create",
+    description: "A sales lead of the CRM",
+    fields: [
+        { name: "company", type: "text", maxLength: 80, description: "The name of the company" },
+        { name: "seats", type: "integer", minimum: 1, maximum: 500, description: "How many seats it needs" },
+        { name: "priority", type: "choice", options: ["low", "high"], description: "How soon to call" },
+        { name: "greeting", type: "text", maxLength: 80, translatable: true, description: "How to greet them" },
+    ],
+});
+```
+
+Field types: `text`, `long_text`, `number`, `integer`, `boolean`, `date` (YYYY-MM-DD), `choice` (with `options`) and `list` (of texts). `prompt` gives a form its own prompt instead of `ai.form.complete`.
+
+**Which one do I choose? (how a form gets AI)**
+
+| You want | Do | Why |
+|---|---|---|
+| A form whose texts are long or in several languages | register it with `translatable` fields | the person describes once and checks each language |
+| The AI to fill only some fields | register only those fields | it cannot write the others (prices, owners, states) |
+| Your own tone or rules for one form | give it its own `prompt` | its versions, votes and A/B tests are separate |
+| AI in every form of the app | not offered | a button that reads the screen is easier to trick and fills wrong; register the forms where it helps |
+
 ## 3. How it works inside
 
 **Layers of one chat call**

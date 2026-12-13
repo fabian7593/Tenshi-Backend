@@ -2783,6 +2783,245 @@
         "x-role-module": "AI"
       }
     },
+    "/ai/forms": {
+      "get": {
+        "operationId": "getAiForms",
+        "summary": "The forms I may fill with AI",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.12: the forms registered in the server whose module is on and whose permission I have (the one of the route that saves it). Each one says its fields (type, translatable, options, max_length) and the active languages of the translatable ones.",
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": [
+                    {
+                      "key": "notification.template",
+                      "module": "notification",
+                      "description": "A notification sent to the users of the application",
+                      "fields": [
+                        {
+                          "name": "subject",
+                          "type": "text",
+                          "translatable": true,
+                          "max_length": 100
+                        },
+                        {
+                          "name": "notification_message",
+                          "type": "long_text",
+                          "translatable": true,
+                          "max_length": 800
+                        }
+                      ],
+                      "languages": [
+                        "en",
+                        "es",
+                        "pt-BR",
+                        "zh-CN",
+                        "ja"
+                      ]
+                    }
+                  ],
+                  "info": "The forms I may fill with AI"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      }
+    },
+    "/ai/forms/{id}/complete": {
+      "post": {
+        "operationId": "postAiFormsByIdComplete",
+        "summary": "A proposal of the AI for a form, from what I describe (it never saves)",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.12: {id} is the key of the form (GET /ai/forms). The answer has one value per field (null when the description says nothing about it; one per active language for a translatable one), validated against the fields; filled says which ones it suggested. Accept or discard each one and save with the usual route of the form. values: what is already written (kept unless the description asks to change it). Charged like a question of the chat, at the level asked. 404 for a form that does not exist or whose module is off; 403 without its permission.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "description"
+                ],
+                "properties": {
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000,
+                    "description": "What the form should say, in your words"
+                  },
+                  "values": {
+                    "type": "object",
+                    "description": "The values already written, by field (a translatable one, by language)"
+                  },
+                  "tier": {
+                    "type": "string",
+                    "enum": [
+                      "standard",
+                      "advanced"
+                    ],
+                    "description": "The level of AI (standard by default)"
+                  }
+                }
+              },
+              "example": {
+                "description": "Tell the users that on Saturday the 14th from 2 to 4 a.m. the service is down for maintenance"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "form": "notification.template",
+                    "proposal": {
+                      "subject": {
+                        "en": "Scheduled maintenance on Saturday",
+                        "es": "Mantenimiento programado el sábado"
+                      },
+                      "action_text": null
+                    },
+                    "filled": [
+                      "subject"
+                    ],
+                    "languages": [
+                      "en",
+                      "es"
+                    ],
+                    "attempts": 1,
+                    "usage": {
+                      "input_tokens": 412,
+                      "output_tokens": 96,
+                      "total_tokens": 508
+                    },
+                    "model": "llama3.1",
+                    "provider": "ollama",
+                    "prompt": {
+                      "key": "ai.form.complete",
+                      "version": 1
+                    }
+                  },
+                  "info": "A proposal of the AI for a form, from what I describe (it never saves)"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      }
+    },
     "/ai/margins": {
       "get": {
         "operationId": "getAiMargins",

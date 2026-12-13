@@ -2783,6 +2783,77 @@
           "response": []
         },
         {
+          "name": "The forms I may fill with AI",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/forms",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "forms"
+              ]
+            },
+            "description": "3.1.12: the forms registered in the server whose module is on and whose permission I have (the one of the route that saves it). Each one says its fields (type, translatable, options, max_length) and the active languages of the translatable ones."
+          },
+          "response": []
+        },
+        {
+          "name": "A proposal of the AI for a form, from what I describe (it never saves)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{auth_jwt}}",
+                "type": "text"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{secret_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{host}}/ai/forms/{{form_id}}/complete",
+              "host": [
+                "{{host}}"
+              ],
+              "path": [
+                "ai",
+                "forms",
+                "{{form_id}}",
+                "complete"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n    \"description\": \"Tell the users that on Saturday the 14th from 2 to 4 a.m. the service is down for maintenance\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "3.1.12: {id} is the key of the form (GET /ai/forms). The answer has one value per field (null when the description says nothing about it; one per active language for a translatable one), validated against the fields; filled says which ones it suggested. Accept or discard each one and save with the usual route of the form. values: what is already written (kept unless the description asks to change it). Charged like a question of the chat, at the level asked. 404 for a form that does not exist or whose module is off; 403 without its permission."
+          },
+          "response": []
+        },
+        {
           "name": "The margins of the AI: what a credit brings, the margin of each model and the AI cost of each plan (the platform)",
           "request": {
             "method": "GET",
@@ -15594,6 +15665,10 @@
     },
     {
       "key": "forgot_pass_token",
+      "value": ""
+    },
+    {
+      "key": "form_id",
       "value": ""
     },
     {

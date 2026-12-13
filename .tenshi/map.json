@@ -2453,6 +2453,7 @@
           "tenshi/builtin/ai/services/AIBasicService.ts",
           "tenshi/builtin/ai/services/AIChatService.ts",
           "tenshi/builtin/ai/services/AIFeedbackService.ts",
+          "tenshi/builtin/ai/services/AIFormService.ts",
           "tenshi/builtin/ai/services/AIRecordsService.ts",
           "tenshi/builtin/ai/services/AIRunService.ts",
           "tenshi/builtin/ai/services/AIShareService.ts"
@@ -2698,6 +2699,7 @@
           "tenshi/builtin/ai/services/AIBasicService.ts",
           "tenshi/builtin/ai/services/AIChatService.ts",
           "tenshi/builtin/ai/services/AIFeedbackService.ts",
+          "tenshi/builtin/ai/services/AIFormService.ts",
           "tenshi/builtin/ai/services/AIRecordsService.ts",
           "tenshi/builtin/ai/services/AIRunService.ts",
           "tenshi/builtin/ai/services/AIShareService.ts"
@@ -2802,6 +2804,16 @@
         {
           "method": "GET",
           "path": "/ai/feedback/summary",
+          "access": "role:AI"
+        },
+        {
+          "method": "GET",
+          "path": "/ai/forms",
+          "access": "role:AI"
+        },
+        {
+          "method": "POST",
+          "path": "/ai/forms/{id}/complete",
           "access": "role:AI"
         },
         {

@@ -264,6 +264,25 @@ function readSummaryPeriod(query: any, today: Date): Omit<UsageSummaryQuery, "gr
     return { scope, from, to, userId };
 }
 
+/** 3.1.12: what fills a form with AI: what the person describes, the values already written and the level of AI. */
+export interface FormCompleteInput {
+    description: string;
+    values: Record<string, unknown> | null;
+    tier: AITier;
+}
+
+/** 3.1.12: the most a description of a form may say. */
+export const FORM_DESCRIPTION_MAX_CHARS = 4000;
+
+/** 3.1.12: the body of POST /ai/forms/:id/complete. */
+export function readFormCompleteInput(body: any): FormCompleteInput {
+    const values = body?.values;
+    if (values !== undefined && values !== null && (typeof values !== "object" || Array.isArray(values))) {
+        throw AIRequestError.invalid('"values" must be an object: the values already written, by field', "values", "invalid");
+    }
+    return { description: requiredText(body, "description", FORM_DESCRIPTION_MAX_CHARS), values: values ?? null, tier: readTier(body) };
+}
+
 /** 3.1.11: who reads a conversation besides its owner, and the people when it is "people". */
 export interface ShareInput {
     audience: "none" | "organization" | "people";

@@ -14,6 +14,7 @@ import { registerCustomDomainNotices } from "@TenshiJS/builtin/notification/subs
 import { registerSubscriptionNotices } from "@TenshiJS/builtin/notification/subscribers/SubscriptionNotices";
 import { seedSystemNotices } from "@TenshiJS/builtin/notification/utils/NoticeTexts";
 import { notificationPrivacyHandler } from "@TenshiJS/builtin/notification/privacy/NotificationPrivacy";
+import { registerNotificationForms } from "@TenshiJS/builtin/notification/ai/NotificationTemplateForm";
 
 /** Sample module notification: the notifications and what each user received (with the welcome one). */
 export const notificationModule = defineModule({
@@ -39,6 +40,8 @@ export const notificationModule = defineModule({
     },
     // 2.1r.2: the text of each notice in each active language, for the owner of the SaaS to read and change (see NoticeTexts.ts)
     seed: (dataSource) => seedSystemNotices(dataSource),
+    // 3.1.12: "Complete with AI" in the screen of a new notification (offered while the module ai is on)
+    onLoad: () => registerNotificationForms(),
     privacy: [notificationPrivacyHandler],
     permissions: [
         { module: "NOTIFICATION", actions: ["CREATE", "UPDATE", "DELETE", "GET_BY_ID", "GET_ALL"], description: "Manage the notifications" },

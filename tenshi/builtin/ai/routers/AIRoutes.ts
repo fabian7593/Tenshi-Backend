@@ -14,6 +14,8 @@ export const AI_MODULE = "AI";
  *   POST /ai/chat              { message, conversation_id?, stream?, tier? }   chat with memory (3.1.4: tier standard or advanced)
  *   GET  /ai/tiers                                                       3.1.4: the levels of AI my plan may use now
  *   POST /ai/structured        { text }                                  a task as validated JSON
+ *   GET  /ai/forms                                                       3.1.12: the forms I may fill with AI
+ *   POST /ai/forms/:id/complete { description, values?, tier? }          3.1.12: a proposal for the form (never saves)
  *   POST /ai/embed             { texts: [...] }                          embeddings
  *   POST /ai/runs { agent, input, conversation_id? }: a run of agents (a job of the queue)
  *   GET  /ai/runs              ?page=&size=&status=                      my runs (admin: all)
@@ -114,6 +116,45 @@ class AIRoutes extends GenericRoutes {
             example: { texts: ["refund policy", "shipping times"] },
         });
 
+        // 3.1.12: "Complete with AI" in the forms registered in the server (tenshi/ai/forms/AIForms.ts)
+        this.router.get(`${base}/forms`, limit, (req: Request, res: Response) =>
+            controller().forms(this.handler(req, res, "aiForms")));
+        this.describe("get", `${base}/forms`, {
+            summary: "The forms I may fill with AI",
+            description: "3.1.12: the forms registered in the server whose module is on and whose permission I have (the one of the route that "
+                + "saves it). Each one says its fields (type, translatable, options, max_length) and the active languages of the translatable ones.",
+            responseExample: [{
+                key: "notification.template", module: "notification", description: "A notification sent to the users of the application",
+                fields: [{ name: "subject", type: "text", translatable: true, max_length: 100 }, { name: "notification_message", type: "long_text", translatable: true, max_length: 800 }],
+                languages: ["en", "es", "pt-BR", "zh-CN", "ja"],
+            }],
+        });
+
+        this.router.post(`${base}/forms/:id/complete`, limit, (req: Request, res: Response) =>
+            controller().completeForm(this.handler(req, res, "aiCompleteForm")));
+        this.describe("post", `${base}/forms/:id/complete`, {
+            summary: "A proposal of the AI for a form, from what I describe (it never saves)",
+            description: "3.1.12: {id} is the key of the form (GET /ai/forms). The answer has one value per field (null when the description "
+                + "says nothing about it; one per active language for a translatable one), validated against the fields; filled says which "
+                + "ones it suggested. Accept or discard each one and save with the usual route of the form. values: what is already written "
+                + "(kept unless the description asks to change it). Charged like a question of the chat, at the level asked. 404 for a form "
+                + "that does not exist or whose module is off; 403 without its permission.",
+            body: {
+                type: "object", required: ["description"], properties: {
+                    description: { type: "string", minLength: 1, maxLength: 4000, description: "What the form should say, in your words" },
+                    values: { type: "object", description: "The values already written, by field (a translatable one, by language)" },
+                    tier: { type: "string", enum: ["standard", "advanced"], description: "The level of AI (standard by default)" },
+                },
+            },
+            example: { description: "Tell the users that on Saturday the 14th from 2 to 4 a.m. the service is down for maintenance" },
+            responseExample: {
+                form: "notification.template",
+                proposal: { subject: { en: "Scheduled maintenance on Saturday", es: "Mantenimiento programado el sábado" }, action_text: null },
+                filled: ["subject"], languages: ["en", "es"], attempts: 1,
+                usage: { input_tokens: 412, output_tokens: 96, total_tokens: 508 }, model: "llama3.1", provider: "ollama",
+                prompt: { key: "ai.form.complete", version: 1 },
+            },
+        });
 
         // The runs of agents (jobs of the durable queue, a checkpoint per step)
         this.router.post(`${base}/runs`, limit, (req: Request, res: Response) =>

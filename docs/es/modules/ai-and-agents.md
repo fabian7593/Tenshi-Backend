@@ -409,6 +409,46 @@ curl -X POST localhost:3000/ai/conversations/$ID/copy -H "Authorization: Bearer 
 | Algo de prueba o privado | déjala en `none` | es lo de fábrica: nada se comparte hasta que su dueño lo dice |
 | Un chat de equipo donde todos escriben | no existe | cada copia deja claro quién pagó qué y la original nunca cambia; si hace falta, comparte de nuevo desde la copia |
 
+**Completar con IA (3.1.12).** Un botón en un formulario que lo llena a partir de lo que la persona escribe en sus palabras. Nunca guarda: propone, la persona revisa campo por campo y guarda con la ruta de siempre. Los formularios se registran en el servidor (cada uno con sus campos, su permiso y su prompt), así que la IA no puede inventar un campo ni escribir uno que la persona no podría escribir a mano:
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /ai/forms` | Los formularios que puedes llenar con IA: los de módulos encendidos y con permiso tuyo. Cada uno dice sus campos (`type`, `translatable`, `options`, `max_length`) y los `languages` activos. |
+| `POST /ai/forms/{key}/complete` `{ "description": "...", "values": {...}, "tier": "standard" }` | Una propuesta: un valor por campo (`null` si la descripción no dice nada de él; uno por idioma activo en los traducibles) y `filled`, los campos que sugirió. `values` son los ya escritos: se mantienen salvo que la descripción pida cambiarlos. |
+
+- Tenshi trae uno: `notification.template`, el aviso nuevo de la plataforma en todos los idiomas activos (asunto, texto en la app, texto del correo, botón, tipo y si va por correo). Pide `notification.create`, igual que `POST /notification/add`.
+- El código revisa la respuesta contra los campos (tipo, largo, opciones, fechas, un valor por idioma, ningún campo de más); si no los cumple, vuelve al modelo con sus problemas (máximo 3 intentos).
+- Se cobra como una pregunta del chat, en el nivel pedido (`standard` por defecto), y queda en el uso con `purpose` `form:<key>` y el prompt con su versión (`ai.form.complete`, editable y con pruebas A/B como cualquier prompt).
+- `404` si el formulario no existe o su módulo está apagado; `403` sin su permiso.
+
+Un módulo registra sus formularios al cargar:
+
+```ts
+import { registerAIForm } from "tenshi/ai/forms/AIForms";
+
+registerAIForm({
+    key: "crm.lead", module: "crm", permission: "crm.create",
+    description: "A sales lead of the CRM",
+    fields: [
+        { name: "company", type: "text", maxLength: 80, description: "The name of the company" },
+        { name: "seats", type: "integer", minimum: 1, maximum: 500, description: "How many seats it needs" },
+        { name: "priority", type: "choice", options: ["low", "high"], description: "How soon to call" },
+        { name: "greeting", type: "text", maxLength: 80, translatable: true, description: "How to greet them" },
+    ],
+});
+```
+
+Tipos de campo: `text`, `long_text`, `number`, `integer`, `boolean`, `date` (YYYY-MM-DD), `choice` (con `options`) y `list` (de textos). `prompt` le da a un formulario su propio prompt en vez de `ai.form.complete`. Las descripciones van en inglés porque son parte del prompt.
+
+**¿Cuál elijo? (cómo un formulario tiene IA)**
+
+| Quieres | Haz | Por qué |
+|---|---|---|
+| Un formulario con textos largos o en varios idiomas | regístralo con campos `translatable` | la persona describe una vez y revisa cada idioma |
+| Que la IA llene solo algunos campos | registra solo esos campos | no puede escribir los demás (precios, dueños, estados) |
+| Tu propio tono o reglas para un formulario | dale su propio `prompt` | sus versiones, votos y pruebas A/B van aparte |
+| IA en todos los formularios de la app | no existe | un botón que lee la pantalla es más fácil de engañar y llena mal; registra los formularios donde ayuda |
+
 ## 3. Cómo funciona por dentro
 
 **Capas de una llamada de chat**

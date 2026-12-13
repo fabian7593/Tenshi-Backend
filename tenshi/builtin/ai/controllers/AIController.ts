@@ -11,10 +11,11 @@ import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { AIViewer } from "@TenshiJS/ai/memory/ConversationStore";
 import {
     readAttachmentInput, readChatInput, readContinueInput, readConversationTitle, readEmbedInput, readFeedbackInput, readFeedbackListQuery, readFeedbackSummaryQuery,
-    readNewConversationTitle, readRunStartInput, readShareInput, readUsageSummaryQuery, requiredText, ChatInput,
+    readFormCompleteInput, readNewConversationTitle, readRunStartInput, readShareInput, readUsageSummaryQuery, requiredText, ChatInput,
 } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { AIFeedbackService } from "@TenshiJS/builtin/ai/services/AIFeedbackService";
 import { AIShareService } from "@TenshiJS/builtin/ai/services/AIShareService";
+import { AIFormService } from "@TenshiJS/builtin/ai/services/AIFormService";
 import { attachmentToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 import { AIAttachmentsService } from "@TenshiJS/builtin/ai/services/AIAttachmentsService";
 import { recordAudit } from "@TenshiJS/audit/AuditRecorder";
@@ -88,6 +89,7 @@ export default class AIController extends GenericController {
     private readonly attachmentsService = new AIAttachmentsService();
     private readonly feedbackService = new AIFeedbackService();
     private readonly shareService = new AIShareService();
+    private readonly formService = new AIFormService();
 
     constructor() {
         super(AiConversation);
@@ -263,6 +265,17 @@ export default class AIController extends GenericController {
             }
             return STREAMED;
         }, AI_SUCCESS);
+    }
+
+    /** GET /ai/forms (3.1.12: the forms I may fill with AI) */
+    async forms(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.GET_ALL, viewer => this.formService.list(viewer), ConstHTTPRequest.GET_ALL_SUCCESS);
+    }
+
+    /** POST /ai/forms/:id/complete { description, values?, tier? } (3.1.12: a proposal for the form; never saves) */
+    async completeForm(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.CREATE, (viewer, id) =>
+            this.formService.complete(viewer, id, readFormCompleteInput(reqHandler.getRequest().body)), AI_SUCCESS);
     }
 
     /** GET /ai/conversations/shared?page=&size= (3.1.11: the conversations of others shared with me) */
