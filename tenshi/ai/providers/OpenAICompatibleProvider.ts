@@ -179,7 +179,7 @@ export class OpenAICompatibleProvider implements IAIProvider {
                 if (delta.function?.arguments) partialCalls[index].arguments += String(delta.function.arguments);
             }
             if (choice.finish_reason) finish = FINISH_REASONS[choice.finish_reason] ?? "other";
-        });
+        }, request.signal);
 
         const toolCalls = partialCalls.filter(Boolean).filter(call => call.name)
             .map(call => ({ id: call.id || newToolCallId(), name: call.name, arguments: parseToolArguments(call.arguments) }));

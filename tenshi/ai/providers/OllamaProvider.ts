@@ -154,7 +154,7 @@ export class OllamaProvider implements IAIProvider {
                 finish = finishReason(event.done_reason);
                 usage = usageOf(event.prompt_eval_count, event.eval_count);
             }
-        });
+        }, request.signal);
         return { text, toolCalls, finishReason: finishWithTools(finish, toolCalls), usage, model, provider: this.name, latencyMs: elapsed(started) };
     }
 

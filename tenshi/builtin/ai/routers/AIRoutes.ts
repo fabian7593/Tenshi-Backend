@@ -57,7 +57,10 @@ class AIRoutes extends GenericRoutes {
         // Also the input of the MCP tool ai_chat (module mcp)
         this.describe("post", `${base}/chat`, {
             summary: "Chat with the assistant, with the memory of a conversation",
-            description: "Without conversation_id a new conversation starts; the answer has its id. stream true answers Server-Sent Events.",
+            description: "Without conversation_id a new conversation starts; the answer has its id. stream true answers Server-Sent Events: \"start\" with the "
+                + "conversation_id (with the first piece), \"delta\" events with pieces of text, then \"done\" with the same data as the JSON answer (or \"error\"). 3.1.6, Stop: the client closes the connection (aborts its "
+                + "request); the model stops, what was generated is saved in the conversation (finish_reason \"stopped\") and only that is charged: the input and the "
+                + "text generated.",
             body: { type: "object", required: ["message"], properties: {
                 message: { type: "string", minLength: 1, description: "What the user says" },
                 conversation_id: { type: "string", description: "A conversation of the user to go on with" },

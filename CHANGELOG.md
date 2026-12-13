@@ -42,6 +42,10 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - Every reservation checks them with the wallet locked: a call that would pass a cap is refused before anything is used, `402` with `data.reason: "credit_cap"` and the exact cap (`cap`, `source`, `limit`, `used`, `resets_at`), for the AI and for the actions that cost credits. A role with a cap of 0 has no AI at all; an exception wins over its role.
   - Nothing stops halfway without saying it: a run of agents pauses (`budget`, saying the cap); the person is told once a month (notice `CREDITS_CAP_REACHED`, five languages; the cap of the account also tells who manages the billing); new event `credits.cap_reached`.
   - New setting `CREDITS.CAPS.ENABLED` (default `true`). Migration `CreditCaps` (table `credit_caps`, `credit_reservations.user_id` and two indexes).
+- **Live chat with "Stop": only what was generated is charged (3.1.6).** ([AI and agents](docs/en/modules/ai-and-agents.md))
+  - `POST /ai/chat` with `stream: true` stops when the client closes the connection (the "Stop" button aborts the request): Tenshi closes its connection to the model, so it stops generating; no retry, no error. A new event `start` with the `conversation_id` comes with the first piece, so a new conversation can go on after "Stop".
+  - What was generated is saved in the conversation (`ai_messages.kind = "stopped"`, still history for the next message) and only that is charged: the input and the text that came. A count the provider sent wins; OpenAI and Ollama send it at the end, so for a stopped answer the tokens are estimated the way the models count on average (about 4 letters per token in English, one per character in Chinese or Japanese), never more than the hold. Stopped before the model got the request: nothing.
+  - New finish reason `stopped` (`AIFinishReason`); new `AIChatRequest.signal` for code that streams by itself.
 
 ## [2.1.0] - 2026-11-30
 

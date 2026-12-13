@@ -261,6 +261,28 @@ En los dos casos los dólares no salen de la plataforma: un cliente ve créditos
 | Un plan gratis con un modelo local y planes pagos con uno mejor | `standard: ["cheap", "default"]` | el plan gratis solo usa `default` (local); los pagos usan `cheap` y caen a `default` |
 | Una IA premium para los planes altos | `standard: ["cheap"]`, `advanced: ["smart", "cheap"]` | la función `ai_advanced` en los planes que la incluyen |
 
+**Respuestas en vivo y «Detener» (3.1.6).** `POST /ai/chat` con `stream: true` responde Server-Sent Events: `start` con el `conversation_id` (llega con el primer pedazo, así una conversación nueva puede seguir después de «Detener»), eventos `delta` con pedazos de texto a medida que el modelo escribe, y al final `done` con los mismos datos de la respuesta JSON (o `error`). Para detenerla, el cliente cierra la conexión (aborta su petición, el botón «Detener»):
+
+- el proveedor deja de generar (Tenshi cierra su conexión con el modelo; sin reintento ni error);
+- lo que se generó se guarda en la conversación (`ai_messages.kind = "stopped"`) y sigue siendo historia para el próximo mensaje, así que «continúa» funciona;
+- solo se cobra eso: la entrada y el texto generado. Gana la cuenta que mandó el proveedor (Anthropic y Gemini mandan la entrada al inicio); OpenAI y Ollama la mandan al final, así que en una respuesta detenida Tenshi cuenta el texto como lo hacen los modelos en promedio (unas 4 letras por token en inglés, un token por carácter en chino o japonés), nunca más que la reserva. Detenida antes de que el modelo recibiera la petición: nada.
+- la respuesta (después de «Detener» no se manda `done`; el mensaje guardado lo dice) tiene `finish_reason: "stopped"`; `ai_usage` guarda la llamada como `ok` con los tokens cobrados, y los créditos se liquidan como en cualquier llamada.
+
+```js
+const stop = new AbortController();
+const response = await fetch("/ai/chat", { method: "POST", signal: stop.signal, headers, body: JSON.stringify({ message, stream: true }) });
+// leer response.body: "event: start" (conversation_id), "event: delta" ... "event: done"
+botonDetener.onclick = () => stop.abort();
+```
+
+**¿Cuál elijo? (JSON o en vivo)**
+
+| Quieres | Manda | Por qué |
+|---|---|---|
+| Una pantalla de chat donde la persona lee mientras el modelo escribe, con un botón «Detener» | `stream: true` | las primeras palabras llegan en un segundo; detener ahorra dinero (ChatGPT, Claude.ai) |
+| Una respuesta para tu propio código (un resumen que guardar, una clasificación) | `stream: false` (lo de siempre) | una sola respuesta JSON, más simple de manejar |
+| Un agente que trabaja por minutos | una corrida (`POST /ai/runs`) | tiene sus propios eventos, pausas y presupuesto (paso 3 de arriba) |
+
 ## 3. Cómo funciona por dentro
 
 **Capas de una llamada de chat**

@@ -15,7 +15,8 @@ import { AiMessage, AiMessageKind } from "tenshi/ai/entities/AiMessage";
 
     The runs of agents write in a conversation too (their input, their pauses, the decisions of
     the user and their answer, each one with its kind and run). Only the chat messages and the partial
-    answers are history for a model (history()); the rest is what the user sees (messagesOf()).
+    answers (of a run that was closed, or of a chat the person stopped: 3.1.6) are history for a model
+    (history()); the rest is what the user sees (messagesOf()).
 */
 
 /** Who is reading: the user of the token, and whether it is the super admin. */
@@ -39,16 +40,17 @@ export interface StoredMessageInput {
 }
 
 /** The kinds a model receives as the history of a chat. */
-export const HISTORY_KINDS: AiMessageKind[] = ["message", "run_partial"];
+export const HISTORY_KINDS: AiMessageKind[] = ["message", "stopped", "run_partial"];
 
 export class ConversationStore {
     private readonly conversations = new GenericRepository(AiConversation);
     private readonly messages = new GenericRepository(AiMessage);
 
     /** A new conversation of [userId]; its title is the beginning of the first message. */
-    async create(userId: string, firstMessage: string, profile: string): Promise<AiConversation> {
+    /** A new conversation of [userId] ([id]: chosen before, so a streamed answer can say it before it ends). */
+    async create(userId: string, firstMessage: string, profile: string, id: string = randomUUID()): Promise<AiConversation> {
         const conversation = Object.assign(new AiConversation(), {
-            id: randomUUID(),
+            id,
             user_id: userId,
             title: firstMessage.replace(/\s+/g, " ").trim().slice(0, 200) || "Conversation",
             profile: profile.slice(0, 50),

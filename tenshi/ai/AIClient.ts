@@ -1,12 +1,12 @@
 import { AIPriceConfig } from "tenshi/config/ConfigManager";
 import { AIError, AIGuardrailError, AILimitError, AIStructuredOutputError } from "tenshi/ai/AIErrors";
-import { addUsage, AIChatRequest, AIChatResult, AIEmbedResult, AIMessage, AIUsage, emptyUsage } from "tenshi/ai/AITypes";
+import { addUsage, AIChatRequest, AIChatResult, AIEmbedResult, AIMessage, AIUsage, emptyUsage, usageOf } from "tenshi/ai/AITypes";
 import { JsonSchema } from "tenshi/ai/json/JsonSchema";
 import { parseStructuredAnswer, retryInstructions, structuredInstructions } from "tenshi/ai/json/StructuredOutput";
 import { IAIProvider } from "tenshi/ai/providers/IAIProvider";
 import { AITool, AIToolContext, runToolLoop, ToolLoopOptions, ToolLoopResult } from "tenshi/ai/tools/ToolLoop";
 import { AIUsageEntry, costOf, IAIUsageRecorder, NoopUsageRecorder } from "tenshi/ai/usage/UsageRecorder";
-import { AICallEstimate, AICallOutcome, AICreditHold, currentCreditMeter, worstCaseInputTokens } from "tenshi/ai/usage/CreditMeter";
+import { AICallEstimate, AICallOutcome, AICreditHold, CALL_OVERHEAD_TOKENS, currentCreditMeter, MESSAGE_OVERHEAD_TOKENS, worstCaseInputTokens } from "tenshi/ai/usage/CreditMeter";
 import { AICacheOptions, aiCacheKey, AI_CACHE_OPTIONS, checkedCacheOptions } from "tenshi/ai/AICache";
 import { cacheNamespace } from "tenshi/cache/CacheFactory";
 import { debuggingMessage } from "tenshi/utils/logsUtils";
@@ -140,14 +140,24 @@ export class AIClient {
         return answeredByCache ? { ...result, cached: true, usage: emptyUsage(), latencyMs: 0 } : result;
     }
 
-    /** One chat call streamed piece by piece ([onDelta]); a provider without streaming answers in one piece. */
+    /**
+     * One chat call streamed piece by piece ([onDelta]); a provider without streaming answers in one piece.
+     * 3.1.6: request.signal stops it: the answer is what was generated (finishReason "stopped", see stoppedResult).
+     */
     async chatStream(request: AIChatRequest, context: AICallContext, onDelta: (text: string) => void): Promise<AIChatResult> {
         this.assertInputSize(request);
         const guarded = await this.guardInput(request, context);
+        const estimate = this.chatEstimate(guarded.request);
+        const signal = guarded.request.signal;
         // The output guardrails see the whole answer at the end (the pieces already streamed are not changed)
-        return this.tracked("chat", context, this.chatEstimate(guarded.request), async () => {
+        return this.tracked("chat", context, estimate, async () => {
+            // Stopped before it was sent: nothing reached the model, nothing is charged
+            if (signal?.aborted) {
+                return { text: "", toolCalls: [], finishReason: "stopped", usage: emptyUsage(), model: estimate.model, provider: this.provider.name, latencyMs: 0 };
+            }
             if (this.provider.capabilities.streaming && this.provider.chatStream) {
-                return guardResult(await this.provider.chatStream(guarded.request, onDelta), guarded.request, context, guarded.findings);
+                const streamed = await this.provider.chatStream(guarded.request, onDelta);
+                return guardResult(signal?.aborted ? stoppedResult(streamed, guarded.request, estimate) : streamed, guarded.request, context, guarded.findings);
             }
             const result = guardResult(await this.provider.chat(guarded.request), guarded.request, context, guarded.findings);
             if (result.text) onDelta(result.text);
@@ -305,4 +315,35 @@ export class AIClient {
             return null;
         }
     }
+}
+
+/**
+ * 3.1.6: the tokens of [text] the way the models count them on average: about 4 letters per token for the
+ * latin letters, digits and signs, and one token per character for the rest (accents, Chinese, Japanese...).
+ * Near the real count for every language; for the answers a provider stopped before it counted.
+ */
+export function estimateTextTokens(text: string): number {
+    let ascii = 0;
+    let other = 0;
+    for (const char of text) {
+        if (char.charCodeAt(0) < 128) ascii++;
+        else other++;
+    }
+    return Math.ceil(ascii / 4) + other;
+}
+
+/**
+ * 3.1.6: a streamed answer the person stopped. It keeps what was generated (no tool call: it was cut) and
+ * charges only that: the input and the text that came. A count the provider sent wins (Anthropic and Gemini
+ * send the input at the start); without it (OpenAI and Ollama send it at the end) the tokens are estimated
+ * (estimateTextTokens). Never more than the hold: the output is never more than the full answer could be.
+ */
+export function stoppedResult(result: AIChatResult, request: AIChatRequest, estimate: AICallEstimate): AIChatResult {
+    const texts = [request.system ?? "", ...request.messages.map(message => message.content ?? ""), request.tools?.length ? JSON.stringify(request.tools) : ""];
+    const inputGuess = texts.reduce((sum, text) => sum + estimateTextTokens(text), 0)
+        + (request.messages.length + (request.system ? 1 : 0)) * MESSAGE_OVERHEAD_TOKENS + CALL_OVERHEAD_TOKENS;
+    const input = result.usage.inputTokens > 0 ? result.usage.inputTokens : Math.min(inputGuess, estimate.inputTokens);
+    const generated = estimateTextTokens(result.text);
+    const output = Math.max(result.usage.outputTokens, estimate.outputTokens > 0 ? Math.min(generated, estimate.outputTokens) : generated);
+    return { ...result, toolCalls: [], finishReason: "stopped", usage: usageOf(input, output, undefined, result.usage.cachedInputTokens) };
 }

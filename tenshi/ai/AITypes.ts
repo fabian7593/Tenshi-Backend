@@ -57,10 +57,16 @@ export interface AIChatRequest {
     tools?: AIToolDefinition[];
     toolChoice?: "auto" | "none" | "required";
     responseFormat?: AIResponseFormat;
+    /**
+     * 3.1.6: stops a streamed answer (the person pressed "Stop", or closed the page). The provider stops
+     * reading, the answer is what was generated until then (finishReason "stopped") and only that is
+     * charged: the input and the tokens generated. Never sent to the provider.
+     */
+    signal?: AbortSignal;
 }
 
-/** Why the model stopped: the same names for every provider. */
-export type AIFinishReason = "stop" | "length" | "tool_calls" | "content_filter" | "other";
+/** Why the model stopped: the same names for every provider ("stopped": the person stopped a streamed answer, 3.1.6). */
+export type AIFinishReason = "stop" | "length" | "tool_calls" | "content_filter" | "stopped" | "other";
 
 /** Tokens of one call (or the sum of several). */
 export interface AIUsage {

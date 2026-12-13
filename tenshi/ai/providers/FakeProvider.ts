@@ -38,6 +38,8 @@ export interface FakeProviderOptions {
     dimensions?: number;
     replies?: Array<FakeReply | string>;
     handler?: FakeHandler;
+    /** 3.1.6: milliseconds between the pieces of a stream that can be stopped (a test presses "Stop" in the middle) */
+    streamDelayMs?: number;
 }
 
 /** Rough token count (about 4 characters per token), the same every run. */
@@ -120,6 +122,9 @@ export class FakeProvider implements IAIProvider {
     private handler: FakeHandler | null;
     private calls = 0;
 
+    /** 3.1.6: the wait between the pieces of a stream that can be stopped (a test may change it) */
+    streamDelayMs: number;
+
     constructor(options: FakeProviderOptions = {}) {
         this.name = options.name ?? "fake";
         this.defaultModel = options.model || "fake-chat";
@@ -127,6 +132,7 @@ export class FakeProvider implements IAIProvider {
         this.dimensions = options.dimensions ?? 384;
         this.queue = [...(options.replies ?? [])];
         this.handler = options.handler ?? null;
+        this.streamDelayMs = options.streamDelayMs ?? 0;
     }
 
     /** Adds answers to the script (used in order, before the handler and the default answer). */
@@ -167,13 +173,21 @@ export class FakeProvider implements IAIProvider {
         };
     }
 
-    /** The answer in pieces (one per word), like a real stream. */
+    /**
+     * The answer in pieces (one per word), like a real stream. 3.1.6: with request.signal it waits between
+     * the pieces (streamDelayMs) and stops when the signal fires: it answers what it delivered, without
+     * the count of tokens (as a real provider that sends it at the end).
+     */
     async chatStream(request: AIChatRequest, onDelta: (text: string) => void): Promise<AIChatResult> {
         const result = await this.chat(request);
+        let delivered = "";
         for (const piece of result.text.match(/\S+\s*/g) ?? []) {
+            if (request.signal?.aborted) break;
+            delivered += piece;
             onDelta(piece);
+            if (request.signal) await new Promise(resolve => setTimeout(resolve, this.streamDelayMs));
         }
-        return result;
+        return request.signal?.aborted ? { ...result, text: delivered, usage: usageOf(0, 0) } : result;
     }
 
     async embed(request: AIEmbedRequest): Promise<AIEmbedResult> {

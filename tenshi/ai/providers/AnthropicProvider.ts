@@ -211,7 +211,7 @@ export class AnthropicProvider implements IAIProvider {
                 // Only the type of the error: never its message (it may repeat part of the request)
                 throw new AIError("invalid_response", `The AI provider "${this.name}" ended the stream with an error (${String(event.error?.type ?? "unknown").slice(0, 60)}).`, { provider: this.name });
             }
-        });
+        }, request.signal);
 
         const toolCalls: AIToolCall[] = blocks.filter((block): block is PartialToolUse => !!block && block.name !== "")
             .map(block => ({ id: block.id, name: block.name, arguments: parseToolArguments(block.json) }));

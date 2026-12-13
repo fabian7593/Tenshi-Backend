@@ -716,7 +716,7 @@
         "tags": [
           "ai"
         ],
-        "description": "Without conversation_id a new conversation starts; the answer has its id. stream true answers Server-Sent Events.",
+        "description": "Without conversation_id a new conversation starts; the answer has its id. stream true answers Server-Sent Events: \"start\" with the conversation_id (with the first piece), \"delta\" events with pieces of text, then \"done\" with the same data as the JSON answer (or \"error\"). 3.1.6, Stop: the client closes the connection (aborts its request); the model stops, what was generated is saved in the conversation (finish_reason \"stopped\") and only that is charged: the input and the text generated.",
         "requestBody": {
           "required": true,
           "content": {

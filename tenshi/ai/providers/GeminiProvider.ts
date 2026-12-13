@@ -224,7 +224,7 @@ export class GeminiProvider implements IAIProvider {
             }
             toolCalls.push(...piece.toolCalls);
             if (candidate.finishReason) finish = FINISH_REASONS[candidate.finishReason] ?? "other";
-        });
+        }, request.signal);
         return { text, toolCalls, finishReason: finishWithTools(finish, toolCalls), usage, model: actualModel, provider: this.name, latencyMs: elapsed(started) };
     }
 

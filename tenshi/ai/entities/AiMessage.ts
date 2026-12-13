@@ -4,7 +4,7 @@ import { Entity, PrimaryGeneratedColumn, Column, Index } from "typeorm";
  * The kinds of messages of a conversation. Only "message" and "run_partial" are sent to a
  * model as the history of a chat; the others are the record of a run of agents that the user sees.
  */
-export type AiMessageKind = "message" | "run_partial" | "run_pause" | "run_decision" | "run_error";
+export type AiMessageKind = "message" | "stopped" | "run_partial" | "run_pause" | "run_decision" | "run_error";
 
 /** One message of a conversation (table ai_messages): what the user wrote, what the model answered, or a moment of a run. */
 @Entity("ai_messages")
@@ -23,7 +23,8 @@ export class AiMessage {
   role: string;
 
   /**
-   * "message" (a chat message, the input or the answer of a run), "run_partial" (the partial
+   * "message" (a chat message, the input or the answer of a run), "stopped" (3.1.6: an answer of the chat
+   * the person stopped: what was generated until then), "run_partial" (the partial
    * answer of a run that was closed), "run_pause" (why a run stopped and what it asks),
    * "run_decision" (what the user chose: continue, approve, close, cancel...) or "run_error"
    */

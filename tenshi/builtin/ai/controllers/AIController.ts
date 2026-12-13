@@ -100,13 +100,21 @@ export default class AIController extends GenericController {
     }
 
     /**
-     * The chat answer as Server-Sent Events: "delta" events with pieces of text, then one "done"
-     * event with the same data as the JSON answer (or one "error" event). The headers are sent with
+     * The chat answer as Server-Sent Events: "start" with the conversation_id, "delta" events with pieces of
+     * text, then one "done" event with the same data as the JSON answer (or one "error" event). The headers are sent with
      * the first piece, so an error before it (a conversation that does not exist) is a normal JSON answer.
+     * 3.1.6, "Stop": the client closes the connection (it aborts its fetch). The model stops, what was
+     * generated is saved (finish_reason "stopped") and only that is charged.
      */
     private async streamChat(reqHandler: RequestHandler, httpExec: HttpAction, jwtData: JWTObject | null, input: ChatInput) {
         const res: Response = reqHandler.getResponse();
+        const stop = new AbortController();
+        // "close" also comes after a normal end: only a connection closed before it stops the answer
+        res.on("close", () => {
+            if (!res.writableEnded) stop.abort();
+        });
         const send = (event: string, data: unknown) => {
+            if (stop.signal.aborted || res.writableEnded) return;
             if (!res.headersSent) {
                 res.status(200);
                 res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
@@ -116,7 +124,16 @@ export default class AIController extends GenericController {
             res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
         };
         try {
-            const answer = await this.chatService.sendStream(viewerOf(jwtData), input, text => send("delta", { text }));
+            let started = false;
+            // "start" (the conversation) goes with the first piece: an error before it is still a normal JSON answer
+            const answer = await this.chatService.sendStream(viewerOf(jwtData), input, (text, conversationId) => {
+                if (!started) {
+                    started = true;
+                    send("start", { conversation_id: conversationId });
+                }
+                send("delta", { text });
+            }, stop.signal);
+            if (stop.signal.aborted) return;
             send("done", answer);
             res.end();
         } catch (error) {

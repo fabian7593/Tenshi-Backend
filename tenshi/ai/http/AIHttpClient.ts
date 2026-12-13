@@ -101,9 +101,12 @@ export class AIHttpClient {
     /**
      * POST and read the streamed answer line by line ([onLine] gets each line). It is retried only
      * when it fails before the first line: after that, a retry would repeat text already delivered.
+     * 3.1.6: when [stop] fires the reading ends quietly (no error, no retry): the caller keeps what came.
      */
-    async postStream(path: string, body: unknown, headers: Record<string, string>, onLine: (line: string) => void): Promise<void> {
-        return this.limiter.run(() => this.withRetries(() => this.attemptStream(path, body, headers, onLine)));
+    async postStream(path: string, body: unknown, headers: Record<string, string>, onLine: (line: string) => void,
+                     stop?: AbortSignal): Promise<void> {
+        if (stop?.aborted) return;
+        return this.limiter.run(() => this.withRetries(() => this.attemptStream(path, body, headers, onLine, stop)));
     }
 
     //*************************************** */
@@ -122,7 +125,8 @@ export class AIHttpClient {
         });
     }
 
-    private async attemptStream(path: string, body: unknown, headers: Record<string, string>, onLine: (line: string) => void): Promise<void> {
+    private async attemptStream(path: string, body: unknown, headers: Record<string, string>, onLine: (line: string) => void,
+                                stop?: AbortSignal): Promise<void> {
         assertNotProbing("The AI providers");
         let delivered = false;
         try {
@@ -132,11 +136,14 @@ export class AIHttpClient {
                     throw this.statusError(response.status, await response.text(), response.headers?.get?.("retry-after") ?? null);
                 }
                 for await (const line of readLines(response.body)) {
+                    if (stop?.aborted) break;
                     delivered = true;
                     onLine(line);
                 }
-            });
+            }, stop);
         } catch (error: any) {
+            // 3.1.6: the person stopped it: what came is the answer (never an error, never a retry)
+            if (stop?.aborted) return;
             if (delivered && error instanceof AIError && error.retryable) {
                 // Part of the answer was already delivered: never repeat it
                 throw new AIError(error.code, error.message, { provider: error.provider, status: error.status, detail: error.detail });
@@ -154,17 +161,23 @@ export class AIHttpClient {
         return init;
     }
 
-    /** Runs [work] with an AbortSignal that fires after AI.TIMEOUT_MS; every failure becomes an AIError. */
-    private async withTimeout<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    /**
+     * Runs [work] with an AbortSignal that fires after AI.TIMEOUT_MS, or when [stop] fires (3.1.6: the
+     * connection to the provider is closed, so it stops generating); every failure becomes an AIError.
+     */
+    private async withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, stop?: AbortSignal): Promise<T> {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), this.settings.timeoutMs);
         timer.unref?.();
+        const onStop = () => controller.abort();
+        stop?.addEventListener("abort", onStop, { once: true });
         try {
             return await work(controller.signal);
         } catch (error) {
             throw this.toAIError(error);
         } finally {
             clearTimeout(timer);
+            stop?.removeEventListener("abort", onStop);
         }
     }
 

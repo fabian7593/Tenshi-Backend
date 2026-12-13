@@ -260,6 +260,28 @@ Either way the dollars never leave the platform: a customer sees credits.
 | A free plan on a local model and paid plans on a better one | `standard: ["cheap", "default"]` | the free plan only uses `default` (local); the paid plans use `cheap` and fall back to `default` |
 | A premium AI for the top plans | `standard: ["cheap"]`, `advanced: ["smart", "cheap"]` | feature `ai_advanced` in the plans that include it |
 
+**Live answers and "Stop" (3.1.6).** `POST /ai/chat` with `stream: true` answers Server-Sent Events: `start` with the `conversation_id` (it comes with the first piece, so a new conversation can go on after "Stop"), `delta` events with pieces of text as the model writes them, then `done` with the same data as the JSON answer (or `error`). To stop it, the client closes the connection (it aborts its request, the "Stop" button):
+
+- the provider stops generating (Tenshi closes its connection to the model; no retry, no error);
+- what was generated is saved in the conversation (`ai_messages.kind = "stopped"`) and stays history for the next message, so "go on" works;
+- only that is charged: the input and the text generated. A count the provider sent wins (Anthropic and Gemini send the input at the start); OpenAI and Ollama send it at the end, so for a stopped answer Tenshi counts the text the way the models do on average (about 4 letters per token in English, one token per character in Chinese or Japanese), never more than the hold. Stopped before the model got the request: nothing.
+- the answer (`done` is not sent after "Stop"; the saved message says it) has `finish_reason: "stopped"`; `ai_usage` keeps the call as `ok` with the tokens charged, and the credits are settled like any call.
+
+```js
+const stop = new AbortController();
+const response = await fetch("/ai/chat", { method: "POST", signal: stop.signal, headers, body: JSON.stringify({ message, stream: true }) });
+// read response.body: "event: start" (conversation_id), "event: delta" ... "event: done"
+stopButton.onclick = () => stop.abort();
+```
+
+**Which one do I choose? (JSON or live)**
+
+| You want | Send | Why |
+|---|---|---|
+| A chat screen where the person reads while the model writes, with a "Stop" button | `stream: true` | the first words come in a second; stopping saves money (ChatGPT, Claude.ai) |
+| An answer for your own code (a summary to save, a classification) | `stream: false` (the default) | one JSON answer, simpler to handle |
+| An agent that works for minutes | a run (`POST /ai/runs`) | it has its own events, pauses and budget (step 3 above) |
+
 ## 3. How it works inside
 
 **Layers of one chat call**

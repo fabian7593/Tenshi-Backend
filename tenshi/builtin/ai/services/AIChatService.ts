@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { config } from "@TenshiJS/index";
 import { getAIClient } from "@TenshiJS/ai/AI";
 import type { AICallContext } from "@TenshiJS/ai/AIClient";
@@ -60,11 +61,13 @@ export class AIChatService {
      * Stores the question and the answer, and returns what the route answers. A new conversation is
      * created only now, after the model answered: a failed first call leaves no empty conversation.
      */
-    private async saveAndAnswer(viewer: AIViewer, existing: AiConversation | null, message: string, result: AIChatResult, profile: string) {
-        const conversation = existing ?? await this.store().create(viewer.userId, message, profile);
+    private async saveAndAnswer(viewer: AIViewer, existing: AiConversation | null, message: string, result: AIChatResult, profile: string,
+                                newId?: string) {
+        const conversation = existing ?? await this.store().create(viewer.userId, message, profile, newId);
         await this.store().append(conversation.id, [
             { role: "user", content: message },
-            { role: "assistant", content: result.text, usage: result.usage, model: result.model },
+            // 3.1.6: an answer the person stopped is kept as it came (and stays history for the model)
+            { role: "assistant", content: result.text, usage: result.usage, model: result.model, kind: result.finishReason === "stopped" ? "stopped" : "message" },
         ]);
         return {
             conversation_id: conversation.id,
@@ -98,12 +101,19 @@ export class AIChatService {
         return this.saveAndAnswer(viewer, conversation, input.message, result, profile);
     }
 
-    /** The same, with the answer streamed piece by piece to [onDelta]. */
-    async sendStream(viewer: AIViewer, input: ChatInput, onDelta: (text: string) => void) {
+    /**
+     * The same, with the answer streamed piece by piece to [onDelta]. 3.1.6: [stop] ends it where it is (the
+     * person pressed "Stop" or closed the page): what was generated is saved and only that is charged.
+     */
+    async sendStream(viewer: AIViewer, input: ChatInput, onDelta: (text: string, conversationId: string) => void, stop: AbortSignal | null = null) {
         const conversation = await this.existingConversation(viewer, input);
+        // The id is known before the answer (a new conversation is still created only at the end): a client that
+        // stops a new conversation goes on in it
+        const conversationId = conversation?.id ?? randomUUID();
         const profile = await this.profileFor(viewer, input.tier);
         const { request, context } = await this.requestFor(viewer, conversation, input.message, input.tier);
-        const result = await getAIClient(profile).chatStream(request, context, onDelta);
-        return this.saveAndAnswer(viewer, conversation, input.message, result, profile);
+        const result = await getAIClient(profile).chatStream(stop !== null ? { ...request, signal: stop } : request, context,
+            text => onDelta(text, conversationId));
+        return this.saveAndAnswer(viewer, conversation, input.message, result, profile, conversationId);
     }
 }

@@ -182,6 +182,63 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
         expect(missing.headers['content-type']).toContain('application/json');
     });
 
+    it('chat: "Stop" ends the stream, keeps what was generated and goes on in the same conversation (3.1.6)', async () => {
+        const full = 'one two three four five six seven eight nine ten eleven twelve';
+        fake.reply(full);
+        fake.streamDelayMs = 40;
+        const server = app.listen(0);
+        try {
+            const port = (server.address() as any).port;
+            const stop = new AbortController();
+            const response = await fetch(`http://127.0.0.1:${port}/ai/chat`, {
+                method: 'POST', signal: stop.signal,
+                headers: { ...auth('alice'), 'content-type': 'application/json' },
+                body: JSON.stringify({ message: 'Count to twelve', stream: true }),
+            });
+            expect(response.status).toBe(200);
+            const reader = response.body!.getReader();
+            let text = '';
+            while (!/event: delta\ndata: .+\n/.test(text)) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                text += new TextDecoder().decode(value);
+            }
+            // The "Stop" button: the client aborts its request
+            stop.abort();
+            const conversationId = JSON.parse(text.match(/event: start\ndata: (.+)\n/)![1]).conversation_id;
+            expect(text.indexOf('event: start')).toBeLessThan(text.indexOf('event: delta'));
+
+            // The server saves what was generated (a new conversation, with the id the stream gave)
+            let messages: any[] = [];
+            for (let i = 0; i < 60 && messages.length < 2; i++) {
+                await new Promise(resolve => setTimeout(resolve, 50));
+                const read = await api().get(`/ai/conversations/${conversationId}`).set(auth('alice'));
+                if (read.status === 200) messages = read.body.data.messages;
+            }
+            expect(messages.map((m: any) => [m.role, m.kind])).toEqual([['user', 'message'], ['assistant', 'stopped']]);
+            const partial = messages[1].content as string;
+            expect(partial.length).toBeGreaterThan(0);
+            expect(partial.length).toBeLessThan(full.length);
+            expect(full.startsWith(partial)).toBe(true);
+
+            // Only what was generated was charged: the output of the usage row is the partial answer
+            const usage = await (await Database.getInstance()).getRepository(AiUsage).find({ where: { user_id: ids.alice }, order: { id: 'DESC' }, take: 1 });
+            expect(usage[0].status).toBe('ok');
+            expect(usage[0].output_tokens).toBeLessThan(full.length);
+
+            // "Go on": the stopped answer is history for the model
+            fake.streamDelayMs = 0;
+            fake.reply('thirteen');
+            const next = await api().post('/ai/chat').set(auth('alice')).send({ message: 'Go on', conversation_id: conversationId });
+            expect(next.status).toBe(200);
+            const sent = fake.requests[fake.requests.length - 1].messages.map(m => `${m.role}:${m.content}`);
+            expect(sent).toEqual(expect.arrayContaining([`assistant:${partial}`, 'user:Go on']));
+        } finally {
+            fake.streamDelayMs = 0;
+            await new Promise(resolve => server.close(resolve));
+        }
+    });
+
     //*************************************** */
     //   Structured output and embeddings
     //*************************************** */
