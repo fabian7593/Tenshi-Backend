@@ -53,6 +53,8 @@ export interface ResolvedAIProfile {
     embeddingModel: string;
     temperature: number;
     maxTokens: number;
+    /** 3.1.18: the context window of its model, in tokens */
+    contextTokens: number;
     baseUrl: string;
     apiKey: string;
 }
@@ -78,6 +80,7 @@ export function resolveAIProfile(ai: AIConfig, profileName: string = DEFAULT_PRO
     const connection = providerConnection(ai, provider);
     const temperature = Number(profile?.TEMPERATURE ?? ai.TEMPERATURE);
     const maxTokens = Number(profile?.MAX_TOKENS ?? ai.MAX_TOKENS);
+    const contextTokens = Number(profile?.CONTEXT_TOKENS ?? ai.CONTEXT_TOKENS);
 
     return {
         name,
@@ -87,6 +90,7 @@ export function resolveAIProfile(ai: AIConfig, profileName: string = DEFAULT_PRO
         embeddingModel: String(profile?.EMBEDDING_MODEL ?? (ownProvider ? "" : ai.EMBEDDING_MODEL)),
         temperature: Number.isFinite(temperature) && temperature >= 0 ? temperature : 0.2,
         maxTokens: Number.isFinite(maxTokens) && maxTokens > 0 ? Math.floor(maxTokens) : 1024,
+        contextTokens: Number.isFinite(contextTokens) && contextTokens > 0 ? Math.floor(contextTokens) : 8192,
         baseUrl: String(connection.BASE_URL ?? "").trim() || defaultBaseUrl(provider),
         apiKey: String(connection.API_KEY ?? ""),
     };

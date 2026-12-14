@@ -56,6 +56,7 @@ export class AIProviderFactory {
             embeddingModel: profile.embeddingModel,
             temperature: profile.temperature,
             maxTokens: profile.maxTokens,
+            contextTokens: profile.contextTokens,
             timeoutMs: ai.TIMEOUT_MS,
             maxRetries: ai.MAX_RETRIES,
             retryBaseDelayMs: ai.RETRY_BASE_DELAY_MS,

@@ -174,8 +174,9 @@ describe('AI configuration', () => {
         // HYBRID went away (the RAG is hybrid whenever the module embeddings is on); RRF_K is the k of the fusion.
         // REQUIRE_CITATIONS (an answer without a citation is not given as a fact)
         expect(config.AI.RAG).toEqual({ CHUNK_SIZE: 800, CHUNK_OVERLAP: 100, TOP_K: 4, RRF_K: 60, REQUIRE_CITATIONS: true });
-        // The chat keeps only its history size (its system prompt is the prompt ai.chat)
-        expect(config.AI.CHAT).toEqual({ HISTORY_MESSAGES: 20, MAX_ATTACHMENTS: 5 });
+        // The chat: its attachments and (3.1.18) the context of a conversation, against the window of each profile
+        expect(config.AI.CHAT).toEqual({ MAX_ATTACHMENTS: 5, CONTEXT: { AUTO_SUMMARY: true, SUMMARY_AT: 80, KEEP_MESSAGES: 4, SUMMARY_MAX_TOKENS: 600 } });
+        expect(config.AI.CONTEXT_TOKENS).toBe(8192);
         expect(config.AI.PROMPTS).toEqual({ SEED_DIRS: ['src/prompts'], CACHE_SECONDS: 30 });
         expect(config.AI.EVALS).toEqual({ DIR: 'evals', MIN_CASES: 10, BOOTSTRAP_SAMPLES: 1000, CONFIDENCE: 0.95, SEED: 42 });
         expect(config.AI.GUARDRAILS.ENABLED).toBe(true);

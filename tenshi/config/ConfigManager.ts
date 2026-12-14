@@ -788,6 +788,19 @@ export interface ReceiptsConfig {
     FONTS: Record<string, string>;
 }
 
+/**
+ * 3.1.18, the context of a conversation (AI.CHAT.CONTEXT). AUTO_SUMMARY: a question that would fill more than
+ * SUMMARY_AT percent of the room of the model first summarizes the older messages (false: it is refused, 409, and the
+ * person summarizes by hand). KEEP_MESSAGES: the last messages that stay as they are (at least 2). SUMMARY_MAX_TOKENS:
+ * the longest summary.
+ */
+export interface AIChatContextConfig {
+    AUTO_SUMMARY: boolean;
+    SUMMARY_AT: number;
+    KEEP_MESSAGES: number;
+    SUMMARY_MAX_TOKENS: number;
+}
+
 /** A named AI profile (AI.PROFILES.<name>): what is not set comes from the AI section itself. */
 export interface AIProfileConfig {
     /** "ollama", "openai", "groq", "together", "lmstudio", "vllm", "openai_compatible", "anthropic", "gemini" or "fake" */
@@ -796,6 +809,8 @@ export interface AIProfileConfig {
     EMBEDDING_MODEL?: string;
     TEMPERATURE?: number;
     MAX_TOKENS?: number;
+    /** 3.1.18: the context window of the model of this profile, in tokens (default AI.CONTEXT_TOKENS) */
+    CONTEXT_TOKENS?: number;
 }
 
 /** 3.1.4: the profiles of each level of AI, in the order they are tried (AI.TIERS). */
@@ -869,6 +884,11 @@ export interface AIConfig {
     EMBEDDING_MODEL: string;
     TEMPERATURE: number;
     MAX_TOKENS: number;
+    /**
+     * 3.1.18: the context window of the default model, in tokens: what one call may read and write together. The
+     * chat measures its conversations against it, and Ollama gets it as num_ctx (else it uses its own, smaller one)
+     */
+    CONTEXT_TOKENS: number;
     /** Named profiles ("fast", "smart", "embeddings"...): each agent or feature picks one */
     PROFILES: Record<string, AIProfileConfig>;
     /** Connection of each provider, by name in capitals (OLLAMA, OPENAI, ANTHROPIC...) */
@@ -904,9 +924,12 @@ export interface AIConfig {
      * for (a bigger value is lowered to it) and MAX_MESSAGES the most messages of one request (OWASP LLM10)
      */
     LIMITS: { MAX_INPUT_CHARS: number; MAX_DOCUMENT_CHARS: number; MAX_EMBED_TEXTS: number; MAX_OUTPUT_TOKENS: number; MAX_MESSAGES: number };
-    /** The example chat: how many earlier messages are sent to the model (its system prompt is the prompt "ai.chat", F2b) */
-    /** MAX_ATTACHMENTS (3.1.9): the files one conversation keeps at a time (0 = no attachments) */
-    CHAT: { HISTORY_MESSAGES: number; MAX_ATTACHMENTS: number };
+    /**
+     * The chat (its system prompt is the prompt "ai.chat", F2b). MAX_ATTACHMENTS (3.1.9): the files one conversation
+     * keeps at a time (0 = no attachments). CONTEXT (3.1.18): every message since the last summary goes to the model,
+     * never a silent cut; near the window the older ones become a summary (AIChatContext).
+     */
+    CHAT: { MAX_ATTACHMENTS: number; CONTEXT: AIChatContextConfig };
     /**
      * 3.1.10, useful / not useful: the reasons a person may pick for an answer that was not useful (keys: the web
      * translates them; one it does not know is shown as written) and the longest comment
@@ -1909,6 +1932,7 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
         EMBEDDING_MODEL: String(ai.EMBEDDING_MODEL ?? ""),
         TEMPERATURE: Number.isFinite(temperature) && temperature >= 0 ? temperature : 0.2,
         MAX_TOKENS: positiveNumber(ai.MAX_TOKENS, 1024),
+        CONTEXT_TOKENS: Math.floor(positiveNumber(ai.CONTEXT_TOKENS, 8192)),
         PROFILES: objectOrEmpty(ai.PROFILES),
         PROVIDERS: objectOrEmpty(ai.PROVIDERS),
         FALLBACK_PROFILE: String(ai.FALLBACK_PROFILE ?? ""),
@@ -1936,8 +1960,8 @@ export function normalizeAIConfig(raw: unknown): AIConfig {
             MAX_MESSAGES: Math.floor(positiveNumber(limits.MAX_MESSAGES, 200)),
         },
         CHAT: {
-            HISTORY_MESSAGES: nonNegativeNumber(chat.HISTORY_MESSAGES, 20),
             MAX_ATTACHMENTS: Math.floor(nonNegativeNumber(chat.MAX_ATTACHMENTS, 5)),
+            CONTEXT: chatContext(chat.CONTEXT),
         },
         FEEDBACK: {
             REASONS: feedbackReasons(feedback.REASONS),
@@ -2081,6 +2105,18 @@ export const DEFAULT_MATCHER_THRESHOLDS = Object.freeze({
     EMBEDDINGS: Object.freeze({ COVERS: 0.75, PARTIAL: 0.5 }),
     KEYWORDS: Object.freeze({ COVERS: 0.8, PARTIAL: 0.4 }),
 });
+
+/** 3.1.18: AI.CHAT.CONTEXT with its defaults; SUMMARY_AT stays between 50 and 95, KEEP_MESSAGES at least 2. */
+function chatContext(raw: unknown): AIChatContextConfig {
+    const context = objectOrEmpty(raw);
+    const at = Math.floor(positiveNumber(context.SUMMARY_AT, 80));
+    return {
+        AUTO_SUMMARY: flag(context.AUTO_SUMMARY, true),
+        SUMMARY_AT: Math.min(95, Math.max(50, at)),
+        KEEP_MESSAGES: Math.max(2, Math.floor(nonNegativeNumber(context.KEEP_MESSAGES, 4))),
+        SUMMARY_MAX_TOKENS: Math.floor(positiveNumber(context.SUMMARY_MAX_TOKENS, 600)),
+    };
+}
 
 /** AI.TIERS with both levels as lists of profile names, without repeats (standard: the profile "default" when it is missing). */
 function aiTiers(raw: unknown): AITiersConfig {

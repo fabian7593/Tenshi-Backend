@@ -40,6 +40,24 @@ export class AiConversation {
   @Column({ type: "datetime", nullable: true, default: null })
   shared_date: Date | null;
 
+  /**
+   * 3.1.18: the summary of the older messages ("Summarize and go on"): it goes to the model instead of them. Each
+   * new summary takes in the one before. null while there is none
+   */
+  @Column({ type: "mediumtext", nullable: true, default: null })
+  summary: string | null;
+
+  /** 3.1.18: the last message the summary covers (ai_messages.id): the model reads only the ones after it */
+  @Column({ type: "int", unsigned: true, nullable: true, default: null })
+  summary_until_id: number | null;
+
+  /** 3.1.18: the AI credits the summaries of this conversation cost, all of them together */
+  @Column({ type: "int", unsigned: true, default: 0 })
+  summary_credits: number;
+
+  @Column({ type: "datetime", nullable: true, default: null })
+  summarized_date: Date | null;
+
   @Column({ type: "tinyint", default: 0, transformer: booleanTinyint })
   is_deleted: boolean;
 

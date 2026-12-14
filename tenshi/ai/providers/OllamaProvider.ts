@@ -7,7 +7,7 @@ import { elapsed, finishWithTools, invalidResponse, newToolCallId, parseToolArgu
 /*
     Adapter of the native API of Ollama (local models, no key, no cost):
 
-      POST {BASE_URL}/api/chat    { model, messages, stream, options: { temperature, num_predict }, tools, format }
+      POST {BASE_URL}/api/chat    { model, messages, stream, options: { temperature, num_predict, num_ctx }, tools, format }
       POST {BASE_URL}/api/embed   { model, input: [...] }
       GET  {BASE_URL}/api/tags    the installed models
 
@@ -92,6 +92,8 @@ export class OllamaProvider implements IAIProvider {
             options: {
                 temperature: request.temperature ?? this.options.temperature,
                 num_predict: request.maxTokens ?? this.options.maxTokens,
+                // 3.1.18: the window of the profile; without it Ollama cuts long requests to its own, without a word
+                ...(this.options.contextTokens ? { num_ctx: this.options.contextTokens } : {}),
             },
         };
         if (request.tools && request.tools.length > 0 && request.toolChoice !== "none") {

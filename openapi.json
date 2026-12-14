@@ -824,7 +824,8 @@
                       }
                     ],
                     "grounded": true,
-                    "credits": 4
+                    "credits": 4,
+                    "summary": null
                   },
                   "info": "Chat with the assistant, with the memory of a conversation"
                 }
@@ -1690,6 +1691,108 @@
         "x-role-module": "AI"
       }
     },
+    "/ai/conversations/{id}/context": {
+      "get": {
+        "operationId": "getAiConversationsByIdContext",
+        "summary": "How full the context of the model is for one of my conversations",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.18: the window of the model of the level (tier, default standard), what is kept for the answer, and what fills the rest (the system prompt, the instructions, the summary and the messages since it), in tokens (estimated) and in percent. Every message since the summary goes to the model: none is dropped without a word. summarizable: the messages a summary would take in now (the last AI.CHAT.CONTEXT.KEEP_MESSAGES always stay); summary_credits_estimate: about what it would cost. With auto_summary, a question that would pass summary_at percent summarizes first. Only the owner (another one answers 404).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "conversation_id": "da6c55a8-53af-4f9a-a370-c4a1c715d385",
+                    "tier": "standard",
+                    "window": 8192,
+                    "reserved": 1024,
+                    "room": 7168,
+                    "used": 5210,
+                    "percent": 73,
+                    "parts": {
+                      "system": 24,
+                      "instructions": 160,
+                      "summary": 0,
+                      "messages": 5026
+                    },
+                    "messages": 18,
+                    "summarizable": 14,
+                    "summary_at": 80,
+                    "auto_summary": true,
+                    "summary_credits_estimate": 2,
+                    "summary": null
+                  },
+                  "info": "How full the context of the model is for one of my conversations"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      }
+    },
     "/ai/conversations/{id}/copy": {
       "post": {
         "operationId": "postAiConversationsByIdCopy",
@@ -2117,7 +2220,8 @@
                       }
                     ],
                     "grounded": true,
-                    "credits": 4
+                    "credits": 4,
+                    "summary": null
                   },
                   "info": "Another answer to the last question of one of my conversations"
                 }
@@ -2329,6 +2433,140 @@
                   },
                   "data": null,
                   "info": "Share one of my conversations inside the organization, read only, or stop sharing it"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        },
+        "x-role-module": "AI"
+      }
+    },
+    "/ai/conversations/{id}/summarize": {
+      "post": {
+        "operationId": "postAiConversationsByIdSummarize",
+        "summary": "Summarize the older messages of one of my conversations and go on",
+        "tags": [
+          "ai"
+        ],
+        "description": "3.1.18: the messages before the last AI.CHAT.CONTEXT.KEEP_MESSAGES (and the summary before, if any) become one summary that the model reads instead of them; they stay visible to the person. It is a call of the model of the level, charged like an answer (credits). 409 when there is nothing to summarize yet; 402 when the credits are used up. Only the owner.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tier": {
+                    "type": "string",
+                    "enum": [
+                      "standard",
+                      "advanced"
+                    ],
+                    "description": "The level of AI that writes it (default standard)"
+                  }
+                }
+              },
+              "example": {
+                "tier": "standard"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "$ref": "#/components/schemas/ApiStatus"
+                    },
+                    "data": {},
+                    "info": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": {
+                    "id": 1,
+                    "message": "Success",
+                    "http_code": 200
+                  },
+                  "data": {
+                    "until_message_id": 806,
+                    "credits": 2,
+                    "context": {
+                      "conversation_id": "da6c55a8-53af-4f9a-a370-c4a1c715d385",
+                      "tier": "standard",
+                      "window": 8192,
+                      "reserved": 1024,
+                      "room": 7168,
+                      "used": 1490,
+                      "percent": 21,
+                      "parts": {
+                        "system": 24,
+                        "instructions": 160,
+                        "summary": 310,
+                        "messages": 996
+                      },
+                      "messages": 4,
+                      "summarizable": 0,
+                      "summary_at": 80,
+                      "auto_summary": true,
+                      "summary_credits_estimate": 2,
+                      "summary": {
+                        "text": "The user runs a bakery and asked about...",
+                        "until_message_id": 806,
+                        "credits": 2,
+                        "date": "2026-12-14T18:04:05.000Z"
+                      }
+                    }
+                  },
+                  "info": "Summarize the older messages of one of my conversations and go on"
                 }
               }
             }

@@ -197,6 +197,7 @@
         "EMBEDDING_MODEL": "",
         "TEMPERATURE": 0.2,
         "MAX_TOKENS": 1024,
+        "CONTEXT_TOKENS": 8192,
         "PROFILES": {
             "fast": { "TEMPERATURE": 0.1, "MAX_TOKENS": 512 },
             "smart": { "TEMPERATURE": 0.3, "MAX_TOKENS": 2048 },
@@ -221,7 +222,7 @@
         "USAGE": { "PERSIST": true },
         "RATE_LIMIT": { "ENABLED": true, "MAX_REQUESTS": 30, "WINDOW_SECONDS": 60 },
         "LIMITS": { "MAX_INPUT_CHARS": 8000, "MAX_DOCUMENT_CHARS": 200000, "MAX_EMBED_TEXTS": 64, "MAX_OUTPUT_TOKENS": 4096, "MAX_MESSAGES": 200 },
-        "CHAT": { "HISTORY_MESSAGES": 20, "MAX_ATTACHMENTS": 5 },
+        "CHAT": { "MAX_ATTACHMENTS": 5, "CONTEXT": { "AUTO_SUMMARY": true, "SUMMARY_AT": 80, "KEEP_MESSAGES": 4, "SUMMARY_MAX_TOKENS": 600 } },
         "FEEDBACK": { "REASONS": ["incorrect", "incomplete", "ignored_instructions", "wrong_sources", "too_long", "unsafe", "other"], "MAX_COMMENT_CHARS": 1000 },
         "INSTRUCTIONS": { "SPACE_MAX_CHARS": 4000, "PERSON_MAX_CHARS": 1500 },
         "FEATURES": { "CHAT": true, "ATTACHMENTS": true, "AGENTS": true, "COMPLETE": true, "SEARCH": true, "SHARE": true, "FEEDBACK": true, "INSTRUCTIONS": true },

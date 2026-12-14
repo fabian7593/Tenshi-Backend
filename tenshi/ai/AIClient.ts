@@ -92,7 +92,7 @@ export class AIClient {
 
     /** One chat call (its answer is kept when the context asks for it: context.cache). */
     async chat(request: AIChatRequest, context: AICallContext): Promise<AIChatResult> {
-        this.assertInputSize(request);
+        this.assertInputSize(request, context);
         const guarded = await this.guardInput(request, context);
         if (context.cache === undefined) {
             return this.modelChat(guarded.request, context, guarded.findings);
@@ -145,7 +145,7 @@ export class AIClient {
      * 3.1.6: request.signal stops it: the answer is what was generated (finishReason "stopped", see stoppedResult).
      */
     async chatStream(request: AIChatRequest, context: AICallContext, onDelta: (text: string) => void): Promise<AIChatResult> {
-        this.assertInputSize(request);
+        this.assertInputSize(request, context);
         const guarded = await this.guardInput(request, context);
         const estimate = this.chatEstimate(guarded.request);
         const signal = guarded.request.signal;
@@ -218,12 +218,15 @@ export class AIClient {
     //   Accounting
     //*************************************** */
 
-    private assertInputSize(request: AIChatRequest): void {
-        const max = this.options.maxInputChars ?? 0;
+    /** The size of the whole request: AI.LIMITS.MAX_INPUT_CHARS, or the bound of the call (context.maxInputChars). */
+    private assertInputSize(request: AIChatRequest, context: AICallContext): void {
+        const own = context.maxInputChars !== undefined;
+        const max = own ? context.maxInputChars! : (this.options.maxInputChars ?? 0);
         if (max <= 0) return;
         const size = (request.system ?? "").length + request.messages.reduce((sum, message) => sum + message.content.length, 0);
         if (size > max) {
-            throw new AILimitError(`The request has ${size} characters; the limit is ${max} (AI.LIMITS.MAX_INPUT_CHARS).`);
+            const bound = own ? "the window of the model" : "AI.LIMITS.MAX_INPUT_CHARS";
+            throw new AILimitError(`The request has ${size} characters; the limit is ${max} (${bound}).`);
         }
     }
 

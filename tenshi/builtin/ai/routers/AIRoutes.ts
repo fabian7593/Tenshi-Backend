@@ -14,7 +14,14 @@ const CHAT_ANSWER_EXAMPLE = {
     usage: { input_tokens: 412, output_tokens: 38, total_tokens: 450 }, model: "fake-chat", provider: "fake", latency_ms: 640,
     citations: [{ n: 1, document_id: 41, source: "policies/refunds.md", title: "Refunds", chunk_index: 0,
                   excerpt: "Refunds take 30 days...", from_agency: false, attachment: false }],
-    grounded: true, credits: 4,
+    grounded: true, credits: 4, summary: null,
+};
+
+/** 3.1.18: GET /ai/conversations/:id/context, as an example. */
+const CONTEXT_EXAMPLE = {
+    conversation_id: "da6c55a8-53af-4f9a-a370-c4a1c715d385", tier: "standard", window: 8192, reserved: 1024, room: 7168,
+    used: 5210, percent: 73, parts: { system: 24, instructions: 160, summary: 0, messages: 5026 }, messages: 18, summarizable: 14,
+    summary_at: 80, auto_summary: true, summary_credits_estimate: 2, summary: null,
 };
 
 /**
@@ -43,6 +50,8 @@ const CHAT_ANSWER_EXAMPLE = {
  *   GET|PUT /ai/conversations/:id/share                                  3.1.11: who reads my conversation (organization, people)
  *   POST /ai/conversations/:id/copy                                      3.1.11: go on in my own copy
  *   POST /ai/conversations/:id/regenerate { stream?, tier?, sources? }   3.1.15: "Another answer" to the last question
+ *   GET  /ai/conversations/:id/context?tier=                             3.1.18: how full the context of the model is
+ *   POST /ai/conversations/:id/summarize { tier? }                       3.1.18: "Summarize and go on" by hand
  *   PUT|DELETE /ai/conversations/:id/messages/:messageId/feedback        3.1.10: useful or not (reason, comment), or take it back
  *   GET  /ai/feedback/options                                            3.1.10: the reasons of a "not useful"
  *   GET  /ai/feedback/summary  ?scope=&group_by=&from=&to=&prompt_key=    3.1.10: the useful answers of a period, as the usage
@@ -347,6 +356,35 @@ class AIRoutes extends GenericRoutes {
             } },
             example: { stream: true, tier: "standard" },
             responseExample: CHAT_ANSWER_EXAMPLE,
+        });
+
+        // 3.1.18: the context of a conversation (d22)
+        this.router.get(`${base}/conversations/:id/context`, limit, gate.chat, (req: Request, res: Response) =>
+            controller().conversationContext(this.handler(req, res, "aiConversationContext")));
+        this.describe("get", `${base}/conversations/:id/context`, {
+            summary: "How full the context of the model is for one of my conversations",
+            description: "3.1.18: the window of the model of the level (tier, default standard), what is kept for the answer, and what fills the "
+                + "rest (the system prompt, the instructions, the summary and the messages since it), in tokens (estimated) and in percent. "
+                + "Every message since the summary goes to the model: none is dropped without a word. summarizable: the messages a summary "
+                + "would take in now (the last AI.CHAT.CONTEXT.KEEP_MESSAGES always stay); summary_credits_estimate: about what it would cost. "
+                + "With auto_summary, a question that would pass summary_at percent summarizes first. Only the owner (another one answers 404).",
+            responseExample: CONTEXT_EXAMPLE,
+        });
+
+        this.router.post(`${base}/conversations/:id/summarize`, limit, gate.chat, (req: Request, res: Response) =>
+            controller().summarizeConversation(this.handler(req, res, "aiSummarizeConversation")));
+        this.describe("post", `${base}/conversations/:id/summarize`, {
+            summary: "Summarize the older messages of one of my conversations and go on",
+            description: "3.1.18: the messages before the last AI.CHAT.CONTEXT.KEEP_MESSAGES (and the summary before, if any) become one summary "
+                + "that the model reads instead of them; they stay visible to the person. It is a call of the model of the level, charged like an "
+                + "answer (credits). 409 when there is nothing to summarize yet; 402 when the credits are used up. Only the owner.",
+            body: { type: "object", properties: {
+                tier: { type: "string", enum: ["standard", "advanced"], description: "The level of AI that writes it (default standard)" },
+            } },
+            example: { tier: "standard" },
+            responseExample: { until_message_id: 806, credits: 2, context: { ...CONTEXT_EXAMPLE, used: 1490, percent: 21, summarizable: 0,
+                parts: { system: 24, instructions: 160, summary: 310, messages: 996 }, messages: 4,
+                summary: { text: "The user runs a bakery and asked about...", until_message_id: 806, credits: 2, date: "2026-12-14T18:04:05.000Z" } } },
         });
 
         this.router.patch(`${base}/conversations/:id`, limit, gate.chat, (req: Request, res: Response) =>

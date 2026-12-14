@@ -53,6 +53,12 @@ export interface AIToolContext {
     guardrails?: { skip?: string[] };
     /** Whether the user of the call has a permission (the tools with a permission need it: OWASP LLM06) */
     can?: (permission: string) => boolean | Promise<boolean>;
+    /**
+     * 3.1.18: the most characters of the whole request of this call, instead of AI.LIMITS.MAX_INPUT_CHARS. Only for a
+     * request the server built and measured against the window of the model itself (the chat with its history and
+     * its summary): what a person writes is still bound by MAX_INPUT_CHARS when it comes in.
+     */
+    maxInputChars?: number;
 }
 
 export interface AITool<Args = Record<string, any>> {

@@ -7,7 +7,7 @@ import { prompts } from "@TenshiJS/ai/prompts/PromptRegistry";
 import { AIViewer, ConversationStore, LastExchange } from "@TenshiJS/ai/memory/ConversationStore";
 import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { ChatInput } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
-import { chatCitationToResponse, usageToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
+import { chatCitationToResponse, summaryOf, usageToResponse } from "@TenshiJS/builtin/ai/dtos/AIResponseDTO";
 import { AIRequestError } from "@TenshiJS/builtin/ai/utils/AIRequestError";
 import { aiTierService, AITier } from "@TenshiJS/ai/AITiers";
 import { isModuleActive } from "@TenshiJS/modules/ModuleRegistry";
@@ -17,11 +17,15 @@ import { citationOf, ragService, RagSearchPart } from "@TenshiJS/ai/rag/RagServi
 import { extractCitations, groundedQuestion } from "@TenshiJS/ai/rag/GroundedPrompt";
 import { RagHit } from "@TenshiJS/ai/rag/RagTypes";
 import { sharingAgencyOfRequest, spaceOfUser } from "@TenshiJS/ai/rag/RagAccess";
+import { AIChatContext, SummaryMade, summaryBlock } from "@TenshiJS/builtin/ai/services/AIChatContext";
+import { estimateTextTokens } from "@TenshiJS/ai/AIClient";
 import { conversationSpaceOf, ORGANIZATION_SPACE_PREFIX } from "@TenshiJS/ai/rag/RagSpace";
 
 /*
     The sample chat with memory (POST /ai/chat). Each message is stored in the conversation of the
-    user; the last AI.CHAT.HISTORY_MESSAGES messages are sent to the model with the new one.
+    user. 3.1.18: every message since the last summary is sent to the model with the new one (no silent cut); near
+    the window of the model the older ones become a summary first (AIChatContext, AI.CHAT.CONTEXT), and the answer
+    says it (summary: the last message it covers and its credits).
 
     A conversation can only be continued by its owner (not even the super admin writes in the chats
     of others); an id of another user answers 404, like an id that does not exist.
@@ -66,6 +70,13 @@ interface Question {
 export class AIChatService {
     private storeInstance: ConversationStore | null = null;
     private readonly instructions = new AIInstructionsService();
+    private contextInstance: AIChatContext | null = null;
+
+    /** 3.1.18: how full a conversation is, and its summaries. */
+    context(): AIChatContext {
+        if (this.contextInstance === null) this.contextInstance = new AIChatContext(this.store());
+        return this.contextInstance;
+    }
 
     /** Created on first use (the database is connected by then). */
     private store(): ConversationStore {
@@ -122,24 +133,80 @@ export class AIChatService {
     /**
      * The request for the model: the system prompt (the prompt "ai.chat" of the registry, F2b; "ai.chat.grounded" with
      * sources), the history (if any) and the new message (with the numbered sources, 3.1.9); and the context of the
-     * call, with the version it used. The history keeps the plain messages.
+     * call, with the version it used. The history keeps the plain messages. 3.1.18: the history is every message after
+     * the summary (which goes in the system prompt); a question that would fill the room summarizes first (summary).
      */
     private async requestFor(viewer: AIViewer, conversation: AiConversation | null, question: Question, tier: AITier,
-                             grounding: Grounding): Promise<{ request: AIChatRequest; context: AICallContext }> {
+                             grounding: Grounding, profile: string): Promise<{ request: AIChatRequest; context: AICallContext; summary: SummaryMade | null }> {
         const message = question.message;
-        // 3.1.15: "Another answer" sends the history before the question it asks again
-        const history = conversation
-            ? await this.store().history(conversation.id, config.AI.CHAT.HISTORY_MESSAGES, question.replaces?.question.id ?? null) : [];
         const grounded = grounding !== null && grounding.hits.length > 0;
         const prompt = await prompts.get(grounded ? GROUNDED_CHAT_PROMPT : CHAT_PROMPT).render({}, { userId: viewer.userId, role: viewer.role ?? null });
         const content = grounded ? groundedQuestion(message, grounding!.hits) : message;
-        const request = prompt.toRequest([...history, { role: "user", content }]);
         // 3.1.17: the instructions of the space and of the person go after the prompt of the chat
-        const instructions = await isAIPieceUsable("instructions", viewer.userId) ? await this.instructions.systemAddition(viewer) : null;
+        const instructions = await this.instructionsOf(viewer);
+        const base = prompt.toRequest([]).system ?? "";
+        // 3.1.18: near the window the older messages become a summary first (a question never cuts them without a word)
+        const extra = estimateTextTokens(content) + 4;
+        if (conversation === null) this.context().firstQuestion(profile, base, instructions, extra);
+        const summary = conversation === null ? null
+            : await this.context().beforeQuestion(viewer, conversation, profile, tier, base, instructions, extra);
+        // 3.1.15: "Another answer" sends the history before the question it asks again
+        const history = conversation
+            ? await this.store().history(conversation.id, conversation.summary_until_id ?? null, question.replaces?.question.id ?? null) : [];
+        const request = prompt.toRequest([...history, { role: "user", content }]);
+        const system = [request.system ?? "", instructions ?? "", summaryBlock(conversation?.summary ?? null)].filter(part => part !== "").join("\n\n");
         return {
-            request: instructions === null ? request : { ...request, system: `${request.system ?? ""}\n\n${instructions}`.trim() },
-            context: { ...prompt.context({ purpose: "chat", userId: viewer.userId }), tier },
+            request: { ...request, system },
+            context: { ...prompt.context({ purpose: "chat", userId: viewer.userId }), tier, maxInputChars: this.context().windowChars(profile) },
+            summary,
         };
+    }
+
+    /** 3.1.17: the instructions of the space and of the person, as they go in the system prompt (null: none, or the piece is off). */
+    private async instructionsOf(viewer: AIViewer): Promise<string | null> {
+        return await isAIPieceUsable("instructions", viewer.userId) ? await this.instructions.systemAddition(viewer) : null;
+    }
+
+    /** 3.1.18: one of my conversations (only its owner: a shared one or another id answers 404). */
+    private async ownConversation(viewer: AIViewer, id: string): Promise<AiConversation> {
+        const conversation = await this.store().findOwned(id, { userId: viewer.userId, isAdmin: false });
+        if (conversation === null) throw AIRequestError.notFound("Conversation");
+        return conversation;
+    }
+
+    /**
+     * 3.1.18, GET /ai/conversations/:id/context: how full one of my conversations is for the model of [tier], what fills
+     * it, its summary and about what summarizing it now would cost.
+     */
+    async contextOf(viewer: AIViewer, id: string, tier: AITier) {
+        const conversation = await this.ownConversation(viewer, id);
+        const profile = await this.profileFor(viewer, tier);
+        const prompt = await prompts.get(CHAT_PROMPT).render({}, { userId: viewer.userId, role: viewer.role ?? null });
+        const measure = await this.context().measure(conversation, profile, prompt.toRequest([]).system ?? "", await this.instructionsOf(viewer));
+        const settings = config.AI.CHAT.CONTEXT;
+        return {
+            conversation_id: conversation.id,
+            tier,
+            window: measure.window,
+            reserved: measure.reserved,
+            room: measure.room,
+            used: measure.used,
+            percent: measure.percent,
+            parts: measure.parts,
+            messages: measure.messages,
+            summarizable: measure.summarizable,
+            summary_at: settings.SUMMARY_AT,
+            auto_summary: settings.AUTO_SUMMARY,
+            summary_credits_estimate: await this.context().summaryCredits(conversation, measure, profile),
+            summary: summaryOf(conversation),
+        };
+    }
+
+    /** 3.1.18, POST /ai/conversations/:id/summarize: "Summarize and go on" by hand; answers what it cost and the context after it. */
+    async summarizeConversation(viewer: AIViewer, id: string, tier: AITier) {
+        const conversation = await this.ownConversation(viewer, id);
+        const made = await this.context().summarize(viewer, conversation, await this.profileFor(viewer, tier), tier);
+        return { ...made, context: await this.contextOf(viewer, id, tier) };
     }
 
     /**
@@ -147,7 +214,7 @@ export class AIChatService {
      * created only now, after the model answered: a failed first call leaves no empty conversation.
      */
     private async saveAndAnswer(viewer: AIViewer, existing: AiConversation | null, question: Question, result: AIChatResult, profile: string,
-                                grounding: Grounding, context: AICallContext, newId?: string) {
+                                grounding: Grounding, context: AICallContext, summary: SummaryMade | null, newId?: string) {
         const message = question.message;
         const credits = result.credits ?? 0;
         // 3.1.9: only the citations of sources it was given count (an answer that cites none is not grounded)
@@ -181,6 +248,8 @@ export class AIChatService {
             grounded: citations === null ? null : citations.length > 0,
             // 3.1.15: the AI credits this answer was charged
             credits,
+            // 3.1.18: the older messages were summarized before this answer (the last one it covers, and its credits)
+            summary,
         };
     }
 
@@ -198,6 +267,7 @@ export class AIChatService {
             citations: [],
             grounded: false,
             credits: 0,
+            summary: null,
         };
     }
 
@@ -220,9 +290,9 @@ export class AIChatService {
         const profile = await this.profileFor(viewer, input.tier);
         const grounding = await this.groundingFor(viewer, conversation?.id ?? null, input, question.message);
         if (grounding !== null && grounding.hits.length === 0) return this.nothingFound(conversation);
-        const { request, context } = await this.requestFor(viewer, conversation, question, input.tier, grounding);
+        const { request, context, summary } = await this.requestFor(viewer, conversation, question, input.tier, grounding, profile);
         const result = await getAIClient(profile).chat(request, context);
-        return this.saveAndAnswer(viewer, conversation, question, result, profile, grounding, context);
+        return this.saveAndAnswer(viewer, conversation, question, result, profile, grounding, context, summary);
     }
 
     /**
@@ -239,9 +309,10 @@ export class AIChatService {
         const grounding = await this.groundingFor(viewer, conversation?.id ?? null, input, question.message);
         // Nothing found: no piece is sent, only "done" with this answer
         if (grounding !== null && grounding.hits.length === 0) return this.nothingFound(conversation);
-        const { request, context } = await this.requestFor(viewer, conversation, question, input.tier, grounding);
+        const { request, context, summary } = await this.requestFor(viewer, conversation, question, input.tier, grounding, profile);
         const result = await getAIClient(profile).chatStream(stop !== null ? { ...request, signal: stop } : request, context,
             text => onDelta(text, conversationId));
-        return this.saveAndAnswer(viewer, conversation, question, result, profile, grounding, context, conversationId);
+        return this.saveAndAnswer(viewer, conversation, question, result, profile, grounding, context, summary, conversationId);
     }
 }
+

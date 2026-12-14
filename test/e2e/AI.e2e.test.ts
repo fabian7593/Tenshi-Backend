@@ -293,6 +293,128 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
         expect(nothing.body.info).toMatch(/no answer to give again/);
     });
 
+    it('the context of a conversation: every message goes, a summary by hand and by itself near the window, nothing cut (3.1.18)', async () => {
+        const saved = { window: config.AI.CONTEXT_TOKENS, max: config.AI.MAX_TOKENS, context: { ...config.AI.CHAT.CONTEXT } };
+        // A small model: 800 tokens, 200 kept for the answer, so 600 of room (80 % = 480)
+        config.AI.CONTEXT_TOKENS = 800;
+        config.AI.MAX_TOKENS = 200;
+        let summaries = 0;
+        fake.setHandler(request => (request.system ?? '').includes('You write the memory of a conversation') ? `SUMMARY ${++summaries}` : 'a'.repeat(200));
+        const isChat = (r: { system?: string }) => !(r.system ?? '').includes('You write the memory of a conversation');
+        const ask = (conversationId: string | null, text: string) =>
+            api().post('/ai/chat').set(auth('alice')).send(conversationId === null ? { message: text } : { message: text, conversation_id: conversationId });
+        const contextOf = (id: string, who = 'alice') => api().get(`/ai/conversations/${id}/context`).set(auth(who));
+        const summarize = (id: string, who = 'alice') => api().post(`/ai/conversations/${id}/summarize`).set(auth(who)).send({});
+        try {
+            // Four questions of about 50 tokens: the fourth one reads the six messages before it (none is cut)
+            const first = await ask(null, `q1 ${'x'.repeat(196)}`);
+            const id = first.body.data.conversation_id;
+            for (const n of [2, 3, 4]) expect((await ask(id, `q${n} ${'x'.repeat(196)}`)).body.data.summary).toBeNull();
+            expect(fake.requests.filter(isChat).pop()!.messages).toHaveLength(7);
+
+            const before = await contextOf(id);
+            expect(before.status).toBe(200);
+            expect(before.body.data).toEqual(expect.objectContaining({ conversation_id: id, tier: 'standard', window: 800, reserved: 200, room: 600,
+                messages: 8, summarizable: 4, summary_at: 80, auto_summary: true, summary: null, summary_credits_estimate: 0 }));
+            expect(before.body.data.percent).toBeGreaterThan(60);
+            expect(before.body.data.used).toBe(Object.values(before.body.data.parts as Record<string, number>).reduce((a, b) => a + b, 0));
+
+            // By hand: the first four messages become the summary; the last four stay as they are
+            const made = await summarize(id);
+            expect(made.status).toBe(200);
+            const messages = (await api().get(`/ai/conversations/${id}`).set(auth('alice'))).body.data.messages;
+            expect(made.body.data).toEqual(expect.objectContaining({ until_message_id: messages[3].id, credits: 0 }));
+            expect(made.body.data.context).toEqual(expect.objectContaining({ messages: 4, summarizable: 0 }));
+            expect(made.body.data.context.summary).toEqual(expect.objectContaining({ text: 'SUMMARY 1', until_message_id: messages[3].id }));
+            const call = fake.requests[fake.requests.length - 1];
+            expect(call.messages[0].content).toContain('<untrusted_data source="conversation">');
+            // The task goes again after the conversation, so a small model summarizes instead of going on with it
+            expect(call.messages[0].content.endsWith('Do not copy the answers and do not continue the conversation.')).toBe(true);
+            expect(call.messages[0].content).toContain('q1 ');
+            // Nothing more to summarize yet: the last messages always stay
+            expect((await summarize(id)).status).toBe(409);
+
+            // The next question reads the summary (system prompt) and the messages after it, and the screen still shows all
+            await ask(id, `q5 ${'x'.repeat(196)}`);
+            const next = fake.requests.filter(isChat).pop()!;
+            expect(next.system).toContain('<conversation_summary>\nSUMMARY 1\n</conversation_summary>');
+            expect(next.messages.map(m => m.content.slice(0, 2))).toEqual(['q3', 'aa', 'q4', 'aa', 'q5']);
+            const read = await api().get(`/ai/conversations/${id}`).set(auth('alice'));
+            expect(read.body.data.messages).toHaveLength(10);
+            expect(read.body.data.summary).toEqual(expect.objectContaining({ text: 'SUMMARY 1', until_message_id: messages[3].id }));
+
+            // By itself: the question that would pass 80 % summarizes first, and the answer says so
+            let auto: any = null;
+            for (let n = 6; n < 12 && auto === null; n++) auto = (await ask(id, `q${n} ${'x'.repeat(196)}`)).body.data.summary;
+            expect(auto).toEqual(expect.objectContaining({ until_message_id: expect.any(Number), credits: 0 }));
+            expect(summaries).toBe(2);
+            expect(fake.requests[fake.requests.length - 2].messages[0].content).toContain('<untrusted_data source="conversation:summary">');
+            expect(fake.requests.filter(isChat).pop()!.system).toContain('SUMMARY 2');
+
+            // A question bigger than the room is refused, and nothing is stored or cut
+            const count = (await api().get(`/ai/conversations/${id}`).set(auth('alice'))).body.data.messages.length;
+            expect((await ask(id, 'z'.repeat(2600))).status).toBe(409);
+            config.AI.CHAT.CONTEXT.AUTO_SUMMARY = false;
+            for (let n = 0; n < 6; n++) await ask(id, `more ${'x'.repeat(196)}`);
+            const full = await ask(id, `last ${'x'.repeat(196)}`);
+            expect(full.status).toBe(409);
+            expect(full.body.info).toMatch(/conversation is full/);
+            expect((await contextOf(id)).body.data.auto_summary).toBe(false);
+            expect((await api().get(`/ai/conversations/${id}`).set(auth('alice'))).body.data.messages.length).toBeGreaterThan(count);
+
+            // A copy keeps the summary, up to the same message of the copy
+            const copy = await api().post(`/ai/conversations/${id}/copy`).set(auth('alice')).send({});
+            const copied = (await api().get(`/ai/conversations/${copy.body.data.id}`).set(auth('alice'))).body.data;
+            const original = (await api().get(`/ai/conversations/${id}`).set(auth('alice'))).body.data;
+            const position = original.messages.findIndex((m: any) => m.id === original.summary.until_message_id);
+            expect(copied.summary).toEqual(expect.objectContaining({ text: original.summary.text, until_message_id: copied.messages[position].id, credits: 0 }));
+
+            // Only the owner
+            expect((await contextOf(id, 'bob')).status).toBe(404);
+            expect((await summarize(id, 'bob')).status).toBe(404);
+            expect((await contextOf(id, 'admin')).status).toBe(404);
+            expect((await api().get(`/ai/conversations/${id}/context?tier=gold`).set(auth('alice'))).status).toBe(400);
+        } finally {
+            config.AI.CONTEXT_TOKENS = saved.window;
+            config.AI.MAX_TOKENS = saved.max;
+            Object.assign(config.AI.CHAT.CONTEXT, saved.context);
+        }
+    });
+
+    it('the context of a conversation: a long history is bound by the window of the model, not by MAX_INPUT_CHARS (3.1.18)', async () => {
+        const saved = { window: config.AI.CONTEXT_TOKENS, max: config.AI.MAX_TOKENS };
+        // A window of 8000 tokens: three questions of 3000 characters already pass AI.LIMITS.MAX_INPUT_CHARS (8000)
+        config.AI.CONTEXT_TOKENS = 8000;
+        config.AI.MAX_TOKENS = 200;
+        fake.setHandler(() => 'a'.repeat(200));
+        const ask = (conversationId: string | null, text: string) =>
+            api().post('/ai/chat').set(auth('alice')).send(conversationId === null ? { message: text } : { message: text, conversation_id: conversationId });
+        try {
+            const first = await ask(null, `q1 ${'x'.repeat(3000)}`);
+            expect(first.status).toBe(200);
+            const id = first.body.data.conversation_id;
+            for (const n of [2, 3, 4]) {
+                const next = await ask(id, `q${n} ${'x'.repeat(3000)}`);
+                expect(next.status).toBe(200);
+                expect(next.body.data.summary).toBeNull();
+            }
+            const sent = fake.requests[fake.requests.length - 1];
+            const size = (sent.system ?? '').length + sent.messages.reduce((sum, message) => sum + message.content.length, 0);
+            expect(size).toBeGreaterThan(config.AI.LIMITS.MAX_INPUT_CHARS);
+            expect(sent.messages).toHaveLength(7);
+
+            // A small model: the first question of a new conversation that does not fit its room is refused, uncharged
+            config.AI.CONTEXT_TOKENS = 800;
+            const calls = fake.requests.length;
+            const big = await ask(null, `q ${'x'.repeat(3000)}`);
+            expect(big.status).toBe(409);
+            expect(fake.requests).toHaveLength(calls);
+        } finally {
+            config.AI.CONTEXT_TOKENS = saved.window;
+            config.AI.MAX_TOKENS = saved.max;
+        }
+    });
+
     it('instructions without companies: only my own, sent after the prompt of the chat (3.1.17)', async () => {
         const empty = await api().get('/ai/instructions').set(auth('bob'));
         expect(empty.status).toBe(200);

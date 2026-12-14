@@ -70,6 +70,16 @@ describe('AIClient: accounting', () => {
         expect((await client.embed(['short'], context)).vectors[0]).toHaveLength(384);
     });
 
+    it('a call the server measured itself brings its own bound of the whole request (3.1.18)', async () => {
+        const fake = new FakeProvider();
+        const { client } = clientWith(fake, { maxInputChars: 10 });
+        const request = { system: 'abcdef', messages: [{ role: 'user' as const, content: 'ghijkl' }] };
+        expect((await client.chat(request, { ...context, maxInputChars: 100 })).text).toBeDefined();
+        await expect(client.chat(request, { ...context, maxInputChars: 11 })).rejects.toThrow('the window of the model');
+        await expect(client.chat(request, context)).rejects.toThrow('AI.LIMITS.MAX_INPUT_CHARS');
+        expect(fake.requests).toHaveLength(1);
+    });
+
     it('streams with providers that can, and in one piece with the others', async () => {
         const { client } = clientWith(new FakeProvider({ replies: ['a b'] }));
         const pieces: string[] = [];

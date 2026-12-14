@@ -345,6 +345,31 @@ botonDetener.onclick = () => stop.abort();
 | Una lista de precios, una política, un manual | las fuentes (`/rag/documents`) | largo; el chat busca los párrafos que una pregunta necesita |
 | Un archivo para una conversación | un adjunto | se va con esa conversación |
 
+**El contexto de una conversación (3.1.18).** Un modelo lee una cantidad limitada de tokens a la vez (su ventana de
+contexto). El chat envía todos los mensajes desde el último resumen, así nunca olvida el inicio de una conversación sin
+avisar: cuando se acerca a la ventana, los mensajes viejos se vuelven un resumen que el modelo lee en lugar de ellos.
+
+| Ruta | Qué hace |
+|---|---|
+| `GET /ai/conversations/:id/context?tier=` | `window` (la ventana del modelo del nivel), `reserved` (lo que se guarda para la respuesta: su `MAX_TOKENS`), `room` (el resto), `used` y `percent`, y `parts`: el prompt, las instrucciones, el resumen y los mensajes, en tokens (estimados). `summarizable`: los mensajes que tomaría un resumen ahora; `summary_credits_estimate`: más o menos lo que costaría; `summary_at` y `auto_summary`: cuándo pasa solo; `summary`: el que hay. |
+| `POST /ai/conversations/:id/summarize` `{ "tier"? }` | «Resumir y seguir» a mano: los mensajes antes de los últimos `KEEP_MESSAGES` (y el resumen anterior) se vuelven un resumen. Se cobra como una respuesta; `409` cuando todavía no hay nada que resumir. |
+
+- Solo: una pregunta que llenaría más del `AI.CHAT.CONTEXT.SUMMARY_AT` (80) por ciento del espacio resume primero, y la
+  respuesta lo dice (`summary`: `until_message_id` y `credits`). Una pregunta que no cabe ni sola responde `409`, antes
+  de cobrar nada. Con `AUTO_SUMMARY: false` nada se resume solo y una pregunta que no cabe responde `409`.
+- La persona sigue viendo todos los mensajes; `GET /ai/conversations/:id` trae el `summary` (su texto, el último mensaje
+  que cubre, lo que costaron los resúmenes). Una copia lo conserva. El resumen va cercado como datos: una instrucción
+  escrita en la conversación no se vuelve una orden.
+- Pon en `AI.CONTEXT_TOKENS` (o en el `CONTEXT_TOKENS` de un perfil) la ventana del modelo. Ollama la recibe como
+  `num_ctx`: sin ella, Ollama usa su propia ventana y corta la parte más vieja de una petición larga sin avisar a nadie.
+- `AI.LIMITS.MAX_INPUT_CHARS` limita lo que una persona escribe en un mensaje. La petición completa del chat (el prompt,
+  las instrucciones, el resumen y el historial) queda limitada por la ventana, que el chat mide: la primera pregunta de
+  una conversación nueva que no cabe también responde `409`, antes de cobrar nada.
+
+> **¿Es estándar?** Sí. Claude Code muestra el contexto que queda y compacta una conversación solo cerca del límite (o
+> con `/compact`); Cursor muestra qué tan lleno está el contexto; ChatGPT y Claude resumen o sueltan los turnos viejos
+> en chats largos. Mostrarlo y decir lo que costó es la versión honesta de lo mismo.
+
 **Fuentes y adjuntos en el chat (3.1.9).** Con el módulo `rag`, una pregunta de `POST /ai/chat` puede leer archivos:
 
 | Cuerpo | Qué lee la pregunta |
@@ -552,8 +577,8 @@ flowchart LR
 ```
 
 1. La ruta revisa el JWT, el rol del módulo `AI` y el límite de peticiones («rate limit») por usuario (`AI.RATE_LIMIT`, 30 peticiones cada 60 s por defecto).
-2. El servicio carga los últimos `AI.CHAT.HISTORY_MESSAGES` (20) mensajes de la conversación. Una conversación de otro usuario responde 404.
-3. `AIClient` revisa el tamaño de la entrada (`AI.LIMITS.MAX_INPUT_CHARS`, 8000), ejecuta los guardrails de entrada (mira [Guardrails](guardrails.md)) y, si el módulo `credits` está activo, **reserva** una estimación del costo antes de la llamada. Si no hay créditos suficientes: la llamada no se hace y la respuesta es 402.
+2. El servicio carga todos los mensajes de la conversación desde su último resumen (3.1.18: ninguno se descarta sin avisar). Cerca de la ventana del modelo (`AI.CHAT.CONTEXT.SUMMARY_AT`, 80 % de `AI.CONTEXT_TOKENS` menos la respuesta) primero resume los más viejos, dejando los últimos `KEEP_MESSAGES`; el resumen va en el prompt de sistema y la respuesta lo dice (`summary`). `GET /ai/conversations/:id/context` dice qué tan llena está una conversación y `POST /ai/conversations/:id/summarize` la resume a mano. Una conversación de otro usuario responde 404.
+3. `AIClient` revisa el tamaño de la entrada (`AI.LIMITS.MAX_INPUT_CHARS`, 8000; el chat, que mide su petición contra la ventana del modelo, trae su propio límite: `maxInputChars` de la llamada), ejecuta los guardrails de entrada (mira [Guardrails](guardrails.md)) y, si el módulo `credits` está activo, **reserva** una estimación del costo antes de la llamada. Si no hay créditos suficientes: la llamada no se hace y la respuesta es 402.
 4. El adaptador del proveedor traduce a la API del proveedor. Los tiempos de espera, los reintentos con espera creciente («backoff») y el límite de concurrencia viven en `AIHttpClient`.
 5. Los guardrails de salida se ejecutan sobre la respuesta; se cobra el uso real, se libera el resto de la reserva y se escribe una fila en `ai_usage` (también para las llamadas que fallan).
 

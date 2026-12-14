@@ -40,6 +40,8 @@ export interface HttpProviderOptions {
     embeddingModel: string;
     temperature: number;
     maxTokens: number;
+    /** 3.1.18: the context window of the model (Ollama: num_ctx); absent = what the server uses */
+    contextTokens?: number;
     timeoutMs: number;
     maxRetries: number;
     retryBaseDelayMs: number;

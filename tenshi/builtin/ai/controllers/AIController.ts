@@ -11,7 +11,7 @@ import { AiConversation } from "@TenshiJS/ai/entities/AiConversation";
 import { AIViewer } from "@TenshiJS/ai/memory/ConversationStore";
 import {
     readAttachmentInput, readChatInput, readContinueInput, readRegenerateInput, readConversationTitle, readEmbedInput, readFeedbackInput, readFeedbackListQuery, readFeedbackSummaryQuery,
-    readFormCompleteInput, readInstructionsInput, readNewConversationTitle, readSearchQuery, readRunStartInput, readShareInput, readUsageSummaryQuery, requiredText, ChatInput,
+    readFormCompleteInput, readInstructionsInput, readNewConversationTitle, readSearchQuery, readRunStartInput, readShareInput, readUsageSummaryQuery, requiredText, ChatInput, readTier,
 } from "@TenshiJS/builtin/ai/dtos/AIRequestDTO";
 import { AIFeedbackService } from "@TenshiJS/builtin/ai/services/AIFeedbackService";
 import { AIShareService } from "@TenshiJS/builtin/ai/services/AIShareService";
@@ -361,6 +361,17 @@ export default class AIController extends GenericController {
     /** POST /ai/conversations/:id/copy (3.1.11: go on in my own copy of a conversation mine or shared with me) */
     async copyConversation(reqHandler: RequestHandler): Promise<any> {
         return this.withRole(reqHandler, ConstFunctions.CREATE, (viewer, id) => this.shareService.copy(viewer, id), ConstHTTPRequest.INSERT_SUCCESS);
+    }
+
+    /** 3.1.18: GET /ai/conversations/:id/context?tier= (only the owner) */
+    async conversationContext(reqHandler: RequestHandler): Promise<any> {
+        return this.byId(reqHandler, (viewer, id) => this.chatService.contextOf(viewer, id, readTier(reqHandler.getRequest().query)));
+    }
+
+    /** 3.1.18: POST /ai/conversations/:id/summarize { tier? } (only the owner) */
+    async summarizeConversation(reqHandler: RequestHandler): Promise<any> {
+        return this.withRole(reqHandler, ConstFunctions.CREATE, (viewer, id) =>
+            this.chatService.summarizeConversation(viewer, id, readTier(reqHandler.getRequest().body)));
     }
 
     /** GET /ai/conversations/:id (the owner, or the super admin; 3.1.11: or a person it is shared with, read only) */

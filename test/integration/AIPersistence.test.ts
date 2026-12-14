@@ -200,13 +200,17 @@ describeWithDb('AI persistence on MariaDB: usage accounting, run traces and chat
         expect(conversation.title).toBe('First question about invoices');
         expect(conversation.id).toMatch(/^[0-9a-f-]{36}$/);
 
-        await store.append(conversation.id, [
+        const [q1, a1, q2] = await store.append(conversation.id, [
             { role: 'user', content: 'q1' },
             { role: 'assistant', content: 'a1', usage: { inputTokens: 3, outputTokens: 2, totalTokens: 5 }, model: 'fake-chat' },
             { role: 'user', content: 'q2' },
         ]);
-        expect(await store.history(conversation.id, 2)).toEqual([{ role: 'assistant', content: 'a1' }, { role: 'user', content: 'q2' }]);
-        expect(await store.history(conversation.id, 0)).toEqual([]);
+        // 3.1.18: every message (no silent cut), the ones after a summary, and the ones before a question asked again
+        expect((await store.history(conversation.id, null)).map(m => m.content)).toEqual(['q1', 'a1', 'q2']);
+        expect(await store.history(conversation.id, q1)).toEqual([{ role: 'assistant', content: 'a1' }, { role: 'user', content: 'q2' }]);
+        expect(await store.history(conversation.id, q1, q2)).toEqual([{ role: 'assistant', content: 'a1' }]);
+        expect(await store.history(conversation.id, null, a1)).toEqual([{ role: 'user', content: 'q1' }]);
+        expect(await store.history(conversation.id, q2)).toEqual([]);
         const messages = await store.messagesOf(conversation.id);
         expect(messages.map(m => `${m.role}:${m.content}`)).toEqual(['user:q1', 'assistant:a1', 'user:q2']);
         expect(messages[1]).toEqual(expect.objectContaining({ input_tokens: 3, output_tokens: 2, model: 'fake-chat' }));
@@ -217,7 +221,7 @@ describeWithDb('AI persistence on MariaDB: usage accounting, run traces and chat
         expect(await store.findOwned('', { userId: alice, isAdmin: false })).toBeNull();
         // Utf8mb4 everywhere: emojis and every language survive
         await store.append(conversation.id, [{ role: 'user', content: '¿Qué tal? 日本語 🚀' }]);
-        expect((await store.history(conversation.id, 1))[0].content).toBe('¿Qué tal? 日本語 🚀');
+        expect((await store.history(conversation.id, q2))[0].content).toBe('¿Qué tal? 日本語 🚀');
 
         // The moments of a run are in the conversation, but only the chat and the partial answers are history for a model
         await store.append(conversation.id, [
@@ -225,7 +229,15 @@ describeWithDb('AI persistence on MariaDB: usage accounting, run traces and chat
             { role: 'user', kind: 'run_decision', runId: 'r-1', content: 'Close' },
             { role: 'assistant', kind: 'run_partial', runId: 'r-1', content: 'partial answer' },
         ]);
-        expect((await store.history(conversation.id, 2)).map(m => m.content)).toEqual(['¿Qué tal? 日本語 🚀', 'partial answer']);
+        expect((await store.history(conversation.id, q2)).map(m => m.content)).toEqual(['¿Qué tal? 日本語 🚀', 'partial answer']);
+
+        // 3.1.18: a summary up to a1: the model reads it instead of q1 and a1, and its credits add up
+        const summarized = await store.summarize(conversation, 'The user asked about invoices.', a1, 3);
+        expect(summarized).toEqual(expect.objectContaining({ summary: 'The user asked about invoices.', summary_until_id: a1, summary_credits: 3 }));
+        await store.summarize(summarized, 'Invoices, again.', q2, 2);
+        const read = await store.findOwned(conversation.id, { userId: alice, isAdmin: false });
+        expect(read).toEqual(expect.objectContaining({ summary: 'Invoices, again.', summary_until_id: q2, summary_credits: 5 }));
+        expect(read!.summarized_date).not.toBeNull();
         const all = await store.messagesOf(conversation.id);
         expect(all.slice(-3).map(m => `${m.kind}:${m.run_id}`)).toEqual(['run_pause:r-1', 'run_decision:r-1', 'run_partial:r-1']);
         expect(all[0]).toEqual(expect.objectContaining({ kind: 'message', run_id: null }));

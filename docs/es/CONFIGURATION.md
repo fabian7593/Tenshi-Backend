@@ -619,11 +619,13 @@ Mira [IA y agentes](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 | `AI.EMBEDDING_MODEL` | texto | `""` | live | — | Modelo de «embeddings» del perfil por defecto. |
 | `AI.TEMPERATURE` | número (0 o más) | `0.2` | live | — | Temperatura del perfil por defecto. |
 | `AI.MAX_TOKENS` | número | `1024` | live | — | Máximo de tokens de una respuesta. |
+| `AI.CONTEXT_TOKENS` | número | `8192` | live | — | 3.1.18: la ventana de contexto del modelo por defecto, en tokens (lo que una llamada lee y escribe junto). El chat mide sus conversaciones contra ella, reservando `MAX_TOKENS` para la respuesta; Ollama la recibe como `num_ctx` (sin ella Ollama usa su propia ventana, más chica, y corta las peticiones largas sin avisar). Ponle lo que permitan el modelo y la memoria del servidor. |
 | `AI.PROFILES.<name>.PROVIDER` | texto | `AI.PROVIDER` | live | — | Proveedor de un perfil con nombre (`fast`, `smart`, `embeddings`...). |
 | `AI.PROFILES.<name>.MODEL` | texto | `AI.MODEL` | live | — | Su modelo de chat. |
 | `AI.PROFILES.<name>.EMBEDDING_MODEL` | texto | `AI.EMBEDDING_MODEL` | live | — | Su modelo de «embeddings». |
 | `AI.PROFILES.<name>.TEMPERATURE` | número | `AI.TEMPERATURE` | live | — | Su temperatura. |
 | `AI.PROFILES.<name>.MAX_TOKENS` | número | `AI.MAX_TOKENS` | live | — | Su límite de tokens. |
+| `AI.PROFILES.<name>.CONTEXT_TOKENS` | número | `AI.CONTEXT_TOKENS` | live | — | 3.1.18: la ventana de contexto de su modelo. |
 | `AI.PROVIDERS.<NAME>.BASE_URL` | texto (URL) | la dirección conocida del proveedor | live | `TENSHI_AI_<NAME>_BASE_URL` | Dónde está el proveedor (`OLLAMA`, `OPENAI`, `ANTHROPIC`, `GEMINI`, `OPENAI_COMPATIBLE`...). |
 | `AI.PROVIDERS.<NAME>.API_KEY` | texto (secreto) | `""` | live | `TENSHI_AI_<NAME>_API_KEY` | Su llave. Los proveedores locales (Ollama, LM Studio, vLLM) no necesitan ninguna. |
 | `AI.FALLBACK_PROFILE` | texto | `""` | live | — | Perfil que se usa cuando el proveedor de una llamada está caído (inalcanzable, tiempo agotado, 5xx). Vacío = ninguno. |
@@ -651,12 +653,15 @@ Mira [IA y agentes](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 
 | Clave | Tipo | Por defecto | Aplicado | Variable | Qué hace |
 |-------|------|-------------|----------|----------|----------|
-| `AI.LIMITS.MAX_INPUT_CHARS` | número | `8000` | live | — | El mensaje más largo que un cliente puede enviar. |
+| `AI.LIMITS.MAX_INPUT_CHARS` | número | `8000` | live | — | El mensaje más largo que un cliente puede enviar, y la petición completa más larga de una llamada. El chat (3.1.18) limita su petición con el historial por la ventana del modelo (`AI.CONTEXT_TOKENS`), que mide él mismo. |
 | `AI.LIMITS.MAX_DOCUMENT_CHARS` | número | `200000` | live | — | El documento más largo para la ingesta de RAG. |
 | `AI.LIMITS.MAX_EMBED_TEXTS` | número | `64` | live | — | Máximo de textos en una llamada a `/ai/embed`. |
 | `AI.LIMITS.MAX_OUTPUT_TOKENS` | número | `4096` | live | — | El `max_tokens` más grande que una llamada puede pedir (un valor mayor se baja a este). |
 | `AI.LIMITS.MAX_MESSAGES` | número | `200` | live | — | Máximo de mensajes en una petición. |
-| `AI.CHAT.HISTORY_MESSAGES` | número | `20` (`0` permitido) | live | — | Mensajes anteriores que el chat de ejemplo envía al modelo. Su prompt de sistema es el prompt `ai.chat` del registro. |
+| `AI.CHAT.CONTEXT.AUTO_SUMMARY` | booleano | `true` | live | — | 3.1.18: el chat envía todos los mensajes desde el último resumen (su prompt de sistema es el prompt `ai.chat`); una pregunta que llenaría más del `SUMMARY_AT` por ciento del espacio del modelo primero resume los mensajes viejos (prompt `ai.chat.summary`, cobrado como una respuesta). `false`: nada se resume solo, y una pregunta que no cabe responde `409` (la persona resume a mano, `POST /ai/conversations/:id/summarize`). Nunca se corta nada sin avisar. |
+| `AI.CHAT.CONTEXT.SUMMARY_AT` | número 50–95 | `80` | live | — | El porcentaje del espacio (la ventana menos la respuesta) que dispara el resumen. |
+| `AI.CHAT.CONTEXT.KEEP_MESSAGES` | número ≥ 2 | `4` | live | — | Los últimos mensajes que siempre quedan tal cual (un resumen toma los anteriores). |
+| `AI.CHAT.CONTEXT.SUMMARY_MAX_TOKENS` | número | `600` | live | — | El resumen más largo. |
 | `AI.CHAT.MAX_ATTACHMENTS` | número | `5` (`0` permitido) | live | — | 3.1.9: los archivos que una conversación guarda a la vez (módulo `rag`); uno más responde `409`. `0` apaga los adjuntos. |
 | `AI.INSTRUCTIONS.SPACE_MAX_CHARS`, `AI.INSTRUCTIONS.PERSON_MAX_CHARS` | número | `4000`, `1500` | live | — | 3.1.17: lo más largo de las instrucciones del chat de un espacio (una empresa, una agencia, un espacio de cliente) y de una persona. Van con cada pregunta, así que cada carácter se paga otra vez en cada mensaje. |
 | `AI.FEEDBACK.REASONS` | lista de claves | `["incorrect", "incomplete", "ignored_instructions", "wrong_sources", "too_long", "unsafe", "other"]` | live | — | 3.1.10: los motivos que una persona puede elegir para una respuesta que no sirvió. Claves de minúsculas, dígitos y `_` (máximo 30); una que no lo es se deja fuera, y si no queda ninguna se usa la lista de fábrica. La web las traduce. |

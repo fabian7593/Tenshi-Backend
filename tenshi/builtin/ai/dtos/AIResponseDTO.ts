@@ -156,6 +156,8 @@ export function conversationToResponse(conversation: AiConversation, messages: A
         owner: sharedBy,
         created_date: conversation.created_date,
         updated_date: conversation.updated_date,
+        // 3.1.18: the summary of the older messages: the model reads it instead of the messages up to until_message_id
+        summary: summaryOf(conversation),
         messages: messages.map(message => ({
             id: message.id,
             role: message.role,
@@ -312,5 +314,16 @@ export function marginReportToResponse(report: MarginReport) {
             max_ai_cost_usd: roundTo(plan.maxAiCostUsd, 4), percent: plan.percent === null ? null : roundTo(plan.percent, 1), ok: plan.ok,
             advanced_ai: plan.advanced, free_models_only: plan.freeOnly,
         })),
+    };
+}
+
+/** 3.1.18: the summary of [conversation] as the API answers it (null while it has none). */
+export function summaryOf(conversation: AiConversation) {
+    if (!conversation.summary || conversation.summary_until_id === null || conversation.summary_until_id === undefined) return null;
+    return {
+        text: conversation.summary,
+        until_message_id: Number(conversation.summary_until_id),
+        credits: Number(conversation.summary_credits ?? 0),
+        date: conversation.summarized_date,
     };
 }

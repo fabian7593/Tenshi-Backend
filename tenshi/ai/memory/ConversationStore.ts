@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { In, LessThan, Like, Not } from "typeorm";
+import { In, LessThan, Like, Not, Between, MoreThan } from "typeorm";
 import GenericRepository from "tenshi/generics/Repository/GenericRepository";
 import { likePattern } from "tenshi/generics/ListQuery";
 import { withTransaction } from "tenshi/persistance/Transaction";
@@ -86,13 +86,34 @@ export class ConversationStore {
         return (await this.conversations.findByOptions(true, false, { where })) ?? null;
     }
 
-    /** The last [limit] chat messages (before the message [beforeId], when given), oldest first, ready to send to a model. */
-    async history(conversationId: string, limit: number, beforeId: number | null = null): Promise<AIMessage[]> {
-        if (limit <= 0) return [];
+    /**
+     * 3.1.18: the chat messages after the message [afterId] (the last one a summary covers; null: from the first) and
+     * before [beforeId] (when given), oldest first, with their ids. Every one: the chat never drops messages without
+     * a word, it summarizes them (AIChatContext).
+     */
+    async historyRows(conversationId: string, afterId: number | null, beforeId: number | null = null): Promise<{ id: number; message: AIMessage }[]> {
         const where: Record<string, unknown> = { conversation_id: conversationId, kind: In(HISTORY_KINDS) };
-        if (beforeId !== null) where.id = LessThan(beforeId);
-        const rows: AiMessage[] = await this.messages.findByOptions(false, true, { where, order: { id: "DESC" }, take: limit });
-        return rows.reverse().map(row => ({ role: row.role === "assistant" ? "assistant" : "user", content: row.content }));
+        if (afterId !== null && beforeId !== null) where.id = Between(afterId + 1, beforeId - 1);
+        else if (afterId !== null) where.id = MoreThan(afterId);
+        else if (beforeId !== null) where.id = LessThan(beforeId);
+        const rows: AiMessage[] = await this.messages.findByOptions(false, true, { where, order: { id: "ASC" } });
+        return rows.map(row => ({ id: Number(row.id), message: { role: row.role === "assistant" ? "assistant" : "user", content: row.content } }));
+    }
+
+    /** 3.1.18: the messages of [historyRows], ready to send to a model. */
+    async history(conversationId: string, afterId: number | null, beforeId: number | null = null): Promise<AIMessage[]> {
+        return (await this.historyRows(conversationId, afterId, beforeId)).map(row => row.message);
+    }
+
+    /** 3.1.18: keeps [summary] as the summary of [conversation] up to the message [untilId], adding [credits] to what summaries cost. */
+    async summarize(conversation: AiConversation, summary: string, untilId: number, credits: number): Promise<AiConversation> {
+        const changes = {
+            summary, summary_until_id: untilId, summarized_date: new Date(),
+            summary_credits: Number(conversation.summary_credits ?? 0) + Math.max(0, Math.round(credits)),
+        };
+        await this.conversations.ready();
+        await this.conversations.getRepository().update({ id: conversation.id }, changes);
+        return Object.assign(conversation, changes);
     }
 
     /** Stores messages of a conversation (in order) and marks it as updated. */

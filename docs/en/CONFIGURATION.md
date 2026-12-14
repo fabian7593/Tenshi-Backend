@@ -617,11 +617,13 @@ See [AI and agents](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 | `AI.EMBEDDING_MODEL` | string | `""` | live | — | Embedding model of the default profile. |
 | `AI.TEMPERATURE` | number (0 or more) | `0.2` | live | — | Temperature of the default profile. |
 | `AI.MAX_TOKENS` | number | `1024` | live | — | Most tokens of an answer. |
+| `AI.CONTEXT_TOKENS` | number | `8192` | live | — | 3.1.18: the context window of the default model, in tokens (what one call reads and writes together). The chat measures its conversations against it, keeping `MAX_TOKENS` for the answer; Ollama gets it as `num_ctx` (without it Ollama uses its own, smaller window and cuts long requests without a word). Set it to what the model and the memory of the server allow. |
 | `AI.PROFILES.<name>.PROVIDER` | string | `AI.PROVIDER` | live | — | Provider of a named profile (`fast`, `smart`, `embeddings`...). |
 | `AI.PROFILES.<name>.MODEL` | string | `AI.MODEL` | live | — | Its chat model. |
 | `AI.PROFILES.<name>.EMBEDDING_MODEL` | string | `AI.EMBEDDING_MODEL` | live | — | Its embedding model. |
 | `AI.PROFILES.<name>.TEMPERATURE` | number | `AI.TEMPERATURE` | live | — | Its temperature. |
 | `AI.PROFILES.<name>.MAX_TOKENS` | number | `AI.MAX_TOKENS` | live | — | Its token limit. |
+| `AI.PROFILES.<name>.CONTEXT_TOKENS` | number | `AI.CONTEXT_TOKENS` | live | — | 3.1.18: the context window of its model. |
 | `AI.PROVIDERS.<NAME>.BASE_URL` | string (URL) | the known address of the provider | live | `TENSHI_AI_<NAME>_BASE_URL` | Where the provider lives (`OLLAMA`, `OPENAI`, `ANTHROPIC`, `GEMINI`, `OPENAI_COMPATIBLE`...). |
 | `AI.PROVIDERS.<NAME>.API_KEY` | string (secret) | `""` | live | `TENSHI_AI_<NAME>_API_KEY` | Its key. Local providers (Ollama, LM Studio, vLLM) need none. |
 | `AI.FALLBACK_PROFILE` | string | `""` | live | — | Profile used when the provider of a call is down (unreachable, timeout, 5xx). Empty = none. |
@@ -649,12 +651,15 @@ See [AI and agents](modules/ai-and-agents.md), [Guardrails](modules/guardrails.m
 
 | Key | Type | Default | Applied | Env var | What it does |
 |-----|------|---------|---------|---------|--------------|
-| `AI.LIMITS.MAX_INPUT_CHARS` | number | `8000` | live | — | Longest message a client may send. |
+| `AI.LIMITS.MAX_INPUT_CHARS` | number | `8000` | live | — | Longest message a client may send, and the longest whole request of a call. The chat (3.1.18) bounds its request with its history by the window of the model instead (`AI.CONTEXT_TOKENS`), which it measures itself. |
 | `AI.LIMITS.MAX_DOCUMENT_CHARS` | number | `200000` | live | — | Longest document for RAG ingestion. |
 | `AI.LIMITS.MAX_EMBED_TEXTS` | number | `64` | live | — | Most texts of one `/ai/embed` call. |
 | `AI.LIMITS.MAX_OUTPUT_TOKENS` | number | `4096` | live | — | The most `max_tokens` one call may ask for (a bigger value is lowered to it). |
 | `AI.LIMITS.MAX_MESSAGES` | number | `200` | live | — | The most messages of one request. |
-| `AI.CHAT.HISTORY_MESSAGES` | number | `20` (`0` allowed) | live | — | Earlier messages sent to the model by the example chat. Its system prompt is the prompt `ai.chat` of the registry. |
+| `AI.CHAT.CONTEXT.AUTO_SUMMARY` | boolean | `true` | live | — | 3.1.18: the chat sends every message since the last summary (its system prompt is the prompt `ai.chat`); a question that would fill more than `SUMMARY_AT` percent of the room of the model first summarizes the older messages (prompt `ai.chat.summary`, charged like an answer). `false`: nothing is summarized by itself, and a question that does not fit answers `409` (the person summarizes by hand, `POST /ai/conversations/:id/summarize`). Nothing is ever cut without a word. |
+| `AI.CHAT.CONTEXT.SUMMARY_AT` | number 50–95 | `80` | live | — | The percent of the room (window less the answer) that triggers the summary. |
+| `AI.CHAT.CONTEXT.KEEP_MESSAGES` | number ≥ 2 | `4` | live | — | The last messages that always stay as they are (a summary takes in the ones before). |
+| `AI.CHAT.CONTEXT.SUMMARY_MAX_TOKENS` | number | `600` | live | — | The longest summary. |
 | `AI.CHAT.MAX_ATTACHMENTS` | number | `5` (`0` allowed) | live | — | 3.1.9: the files one conversation keeps at a time (module `rag`); one more answers `409`. `0` turns the attachments off. |
 | `AI.INSTRUCTIONS.SPACE_MAX_CHARS`, `AI.INSTRUCTIONS.PERSON_MAX_CHARS` | number | `4000`, `1500` | live | — | 3.1.17: the longest instructions of the chat of a space (a company, an agency, a client workspace) and of a person. They go with every question, so each character is paid again in every message. |
 | `AI.FEEDBACK.REASONS` | list of keys | `["incorrect", "incomplete", "ignored_instructions", "wrong_sources", "too_long", "unsafe", "other"]` | live | — | 3.1.10: the reasons a person may pick for an answer that was not useful. Keys of lowercase letters, digits and `_` (at most 30); one that is not is left out, and none left means the default list. The web translates them. |

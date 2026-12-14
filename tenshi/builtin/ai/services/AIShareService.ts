@@ -119,7 +119,8 @@ export class AIShareService {
     /**
      * POST /ai/conversations/:id/copy: a new conversation of mine with the messages of [id] (mine, or shared with me),
      * to go on from there. The answers keep their citations; the votes, the attachments and the runs of agents stay
-     * with the original. Free: only the questions asked in the copy are charged.
+     * with the original. Free: only the questions asked in the copy are charged. 3.1.18: the summary goes too, up to the
+     * same message of the copy.
      */
     async copy(viewer: AIViewer, id: string) {
         const own = await this.store().findOwned(id, { ...viewer, isAdmin: false });
@@ -129,7 +130,7 @@ export class AIShareService {
         const messages = (await store.messagesOf(source.id, 10000)).filter(message => (HISTORY_KINDS as string[]).includes(message.kind));
         const copy = await store.create(viewer.userId, source.title, source.profile);
         const titled = source.title === copy.title ? copy : await store.rename(copy, source.title);
-        await store.append(copy.id, messages.map(message => ({
+        const ids = await store.append(copy.id, messages.map(message => ({
             role: message.role === "assistant" ? "assistant" as const : "user" as const,
             kind: message.kind === "run_partial" ? "message" as const : message.kind as "message" | "stopped",
             content: message.content,
@@ -140,6 +141,10 @@ export class AIShareService {
             tier: message.tier,
             prompt: message.prompt_key !== null && message.prompt_version !== null ? { key: message.prompt_key, version: message.prompt_version } : null,
         })));
+        if (source.summary && source.summary_until_id !== null && source.summary_until_id !== undefined) {
+            const last = messages.reduce((found, message, index) => Number(message.id) <= Number(source.summary_until_id) ? index : found, -1);
+            if (last >= 0) await store.summarize(titled, source.summary, ids[last], 0);
+        }
         return { ...conversationRowToResponse(titled), copied_from: source.id, messages: messages.length };
     }
 
