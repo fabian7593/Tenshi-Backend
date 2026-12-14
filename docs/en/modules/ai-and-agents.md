@@ -309,6 +309,7 @@ stopButton.onclick = () => stop.abort();
 |---|---|
 | `credits` in the answer of `POST /ai/chat` (and in its `done` event) | The AI credits this answer was charged (0 without the module `credits`, or when the model costs nothing). |
 | `credits` of each message of `GET /ai/conversations/{id}` | The same, kept with the answer (0 for a question). A stopped answer says its cost here: its stream sends no `done`. |
+| `usage` of each message of `GET /ai/conversations/{id}` (3.1.16) | Why it cost that: `input_tokens` is what the model read (the question, the history sent with it and the instructions), `output_tokens` what it wrote. The credits are those tokens times the rate of the model, rounded up ([AI credits](credits.md)). 0 for a question. |
 | `POST /ai/conversations/{id}/regenerate` `{ "stream"?, "tier"?, "sources"? }` | "Another answer": the last question is asked again, with the history before it. It answers like `POST /ai/chat` (JSON, or live with `stream: true`; "Stop" works the same). |
 
 - The new answer takes the place of the last one. The old one is kept as `kind: "replaced"`: it is not shown, not sent to the model, not searched and not copied; only the export of the account has it.

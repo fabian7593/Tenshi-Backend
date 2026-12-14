@@ -165,6 +165,12 @@ export function conversationToResponse(conversation: AiConversation, messages: A
             model: message.model,
             // 3.1.15: the AI credits the answer was charged (0 for a question)
             credits: Number(message.credits ?? 0),
+            // 3.1.16: what the model read and wrote for an answer, so a screen can say why it cost that (0 for a question)
+            usage: {
+                input_tokens: Number(message.input_tokens ?? 0),
+                output_tokens: Number(message.output_tokens ?? 0),
+                total_tokens: Number(message.input_tokens ?? 0) + Number(message.output_tokens ?? 0),
+            },
             // 3.1.9: the citations of an answer that read sources or attachments
             citations: citationsOf(message.citations),
             feedback: feedback.has(Number(message.id)) ? feedbackToResponse(feedback.get(Number(message.id))!) : null,

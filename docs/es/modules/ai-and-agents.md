@@ -310,6 +310,7 @@ botonDetener.onclick = () => stop.abort();
 |---|---|
 | `credits` en la respuesta de `POST /ai/chat` (y en su evento `done`) | Los créditos de IA que se cobraron por esta respuesta (0 sin el módulo `credits`, o cuando el modelo no cuesta nada). |
 | `credits` de cada mensaje de `GET /ai/conversations/{id}` | Lo mismo, guardado con la respuesta (0 para una pregunta). Una respuesta detenida dice su costo aquí: su stream no manda `done`. |
+| `usage` de cada mensaje de `GET /ai/conversations/{id}` (3.1.16) | Por qué costó eso: `input_tokens` es lo que leyó el modelo (la pregunta, el historial que va con ella y las instrucciones), `output_tokens` lo que escribió. Los créditos son esos tokens por la tarifa del modelo, redondeados hacia arriba ([Créditos de IA](credits.md)). 0 para una pregunta. |
 | `POST /ai/conversations/{id}/regenerate` `{ "stream"?, "tier"?, "sources"? }` | «Otra respuesta»: la última pregunta se hace de nuevo, con el historial de antes. Responde como `POST /ai/chat` (JSON, o en vivo con `stream: true`; «Detener» funciona igual). |
 
 - La respuesta nueva toma el lugar de la última. La vieja se guarda como `kind: "replaced"`: no se muestra, no se manda al modelo, no se busca y no se copia; solo la trae la exportación de la cuenta.

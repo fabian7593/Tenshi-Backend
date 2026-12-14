@@ -261,6 +261,12 @@ describeWithDb('e2e: AI routes with the fake provider (auth, roles, memory, agen
             'user:Name a fruit', 'assistant:take 1 of "Name a fruit" with 1 message(s)', 'user:And a color?', 'assistant:take 3 of "And a color?" with 3 message(s)',
         ]);
         expect(read.body.data.messages.every((m: any) => m.credits === 0)).toBe(true);
+        // 3.1.16: each answer says what the model read and wrote; a question, nothing
+        const [question, answer] = read.body.data.messages;
+        expect(question.usage).toEqual({ input_tokens: 0, output_tokens: 0, total_tokens: 0 });
+        expect(answer.usage.input_tokens).toBeGreaterThan(0);
+        expect(answer.usage.output_tokens).toBeGreaterThan(0);
+        expect(answer.usage.total_tokens).toBe(answer.usage.input_tokens + answer.usage.output_tokens);
         const stored = await (await Database.getInstance()).getRepository(AiMessage).find({ where: { conversation_id: conversationId }, order: { id: 'ASC' } });
         expect(stored.map(m => m.kind)).toEqual(['message', 'message', 'message', 'replaced', 'message']);
 

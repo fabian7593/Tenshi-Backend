@@ -86,6 +86,8 @@ The AI of the product (phase 3): what a SaaS needs to sell AI without losing mon
   - The answer of `POST /ai/chat` (and its `done` event) has `credits`: the AI credits it was charged. The messages of `GET /ai/conversations/{id}` keep them too, so a stopped answer also says its cost. Migration `AiMessageCredits` adds `ai_messages.credits` (0 for the answers saved before it).
   - New `POST /ai/conversations/{id}/regenerate` (`stream`, `tier`, `sources`): the last question is asked again with the history before it, and answers like the chat. The new answer takes the place of the old one, which stays only in the export of the account (`kind: "replaced"`). Only the owner; 400 when the conversation does not end with an answer of the chat.
 
+- **Why an answer cost that (3.1.16).** Each message of `GET /ai/conversations/{id}` has `usage` (`input_tokens`, `output_tokens`, `total_tokens`), as the answer of `POST /ai/chat` already had: what the model read (the question, the history and the instructions) and what it wrote. 0 for a question. Nothing to migrate: the tokens were already kept. ([AI and agents](docs/en/modules/ai-and-agents.md))
+
 ## [2.1.0] - 2026-11-30
 
 Tenshi 2.1 adds what a web front end needs from the backend. It is a minor version: a 2.0 client keeps working with the default settings. How to move from 2.0: [docs/en/UPGRADING.md](docs/en/UPGRADING.md), section 16.

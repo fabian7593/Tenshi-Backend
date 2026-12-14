@@ -289,7 +289,9 @@ class AIRoutes extends GenericRoutes {
         this.describe("get", `${base}/conversations/:id`, {
             summary: "One of my conversations and its messages, or one shared with me (another one answers 404)",
             description: "kind of each message: message, stopped (an answer the person stopped, 3.1.6) or the ones of a run of agents. 3.1.11: a "
-                + "conversation of another person shared with me answers read_only true and its owner; mine, read_only false and owner null.",
+                + "conversation of another person shared with me answers read_only true and its owner; mine, read_only false and owner null. "
+                + "3.1.15: credits of each answer. 3.1.16: usage of each answer (input_tokens: what the model read, the question with the "
+                + "history and the instructions; output_tokens: what it wrote), 0 for a question.",
         });
 
         this.router.get(`${base}/conversations/:id/share`, limit, gate.share, (req: Request, res: Response) =>
